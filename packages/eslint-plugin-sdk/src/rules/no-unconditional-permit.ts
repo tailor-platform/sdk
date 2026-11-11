@@ -308,7 +308,7 @@ function isGqlPermission(context: Rule.RuleContext, node: AstNode): boolean {
 
 const ACTION_LIST = new Intl.ListFormat("en", { type: "conjunction" });
 
-const rule = {
+const rule: Rule.RuleModule = {
   meta: {
     type: "problem",
     docs: {
@@ -413,6 +413,6 @@ const rule = {
       },
     };
   },
-} satisfies Rule.RuleModule;
+};
 
 export default rule;

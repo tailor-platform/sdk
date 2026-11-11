@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import ts from "typescript";
+import { API } from "typescript/sync";
 import { describe, expect, test } from "vitest";
 import { consumerCompilerOptions } from "#/utils/test-helpers/type-check";
 
@@ -15,33 +15,20 @@ function deprecatedLines(probe: string): number[] {
   const probeFile = join(dir, "probe.ts");
   writeFileSync(probeFile, probe);
 
-  const options: ts.CompilerOptions = {
-    ...consumerCompilerOptions,
-    lib: ["lib.es2022.d.ts"],
-    paths: { "@tailor-platform/sdk": [join(SDK_SRC, "configure", "index.ts")] },
-  };
-  const host: ts.LanguageServiceHost = {
-    getScriptFileNames: () => [probeFile],
-    getScriptVersion: () => "1",
-    getScriptSnapshot: (fileName) =>
-      ts.sys.fileExists(fileName)
-        ? ts.ScriptSnapshot.fromString(ts.sys.readFile(fileName) ?? "")
-        : undefined,
-    getCurrentDirectory: () => dir,
-    getCompilationSettings: () => options,
-    getDefaultLibFileName: ts.getDefaultLibFilePath,
-    fileExists: ts.sys.fileExists,
-    readFile: ts.sys.readFile,
-    readDirectory: ts.sys.readDirectory,
-    directoryExists: ts.sys.directoryExists,
-    getDirectories: ts.sys.getDirectories,
-  };
-  const service = ts.createLanguageService(host);
-  const sourceFile = ts.createSourceFile(probeFile, probe, consumerCompilerOptions.target);
-  return service
-    .getSuggestionDiagnostics(probeFile)
-    .filter((diagnostic) => DEPRECATED_CODES.has(diagnostic.code))
-    .map((diagnostic) => ts.getLineAndCharacterOfPosition(sourceFile, diagnostic.start).line + 1);
+  const api = new API();
+  try {
+    using program = api.createProgram([probeFile], {
+      ...consumerCompilerOptions,
+      lib: ["lib.es2022.d.ts"],
+      paths: { "@tailor-platform/sdk": [join(SDK_SRC, "configure", "index.ts")] },
+    });
+    return program
+      .getSuggestionDiagnostics(probeFile)
+      .filter((diagnostic) => DEPRECATED_CODES.has(diagnostic.code))
+      .map((diagnostic) => diagnostic.startPosition!.line + 1);
+  } finally {
+    api.close();
+  }
 }
 
 describe("defineConfig idp deprecation", () => {

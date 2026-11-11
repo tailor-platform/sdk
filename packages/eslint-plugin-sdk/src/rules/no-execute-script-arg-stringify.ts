@@ -15,7 +15,7 @@ function isJsonStringifyCall(node: AstNode | null | undefined): boolean {
   return object?.type === "Identifier" && object.name === "JSON";
 }
 
-const rule = {
+const rule: Rule.RuleModule = {
   meta: {
     type: "problem",
     docs: {
@@ -46,6 +46,6 @@ const rule = {
       },
     };
   },
-} satisfies Rule.RuleModule;
+};
 
 export default rule;
