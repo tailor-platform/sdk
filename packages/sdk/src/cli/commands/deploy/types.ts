@@ -44,6 +44,11 @@ export interface PlanContext {
    * no idpUser triggers are defined.
    */
   idpUserTriggerTargets?: ReadonlySet<string> | undefined;
+  /**
+   * Auth service names that have at least one executor with an authAccessToken
+   * trigger. Controls how `publishSessionEvents` defaults on the Auth service.
+   */
+  authAccessTokenTriggerTargets?: ReadonlySet<string> | undefined;
   /** Tables that have at least one executor with a TailorDB record trigger. */
   executorUsedTailorDBTables?: NamespacedNames | undefined;
   /** Resolvers that have at least one executor with a resolverExecuted trigger. */

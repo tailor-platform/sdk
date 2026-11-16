@@ -43,10 +43,7 @@ const CASES = {
   "auth.oauth2_client": NO_SDK_LABELS,
   "auth.scim": NO_SDK_LABELS,
   "auth.scim_resource": NO_SDK_LABELS,
-  "auth.service": {
-    plan: (results) => results.auth.changeSet.service.unchanged.push(item),
-    apply: (client, results) => applyAuth(client, results.auth, "create-update-prerequisites"),
-  },
+  "auth.service": WRITES_EVERY_UNCHANGED_ITEM,
   "auth.tenant_config": NO_SDK_LABELS,
   "auth.user_profile_config": NO_SDK_LABELS,
   executor: {

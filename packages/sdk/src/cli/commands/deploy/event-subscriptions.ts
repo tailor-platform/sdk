@@ -1,6 +1,8 @@
 import * as path from "pathe";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
+import { getApplicationAuthNamespace } from "#/cli/shared/auth-namespace";
 import { CLIError, locatedCLIError } from "#/cli/shared/errors";
+import { logger } from "#/cli/shared/logger";
 import {
   eventSourceLabel,
   namespacedNames,
@@ -68,7 +70,8 @@ export type EventSubscription = {
   /** Namespace of a subscribed TailorDB table or resolver, when it resolves to one. */
   namespace: string | undefined;
   /**
-   * Whether the owner declares `publishEvents` on the subscribed resource, which
+   * Whether the owner declares the publishing option (`publishEvents`, or
+   * `publishSessionEvents` on an Auth service) on the subscribed resource, which
    * pins the value and leaves nothing for a dependency record to protect.
    */
   pinned: boolean;
@@ -218,6 +221,12 @@ export function collectEventSubscriptions(
         continue;
       }
       const [owner] = owners;
+      if (!owner && lookup.skipsMissingOwner) {
+        logger.debug(
+          `Executor "${executor.name}" subscribes to ${lookup.resource}, which no config in this deploy declares; its event publishing stays as it is.`,
+        );
+        continue;
+      }
       if (!owner) {
         throw locatedCLIError(
           { file: file },
@@ -344,6 +353,23 @@ export function subscribedIdps(
 }
 
 /**
+ * Collect the Auth services subscribed to among the given subscriptions.
+ * @param subscriptions - Subscriptions owned by the target being planned
+ * @returns Subscribed Auth service names
+ */
+export function subscribedAuthServices(
+  subscriptions: ReadonlyArray<EventSubscription>,
+): ReadonlySet<string> {
+  return new Set(
+    publishingSubscriptions(subscriptions).flatMap((subscription) =>
+      subscription.trigger.kind === "authAccessToken"
+        ? [getApplicationAuthNamespace(subscription.subscriber.application) ?? []].flat()
+        : [],
+    ),
+  );
+}
+
+/**
  * Collect the workflows subscribed to, per event granularity level.
  * @param subscriptions - Subscriptions owned by the target being planned
  * @returns Subscribers keyed by event granularity level
@@ -372,7 +398,7 @@ export function subscribedWorkflows(subscriptions: ReadonlyArray<EventSubscripti
  * events, so deploying this config without that one would resolve the flag from
  * a smaller set of executors and turn publishing off.
  *
- * A resource that declares `publishEvents` keeps its value either way, so
+ * A resource that declares its publishing option keeps its value either way, so
  * recording a dependency for it would ask about a partial deploy that changes
  * nothing — and `prompt.confirm` rejects outright where it cannot ask, failing a
  * deploy that was never at risk. A disabled subscriber is dropped for the same
@@ -429,6 +455,7 @@ type PublishingTrigger = Extract<
       | "tailordb"
       | "resolverExecuted"
       | "idpUser"
+      | "authAccessToken"
       | "workflowExecution"
       | "workflowJobExecution";
   }
@@ -475,7 +502,7 @@ type EventSourceLookup = {
    */
   declaredBy: (target: BuiltDeploymentTarget) => boolean | undefined;
   /**
-   * Whether `target` declares `publishEvents` on the resource, so the value does
+   * Whether `target` declares the publishing option on the resource, so the value does
    * not depend on which configs the run covers.
    */
   pinned: (target: BuiltDeploymentTarget) => boolean;
@@ -492,6 +519,11 @@ type EventSourceLookup = {
    * referenced from another config at all.
    */
   externalHint: (target: BuiltDeploymentTarget) => string | undefined;
+  /**
+   * Whether a run without the config that declares the resource leaves the subscription out
+   * instead of failing, for a resource that can be owned outside every config.
+   */
+  skipsMissingOwner?: boolean | undefined;
   /**
    * For a TailorDB table or resolver: the error when the subscriber cannot subscribe because it
    * does not declare the namespace the trigger names, or any namespace that `peers` define the
@@ -654,6 +686,12 @@ function declaresIdp(target: BuiltDeploymentTarget, idpName: string): boolean | 
   return target.application.idpServices.some((entry) => entry.name === idpName) || undefined;
 }
 
+function declaresAuth(target: BuiltDeploymentTarget, authName: string): boolean | undefined {
+  return (
+    target.application.authServices.some((service) => service.config.name === authName) || undefined
+  );
+}
+
 function declaresWorkflow(
   target: BuiltDeploymentTarget,
   workflowName: string,
@@ -697,6 +735,13 @@ function pinsResolverIn(
 function pinsIdp(target: BuiltDeploymentTarget, idpName: string): boolean {
   return target.application.idpServices.some(
     (entry) => entry.name === idpName && entry.publishEvents !== undefined,
+  );
+}
+
+function pinsAuth(target: BuiltDeploymentTarget, authName: string): boolean {
+  return target.application.authServices.some(
+    (service) =>
+      service.config.name === authName && service.config.publishSessionEvents !== undefined,
   );
 }
 
@@ -909,6 +954,22 @@ function eventSourceLookup(params: EventSourceLookupParams): EventSourceLookup |
             "IdP",
             externalIdpNames(target).filter((name) => name === idpName),
           ),
+      };
+    }
+    case "authAccessToken": {
+      const authName = getApplicationAuthNamespace(subscriber.application);
+      if (authName === undefined) {
+        return undefined;
+      }
+      return {
+        resource: eventSourceLabel.authService(authName),
+        trigger,
+        declaredBy: (target) => declaresAuth(target, authName),
+        pinned: (target) => pinsAuth(target, authName),
+        keyIn: () => eventSourceKey.auth(authName),
+        narrowOwners: (candidates) => candidates.filter((target) => declaresAuth(target, authName)),
+        externalHint: () => undefined,
+        skipsMissingOwner: true,
       };
     }
     case "workflowExecution":

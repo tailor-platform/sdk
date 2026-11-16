@@ -159,8 +159,8 @@ export function hasMatchingSdkVersion(
 
 /**
  * Marks an unchanged resource whose SDK labels differ from the ones deploy writes. The
- * application, IdP service, and workflow applies write every unchanged item's labels anyway, so
- * for them it is only counted.
+ * application, IdP service, Auth service, and workflow applies write every unchanged item's labels
+ * anyway, so for them it is only counted.
  */
 export type UnchangedAnnotation = { labelRefresh?: MetadataLabelWrite | undefined };
 
@@ -361,6 +361,7 @@ export const eventSourceKey = {
   resolver: (namespace: string, resolverName: string) =>
     `pipeline:${namespace}:resolver:${resolverName}`,
   idp: (name: string) => `idp:${name}`,
+  auth: (name: string) => `auth:${name}`,
   workflow: (name: string) => `workflow:${name}`,
   // A workflowJobExecution trigger names a workflow, but drives the jobs' value
   // rather than the workflow's own, so it aggregates separately.
