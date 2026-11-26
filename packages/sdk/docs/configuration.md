@@ -614,6 +614,16 @@ Relative output paths in the options of the built-in plugins, such as `distPath`
 
 When several TailorDB namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](./workspace.md#services-and-applications) (Beta) can, `fileUtilsPlugin`, `enumConstantsPlugin`, and seedPlugin name that table after its namespace: `fileUtilsPlugin` keys it `"crm-db.Customer"`, `enumConstantsPlugin` starts its constants with the namespace (`CrmDbCustomerTier`), and seedPlugin names its files `crm-db.Customer.jsonl` and `crm-db.Customer.schema.ts`. A table whose name only one namespace defines keeps its own name. The `Table`, `Insertable`, `Selectable`, and `Updateable` types that `kyselyTypePlugin` generates take a table name alone, so for such a name they describe the tables of every namespace that defines it at once. Queries through `getDB("crm-db")` are typed by that namespace's tables, and `Namespace["crm-db"]["Customer"]` from the same module is that namespace's table type.
 
+Set `decimal: true` to read TailorDB decimal fields as [`Decimal`](https://mikemcl.github.io/decimal.js/) values from decimal.js instead of strings:
+
+```typescript
+kyselyTypePlugin({ distPath: "./generated/tailordb.ts", decimal: true });
+```
+
+The generated table types then give each decimal column the type `Decimal` when you read it, and accept `Decimal` or a string when you write it. The columns come back as `Decimal` whatever name the query gives them, so `select price as p` and `sum(price)` are covered; a decimal field inside an object stays a string. `Decimal` parameters are sent without an exponent (`new Decimal("1e-7")` is sent as `"0.0000001"`). The generated `getDB()` imports `Decimal` from `@tailor-platform/sdk/runtime`, which also exports the class for your own code. A function that uses this `getDB()` bundles decimal.js; a function that does not use the option does not.
+
+Reading decimals as `Decimal` needs a Tailor Platform that reports column types with query results. On one that does not, every query through that `getDB()` fails with an error saying so, rather than returning strings typed as `Decimal`. The option works with `distPath` only; combining it with `contentMapper: true` is rejected.
+
 `kyselyTypePlugin` requires either `distPath` or `contentMapper: true`, and accepts only one of them. With `contentMapper: true`, `tailor generate` writes no types file, and you import `getDB()` from the SDK instead:
 
 ```typescript
