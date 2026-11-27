@@ -147,9 +147,7 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
           detected.type === "resolver"
             ? resolverRepresentations(detected.fields, dateDefault)
             : undefined,
-          dateDefault,
-          kyselyTemporal,
-          kyselyDecimal,
+          { dateDefault, kyselyTemporal, kyselyDecimal },
         ),
         createSdkBuilderPurePlugin(),
       ],
