@@ -1,6 +1,6 @@
 import * as path from "pathe";
 import { resolveBundleLogLevel } from "./bundle-log-level";
-import { effectiveDateDefault } from "./date-default";
+import { effectiveDateDefault, effectiveDecimalDefault } from "./date-default";
 import { resolveInlineSourcemap } from "./inline-sourcemap";
 import type { AppConfig, BuildOptions } from "#/configure/config/types";
 import type { ProjectSourcesFilter } from "./sourcemap-sources";
@@ -70,5 +70,6 @@ export function bundleSettingsOf(config: BundleSettingsSource) {
     bundleTreeshake: buildOptions.treeshake,
     allowedRuntimeGlobals: buildOptions.allowedRuntimeGlobals,
     dateDefault: effectiveDateDefault(config),
+    decimalDefault: effectiveDecimalDefault(config),
   };
 }
