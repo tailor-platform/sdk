@@ -1564,6 +1564,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     tsconfigCache,
     sdkBuilderAnnotationCache,
     kyselyTemporal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.temporal,
+    kyselyDecimal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.decimal,
   } satisfies ReusableBuildState;
   const bundleSettings = { ...reusableBuildState, cache: bundleCache };
 
