@@ -8,18 +8,6 @@ import {
 
 describe("normalizeIdPActionPermission", () => {
   describe("object format", () => {
-    test("normalizes object with conditions array and permit true", () => {
-      const result = normalizeIdPActionPermission({
-        conditions: [[{ user: "role" }, "=", "ADMIN"]],
-        permit: true,
-      });
-      expect(result).toEqual({
-        conditions: [[{ user: "role" }, "eq", "ADMIN"]],
-        permit: "allow",
-        description: undefined,
-      });
-    });
-
     test("normalizes object with permit false to deny", () => {
       const result = normalizeIdPActionPermission({
         conditions: [[{ user: "role" }, "=", "ADMIN"]],

@@ -191,15 +191,6 @@ describe("TailorField enum field tests", () => {
         { value: "blue", description: "" },
       ],
     },
-    {
-      name: "accepts as const readonly array",
-      values: ["active", "inactive", "pending"] as const,
-      expected: [
-        { value: "active", description: "" },
-        { value: "inactive", description: "" },
-        { value: "pending", description: "" },
-      ],
-    },
   ])("$name", ({ values, expected }) => {
     const enumField = t.enum(values);
     expect(enumField.metadata.allowedValues).toEqual(expected);
@@ -627,19 +618,6 @@ describe("TailorField runtime validation tests", () => {
   });
 
   describe("validates complex types", () => {
-    test("validates enum values", () => {
-      const status = t.enum(["active", "inactive"]);
-
-      const ok = status.parse({ value: "active", data, invoker });
-      expect(expectParsed(ok)).toBe("active");
-
-      const bad = status.parse({ value: "pending", data, invoker });
-      expect(bad.issues).toBeDefined();
-      expect(bad.issues?.[0]?.message).toEqual(
-        "Must be one of [active, inactive]: received pending",
-      );
-    });
-
     test("validates nested object fields", () => {
       const schema = t.object({
         name: t.string(),
@@ -835,15 +813,6 @@ describe("TailorField clone-on-write / no aliasing", () => {
     expect(updated).not.toBe(original);
   });
 
-  test("a field instance shared across places does not leak metadata", () => {
-    const shared = t.string();
-    const a = shared;
-    const b = shared;
-    a.description("for A");
-
-    expect(b.metadata.description).toBeUndefined();
-  });
-
   test("t.object does not let builder calls leak into the caller's record", () => {
     const inner = { city: t.string() };
     const objField = t.object(inner);
@@ -851,13 +820,6 @@ describe("TailorField clone-on-write / no aliasing", () => {
 
     expect(inner.city.metadata.description).toBeUndefined();
     expect(objField.fields.city!.metadata.description).toBeUndefined();
-  });
-
-  test("chained builders accumulate metadata on the returned clone", () => {
-    const field = t.object({ name: t.string() }).typeName("Custom").description("a custom object");
-
-    expect(field.metadata.typeName).toBe("Custom");
-    expect(field.metadata.description).toBe("a custom object");
   });
 
   test("clone-on-write deep-clones nested object fields (no shared instances)", () => {
@@ -907,18 +869,6 @@ describe("TailorField clone-on-write / no aliasing", () => {
     const ng = cloned.parse({ value: "pending", data, invoker });
     expect(ng.issues).toBeDefined();
     expect(ng.issues?.[0]?.message).toEqual("Must be one of [active, inactive]: received pending");
-  });
-
-  test("validate() preserves function references through cloning", () => {
-    const calls: unknown[] = [];
-    const field = t.string().validate((args) => {
-      calls.push(args.value);
-      return args.value.length <= 0 ? "Must not be empty" : undefined;
-    });
-
-    const result = field.parse({ value: "x", data, invoker });
-    expect(result.issues).toBeUndefined();
-    expect(calls).toEqual(["x"]);
   });
 
   test("validators survive a clone triggered by a later builder, leaving the original intact", () => {

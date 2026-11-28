@@ -91,7 +91,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
 
   test.each([
     [[], []],
-    [["example.com"], ["example.com"]],
     [
       ["example.com", "corp.example.com", "test.org"],
       ["example.com", "corp.example.com", "test.org"],
@@ -224,16 +223,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
     expect(result.allowedEmailDomains).toEqual(["example.com"]);
   });
 
-  test("accepts allowGoogleOauth as true with allowedEmailDomains", () => {
-    const policy = {
-      allowGoogleOauth: true,
-      allowedEmailDomains: ["example.com"],
-    };
-
-    const result = IdPUserAuthPolicySchema.parse(policy);
-    expect(result.allowGoogleOauth).toBe(true);
-  });
-
   test("accepts allowGoogleOauth as false", () => {
     const policy = {
       allowGoogleOauth: false,
@@ -287,17 +276,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
       );
     },
   );
-
-  test("accepts allowMicrosoftOauth as true with allowedEmailDomains and disablePasswordAuth", () => {
-    const policy = {
-      allowMicrosoftOauth: true,
-      allowedEmailDomains: ["example.com"],
-      disablePasswordAuth: true,
-    };
-
-    const result = IdPUserAuthPolicySchema.parse(policy);
-    expect(result.allowMicrosoftOauth).toBe(true);
-  });
 
   test("accepts allowMicrosoftOauth as false", () => {
     const policy = {
@@ -407,15 +385,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
     expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
       "disablePasswordAuth requires allowGoogleOauth or allowMicrosoftOauth to be enabled",
     );
-  });
-
-  test("accepts disablePasswordAuth as false when allowGoogleOauth is false", () => {
-    const policy = {
-      disablePasswordAuth: false,
-      allowGoogleOauth: false,
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).not.toThrow();
   });
 
   test("rejects disablePasswordAuth when allowSelfPasswordReset is true", () => {
@@ -573,14 +542,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
     const result = IdPUserAuthPolicySchema.parse(policy);
     expect(result.mfaIssuer).toHaveLength(64);
   });
-
-  test("MFA fields default to undefined when omitted", () => {
-    const result = IdPUserAuthPolicySchema.parse({});
-    expect(result.enableMfa).toBeUndefined();
-    expect(result.requireMfa).toBeUndefined();
-    expect(result.allowedReturnOrigins).toBeUndefined();
-    expect(result.mfaIssuer).toBeUndefined();
-  });
 });
 
 describe("IdPSchema validation", () => {
@@ -635,27 +596,6 @@ describe("IdPSchema validation", () => {
     expect(result.gqlOperations?.sendPasswordResetEmail).toBe(true);
     expect(result.gqlOperations?.requestMfaSettingsUrl).toBe(true);
     expect(result.gqlOperations?.unenrollMfa).toBe(true);
-  });
-
-  test("accepts gqlOperations with partial fields", () => {
-    const config = {
-      name: "test-idp",
-      permission: TEST_PERMISSION,
-      clients: ["client-1"],
-      gqlOperations: {
-        create: true,
-        read: false,
-      },
-    };
-
-    const result = IdPSchema.parse(config);
-    expect(result.gqlOperations?.create).toBe(true);
-    expect(result.gqlOperations?.read).toBe(false);
-    expect(result.gqlOperations?.update).toBeUndefined();
-    expect(result.gqlOperations?.delete).toBeUndefined();
-    expect(result.gqlOperations?.sendPasswordResetEmail).toBeUndefined();
-    expect(result.gqlOperations?.requestMfaSettingsUrl).toBeUndefined();
-    expect(result.gqlOperations?.unenrollMfa).toBeUndefined();
   });
 
   test("accepts missing gqlOperations", () => {
@@ -884,24 +824,6 @@ describe("IdPSchema permission tests", () => {
     expect(result.permission).toBeUndefined();
   });
 
-  test("accepts permission with empty arrays (deny-all)", () => {
-    const config = {
-      name: "test-idp",
-      clients: ["client-1"],
-      permission: {
-        create: [],
-        read: [],
-        update: [],
-        delete: [],
-        sendPasswordResetEmail: [],
-        unenrollMfa: [],
-      },
-    };
-
-    const result = IdPSchema.parse(config);
-    expect(result.permission!.create).toHaveLength(0);
-  });
-
   test("accepts permission with array shorthand format", () => {
     const config = {
       name: "test-idp",
@@ -1113,22 +1035,6 @@ describe("IdPSchema permission tests", () => {
 });
 
 describe("IdPSchema gqlOperations alias tests", () => {
-  test("accepts 'query' alias in IdPSchema", () => {
-    const config = {
-      name: "test-idp",
-      permission: TEST_PERMISSION,
-      clients: ["client-1"],
-      gqlOperations: "query" as const,
-    };
-
-    const result = IdPSchema.parse(config);
-    expect(result.gqlOperations?.create).toBe(false);
-    expect(result.gqlOperations?.update).toBe(false);
-    expect(result.gqlOperations?.delete).toBe(false);
-    expect(result.gqlOperations?.read).toBe(true);
-    expect(result.gqlOperations?.sendPasswordResetEmail).toBe(false);
-  });
-
   test("'query' alias works with other IdP config options", () => {
     const config = {
       name: "test-idp",

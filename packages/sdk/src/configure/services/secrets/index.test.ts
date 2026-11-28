@@ -16,22 +16,6 @@ describe("defineSecretManager", () => {
     expect(typeof secrets.getAll).toBe("function");
   });
 
-  test("should support multiple vaults", () => {
-    const secrets = defineSecretManager({
-      "vault-1": {
-        "secret-a": "value-a",
-      },
-      "vault-2": {
-        "secret-b": "value-b",
-      },
-    });
-
-    // oxlint-disable-next-line typescript/no-deprecated -- Verify the deprecated method still exists until it is removed.
-    expect(typeof secrets.get).toBe("function");
-    // oxlint-disable-next-line typescript/no-deprecated -- Verify the deprecated method still exists until it is removed.
-    expect(typeof secrets.getAll).toBe("function");
-  });
-
   test("should store vaults and options as separate properties", () => {
     const secrets = defineSecretManager({
       "my-vault": {

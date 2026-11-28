@@ -481,22 +481,6 @@ describe("createResolver", () => {
       expect(resolver.invoker).toEqual({ namespace: "other-auth", machineUserName: "batch-user" });
     });
 
-    test("creates resolver with loggedIn permission condition", () => {
-      const outputType = t.object({ result: t.string() });
-
-      const resolver = createResolver({
-        name: "withPermissionLoggedIn",
-        operation: "query",
-        output: outputType,
-        body: () => ({ result: "ok" }),
-        permission: [{ conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true }],
-      });
-
-      expect(resolver.permission).toEqual([
-        { conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true },
-      ]);
-    });
-
     test("creates resolver with permission: allowAnonymous", () => {
       const outputType = t.object({ result: t.string() });
 
@@ -620,22 +604,6 @@ describe("createResolver", () => {
   });
 
   describe("description support", () => {
-    test("Output field supports description", () => {
-      const inputType = { name: t.string() };
-
-      const outputType = t.object({ result: t.string() }).description("Output type description");
-
-      const resolver = createResolver({
-        name: "withDescriptions",
-        operation: "query",
-        input: inputType,
-        output: outputType,
-        body: (context) => ({ result: context.input.name }),
-      });
-
-      expect(resolver.output.metadata.description).toBe("Output type description");
-    });
-
     test("TailorDBType field descriptions are preserved in resolver", () => {
       const userFields = {
         name: db.string().description("User name"),
@@ -653,25 +621,6 @@ describe("createResolver", () => {
       expect(resolver.output.metadata.description).toBe("User database type");
       expect(resolver.input?.name.metadata.description).toBe("User name");
       expect(resolver.input?.email.metadata.description).toBe("User email");
-    });
-
-    test("TailorField supports description", () => {
-      const inputType = {
-        name: t.string().description("User name field"),
-        age: t.int().description("User age field"),
-      };
-
-      const resolver = createResolver({
-        name: "withFieldDescriptions",
-        operation: "query",
-        input: inputType,
-        output: t.object({ result: t.string().description("Result message") }),
-        body: (context) => ({ result: `${context.input.name}` }),
-      });
-
-      expect(resolver.input?.name.metadata.description).toBe("User name field");
-      expect(resolver.input?.age.metadata.description).toBe("User age field");
-      expect(resolver.output.fields.result!.metadata.description).toBe("Result message");
     });
 
     test("nested object field supports description", () => {

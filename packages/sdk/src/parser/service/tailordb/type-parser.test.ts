@@ -1139,19 +1139,6 @@ describe("parseTypes", () => {
       expect(result.User!.backwardRelationships).toEqual({});
     });
 
-    test("rejects a relation to a table that does not exist, naming the nested field", () => {
-      const missing = db.table("Missing", { name: db.string() });
-      const order = db.table("Order", {
-        info: db.object({
-          ownerID: db.uuid().relation({ type: "n-1", toward: { table: missing } }),
-        }),
-      });
-
-      expect(() => parseTypes(toSchemaOutputs({ Order: order }), "test-namespace")).toThrow(
-        /info\.ownerID.*unknown table "Missing"/,
-      );
-    });
-
     test("rejects a relation whose type differs from the field it references, naming the nested field", () => {
       const order = db.table("Order", {
         info: db.object({

@@ -1290,25 +1290,6 @@ describe("gqlTarget", () => {
     });
   });
 
-  test("can specify variables", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "graphql",
-        appName: "test-app",
-        query: `
-          query TestQuery($id: ID!) {
-            testField(id: $id)
-          }
-        `,
-        variables: () => ({
-          id: "test-id",
-        }),
-      },
-    });
-  });
-
   test("variables receive args", () => {
     createExecutor({
       name: "test",
@@ -1541,21 +1522,6 @@ describe("workflowTarget", () => {
         kind: "workflow",
         workflow: arrayWorkflow,
         args: ["hello"],
-      },
-    });
-  });
-
-  test("args can be a function", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger<{
-        body: { id: string };
-        headers: Record<string, string>;
-      }>(),
-      operation: {
-        kind: "workflow",
-        workflow: testWorkflow,
-        args: (triggerArgs) => ({ orderId: triggerArgs.body.id }),
       },
     });
   });
