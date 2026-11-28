@@ -608,14 +608,16 @@ describe("createResolver", () => {
         output: {
           name: t.string(),
           age: t.int(),
+          type: t.string(),
         },
-        body: () => ({ name: "John", age: 30 }),
+        body: () => ({ name: "John", age: 30, type: "admin" }),
       });
 
       expect(resolver.output.type).toBe("nested");
       expect(resolver.output.fields).toBeDefined();
       expect(resolver.output.fields.name!.type).toBe("string");
       expect(resolver.output.fields.age!.type).toBe("integer");
+      expect(resolver.output.fields.type!.type).toBe("string");
     });
   });
 
