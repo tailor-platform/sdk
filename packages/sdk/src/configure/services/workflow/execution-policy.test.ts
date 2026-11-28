@@ -87,18 +87,24 @@ describe("defineWorkflowExecutionPolicies", () => {
     expect(() => policies["tenant-api"].keyFor("")).toThrow(/must match \[a-z0-9_:\.-\]/);
   });
 
-  test("the second argument's separator overrides the default `.` for every policy in the group", () => {
-    const policies = defineWorkflowExecutionPolicies(
-      (define) => ({
-        "tenant-api": define({ matchType: "prefix" }),
-        "billing-api": define({ matchType: "prefix" }),
-      }),
-      { separator: ":" },
-    );
+  test.each([
+    [":", "tenant-api:acme", "billing-api:acme"],
+    ["", "tenant-apiacme", "billing-apiacme"],
+  ])(
+    "the second argument's separator %j overrides the default `.` for every policy in the group",
+    (separator, tenantKey, billingKey) => {
+      const policies = defineWorkflowExecutionPolicies(
+        (define) => ({
+          "tenant-api": define({ matchType: "prefix" }),
+          "billing-api": define({ matchType: "prefix" }),
+        }),
+        { separator },
+      );
 
-    expect(policies["tenant-api"].keyFor("acme")).toBe("tenant-api:acme");
-    expect(policies["billing-api"].keyFor("acme")).toBe("billing-api:acme");
-  });
+      expect(policies["tenant-api"].keyFor("acme")).toBe(tenantKey);
+      expect(policies["billing-api"].keyFor("acme")).toBe(billingKey);
+    },
+  );
 
   test("an exact-match key (matchType not set) is branded and usable directly as executionPolicyKey", () => {
     const policies = defineWorkflowExecutionPolicies((define) => ({
@@ -164,12 +170,15 @@ describe("defineWorkflowExecutionPolicy", () => {
     expect(policy.keyFor("acme")).toBe("tenant_api.acme");
   });
 
-  test("separator overrides the default `.` used by keyFor", () => {
+  test.each([
+    [":", "tenant-api:acme"],
+    ["", "tenant-apiacme"],
+  ])("separator %j overrides the default `.` used by keyFor", (separator, key) => {
     const policy = defineWorkflowExecutionPolicy("tenant-api", {
       matchType: "prefix",
-      separator: ":",
+      separator,
     });
-    expect(policy.keyFor("acme")).toBe("tenant-api:acme");
+    expect(policy.keyFor("acme")).toBe(key);
   });
 
   test("without matchType: 'prefix', a policy has no keyFor() at the type or value level", () => {

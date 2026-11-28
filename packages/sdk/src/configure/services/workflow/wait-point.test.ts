@@ -365,7 +365,9 @@ describe("$param keys", () => {
     expect(() => wps.lineApproval.with({ lineId: "-a" })).toThrow('for parameter "lineId"');
     expect(() => wps.lineApproval.with({ lineId: "a-" })).toThrow('for parameter "lineId"');
     // @ts-expect-error param values must be strings
-    expect(() => wps.lineApproval.with({ lineId: 1 })).toThrow("needs a string");
+    expect(() => wps.lineApproval.with({ lineId: 1 })).toThrow(
+      'needs a string for parameter "lineId" but received number',
+    );
     // @ts-expect-error every param must be supplied
     expect(() => wps.lineApproval.with({})).toThrow("needs a string");
   });
@@ -375,6 +377,7 @@ describe("$param keys", () => {
       lineApproval: define.for("line-approval-$lineId")<undefined, { approved: boolean }>(),
     }));
 
+    expect(() => wps.lineApproval.with({ lineId: "a".repeat(49) })).not.toThrow();
     expect(() => wps.lineApproval.with({ lineId: "a".repeat(50) })).toThrow("the limit is 63");
   });
 
@@ -419,6 +422,9 @@ describe("$param keys", () => {
       // bind through it would be advice they cannot follow.
       const fromCreateWaitPoint = createWaitPoint<undefined, string>("unbound-probe-$id");
       expect(() => fromCreateWaitPoint.wait()).toThrow(
+        "Declare it through createWaitPoints instead",
+      );
+      expect(() => fromCreateWaitPoint.resolve("exec-1", () => "ok")).toThrow(
         "Declare it through createWaitPoints instead",
       );
 

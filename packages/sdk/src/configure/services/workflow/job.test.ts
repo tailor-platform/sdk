@@ -226,11 +226,17 @@ describe("WorkflowJob type inference", () => {
     try {
       const job = createWorkflowJob({
         name: "capture-runtime-invoker",
-        body: (_input: undefined, context) => context.invoker?.id ?? "anonymous",
+        body: (_input: undefined, context) => context.invoker,
       });
 
       await withRegisteredJobRuntime(async () => {
-        expect(job.start()).toBe("runtime-principal");
+        expect(job.start()).toEqual({
+          id: "runtime-principal",
+          type: "machine_user",
+          workspaceId: "workspace-1",
+          attributes: { role: "SYSTEM" },
+          attributeList: ["role"],
+        });
       });
     } finally {
       (globalThis as { tailor?: unknown }).tailor = previousTailor;
