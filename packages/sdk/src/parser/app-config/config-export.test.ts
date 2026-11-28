@@ -89,51 +89,59 @@ describe("parseConfigExport", () => {
     });
   });
 
-  test("converts a defineApp config into the same representation as one app in defineWorkspace", () => {
-    const shared = {
-      env: { APP_ENV: "DEV" },
-      maintenanceMode: "migration",
-      defaultDateRepresentation: "temporal",
-      db: { "customer-db": { files: ["./db/**/*.ts"] } },
-      resolver: { "shop-api": { files: ["./resolvers/**/*.ts"] } },
-      executor: { files: ["./executors/**/*.ts"] },
-      secrets: { vault: { KEY: "value" } },
-    };
-    const application = {
-      cors: ["https://shop.example.com"],
-      allowedIpAddresses: ["10.0.0.0/8"],
-      disableIntrospection: true,
-      metadata: { framework: "v1-2-3" },
-    };
+  test.each([
+    {
+      settings: "with application settings",
+      application: {
+        cors: ["https://shop.example.com"],
+        allowedIpAddresses: ["10.0.0.0/8"],
+        disableIntrospection: true,
+        metadata: { framework: "v1-2-3" },
+      },
+    },
+    { settings: "without application settings", application: {} },
+  ])(
+    "converts a defineApp config $settings into the same representation as one app in defineWorkspace",
+    ({ application }) => {
+      const shared = {
+        env: { APP_ENV: "DEV" },
+        maintenanceMode: "migration",
+        defaultDateRepresentation: "temporal",
+        db: { "customer-db": { files: ["./db/**/*.ts"] } },
+        resolver: { "shop-api": { files: ["./resolvers/**/*.ts"] } },
+        executor: { files: ["./executors/**/*.ts"] },
+        secrets: { vault: { KEY: "value" } },
+      };
 
-    const fromApp = parseConfigExport(
-      app({ ...shared, ...application, name: "shop", auth: corpAuth, idp: corpIdp }),
-    );
-    const fromWorkspace = parseConfigExport(
-      workspace({
-        ...shared,
-        auth: { "corp-auth": corpAuth },
-        idp: { "corp-idp": corpIdp },
-        apps: {
-          shop: {
-            ...application,
-            db: ["customer-db"],
-            resolver: ["shop-api"],
-            auth: "corp-auth",
-            idp: ["corp-idp"],
+      const fromApp = parseConfigExport(
+        app({ ...shared, ...application, name: "shop", auth: corpAuth, idp: corpIdp }),
+      );
+      const fromWorkspace = parseConfigExport(
+        workspace({
+          ...shared,
+          auth: { "corp-auth": corpAuth },
+          idp: { "corp-idp": corpIdp },
+          apps: {
+            shop: {
+              ...application,
+              db: ["customer-db"],
+              resolver: ["shop-api"],
+              auth: "corp-auth",
+              idp: ["corp-idp"],
+            },
           },
-        },
-      }),
-    );
+        }),
+      );
 
-    if (!fromApp.success || !fromWorkspace.success)
-      throw new Error("expected both configs to parse");
-    expect(fromApp.data).toMatchObject({ kind: "workspace", definedBy: "defineApp" });
-    expect(fromWorkspace.data).toMatchObject({ kind: "workspace", definedBy: "defineWorkspace" });
-    const workspaceOf = (data: typeof fromApp.data) =>
-      data.kind === "workspace" ? data.workspace : undefined;
-    expect(workspaceOf(fromApp.data)).toStrictEqual(workspaceOf(fromWorkspace.data));
-  });
+      if (!fromApp.success || !fromWorkspace.success)
+        throw new Error("expected both configs to parse");
+      expect(fromApp.data).toMatchObject({ kind: "workspace", definedBy: "defineApp" });
+      expect(fromWorkspace.data).toMatchObject({ kind: "workspace", definedBy: "defineWorkspace" });
+      const workspaceOf = (data: typeof fromApp.data) =>
+        data.kind === "workspace" ? data.workspace : undefined;
+      expect(workspaceOf(fromApp.data)).toStrictEqual(workspaceOf(fromWorkspace.data));
+    },
+  );
 
   test.each([
     {
@@ -168,7 +176,16 @@ describe("parseConfigExport", () => {
       name: "an app that lists no service",
       value: workspace({
         db: { "customer-db": { files: [] } },
-        apps: { shop: { db: ["customer-db"] }, landing: { cors: ["https://example.com"] } },
+        resolver: { "shop-api": { files: [] } },
+        auth: { "corp-auth": corpAuth },
+        idp: { "corp-idp": corpIdp },
+        apps: {
+          shop: { db: ["customer-db"] },
+          api: { resolver: ["shop-api"] },
+          admin: { auth: "corp-auth" },
+          login: { idp: ["corp-idp"] },
+          landing: { cors: ["https://example.com"] },
+        },
       }),
       issues: [
         {
@@ -279,20 +296,17 @@ describe("parseConfigExport", () => {
         name: "shop",
         logLevel: "INFO",
         db: { "shared-db": { external: true } },
+        resolver: { "shared-api": { external: true } },
         auth: { name: "corp-auth", external: true },
+        idp: { name: "corp-idp", external: true },
       }),
       issues: [
         { path: [], message: 'Unrecognized keys: "id", "logLevel"' },
-        {
-          path: ["db", "shared-db", "external"],
+        ...["db.shared-db", "resolver.shared-api", "auth", "idp"].map((owner) => ({
+          path: [...owner.split("."), "external"],
           message:
             "'external' is only accepted by defineConfig(). Declare the service in this config instead.",
-        },
-        {
-          path: ["auth", "external"],
-          message:
-            "'external' is only accepted by defineConfig(). Declare the service in this config instead.",
-        },
+        })),
       ],
     },
     {
