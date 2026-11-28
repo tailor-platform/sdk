@@ -431,10 +431,11 @@ describe("recordCreatedTrigger", () => {
   });
 
   test("can specify condition", () => {
-    recordCreatedTrigger({
+    const trigger = recordCreatedTrigger({
       type: createUserType(),
       condition: (args) => args.newRecord.age >= 18,
     });
+    expect(trigger.condition).toBeTypeOf("function");
   });
 
   test("can not return invalid type from condition", () => {
@@ -493,10 +494,11 @@ describe("recordUpdatedTrigger", () => {
   });
 
   test("can specify condition", () => {
-    recordUpdatedTrigger({
+    const trigger = recordUpdatedTrigger({
       type: createUserType(),
       condition: (args) => args.oldRecord.age < 18 && args.newRecord.age >= 18,
     });
+    expect(trigger.condition).toBeTypeOf("function");
   });
 
   test("can not return invalid type from condition", () => {
@@ -565,10 +567,11 @@ describe("recordDeletedTrigger", () => {
   });
 
   test("can specify condition", () => {
-    recordDeletedTrigger({
+    const trigger = recordDeletedTrigger({
       type: createUserType(),
       condition: (args) => args.oldRecord.age < 18,
     });
+    expect(trigger.condition).toBeTypeOf("function");
   });
 
   test("can not return invalid type from condition", () => {
@@ -627,10 +630,11 @@ describe("resolverExecutedTrigger", () => {
   });
 
   test("can specify condition", () => {
-    resolverExecutedTrigger({
+    const trigger = resolverExecutedTrigger({
       resolver: createBoolResolver(),
       condition: (args) => !args.error,
     });
+    expect(trigger.condition).toBeTypeOf("function");
   });
 
   test("can not return invalid type from condition", () => {
@@ -1115,7 +1119,7 @@ describe("idpUserTrigger (multi-event)", () => {
     const trigger = idpUserTrigger({ events: ["created", "deleted"] });
     expect(trigger.kind).toBe("idpUser");
     expect(trigger.events).toEqual(["idp.user.created", "idp.user.deleted"]);
-    expect(trigger.idp).toBeUndefined();
+    expect(trigger).not.toHaveProperty("idp");
   });
 
   test("can specify an idp namespace", () => {
