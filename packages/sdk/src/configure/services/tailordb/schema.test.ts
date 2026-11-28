@@ -1375,6 +1375,7 @@ describe("TailorDBType/TailorDBField description support", () => {
     });
 
     expect(userType._description).toBe("User profile type");
+    expect(userType.metadata.description).toBe("User profile type");
   });
 
   test("TailorDBField nested object supports description", () => {
@@ -1728,12 +1729,17 @@ describe("TailorDBField clone tests", () => {
     expect(original.metadata.description).toBe("original");
   });
 
-  test("clone with optional override changes required to false", () => {
+  test("clone with optional override sets required and keeps array", () => {
     const required = db.string();
     expect(required.metadata.required).toBe(true);
 
     const optional = required.clone({ optional: true });
     expect(optional.metadata.required).toBe(false);
+    expect(optional.clone({ optional: false }).metadata.required).toBe(true);
+
+    const optionalArray = db.string({ array: true }).clone({ optional: true });
+    expect(optionalArray.metadata.required).toBe(false);
+    expect(optionalArray.metadata.array).toBe(true);
 
     // Original remains unchanged
     expect(required.metadata.required).toBe(true);
@@ -1851,7 +1857,7 @@ describe("TailorDBField clone tests", () => {
     expect(cloned.metadata.validate).not.toBe(original.metadata.validate);
   });
 
-  test("rejects changing the array shape of a validated field", () => {
+  test("rejects changing, not keeping, the array shape of a validated field", () => {
     const scalar = db
       .string()
       .validate(({ value }) => (value.length > 0 ? undefined : "must not be empty"));
@@ -1895,6 +1901,8 @@ describe("TailorDBField clone tests", () => {
 
     expect(() => scalarClone({ array: true })).toThrow(expectedError);
     expect(() => arrayClone({ array: false })).toThrow(expectedError);
+    expect(() => scalar.clone({ array: false })).not.toThrow();
+    expect(() => arrayType.pickFields(["value"], { array: true })).not.toThrow();
   });
 
   test("clones serial config correctly", () => {
@@ -1979,7 +1987,9 @@ describe("TailorDBField decimal type tests", () => {
     expect(field._metadata.scale).toBeUndefined();
   });
 
-  test("decimal scale validation rejects out-of-range values", () => {
+  test("decimal scale validation rejects only out-of-range values", () => {
+    expect(() => db.decimal({ scale: 0 })).not.toThrow();
+    expect(() => db.decimal({ scale: 12 })).not.toThrow();
     expect(() => db.decimal({ scale: -1 })).toThrow("scale must be an integer between 0 and 12");
     expect(() => db.decimal({ scale: 13 })).toThrow("scale must be an integer between 0 and 12");
   });
