@@ -237,7 +237,7 @@ describe("precompileTailorDBTypeScripts", () => {
       | undefined;
     expect(pinnedHook).toBeDefined();
     const pinnedUpdateExpr = getPrecompiledScriptExpr(pinnedHook!, "hooks.update");
-    expect(pinnedUpdateExpr).toBeDefined();
+    expect(pinnedUpdateExpr).toContain("_oldValue");
     const type = {
       name: "SharedType",
       fields: {

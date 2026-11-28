@@ -569,10 +569,13 @@ describe("isGqlOperationsFullyDisabled", () => {
     expect(isGqlOperationsFullyDisabled(undefined)).toBe(false);
   });
 
-  test("returns false when at least one operation is enabled", () => {
-    expect(isGqlOperationsFullyDisabled({ create: false, update: false, delete: false })).toBe(
-      false,
-    );
+  test.each([
+    ["read", { create: false, update: false, delete: false }],
+    ["create", { create: true, update: false, delete: false, read: false }],
+    ["update", { create: false, update: true, delete: false, read: false }],
+    ["delete", { create: false, update: false, delete: true, read: false }],
+  ])("returns false when at least one operation is enabled (%s)", (_name, gqlOperations) => {
+    expect(isGqlOperationsFullyDisabled(gqlOperations)).toBe(false);
   });
 
   test("returns true when every operation is explicitly disabled", () => {
