@@ -302,7 +302,7 @@ describe("OAuth2ClientSchema validation", () => {
       { refreshTokenLifetimeSeconds: 7776000 },
       2592000,
     ],
-    ["at the refresh token lifetime", { refreshTokenLifetimeSeconds: 2592000 }, 2592000],
+    ["at the refresh token lifetime", { refreshTokenLifetimeSeconds: 1209600 }, 1209600],
     [
       "at the access token lifetime",
       { accessTokenLifetimeSeconds: 60, refreshTokenLifetimeSeconds: 3600 },
@@ -479,6 +479,8 @@ describe("AuthConfigSchema SAML idProvider", () => {
 });
 
 describe("AuthConfigSchema userProfile/machineUserAttributes validation", () => {
+  const bothKeysMessage = "Specify either `userProfile` or `machineUserAttributes`, not both.";
+
   test("rejects configs that include both userProfile and machineUserAttributes", () => {
     const config = {
       name: "my-auth",
@@ -491,9 +493,7 @@ describe("AuthConfigSchema userProfile/machineUserAttributes validation", () => 
       },
     };
 
-    expect(() => AuthConfigSchema.parse(config)).toThrow(
-      /Specify either `userProfile` or `machineUserAttributes`, not both/,
-    );
+    expect(() => AuthConfigSchema.parse(config)).toThrow(bothKeysMessage);
   });
 
   test("preserves an explicit userProfile.namespace", () => {
@@ -541,9 +541,7 @@ describe("AuthConfigSchema userProfile/machineUserAttributes validation", () => 
       throw new Error("Expected AuthConfigSchema parsing to fail");
     }
     expect(JSON.stringify(result.error.issues)).toContain("unknownOption");
-    expect(result.error.issues.map((issue) => issue.message)).not.toContain(
-      "Specify either `userProfile` or `machineUserAttributes`, not both.",
-    );
+    expect(result.error.issues.map((issue) => issue.message)).not.toContain(bothKeysMessage);
   });
 
   test("omits unknown outer userProfile.type keys with TailorDB builder helpers", () => {

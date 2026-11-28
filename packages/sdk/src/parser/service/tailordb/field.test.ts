@@ -186,15 +186,16 @@ describe("parseFieldConfig script expression validation", () => {
     const type = db.table("User", {
       email: db.string().validate(check),
     });
-    const nestedType = db.table("User", {
-      profile: db.object({ email: db.string().validate(check) }),
-    });
 
     const schema = toSchemaOutputs({ User: type });
 
     expect(() => parseTypes(schema, "default")).toThrow(
       /Generated validate for User\.email script is not valid JavaScript/,
     );
+
+    const nestedType = db.table("User", {
+      profile: db.object({ email: db.string().validate(check) }),
+    });
     expect(() => parseTypes(toSchemaOutputs({ User: nestedType }), "default")).toThrow(
       /Generated validate for User\.profile\.email script is not valid JavaScript/,
     );

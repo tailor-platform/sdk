@@ -1857,7 +1857,7 @@ describe("TailorDBField clone tests", () => {
     expect(cloned.metadata.validate).not.toBe(original.metadata.validate);
   });
 
-  test("rejects changing, not keeping, the array shape of a validated field", () => {
+  test("rejects changing the array shape of a validated field but allows keeping it", () => {
     const scalar = db
       .string()
       .validate(({ value }) => (value.length > 0 ? undefined : "must not be empty"));
@@ -1987,7 +1987,7 @@ describe("TailorDBField decimal type tests", () => {
     expect(field._metadata.scale).toBeUndefined();
   });
 
-  test("decimal scale validation rejects only out-of-range values", () => {
+  test("decimal scale validation accepts 0 and 12 and rejects values outside them", () => {
     expect(() => db.decimal({ scale: 0 })).not.toThrow();
     expect(() => db.decimal({ scale: 12 })).not.toThrow();
     expect(() => db.decimal({ scale: -1 })).toThrow("scale must be an integer between 0 and 12");

@@ -570,7 +570,7 @@ describe("isGqlOperationsFullyDisabled", () => {
   });
 
   test.each([
-    ["read", { create: false, update: false, delete: false }],
+    ["read, left unset", { create: false, update: false, delete: false }],
     ["create", { create: true, update: false, delete: false, read: false }],
     ["update", { create: false, update: true, delete: false, read: false }],
     ["delete", { create: false, update: false, delete: true, read: false }],
