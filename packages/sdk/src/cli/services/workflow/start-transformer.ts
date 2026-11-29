@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
+import { literalFilePattern } from "#/cli/services/file-loader";
 import { walkBindingAware } from "#/cli/shared/binding-aware-walk";
 import { locatedCLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
@@ -255,7 +256,7 @@ interface OutsideFilesStartCall {
 function startTargetOutsideFilesError(call: OutsideFilesStartCall, baseDir = process.cwd()): Error {
   const { calleeText, currentFilePath, importSource, importedName, target, targetFile } = call;
   const displayFile = path.relative(process.cwd(), targetFile);
-  const filesEntry = path.relative(baseDir, targetFile);
+  const filesEntry = literalFilePattern(path.relative(baseDir, targetFile));
   return locatedCLIError(
     { file: currentFilePath },
     {

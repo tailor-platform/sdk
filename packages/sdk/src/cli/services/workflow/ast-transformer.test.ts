@@ -1311,6 +1311,10 @@ export const syncStep = createWorkflowJob({ name: "sync-step", body: async () =>
 export const syncWorkflow = createWorkflow({ name: "sync-workflow", mainJob: syncStep });
 export default syncWorkflow;
 `,
+      "src/workflows/[id]/item.ts": `
+import { createWorkflowJob } from "@tailor-platform/sdk";
+export const item = createWorkflowJob({ name: "item-job", body: async () => "item" });
+`,
       "src/workflows/barrel.ts": `export { sub } from "./sub";\n`,
       "src/workflows/made.ts": `
 import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
@@ -1494,6 +1498,25 @@ export default make("made-workflow");
           suggestion: expect.stringContaining('Add src/workflows/sub.ts to the workflow "files"'),
         }),
       );
+    });
+
+    const globCharacterSource = `import { item } from "./workflows/[id]/item";\nawait item.start({ id: 1 });`;
+    const globCharacterEntry = "src/workflows/[[]id]/item.ts";
+
+    test("suggests an entry that matches the file when its path has glob characters", async () => {
+      const { run } = await transformInProject(globCharacterSource, []);
+
+      expect(run).toThrow(
+        expect.objectContaining({
+          suggestion: expect.stringContaining(`Add ${globCharacterEntry} to the workflow "files"`),
+        }),
+      );
+    });
+
+    test("rewrites .start() once the suggested entry for a path with glob characters is in files", async () => {
+      const { run } = await transformInProject(globCharacterSource, [globCharacterEntry]);
+
+      expect(run().toString()).toContain('tailor.workflow.execJobFunction("item-job", { id: 1 })');
     });
 
     test("does not report a file in files that the import reaches through another path", async () => {

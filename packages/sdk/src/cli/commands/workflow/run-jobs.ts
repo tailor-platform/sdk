@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { startContextAuth } from "#/cli/services/application";
+import { literalFilePattern } from "#/cli/services/file-loader";
 import { bundleWorkflowJobs } from "#/cli/services/workflow/bundler";
 import { findAllJobs } from "#/cli/services/workflow/job-detector";
 import { createWorkflowService, type CollectedJob } from "#/cli/services/workflow/service";
@@ -32,13 +33,6 @@ interface BundledWorkflowRunJobs {
   mainJobName: string;
   /** The selected job and every job it starts, transitively */
   jobs: Array<{ jobName: string; code: string }>;
-}
-
-// A file path is given to the workflow service as a pattern, so each character the pattern
-// reads as syntax is put in a bracket, which matches it as it is. A backslash does not
-// work here: pathe turns it into a slash.
-function literalPattern(filePath: string): string {
-  return filePath.replace(/[*?[{}()]/g, (char) => `[${char}]`);
 }
 
 function realPath(filePath: string): string {
@@ -103,7 +97,7 @@ export async function bundleWorkflowRunJobs(
   const baseDir = path.dirname(config.path);
 
   const fileService = createWorkflowService({
-    config: { files: [literalPattern(filePath)] },
+    config: { files: [literalFilePattern(filePath)] },
     baseDir,
   });
   await fileService.loadWorkflows();
@@ -152,7 +146,7 @@ export async function bundleWorkflowRunJobs(
     tsconfigCache,
   );
   const fileStartContext = await buildStartContext(
-    { files: [literalPattern(filePath)] },
+    { files: [literalFilePattern(filePath)] },
     authNamespace,
     baseDir,
     fileService.workflowSources,

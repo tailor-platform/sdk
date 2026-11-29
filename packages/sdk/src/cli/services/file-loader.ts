@@ -9,6 +9,17 @@ import {
 export type { FileLoadConfig } from "#/utils/file-loader";
 
 /**
+ * Write a file path as a `files` pattern that matches only that path. Each character a pattern
+ * reads as syntax is put in a bracket, which matches it as it is; a backslash does not work
+ * here, since pathe turns it into a slash.
+ * @param filePath - File path, absolute or relative to the pattern's base directory
+ * @returns The pattern
+ */
+export function literalFilePattern(filePath: string): string {
+  return filePath.replace(/[*?[{}()]/g, (char) => `[${char}]`);
+}
+
+/**
  * Load files using the configured patterns and report warnings through the CLI logger.
  * @param config - Configuration with files patterns and optional ignores patterns
  * @param baseDir - Directory relative patterns are resolved against
