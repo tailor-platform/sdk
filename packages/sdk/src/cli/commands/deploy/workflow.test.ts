@@ -2,15 +2,21 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
 import { MAX_PAGE_SIZE, type OperatorClient } from "#/cli/shared/client";
 import { logger, symbols } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { buildMetaRequest, sdkNameLabelKey } from "./label";
+import {
+  mockOperatorClient,
+  withOperatorClientMocks,
+} from "#/cli/shared/test-helpers/operator-client";
+import { buildMetaRequest, resourceTrn, sdkNameLabelKey } from "./label";
 import { applyWorkflow, formatWorkflowChangeEntries, planWorkflow } from "./workflow";
 import type { Workflow, WorkflowJob } from "#/types/workflow.generated";
 import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { CreateWorkflowJobFunctionRequestSchema } from "@tailor-platform/tailor-proto/workflow_pb";
 import type {
   WorkflowJobFunctionSummarySchema,
   WorkflowSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
+
+type JobFunctionRequest = MessageInitShape<typeof CreateWorkflowJobFunctionRequestSchema>;
 
 // Mock label.ts
 vi.mock("./label", async (importOriginal) => {
@@ -60,6 +66,10 @@ describe("planWorkflow", () => {
       name,
       mainJob: createMockJob(mainJobName),
     };
+  }
+
+  function publishFlags(items: ReadonlyArray<{ request: JobFunctionRequest }>) {
+    return items.map(({ request }) => [request.jobFunctionName, request.publishExecutionEvents]);
   }
 
   type MockJobFunction = {
@@ -205,12 +215,10 @@ describe("planWorkflow", () => {
         },
       );
 
-      expect(result.jobFunctionPublishEvents).toEqual(
-        new Map([
-          ["main-job", true],
-          ["child-job", true],
-        ]),
-      );
+      expect(publishFlags(result.jobFunctionChanges.creates)).toEqual([
+        ["main-job", true],
+        ["child-job", true],
+      ]);
     });
 
     test("leaves jobs opted out when no executor subscribes to job execution events", async () => {
@@ -228,12 +236,10 @@ describe("planWorkflow", () => {
         },
       );
 
-      expect(result.jobFunctionPublishEvents).toEqual(
-        new Map([
-          ["main-job", false],
-          ["child-job", true],
-        ]),
-      );
+      expect(publishFlags(result.jobFunctionChanges.creates)).toEqual([
+        ["main-job", false],
+        ["child-job", true],
+      ]);
     });
 
     test.each([
@@ -322,7 +328,7 @@ describe("planWorkflow", () => {
         {},
       );
 
-      expect(result.jobFunctionPublishEvents.get("main-job")).toBe(false);
+      expect(publishFlags(result.jobFunctionChanges.updates)).toEqual([["main-job", false]]);
     });
 
     test("honors an explicit opt-out over a remote opt-in", async () => {
@@ -356,7 +362,7 @@ describe("planWorkflow", () => {
       );
 
       expect(result.changeSet.updates[0]!.workflow.publishEvents).toBe(false);
-      expect(result.jobFunctionPublishEvents.get("main-job")).toBe(false);
+      expect(publishFlags(result.jobFunctionChanges.updates)).toEqual([["main-job", false]]);
     });
 
     test("rejects an explicit job opt-out with a matching job execution subscription", async () => {
@@ -411,7 +417,7 @@ describe("planWorkflow", () => {
 
       expect(result.changeSet.unchanged).toHaveLength(0);
       expect(result.changeSet.updates).toHaveLength(1);
-      expect(result.jobFunctionPublishEvents.get("main-job")).toBe(true);
+      expect(publishFlags(result.jobFunctionChanges.updates)).toEqual([["main-job", true]]);
     });
 
     test("keeps a workflow unchanged when its jobs already publish the resolved events", async () => {
@@ -1131,6 +1137,164 @@ describe("planWorkflow", () => {
     });
   });
 
+  describe("job function registration", () => {
+    const owner = { kind: "application", name: appName, id: undefined } as const;
+
+    function jobFunctionRequest(name: string, publishExecutionEvents: boolean) {
+      return {
+        workspaceId,
+        jobFunctionName: name,
+        scriptRef: `workflow--${name}`,
+        publishExecutionEvents,
+      };
+    }
+
+    /**
+     * Plan an unchanged workflow `kept` beside a new workflow `added` that shares `shared-job`
+     * with it, or `kept` alone.
+     * @param withAdded - Whether `added` is in the config
+     * @returns The client and the plan result
+     */
+    async function planSharedJob(withAdded: boolean) {
+      const client = createMockClient(
+        [
+          {
+            id: "1",
+            name: "kept",
+            label: appName,
+            resource: {
+              id: "1",
+              name: "kept",
+              mainJobFunctionName: "kept-job",
+              jobFunctions: { "kept-job": 1n, "shared-job": 1n },
+            },
+          },
+        ],
+        { "shared-job": { label: appName, publishExecutionEvents: withAdded } },
+      );
+      const result = await planWorkflow(
+        client,
+        workspaceId,
+        owner,
+        {
+          kept: createMockWorkflow("kept", "kept-job"),
+          ...(withAdded && { added: createMockWorkflow("added", "new-job") }),
+        },
+        {
+          "kept-job": ["kept-job", "shared-job"],
+          "new-job": ["new-job", "shared-job"],
+        },
+        new Set(["kept-job", "shared-job", "new-job"]),
+        {
+          jobExecution: { workflowNames: new Set(["added"]) },
+          jobPublishEvents: new Map(),
+        },
+      );
+      return { client, result };
+    }
+
+    test("plans a request for each job function a workflow write registers", async () => {
+      const { result } = await planSharedJob(true);
+
+      expect(result.changeSet.unchanged.map((entry) => entry.name)).toEqual(["kept"]);
+      expect(result.changeSet.creates.map((entry) => entry.name)).toEqual(["added"]);
+      expect(result.jobFunctionChanges).toEqual({
+        creates: [
+          {
+            name: "new-job",
+            request: jobFunctionRequest("new-job", true),
+            metaRequest: expect.anything(),
+          },
+        ],
+        updates: [
+          {
+            name: "kept-job",
+            request: jobFunctionRequest("kept-job", false),
+            metaRequest: expect.anything(),
+          },
+          {
+            name: "shared-job",
+            request: jobFunctionRequest("shared-job", true),
+            metaRequest: expect.anything(),
+          },
+        ],
+        unchanged: [],
+      });
+      for (const jobName of ["kept-job", "shared-job", "new-job"]) {
+        expect(buildMetaRequest).toHaveBeenCalledWith({
+          trn: resourceTrn(workspaceId, "workflow_job_function", jobName),
+          owner,
+        });
+      }
+    });
+
+    test("plans no job function request while no workflow is written", async () => {
+      const { result } = await planSharedJob(false);
+
+      expect(result.changeSet.unchanged.map((entry) => entry.name)).toEqual(["kept"]);
+      expect(result.jobFunctionChanges).toEqual({
+        creates: [],
+        updates: [],
+        unchanged: [{ name: "kept-job" }, { name: "shared-job" }],
+      });
+    });
+
+    test("applies the planned job function requests and passes their versions to the workflows using them", async () => {
+      const original = vi.mocked(buildMetaRequest).getMockImplementation();
+      vi.mocked(buildMetaRequest).mockImplementation(async ({ trn }) => ({
+        trn,
+        labels: { [sdkNameLabelKey]: appName, "sdk-version": "v1-0-0" },
+      }));
+      try {
+        const { client, result } = await planSharedJob(true);
+        const versions: Record<string, bigint> = {
+          "kept-job": 3n,
+          "shared-job": 4n,
+          "new-job": 7n,
+        };
+        const registered = async (request: Pick<JobFunctionRequest, "jobFunctionName">) => ({
+          jobFunction: { version: versions[request.jobFunctionName ?? ""] },
+        });
+        const applyClient = withOperatorClientMocks(client, {
+          getMetadata: { metadata: { labels: {} } },
+          setMetadata: {},
+          createWorkflowJobFunction: registered,
+          updateWorkflowJobFunction: registered,
+          createWorkflow: {},
+        });
+
+        await applyWorkflow(applyClient, result);
+
+        expect(
+          applyClient.createWorkflowJobFunction.mock.calls.map(([request]) => request),
+        ).toEqual([jobFunctionRequest("new-job", true)]);
+        expect(
+          applyClient.updateWorkflowJobFunction.mock.calls
+            .map(([request]) => request)
+            .toSorted((a, b) => String(a.jobFunctionName).localeCompare(String(b.jobFunctionName))),
+        ).toEqual([jobFunctionRequest("kept-job", false), jobFunctionRequest("shared-job", true)]);
+        expect(
+          applyClient.setMetadata.mock.calls
+            .map(([request]) => request.trn)
+            .filter((trn) => trn?.includes(":workflow_job_function:"))
+            .toSorted(),
+        ).toEqual(
+          ["kept-job", "new-job", "shared-job"].map((jobName) =>
+            resourceTrn(workspaceId, "workflow_job_function", jobName),
+          ),
+        );
+        expect(applyClient.createWorkflow).toHaveBeenCalledTimes(1);
+        expect(applyClient.createWorkflow.mock.calls[0]![0].jobFunctions).toEqual({
+          "new-job": 7n,
+          "shared-job": 4n,
+        });
+        expect(client.listWorkflowJobFunctions).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.mocked(buildMetaRequest).mockImplementation(original!);
+      }
+    });
+  });
+
   describe("apply phase separation", () => {
     test("delete phase deletes job functions after their workflows", async () => {
       const client = mockOperatorClient({ deleteWorkflow: {}, deleteWorkflowJobFunction: {} });
@@ -1161,7 +1325,6 @@ describe("planWorkflow", () => {
           resourceOwners: new Set<string>(),
           appName,
           appId: undefined,
-          unchangedWorkflowJobNames: new Set<string>(),
         } as unknown as Awaited<ReturnType<typeof planWorkflow>>,
         "delete",
       );
@@ -1227,7 +1390,6 @@ describe("planWorkflow", () => {
           resourceOwners: new Set<string>(),
           appName,
           appId: undefined,
-          unchangedWorkflowJobNames: new Set<string>(),
         } as unknown as Awaited<ReturnType<typeof planWorkflow>>,
         "delete",
       );

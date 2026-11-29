@@ -144,11 +144,9 @@ export function emptyPlanResults(): PlanResults {
     },
     workflow: {
       changeSet: createChangeSet("Workflows"),
-      unchangedWorkflowJobNames: new Set<string>(),
+      jobFunctionChanges: { creates: [], updates: [], unchanged: [] },
       jobFunctionDeletes: [],
-      jobFunctionPublishEvents: new Map<string, boolean>(),
       ...emptyOwnership(),
-      owner: { kind: "application", name: "my-app", id: undefined },
       existingJobFunctions: new Map(),
       existingWorkflows: {},
     },

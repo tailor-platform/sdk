@@ -80,6 +80,7 @@ import {
   CreateWorkflowJobFunctionRequestSchema,
   CreateWorkflowRequestSchema,
   UpdateWorkflowJobFunctionExecutionPolicyRequestSchema,
+  UpdateWorkflowJobFunctionRequestSchema,
   UpdateWorkflowRequestSchema,
 } from "@tailor-platform/tailor-proto/workflow_pb";
 import { CLIError } from "#/cli/shared/errors";
@@ -213,21 +214,6 @@ function idpClientSecretChecks<Item>(
   ];
 }
 
-// Job functions are registered, in the workspace of the first workflow written, only when a
-// workflow is created or updated.
-const jobFunctionCheck = requestCheck(
-  CreateWorkflowJobFunctionRequestSchema,
-  (item: HasName, results) => {
-    const { creates, updates } = results.workflow.changeSet;
-    const workspaceId = creates[0]?.workspaceId ?? updates[0]?.workspaceId;
-    if (!workspaceId) {
-      return undefined;
-    }
-    return { workspaceId, jobFunctionName: item.name, scriptRef: item.name };
-  },
-  { action: "create" },
-);
-
 const applicationUpdateCheck = requestCheck(
   UpdateApplicationRequestSchema,
   (item: ManagedChangeSetOf<"application">["unchanged"][number]) => withoutCors(item.request),
@@ -354,9 +340,8 @@ export const REQUEST_CHECKS = {
     ],
   },
   workflow_job_function: {
-    creates: [jobFunctionCheck],
-    updates: [jobFunctionCheck],
-    unchanged: [jobFunctionCheck],
+    creates: [requestCheck(CreateWorkflowJobFunctionRequestSchema, (item) => item.request)],
+    updates: [requestCheck(UpdateWorkflowJobFunctionRequestSchema, (item) => item.request)],
   },
   workflow_job_function_execution_policy: {
     creates: [executionPolicyCreateCheck],
