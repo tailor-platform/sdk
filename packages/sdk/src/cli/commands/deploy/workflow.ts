@@ -2,6 +2,7 @@ import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   type CreateWorkflowJobFunctionRequestSchema,
+  type CreateWorkflowJobFunctionResponse,
   type CreateWorkflowRequestSchema,
   UpdateWorkflowRequestSchema,
 } from "@tailor-platform/tailor-proto/workflow_pb";
@@ -184,16 +185,21 @@ async function registerJobFunctions(
   client: OperatorClient,
   jobFunctionChanges: JobFunctionChanges,
 ): Promise<JobFunctionVersions> {
-  const register = async (item: PlannedJobFunction, isExisting: boolean) => {
-    const response = isExisting
-      ? await client.updateWorkflowJobFunction(item.request)
-      : await client.createWorkflowJobFunction(item.request);
+  const register = async (
+    item: PlannedJobFunction,
+    sent: Promise<Pick<CreateWorkflowJobFunctionResponse, "jobFunction">>,
+  ) => {
+    const response = await sent;
     await writeMetadataLabels(client, item.metaRequest);
     return { jobName: item.name, version: response.jobFunction?.version };
   };
   const results = await Promise.all([
-    ...jobFunctionChanges.creates.map((item) => register(item, false)),
-    ...jobFunctionChanges.updates.map((item) => register(item, true)),
+    ...jobFunctionChanges.creates.map((item) =>
+      register(item, client.createWorkflowJobFunction(item.request)),
+    ),
+    ...jobFunctionChanges.updates.map((item) =>
+      register(item, client.updateWorkflowJobFunction(item.request)),
+    ),
   ]);
 
   const jobFunctionVersions: JobFunctionVersions = {};
@@ -802,7 +808,7 @@ type WorkflowDisplayEntry = GroupedDisplayEntry;
 /**
  * Format workflow changes for grouped dry-run display.
  * @param changeSet - Workflow changes
- * @param workflowJobFunctionChanges - Related function registry changes for workflow jobs
+ * @param workflowJobChanges - Related function registry changes for workflow jobs
  * @param jobFunctionDeletes - Planned workflow job function deletes
  * @returns Display entries for workflow output
  */
@@ -811,7 +817,7 @@ export function formatWorkflowChangeEntries(
     ChangeSet<CreateWorkflow, UpdateWorkflow, DeleteWorkflow>,
     "creates" | "updates" | "deletes" | "replaces"
   >,
-  workflowJobFunctionChanges: RelatedFunctionRegistryChanges,
+  workflowJobChanges: RelatedFunctionRegistryChanges,
   jobFunctionDeletes: ReadonlyArray<DeleteWorkflowJobFunction>,
 ): WorkflowDisplayEntry[] {
   const jobFunctionRegistryNames = new Set(
@@ -823,10 +829,8 @@ export function formatWorkflowChangeEntries(
       "workflow",
       changeSet,
       {
-        ...workflowJobFunctionChanges,
-        deletes: workflowJobFunctionChanges.deletes.filter(
-          (item) => !isJobFunctionRegistryDelete(item),
-        ),
+        ...workflowJobChanges,
+        deletes: workflowJobChanges.deletes.filter((item) => !isJobFunctionRegistryDelete(item)),
       },
       (item) =>
         "usedJobNames" in item
@@ -844,7 +848,7 @@ export function formatWorkflowChangeEntries(
       {
         creates: [],
         updates: [],
-        deletes: workflowJobFunctionChanges.deletes.filter(isJobFunctionRegistryDelete),
+        deletes: workflowJobChanges.deletes.filter(isJobFunctionRegistryDelete),
         replaces: [],
       },
       (item) => [workflowJobFunctionName(item.name)],

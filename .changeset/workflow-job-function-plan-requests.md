@@ -2,4 +2,4 @@
 "@tailor-platform/sdk": patch
 ---
 
-`tailor deploy` no longer lists workflow job functions a second time while applying workflow changes.
+`tailor deploy` and `tailor tailordb migration test` no longer list workflow job functions a second time while applying workflow changes.
