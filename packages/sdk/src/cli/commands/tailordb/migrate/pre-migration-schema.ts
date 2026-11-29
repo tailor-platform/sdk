@@ -44,6 +44,7 @@ import {
   type FieldRuleInput,
   type PreMigrationField,
 } from "./field-change-rules";
+import { evaluateIndexChange } from "./index-change-model";
 import { collectNestedMemberChanges, getNestedMember } from "./nested-members";
 import { applyDiffToSnapshot, isBreakingIndexChange } from "./snapshot";
 import {
@@ -478,12 +479,17 @@ function relaxIndexesForPreMigration<I>(
   toIndex: (config: SnapshotIndexConfig) => I,
 ): void {
   for (const [indexName, change] of typeIndexChanges) {
-    if (change.kind === "index_added") {
-      delete indexes[indexName];
-      continue;
-    }
-    if (change.kind === "index_modified") {
-      defineRecordEntry(indexes, indexName, toIndex(change.before));
+    if (change.kind !== "index_added" && change.kind !== "index_modified") continue;
+    const before = change.kind === "index_modified" ? change.before : undefined;
+    switch (evaluateIndexChange(before, change.after).relax) {
+      case "withhold":
+        delete indexes[indexName];
+        break;
+      case "previous":
+        if (before) defineRecordEntry(indexes, indexName, toIndex(before));
+        break;
+      case "target":
+        break;
     }
   }
 }

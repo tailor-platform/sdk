@@ -1,6 +1,38 @@
 import * as c from "@toiroakr/chisel";
-import { IN_PLACE_TYPE_CHANGES } from "./field-type-change";
 import type { SnapshotFieldConfig } from "./snapshot-types";
+
+/**
+ * Scalar type changes whose complete source domain is accepted by the target
+ * representation without relying on per-row index recreation.
+ *
+ * The whole source domain has to cast, not just the values present when the
+ * script runs: the field keeps its previous type until the post-migration
+ * phase, so an application can still write any value the source type allows
+ * after the script has passed over the table. A pair that needs the script to
+ * rewrite values first — `string` to `integer`, say, where `"abc"` never
+ * casts — would fail that late write at the post-migration phase.
+ *
+ * Values must also read back with their meaning intact. Date, datetime, and
+ * time values are not stored in the textual form they were written in, so
+ * converting them to or from another type reads back as a different instant;
+ * those pairs stay off this list even though the platform accepts the schema
+ * change.
+ *
+ * Keep this list deliberately narrow. Pair-specific platform experiments can
+ * extend it once both indexed and unindexed read paths have been verified.
+ */
+export const IN_PLACE_TYPE_CHANGES: ReadonlySet<string> = new Set([
+  "boolean:string",
+  "decimal:float",
+  "decimal:string",
+  "enum:string",
+  "float:decimal",
+  "float:string",
+  "integer:decimal",
+  "integer:float",
+  "integer:string",
+  "uuid:string",
+]);
 
 const KeyField = c.variants("kind", {
   id: c.object({}),
@@ -98,24 +130,29 @@ function changesForeignKeyTarget(before: FieldTerm, after: FieldTerm): Rule {
     );
 }
 
-function inPlaceTypeChange(before: FieldTerm, after: FieldTerm): Rule {
+function inPlaceTypeChangeOf(before: FieldTerm, after: FieldTerm): Rule {
   const pairs = [...IN_PLACE_TYPE_CHANGES].map((pair) => {
     const [from = "", to = ""] = pair.split(":");
     return before.type.$eq(from).$and(after.type.$eq(to));
   });
-  return before.array
-    .$eq(false)
-    .$and(after.array.$eq(false))
-    .$and(before.type.$ne("nested"))
-    .$and(after.type.$ne("nested"))
-    .$and(before.serial.$eq(false))
-    .$and(after.serial.$eq(false))
-    .$and(before.vector.$eq(false))
-    .$and(after.vector.$eq(false))
-    .$and(before.foreignKey.$eq(false))
-    .$and(after.foreignKey.$eq(false))
-    .$and(any(pairs))
-    .$and(before.unique.$eq(false).$or(after.type.$ne("decimal")).$or(before.type.$ne("float")));
+  return (
+    before.array
+      .$eq(false)
+      .$and(after.array.$eq(false))
+      .$and(before.type.$ne("nested"))
+      .$and(after.type.$ne("nested"))
+      .$and(before.serial.$eq(false))
+      .$and(after.serial.$eq(false))
+      .$and(before.vector.$eq(false))
+      .$and(after.vector.$eq(false))
+      .$and(before.foreignKey.$eq(false))
+      .$and(after.foreignKey.$eq(false))
+      .$and(any(pairs))
+      // Rounding a float to the target scale can merge two distinct values. A field that is already
+      // unique gets no generated dedupe script, so the collision would fail the constraint after the
+      // migration instead of surfacing while it can still be resolved.
+      .$and(before.unique.$eq(false).$or(after.type.$ne("decimal")).$or(before.type.$ne("float")))
+  );
 }
 
 function verdict(breaks: Rule, unsupported: Rule): c.Expression<Verdict> {
@@ -244,7 +281,7 @@ export const fieldChangeRules = c.implement(fieldChange, {
           breaks: {
             typeChanged: verdict(
               before.type.$ne(after.type),
-              nestedMember.$eq(true).$or(inPlaceTypeChange(before, after).$not()),
+              nestedMember.$eq(true).$or(inPlaceTypeChangeOf(before, after).$not()),
             ),
             arrayChanged: c.choose(before.array.$ne(after.array), "unsupported" as const, none),
             foreignKeyRetargeted: verdict(
@@ -295,6 +332,27 @@ export const fieldChangeRules = c.implement(fieldChange, {
 });
 
 export type FieldChangeOutcome = c.Infer<typeof FieldChangeOutcome>;
+
+const InPlaceChange = c.variants("kind", {
+  change: c.object({ before: RuleField, after: RuleField }),
+});
+
+/** Whether a field's type can change in one phased migration, with no expand-contract. */
+export const inPlaceTypeChange = c.behavior("in-place type change", {
+  input: InPlaceChange,
+  result: c.boolean(),
+  effects: c.variants("kind", {}),
+});
+
+/** The rule production code judges a type change by, the one `fieldChangeRules` reads too. */
+export const inPlaceTypeChangeRules = c.implement(inPlaceTypeChange, {
+  cases: {
+    change: c.model("in-place type change", ({ before, after }) => ({
+      result: c.choose(inPlaceTypeChangeOf(before, after), true, false),
+      effects: [],
+    })),
+  },
+});
 
 function ruleField(config: SnapshotFieldConfig): RuleField {
   return {
@@ -355,4 +413,21 @@ function renamedTargetOf(
 ): c.Infer<typeof RenamedTarget> {
   const table = typeRenameTargets?.get(before.foreignKeyType ?? "");
   return table === undefined ? { kind: "none" } : { kind: "to", table };
+}
+
+/**
+ * Whether a field's type can change in one phased migration, as `inPlaceTypeChange` answers.
+ * @param before - Previous field configuration
+ * @param after - Target field configuration
+ * @returns Whether the migration can normalize data before applying the type
+ */
+export function supportsInPlaceTypeChange(
+  before: SnapshotFieldConfig,
+  after: SnapshotFieldConfig,
+): boolean {
+  return c.performSync(inPlaceTypeChangeRules, {
+    kind: "change",
+    before: ruleField(before),
+    after: ruleField(after),
+  }).result;
 }

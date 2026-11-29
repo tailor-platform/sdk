@@ -12,6 +12,7 @@ import {
   SCHEMA_SNAPSHOT_VERSION,
 } from "./diff-calculator";
 import { collectBreakingFieldChanges } from "./field-change-rules";
+import { evaluateIndexChange } from "./index-change-model";
 import { areOwnFieldConfigsDifferent, collectNestedMemberChanges } from "./nested-members";
 import {
   assertValidFieldRenames,
@@ -299,26 +300,15 @@ export function isBreakingIndexChange(
   oldIndex: SnapshotIndexConfig | undefined,
   newIndex: SnapshotIndexConfig | undefined,
 ): BreakingChangeInfo | null {
-  if (!newIndex || !(newIndex.unique ?? false)) return null;
-
-  // Unique index added, or unique constraint added to an existing index
-  if (!oldIndex || !(oldIndex.unique ?? false)) {
-    return {
-      tableName,
-      reason: `Unique constraint added to index "${indexName}"`,
-    };
+  if (!newIndex) return null;
+  switch (evaluateIndexChange(oldIndex, newIndex).breaks) {
+    case "none":
+      return null;
+    case "uniqueAdded":
+      return { tableName, reason: `Unique constraint added to index "${indexName}"` };
+    case "uniqueFieldsChanged":
+      return { tableName, reason: `Unique index fields changed on index "${indexName}"` };
   }
-
-  // Unique index re-pointed at a different field set: the old constraint is
-  // dropped and a new one enforced, so duplicates are just as possible.
-  if (JSON.stringify(oldIndex.fields.toSorted()) !== JSON.stringify(newIndex.fields.toSorted())) {
-    return {
-      tableName,
-      reason: `Unique index fields changed on index "${indexName}"`,
-    };
-  }
-
-  return null;
 }
 
 /**
