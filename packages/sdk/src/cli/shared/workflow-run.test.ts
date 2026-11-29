@@ -33,8 +33,6 @@ vi.mock(import("#/cli/shared/logger"), async (importOriginal) => {
 
 vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),
-  resourceTrn: (workspaceId: string, kind: string, name: string) =>
-    `trn:v1:workspace:${workspaceId}:${kind}:${name}`,
   writeMetadataLabelsDirect: vi.fn(),
 }));
 

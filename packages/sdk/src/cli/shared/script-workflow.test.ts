@@ -9,6 +9,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   sdkManagedLabelKey,
   sdkManagedLabelValue,
+  sdkNameLabelKey,
   writeMetadataLabelsDirect,
 } from "#/cli/commands/deploy/label";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
@@ -34,8 +35,6 @@ vi.mock(import("#/cli/shared/logger"), async (importOriginal) => {
 
 vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),
-  resourceTrn: (workspaceId: string, kind: string, name: string) =>
-    `trn:v1:workspace:${workspaceId}:${kind}:${name}`,
   writeMetadataLabelsDirect: vi.fn(),
 }));
 
@@ -129,17 +128,30 @@ const baseOptions = {
 };
 
 describe("withScriptWorkflow", () => {
-  test("labels the resources as the workspace's when no application owns them", async () => {
+  test.each([
+    {
+      owner: "the workspace's when no application owns them",
+      appName: undefined,
+      key: sdkManagedLabelKey,
+      value: sdkManagedLabelValue,
+    },
+    {
+      owner: "the application's when one owns them",
+      appName: "my-app",
+      key: sdkNameLabelKey,
+      value: "my-app",
+    },
+  ])("labels the resources as $owner", async ({ appName, key, value }) => {
     const { client } = createMockClient({ result: '{"success":true}' });
 
-    await withScriptWorkflow({ ...baseOptions, appName: undefined, client }, async (run) => {
+    await withScriptWorkflow({ ...baseOptions, appName, client }, async (run) => {
       await run({});
     });
 
     const writes = vi.mocked(writeMetadataLabelsDirect).mock.calls.map(([, write]) => write);
     expect(writes).toHaveLength(3);
     for (const write of writes) {
-      expect(write.labels).toHaveProperty(sdkManagedLabelKey, sdkManagedLabelValue);
+      expect(write.labels).toHaveProperty(key, value);
     }
   });
 

@@ -56,13 +56,6 @@ import type { MigrationRunEvent } from "./migration-workflow";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
 
-// Mock label.ts for resourceTrn
-vi.mock("../label", async (importOriginal) => ({
-  ...(await importOriginal()),
-  resourceTrn: (workspaceId: string, kind: string, name: string) =>
-    `trn:v1:workspace:${workspaceId}:${kind}:${name}`,
-}));
-
 // Mock logger to suppress output during tests
 vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   ...(await importOriginal()),
