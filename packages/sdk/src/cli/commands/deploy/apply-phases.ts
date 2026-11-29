@@ -358,17 +358,9 @@ async function applyRemainingResourcesHoldingMaintenanceMode(
         );
       });
 
-      await withSpan("apply.deleteSubgraphResources", async () => {
-        await forEachDeployment(deployments, (d) =>
-          applyPipeline(applyClient, d.pipeline, "delete-resources"),
-        );
-        await forEachDeployment(deployments, (d) =>
-          applyAuth(applyClient, d.auth, "delete-resources"),
-        );
-        await forEachDeployment(deployments, (d) =>
-          applyIdP(applyClient, d.idp, "delete-resources"),
-        );
-      });
+      await withSpan("apply.deleteSubgraphResources", () =>
+        deleteInOrder(applyClient, deployments, SUBGRAPH_RESOURCE_DELETES),
+      );
 
       await withSpan("apply.createUpdateApplication", async () => {
         await forEachDeployment(deployments, async (d) => {
@@ -397,45 +389,109 @@ async function applyRemainingResourcesHoldingMaintenanceMode(
     recordDroppedOnAppLabels(droppedOnAppLabels),
   );
 
-  await withSpan("apply.deleteDependentServices", async () => {
-    await forEachDeployment(deployments, (d) => applyWorkflow(client, d.workflow, "delete"));
-    await forEachDeployment(deployments, (d) =>
-      applyWorkflowJobFunctionExecutionPolicy(client, d.workflowExecutionPolicy, "delete"),
-    );
-    await forEachDeployment(deployments, (d) => applyExecutor(client, d.executor, "delete"));
-    await forEachDeployment(deployments, (d) =>
-      applyStaticWebsite(client, d.staticWebsite, "delete"),
-    );
-    await forEachDeployment(deployments, (d) => applyAIGateway(client, d.aiGateway, "delete"));
-    await forEachDeployment(deployments, (d) =>
-      applyTailorDBReplication(client, d.tailorDBReplication, "delete"),
-    );
-    await forEachDeployment(deployments, (d) =>
-      applySecretManager(client, d.secretManager, "delete", d.application),
-    );
-  });
-
-  await withSpan("apply.deleteApplication", async () => {
-    await forEachDeployment(deployments, (d) => applyApplication(client, d.app, "delete"));
-  });
-
-  await withSpan("apply.deleteSubgraphServices", async () => {
-    await forEachDeployment(deployments, (d) =>
-      applyPipeline(client, d.pipeline, "delete-services"),
-    );
-    await forEachDeployment(deployments, (d) => applyAuth(client, d.auth, "delete-services"));
-    await forEachDeployment(deployments, (d) => applyIdP(client, d.idp, "delete-services"));
-    await forEachDeployment(deployments, (d) =>
-      applyTailorDB(client, d.tailorDB, "delete-services"),
-    );
-  });
-
-  await withSpan("apply.cleanup", async () => {
-    await forEachDeployment(deployments, (d) =>
-      applyFunctionRegistry(client, d.functionRegistry, "delete"),
-    );
-  });
+  for (const { kinds, inSpan } of DELETION_WINDOWS) {
+    await inSpan(() => deleteInOrder(client, deployments, PLAN_DELETES, kinds));
+  }
   return maintenance;
+}
+
+type PlanKind = keyof PlanResults;
+
+type PlanDelete = (client: OperatorClient, plans: PlanResults) => Promise<unknown>;
+
+const PLAN_DELETES: Record<PlanKind, PlanDelete> = {
+  workflow: (client, plans) => applyWorkflow(client, plans.workflow, "delete"),
+  workflowExecutionPolicy: (client, plans) =>
+    applyWorkflowJobFunctionExecutionPolicy(client, plans.workflowExecutionPolicy, "delete"),
+  executor: (client, plans) => applyExecutor(client, plans.executor, "delete"),
+  staticWebsite: (client, plans) => applyStaticWebsite(client, plans.staticWebsite, "delete"),
+  aiGateway: (client, plans) => applyAIGateway(client, plans.aiGateway, "delete"),
+  tailorDBReplication: (client, plans) =>
+    applyTailorDBReplication(client, plans.tailorDBReplication, "delete"),
+  app: (client, plans) => applyApplication(client, plans.app, "delete"),
+  pipeline: (client, plans) => applyPipeline(client, plans.pipeline, "delete-services"),
+  auth: (client, plans) => applyAuth(client, plans.auth, "delete-services"),
+  idp: (client, plans) => applyIdP(client, plans.idp, "delete-services"),
+  tailorDB: (client, plans) => applyTailorDB(client, plans.tailorDB, "delete-services"),
+  functionRegistry: (client, plans) =>
+    applyFunctionRegistry(client, plans.functionRegistry, "delete"),
+  secretManager: (client, plans) => applySecretManager(client, plans.secretManager, "delete"),
+};
+
+/** Deletes of the resources in a service, which must finish before the service's delete. */
+const SUBGRAPH_RESOURCE_DELETES: Partial<Record<PlanKind, PlanDelete>> = {
+  pipeline: (client, plans) => applyPipeline(client, plans.pipeline, "delete-resources"),
+  auth: (client, plans) => applyAuth(client, plans.auth, "delete-resources"),
+  idp: (client, plans) => applyIdP(client, plans.idp, "delete-resources"),
+};
+
+/**
+ * Remove runs these right before a kind's delete; deploy runs them earlier, and its TailorDB
+ * migration deletes tables.
+ */
+const REMOVAL_PRE_DELETES: Partial<Record<PlanKind, PlanDelete>> = {
+  tailorDBReplication: (client, plans) =>
+    applyTailorDBReplication(client, plans.tailorDBReplication, "prepare"),
+  ...SUBGRAPH_RESOURCE_DELETES,
+  tailorDB: (client, plans) => applyTailorDB(client, plans.tailorDB, "delete-resources"),
+};
+
+type DeletionWindow = {
+  kinds: ReadonlyArray<PlanKind>;
+  inSpan: (deletes: () => Promise<void>) => Promise<void>;
+};
+
+/**
+ * Deploy and remove delete in this order, so a kind goes after every kind whose resources can
+ * use it.
+ */
+const DELETION_WINDOWS: ReadonlyArray<DeletionWindow> = [
+  {
+    kinds: [
+      "workflow",
+      "workflowExecutionPolicy",
+      "executor",
+      "staticWebsite",
+      "aiGateway",
+      "tailorDBReplication",
+    ],
+    inSpan: (deletes) => withSpan("apply.deleteDependentServices", deletes),
+  },
+  { kinds: ["app"], inSpan: (deletes) => withSpan("apply.deleteApplication", deletes) },
+  {
+    kinds: ["pipeline", "auth", "idp", "tailorDB"],
+    inSpan: (deletes) => withSpan("apply.deleteSubgraphServices", deletes),
+  },
+  {
+    kinds: ["functionRegistry", "secretManager"],
+    inSpan: (deletes) => withSpan("apply.cleanup", deletes),
+  },
+];
+
+const DELETION_ORDER = DELETION_WINDOWS.flatMap(({ kinds }) => kinds);
+
+async function deleteInOrder(
+  client: OperatorClient,
+  deployments: ReadonlyArray<PlannedDeployment>,
+  deletes: Partial<Record<PlanKind, PlanDelete>>,
+  kinds: ReadonlyArray<PlanKind> = DELETION_ORDER,
+): Promise<void> {
+  for (const kind of kinds) {
+    const apply = deletes[kind];
+    if (apply) await forEachDeployment(deployments, (d) => apply(client, d));
+  }
+}
+
+/**
+ * Delete every planned resource of an application being removed, in the order deploy deletes.
+ * @param client - Operator client instance
+ * @param plans - Plans of the application's resources, planned for removal
+ */
+export async function applyRemovalPlans(client: OperatorClient, plans: PlanResults): Promise<void> {
+  for (const kind of DELETION_ORDER) {
+    await REMOVAL_PRE_DELETES[kind]?.(client, plans);
+    await PLAN_DELETES[kind](client, plans);
+  }
 }
 
 /**

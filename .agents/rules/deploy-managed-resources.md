@@ -48,9 +48,15 @@ consumer below; the guard named with it fails while one is missing.
 
 ## Per plan kind
 
-- `apply-phases.ts` — apply the plan in a create-update phase and a delete phase. Guard:
-  `apply-phases.test.ts`'s `PLAN_MARKERS` (`satisfies Record<keyof PlanResults, string>`).
-- `remove.ts` — add the plan to `plans` (`satisfies PlanResults`) and its `delete` apply calls.
+- `apply-phases.ts` — apply the plan in a create-update phase, add its delete to `PLAN_DELETES`,
+  and list the kind in a `DELETION_WINDOWS` window after every kind whose resources can use it;
+  deploy and remove both delete in that order. Put a delete that must finish before the kind's
+  own, such as of the resources inside a service, in `SUBGRAPH_RESOURCE_DELETES` or
+  `REMOVAL_PRE_DELETES`. Guards: `PLAN_DELETES`'s `Record<keyof PlanResults, PlanDelete>` type,
+  `apply-phases.test.ts`'s `PLAN_MARKERS` (`satisfies Record<keyof PlanResults, string>`), and the
+  full call orders in `apply-phases.test.ts` and `remove.test.ts`, which also fail on a kind
+  listed twice.
+- `remove.ts` — add the plan to `plans` (`satisfies PlanResults`); `applyRemovalPlans` deletes it.
   Guard: `remove.test.ts`'s `APPLY_BY_PLAN`.
 - `deploy.ts`'s `REUSABLE_ON_REBUILD_KINDS` (and `ReusablePlanKind` in `apply-phases.ts`) — add
   the kind when its plan embeds neither `env` nor this run's bundle content, so the conditional

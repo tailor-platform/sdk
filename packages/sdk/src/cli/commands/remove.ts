@@ -1,36 +1,27 @@
 import { z } from "zod";
-import { applyAIGateway, planAIGateway } from "#/cli/commands/deploy/aigateway";
+import { planAIGateway } from "#/cli/commands/deploy/aigateway";
 import { findAppIdLock, resolveLockedAppIds } from "#/cli/commands/deploy/app-id-lock";
-import { applyApplication, planApplication } from "#/cli/commands/deploy/application";
-import { applyAuth, planAuth } from "#/cli/commands/deploy/auth";
+import { planApplication } from "#/cli/commands/deploy/application";
+import { applyRemovalPlans, type PlanResults } from "#/cli/commands/deploy/apply-phases";
+import { planAuth } from "#/cli/commands/deploy/auth";
 import { warnMissingAppId } from "#/cli/commands/deploy/config-id-injector";
 import { deployApplicationOf } from "#/cli/commands/deploy/deploy-application";
-import { applyExecutor, planExecutor } from "#/cli/commands/deploy/executor";
-import {
-  applyFunctionRegistry,
-  planFunctionRegistry,
-} from "#/cli/commands/deploy/function-registry";
-import { applyIdP, planIdP } from "#/cli/commands/deploy/idp";
+import { planExecutor } from "#/cli/commands/deploy/executor";
+import { planFunctionRegistry } from "#/cli/commands/deploy/function-registry";
+import { planIdP } from "#/cli/commands/deploy/idp";
 import { applicationOwner } from "#/cli/commands/deploy/label";
 import { MANAGED_RESOURCES } from "#/cli/commands/deploy/managed-resources";
-import { applyPipeline, planPipeline } from "#/cli/commands/deploy/resolver";
+import { planPipeline } from "#/cli/commands/deploy/resolver";
 import { assertResourcesNotInUse } from "#/cli/commands/deploy/resources-in-use";
-import { applySecretManager, planSecretManager } from "#/cli/commands/deploy/secret-manager";
+import { planSecretManager } from "#/cli/commands/deploy/secret-manager";
 import {
-  applyStaticWebsite,
   assertStaticWebsiteDeletesNotOffered,
   planStaticWebsite,
 } from "#/cli/commands/deploy/staticwebsite";
-import {
-  applyTailorDBReplication,
-  planTailorDBReplication,
-} from "#/cli/commands/deploy/tailordb-replication";
-import { applyTailorDB, planTailorDB } from "#/cli/commands/deploy/tailordb/index";
-import { applyWorkflow, planWorkflow } from "#/cli/commands/deploy/workflow";
-import {
-  applyWorkflowJobFunctionExecutionPolicy,
-  planWorkflowJobFunctionExecutionPolicy,
-} from "#/cli/commands/deploy/workflow-execution-policy";
+import { planTailorDBReplication } from "#/cli/commands/deploy/tailordb-replication";
+import { planTailorDB } from "#/cli/commands/deploy/tailordb/index";
+import { planWorkflow } from "#/cli/commands/deploy/workflow";
+import { planWorkflowJobFunctionExecutionPolicy } from "#/cli/commands/deploy/workflow-execution-policy";
 import { type Application, defineApplication } from "#/cli/services/application";
 import {
   confirmationArgs,
@@ -53,7 +44,6 @@ import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
 import ml from "#/utils/multiline";
-import type { PlanResults } from "#/cli/commands/deploy/apply-phases";
 import type { ManagedResourceType } from "#/cli/commands/deploy/managed-resource-type";
 import type { PlanContext } from "#/cli/commands/deploy/types";
 
@@ -225,25 +215,7 @@ async function execRemove(
     await confirm();
   }
 
-  // Apply deletions in reverse order of dependencies
-  await applyWorkflow(client, plans.workflow, "delete");
-  await applyWorkflowJobFunctionExecutionPolicy(client, plans.workflowExecutionPolicy, "delete");
-  await applyExecutor(client, plans.executor, "delete");
-  await applyStaticWebsite(client, plans.staticWebsite, "delete");
-  await applyAIGateway(client, plans.aiGateway, "delete");
-  await applyTailorDBReplication(client, plans.tailorDBReplication, "prepare");
-  await applyTailorDBReplication(client, plans.tailorDBReplication, "delete");
-  await applyApplication(client, plans.app, "delete");
-  await applyPipeline(client, plans.pipeline, "delete-resources");
-  await applyPipeline(client, plans.pipeline, "delete-services");
-  await applyAuth(client, plans.auth, "delete-resources");
-  await applyAuth(client, plans.auth, "delete-services");
-  await applyIdP(client, plans.idp, "delete-resources");
-  await applyIdP(client, plans.idp, "delete-services");
-  await applyTailorDB(client, plans.tailorDB, "delete-resources");
-  await applyTailorDB(client, plans.tailorDB, "delete-services");
-  await applyFunctionRegistry(client, plans.functionRegistry, "delete");
-  await applySecretManager(client, plans.secretManager, "delete");
+  await applyRemovalPlans(client, plans);
 
   return { removed: true, leftBehind };
 }
