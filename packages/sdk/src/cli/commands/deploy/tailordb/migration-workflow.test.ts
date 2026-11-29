@@ -48,7 +48,6 @@ vi.mock("../label", async (importOriginal) => ({
   resourceTrn: (workspaceId: string, kind: string, name: string) =>
     `trn:v1:workspace:${workspaceId}:${kind}:${name}`,
   writeMetadataLabelsDirect: vi.fn(),
-  buildMetaRequest: vi.fn(async (params: unknown) => params),
 }));
 
 const invoker = { namespace: "auth", machineUserName: "migrator" } as AuthInvoker;
