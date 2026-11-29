@@ -427,7 +427,7 @@ const SUBGRAPH_RESOURCE_DELETES: Partial<Record<PlanKind, PlanDelete>> = {
 
 /**
  * Remove runs these right before a kind's delete; deploy runs them earlier, and its TailorDB
- * migration deletes tables.
+ * create-update deletes tables.
  */
 const REMOVAL_PRE_DELETES: Partial<Record<PlanKind, PlanDelete>> = {
   tailorDBReplication: (client, plans) =>
@@ -483,7 +483,8 @@ async function deleteInOrder(
 }
 
 /**
- * Delete every planned resource of an application being removed, in the order deploy deletes.
+ * Delete every planned resource of an application being removed: each kind in the order deploy
+ * deletes kinds, right after its removal-only deletes.
  * @param client - Operator client instance
  * @param plans - Plans of the application's resources, planned for removal
  */
