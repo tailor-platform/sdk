@@ -541,12 +541,11 @@ describe("TailorDBType type error message tests", () => {
   });
 
   test("failed duplicate-guarded calls can be retried", () => {
-    const retryable = db.table("RetryableHookedUser", { name: db.string() });
+    const retryable = db.table("RetryableUser", { name: db.string() });
 
-    retryable.hooks({ create: ({ input }) => ({ name: input.name }) });
-    expect(() => {
-      retryable.hooks({ update: ({ input }) => ({ name: input.name ?? "" }) });
-    }).toThrow(".hooks() has already been set");
+    expect(() => retryable.replication(null as never)).toThrow(TypeError);
+    expect(() => retryable.replication({})).not.toThrow();
+    expect(() => retryable.replication({})).toThrow(".replication() has already been set");
   });
 });
 
@@ -1662,15 +1661,15 @@ describe("TailorDBType does not mutate shared fields", () => {
   test("type.validate() does not mutate the shared field", () => {
     const sharedField = db.string();
 
-    const typeA = db.table("TypeA", {
-      email: sharedField.validate(({ value }) =>
-        !value.includes("@") ? "Invalid email" : undefined,
-      ),
+    const typeA = db.table("TypeA", { email: sharedField }).validate(({ newRecord }, issues) => {
+      if (!newRecord.email.includes("@")) {
+        issues("email", "Invalid email");
+      }
     });
     const typeB = db.table("TypeB", { email: sharedField });
 
-    expect(typeA.fields.email.metadata.validate).toBeDefined();
-    expect(typeB.fields.email.metadata.validate).toBeUndefined();
+    expect(typeA.metadata.typeValidate).toBeDefined();
+    expect(typeB.metadata.typeValidate).toBeUndefined();
     expect(sharedField.metadata.validate).toBeUndefined();
   });
 
@@ -1723,8 +1722,11 @@ describe("TailorDBField clone tests", () => {
   test("cloned field is independent from original", () => {
     const original = db.string().description("original");
     const cloned = original.clone();
+    const indexed = cloned.index();
 
-    // Modifying cloned should not affect original
+    expect(indexed.metadata.index).toBe(true);
+    expect(cloned.metadata.index).toBeUndefined();
+    expect(original.metadata.index).toBeUndefined();
     expect(cloned.metadata.description).toBe("original");
     expect(original.metadata.description).toBe("original");
   });
