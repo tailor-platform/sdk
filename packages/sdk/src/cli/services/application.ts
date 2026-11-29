@@ -27,8 +27,7 @@ import {
   type BundleWorkflowJobsResult,
 } from "#/cli/services/workflow/bundler";
 import { createWorkflowService, type WorkflowService } from "#/cli/services/workflow/service";
-import { buildOptionsOf, projectSourcesOf } from "#/cli/shared/build-options";
-import { resolveBundleLogLevel } from "#/cli/shared/bundle-log-level";
+import { bundleSettingsOf } from "#/cli/shared/build-options";
 import {
   type ApplicationEnv,
   resolveStaticWebsiteUrlsInEnv,
@@ -44,14 +43,10 @@ import { effectiveDateDefault } from "#/cli/shared/date-default";
 import { getDistDir } from "#/cli/shared/dist-dir";
 import { CLIError } from "#/cli/shared/errors";
 import { idpConfigList, isIdpConfigList } from "#/cli/shared/idp-config";
-import { resolveInlineSourcemap } from "#/cli/shared/inline-sourcemap";
 import { logger } from "#/cli/shared/logger";
 import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
 import { buildStartContext, type StartContext } from "#/cli/shared/start-context";
-import {
-  createTsconfigLookupCache,
-  type TsconfigLookupCache,
-} from "#/cli/shared/tsconfig-paths-plugin";
+import { createTsconfigLookupCache } from "#/cli/shared/tsconfig-paths-plugin";
 import {
   assertUniqueDefinitionNames,
   configInvalidError,
@@ -62,7 +57,6 @@ import {
   type AppConfig,
   type ExecutorServiceInput,
   type HttpAdapterServiceInput,
-  type LogLevel,
   type ResolverServiceInput,
   type WorkflowServiceConfig,
   type WorkspaceSettings,
@@ -94,7 +88,6 @@ import type { BundleCache } from "#/cli/cache/bundle-cache";
 import type { BundledScripts } from "#/cli/commands/deploy/function-registry-types";
 import type { FunctionBundleSettings } from "#/cli/services/function-bundle";
 import type { SdkBuilderAnnotationCache } from "#/cli/shared/sdk-builder-pure-plugin";
-import type { ProjectSourcesFilter } from "#/cli/shared/sourcemap-sources";
 import type { TailorDBServiceInput } from "#/configure/services/tailordb/types";
 import type {
   TailorDBReplication,
@@ -168,16 +161,9 @@ export type Application = ConfigServices & {
  * dependency, kept so a later call passing `previous` can rebundle only
  * workflow jobs and auth hooks without redoing this work.
  */
-interface ReusableBuildState {
-  readonly startContext: StartContext;
-  readonly tsconfigCache: TsconfigLookupCache;
-  readonly sdkBuilderAnnotationCache: SdkBuilderAnnotationCache;
-  readonly inlineSourcemap: boolean;
-  readonly inlineSourcemapDependencySources: boolean | string[];
-  readonly inlineSourcemapProjectSources: ProjectSourcesFilter;
-  readonly bundleLogLevel: LogLevel;
-  readonly kyselyTemporal: boolean;
-}
+type ReusableBuildState = {
+  readonly [K in Exclude<keyof EnvDependentBundleSettings, "cache">]: EnvDependentBundleSettings[K];
+};
 
 /**
  * Result of loading the application
@@ -1571,13 +1557,15 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   };
 
   // 9. Resolve bundle settings
-  const buildOptions = buildOptionsOf(settings);
-  const inlineSourcemap = resolveInlineSourcemap(buildOptions.inlineSourcemap);
-  const inlineSourcemapDependencySources = buildOptions.inlineSourcemapDependencySources ?? false;
-  const inlineSourcemapProjectSources = projectSourcesOf({ buildOptions, baseDir });
-  const bundleLogLevel = resolveBundleLogLevel(buildOptions.logLevel);
-  const dateDefault = effectiveDateDefault(settings);
-  const kyselyTemporal = pluginManager?.getPluginConfig(KyselyGeneratorID)?.temporal ?? false;
+  const reusableBuildState: ReusableBuildState = {
+    ...bundleSettingsOf({ config: settings, baseDir }),
+    startContext,
+    baseDir,
+    tsconfigCache,
+    sdkBuilderAnnotationCache,
+    kyselyTemporal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.temporal ?? false,
+  };
+  const bundleSettings = { ...reusableBuildState, cache: bundleCache };
 
   // Collect in-memory bundled scripts
   const bundledScripts: BundledScripts = {
@@ -1591,22 +1579,10 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   for (const pipeline of resolverResult.resolverServices) {
     await pipeline.loadResolvers();
     const resolverBundles = await bundleResolvers({
+      ...bundleSettings,
       namespace: pipeline.namespace,
       files: Object.keys(pipeline.resolvers),
-      baseDir,
       defaultPermission: pipeline.defaultPermission,
-      startContext,
-      cache: bundleCache,
-      inlineSourcemap,
-      inlineSourcemapDependencySources,
-      inlineSourcemapProjectSources,
-      bundleLogLevel,
-      bundleTreeshake: buildOptions.treeshake,
-      tsconfigCache,
-      sdkBuilderAnnotationCache,
-      allowedRuntimeGlobals: buildOptions.allowedRuntimeGlobals,
-      dateDefault,
-      kyselyTemporal,
     });
     for (const [name, code] of resolverBundles) {
       bundledScripts.resolvers.set(resolverBundleKey(pipeline.namespace, name), code);
@@ -1616,21 +1592,9 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   // 11. Bundle executors
   if (executorService) {
     bundledScripts.executors = await bundleExecutors({
+      ...bundleSettings,
       config: executorService.config,
-      startContext,
       additionalFiles: [...pluginExecutorFiles],
-      cache: bundleCache,
-      inlineSourcemap,
-      inlineSourcemapDependencySources,
-      inlineSourcemapProjectSources,
-      bundleLogLevel,
-      bundleTreeshake: buildOptions.treeshake,
-      baseDir,
-      tsconfigCache,
-      sdkBuilderAnnotationCache,
-      allowedRuntimeGlobals: buildOptions.allowedRuntimeGlobals,
-      dateDefault,
-      kyselyTemporal,
     });
   }
 
@@ -1639,21 +1603,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     source,
     services: { workflowService, authServices: authResult.authServices },
     resolved,
-    bundleSettings: {
-      startContext,
-      cache: bundleCache,
-      inlineSourcemap,
-      inlineSourcemapDependencySources,
-      inlineSourcemapProjectSources,
-      bundleLogLevel,
-      bundleTreeshake: buildOptions.treeshake,
-      baseDir,
-      tsconfigCache,
-      sdkBuilderAnnotationCache,
-      allowedRuntimeGlobals: buildOptions.allowedRuntimeGlobals,
-      dateDefault,
-      kyselyTemporal,
-    },
+    bundleSettings,
   });
   if (workflowBuildResult) {
     bundledScripts.workflowJobs = workflowBuildResult.bundledCode;
@@ -1672,9 +1622,9 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
       })),
       baseDir,
       bundleCache,
-      bundleLogLevel,
+      reusableBuildState.bundleLogLevel,
       tsconfigCache,
-      buildOptions.treeshake,
+      reusableBuildState.bundleTreeshake,
     );
   }
 
@@ -1719,16 +1669,7 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     workflowBuildResult,
     httpAdapterBuildResult,
     bundledScripts,
-    reusableBuildState: {
-      startContext,
-      tsconfigCache,
-      sdkBuilderAnnotationCache,
-      inlineSourcemap,
-      inlineSourcemapDependencySources,
-      inlineSourcemapProjectSources,
-      bundleLogLevel,
-      kyselyTemporal,
-    },
+    reusableBuildState,
   };
 }
 
@@ -1762,8 +1703,6 @@ async function reloadEnvDependentBundles(
   const { source, client, workspaceId, expectedLocalStaticWebsiteNames, bundleCache, previous } =
     params;
   const { services, reusableBuildState } = previous;
-  const { settings } = source;
-  const buildOptions = buildOptionsOf(settings);
 
   const resolved = await resolveEnv({
     source,
@@ -1778,14 +1717,7 @@ async function reloadEnvDependentBundles(
     source,
     services,
     resolved,
-    bundleSettings: {
-      ...reusableBuildState,
-      cache: bundleCache,
-      bundleTreeshake: buildOptions.treeshake,
-      baseDir: path.dirname(settings.path),
-      allowedRuntimeGlobals: buildOptions.allowedRuntimeGlobals,
-      dateDefault: effectiveDateDefault(settings),
-    },
+    bundleSettings: { ...reusableBuildState, cache: bundleCache },
     previousUsedJobs: previous.workflowBuildResult,
   });
   const bundledScripts: BundledScripts = {
