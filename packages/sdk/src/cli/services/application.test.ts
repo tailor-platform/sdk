@@ -27,6 +27,7 @@ import {
   loadApplication,
   loadWorkspace,
 } from "./application";
+import type { BundleCache } from "#/cli/cache/bundle-cache";
 import type { OperatorClient } from "#/cli/shared/client";
 
 describe("defineWorkspaceServices", () => {
@@ -1123,7 +1124,62 @@ export default createExecutor({
     expect(second.application.tailorDBServices).toBe(first.application.tailorDBServices);
     expect(second.reusableBuildState).toBe(first.reusableBuildState);
   });
+
+  test("bundles through the bundle cache each load passes", async () => {
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const workflowFile = path.join(tmpDir, "workflow.ts");
+    fs.writeFileSync(
+      workflowFile,
+      `
+import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
+
+export const mainJob = createWorkflowJob({ name: "main-job", body: () => "done" });
+
+export default createWorkflow({ name: "main-workflow", mainJob });
+`,
+    );
+    const executorFile = path.join(tmpDir, "executor.ts");
+    fs.writeFileSync(
+      executorFile,
+      `
+import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";
+
+export default createExecutor({
+  name: "webhook-executor",
+  trigger: incomingWebhookTrigger({ response: () => ({}) }),
+  operation: { kind: "function", body: () => {} },
 });
+`,
+    );
+    const config = {
+      ...defineConfig({
+        name: "testApp",
+        workflow: { files: [workflowFile] },
+        executor: { files: [executorFile] },
+      }),
+      path: path.join(tmpDir, "tailor.config.ts"),
+    };
+    const firstCache = recordingBundleCache();
+    const reloadCache = recordingBundleCache();
+
+    const first = await loadApplication({ config, bundleCache: firstCache.cache });
+    await loadApplication({ config, bundleCache: reloadCache.cache, previous: first });
+
+    expect(firstCache.saved).toEqual(["executor:webhook-executor", "workflow-job:main-job"]);
+    expect(reloadCache.saved).toEqual(["workflow-job:main-job"]);
+  });
+});
+
+function recordingBundleCache() {
+  const saved: string[] = [];
+  const cache: BundleCache = {
+    tryRestore: () => undefined,
+    save: (params) => {
+      saved.push(`${params.kind}:${params.name}`);
+    },
+  };
+  return { cache, saved };
+}
 
 describe("loadApplication kysely temporal", () => {
   const GATE = "__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL";

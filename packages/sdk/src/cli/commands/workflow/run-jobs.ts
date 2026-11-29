@@ -166,12 +166,11 @@ export async function bundleWorkflowRunJobs(
   };
 
   const { bundledCode } = await bundleWorkflowJobs({
-    ...bundleSettingsOf({ config, baseDir }),
+    ...bundleSettingsOf(config),
     allJobs,
     mainJobNames: [jobName],
     env: functionEnv(config, "workflow-job", filePath),
     startContext,
-    baseDir,
     tsconfigCache,
     kyselyTemporal: target.kyselyTemporal ?? false,
   });

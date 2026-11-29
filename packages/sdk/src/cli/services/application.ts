@@ -159,7 +159,8 @@ export type Application = ConfigServices & {
 /**
  * Intermediate state from loading a config's services that carries no `env`
  * dependency, kept so a later call passing `previous` can rebundle only
- * workflow jobs and auth hooks without redoing this work.
+ * workflow jobs and auth hooks without redoing this work. Unlike `Omit`, the
+ * mapping makes every key required, so building it sets each bundle setting.
  */
 type ReusableBuildState = {
   readonly [K in Exclude<keyof EnvDependentBundleSettings, "cache">]: EnvDependentBundleSettings[K];
@@ -1557,14 +1558,13 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
   };
 
   // 9. Resolve bundle settings
-  const reusableBuildState: ReusableBuildState = {
-    ...bundleSettingsOf({ config: settings, baseDir }),
+  const reusableBuildState = {
+    ...bundleSettingsOf(settings),
     startContext,
-    baseDir,
     tsconfigCache,
     sdkBuilderAnnotationCache,
-    kyselyTemporal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.temporal ?? false,
-  };
+    kyselyTemporal: pluginManager?.getPluginConfig(KyselyGeneratorID)?.temporal,
+  } satisfies ReusableBuildState;
   const bundleSettings = { ...reusableBuildState, cache: bundleCache };
 
   // Collect in-memory bundled scripts

@@ -1,3 +1,4 @@
+import * as path from "pathe";
 import { resolveBundleLogLevel } from "./bundle-log-level";
 import { effectiveDateDefault } from "./date-default";
 import { resolveInlineSourcemap } from "./inline-sourcemap";
@@ -46,25 +47,24 @@ export function projectSourcesOf(params: ProjectSourcesOfParams): ProjectSources
   return { ...buildOptions.inlineSourcemapProjectSources, root: baseDir };
 }
 
-/** Parameters for {@link bundleSettingsOf}. */
-export interface BundleSettingsOfParams {
-  /** The loaded app config. */
-  config: BuildOptionsSource & Pick<AppConfig, "defaultDateRepresentation">;
-  /** The directory containing the config file. */
-  baseDir: string;
-}
+type BundleSettingsSource = BuildOptionsSource &
+  Pick<AppConfig, "defaultDateRepresentation"> & {
+    /** Path of the config file */
+    path: string;
+  };
 
 /**
- * Resolve the function bundle settings that a config's own fields decide.
- * @param params - The config and its directory
- * @returns The settings, with defaults applied
+ * Resolve the function bundle settings that come from a config.
+ * @param config - The loaded app config.
+ * @returns The settings.
  */
-export function bundleSettingsOf(params: BundleSettingsOfParams) {
-  const { config, baseDir } = params;
+export function bundleSettingsOf(config: BundleSettingsSource) {
+  const baseDir = path.dirname(config.path);
   const buildOptions = buildOptionsOf(config);
   return {
+    baseDir,
     inlineSourcemap: resolveInlineSourcemap(buildOptions.inlineSourcemap),
-    inlineSourcemapDependencySources: buildOptions.inlineSourcemapDependencySources ?? false,
+    inlineSourcemapDependencySources: buildOptions.inlineSourcemapDependencySources,
     inlineSourcemapProjectSources: projectSourcesOf({ buildOptions, baseDir }),
     bundleLogLevel: resolveBundleLogLevel(buildOptions.logLevel),
     bundleTreeshake: buildOptions.treeshake,
