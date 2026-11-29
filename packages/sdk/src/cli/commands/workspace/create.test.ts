@@ -45,8 +45,8 @@ const validUUID = "12345678-1234-4abc-8def-123456789012";
 
 function seedConfig() {
   writePlatformConfig({
-    version: 2,
-    min_sdk_version: "1.29.0",
+    version: 3,
+    min_sdk_version: "2.0.0",
     users: {
       "u@example.com": {
         storage: "file",
@@ -210,8 +210,6 @@ describe("workspace create", () => {
       "u@example.com",
     );
     expect(config.profiles.bootstrap).toBeDefined();
-    // We do not store readonly: false; the field should be absent so the
-    // YAML output stays compatible with existing v2 configs.
     expect(config.profiles.bootstrap?.readonly).toBeUndefined();
   });
 
@@ -221,8 +219,8 @@ describe("workspace create", () => {
     vi.stubEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID", "dev-client");
     vi.stubEnv("TAILOR_PLATFORM_CONSOLE_URL", "https://console.dev.tailor.tech");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",
@@ -259,8 +257,8 @@ describe("workspace create", () => {
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", undefined);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",
@@ -304,8 +302,8 @@ describe("workspace create", () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     vi.stubEnv("TAILOR_PLATFORM_CONSOLE_URL", "https://console.other.tailor.tech");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",
@@ -579,8 +577,8 @@ describe("workspace create --ttl", () => {
   test("keeps the run's --profile on the recovery command", async () => {
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", undefined);
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "u@example.com": {
           storage: "file",

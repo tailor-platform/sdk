@@ -132,8 +132,8 @@ describe("user switch", () => {
     ],
   ])("%s", async (_name, args) => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",
@@ -202,8 +202,8 @@ describe("user switch", () => {
 
   test("rejects scoped token keys as current user values", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",

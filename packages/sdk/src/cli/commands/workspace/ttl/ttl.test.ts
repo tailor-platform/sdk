@@ -40,8 +40,8 @@ const workspaceTrn = `trn:v1:workspace:${workspaceId}`;
 
 function seedConfig() {
   writePlatformConfig({
-    version: 2,
-    min_sdk_version: "1.29.0",
+    version: 3,
+    min_sdk_version: "2.0.0",
     users: {
       "u@example.com": {
         storage: "file",

@@ -86,8 +86,8 @@ describe("login --profile", () => {
   aroundEach(async (runTest) => {
     resetKeyringState();
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         dev: {
@@ -225,8 +225,8 @@ describe("login --profile", () => {
 
   test("returns an escaped HTML failure page with 401 when the browser user mismatches the profile", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         "<b>dev</b>": {
@@ -311,8 +311,8 @@ describe("login --profile", () => {
 
   test("quotes dynamic profile update command arguments", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         "dev profile": {
@@ -348,8 +348,8 @@ describe("login --profile", () => {
 
   test("terminates profile update flags before profile names that start with a dash", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         "-dev": {
@@ -417,8 +417,8 @@ describe("login --profile", () => {
 
   test("avoids copy-paste recovery commands for unsafe Windows arguments", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         "%USERNAME%": {
@@ -535,8 +535,8 @@ describe("login --profile", () => {
 
   test("keeps current user when machine-user login targets a non-default platform profile", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "default@example.com": {
           storage: "file",

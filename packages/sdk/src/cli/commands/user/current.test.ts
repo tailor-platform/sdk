@@ -36,8 +36,8 @@ describe("user current", () => {
   aroundEach(async (runTest) => {
     resetKeyringState();
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "u@example.com": {
           storage: "file",
@@ -73,8 +73,8 @@ describe("user current", () => {
   ])("%s", async (_name, args) => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "default@example.com": {
           storage: "file",
@@ -109,8 +109,8 @@ describe("user current", () => {
   test("prefers an explicit profile over TAILOR_PLATFORM_PROFILE", async () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "flag@example.com": {
           storage: "file",

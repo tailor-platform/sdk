@@ -206,8 +206,8 @@ describe("assertWritable", () => {
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         rw: { user: "u@example.com", workspace_id: validUUID },

@@ -91,8 +91,8 @@ describe("profile create with a migrating legacy email user", () => {
     clientMocks.fetchAll.mockResolvedValue([{ id: validUUID }]);
 
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "legacy@example.com": {
           access_token: "expired-access-token",

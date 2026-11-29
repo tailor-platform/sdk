@@ -89,6 +89,24 @@ function writeFuturePlatformConfig() {
   );
 }
 
+const rawConfigPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+
+type RawConfig = {
+  version: number;
+  users: Record<string, Record<string, unknown>>;
+  profiles: Record<string, Record<string, unknown>>;
+  [key: string]: unknown;
+};
+
+function writeRawConfig(config: Record<string, unknown>) {
+  fs.mkdirSync(path.dirname(rawConfigPath), { recursive: true });
+  fs.writeFileSync(rawConfigPath, stringifyYAML(config));
+}
+
+function readRawConfig(): RawConfig {
+  return parseYAML<RawConfig>(fs.readFileSync(rawConfigPath, "utf-8"));
+}
+
 const unknownProfileError = {
   code: "PROFILE_NOT_FOUND",
   message: 'Profile "nonexistent" not found',
@@ -200,8 +218,8 @@ describe("loadWorkspaceId", () => {
     delete process.env.TAILOR_PLATFORM_WORKSPACE_ID;
     delete process.env.TAILOR_PLATFORM_PROFILE;
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -266,8 +284,8 @@ describe("loadWorkspaceId", () => {
     test("env takes precedence over profile", async () => {
       process.env.TAILOR_PLATFORM_WORKSPACE_ID = validUUID;
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: {
           myprofile: { user: "test", workspace_id: otherUUID },
@@ -292,8 +310,8 @@ describe("loadWorkspaceId", () => {
   describe("opts.profile", () => {
     test("returns workspaceId from profile when opts.profile provided", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: { myprofile: { user: "testuser", workspace_id: validUUID } },
         current_user: null,
@@ -304,8 +322,8 @@ describe("loadWorkspaceId", () => {
 
     test("throws error when profile not found", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: {},
         current_user: null,
@@ -317,8 +335,8 @@ describe("loadWorkspaceId", () => {
 
     test("throws error when profile workspace_id is invalid UUID", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: { badprofile: { user: "testuser", workspace_id: invalidUUID } },
         current_user: null,
@@ -333,8 +351,8 @@ describe("loadWorkspaceId", () => {
     test("returns workspaceId from env profile when set", async () => {
       process.env.TAILOR_PLATFORM_PROFILE = "envprofile";
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: { envprofile: { user: "testuser", workspace_id: validUUID } },
         current_user: null,
@@ -346,8 +364,8 @@ describe("loadWorkspaceId", () => {
     test("opts.profile takes precedence over env profile", async () => {
       process.env.TAILOR_PLATFORM_PROFILE = "envprofile";
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: {
           envprofile: { user: "testuser", workspace_id: otherUUID },
@@ -384,8 +402,8 @@ describe("loadMachineUserName", () => {
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -416,8 +434,8 @@ describe("loadMachineUserName", () => {
   test("env takes precedence over profile default", async () => {
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "env-bot");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: { myprofile: { user: "u", workspace_id: validUUID, machine_user: "profile-bot" } },
       current_user: null,
@@ -428,8 +446,8 @@ describe("loadMachineUserName", () => {
 
   test("returns machine_user from profile when profile provided", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: { myprofile: { user: "u", workspace_id: validUUID, machine_user: "profile-bot" } },
       current_user: null,
@@ -440,8 +458,8 @@ describe("loadMachineUserName", () => {
 
   test("returns undefined when profile has no machine_user", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: { myprofile: { user: "u", workspace_id: validUUID } },
       current_user: null,
@@ -464,8 +482,8 @@ describe("loadMachineUserName", () => {
   test("returns machine_user from env profile when TAILOR_PLATFORM_PROFILE is set", async () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "envprofile");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         envprofile: { user: "u", workspace_id: validUUID, machine_user: "env-profile-bot" },
@@ -482,8 +500,8 @@ describe("loadMachineUserName", () => {
 
     const writeLockedProfile = (profileName: string) => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: {
           [profileName]: {
@@ -612,8 +630,8 @@ describe("loadMachineUserName", () => {
 
   test("explicit value wins over profile when profile has machine_user but no override (regression guard)", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         myprofile: { user: "u", workspace_id: validUUID, machine_user: "profile-bot" },
@@ -638,8 +656,8 @@ describe("loadMachineUserName", () => {
 
   test("rejects empty opts.machineUser instead of falling back to profile default", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: { myprofile: { user: "u", workspace_id: validUUID, machine_user: "profile-bot" } },
       current_user: null,
@@ -670,8 +688,8 @@ describe("loadAccessToken", () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", undefined);
     vi.stubEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID", undefined);
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -698,8 +716,8 @@ describe("loadAccessToken", () => {
     test("TAILOR_PLATFORM_TOKEN takes precedence over profile", async () => {
       vi.stubEnv("TAILOR_PLATFORM_TOKEN", validToken);
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           testuser: {
             access_token: otherToken,
@@ -728,8 +746,8 @@ describe("loadAccessToken", () => {
   describe("opts.profile", () => {
     test("returns token from profile when profile provided", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           testuser: {
             access_token: validToken,
@@ -749,8 +767,8 @@ describe("loadAccessToken", () => {
 
     test("throws error when profile not found", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: {},
         current_user: null,
@@ -762,8 +780,8 @@ describe("loadAccessToken", () => {
 
     test("prefers the profile user over current_user", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           currentuser: {
             access_token: validToken,
@@ -789,8 +807,8 @@ describe("loadAccessToken", () => {
 
     test("returns the token saved for the profile platform URL", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {},
         profiles: {
           dev: {
@@ -822,8 +840,8 @@ describe("loadAccessToken", () => {
     test("falls back to a legacy user token for a profile platform URL without persisting it", async () => {
       vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           testuser: {
             access_token: validToken,
@@ -851,8 +869,8 @@ describe("loadAccessToken", () => {
 
     test("does not fall back to an unscoped token for a profile platform URL without matching env", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           testuser: {
             access_token: validToken,
@@ -886,8 +904,8 @@ describe("loadAccessToken", () => {
         expiresAt: refreshedExpiresAt,
       });
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           testuser: {
             access_token: "legacy-token",
@@ -1045,8 +1063,8 @@ describe("loadAccessToken", () => {
     test("returns token from env profile", async () => {
       vi.stubEnv("TAILOR_PLATFORM_PROFILE", "envprofile");
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           testuser: {
             access_token: validToken,
@@ -1067,8 +1085,8 @@ describe("loadAccessToken", () => {
     test("opts.profile takes precedence over env profile", async () => {
       vi.stubEnv("TAILOR_PLATFORM_PROFILE", "envprofile");
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           envuser: {
             access_token: otherToken,
@@ -1097,8 +1115,8 @@ describe("loadAccessToken", () => {
   describe("config.current_user", () => {
     test("returns token from current_user when no env or profile", async () => {
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           currentuser: {
             access_token: validToken,
@@ -1149,8 +1167,8 @@ describe("loadAccessToken", () => {
         email: "legacy@example.com",
       });
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           "legacy@example.com": {
             access_token: "expired-access-token",
@@ -1333,8 +1351,8 @@ describe("loadAccessToken", () => {
       });
       clientMocks.fetchUserInfo.mockRejectedValue(new Error("network down"));
       writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
+        version: 3,
+        min_sdk_version: "2.0.0",
         users: {
           "legacy@example.com": {
             access_token: "expired-access-token",
@@ -1845,8 +1863,8 @@ describe("loadAccessToken", () => {
 describe("unknown profile", () => {
   beforeEach(() => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -1871,8 +1889,8 @@ describe("loadConsoleBaseUrl", () => {
     vi.stubEnv("TAILOR_PLATFORM_CONSOLE_URL", undefined);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -1885,8 +1903,8 @@ describe("loadConsoleBaseUrl", () => {
 
   test("returns console_url from the selected profile", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         dev: {
@@ -1941,8 +1959,8 @@ describe("profile readonly field", () => {
 
   test("round-trips readonly: true through write/read", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         ro: {
@@ -2420,8 +2438,7 @@ describe("V1 to V3 migration", () => {
   });
 
   test("migrates V1 config to V3 in memory without rewriting disk", async () => {
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
-    writePlatformConfig({
+    writeRawConfig({
       version: 1,
       users: {
         "user@example.com": {
@@ -2454,224 +2471,56 @@ describe("V1 to V3 migration", () => {
     expect(userEntry!.refresh_token).toBe("v1-refresh-token");
 
     // Disk: still V1 (not rewritten to V3)
-    const diskConfig = parseYAML<{ version: number }>(fs.readFileSync(configPath, "utf-8"));
-    expect(diskConfig.version).toBe(1);
+    expect(readRawConfig().version).toBe(1);
   });
 });
 
-describe("keyring user persistence on V2 -> V1 downgrade", () => {
-  const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+describe("V3 config written by SDK 1.x", () => {
   const futureDate = new Date(Date.now() + 3600 * 1000).toISOString();
-  const originalEnv = process.env;
 
   beforeEach(() => {
-    vi.resetModules();
     resetKeyringState();
-    process.env = { ...originalEnv };
   });
 
-  afterEach(() => {
-    process.env = originalEnv;
-  });
-
-  test("keeps the config V2 and preserves the keyring user", async () => {
-    writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
-      users: {
-        "keyring@example.com": { storage: "keyring", token_expires_at: futureDate },
-        "file@example.com": {
-          storage: "file",
-          access_token: "file-access-token",
-          refresh_token: "file-refresh-token",
-          token_expires_at: futureDate,
-        },
-      },
-      profiles: {},
-      current_user: "keyring@example.com",
+  test("raises min_sdk_version to the SDK 2 format while keeping platform settings and scoped user keys", async () => {
+    const profile = {
+      user: "file@example.com",
+      workspace_id: "12345678-1234-4abc-8def-123456789012",
+      platform_url: "https://api.dev.tailor.tech",
+      oauth2_client_id: "dev-client",
+      console_url: "https://console.dev.tailor.tech",
+    };
+    const scopedUser = {
+      storage: "file",
+      access_token: "scoped-access-token",
+      token_expires_at: futureDate,
+    };
+    writeRawConfig({
+      version: 3,
+      min_sdk_version: "1.70.0",
+      users: { "https://api.dev.tailor.tech|file@example.com": scopedUser },
+      profiles: { dev: profile },
+      current_user: "file@example.com",
     });
 
-    // Disk: stays V2 so the keyring entry is not dropped.
-    const diskConfig = parseYAML<{
-      version: number;
-      users: Record<string, { storage?: string }>;
-      current_user: string | null;
-    }>(fs.readFileSync(configPath, "utf-8"));
-    expect(diskConfig.version).toBe(2);
-    expect(diskConfig.users["keyring@example.com"]?.storage).toBe("keyring");
-    expect(diskConfig.users["file@example.com"]?.storage).toBe("file");
-    expect(diskConfig.current_user).toBe("keyring@example.com");
+    writePlatformConfig(await readPlatformConfig());
 
-    // Round trip: the keyring user (and current_user) survive a re-read and
-    // are exposed through the latest in-memory config version.
-    const { readPlatformConfig } = await import("./context");
-    const config = await readPlatformConfig();
-    expect(config.version).toBe(3);
-    expect(config.users["keyring@example.com"]?.storage).toBe("keyring");
-    expect(config.users["keyring@example.com"]?.email).toBe("keyring@example.com");
-    expect(config.current_user).toBe("keyring@example.com");
-  });
-
-  test("keeps V3 configs as V3 because subject IDs and email metadata cannot downgrade", () => {
-    writePlatformConfig({
+    expect(readRawConfig()).toMatchObject({
       version: 3,
       min_sdk_version: "2.0.0",
-      users: {
-        "platform-user-sub": {
-          storage: "file",
-          access_token: "file-access-token",
-          refresh_token: "file-refresh-token",
-          token_expires_at: futureDate,
-          email: "user@example.com",
-        },
-      },
-      profiles: {
-        default: {
-          user: "platform-user-sub",
-          workspace_id: "12345678-1234-4abc-8def-123456789012",
-        },
-      },
-      current_user: "platform-user-sub",
+      users: { "https://api.dev.tailor.tech|file@example.com": scopedUser },
+      profiles: { dev: profile },
     });
-
-    const diskConfig = parseYAML<{
-      version: number;
-      users: Record<string, { email?: string }>;
-      profiles: Record<string, { user: string }>;
-      current_user: string | null;
-    }>(fs.readFileSync(configPath, "utf-8"));
-    expect(diskConfig.version).toBe(3);
-    expect(diskConfig.users["platform-user-sub"]?.email).toBe("user@example.com");
-    expect(diskConfig.profiles.default?.user).toBe("platform-user-sub");
-    expect(diskConfig.current_user).toBe("platform-user-sub");
-  });
-
-  test("ignores TAILOR_USE_KEYRING and still downgrades a file-only config to V1", () => {
-    process.env.TAILOR_USE_KEYRING = "1";
-
-    writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
-      users: {
-        "file@example.com": {
-          storage: "file",
-          access_token: "file-access-token",
-          token_expires_at: futureDate,
-        },
-      },
-      profiles: {},
-      current_user: "file@example.com",
-    });
-
-    const diskConfig = parseYAML<{
-      version: number;
-      current_user: string | null;
-    }>(fs.readFileSync(configPath, "utf-8"));
-    expect(diskConfig.version).toBe(1);
-    expect(diskConfig.current_user).toBe("file@example.com");
-  });
-
-  test("keeps platform settings and scoped token keys in a min-SDK gated config format", async () => {
-    writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
-      users: {
-        "file@example.com": {
-          storage: "file",
-          access_token: "file-access-token",
-          token_expires_at: futureDate,
-        },
-        "https://api.dev.tailor.tech|file@example.com": {
-          storage: "file",
-          access_token: "scoped-access-token",
-          token_expires_at: futureDate,
-        },
-      },
-      profiles: {
-        dev: {
-          user: "file@example.com",
-          workspace_id: "12345678-1234-4abc-8def-123456789012",
-          platform_url: "https://api.dev.tailor.tech",
-          oauth2_client_id: "dev-client",
-          console_url: "https://console.dev.tailor.tech",
-        },
-      },
-      current_user: "file@example.com",
-    });
-
-    const diskConfig = parseYAML<{
-      version: number;
-      min_sdk_version?: string;
-      users: Record<string, unknown>;
-      profiles: Record<
-        string,
-        {
-          platform_url?: string;
-          oauth2_client_id?: string;
-          console_url?: string;
-        }
-      >;
-    }>(fs.readFileSync(configPath, "utf-8"));
-    expect(diskConfig.version).toBe(3);
-    expect(diskConfig.min_sdk_version).toBe("2.0.0");
-    expect(diskConfig.profiles.dev?.platform_url).toBe("https://api.dev.tailor.tech");
-    expect(diskConfig.profiles.dev?.oauth2_client_id).toBe("dev-client");
-    expect(diskConfig.profiles.dev?.console_url).toBe("https://console.dev.tailor.tech");
-    expect(diskConfig.users["https://api.dev.tailor.tech|file@example.com"]).toBeDefined();
-
-    const config = await readPlatformConfig();
-    expect(config.profiles.dev?.platform_url).toBe("https://api.dev.tailor.tech");
-  });
-
-  test("clears current_user on V1 downgrade when it points at a user not representable in V1", () => {
-    writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
-      users: {
-        "file@example.com": {
-          storage: "file",
-          access_token: "file-access-token",
-          token_expires_at: futureDate,
-        },
-      },
-      profiles: {},
-      // current_user references a user that is not in the users map, so it
-      // cannot be represented in V1 and must be cleared on downgrade.
-      current_user: "missing@example.com",
-    });
-
-    const diskConfig = parseYAML<{
-      version: number;
-      current_user: string | null;
-    }>(fs.readFileSync(configPath, "utf-8"));
-    expect(diskConfig.version).toBe(1);
-    expect(diskConfig.current_user).toBeNull();
   });
 });
 
 describe("unknown config keys", () => {
-  const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
   const futureDate = new Date(Date.now() + 3600 * 1000).toISOString();
   const workspaceId = "12345678-1234-4abc-8def-123456789012";
-  type RawConfig = {
-    version: number;
-    users: Record<string, Record<string, unknown>>;
-    profiles: Record<string, Record<string, unknown>>;
-    [key: string]: unknown;
-  };
 
   beforeEach(() => {
     resetKeyringState();
   });
-
-  function writeRawConfig(config: Record<string, unknown>) {
-    fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, stringifyYAML(config));
-  }
-
-  function readRawConfig(): RawConfig {
-    return parseYAML<RawConfig>(fs.readFileSync(configPath, "utf-8"));
-  }
 
   test.each([
     {
@@ -2729,42 +2578,6 @@ describe("unknown config keys", () => {
     });
   });
 
-  const fileUser = {
-    storage: "file" as const,
-    access_token: "access-token",
-    token_expires_at: futureDate,
-  };
-
-  test.each([
-    {
-      location: "a user",
-      fields: { users: { "user@example.com": { ...fileUser, default_folder_id: "folder" } } },
-    },
-    {
-      location: "a profile",
-      fields: {
-        profiles: {
-          default: { user: "user@example.com", workspace_id: workspaceId, future_profile: "x" },
-        },
-      },
-    },
-    { location: "the top level", fields: { future_top: "top" } },
-  ])(
-    "writes a file-only V2 config in the latest format when $location has an unknown key",
-    ({ fields }) => {
-      writePlatformConfig({
-        version: 2,
-        min_sdk_version: "1.29.0",
-        users: { "user@example.com": fileUser },
-        profiles: {},
-        current_user: "user@example.com",
-        ...fields,
-      });
-
-      expect(readRawConfig()).toMatchObject({ version: 3, ...fields });
-    },
-  );
-
   test.each([
     {
       name: "an older version's user email",
@@ -2797,25 +2610,6 @@ describe("unknown config keys", () => {
     },
   );
 
-  test("keeps a V1 config written directly readable when its user carries a later format's key", async () => {
-    writePlatformConfig({
-      version: 1,
-      users: {
-        "user@example.com": { access_token: "token", token_expires_at: futureDate, email: 5 },
-      },
-      profiles: {
-        dev: {
-          user: "user@example.com",
-          workspace_id: workspaceId,
-          platform_url: "https://api.dev.tailor.tech",
-        },
-      },
-      current_user: "user@example.com",
-    });
-
-    await expect(readPlatformConfig()).resolves.toMatchObject({ version: 3 });
-  });
-
   test("drops file tokens left on a keyring user while keeping its other keys", async () => {
     writeRawConfig({
       version: 3,
@@ -2846,8 +2640,8 @@ describe("unknown config keys", () => {
 describe.skipIf(process.platform === "win32")("writePlatformConfig file permissions", () => {
   test("writes the config file with mode 0600 and its directory with mode 0700", () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -2868,8 +2662,8 @@ describe.skipIf(process.platform === "win32")("writePlatformConfig file permissi
     fs.chmodSync(configPath, 0o644);
 
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -2922,8 +2716,8 @@ describe("loadStoredAccessTokenWithoutRefresh", () => {
     profiles: Record<string, { user: string; workspace_id: string }> = {},
   ) {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         testuser: {
           access_token: "stored-access",
@@ -2975,8 +2769,8 @@ describe("loadStoredAccessTokenWithoutRefresh", () => {
 
   test("returns nothing when no one is logged in", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
