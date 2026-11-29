@@ -665,14 +665,33 @@ export async function planWorkflow(
     );
   }
 
-  const jobFunctionChanges = await planJobFunctionChanges({
-    workspaceId,
-    owner,
-    changeSet,
-    unchangedWorkflowJobNames,
-    existingJobFunctions,
-    jobFunctionPublishEvents,
-  });
+  const written = [...changeSet.creates, ...changeSet.updates];
+  const jobNamesInUse = [
+    ...new Set([...unchangedWorkflowJobNames, ...written.flatMap((item) => item.usedJobNames)]),
+  ];
+  const registered =
+    written.length === 0
+      ? []
+      : await Promise.all(
+          jobNamesInUse.map(async (name): Promise<PlannedJobFunction> => ({
+            name,
+            request: {
+              workspaceId,
+              jobFunctionName: name,
+              scriptRef: workflowJobFunctionName(name),
+              publishExecutionEvents: jobFunctionPublishEvents.get(name) ?? false,
+            },
+            metaRequest: await buildMetaRequest({
+              trn: resourceTrn(workspaceId, "workflow_job_function", name),
+              owner,
+            }),
+          })),
+        );
+  const jobFunctionChanges: JobFunctionChanges = {
+    creates: registered.filter((item) => !existingJobFunctions.has(item.name)),
+    updates: registered.filter((item) => existingJobFunctions.has(item.name)),
+    unchanged: written.length === 0 ? jobNamesInUse.map((name) => ({ name })) : [],
+  };
   const jobFunctionDeletes = await planWorkflowJobFunctionDeletes({
     client,
     workspaceId,
@@ -707,66 +726,6 @@ async function fetchExistingJobFunctions(
     return [response.jobFunctions, response.nextPageToken];
   });
   return new Map(jobFunctions.map((jobFunction) => [jobFunction.name, jobFunction]));
-}
-
-type PlanJobFunctionChangesParams = {
-  workspaceId: string;
-  owner: DeployOwner;
-  changeSet: Pick<ChangeSet<CreateWorkflow, UpdateWorkflow, DeleteWorkflow>, "creates" | "updates">;
-  unchangedWorkflowJobNames: ReadonlySet<string>;
-  existingJobFunctions: ReadonlyMap<string, ExistingJobFunction>;
-  jobFunctionPublishEvents: ReadonlyMap<string, boolean>;
-};
-
-/**
- * Plan the job functions to register: every job a workflow uses, once any workflow is created or
- * updated.
- * @param params - Planned workflows, the job functions that exist, and their resolved flags
- * @returns Planned job function requests
- */
-async function planJobFunctionChanges(
-  params: PlanJobFunctionChangesParams,
-): Promise<JobFunctionChanges> {
-  const {
-    workspaceId,
-    owner,
-    changeSet,
-    unchangedWorkflowJobNames,
-    existingJobFunctions,
-    jobFunctionPublishEvents,
-  } = params;
-  const written = [...changeSet.creates, ...changeSet.updates];
-  const usedJobNames = new Set([
-    ...unchangedWorkflowJobNames,
-    ...written.flatMap((item) => item.usedJobNames),
-  ]);
-  if (written.length === 0) {
-    return {
-      creates: [],
-      updates: [],
-      unchanged: [...usedJobNames].map((name) => ({ name })),
-    };
-  }
-  const planned = await Promise.all(
-    [...usedJobNames].map(async (name): Promise<PlannedJobFunction> => ({
-      name,
-      request: {
-        workspaceId,
-        jobFunctionName: name,
-        scriptRef: workflowJobFunctionName(name),
-        publishExecutionEvents: jobFunctionPublishEvents.get(name) ?? false,
-      },
-      metaRequest: await buildMetaRequest({
-        trn: resourceTrn(workspaceId, "workflow_job_function", name),
-        owner,
-      }),
-    })),
-  );
-  return {
-    creates: planned.filter((item) => !existingJobFunctions.has(item.name)),
-    updates: planned.filter((item) => existingJobFunctions.has(item.name)),
-    unchanged: [],
-  };
 }
 
 type PlanWorkflowJobFunctionDeletesParams = {

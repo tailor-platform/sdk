@@ -1193,41 +1193,6 @@ describe("planWorkflow", () => {
       return { client, result };
     }
 
-    test("plans a request for each job function a workflow write registers", async () => {
-      const { result } = await planSharedJob(true);
-
-      expect(result.changeSet.unchanged.map((entry) => entry.name)).toEqual(["kept"]);
-      expect(result.changeSet.creates.map((entry) => entry.name)).toEqual(["added"]);
-      expect(result.jobFunctionChanges).toEqual({
-        creates: [
-          {
-            name: "new-job",
-            request: jobFunctionRequest("new-job", true),
-            metaRequest: expect.anything(),
-          },
-        ],
-        updates: [
-          {
-            name: "kept-job",
-            request: jobFunctionRequest("kept-job", false),
-            metaRequest: expect.anything(),
-          },
-          {
-            name: "shared-job",
-            request: jobFunctionRequest("shared-job", true),
-            metaRequest: expect.anything(),
-          },
-        ],
-        unchanged: [],
-      });
-      for (const jobName of ["kept-job", "shared-job", "new-job"]) {
-        expect(buildMetaRequest).toHaveBeenCalledWith({
-          trn: resourceTrn(workspaceId, "workflow_job_function", jobName),
-          owner,
-        });
-      }
-    });
-
     test("plans no job function request while no workflow is written", async () => {
       const { result } = await planSharedJob(false);
 
@@ -1247,6 +1212,8 @@ describe("planWorkflow", () => {
       }));
       try {
         const { client, result } = await planSharedJob(true);
+        expect(result.changeSet.unchanged.map((entry) => entry.name)).toEqual(["kept"]);
+        expect(result.jobFunctionChanges.unchanged).toEqual([]);
         const versions: Record<string, bigint> = {
           "kept-job": 3n,
           "shared-job": 4n,
@@ -1269,9 +1236,7 @@ describe("planWorkflow", () => {
           applyClient.createWorkflowJobFunction.mock.calls.map(([request]) => request),
         ).toEqual([jobFunctionRequest("new-job", true)]);
         expect(
-          applyClient.updateWorkflowJobFunction.mock.calls
-            .map(([request]) => request)
-            .toSorted((a, b) => String(a.jobFunctionName).localeCompare(String(b.jobFunctionName))),
+          applyClient.updateWorkflowJobFunction.mock.calls.map(([request]) => request),
         ).toEqual([jobFunctionRequest("kept-job", false), jobFunctionRequest("shared-job", true)]);
         expect(
           applyClient.setMetadata.mock.calls
