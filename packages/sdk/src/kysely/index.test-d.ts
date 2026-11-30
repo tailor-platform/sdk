@@ -419,6 +419,17 @@ describe("temporal option", () => {
 });
 
 describe("decimal option", () => {
+  test("maps a decimal array field to an array of both mappings when given boolean", () => {
+    const fields = { prices: db.decimal({ array: true }) };
+
+    expectTypeOf<TailorDBSelectable<typeof fields, false, boolean>["prices"]>().toEqualTypeOf<
+      (string | Decimal)[]
+    >();
+    expectTypeOf<TailorDBInsertable<typeof fields, false, boolean>["prices"]>().toEqualTypeOf<
+      (string | Decimal)[]
+    >();
+  });
+
   test("maps a decimal field to the union of both mappings when given boolean", () => {
     const fields = { price: db.decimal() };
 

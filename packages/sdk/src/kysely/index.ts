@@ -287,11 +287,13 @@ type ElementColumn<F, M extends ColumnModes, IsNested extends boolean> =
 
 // A ColumnType cannot sit inside an array — Kysely only unwraps it at the top level of a
 // table property — so an array of them keeps the ColumnType outermost.
+type ArrayOf<Element> = [Extract<Element, ColumnType<unknown, unknown, unknown>>] extends [never]
+  ? Element[]
+  : ArrayColumnType<Element>;
+
 type ArrayedColumn<F, M extends ColumnModes, IsNested extends boolean> =
   IsArrayDBField<F> extends true
-    ? ElementColumn<F, M, IsNested> extends ColumnType<unknown, unknown, unknown>
-      ? ArrayColumnType<ElementColumn<F, M, IsNested>>
-      : ElementColumn<F, M, IsNested>[]
+    ? ArrayOf<ElementColumn<F, M, IsNested>>
     : ElementColumn<F, M, IsNested>;
 
 type NullableColumn<F, M extends ColumnModes, IsNested extends boolean> =
