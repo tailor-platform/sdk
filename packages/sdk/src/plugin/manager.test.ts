@@ -162,6 +162,7 @@ describe("PluginManager", () => {
     });
 
     expect(extended.metadata.settings?.pluralForm).toBe("People");
+    expect(extended.metadata.settings?.aggregation).toBe(true);
     expect(extended.plugins).toEqual([{ pluginId: "test-plugin", config: { enabled: true } }]);
   });
 
