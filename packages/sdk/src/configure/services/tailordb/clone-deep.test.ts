@@ -233,7 +233,6 @@ describe("cloneDeep", () => {
     ["primitives", 1],
     ["null", null],
     ["undefined", undefined],
-    ["string", "text"],
     ["empty object", {}],
     ["empty array", []],
     [

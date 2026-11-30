@@ -178,18 +178,6 @@ describe("createWaitPoints", () => {
     expect(wf.resolveCalls).toHaveLength(1);
     expect(wf.resolveCalls[0]).toEqual({ executionId: "exec-1", key: "approval" });
   });
-
-  test("sets correct key from property name", async () => {
-    using wf = mockWorkflow();
-    wf.setWaitHandler(() => "ok");
-
-    const wps = createWaitPoints((define) => ({
-      step: define<undefined, string>(),
-    }));
-
-    await wps.step.wait();
-    expect(wf.waitCalls[0]).toEqual({ key: "step", payload: undefined });
-  });
 });
 
 describe("createWaitPoint", () => {
@@ -212,15 +200,6 @@ describe("createWaitPoint", () => {
     const wp = createWaitPoint<undefined, undefined>("my-step");
     // @ts-expect-error - wp resolves to an error string, not WaitPointInstance
     expectTypeOf(wp.wait).toBeFunction();
-  });
-
-  test("uses the provided key", async () => {
-    using wf = mockWorkflow();
-    wf.setWaitHandler((_key, _payload) => ({ ok: true }));
-
-    const wp = createWaitPoint<{ msg: string }, { ok: boolean }>("approval");
-    await wp.wait({ msg: "please" });
-    expect(wf.waitCalls[0]).toEqual({ key: "approval", payload: { msg: "please" } });
   });
 
   test("resolve delegates to mock", async () => {

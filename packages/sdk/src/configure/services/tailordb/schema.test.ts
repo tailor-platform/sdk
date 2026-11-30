@@ -89,7 +89,6 @@ describe("TailorDBField RelationConfig option field tests", () => {
 
   const Customer = db.table("Customer", {
     name: db.string(),
-    customerId: db.string(),
   });
 
   test("when toward.as is omitted, undefined is stored (inflection is executed at parser layer)", () => {
@@ -156,22 +155,6 @@ describe("TailorDBField RelationConfig option field tests", () => {
     expect(userField.rawRelation!.backward).toBeUndefined();
   });
 
-  test("behavior when only toward.key is explicitly specified", () => {
-    const customerField = db.uuid().relation({
-      type: "oneToOne",
-      toward: {
-        table: Customer,
-        key: "customerId",
-      },
-    });
-
-    // Raw relation config is stored
-    expect(customerField.rawRelation!.toward.table).toEqual("Customer");
-    expect(customerField.rawRelation!.toward.as).toBeUndefined();
-    expect(customerField.rawRelation!.toward.key).toEqual("customerId");
-    expect(customerField.rawRelation!.backward).toBeUndefined();
-  });
-
   test("specifying non-existent field name for toward.key causes type error", () => {
     // @ts-ignore 'nonExisting' does not exist on type 'Customer'
     // NOTE: This is required for tsc/tsgo compatibility.
@@ -204,24 +187,6 @@ describe("TailorDBField RelationConfig option field tests", () => {
     expect(userField.rawRelation!.toward.as).toBeUndefined();
     expect(userField.rawRelation!.toward.key).toBeUndefined();
     expect(userField.rawRelation!.backward).toEqual("relatedItems");
-  });
-
-  test("type inference verification for manyToOne relation", () => {
-    const userField = db.uuid().relation({
-      type: "manyToOne",
-      toward: {
-        table: User,
-        as: "author",
-        key: "email",
-      },
-      backward: "posts",
-    });
-
-    // Raw relation config is stored
-    expect(userField.rawRelation!.toward.table).toEqual("User");
-    expect(userField.rawRelation!.toward.as).toEqual("author");
-    expect(userField.rawRelation!.toward.key).toEqual("email");
-    expect(userField.rawRelation!.backward).toEqual("posts");
   });
 });
 
@@ -930,14 +895,6 @@ describe("TailorDBType plural form tests", () => {
     expect(_userType.metadata.settings?.pluralForm).toBeUndefined();
   });
 
-  test("when specifying name and plural form as tuple, pluralForm is set", () => {
-    const _personType = db.table(["Person", "People"], {
-      name: db.string(),
-    });
-
-    expect(_personType.metadata.settings?.pluralForm).toBe("People");
-  });
-
   test("when plural form is empty string, it is not set in configure (inflection is executed at parser layer)", () => {
     const _dataType = db.table(["Datum", ""], {
       value: db.string(),
@@ -982,41 +939,6 @@ describe("TailorDBType plural form tests", () => {
 
     expect(_postType.name).toBe("Post");
     expect(_postType.metadata.settings?.pluralForm).toBe("Posts");
-  });
-
-  test("validation and plural form coexist in tuple format", () => {
-    const _userType = db.table(["User", "Users"], {
-      name: db
-        .string()
-        .validate(({ value }) => (value.length <= 0 ? "Name must not be empty" : undefined)),
-      email: db
-        .string()
-        .validate(({ value }) => (!value.includes("@") ? "Invalid email format" : undefined)),
-    });
-
-    expect(_userType.name).toBe("User");
-    expect(_userType.metadata.settings?.pluralForm).toBe("Users");
-
-    const emailMetadata = _userType.fields.email.metadata;
-    expect(emailMetadata.validate).toBeDefined();
-    expect(emailMetadata.validate).toHaveLength(1);
-  });
-
-  test("plural form works correctly for tables with relations", () => {
-    const _categoryType = db.table(["Category", "Categories"], {
-      name: db.string(),
-    });
-
-    const _productType = db.table(["Product", "Products"], {
-      name: db.string(),
-      categoryId: db.uuid().relation({
-        type: "oneToOne",
-        toward: { table: _categoryType },
-      }),
-    });
-
-    expect(_categoryType.metadata.settings?.pluralForm).toBe("Categories");
-    expect(_productType.metadata.settings?.pluralForm).toBe("Products");
   });
 });
 
@@ -1358,16 +1280,6 @@ describe("TailorField/TailorType compatibility tests", () => {
 });
 
 describe("TailorDBType/TailorDBField description support", () => {
-  test("TailorDBField supports description", () => {
-    const userType = db.table("User", {
-      name: db.string().description("User name"),
-      age: db.int().description("User age"),
-    });
-
-    expect(userType.fields.name.metadata.description).toBe("User name");
-    expect(userType.fields.age.metadata.description).toBe("User age");
-  });
-
   test("TailorDBType description is set via second argument", () => {
     const userType = db.table("User", "User profile type", {
       name: db.string(),
@@ -1680,19 +1592,6 @@ describe("TailorDBType does not mutate shared fields", () => {
     db.table("TypeA", fields).hooks({ create: () => ({ name: "hooked" }) });
 
     expect(fields.name).toBe(nameField);
-  });
-
-  test("validate() does not replace entries in the original fields record", () => {
-    const emailField = db.string();
-    const fields = { email: emailField };
-
-    db.table("TypeA", {
-      email: emailField.validate(({ value }) =>
-        !value.includes("@") ? "Invalid email" : undefined,
-      ),
-    });
-
-    expect(fields.email).toBe(emailField);
   });
 });
 

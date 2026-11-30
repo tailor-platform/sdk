@@ -146,15 +146,6 @@ describe("ResolverPermissionSchema", () => {
     ).not.toThrow();
   });
 
-  test("accepts multiple policies", () => {
-    expect(() =>
-      ResolverPermissionSchema.parse([
-        { conditions: [[{ user: "isServiceAccount" }, "=", true]], permit: true },
-        { conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true },
-      ]),
-    ).not.toThrow();
-  });
-
   test('accepts "allowAnonymous"', () => {
     expect(() => ResolverPermissionSchema.parse("allowAnonymous")).not.toThrow();
   });

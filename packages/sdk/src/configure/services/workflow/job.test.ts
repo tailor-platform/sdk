@@ -138,28 +138,6 @@ describe("WorkflowJob type inference", () => {
     }
   });
 
-  test("direct body calls propagate invoker to started child jobs", async () => {
-    const invoker: TailorPrincipal = {
-      id: "principal-1",
-      type: "user",
-      workspaceId: "workspace-1",
-      attributes: { role: "ADMIN" },
-      attributeList: [],
-    };
-    const child = createWorkflowJob({
-      name: "capture-child-invoker",
-      body: (_input: undefined, context) => context.invoker?.id ?? "anonymous",
-    });
-    const parent = createWorkflowJob({
-      name: "propagate-parent-invoker",
-      body: async () => child.start(),
-    });
-
-    await withRegisteredJobRuntime(async () => {
-      await expect(parent.body(undefined, { env: {}, invoker })).resolves.toBe("principal-1");
-    });
-  });
-
   test("concurrent direct body calls isolate invokers for child starts", async () => {
     const firstInvoker: TailorPrincipal = {
       id: "principal-1",

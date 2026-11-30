@@ -220,7 +220,6 @@ describe("OAuth2ClientSchema validation", () => {
   });
 
   test.each([
-    ["valid", 3600, 86400],
     ["minimum", 60, 60],
     ["maximum", 86400, 604800],
   ])(

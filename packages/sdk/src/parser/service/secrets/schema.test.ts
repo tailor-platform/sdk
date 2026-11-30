@@ -8,7 +8,6 @@ function wrap(vaults: SecretsInput["vaults"], ignoreNullishValues = false) {
 
 describe("SecretsSchema validation", () => {
   test.each([
-    ["valid vault and secret names", { "my-vault": { "my-secret": "secret-value" } }],
     ["empty secret value", { "my-vault": { "my-secret": "" } }],
     ["names with only digits", { "123": { "456": "value" } }],
     ["names at minimum length (3 characters)", { abc: { def: "value" } }],

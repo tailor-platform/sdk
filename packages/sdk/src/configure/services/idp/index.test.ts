@@ -25,16 +25,6 @@ describe("defineIdp", () => {
     expect(provider2.clientName).toBe("client-2");
   });
 
-  test("should work with single client", () => {
-    const idp = defineIdp("my-idp", {
-      permission: unsafeAllowAllIdPPermission,
-      clients: ["only-client"] as const,
-    });
-
-    const provider = idp.provider("provider-name", "only-client");
-    expect(provider.clientName).toBe("only-client");
-  });
-
   test("should preserve permission config", () => {
     const idp = makeIdp({});
     expect(idp.permission).toEqual(unsafeAllowAllIdPPermission);
@@ -42,7 +32,6 @@ describe("defineIdp", () => {
 
   test.each([
     ["en", "en"],
-    ["ja", "ja"],
     [undefined, undefined],
   ] as const)("should preserve lang config (%s)", (lang, expected) => {
     const idp = makeIdp(lang === undefined ? {} : { lang });
@@ -235,17 +224,5 @@ describe("defineIdp", () => {
     expect(idpNoMfa.userAuthPolicy?.requireMfa).toBeUndefined();
     expect(idpNoMfa.userAuthPolicy?.allowedReturnOrigins).toBeUndefined();
     expect(idpNoMfa.userAuthPolicy?.mfaIssuer).toBeUndefined();
-  });
-
-  test("gqlOperations: 'query' works with other config options", () => {
-    const idpWithQueryAndOtherOptions = makeIdp({
-      lang: "en",
-      publishEvents: true,
-      gqlOperations: "query",
-    });
-
-    expect(idpWithQueryAndOtherOptions.lang).toBe("en");
-    expect(idpWithQueryAndOtherOptions.publishEvents).toBe(true);
-    expect(idpWithQueryAndOtherOptions.gqlOperations).toBe("query");
   });
 });

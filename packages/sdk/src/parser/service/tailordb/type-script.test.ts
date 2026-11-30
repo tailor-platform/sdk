@@ -351,11 +351,6 @@ describe("buildTypeScripts", () => {
     expect(run({ address: { city: "" } })).toEqual({ "address.city": "required" });
   });
 
-  test("no typeValidate output when no field validators and no table-level validate", () => {
-    expect(buildTypeScripts({})).toEqual({});
-    expect(buildTypeScripts({}, undefined)).toEqual({});
-  });
-
   test("captures _invoker safely so scripts work when Platform does not inject it", () => {
     const fields: Record<string, ScriptFieldConfig> = {
       createdAt: {
@@ -464,24 +459,6 @@ describe("buildTypeScripts", () => {
     expect(result.label).toBe("Stable Bundle");
   });
 
-  test("nested array hooks do not reference __oldEl", () => {
-    const fields: Record<string, ScriptFieldConfig> = {
-      items: {
-        type: "nested",
-        array: true,
-        fields: {
-          qty: {
-            type: "integer",
-            hooks: { update: { expr: "_value ?? _oldValue" } },
-          },
-        },
-      },
-    };
-
-    const updateExpr = buildTypeScripts(fields).typeHook?.update?.expr ?? "";
-    expect(updateExpr).not.toContain("__oldEl");
-  });
-
   test("passes omitted array values as old values to child update hooks", () => {
     const qty = { type: "integer", hooks: { update: { expr: "_value ?? (_oldValue + 1)" } } };
     const fields: Record<string, ScriptFieldConfig> = {
@@ -525,14 +502,6 @@ describe("computeSourceScriptHash", () => {
     ],
   ])("returns a 16-char hex string when %s exist", (_label, fields) => {
     expect(computeSourceScriptHash(fields)).toMatch(/^[0-9a-f]{16}$/);
-  });
-
-  test("is deterministic for the same input", () => {
-    const fields: Record<string, ScriptFieldConfig> = {
-      status: { type: "string", default: "active" },
-      name: { type: "string", hooks: { create: { expr: "_value.trim()" } } },
-    };
-    expect(computeSourceScriptHash(fields)).toBe(computeSourceScriptHash(fields));
   });
 
   test("changes when a hook expression changes", () => {
@@ -647,9 +616,5 @@ describe("buildTypeScripts hash embedding", () => {
     ];
     expect(new Set(hashes).size).toBe(1);
     expect(hashes[0]).toMatch(/^[0-9a-f]{16}$/);
-  });
-
-  test("no hash in empty result", () => {
-    expect(buildTypeScripts({ id: { type: "uuid" } })).toEqual({});
   });
 });

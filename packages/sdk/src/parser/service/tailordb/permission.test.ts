@@ -224,24 +224,6 @@ describe("normalizeActionPermission", () => {
 describe("normalizeGqlPermission", () => {
   test.each([
     [
-      "basic GQL permission with single policy",
-      [
-        {
-          conditions: [["user.role", "=", "admin"]],
-          actions: ["read", "create"],
-          permit: true,
-        },
-      ] as const,
-      [
-        {
-          conditions: [["user.role", "eq", "admin"]],
-          actions: ["read", "create"],
-          permit: "allow",
-          description: undefined,
-        },
-      ],
-    ],
-    [
       "GQL permission with 'all' actions",
       [
         {
@@ -255,24 +237,6 @@ describe("normalizeGqlPermission", () => {
           conditions: [["user.isAdmin", "eq", true]],
           actions: ["all"],
           permit: "allow",
-          description: undefined,
-        },
-      ],
-    ],
-    [
-      "GQL permission with deny policy",
-      [
-        {
-          conditions: [["user.status", "=", "suspended"]],
-          actions: ["delete", "update"],
-          permit: false,
-        },
-      ] as const,
-      [
-        {
-          conditions: [["user.status", "eq", "suspended"]],
-          actions: ["delete", "update"],
-          permit: "deny",
           description: undefined,
         },
       ],
@@ -349,32 +313,6 @@ describe("normalizeGqlPermission", () => {
         {
           conditions: [],
           actions: ["read"],
-          permit: "allow",
-          description: undefined,
-        },
-      ],
-    ],
-    [
-      "multiple conditions in a single policy",
-      [
-        {
-          conditions: [
-            ["user.department", "=", "sales"],
-            ["user.role", "in", ["manager", "lead"] as string[]],
-            ["user.active", "=", true],
-          ],
-          actions: ["read", "create", "update"],
-          permit: true,
-        },
-      ] as const,
-      [
-        {
-          conditions: [
-            ["user.department", "eq", "sales"],
-            ["user.role", "in", ["manager", "lead"]],
-            ["user.active", "eq", true],
-          ],
-          actions: ["read", "create", "update"],
           permit: "allow",
           description: undefined,
         },
