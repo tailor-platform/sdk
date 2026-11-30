@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildOptionsOf } from "./build-options";
+import { buildOptionsOf, bundleSettingsOf } from "./build-options";
 
 describe("buildOptionsOf", () => {
   test("reads the options from buildOptions", () => {
@@ -46,6 +46,34 @@ describe("buildOptionsOf", () => {
       inlineSourcemapDependencySources: undefined,
       logLevel: undefined,
       allowedRuntimeGlobals: undefined,
+    });
+  });
+});
+
+describe("bundleSettingsOf", () => {
+  test("resolves every bundle setting the config sets", () => {
+    expect(
+      bundleSettingsOf({
+        path: "/project/tailor.config.ts",
+        buildOptions: {
+          inlineSourcemap: false,
+          inlineSourcemapDependencySources: ["some-lib"],
+          inlineSourcemapProjectSources: { exclude: ["src/generated/**"] },
+          logLevel: "warn",
+          treeshake: { propertyReadSideEffects: false },
+          allowedRuntimeGlobals: { "@ai-sdk/gateway": ["Buffer"] },
+        },
+        defaultDateRepresentation: "temporal",
+      }),
+    ).toStrictEqual({
+      baseDir: "/project",
+      inlineSourcemap: false,
+      inlineSourcemapDependencySources: ["some-lib"],
+      inlineSourcemapProjectSources: { exclude: ["src/generated/**"], root: "/project" },
+      bundleLogLevel: "WARN",
+      bundleTreeshake: { propertyReadSideEffects: false },
+      allowedRuntimeGlobals: { "@ai-sdk/gateway": ["Buffer"] },
+      dateDefault: "temporal",
     });
   });
 });

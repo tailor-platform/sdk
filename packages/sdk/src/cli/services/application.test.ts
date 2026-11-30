@@ -1168,6 +1168,66 @@ export default createExecutor({
     expect(firstCache.saved).toEqual(["executor:webhook-executor", "workflow-job:main-job"]);
     expect(reloadCache.saved).toEqual(["workflow-job:main-job"]);
   });
+
+  test("rebundles with the bundle settings of the first load", async () => {
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const libDir = path.join(tmpDir, "node_modules", "application-buffer-lib");
+    fs.mkdirSync(libDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(libDir, "package.json"),
+      JSON.stringify({ name: "application-buffer-lib", type: "module", main: "index.js" }),
+    );
+    fs.writeFileSync(
+      path.join(libDir, "index.js"),
+      `export const encode = (value) => Buffer.from(value).toString("base64");\n`,
+    );
+    const workflowFile = path.join(tmpDir, "workflow.ts");
+    fs.writeFileSync(
+      workflowFile,
+      `
+import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
+import { encode } from "application-buffer-lib";
+
+export const mainJob = createWorkflowJob({
+  name: "main-job",
+  body: () => {
+    unknownGlobalMarker;
+    return {
+      encoded: encode("value"),
+      dateDefault: globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT,
+      kyselyTemporal: globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL,
+    };
+  },
+});
+
+export default createWorkflow({ name: "main-workflow", mainJob });
+`,
+    );
+    const config = {
+      ...defineConfig({
+        name: "testApp",
+        workflow: { files: [workflowFile] },
+        defaultDateRepresentation: "temporal",
+        buildOptions: {
+          inlineSourcemap: true,
+          inlineSourcemapProjectSources: { exclude: ["workflow.ts"] },
+          treeshake: { unknownGlobalSideEffects: true },
+          allowedRuntimeGlobals: { "application-buffer-lib": ["Buffer"] },
+        },
+      }),
+      path: path.join(tmpDir, "tailor.config.ts"),
+    };
+    const pluginManager = new PluginManager(
+      definePlugins(kyselyTypePlugin({ distPath: "./db.ts", temporal: true })),
+    );
+
+    const first = await loadApplication({ config, pluginManager });
+    const reloaded = await loadApplication({ config, pluginManager, previous: first });
+
+    const firstBundle = first.workflowBuildResult?.bundledCode.get("main-job");
+    expect(firstBundle).toContain("unknownGlobalMarker");
+    expect(reloaded.workflowBuildResult?.bundledCode.get("main-job")).toBe(firstBundle);
+  });
 });
 
 function recordingBundleCache() {
