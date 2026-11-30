@@ -1,16 +1,7 @@
-export interface RunRecord {
-  success?: boolean;
-  scriptName?: string;
-  functionType?: string;
-  functionName?: string;
-  executionId?: string;
-  logs?: string;
-  result?: string;
-  error?: string;
-}
+import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
 
 export type SessionMessage =
-  | { type: "run"; record: RunRecord }
+  | { type: "run"; record: FunctionRunRecord }
   | { type: "failure"; text: string }
   | { type: "note"; text: string };
 

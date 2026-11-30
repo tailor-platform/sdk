@@ -2,10 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { partialRunRecord } from "./partial-run-record";
 import { buildResult, createResultWriter } from "./result";
 import { createRunSession, type SessionSnapshot } from "./session";
 import type { RunEvent, RunHandle } from "./run-types";
-import type { RunRecord } from "./stream";
+import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
 
 const paths = { file: ".tailor/studio/function.ts", argFile: ".tailor/studio/function.arg.json5" };
 
@@ -15,7 +16,7 @@ const entry = (seq: number, message: SessionSnapshot["entries"][number]["message
   message,
 });
 
-const runEntry = (seq: number, record: RunRecord) => ({
+const runEntry = (seq: number, record: FunctionRunRecord) => ({
   ...entry(seq, { type: "run", record }),
   message: { type: "run" as const, record },
 });
@@ -65,13 +66,16 @@ describe("buildResult", () => {
 
   test("puts the newest run at the top as latestRun, past the notes and failures that came after it", () => {
     const entries = [
-      runEntry(1, { success: true, result: "3" }),
-      runEntry(2, { success: true, result: "9" }),
+      runEntry(1, partialRunRecord({ success: true, result: "3" })),
+      runEntry(2, partialRunRecord({ success: true, result: "9" })),
       entry(3, { type: "note", text: "Ready!" }),
     ];
 
     const result = buildResult({
-      snapshot: snapshot({ entries, latestRun: runEntry(2, { success: true, result: "9" }) }),
+      snapshot: snapshot({
+        entries,
+        latestRun: runEntry(2, partialRunRecord({ success: true, result: "9" })),
+      }),
       files,
       paths,
       now: 0,
@@ -81,7 +85,7 @@ describe("buildResult", () => {
   });
 
   test("serializes the snapshot's latestRun even when the bounded history no longer holds a run", () => {
-    const latestRun = runEntry(1, { success: true, result: "3" });
+    const latestRun = runEntry(1, partialRunRecord({ success: true, result: "3" }));
     const entries = Array.from({ length: 25 }, (_, i) =>
       entry(i + 2, { type: "note", text: `n${i + 2}` }),
     );
@@ -106,7 +110,7 @@ describe("buildResult", () => {
     const error = `rpc error: code = Aborted desc = TailorErrors: ${JSON.stringify({
       errors: [{ message: "Expected an integer: received x", path: ["a"] }],
     })}\n    at <eval>:1:1`;
-    const failed = runEntry(1, { success: false, error });
+    const failed = runEntry(1, partialRunRecord({ success: false, error }));
     const entries = [failed];
 
     const result = buildResult({
@@ -192,7 +196,7 @@ describe("createResultWriter", () => {
     writer.start();
 
     session.start();
-    push({ type: "finished", record: { success: true, result: "3" } });
+    push({ type: "finished", record: partialRunRecord({ success: true, result: "3" }) });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(read()).toMatchObject({ status: "watching", latestRun: { record: { result: "3" } } });

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { createInterface } from "node:readline";
 import { Worker } from "node:worker_threads";
 import * as path from "pathe";
+import { advancePhase } from "./run-phase";
 import { describeFailure } from "./stream";
 import type { RunEvent, RunHandle, RunInput } from "./run-types";
 import type { FunctionRunWatchEvent } from "@tailor-platform/sdk/cli";
@@ -142,27 +143,8 @@ export function startWatchWorker(
   }
 
   function track(thread: WatchThread, message: WatchWorkerMessage) {
-    switch (message.type) {
-      case "scheduled":
-        thread.armed = true;
-        break;
-      case "queued":
-        thread.armed = false;
-        thread.queued = true;
-        break;
-      case "started":
-        thread.armed = false;
-        thread.queued = false;
-        thread.inRun = true;
-        break;
-      case "finished":
-      case "failed":
-        thread.inRun = false;
-        thread.runs += 1;
-        break;
-      default:
-        break;
-    }
+    advancePhase(thread, message.type);
+    if (message.type === "finished" || message.type === "failed") thread.runs += 1;
   }
 
   function onMessage(thread: WatchThread, message: WatchWorkerMessage) {

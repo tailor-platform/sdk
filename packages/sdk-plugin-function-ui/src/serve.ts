@@ -1,11 +1,11 @@
 import { arg, defineAppCommand, logger, workspaceArgs } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { projectDirectory } from "@tailor-platform/shared/project-directory";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import * as path from "pathe";
 import { z } from "zod";
 import { createFunctionRun } from "./function-run";
-import { openBrowser } from "./open-browser";
 
 const DEFAULT_PORT = 7778;
 
@@ -68,7 +68,7 @@ export const functionUiCommand = defineAppCommand({
       logger.info(
         `Edits ${functionRun.paths.file} (argument: ${functionRun.paths.argFile}, result: ${functionRun.paths.resultFile})`,
       );
-      if (args.open) await openBrowser(server.url);
+      if (args.open) await openBrowser(server.url, (message) => logger.warn(message));
 
       await stopRequested;
     } finally {

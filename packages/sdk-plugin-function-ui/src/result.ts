@@ -2,13 +2,19 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { parseTailorErrors, type TailorErrorItem } from "./tailor-errors";
 import type { createRunSession, SessionSnapshot } from "./session";
-import type { RunRecord } from "./stream";
+import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
 
 const MAX_ENTRIES = 20;
 const POLL_MS = 500;
 
 type ResultEntry =
-  | { seq: number; at: string; type: "run"; record: RunRecord; argErrors: TailorErrorItem[] }
+  | {
+      seq: number;
+      at: string;
+      type: "run";
+      record: FunctionRunRecord;
+      argErrors: TailorErrorItem[];
+    }
   | { seq: number; at: string; type: "failure" | "note"; text: string };
 
 export interface RunResult {

@@ -8,12 +8,12 @@ import {
   workspaceArgs,
 } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { projectDirectory } from "@tailor-platform/shared/project-directory";
 import * as path from "pathe";
 import { z } from "zod";
 import { createAccounts } from "./accounts";
 import { discoverTab, type TabSpec } from "./discover-tab";
-import { openBrowser } from "./open-browser";
 import { createSelectionStore } from "./selection-store";
 import { createShellHandler } from "./shell-handler";
 import { createWorkspaceContext, listProfiles, watchProfileChanges } from "./workspace-context";
@@ -114,7 +114,7 @@ export const uiCommand = defineAppCommand({
       logger.info(
         `Function run edits ${functionRun.paths.file} (argument: ${functionRun.paths.argFile}, result: ${functionRun.paths.resultFile})`,
       );
-      if (args.open) await openBrowser(server.url);
+      if (args.open) await openBrowser(server.url, (message) => logger.warn(message));
 
       await stopRequested;
     } finally {

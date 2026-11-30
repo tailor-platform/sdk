@@ -5,6 +5,7 @@ import {
 } from "@tailor-platform/shared/workspace-selection";
 import * as path from "pathe";
 import { HISTORY_LIMIT } from "./history";
+import { advancePhase, type RunFlags } from "./run-phase";
 import type { RunEvent, RunHandle, RunInput } from "./run-types";
 import type { SessionMessage } from "./stream";
 
@@ -58,15 +59,9 @@ function targetOf(selection: WorkspaceSelection): string {
 }
 
 /** What the watch has said that still leaves a run to report back */
-interface RunPhase {
+interface RunPhase extends RunFlags {
   /** The watch was started and has not begun its first run */
   booting: boolean;
-  /** A file change is waiting for the watch's debounce to start a run */
-  armed: boolean;
-  /** A run began and has not reported back */
-  inRun: boolean;
-  /** A change arrived during a run, so one more run follows it */
-  queued: boolean;
 }
 
 const isBusy = (phase: RunPhase) => phase.booting || phase.armed || phase.inRun || phase.queued;
@@ -128,29 +123,20 @@ export function createRunSession(options: SessionOptions) {
         });
         return;
       case "scheduled":
-        phase.armed = true;
-        break;
       case "queued":
-        phase.armed = false;
-        phase.queued = true;
         break;
       case "started":
         phase.booting = false;
-        phase.armed = false;
-        phase.queued = false;
-        phase.inRun = true;
         break;
       case "finished": {
         const message = { type: "run" as const, record: event.record };
         latestRun = { ...record(message), message };
         phase.booting = false;
-        phase.inRun = false;
         break;
       }
       case "failed":
         record({ type: "failure", text: event.text });
         phase.booting = false;
-        phase.inRun = false;
         break;
       case "note":
         record({ type: "note", text: event.text });
@@ -158,6 +144,7 @@ export function createRunSession(options: SessionOptions) {
       case "exit":
         return;
     }
+    advancePhase(phase, event.type);
     setRunning(isBusy(phase));
   }
 

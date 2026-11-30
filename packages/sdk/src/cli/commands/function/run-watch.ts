@@ -1,6 +1,4 @@
-import * as fs from "node:fs";
 import * as path from "pathe";
-import { CLIError } from "#/cli/shared/errors";
 import { resolveFunctionRunTarget } from "./run";
 import type { FunctionRunWatch, FunctionRunWatchEvent } from "./watch";
 
@@ -39,12 +37,7 @@ export interface RunFunctionWatchOptions {
 export async function runFunctionWatch(
   options: RunFunctionWatchOptions,
 ): Promise<FunctionRunWatch> {
-  const filePath = path.resolve(options.file);
-  if (!fs.existsSync(filePath)) {
-    throw CLIError({ code: "FILE_NOT_FOUND", message: `File not found: ${filePath}` });
-  }
   const target = await resolveFunctionRunTarget({
-    filePath,
     file: options.file,
     config: options.config,
     profile: options.profile,

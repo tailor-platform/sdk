@@ -17,13 +17,16 @@ import { createRoot } from "react-dom/client";
 import { locateArgPath, normalizeArg } from "../src/arg";
 import { HISTORY_LIMIT, prependEntry } from "../src/history";
 import { createSaver } from "../src/saver";
-import { parseEventFrame, splitFrames, type RunRecord } from "../src/stream";
+import { parseEventFrame, splitFrames } from "../src/stream";
 import { parseTailorErrors, type TailorErrorItem } from "../src/tailor-errors";
 import { scopeTheme } from "../src/theme";
 import { Editor } from "./Editor";
+import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
 import "./style.css";
 
-type EntryBody = { type: "run"; record: RunRecord } | { type: "failure" | "note"; text: string };
+type EntryBody =
+  | { type: "run"; record: FunctionRunRecord }
+  | { type: "failure" | "note"; text: string };
 type Entry = EntryBody & { id: number };
 
 const themeCss = `${scopeTheme(light, ":root:not(.dark)")}${scopeTheme(dark, ".dark")}`;
@@ -88,7 +91,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function RunCard({ record }: { record: RunRecord }) {
+function RunCard({ record }: { record: FunctionRunRecord }) {
   const ok = record.success === true;
   return (
     <Card.Root>

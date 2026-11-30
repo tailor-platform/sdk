@@ -4,6 +4,7 @@ import * as path from "pathe";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createSyncedFiles } from "./files";
 import { createFunctionRunHandler } from "./handler";
+import { partialRunRecord } from "./partial-run-record";
 import { createRunSession } from "./session";
 import type { RunEvent, RunHandle, RunInput } from "./run-types";
 
@@ -232,14 +233,14 @@ describe("GET /events", () => {
 
     const response = await handler(events());
     const pending = readFrames(response, (frames) => frames.length >= 3);
-    run.push({ type: "finished", record: { success: true, result: "3" } });
+    run.push({ type: "finished", record: partialRunRecord({ success: true, result: "3" }) });
     const frames = await pending;
 
     expect(eventNames(frames)).toEqual(["event: state", "event: entry", "event: entry"]);
     expect(dataOf(frames[1]!).message).toEqual({ type: "note", text: "a warning" });
     expect(dataOf(frames[2]!).message).toEqual({
       type: "run",
-      record: { success: true, result: "3" },
+      record: partialRunRecord({ success: true, result: "3" }),
     });
   });
 

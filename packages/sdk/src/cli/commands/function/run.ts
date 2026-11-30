@@ -185,11 +185,6 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
 
     const jsonOutput = logger.jsonMode;
 
-    // 1. Resolve and validate file path
-    const filePath = path.resolve(args.file);
-    if (!fs.existsSync(filePath)) {
-      throw CLIError({ code: "FILE_NOT_FOUND", message: `File not found: ${filePath}` });
-    }
     const { arg: functionArg, argFile } = resolveArgOptions({
       arg: args.arg,
       argFile: args["arg-file"],
@@ -198,7 +193,6 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
     });
 
     const target = await resolveFunctionRunTarget({
-      filePath,
       file: args.file,
       name: args.name,
       config: args.config,
@@ -207,7 +201,7 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
       machineUser: args["machine-user"],
       allowSchemaDrift: args["allow-schema-drift"],
     });
-    const { workspaceId } = target;
+    const { workspaceId, filePath } = target;
 
     if (args.watch) {
       const { startFunctionRunWatch } = await import("./watch");
@@ -269,9 +263,7 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
 });
 
 export interface FunctionRunTargetOptions {
-  /** Absolute path of the function file */
-  filePath: string;
-  /** The file as the user gave it, for the commands a message suggests */
+  /** The function file as the user gave it; also what the commands a message suggests name */
   file: string;
   /** Workflow job name for the deprecated `--name` */
   name?: string | undefined;
@@ -288,15 +280,18 @@ export interface FunctionRunTargetOptions {
 }
 
 /**
- * Load the config, resolve the workspace and the machine user, check a scaffolded script's
- * schema snapshot, and gather what a run of the function needs.
+ * Check that the function file exists, load the config, resolve the workspace and the machine
+ * user, check a scaffolded script's schema snapshot, and gather what a run of the function needs.
  * @param options - Function file and the options that select the workspace and machine user
  * @returns What `prepareFunction` and `executeFunction` take
  */
 export async function resolveFunctionRunTarget(
   options: FunctionRunTargetOptions,
 ): Promise<FunctionRunTarget> {
-  const { filePath } = options;
+  const filePath = path.resolve(options.file);
+  if (!fs.existsSync(filePath)) {
+    throw CLIError({ code: "FILE_NOT_FOUND", message: `File not found: ${filePath}` });
+  }
   // 2. Load config (required)
   const loaded = await loadConfigFile(options.config);
   const config = configOf(loaded);

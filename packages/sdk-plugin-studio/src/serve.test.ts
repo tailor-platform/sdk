@@ -10,7 +10,7 @@ import { uiCommand } from "./serve";
 vi.mock("@tailor-platform/sdk-plugin-function-ui", () => ({ createFunctionRun: vi.fn() }));
 vi.mock("@tailor-platform/shared/local-server", () => ({ startServer: vi.fn() }));
 vi.mock("./discover-tab", () => ({ discoverTab: vi.fn() }));
-vi.mock("./open-browser", () => ({ openBrowser: vi.fn() }));
+vi.mock("@tailor-platform/shared/open-browser", () => ({ openBrowser: vi.fn() }));
 vi.mock("./selection-store", () => ({
   createSelectionStore: () => ({ load: () => undefined, save: () => {} }),
 }));

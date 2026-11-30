@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { partialRunRecord } from "./partial-run-record";
 import { createRunSession, type SessionEvent } from "./session";
 import type { RunEvent, RunHandle, RunInput } from "./run-types";
 
@@ -159,14 +160,14 @@ describe("what the run reports", () => {
     session.start();
 
     run.push({ type: "started" });
-    run.push({ type: "finished", record: { success: true, result: "3" } });
+    run.push({ type: "finished", record: partialRunRecord({ success: true, result: "3" }) });
     run.push({ type: "failed", text: "boom" });
     run.push({ type: "note", text: "a warning" });
     await settle();
 
     const entries = session.snapshot().entries;
     expect(entries.map((entry) => [entry.seq, entry.message])).toEqual([
-      [1, { type: "run", record: { success: true, result: "3" } }],
+      [1, { type: "run", record: partialRunRecord({ success: true, result: "3" }) }],
       [2, { type: "failure", text: "boom" }],
       [3, { type: "note", text: "a warning" }],
     ]);
@@ -205,7 +206,10 @@ describe("what the run reports", () => {
 });
 
 describe("running", () => {
-  const finished = { type: "finished", record: { success: true, result: "1" } } as const;
+  const finished = {
+    type: "finished",
+    record: partialRunRecord({ success: true, result: "1" }),
+  } as const;
 
   test("is true from the start until the first run reports back", async () => {
     const { session, run } = setup();
@@ -337,20 +341,20 @@ describe("latestRun", () => {
     });
     session.start();
 
-    run.push({ type: "finished", record: { success: true, result: "3" } });
+    run.push({ type: "finished", record: partialRunRecord({ success: true, result: "3" }) });
     for (const text of ["one", "two", "three"]) run.push({ type: "note", text });
     await settle();
 
     expect([
       session.snapshot().entries.map((entry) => entry.seq),
       session.snapshot().latestRun?.message,
-    ]).toEqual([[3, 4], { type: "run", record: { success: true, result: "3" } }]);
+    ]).toEqual([[3, 4], { type: "run", record: partialRunRecord({ success: true, result: "3" }) }]);
   });
 
   test("is cleared when a new watch starts", async () => {
     const { session, run } = setup();
     session.start();
-    run.push({ type: "finished", record: { success: true, result: "3" } });
+    run.push({ type: "finished", record: partialRunRecord({ success: true, result: "3" }) });
     await settle();
     session.stop();
 

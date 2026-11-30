@@ -8,7 +8,7 @@ import { functionUiCommand } from "./serve";
 
 vi.mock("./function-run", () => ({ createFunctionRun: vi.fn() }));
 vi.mock("@tailor-platform/shared/local-server", () => ({ startServer: vi.fn() }));
-vi.mock("./open-browser", () => ({ openBrowser: vi.fn() }));
+vi.mock("@tailor-platform/shared/open-browser", () => ({ openBrowser: vi.fn() }));
 
 const globalArgs = z.strictObject(createCommonArgs({ verboseAlias: "v" }));
 

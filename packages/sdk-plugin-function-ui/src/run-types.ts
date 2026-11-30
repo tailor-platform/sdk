@@ -1,4 +1,4 @@
-import type { RunRecord } from "./stream";
+import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
 import type { WorkspaceSelection } from "@tailor-platform/shared/workspace-selection";
 
 export type RunEvent =
@@ -6,7 +6,7 @@ export type RunEvent =
   | { type: "scheduled" }
   | { type: "queued" }
   | { type: "started" }
-  | { type: "finished"; record: RunRecord }
+  | { type: "finished"; record: FunctionRunRecord }
   | { type: "failed"; text: string }
   | { type: "note"; text: string }
   | { type: "exit"; code: number | null };

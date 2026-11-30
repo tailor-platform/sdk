@@ -34,7 +34,7 @@ describe("runFunctionWatch", () => {
     ]).toEqual([
       handle,
       expect.objectContaining({
-        filePath: file,
+        file,
         profile: "dev",
         workspaceId: "ws-1",
         allowSchemaDrift: false,
@@ -69,14 +69,5 @@ describe("runFunctionWatch", () => {
     });
 
     expect(vi.mocked(startFunctionRunWatch).mock.calls[0]![0]).toMatchObject({ startPaused: true });
-  });
-
-  test("rejects a function file that does not exist before loading anything", async () => {
-    vi.mocked(resolveFunctionRunTarget).mockClear();
-
-    await expect(
-      runFunctionWatch({ file: "/nonexistent/fn.ts", argFile: "/tmp/arg.json", onEvent: () => {} }),
-    ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
-    expect(resolveFunctionRunTarget).not.toHaveBeenCalled();
   });
 });
