@@ -677,7 +677,7 @@ The types follow edits to your TailorDB definition files and to the plugin optio
 
 #### Aggregate results
 
-A query through `getDB()` reads `eb.fn.countAll()` and `eb.fn.count("id")` as `number`, without a type argument, because the platform always returns a count as a number. `sum`, `avg`, `min`, and `max` keep Kysely's default types (`string | number | bigint`, and for `avg` `number | string`), because the value depends on the field. Aggregates over `db.int()` and `db.float()` fields return numbers, and over a `db.decimal()` field they return a string such as `"15.750000"`. Give `sum` and `avg` a type argument that matches the field:
+A query through `getDB()` reads `eb.fn.countAll()` and `eb.fn.count("id")` as `number`, without a type argument, because the platform always returns a count as a number. `eb.fn.countAll("Order")` is read as `number` as well. `min` and `max` are typed as the column they read. `sum` and `avg` keep Kysely's default types (`string | number | bigint` and `string | number`), because the value depends on the field: aggregates over `db.int()` and `db.float()` fields return numbers, and over a `db.decimal()` field they return a string such as `"15.750000"`. Give `sum` and `avg` a type argument that matches the field:
 
 ```typescript
 const row = await getDB("tailordb")
@@ -690,4 +690,4 @@ const row = await getDB("tailordb")
   .executeTakeFirstOrThrow();
 ```
 
-The `number` type applies to the `Kysely` exported from `@tailor-platform/sdk/kysely`, which `getDB()` returns. A `Kysely` you import from `kysely` yourself is typed as before.
+This typing applies to every `Kysely` in the TypeScript program that resolves the same `kysely` package as the SDK, including one you import from `kysely` yourself for another database. If that database returns counts as strings, as the `pg` driver does, pass the type argument explicitly: `eb.fn.countAll<string>()`.

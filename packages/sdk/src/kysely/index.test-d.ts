@@ -441,6 +441,14 @@ describe("aggregate count", () => {
     expectTypeOf(row.n).toEqualTypeOf<number>();
   });
 
+  test("countAll(table) is read as number", async () => {
+    const row = await countDb
+      .selectFrom("Item")
+      .select((eb) => eb.fn.countAll("Item").as("n"))
+      .executeTakeFirstOrThrow();
+    expectTypeOf(row.n).toEqualTypeOf<number>();
+  });
+
   test("an explicit type argument still takes precedence", async () => {
     const row = await countDb
       .selectFrom("Item")
