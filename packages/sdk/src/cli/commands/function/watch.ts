@@ -33,7 +33,7 @@ const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
  * **Beta:** This API may change in future releases.
  */
 export type FunctionRunWatchEvent =
-  /** The watch is set up; the first run follows */
+  /** The watch is set up; the first run follows unless `runOnStart` is false */
   | { type: "ready"; argFile: string }
   /** A watched file changed; a run starts once the changes stop for a moment */
   | { type: "scheduled" }
