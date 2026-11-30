@@ -25,7 +25,7 @@ The server listens on `127.0.0.1` only, on port 7778 or the next free port (`--p
 
 ## Function run
 
-Function run runs a function the way `tailor function run --watch` does, inside the server in a worker thread, and shows each run as a card: status, execution ID, logs, result and error. Pass the workspace with `--profile` (or `--workspace-id`), then press Run and watch.
+Function run runs a function the way `tailor function run --watch` does, inside the server, and shows each run as a card: status, execution ID, logs, result and error. Pass the workspace with `--profile` (or `--workspace-id`), then press Run and watch.
 
 The function and its argument live in files, so the page, your own editor and an AI agent can all change them, and a change made from outside shows up in the page:
 
