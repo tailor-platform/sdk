@@ -677,15 +677,15 @@ The types follow edits to your TailorDB definition files and to the plugin optio
 
 #### Aggregate results
 
-A query through `getDB()` reads `eb.fn.countAll()` and `eb.fn.count("id")` as `number`, without a type argument, because the platform always returns a count as a number. `eb.fn.countAll("Order")` is read as `number` as well. `min` and `max` are typed as the column they read. `sum` and `avg` keep Kysely's default types (`string | number | bigint` and `string | number`), because the value depends on the field: aggregates over `db.int()` and `db.float()` fields return numbers, and over a `db.decimal()` field they return a string such as `"15.750000"`. Give `sum` and `avg` a type argument that matches the field:
+A query through `getDB()` reads `eb.fn.countAll()` and `eb.fn.count("id")` as `number`, without a type argument, because the platform always returns a count as a number. `eb.fn.countAll("Order")` is read as `number` as well. `min` and `max` are typed as the column they read. `sum` and `avg` keep Kysely's default types (`string | number | bigint` and `string | number`), because the value depends on the field: aggregates over `db.int()` and `db.float()` fields return numbers, and over a `db.decimal()` field they return a string such as `"15.750000"`. Over an empty table, `sum`, `avg`, `min`, and `max` return `null`, so give `sum` and `avg` a type argument that matches the field and includes `null`:
 
 ```typescript
 const row = await getDB("tailordb")
   .selectFrom("Order")
   .select((eb) => [
     eb.fn.countAll().as("orders"), // number
-    eb.fn.sum<number>("qty").as("totalQty"), // db.int() field
-    eb.fn.sum<string>("amount").as("totalAmount"), // db.decimal() field
+    eb.fn.sum<number | null>("qty").as("totalQty"), // db.int() field
+    eb.fn.sum<string | null>("amount").as("totalAmount"), // db.decimal() field
   ])
   .executeTakeFirstOrThrow();
 ```
