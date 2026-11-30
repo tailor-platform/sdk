@@ -674,3 +674,20 @@ Then forbid importing `getDB` from the generated file. For example, an `.oxlintr
 ```
 
 The types follow edits to your TailorDB definition files and to the plugin options. A definition file added while TypeScript is running is not picked up, whether you only create it or also open it in the editor: restart the TypeScript server in your editor, or the `tsc --watch` process. A single `tsc` run always reads the current files.
+
+#### Aggregate results
+
+A query through `getDB()` reads `eb.fn.countAll()` and `eb.fn.count("id")` as `number`, without a type argument, because the platform always returns a count as a number. `sum`, `avg`, `min`, and `max` keep Kysely's default types (`string | number | bigint`, and for `avg` `number | string`), because the value depends on the field. Aggregates over `db.int()` and `db.float()` fields return numbers, and over a `db.decimal()` field they return a string such as `"15.750000"`. Give `sum` and `avg` a type argument that matches the field:
+
+```typescript
+const row = await getDB("tailordb")
+  .selectFrom("Order")
+  .select((eb) => [
+    eb.fn.countAll().as("orders"), // number
+    eb.fn.sum<number>("qty").as("totalQty"), // db.int() field
+    eb.fn.sum<string>("amount").as("totalAmount"), // db.decimal() field
+  ])
+  .executeTakeFirstOrThrow();
+```
+
+The `number` type applies to the `Kysely` exported from `@tailor-platform/sdk/kysely`, which `getDB()` returns. A `Kysely` you import from `kysely` yourself is typed as before.

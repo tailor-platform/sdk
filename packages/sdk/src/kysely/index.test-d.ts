@@ -9,6 +9,7 @@ import type {
   NamespaceSelectable,
   Serial,
   Insertable,
+  Kysely,
   Selectable,
   TailorDBInsertable,
   TailorDBSelectable,
@@ -417,5 +418,34 @@ describe("Serial", () => {
 
   test("reads a serial column back as its own type", () => {
     expectTypeOf<Selectable<GeneratedTable>["docNumber"]>().toEqualTypeOf<string>();
+  });
+});
+
+describe("aggregate count", () => {
+  type CountDB = { Item: { id: string; qty: number } };
+  const countDb = null as unknown as Kysely<CountDB>;
+
+  test("countAll() without a type argument is read as number", async () => {
+    const row = await countDb
+      .selectFrom("Item")
+      .select((eb) => eb.fn.countAll().as("n"))
+      .executeTakeFirstOrThrow();
+    expectTypeOf(row.n).toEqualTypeOf<number>();
+  });
+
+  test("count() without a type argument is read as number", async () => {
+    const row = await countDb
+      .selectFrom("Item")
+      .select((eb) => eb.fn.count("id").as("n"))
+      .executeTakeFirstOrThrow();
+    expectTypeOf(row.n).toEqualTypeOf<number>();
+  });
+
+  test("an explicit type argument still takes precedence", async () => {
+    const row = await countDb
+      .selectFrom("Item")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .executeTakeFirstOrThrow();
+    expectTypeOf(row.n).toEqualTypeOf<string>();
   });
 });

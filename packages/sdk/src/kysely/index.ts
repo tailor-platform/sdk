@@ -13,12 +13,14 @@
 
 import { TailordbDialect } from "@tailor-platform/function-kysely-tailordb";
 import {
+  type AggregateFunctionBuilder,
   type ColumnType,
   Kysely,
   type Insertable,
   type KyselyConfig,
   type Selectable,
   type Transaction as KyselyTransaction,
+  type ReferenceExpression,
   type Updateable,
 } from "kysely";
 import type {
@@ -45,6 +47,15 @@ export { TailordbDialect } from "@tailor-platform/function-kysely-tailordb";
 
 /** Types of the `Temporal` values that date/datetime/time columns read back as when Temporal mode is enabled. */
 export type { Temporal } from "temporal-spec";
+
+declare module "kysely" {
+  interface FunctionModule<DB, TB extends keyof DB> {
+    countAll(): AggregateFunctionBuilder<DB, TB, number>;
+    count<RE extends ReferenceExpression<DB, TB>>(
+      expr: RE,
+    ): AggregateFunctionBuilder<DB, TB, number>;
+  }
+}
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 /** Column type for a `date` field read back as `Temporal.PlainDate` (`createGetDB`'s `temporal` option). */
