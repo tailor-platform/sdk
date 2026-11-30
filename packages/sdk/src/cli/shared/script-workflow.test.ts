@@ -134,14 +134,16 @@ describe("withScriptWorkflow", () => {
       appName: undefined,
       key: sdkManagedLabelKey,
       value: sdkManagedLabelValue,
+      otherKey: sdkNameLabelKey,
     },
     {
       owner: "the application's when one owns them",
       appName: "my-app",
       key: sdkNameLabelKey,
       value: "my-app",
+      otherKey: sdkManagedLabelKey,
     },
-  ])("labels the resources as $owner", async ({ appName, key, value }) => {
+  ])("labels the resources as $owner", async ({ appName, key, value, otherKey }) => {
     const { client } = createMockClient({ result: '{"success":true}' });
 
     await withScriptWorkflow({ ...baseOptions, appName, client }, async (run) => {
@@ -152,6 +154,7 @@ describe("withScriptWorkflow", () => {
     expect(writes).toHaveLength(3);
     for (const write of writes) {
       expect(write.labels).toHaveProperty(key, value);
+      expect(write.labels).not.toHaveProperty(otherKey);
     }
   });
 
