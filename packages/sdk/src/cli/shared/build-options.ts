@@ -48,7 +48,7 @@ export function projectSourcesOf(params: ProjectSourcesOfParams): ProjectSources
 }
 
 type BundleSettingsSource = BuildOptionsSource &
-  Pick<AppConfig, "defaultDateRepresentation"> & {
+  Pick<AppConfig, "defaultDateRepresentation" | "defaultDecimalRepresentation"> & {
     /** Path of the config file */
     path: string;
   };
