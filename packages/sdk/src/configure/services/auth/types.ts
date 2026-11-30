@@ -20,8 +20,8 @@ import type {
   SCIMConfig,
   TenantProvider as TenantProviderConfig,
 } from "#/types/auth.generated";
-import type { NullableToOptional, output } from "#/types/helpers";
-import type { IsAny, JsonObject, JsonValue } from "type-fest";
+import type { NullableToOptional, output, TypeLevelError } from "#/types/helpers";
+import type { IsAny, JsonObject, JsonValue, KeysOfUnion } from "type-fest";
 
 // Derived from generated types (zinfer inlines these literal unions)
 export type OAuth2ClientGrantType = OAuth2Client["grantTypes"][number];
@@ -191,6 +191,23 @@ type MachineUserAttributeFields = Record<
   TailorField<DefinedFieldMetadata, unknown, FieldMetadata, TailorFieldType>
 >;
 
+type MachineUserAttributeValueError =
+  'A machine user attribute value must be a string, boolean, or an array of them; use as: "string" or a string field';
+
+type MachineUserAttributeFieldAt<Fields, Key extends string | number> = Fields extends unknown
+  ? Key extends keyof Fields
+    ? Fields[Key]
+    : never
+  : never;
+
+export type MachineUserAttributeFieldErrors<Fields extends MachineUserAttributeFields> = {
+  [K in Extract<KeysOfUnion<Fields>, string | number>]?: TailorFieldOutputValue<
+    MachineUserAttributeFieldAt<Fields, K>
+  > extends AuthAttributeValue
+    ? unknown
+    : TypeLevelError<MachineUserAttributeValueError>;
+};
+
 type TailorFieldOutputValue<Field> =
   Field extends TailorField<DefinedFieldMetadata, infer Output, FieldMetadata, TailorFieldType>
     ? Output
@@ -199,7 +216,7 @@ type TailorFieldOutputValue<Field> =
 // Attribute keys mirror the field's optionality (same convention as
 // InferFieldsOutput): keys whose output type includes null are omittable.
 type MachineUserAttributeValues<Fields extends MachineUserAttributeFields> = NullableToOptional<{
-  [K in keyof Fields]: TailorFieldOutputValue<Fields[K]> extends ValueOperand | null | undefined
+  [K in keyof Fields]: TailorFieldOutputValue<Fields[K]> extends AuthAttributeValue
     ? TailorFieldOutputValue<Fields[K]>
     : never;
 }>;

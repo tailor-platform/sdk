@@ -188,6 +188,8 @@ export const auth = defineAuth("my-auth", {
 });
 ```
 
+A machine user attribute value is a string, a boolean, or an array of them. A field of any other value type is a type error on the `defineAuth()` call, even when no machine user sets it. This includes `t.int()`, `t.datetime()`, and a `t.date()` or `t.time()` field whose value is a `Date` or `Temporal` object (for example under `defaultDateRepresentation: "temporal"`). Declare a date field with `as: "string"`, or use a `t.string()` field.
+
 To update types in `tailor.d.ts`, run:
 
 ```bash

@@ -212,6 +212,35 @@ describe("defineAuth", () => {
     });
   });
 
+  test("rejects a machineUserAttributes field whose value is not a string, boolean, or array of them", () => {
+    // @ts-expect-error - a datetime field yields string | Date, which is not an attribute value
+    defineAuth("machine-datetime", { machineUserAttributes: { at: t.datetime() } });
+
+    const unionFields = Math.random() > 0.5 ? { at: t.string() } : { at: t.datetime() };
+    // @ts-expect-error - a union of field maps is rejected when any member has an invalid field
+    defineAuth("machine-union", { machineUserAttributes: unionFields });
+
+    // @ts-expect-error - a numeric property key is checked like any other key
+    defineAuth("machine-numeric-key", { machineUserAttributes: { 0: t.int() } });
+
+    const roleField = t.string();
+    const activeField = t.bool();
+    const validUnion: { role: typeof roleField } | { active: typeof activeField } =
+      Math.random() > 0.5 ? { role: roleField } : { active: activeField };
+    defineAuth("machine-valid-union", { machineUserAttributes: validUnion });
+
+    const withStringDatetime = defineAuth("machine-datetime-as-string", {
+      machineUserAttributes: {
+        loggedInAt: t.datetime({ as: "string" }),
+      },
+      machineUsers: { worker: { attributes: { loggedInAt: "2026-01-01T00:00:00Z" } } },
+    });
+
+    expect(withStringDatetime.machineUsers?.worker.attributes.loggedInAt).toBe(
+      "2026-01-01T00:00:00Z",
+    );
+  });
+
   test("allows omitting attributes entirely when all machineUserAttributes fields are optional", () => {
     const authConfig = defineAuth("machine-only-all-optional", {
       machineUserAttributes: {
