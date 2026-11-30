@@ -6,6 +6,7 @@ on:
     paths:
       - "packages/sdk/src/**"
       - "packages/sdk-plugin-*/src/**"
+      - "packages/shared/src/**"
       - "packages/sdk/docs/**"
       - "example/**"
       - "packages/create-sdk/README.md"
