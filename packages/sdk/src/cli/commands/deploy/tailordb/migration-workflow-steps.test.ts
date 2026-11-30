@@ -43,10 +43,7 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => ({
 
 vi.mock("../label", async (importOriginal) => ({
   ...(await importOriginal()),
-  resourceTrn: (workspaceId: string, kind: string, name: string) =>
-    `trn:v1:workspace:${workspaceId}:${kind}:${name}`,
   writeMetadataLabelsDirect: vi.fn(),
-  buildMetaRequest: vi.fn(async (params: unknown) => params),
 }));
 
 const NAME = "tailordb-migration--tailordb--0003";
@@ -307,9 +304,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
       .mocked(writeMetadataLabelsDirect)
       .mock.calls.map(([, write]) => write)
       .find((write) => write.trn === `trn:v1:workspace:ws-1:workflow:${NAME}`);
-    expect(workflowLabel?.labels).toEqual({
-      "sdk-migration-plan": migrationPlanFingerprint(ORDER),
-    });
+    expect(workflowLabel?.labels?.["sdk-migration-plan"]).toBe(migrationPlanFingerprint(ORDER));
   });
 
   test("reports which steps committed when a later step fails, and keeps the run", async () => {

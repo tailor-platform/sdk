@@ -31,13 +31,9 @@ vi.mock(import("#/cli/shared/logger"), async (importOriginal) => {
   return { ...actual, logger: logger as unknown as typeof actual.logger };
 });
 
-vi.mock("#/cli/commands/deploy/label", () => ({
-  resourceTrn: (workspaceId: string, kind: string, name: string) =>
-    `trn:v1:workspace:${workspaceId}:${kind}:${name}`,
-  sdkNameLabelKey: "sdk-name",
-  sdkAppIdLabelKey: "sdk-app-id",
+vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
+  ...(await importOriginal()),
   writeMetadataLabelsDirect: vi.fn(),
-  buildMetaRequest: vi.fn(async (params: unknown) => params),
 }));
 
 beforeEach(() => {

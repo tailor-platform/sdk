@@ -6,6 +6,12 @@ import {
   type WorkflowExecutionSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { describe, expect, test, vi } from "vitest";
+import {
+  sdkManagedLabelKey,
+  sdkManagedLabelValue,
+  sdkNameLabelKey,
+  writeMetadataLabelsDirect,
+} from "#/cli/commands/deploy/label";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { logger } from "./logger";
@@ -29,10 +35,7 @@ vi.mock(import("#/cli/shared/logger"), async (importOriginal) => {
 
 vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),
-  resourceTrn: (workspaceId: string, kind: string, name: string) =>
-    `trn:v1:workspace:${workspaceId}:${kind}:${name}`,
   writeMetadataLabelsDirect: vi.fn(),
-  buildMetaRequest: vi.fn(async (params: unknown) => params),
 }));
 
 const invoker = { namespace: "auth", machineUserName: "seeder" } as ScriptInvoker;
@@ -125,21 +128,34 @@ const baseOptions = {
 };
 
 describe("withScriptWorkflow", () => {
-  test("labels the resources as the workspace's when no application owns them", async () => {
-    const { buildMetaRequest } = await import("#/cli/commands/deploy/label");
-    vi.mocked(buildMetaRequest).mockClear();
+  test.each([
+    {
+      owner: "the workspace's when no application owns them",
+      appName: undefined,
+      key: sdkManagedLabelKey,
+      value: sdkManagedLabelValue,
+      otherKey: sdkNameLabelKey,
+    },
+    {
+      owner: "the application's when one owns them",
+      appName: "my-app",
+      key: sdkNameLabelKey,
+      value: "my-app",
+      otherKey: sdkManagedLabelKey,
+    },
+  ])("labels the resources as $owner", async ({ appName, key, value, otherKey }) => {
     const { client } = createMockClient({ result: '{"success":true}' });
 
-    await withScriptWorkflow({ ...baseOptions, appName: undefined, client }, async (run) => {
+    await withScriptWorkflow({ ...baseOptions, appName, client }, async (run) => {
       await run({});
     });
 
-    expect(vi.mocked(buildMetaRequest).mock.calls.map(([params]) => params.owner)).toContainEqual({
-      kind: "workspace",
-    });
-    expect(
-      vi.mocked(buildMetaRequest).mock.calls.map(([params]) => params.owner),
-    ).not.toContainEqual(expect.objectContaining({ kind: "application" }));
+    const writes = vi.mocked(writeMetadataLabelsDirect).mock.calls.map(([, write]) => write);
+    expect(writes).toHaveLength(3);
+    for (const write of writes) {
+      expect(write.labels).toHaveProperty(key, value);
+      expect(write.labels).not.toHaveProperty(otherKey);
+    }
   });
 
   test("registers the script once and starts it once per argument with the argument as JSON", async () => {
