@@ -216,6 +216,10 @@ describe("defineAuth", () => {
     // @ts-expect-error - a datetime field yields string | Date, which is not an attribute value
     defineAuth("machine-datetime", { machineUserAttributes: { at: t.datetime() } });
 
+    const unionFields = Math.random() > 0.5 ? { at: t.string() } : { at: t.datetime() };
+    // @ts-expect-error - a union of field maps is rejected when any member has an invalid field
+    defineAuth("machine-union", { machineUserAttributes: unionFields });
+
     const withStringDatetime = defineAuth("machine-datetime-as-string", {
       machineUserAttributes: {
         loggedInAt: t.datetime({ as: "string" }),
