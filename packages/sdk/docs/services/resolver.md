@@ -206,7 +206,7 @@ createResolver({
 });
 ```
 
-- Input must be a decimal string (for example `"12.34"` or `"1e-7"`). Output must be a finite `Decimal`; `NaN` and `Infinity` are rejected. Values with more than 131072 digits before or 16383 digits after the decimal point are rejected too. A resolver accepts more digits than a TailorDB Decimal field, whose `scale` allows 0 to 12 digits after the decimal point.
+- Input must be a decimal string (for example `"12.34"` or `"1e-7"`). Output must be a finite `Decimal`; `NaN` and `Infinity` are rejected. Values with more than 131072 digits before or 16383 digits after the decimal point are rejected too. A TailorDB Decimal field is stricter: it stores at most 12 digits after the decimal point (6 when its `scale` is omitted) and rounds any further digits when a value is written, so a resolver can return more digits than the field keeps.
 - Output is written in plain notation without an exponent: `new Decimal("1e-7")` is returned as `"0.0000001"`.
 - `array`, `optional`, and nested objects are supported. Without `as`, or with `as: "string"`, decimal values remain strings.
 - To construct values or name the type, import `Decimal` from the SDK. It is the same class as in decimal.js, and `Decimal.isDecimal()` also recognizes values created by another copy of decimal.js:
