@@ -5,7 +5,7 @@ import { runCommand } from "@politty/zod";
 import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_resource_pb";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import * as path from "pathe";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, type Mock, onTestFinished, test, vi } from "vitest";
 import {
   applyWorkflowJobFunctionExecutionPolicy,
   planWorkflowJobFunctionExecutionPolicy,
@@ -159,7 +159,7 @@ const DELETE_LISTS_REMOVAL_NEVER_PLANS = new Set([
   "staticWebsite.customDomainTransferChangeSet",
 ]);
 
-const APPLY_BY_PLAN: Record<keyof PlanResults, { mock: { calls: unknown[][] } }> = {
+const APPLY_BY_PLAN: Record<keyof PlanResults, Mock> = {
   functionRegistry: mocks.applyFunctionRegistry,
   tailorDB: mocks.applyTailorDB,
   staticWebsite: mocks.applyStaticWebsite,
@@ -212,12 +212,6 @@ describe("remove command", () => {
       workspaceId: "workspace-id",
       executionPolicyName: "premium",
     });
-    expect(mocks.applyWorkflow.mock.invocationCallOrder[0]!).toBeLessThan(
-      client.deleteWorkflowJobFunctionExecutionPolicy.mock.invocationCallOrder[0]!,
-    );
-    expect(
-      client.deleteWorkflowJobFunctionExecutionPolicy.mock.invocationCallOrder[0]!,
-    ).toBeLessThan(mocks.applyExecutor.mock.invocationCallOrder[0]!);
     expect(logger.success).toHaveBeenNthCalledWith(
       1,
       "Removing all resources (--yes flag specified)...",
@@ -227,6 +221,61 @@ describe("remove command", () => {
       'Successfully removed all resources managed by "my-app".',
     );
   });
+
+  test("deletes each plan kind, one at a time, after the kinds whose resources can use it", async () => {
+    mockClient({
+      listWorkflowJobFunctionExecutionPolicies: {
+        policies: [{ name: "premium" }],
+        nextPageToken: "",
+      },
+      getMetadata: { metadata: { labels: { "sdk-name": "my-app" } } },
+      deleteWorkflowJobFunctionExecutionPolicy: {},
+    });
+    let pending = 0;
+    const overlapping: string[] = [];
+    for (const [kind, apply] of Object.entries(APPLY_BY_PLAN)) {
+      apply.mockImplementation(async (...args: unknown[]) => {
+        if (pending > 0) overlapping.push(`${kind}:${String(args[2])}`);
+        pending++;
+        await new Promise((resolve) => setTimeout(resolve));
+        pending--;
+      });
+    }
+    onTestFinished(() => {
+      for (const apply of Object.values(APPLY_BY_PLAN)) apply.mockReset();
+    });
+
+    await runCommand(removeCommand, ["--yes"]);
+
+    const applied = Object.entries(APPLY_BY_PLAN).flatMap(([kind, { mock }]) =>
+      mock.calls.map((args, index) => ({
+        order: mock.invocationCallOrder[index]!,
+        call: `${kind}:${String(args[2])}`,
+      })),
+    );
+    expect(applied.toSorted((a, b) => a.order - b.order).map(({ call }) => call)).toEqual([
+      "workflow:delete",
+      "workflowExecutionPolicy:delete",
+      "executor:delete",
+      "staticWebsite:delete",
+      "aiGateway:delete",
+      "tailorDBReplication:prepare",
+      "tailorDBReplication:delete",
+      "app:delete",
+      "pipeline:delete-resources",
+      "pipeline:delete-services",
+      "auth:delete-resources",
+      "auth:delete-services",
+      "idp:delete-resources",
+      "idp:delete-services",
+      "tailorDB:delete-resources",
+      "tailorDB:delete-services",
+      "functionRegistry:delete",
+      "secretManager:delete",
+    ]);
+    expect(overlapping).toEqual([]);
+  });
+
   test("prints the removal under JSON output", async () => {
     mockClient({
       listWorkflowJobFunctionExecutionPolicies: {

@@ -269,8 +269,6 @@ describe("applyDeploymentPlans", () => {
       "aigateway:buyer-aigateway:delete",
       "tailordbReplication:supplier-tailordbReplication:delete",
       "tailordbReplication:buyer-tailordbReplication:delete",
-      "secret:supplier-secret:delete",
-      "secret:buyer-secret:delete",
       "application:supplier-application:delete",
       "application:buyer-application:delete",
       "pipeline:supplier-pipeline:delete-services",
@@ -283,6 +281,8 @@ describe("applyDeploymentPlans", () => {
       "tailordb:buyer-tailordb:delete-services",
       "function:supplier-function:delete",
       "function:buyer-function:delete",
+      "secret:supplier-secret:delete",
+      "secret:buyer-secret:delete",
     ]);
   });
 
@@ -350,7 +350,6 @@ describe("applyDeploymentPlans", () => {
       {},
       { marker: "supplier-secret" },
       "delete",
-      { name: "supplier" },
     );
     expect(mocks.applyStaticWebsite).toHaveBeenCalledTimes(1);
     expect(mocks.applyStaticWebsite).toHaveBeenCalledWith(
@@ -390,13 +389,13 @@ describe("applyDeploymentPlans", () => {
       "staticwebsite:supplier-staticwebsite:delete",
       "aigateway:supplier-aigateway:delete",
       "tailordbReplication:supplier-tailordbReplication:delete",
-      "secret:supplier-secret:delete",
       "application:supplier-application:delete",
       "pipeline:supplier-pipeline:delete-services",
       "auth:supplier-auth:delete-services",
       "idp:supplier-idp:delete-services",
       "tailordb:supplier-tailordb:delete-services",
       "function:supplier-function:delete",
+      "secret:supplier-secret:delete",
     ]);
   });
 
@@ -410,7 +409,7 @@ describe("applyDeploymentPlans", () => {
     ]);
 
     expect(labelRejections).toEqual([rejection]);
-    expect(mocks.calls.at(-1)).toBe("function:supplier-function:delete");
+    expect(mocks.calls.at(-1)).toBe("secret:supplier-secret:delete");
   });
 
   test("returns and warns about the sdk-on-app labels the Platform had no room for", async () => {
@@ -648,8 +647,7 @@ describe("applyRemainingResources with a held maintenance mode", () => {
 
     await applyRemainingResources(client, [deployment("supplier"), deployment("buyer")]);
 
-    expect(mocks.calls.slice(-5)).toEqual([
-      "function:buyer-function:delete",
+    expect(mocks.calls.slice(mocks.calls.indexOf("release:supplier-tailordb"))).toEqual([
       "release:supplier-tailordb",
       "release:buyer-tailordb",
       "recompose:supplier-application",
