@@ -21,11 +21,11 @@ tailor function ui --profile my-profile --open
 tailor function ui resolvers/add.ts --profile my-profile --watch
 ```
 
-The server listens on `127.0.0.1` only, on port 7778 or the next free port (`--port`). It is meant for a machine you use alone: any other user or process on the same machine can reach the port, and a run uses your stored login. The checks on each request keep other web pages in your browser out; they do not authenticate a client on the same machine. `--profile` and `--workspace-id` can also be given as `TAILOR_PLATFORM_PROFILE` and `TAILOR_PLATFORM_WORKSPACE_ID`. It is also the Function run tab of `tailor studio`, which shows the same page next to the other tabs.
+The server listens on `127.0.0.1` only, on port 7778 or the next free port (`--port`). It is meant for a machine you use alone: any other user or process on the same machine can reach the port, and a run uses your stored login. The checks on each request keep other web pages in your browser out; they do not authenticate a client on the same machine. `--profile` can also be given as `TAILOR_PLATFORM_PROFILE`; without a profile, `TAILOR_PLATFORM_WORKSPACE_ID` picks the workspace. It is also the Function run tab of `tailor studio`, which shows the same page next to the other tabs.
 
 ## Function run
 
-Function run runs a function the way `tailor function run --watch` does, inside the server, and shows each run as a card: status, execution ID, logs, result and error. Pass the workspace with `--profile` (or `--workspace-id`), then press Run and watch.
+Function run runs a function the way `tailor function run --watch` does, inside the server, and shows each run as a card: status, execution ID, logs, result and error. Pass the workspace with `--profile`, then press Run and watch.
 
 The function and its argument live in files, so the page, your own editor and an AI agent can all change them, and a change made from outside shows up in the page:
 
@@ -39,7 +39,7 @@ The file argument edits an existing file instead, for example `resolvers/add.ts`
 
 The function runs again each time the file changes, and the argument can be edited while watching. Code typed in the page that formats to the same as before (only spaces or line breaks differ) is not written, so it does not run again. An argument that does not parse is ignored until it does. When a run fails with a `TailorErrors` (an argument that does not match the input schema), the argument box turns red and the value each error points at is underlined, with the message on hover.
 
-The watch runs in a worker thread, so project code that calls `process.exit()` while it loads ends the watch (the page shows that it ended) and not the server. It belongs to the server, not to the page: it goes on when the page is closed and ends with Stop or when the server stops. It runs against the workspace given with `--profile` (or `--workspace-id`), which for a profile is the workspace the profile points to when the watch starts. `--watch` starts it as soon as the server is up; without it nothing runs until Run is pressed, because the function runs on that workspace.
+The watch runs in a worker thread, so project code that calls `process.exit()` while it loads ends the watch (the page shows that it ended) and not the server. It belongs to the server, not to the page: it goes on when the page is closed and ends with Stop or when the server stops. It runs against the workspace of `--profile`, which is the workspace the profile points to when the watch starts. `--watch` starts it as soon as the server is up; without it nothing runs until Run is pressed, because the function runs on that workspace.
 
 ## Using it from an AI agent
 

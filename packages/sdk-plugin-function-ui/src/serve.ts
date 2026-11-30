@@ -18,7 +18,6 @@ export const functionUiCommand = defineAppCommand({
       completion: { type: "file", extensions: ["ts", "js"] },
     }),
     profile: workspaceArgs.profile,
-    "workspace-id": workspaceArgs["workspace-id"],
     port: arg(z.coerce.number().int().min(0).max(65535).default(DEFAULT_PORT), {
       description:
         "Preferred local port; the next free port is used when it is taken (0 selects any free port)",
@@ -38,13 +37,9 @@ export const functionUiCommand = defineAppCommand({
     logger.warn(
       "The 'function-ui' command is a beta feature and may introduce breaking changes in future releases.",
     );
-    const selection = args.profile
-      ? { profile: args.profile }
-      : args["workspace-id"]
-        ? { workspaceId: args["workspace-id"] }
-        : {};
-    if (!args.profile && !args["workspace-id"]) {
-      logger.warn("No workspace selected. Pass --profile or --workspace-id to run the function.");
+    const selection = args.profile ? { profile: args.profile } : {};
+    if (!args.profile && !process.env.TAILOR_PLATFORM_WORKSPACE_ID) {
+      logger.warn("No workspace selected. Pass --profile to run the function.");
     }
     const functionRun = await createFunctionRun({
       projectDir: process.cwd(),

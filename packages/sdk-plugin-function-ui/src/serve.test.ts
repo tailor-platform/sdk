@@ -30,4 +30,27 @@ describe("functionUiCommand", () => {
 
     expect([result.exitCode === 0, close.mock.calls.length]).toEqual([false, 1]);
   });
+
+  test("does not accept --workspace-id, so the profile alone picks the workspace", async () => {
+    const result = await runCommand(
+      functionUiCommand,
+      ["--profile", "dev", "--workspace-id", "11111111-1111-4111-8111-111111111111"],
+      { globalArgs },
+    );
+
+    expect([result.exitCode === 0, vi.mocked(createFunctionRun).mock.calls.length]).toEqual([
+      false,
+      0,
+    ]);
+  });
+
+  test("selects the profile it is given and nothing else", async () => {
+    vi.mocked(startServer).mockRejectedValue(new Error("stop here"));
+
+    await runCommand(functionUiCommand, ["--profile", "dev", "--port", "0"], { globalArgs });
+
+    expect(vi.mocked(createFunctionRun).mock.calls[0]?.[0].getSelection()).toEqual({
+      profile: "dev",
+    });
+  });
 });
