@@ -7,7 +7,9 @@ const FieldMetadataSchema = DBFieldMetadataSchema.extend({
   as: z
     .enum(["string", "date", "temporal", "decimal", "default"])
     .optional()
-    .describe('Value representation; "default" follows defaultDateRepresentation'),
+    .describe(
+      'Value representation; "default" follows defaultDateRepresentation (defaultDecimalRepresentation for a decimal field)',
+    ),
 });
 
 // strip unknown keys

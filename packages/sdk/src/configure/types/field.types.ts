@@ -242,14 +242,16 @@ export type DecimalFieldOptions = FieldOptions & {
   as?: DecimalRepresentationOption;
 };
 
-/** Value type of a decimal field. */
-export type DecimalFieldValue<As> = As extends DecimalRepresentationOption
-  ? As extends "decimal"
-    ? Decimal
-    : string
-  : DefaultDecimalRepresentation extends "decimal"
-    ? Decimal
+type DecimalValueOf<R> = R extends "decimal"
+  ? Decimal
+  : R extends TypeLevelError<string>
+    ? R
     : string;
+
+/** Value type of a decimal field. */
+export type DecimalFieldValue<As> = DecimalValueOf<
+  As extends DecimalRepresentationOption ? As : DefaultDecimalRepresentation
+>;
 
 // Return Output type based on FieldOptions.
 export type FieldOutput<T, O extends FieldOptions> = OptionalFieldOutput<ArrayFieldOutput<T, O>, O>;

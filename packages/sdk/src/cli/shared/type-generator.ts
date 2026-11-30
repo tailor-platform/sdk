@@ -224,8 +224,9 @@ ${authNamespaceNameFields}
 ${secretVaultFields}
   }`;
 
-  // Generate DateRepresentationRegistry interface: one entry per application,
-  // keyed by its name, recording the setting (or "unset").
+  // Generate the DateRepresentationRegistry and DecimalRepresentationRegistry
+  // interfaces: one entry per application, keyed by its name, recording the
+  // setting (or "unset").
   const registryBody = (setting: string | undefined) =>
     representations
       ? `{
