@@ -3,6 +3,7 @@ import { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
 import { convertTypeHookToExpr, convertTypeValidateToExpr, parseFieldConfig } from "./field";
 import { parsePermissions } from "./permission";
 import {
+  relationKindByType,
   validateRelationConfig,
   processRelationMetadata,
   buildRelationInfo,
@@ -111,8 +112,7 @@ function parseTailorDBType(
       validateRelationConfig(rawRelation, fieldConfig.type, context);
 
       // Validate that n-1/manyToOne relations cannot have explicit unique
-      const isNToOne = ["n-1", "manyToOne", "N-1"].includes(rawRelation.type);
-      if (isNToOne && fieldConfig.unique) {
+      if (relationKindByType[rawRelation.type] === "n-1" && fieldConfig.unique) {
         throw new Error(
           `Field "${fieldName}" on table "${type.name}": cannot set unique on n-1 (manyToOne) relation. ` +
             `Use 1-1 (oneToOne) relation instead, or remove the unique constraint.`,

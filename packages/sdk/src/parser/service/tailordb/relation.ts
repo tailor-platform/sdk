@@ -1,19 +1,22 @@
-import type { RawRelationConfig } from "#/configure/services/tailordb/types";
+import type {
+  RawRelationConfig,
+  RelationKindByType,
+  RelationType,
+} from "#/configure/services/tailordb/types";
 import type { OperatorFieldConfig } from "#/parser/service/tailordb/types";
 import type { TailorDBTypeRaw as TailorDBTypeSchemaOutput } from "#/types/tailordb.generated";
 import type { UnionToTuple } from "type-fest";
 
-const relationTypes = {
+// Runtime copy of RelationKindByType: the parser imports configure only type-only.
+export const relationKindByType: RelationKindByType = {
   "1-1": "1-1",
   oneToOne: "1-1",
   "n-1": "n-1",
   manyToOne: "n-1",
   "N-1": "n-1",
   keyOnly: "keyOnly",
-} as const;
-export const relationTypesKeys = Object.keys(relationTypes) as UnionToTuple<
-  keyof typeof relationTypes
->;
+};
+export const relationTypes = Object.keys(relationKindByType) as UnionToTuple<RelationType>;
 
 export interface RelationProcessingContext {
   tableName: string;
@@ -73,13 +76,13 @@ export function validateRelationConfig(
   if (!rawRelation.type) {
     throw new Error(
       `${fieldRef(context)} has a relation but is missing the required 'type' property. ` +
-        `Valid values: ${relationTypesKeys.join(", ")}.`,
+        `Valid values: ${relationTypes.join(", ")}.`,
     );
   }
-  if (!(rawRelation.type in relationTypes)) {
+  if (!(rawRelation.type in relationKindByType)) {
     throw new Error(
       `${fieldRef(context)} has invalid relation type '${rawRelation.type}'. ` +
-        `Valid values: ${relationTypesKeys.join(", ")}.`,
+        `Valid values: ${relationTypes.join(", ")}.`,
     );
   }
 
@@ -129,7 +132,7 @@ export function processRelationMetadata(
   context: RelationProcessingContext,
   field: Pick<OperatorFieldConfig, "array" | "unique">,
 ): ProcessedRelationMetadata {
-  const isUnique = relationTypes[rawRelation.type] === "1-1" || field.unique === true;
+  const isUnique = relationKindByType[rawRelation.type] === "1-1" || field.unique === true;
   const { table: targetTypeName, key } = relationTarget(rawRelation, context);
 
   // Index and unique are not supported on array fields
@@ -157,12 +160,13 @@ export function buildRelationInfo(
   rawRelation: RawRelationConfig,
   context: RelationProcessingContext,
 ): RelationInfo | undefined {
+  const kind = relationKindByType[rawRelation.type];
   // keyOnly relations don't create forward/backward relationships
-  if (rawRelation.type === "keyOnly") {
+  if (kind === "keyOnly") {
     return undefined;
   }
 
-  const isUnique = relationTypes[rawRelation.type] === "1-1";
+  const isUnique = kind === "1-1";
   const { table: targetTypeName, key } = relationTarget(rawRelation, context);
 
   let forwardName = rawRelation.toward.as;

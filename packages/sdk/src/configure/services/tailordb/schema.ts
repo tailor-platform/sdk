@@ -43,6 +43,7 @@ import type {
   IndexDef,
   TailorDBTypeMetadata,
   RawRelationConfig,
+  RelationKindByType,
   RelationType,
   Hook,
   TypeHook,
@@ -91,11 +92,15 @@ type DBFieldTypeNameMethod<Defined extends DefinedDBFieldMetadata> =
     : TypeLevelError<"typeName cannot be used on TailorDB fields">;
 
 type WithDBFieldDescription<Defined> = Defined & { description: true };
-type WithDBFieldRelation<Defined, S extends RelationType | RelationSelfConfig> = S extends
-  | "oneToOne"
-  | "1-1"
+type OneToOneRelationType = {
+  [S in RelationType]: RelationKindByType[S] extends "1-1" ? S : never;
+}[RelationType];
+type WithDBFieldRelation<
+  Defined,
+  S extends RelationType | RelationSelfConfig,
+> = S extends OneToOneRelationType
   ? Defined & { unique: true; index: true; relation: true }
-  : S extends { type: "oneToOne" | "1-1" }
+  : S extends { type: OneToOneRelationType }
     ? Defined & { unique: true; index: true; relation: true }
     : Defined & { index: true; relation: true };
 type WithDBFieldIndex<Defined> = Defined & { index: true };
