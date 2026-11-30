@@ -1405,6 +1405,7 @@ describe("template-generator", () => {
         expect(scriptContent.includes("WARNING: rate has a smaller decimal scale than ratio")).toBe(
           expectWarning,
         );
+        expect(scriptContent).not.toContain("Ensure rate values are unique");
       },
     );
 
