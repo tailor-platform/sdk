@@ -201,7 +201,7 @@ snapshots:
 				"@changesets/changelog-github": "1.0.1",
 				"@changesets/cli": "3.0.3",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"eslint-plugin-zod": "5.3.0",
 				"knip": "6.48.0",
 				"lefthook": "2.2.4",
@@ -228,7 +228,7 @@ snapshots:
 				"@electric-sql/pglite": "0.6.0",
 				"@tailor-platform/sdk-plugin-seed": "workspace:^",
 				"@tailor-platform/sdk-plugin-tailordb-erd": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"eslint-plugin-zod": "5.3.0",
 				"graphql": "17.1.0",
 				"graphql-request": "7.4.0",
@@ -245,7 +245,7 @@ snapshots:
 
 		"llm-challenge": {
 			"devDependencies": {
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"eslint-plugin-zod": "5.3.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -265,7 +265,7 @@ snapshots:
 				"zod": "4.6.7",
 			},
 			"devDependencies": {
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"eslint-plugin-zod": "5.3.0",
 				"oxlint": "1.94.0",
 				"tsdown": "0.23.7",
@@ -279,7 +279,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"oxlint-tsgolint": "7.0.2007",
@@ -291,7 +291,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -305,7 +305,7 @@ snapshots:
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/sdk-plugin-seed": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -318,7 +318,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -330,7 +330,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -342,7 +342,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -354,7 +354,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -367,7 +367,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -379,7 +379,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxfmt": "0.79.0",
 				"oxlint": "1.94.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -392,7 +392,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"graphql": "17.1.0",
 				"graphql-request": "7.4.0",
 				"oxfmt": "0.79.0",
@@ -410,7 +410,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@tailor-platform/shared": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"eslint": "10.15.0",
 				"oxlint": "1.94.0",
 				"tsdown": "0.23.7",
@@ -485,7 +485,7 @@ snapshots:
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
 				"@types/mime-types": "3.0.1",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"@types/semver": "7.8.0",
 				"@vitest/coverage-v8": "5.1.2",
 				"date-fns": "4.4.0",
@@ -519,7 +519,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"@types/picomatch": "4.0.3",
 				"@types/semver": "7.8.0",
 				"eslint-plugin-zod": "5.3.0",
@@ -537,7 +537,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@tailor-platform/sdk": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxlint": "1.94.0",
 				"tsdown": "0.23.7",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -560,7 +560,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxlint": "1.94.0",
 				"tsdown": "0.23.7",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -583,7 +583,7 @@ snapshots:
 			"devDependencies": {
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"confbox": "0.3.2",
 				"oxlint": "1.94.0",
 				"tsdown": "0.23.7",
@@ -605,7 +605,7 @@ snapshots:
 				"@tailor-platform/app-shell": "1.21.0",
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"@types/react": "19.3.0",
 				"@types/react-dom": "19.3.0",
 				"@vitejs/plugin-react": "6.3.0",
@@ -635,7 +635,7 @@ snapshots:
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/mime-types": "3.0.1",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"oxlint": "1.94.0",
 				"tsdown": "0.23.7",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -1749,7 +1749,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1767,7 +1767,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1783,7 +1783,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1805,7 +1805,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1822,7 +1822,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1838,7 +1838,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1859,7 +1859,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1875,7 +1875,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1891,7 +1891,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1908,7 +1908,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1932,7 +1932,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1948,7 +1948,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1965,7 +1965,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -1983,7 +1983,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 			},
@@ -4019,8 +4019,8 @@ snapshots:
 			"integrity": "sha512-xRMsfuQbnRq1Ef+C+RKaENOxXX87Ygl38W1vDfPHRku02TgQr+Qd8iivLtAMcR0KF5/29xlnFihkTlbqFrGOVQ==",
 		},
 
-		"@types/node@26.6.6": {
-			"integrity": "sha512-MzQj+8Kx3XI40OmUAE6Qoh58ZMNstNNMwn2nfd3qWsfe7nDNSqJNzes4njhz6AHwrSHOffSLwXU6yb474Q4aog==",
+		"@types/node@26.6.11": {
+			"integrity": "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==",
 			"dependencies": {
 				"undici-types": "8.9.0",
 			},
@@ -6888,7 +6888,7 @@ snapshots:
 				"@protobufjs/path": "1.1.2",
 				"@protobufjs/pool": "1.1.0",
 				"@protobufjs/utf8": "1.1.2",
-				"@types/node": "26.6.6",
+				"@types/node": "26.6.11",
 				"long": "5.3.2",
 			},
 		},
@@ -7750,7 +7750,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": "^20.19.0 || >=22.12.0",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 				"@vitejs/devtools": {
@@ -7830,7 +7830,7 @@ snapshots:
 				},
 				"@types/node": {
 					"specifier": "^22.0.0 || >=24.0.0",
-					"version": "26.6.6",
+					"version": "26.6.11",
 					"optional": true,
 				},
 				"@vitest/browser-playwright": {
