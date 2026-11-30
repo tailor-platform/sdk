@@ -1410,7 +1410,6 @@ async function bundleEnvDependentScripts(
   params: BundleEnvDependentScriptsParams,
 ): Promise<EnvDependentBundles> {
   const { source, services, resolved, bundleSettings, previousUsedJobs } = params;
-  const { allowedRuntimeGlobals: _allowedRuntimeGlobals, ...hookSettings } = bundleSettings;
   const { workflowService } = services;
 
   const workflowBuildResult =
@@ -1429,7 +1428,7 @@ async function bundleEnvDependentScripts(
     if (!authService.config.hooks?.beforeLogin) continue;
     const authName = authService.config.name;
     const hooks = await bundleAuthHooks({
-      ...hookSettings,
+      ...bundleSettings,
       configPath: source.settings.path,
       authName,
       authKey: source.auths.find((auth) => auth.config.name === authName)?.key,

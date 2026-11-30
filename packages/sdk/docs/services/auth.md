@@ -613,6 +613,8 @@ export const auth = defineAuth("my-auth", {
 
 **invoker**: The machine user whose permissions are used to execute the hook. Must reference a machine user defined in the same auth configuration.
 
+The hook is bundled together with your whole `tailor.config.ts`, so the config must not reference Node-only globals such as `process` outside a `typeof` check. `tailor deploy` fails with `FORBIDDEN_RUNTIME_GLOBAL` otherwise. See [Node-only globals](../configuration.md#node-only-globals).
+
 ### Federated identity claims
 
 When a user signs in through a Built-in IdP OAuth provider (Google or Microsoft), the upstream provider's profile is available on `claims.federated_identity`. It is `undefined` for password logins, so guard before reading it. Commonly present claims (`name`, `given_name`, `family_name`, `picture`, `locale`) are typed; any other claim the provider issues is forwarded as-is. Availability varies by provider (for example, Microsoft does not issue `picture`).

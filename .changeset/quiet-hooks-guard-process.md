@@ -1,0 +1,5 @@
+---
+"@tailor-platform/sdk": minor
+---
+
+**Breaking change**: `tailor deploy` and `apply()` now fail with `FORBIDDEN_RUNTIME_GLOBAL` when a config that defines an auth before-login hook references a Node-only global such as `process`, naming the global and the file. The hook is bundled together with the whole `tailor.config.ts`, so a top-level `process.env` read in the config threw `ReferenceError: process is not defined` on every login, while the deploy itself succeeded. Before, only resolvers, executors, and workflow jobs were checked. A reference that sits only in code the hook never runs, which used to work, now fails the build too. To fix it, read `process` behind a `typeof process` check, for example `typeof process === "undefined" ? {} : process.env`, or pass the value through the config `env`. `buildOptions.allowedRuntimeGlobals` also applies to packages the hook bundle imports. The docs for Secret Manager, auth hooks, and Node-only globals now show the safe way to read `process.env` in a config that has a hook.
