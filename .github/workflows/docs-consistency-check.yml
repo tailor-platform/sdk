@@ -6,12 +6,20 @@ on:
     paths:
       - "packages/sdk/src/**"
       - "packages/sdk-plugin-*/src/**"
+      - "packages/shared/src/**"
       - "packages/sdk/docs/**"
       - "example/**"
       - "packages/create-sdk/README.md"
       - "packages/create-sdk/src/**"
       - "packages/create-sdk/templates/**"
       - "AGENTS.md"
+      - "!packages/*/src/**/*.test.ts"
+      - "!packages/*/src/**/*.test-d.ts"
+      - "!packages/*/src/**/test-helpers/**"
+      - "!packages/*/src/**/test-helpers.ts"
+      - "!packages/*/src/**/__test_fixtures__/**"
+      - "!packages/*/src/**/__fixtures__/**"
+      - "!packages/sdk/src/vitest/integration/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
