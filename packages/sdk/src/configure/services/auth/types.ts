@@ -194,16 +194,18 @@ type MachineUserAttributeFields = Record<
 type MachineUserAttributeValueError =
   'A machine user attribute value must be a string, boolean, or an array of them; use as: "string" or a string field';
 
-type MachineUserAttributeFieldKeys<Fields> = Fields extends unknown ? keyof Fields & string : never;
+type MachineUserAttributeFieldKeys<Fields> = Fields extends unknown
+  ? Extract<keyof Fields, string | number>
+  : never;
 
-type MachineUserAttributeFieldAt<Fields, Key extends string> = Fields extends unknown
+type MachineUserAttributeFieldAt<Fields, Key extends string | number> = Fields extends unknown
   ? Key extends keyof Fields
     ? Fields[Key]
     : never
   : never;
 
 export type MachineUserAttributeFieldErrors<Fields extends MachineUserAttributeFields> = {
-  [K in MachineUserAttributeFieldKeys<Fields>]: TailorFieldOutputValue<
+  [K in MachineUserAttributeFieldKeys<Fields>]?: TailorFieldOutputValue<
     MachineUserAttributeFieldAt<Fields, K>
   > extends ValueOperand | null | undefined
     ? unknown

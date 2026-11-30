@@ -220,6 +220,15 @@ describe("defineAuth", () => {
     // @ts-expect-error - a union of field maps is rejected when any member has an invalid field
     defineAuth("machine-union", { machineUserAttributes: unionFields });
 
+    // @ts-expect-error - a numeric property key is checked like any other key
+    defineAuth("machine-numeric-key", { machineUserAttributes: { 0: t.int() } });
+
+    const roleField = t.string();
+    const activeField = t.bool();
+    const validUnion: { role: typeof roleField } | { active: typeof activeField } =
+      Math.random() > 0.5 ? { role: roleField } : { active: activeField };
+    defineAuth("machine-valid-union", { machineUserAttributes: validUnion });
+
     const withStringDatetime = defineAuth("machine-datetime-as-string", {
       machineUserAttributes: {
         loggedInAt: t.datetime({ as: "string" }),
