@@ -138,37 +138,17 @@ function managedResource<C extends ManagedResourceChangeSet<HasName>>(
   return resource;
 }
 
-type WorkflowJobFunctionChangeSet = Omit<
-  ManagedResourceChangeSet<HasName>,
-  "replaces" | "deletes"
-> & {
+type WorkflowJobFunctionChangeSet = PlanResults["workflow"]["jobFunctionChanges"] & {
   replaces: never[];
   deletes: PlanResults["workflow"]["jobFunctionDeletes"];
+  lines: () => string[];
 };
 
-function workflowJobFunctionNames(
-  jobNames: Iterable<string>,
-  listed: ReadonlyArray<HasName>,
-): HasName[] {
-  const listedNames = new Set(listed.map((item) => item.name));
-  return [...new Set(jobNames)].filter((name) => !listedNames.has(name)).map((name) => ({ name }));
-}
-
-// List each job name once: pre-flight validation reports a name once for each list holding it.
 function workflowJobFunctionChangeSet(results: PlanResults): WorkflowJobFunctionChangeSet {
   const { workflow } = results;
-  const usedJobNames = (items: ReadonlyArray<{ usedJobNames: string[] }>) =>
-    items.flatMap((item) => item.usedJobNames);
-  const creates = workflowJobFunctionNames(usedJobNames(workflow.changeSet.creates), []);
-  const updates = workflowJobFunctionNames(usedJobNames(workflow.changeSet.updates), creates);
   return {
-    creates,
-    updates,
+    ...workflow.jobFunctionChanges,
     replaces: [],
-    unchanged: workflowJobFunctionNames(workflow.unchangedWorkflowJobNames, [
-      ...creates,
-      ...updates,
-    ]),
     deletes: workflow.jobFunctionDeletes,
     lines: () => {
       const display = createChangeSet<HasName, HasName, HasName>("Workflow job functions");

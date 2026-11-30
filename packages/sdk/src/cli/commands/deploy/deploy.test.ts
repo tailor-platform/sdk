@@ -663,10 +663,11 @@ describe("dropCrossDeploymentManagedDeletes", () => {
     const jobFunctionDeletes = previousOwner.workflow.jobFunctionDeletes;
 
     const nextOwner = emptyPlanResults();
-    nextOwner.workflow.changeSet.creates.push({
-      name: "next-workflow",
-      usedJobNames: ["shared-job"],
-    } as never);
+    nextOwner.workflow.jobFunctionChanges.creates.push({
+      name: "shared-job",
+      request: { workspaceId: "ws", jobFunctionName: "shared-job" },
+      metaRequest: { trn: "trn:v1:workspace:ws:workflow_job_function:shared-job" },
+    });
 
     dropCrossDeploymentManagedDeletes([
       plannedDeployment("previous", previousOwner),
@@ -691,7 +692,7 @@ describe("dropCrossDeploymentManagedDeletes", () => {
     );
 
     const nextOwner = emptyPlanResults();
-    nextOwner.workflow.unchangedWorkflowJobNames.add("shared-job");
+    nextOwner.workflow.jobFunctionChanges.unchanged.push({ name: "shared-job" });
 
     dropCrossDeploymentManagedDeletes([
       plannedDeployment("previous", previousOwner),

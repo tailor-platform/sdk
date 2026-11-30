@@ -235,9 +235,9 @@ const validCases: Case<undefined>[] = [
     expected: undefined,
   },
   {
-    name: "(m2) invalid name in unchangedWorkflowJobNames is NOT validated when there are no workflow creates/updates",
+    name: "(m2) invalid name in an unchanged workflow job function is NOT validated",
     mutate: (input) => {
-      input.workflow.unchangedWorkflowJobNames.add("camelCaseJobFromUnchanged");
+      input.workflow.jobFunctionChanges.unchanged.push({ name: "camelCaseJobFromUnchanged" });
     },
     expected: undefined,
   },
@@ -413,6 +413,16 @@ const invalidCases: Case<RegExp>[] = [
         usedJobNames: ["myMainJob"],
         metaRequest: METADATA,
       } as never);
+      input.workflow.jobFunctionChanges.creates.push({
+        name: "myMainJob",
+        request: {
+          workspaceId: WS_ID,
+          jobFunctionName: "myMainJob",
+          scriptRef: "workflow--myMainJob",
+          publishExecutionEvents: false,
+        },
+        metaRequest: METADATA,
+      });
     },
     // Both the Workflow (mainJobFunctionName) and the Workflow job function (jobFunctionName)
     // carry the invalid name, so 2 resources fail.
@@ -429,20 +439,6 @@ const invalidCases: Case<RegExp>[] = [
         name: clientName,
         request: { workspaceId: WS_ID, namespaceName: namespace, client: { name: clientName } },
       });
-    },
-    expected: /validation error/,
-  },
-  {
-    name: "(m) invalid name in unchangedWorkflowJobNames is rejected when a workflow create exists",
-    mutate: (input) => {
-      input.workflow.changeSet.creates.push({
-        name: "my-workflow",
-        workspaceId: WS_ID,
-        workflow: { name: "my-workflow", mainJob: { name: "my-main-job" } },
-        usedJobNames: ["my-main-job"],
-        metaRequest: METADATA,
-      } as never);
-      input.workflow.unchangedWorkflowJobNames.add("camelCaseJobFromUnchanged");
     },
     expected: /validation error/,
   },
@@ -590,7 +586,6 @@ type CheckedList = keyof typeof LIST_ACTIONS;
 /** Lists whose requests create a resource whatever the list's own action. */
 const CREATING_LISTS: Partial<Record<ManagedResourceType, readonly CheckedList[]>> = {
   "idp.client": ["updates"],
-  workflow_job_function: ["updates", "unchanged"],
   workflow_job_function_execution_policy: ["replaces"],
 };
 
@@ -607,7 +602,6 @@ const ITEM_OF_ANY_LIST = {
   secretName: "secret",
   value: "value",
   workflow: { name: "workflow", mainJob: { name: "job" } },
-  usedJobNames: ["job"],
   policy: { name: "policy", key: "policy" },
   entry: {
     name: "function",
@@ -618,22 +612,7 @@ const ITEM_OF_ANY_LIST = {
 };
 
 function planItem(results: PlanResults, resourceType: ManagedResourceType, list: CheckedList) {
-  if (resourceType !== "workflow_job_function") {
-    (MANAGED_RESOURCES[resourceType].changeSetOf(results)[list] as unknown[]).push(
-      ITEM_OF_ANY_LIST,
-    );
-    return;
-  }
-  // Job functions are listed from the workflows that use them.
-  const workflows = results.workflow.changeSet;
-  const usedJobNames = list === "unchanged" ? [] : ITEM_OF_ANY_LIST.usedJobNames;
-  (list === "updates" ? workflows.updates : workflows.creates).push({
-    ...ITEM_OF_ANY_LIST,
-    usedJobNames,
-  } as never);
-  if (list === "unchanged") {
-    results.workflow.unchangedWorkflowJobNames.add("job");
-  }
+  (MANAGED_RESOURCES[resourceType].changeSetOf(results)[list] as unknown[]).push(ITEM_OF_ANY_LIST);
 }
 
 const CHECKED_LISTS = (Object.keys(REQUEST_CHECKS) as ManagedResourceType[]).flatMap(

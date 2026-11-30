@@ -1,6 +1,8 @@
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
+  type CreateWorkflowJobFunctionRequestSchema,
+  type CreateWorkflowJobFunctionResponse,
   type CreateWorkflowRequestSchema,
   UpdateWorkflowRequestSchema,
 } from "@tailor-platform/tailor-proto/workflow_pb";
@@ -32,6 +34,7 @@ import {
   eventSourceKey,
   type MetadataLabelWrite,
   resourceTrn,
+  type UnchangedAnnotation,
   type WithLabel,
   writeMetadataLabels,
 } from "./label";
@@ -57,16 +60,9 @@ export async function applyWorkflow(
   result: Awaited<ReturnType<typeof planWorkflow>>,
   phase: Extract<ApplyPhase, "create-update" | "delete"> = "create-update",
 ) {
-  const { changeSet, owner } = result;
+  const { changeSet } = result;
   if (phase === "create-update") {
-    // Register job functions used by any workflow, returns map of job name to version
-    const jobFunctionVersions = await registerJobFunctions(
-      client,
-      changeSet,
-      owner,
-      result.unchangedWorkflowJobNames,
-      result.jobFunctionPublishEvents,
-    );
+    const jobFunctionVersions = await registerJobFunctions(client, result.jobFunctionChanges);
 
     // Create and update workflows in parallel
     // Each workflow only gets the job function versions it actually uses
@@ -180,91 +176,58 @@ function filterJobFunctionVersions(
 }
 
 /**
- * Register job functions used by any workflow.
- * Only registers jobs that are actually used (based on usedJobNames in changeSet).
- * Uses create for new jobs and update for existing jobs.
- * Sets metadata on used JobFunctions.
+ * Send the planned job function creates and updates, and write each one's labels.
  * @param client - Operator client instance
- * @param changeSet - Workflow change set
- * @param owner - Owner of the resources the deploy manages
- * @param unchangedWorkflowJobNames - Job function names used by unchanged workflows
- * @param jobFunctionPublishEvents - Resolved `publishExecutionEvents` keyed by job function name
+ * @param jobFunctionChanges - Planned job function requests
  * @returns Map of job function names to versions
  */
 async function registerJobFunctions(
   client: OperatorClient,
-  changeSet: ChangeSet<CreateWorkflow, UpdateWorkflow, DeleteWorkflow>,
-  owner: DeployOwner,
-  unchangedWorkflowJobNames: ReadonlySet<string> = new Set(),
-  jobFunctionPublishEvents: ReadonlyMap<string, boolean> = new Map(),
+  jobFunctionChanges: JobFunctionChanges,
 ): Promise<JobFunctionVersions> {
+  const register = async (
+    item: PlannedJobFunction,
+    sent: Promise<Pick<CreateWorkflowJobFunctionResponse, "jobFunction">>,
+  ) => {
+    const response = await sent;
+    await writeMetadataLabels(client, item.metaRequest);
+    return { jobName: item.name, version: response.jobFunction?.version };
+  };
+  const results = await Promise.all([
+    ...jobFunctionChanges.creates.map((item) =>
+      register(item, client.createWorkflowJobFunction(item.request)),
+    ),
+    ...jobFunctionChanges.updates.map((item) =>
+      register(item, client.updateWorkflowJobFunction(item.request)),
+    ),
+  ]);
+
   const jobFunctionVersions: JobFunctionVersions = {};
-
-  // Get workspaceId from the first workflow
-  const firstWorkflow = changeSet.creates[0] || changeSet.updates[0] || changeSet.deletes[0];
-  if (!firstWorkflow) {
-    return jobFunctionVersions;
-  }
-
-  const { workspaceId } = firstWorkflow;
-
-  // Collect all job names used by any workflow
-  const allUsedJobNames = new Set<string>();
-  unchangedWorkflowJobNames.forEach((jobName) => allUsedJobNames.add(jobName));
-  for (const item of [...changeSet.creates, ...changeSet.updates]) {
-    for (const jobName of item.usedJobNames) {
-      allUsedJobNames.add(jobName);
+  for (const { jobName, version } of results) {
+    if (version) {
+      jobFunctionVersions[jobName] = version;
     }
   }
-  // Fetch existing job functions with their names
-  const existingJobFunctions = await fetchAll(async (pageToken, maxPageSize) => {
-    const response = await client.listWorkflowJobFunctions({
-      workspaceId,
-      pageToken,
-      pageSize: maxPageSize,
-    });
-    return [response.jobFunctions.map((j) => j.name), response.nextPageToken];
-  });
-  const existingJobNamesSet = new Set(existingJobFunctions);
-
-  if (changeSet.creates.length > 0 || changeSet.updates.length > 0) {
-    // Register job functions in parallel
-    // Use create for new jobs, update for existing jobs
-    const results = await Promise.all(
-      Array.from(allUsedJobNames).map(async (jobName) => {
-        const isExisting = existingJobNamesSet.has(jobName);
-        const request = {
-          workspaceId,
-          jobFunctionName: jobName,
-          scriptRef: workflowJobFunctionName(jobName),
-          publishExecutionEvents: jobFunctionPublishEvents.get(jobName) ?? false,
-        };
-        const response = isExisting
-          ? await client.updateWorkflowJobFunction(request)
-          : await client.createWorkflowJobFunction(request);
-
-        // Set metadata to mark this JobFunction as owned by this app
-        await writeMetadataLabels(
-          client,
-          await buildMetaRequest({
-            trn: resourceTrn(workspaceId, "workflow_job_function", jobName),
-            owner,
-          }),
-        );
-
-        return { jobName, version: response.jobFunction?.version };
-      }),
-    );
-
-    for (const { jobName, version } of results) {
-      if (version) {
-        jobFunctionVersions[jobName] = version;
-      }
-    }
-  }
-
   return jobFunctionVersions;
 }
+
+type JobFunctionRequest = Omit<
+  MessageInitShape<typeof CreateWorkflowJobFunctionRequestSchema>,
+  "$typeName"
+>;
+
+type PlannedJobFunction = {
+  name: string;
+  request: JobFunctionRequest;
+  metaRequest: MetadataLabelWrite;
+};
+
+type JobFunctionChanges = {
+  creates: PlannedJobFunction[];
+  updates: PlannedJobFunction[];
+  /** Job functions a workflow uses while no workflow is created or updated, which are not sent. */
+  unchanged: Array<HasName & UnchangedAnnotation>;
+};
 
 type CreateWorkflow = {
   name: string;
@@ -702,6 +665,33 @@ export async function planWorkflow(
     );
   }
 
+  const written = [...changeSet.creates, ...changeSet.updates];
+  const jobNamesInUse = [
+    ...new Set([...unchangedWorkflowJobNames, ...written.flatMap((item) => item.usedJobNames)]),
+  ];
+  const registered =
+    written.length === 0
+      ? []
+      : await Promise.all(
+          jobNamesInUse.map(async (name): Promise<PlannedJobFunction> => ({
+            name,
+            request: {
+              workspaceId,
+              jobFunctionName: name,
+              scriptRef: workflowJobFunctionName(name),
+              publishExecutionEvents: jobFunctionPublishEvents.get(name) ?? false,
+            },
+            metaRequest: await buildMetaRequest({
+              trn: resourceTrn(workspaceId, "workflow_job_function", name),
+              owner,
+            }),
+          })),
+        );
+  const jobFunctionChanges: JobFunctionChanges = {
+    creates: registered.filter((item) => !existingJobFunctions.has(item.name)),
+    updates: registered.filter((item) => existingJobFunctions.has(item.name)),
+    unchanged: written.length === 0 ? jobNamesInUse.map((name) => ({ name })) : [],
+  };
   const jobFunctionDeletes = await planWorkflowJobFunctionDeletes({
     client,
     workspaceId,
@@ -713,10 +703,8 @@ export async function planWorkflow(
   return {
     changeSet,
     ...ownership.result,
-    owner,
-    unchangedWorkflowJobNames,
+    jobFunctionChanges,
     jobFunctionDeletes,
-    jobFunctionPublishEvents,
     existingJobFunctions,
     existingWorkflows: fetchedWorkflows,
   };
@@ -779,7 +767,7 @@ type WorkflowDisplayEntry = GroupedDisplayEntry;
 /**
  * Format workflow changes for grouped dry-run display.
  * @param changeSet - Workflow changes
- * @param workflowJobFunctionChanges - Related function registry changes for workflow jobs
+ * @param workflowJobChanges - Related function registry changes for workflow jobs
  * @param jobFunctionDeletes - Planned workflow job function deletes
  * @returns Display entries for workflow output
  */
@@ -788,7 +776,7 @@ export function formatWorkflowChangeEntries(
     ChangeSet<CreateWorkflow, UpdateWorkflow, DeleteWorkflow>,
     "creates" | "updates" | "deletes" | "replaces"
   >,
-  workflowJobFunctionChanges: RelatedFunctionRegistryChanges,
+  workflowJobChanges: RelatedFunctionRegistryChanges,
   jobFunctionDeletes: ReadonlyArray<DeleteWorkflowJobFunction>,
 ): WorkflowDisplayEntry[] {
   const jobFunctionRegistryNames = new Set(
@@ -800,10 +788,8 @@ export function formatWorkflowChangeEntries(
       "workflow",
       changeSet,
       {
-        ...workflowJobFunctionChanges,
-        deletes: workflowJobFunctionChanges.deletes.filter(
-          (item) => !isJobFunctionRegistryDelete(item),
-        ),
+        ...workflowJobChanges,
+        deletes: workflowJobChanges.deletes.filter((item) => !isJobFunctionRegistryDelete(item)),
       },
       (item) =>
         "usedJobNames" in item
@@ -821,7 +807,7 @@ export function formatWorkflowChangeEntries(
       {
         creates: [],
         updates: [],
-        deletes: workflowJobFunctionChanges.deletes.filter(isJobFunctionRegistryDelete),
+        deletes: workflowJobChanges.deletes.filter(isJobFunctionRegistryDelete),
         replaces: [],
       },
       (item) => [workflowJobFunctionName(item.name)],
