@@ -80,8 +80,9 @@ export function createSaver(options: SaverOptions) {
      * says so, so the caller leaves its editor as it is.
      */
     setServer(field: SaveField, text: string, { keepEdit = false } = {}): boolean {
+      const pending = waiting(field);
       server[field] = text;
-      if (keepEdit && waiting(field)) {
+      if (keepEdit && pending && latest[field] !== text) {
         schedule(field);
         return true;
       }

@@ -98,6 +98,17 @@ describe("setServer with keepEdit", () => {
     expect([kept, write.mock.calls.at(-1)]).toEqual([true, ["code", "new"]]);
   });
 
+  test("takes a change made outside after the page saved its own text, instead of writing the saved text back", async () => {
+    const { saver, write } = setup();
+    saver.edit("code", "saved");
+    await vi.advanceTimersByTimeAsync(400);
+
+    const kept = saver.setServer("code", "from-outside", { keepEdit: true });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect([kept, write.mock.calls.length]).toEqual([false, 1]);
+  });
+
   test("takes the server text and reports nothing kept when no edit is waiting", () => {
     const { saver } = setup();
 
