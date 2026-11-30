@@ -44,7 +44,7 @@ import {
   MIGRATION_LABEL_KEY,
   parseMigrationLabelNumber,
 } from "../src/cli/commands/tailordb/migrate/types";
-import { trackWorkspace, WORKSPACE_CREATION_ALLOWANCE_MS } from "./globalSetup";
+import { createTrackedWorkspace, WORKSPACE_CREATION_ALLOWANCE_MS } from "./globalSetup";
 import {
   DEPLOY_TEST_TIMEOUT_MS,
   GENERATE_TEST_TIMEOUT_MS,
@@ -181,15 +181,15 @@ export async function main(db: Kysely<any>): Promise<void> {
       async ({ signal }) => {
         const sourceWorkspace = (await ws.client.getWorkspace({ workspaceId: ws.workspaceId }))
           .workspace!;
-        const targetResponse = await ws.client.createWorkspace({
-          workspaceName: `${ws.workspaceName}-migration-target`,
-          workspaceRegion: sourceWorkspace.region,
-          deleteProtection: false,
-          organizationId: sourceWorkspace.organizationId,
-          folderId: sourceWorkspace.folderId,
-        });
-        const targetWorkspaceId = targetResponse.workspace!.id;
-        await trackWorkspace(ws.client, targetWorkspaceId);
+        const targetWorkspaceId = await createTrackedWorkspace(
+          ws.client,
+          `${ws.workspaceName}-migration-target`,
+          {
+            workspaceRegion: sourceWorkspace.region,
+            organizationId: sourceWorkspace.organizationId,
+            folderId: sourceWorkspace.folderId,
+          },
+        );
 
         await ws.runMigrationTest(
           targetWorkspaceId,

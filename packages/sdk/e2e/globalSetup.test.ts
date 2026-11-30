@@ -9,7 +9,7 @@ import {
   mockOperatorClient,
   type OperatorClientMocks,
 } from "../src/cli/shared/test-helpers/operator-client";
-import { resolveE2EWorkspaceLocation, trackWorkspace } from "./globalSetup";
+import { createTrackedWorkspace, resolveE2EWorkspaceLocation, trackWorkspace } from "./globalSetup";
 
 vi.mock("../src/cli/shared/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/cli/shared/context")>()),
@@ -70,6 +70,71 @@ describe("trackWorkspace", () => {
     client.deleteWorkspace.mockRejectedValue(new Error("delete denied"));
 
     await expect(trackWorkspace(client, workspaceId)).rejects.toThrow("metadata unavailable");
+  });
+});
+
+describe("createTrackedWorkspace", () => {
+  const createdId = "00000000-0000-4000-8000-000000000002";
+  const createdTrackingFile = path.join(os.tmpdir(), "e2e-workspaces", createdId);
+
+  function creatingClient() {
+    return mockOperatorClient({
+      listAvailableWorkspaceRegions: { regions: ["asia-northeast"] },
+      createWorkspace: { workspace: { id: createdId } },
+      getMetadata: { metadata: { labels: {} } },
+      setMetadata: {},
+    });
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_REGION", undefined);
+    vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", undefined);
+    vi.stubEnv("TAILOR_PLATFORM_FOLDER_ID", undefined);
+  });
+
+  afterEach(() => {
+    fs.rmSync(createdTrackingFile, { force: true });
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.mocked(loadUserWorkspaceDefaults).mockReset();
+  });
+
+  test("creates the workspace in the e2e region and location and tracks it for cleanup", async () => {
+    vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", "env-org");
+    vi.stubEnv("TAILOR_PLATFORM_FOLDER_ID", "env-folder");
+    const client = creatingClient();
+
+    await expect(createTrackedWorkspace(client, "e2e-ws-mabc")).resolves.toBe(createdId);
+
+    expect(client.listAvailableWorkspaceRegions).toHaveBeenCalledWith({});
+    expect(client.createWorkspace).toHaveBeenCalledWith({
+      workspaceName: "e2e-ws-mabc",
+      workspaceRegion: "asia-northeast",
+      deleteProtection: false,
+      organizationId: "env-org",
+      folderId: "env-folder",
+    });
+    expect(fs.existsSync(createdTrackingFile)).toBe(true);
+  });
+
+  test("creates the workspace at the given placement without resolving the e2e defaults", async () => {
+    const client = creatingClient();
+    const placement = {
+      workspaceRegion: "us-west",
+      organizationId: "source-org",
+      folderId: "source-folder",
+    };
+
+    await createTrackedWorkspace(client, "e2e-ws-mabc-migration-target", placement);
+
+    expect(client.createWorkspace).toHaveBeenCalledWith({
+      workspaceName: "e2e-ws-mabc-migration-target",
+      deleteProtection: false,
+      ...placement,
+    });
+    expect(client.listAvailableWorkspaceRegions).not.toHaveBeenCalled();
+    expect(loadUserWorkspaceDefaults).not.toHaveBeenCalled();
   });
 });
 

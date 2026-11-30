@@ -28,6 +28,7 @@ import {
   type AuthInvoker,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { describe, test, expect, aroundAll } from "vitest";
+import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { bundleForRun, type ResolvedMachineUser } from "../src/cli/commands/function/bundle";
 import { detectFunctionType } from "../src/cli/commands/function/detect";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
@@ -36,20 +37,12 @@ import { executeScript, type ScriptExecutionResult } from "../src/cli/shared/scr
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
-  resolveE2ERunId,
-  resolveE2EWorkspaceLocation,
-  resolveE2EWorkspaceRegion,
+  createTrackedWorkspace,
   trackTempDir,
-  trackWorkspace,
 } from "./globalSetup";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-const E2E_WORKSPACE_PREFIX = "e2e-ws-";
-const ciRunId = resolveE2ERunId();
-const testRunId = Date.now().toString(36);
-const testWorkspaceName = `${E2E_WORKSPACE_PREFIX}${ciRunId ? `${ciRunId}-` : ""}${testRunId}`;
 
 const sdkRoot = path.resolve(__dirname, "..");
 const exampleDir = path.resolve(sdkRoot, "..", "..", "example");
@@ -157,18 +150,7 @@ describe("E2E: function run", { concurrent: false }, () => {
       // Create workspace (supports both TAILOR_PLATFORM_TOKEN env var and platform config login)
       const accessToken = await loadAccessToken();
       client = await initOperatorClient(accessToken);
-      const region = await resolveE2EWorkspaceRegion(client);
-
-      console.log(`Creating workspace "${testWorkspaceName}" in region "${region}"...`);
-      const createResp = await client.createWorkspace({
-        workspaceName: testWorkspaceName,
-        workspaceRegion: region,
-        deleteProtection: false,
-        ...(await resolveE2EWorkspaceLocation()),
-      });
-      workspaceId = createResp.workspace!.id;
-      console.log(`Workspace created: ${workspaceId}`);
-      await trackWorkspace(client, workspaceId);
+      workspaceId = await createTrackedWorkspace(client, e2eWorkspaceName(Date.now().toString(36)));
 
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "function-run-e2e-"));
       trackTempDir(tempDir);
