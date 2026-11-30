@@ -606,7 +606,7 @@ snapshots:
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.11",
-				"@types/react": "19.3.0",
+				"@types/react": "19.3.3",
 				"@types/react-dom": "19.3.0",
 				"@vitejs/plugin-react": "6.3.0",
 				"oxlint": "1.94.0",
@@ -859,7 +859,7 @@ snapshots:
 				},
 				"@types/react": {
 					"specifier": "^17 || ^18 || ^19",
-					"version": "19.3.0",
+					"version": "19.3.3",
 					"optional": true,
 				},
 				"date-fns": {
@@ -890,7 +890,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/react": {
 					"specifier": "^17 || ^18 || ^19",
-					"version": "19.3.0",
+					"version": "19.3.3",
 					"optional": true,
 				},
 				"react": {
@@ -3767,7 +3767,7 @@ snapshots:
 			"integrity": "sha512-4Xj5gQHrZB0mCRV5lj/t0aGoTf7Qn5Lts1wc71smtL9cb8Kd6zucbUU/EGdPAPk7McFi6TYLs3e+HMv/USVcIw==",
 			"peerDependencies": {
 				"@types/react": {
-					"version": "19.3.0",
+					"version": "19.3.3",
 					"below": true,
 				},
 				"@types/react-dom": {
@@ -4035,13 +4035,13 @@ snapshots:
 			"peerDependencies": {
 				"@types/react": {
 					"specifier": "^19.3.0",
-					"version": "19.3.0",
+					"version": "19.3.3",
 				},
 			},
 		},
 
-		"@types/react@19.3.0": {
-			"integrity": "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==",
+		"@types/react@19.3.3": {
+			"integrity": "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==",
 			"dependencies": {
 				"csstype": "3.2.4",
 			},
@@ -6969,7 +6969,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/react": {
 					"specifier": ">=19.2.0",
-					"version": "19.3.0",
+					"version": "19.3.3",
 					"optional": true,
 				},
 				"@types/react-dom": {
@@ -7268,7 +7268,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/react": {
 					"specifier": "^18.0.0 || ^19.0.0",
-					"version": "19.3.0",
+					"version": "19.3.3",
 					"optional": true,
 				},
 				"react": {
