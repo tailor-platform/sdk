@@ -32,7 +32,12 @@ async function buildEntry(
     plugins: [
       createGeneratedEntryResolverPlugin(entryPath, projectDir),
       createTsconfigPathsPlugin(),
-      createPlatformBundleDefinePlugin(undefined, { dateDefault }),
+      createPlatformBundleDefinePlugin(undefined, {
+        dateDefault,
+        decimalDefault: "legacy",
+        kyselyTemporal: false,
+        kyselyDecimal: false,
+      }),
     ],
     input: entryPath,
     write: false,

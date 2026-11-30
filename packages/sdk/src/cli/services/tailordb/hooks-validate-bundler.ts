@@ -392,7 +392,12 @@ async function bundleScriptTarget(args: BundleScriptTargetArgs): Promise<string>
     plugins: [
       entry.plugin,
       createTsconfigPathsPlugin({ virtualEntrySourceFile: sourceFilePath }),
-      createPlatformBundleDefinePlugin(undefined, { dateDefault }),
+      createPlatformBundleDefinePlugin(undefined, {
+        dateDefault,
+        decimalDefault: "legacy",
+        kyselyTemporal: false,
+        kyselyDecimal: false,
+      }),
     ],
     input: entry.input,
     write: false,

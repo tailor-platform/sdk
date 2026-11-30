@@ -9,7 +9,15 @@ import { assertDefined } from "#/utils/assert";
 import {
   createPlatformBundleDefinePlugin,
   platformBundleDefinePlugin,
+  type PlatformBundleDefaults,
 } from "./platform-bundle-plugin";
+
+const legacyDefaults: PlatformBundleDefaults = {
+  dateDefault: "legacy",
+  decimalDefault: "legacy",
+  kyselyTemporal: false,
+  kyselyDecimal: false,
+};
 
 const run = (code: string, plugin = platformBundleDefinePlugin): string | null => {
   const transform = plugin.transform as (code: string) => { code: string } | null;
@@ -39,6 +47,7 @@ describe("platformBundleDefinePlugin", () => {
         createPlatformBundleDefinePlugin(
           { date: false, temporal: false, decimal: false },
           {
+            ...legacyDefaults,
             dateDefault: "date",
             decimalDefault: "decimal",
             kyselyTemporal: true,
@@ -92,16 +101,34 @@ describe("createPlatformBundleDefinePlugin", () => {
 
   test("folds the decimal gate to false only when the bundle keeps decimal", () => {
     expect(
-      run(code, createPlatformBundleDefinePlugin({ date: true, temporal: true, decimal: true })),
+      run(
+        code,
+        createPlatformBundleDefinePlugin(
+          { date: true, temporal: true, decimal: true },
+          legacyDefaults,
+        ),
+      ),
     ).toBe("read(false, false, false);");
   });
 
   test("folds the gates of representations the bundle leaves out to true", () => {
     expect(
-      run(code, createPlatformBundleDefinePlugin({ date: false, temporal: true, decimal: false })),
+      run(
+        code,
+        createPlatformBundleDefinePlugin(
+          { date: false, temporal: true, decimal: false },
+          legacyDefaults,
+        ),
+      ),
     ).toBe("read(true, false, true);");
     expect(
-      run(code, createPlatformBundleDefinePlugin({ date: true, temporal: false, decimal: false })),
+      run(
+        code,
+        createPlatformBundleDefinePlugin(
+          { date: true, temporal: false, decimal: false },
+          legacyDefaults,
+        ),
+      ),
     ).toBe("read(false, true, true);");
   });
 });
@@ -116,7 +143,7 @@ describe("createPlatformBundleDefinePlugin date default", () => {
         code,
         createPlatformBundleDefinePlugin(
           { date: true, temporal: true, decimal: false },
-          { dateDefault: "legacy" },
+          { ...legacyDefaults, dateDefault: "legacy" },
         ),
       ),
     ).toBe("read(undefined);");
@@ -128,7 +155,7 @@ describe("createPlatformBundleDefinePlugin date default", () => {
         code,
         createPlatformBundleDefinePlugin(
           { date: true, temporal: true, decimal: false },
-          { dateDefault: "temporal" },
+          { ...legacyDefaults, dateDefault: "temporal" },
         ),
       ),
     ).toBe('read("temporal");');
@@ -137,7 +164,7 @@ describe("createPlatformBundleDefinePlugin date default", () => {
         code,
         createPlatformBundleDefinePlugin(
           { date: true, temporal: true, decimal: false },
-          { dateDefault: "date" },
+          { ...legacyDefaults, dateDefault: "date" },
         ),
       ),
     ).toBe('read("date");');
@@ -156,26 +183,41 @@ describe("createPlatformBundleDefinePlugin decimal default", () => {
   test("folds the decimal default gate to undefined unless a decimal default is configured", () => {
     expect(run(code)).toBe("read(undefined);");
     expect(
-      run(code, createPlatformBundleDefinePlugin(undefined, { decimalDefault: "legacy" })),
+      run(
+        code,
+        createPlatformBundleDefinePlugin(undefined, {
+          ...legacyDefaults,
+          decimalDefault: "legacy",
+        }),
+      ),
     ).toBe("read(undefined);");
   });
 
   test("folds the decimal default gate to the configured representation literal", () => {
     expect(
-      run(code, createPlatformBundleDefinePlugin(undefined, { decimalDefault: "decimal" })),
+      run(
+        code,
+        createPlatformBundleDefinePlugin(undefined, {
+          ...legacyDefaults,
+          decimalDefault: "decimal",
+        }),
+      ),
     ).toBe('read("decimal");');
   });
 
   test("keeps the Decimal converter in a bundle that declares no representations when the default is decimal", () => {
     const withoutDecimal =
       "read(globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_WITHOUT_DECIMAL);";
-    expect(run(withoutDecimal, createPlatformBundleDefinePlugin(undefined, {}))).toBe(
+    expect(run(withoutDecimal, createPlatformBundleDefinePlugin(undefined, legacyDefaults))).toBe(
       "read(true);",
     );
     expect(
       run(
         withoutDecimal,
-        createPlatformBundleDefinePlugin(undefined, { decimalDefault: "decimal" }),
+        createPlatformBundleDefinePlugin(undefined, {
+          ...legacyDefaults,
+          decimalDefault: "decimal",
+        }),
       ),
     ).toBe("read(false);");
   });
@@ -190,6 +232,7 @@ describe("createPlatformBundleDefinePlugin kysely decimal", () => {
       run(
         code,
         createPlatformBundleDefinePlugin(undefined, {
+          ...legacyDefaults,
           dateDefault: "legacy",
           kyselyTemporal: false,
           kyselyDecimal: false,
@@ -203,6 +246,7 @@ describe("createPlatformBundleDefinePlugin kysely decimal", () => {
       run(
         code,
         createPlatformBundleDefinePlugin(undefined, {
+          ...legacyDefaults,
           dateDefault: "legacy",
           kyselyTemporal: false,
           kyselyDecimal: true,
@@ -221,6 +265,7 @@ describe("createPlatformBundleDefinePlugin kysely temporal", () => {
       run(
         code,
         createPlatformBundleDefinePlugin(undefined, {
+          ...legacyDefaults,
           dateDefault: "legacy",
           kyselyTemporal: false,
         }),
@@ -233,6 +278,7 @@ describe("createPlatformBundleDefinePlugin kysely temporal", () => {
       run(
         code,
         createPlatformBundleDefinePlugin(undefined, {
+          ...legacyDefaults,
           dateDefault: "legacy",
           kyselyTemporal: true,
         }),
@@ -258,7 +304,7 @@ describe("date default gate in the built runtime", () => {
 
     const folded = run(
       chunk!,
-      createPlatformBundleDefinePlugin(undefined, { dateDefault: "temporal" }),
+      createPlatformBundleDefinePlugin(undefined, { ...legacyDefaults, dateDefault: "temporal" }),
     );
     expect(folded).not.toContain("__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT");
     expect(folded).toMatch(/="temporal";return \w+===`temporal`\|\|\w+===`date`\?\w+:`legacy`/);
@@ -281,7 +327,7 @@ describe("decimal default gate in the built runtime", () => {
 
     const folded = run(
       chunk!,
-      createPlatformBundleDefinePlugin(undefined, { decimalDefault: "decimal" }),
+      createPlatformBundleDefinePlugin(undefined, { ...legacyDefaults, decimalDefault: "decimal" }),
     );
     expect(folded).not.toContain("__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT");
     expect(folded).toMatch(/="decimal";return \w+===`decimal`\?\w+:`legacy`/);
@@ -310,7 +356,11 @@ describe("kysely temporal gate in the built runtime", () => {
 
     const folded = run(
       built,
-      createPlatformBundleDefinePlugin(undefined, { dateDefault: "legacy", kyselyTemporal: true }),
+      createPlatformBundleDefinePlugin(undefined, {
+        ...legacyDefaults,
+        dateDefault: "legacy",
+        kyselyTemporal: true,
+      }),
     );
     expect(folded).not.toContain("__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL");
     expect(folded).toContain('"true"===`true`');
@@ -335,6 +385,7 @@ describe("kysely temporal gate in the built runtime", () => {
     const folded = run(
       built,
       createPlatformBundleDefinePlugin(undefined, {
+        ...legacyDefaults,
         dateDefault: "legacy",
         kyselyTemporal: false,
         kyselyDecimal: true,

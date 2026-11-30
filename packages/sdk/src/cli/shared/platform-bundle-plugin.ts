@@ -57,13 +57,13 @@ export type BundledRepresentations = {
  */
 export type PlatformBundleDefaults = {
   /** Representation applied to `t` date fields that omit `as` */
-  dateDefault?: EffectiveDateDefault;
+  dateDefault: EffectiveDateDefault;
   /** Representation applied to `t.decimal()` fields that omit `as` */
-  decimalDefault?: EffectiveDecimalDefault;
+  decimalDefault: EffectiveDecimalDefault;
   /** Whether `kyselyTypePlugin` is configured with `temporal: true` */
-  kyselyTemporal?: boolean;
+  kyselyTemporal: boolean;
   /** Whether `kyselyTypePlugin` is configured with `decimal: true` */
-  kyselyDecimal?: boolean;
+  kyselyDecimal: boolean;
 };
 
 /**
@@ -73,15 +73,10 @@ export type PlatformBundleDefaults = {
  * @returns Rolldown plugin folding the platform bundle gates
  */
 export function createPlatformBundleDefinePlugin(
-  representationsInput?: BundledRepresentations,
-  defaults: PlatformBundleDefaults = {},
+  representationsInput: BundledRepresentations | undefined,
+  defaults: PlatformBundleDefaults,
 ): rolldown.Plugin {
-  const {
-    dateDefault = "legacy",
-    decimalDefault = "legacy",
-    kyselyTemporal = false,
-    kyselyDecimal = false,
-  } = defaults;
+  const { dateDefault, decimalDefault, kyselyTemporal, kyselyDecimal } = defaults;
   const representations = representationsInput ?? {
     date: true,
     temporal: true,
@@ -117,4 +112,7 @@ export function createPlatformBundleDefinePlugin(
   };
 }
 
-export const platformBundleDefinePlugin: rolldown.Plugin = createPlatformBundleDefinePlugin();
+export const platformBundleDefinePlugin: rolldown.Plugin = createPlatformBundleDefinePlugin(
+  undefined,
+  { dateDefault: "legacy", decimalDefault: "legacy", kyselyTemporal: false, kyselyDecimal: false },
+);

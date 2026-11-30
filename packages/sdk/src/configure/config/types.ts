@@ -344,9 +344,10 @@ export interface AppConfig<
   /**
    * Value representation of `t.decimal()` fields that omit `as`. `"decimal"`
    * gives them `Decimal` values from decimal.js; a field's own `as` takes
-   * precedence, so `as: "string"` keeps one field a string. Applied in every
-   * bundled function and in the `tailor-runtime` Vitest environment. TailorDB
-   * fields are not affected. Run `tailor generate` after changing it so
+   * precedence, so `as: "string"` keeps one field a string. Applied in
+   * resolvers, executors, workflow jobs, and auth hooks, and in the
+   * `tailor-runtime` Vitest environment. TailorDB fields, hooks, and validators
+   * are not affected. Run `tailor generate` after changing it so
    * `tailor.d.ts` updates the field types.
    * @example defaultDecimalRepresentation: "decimal"
    */
