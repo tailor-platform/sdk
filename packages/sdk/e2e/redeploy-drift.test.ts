@@ -9,16 +9,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aroundAll, describe, expect, test } from "vitest";
+import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { initOperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
-  resolveE2ERunId,
-  resolveE2EWorkspaceLocation,
-  resolveE2EWorkspaceRegion,
+  createTrackedWorkspace,
   trackTempDir,
-  trackWorkspace,
 } from "./globalSetup";
 
 const sdkRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,16 +28,10 @@ describe("E2E: redeploying an unchanged config", { concurrent: false }, () => {
 
   aroundAll(async (runSuite) => {
     const client = await initOperatorClient(await loadAccessToken());
-    const ciRunId = resolveE2ERunId();
-    const workspaceName = `e2e-ws-${ciRunId ? `${ciRunId}-` : ""}${Date.now().toString(36)}-redeploy`;
-    const created = await client.createWorkspace({
-      workspaceName,
-      workspaceRegion: await resolveE2EWorkspaceRegion(client),
-      deleteProtection: false,
-      ...(await resolveE2EWorkspaceLocation()),
-    });
-    workspaceId = created.workspace!.id;
-    await trackWorkspace(client, workspaceId);
+    workspaceId = await createTrackedWorkspace(
+      client,
+      e2eWorkspaceName(Date.now().toString(36), { suffix: "redeploy" }),
+    );
 
     projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "redeploy-e2e-"));
     trackTempDir(projectDir);

@@ -16,6 +16,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, test, expect, aroundAll } from "vitest";
+import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import {
   formatMigrationNumber,
   getMigrationFilePath,
@@ -26,23 +27,16 @@ import { initOperatorClient, type OperatorClient } from "../src/cli/shared/clien
 import { loadAccessToken } from "../src/cli/shared/context";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli, tryCli } from "./cli";
-import {
-  resolveE2ERunId,
-  resolveE2EWorkspaceLocation,
-  resolveE2EWorkspaceRegion,
-  trackTempDir,
-  trackWorkspace,
-} from "./globalSetup";
+import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const FIXTURE_DIR = path.join(__dirname, "fixtures", "migration");
 
-const ciRunId = resolveE2ERunId();
 const testRunId = Date.now().toString(36);
 const testAppName = `nested-e2e-${testRunId}`;
-const testWorkspaceName = `e2e-ws-${ciRunId ? `${ciRunId}-` : ""}${testRunId}`;
+const testWorkspaceName = e2eWorkspaceName(testRunId);
 const tailordbName = `nesteddb-${testRunId}`;
 
 const FIRST_ID = "50000000-0000-4000-8000-000000000001";
@@ -107,16 +101,7 @@ export type user = typeof user;
   aroundAll(async (runSuite) => {
     const accessToken = await loadAccessToken();
     client = await initOperatorClient(accessToken);
-    const region = await resolveE2EWorkspaceRegion(client);
-
-    const createResp = await client.createWorkspace({
-      workspaceName: testWorkspaceName,
-      workspaceRegion: region,
-      deleteProtection: false,
-      ...(await resolveE2EWorkspaceLocation()),
-    });
-    workspaceId = createResp.workspace!.id!;
-    await trackWorkspace(client, workspaceId);
+    workspaceId = await createTrackedWorkspace(client, testWorkspaceName);
     process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
 
     const sdkRoot = path.resolve(__dirname, "..");

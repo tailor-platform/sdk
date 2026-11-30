@@ -12,6 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test, expect, aroundAll } from "vitest";
+import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import {
   formatMigrationNumber,
   getMigrationFilePath,
@@ -20,23 +21,16 @@ import {
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli, type CliResult } from "./cli";
-import {
-  resolveE2ERunId,
-  resolveE2EWorkspaceLocation,
-  resolveE2EWorkspaceRegion,
-  trackTempDir,
-  trackWorkspace,
-} from "./globalSetup";
+import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const FIXTURE_DIR = path.join(__dirname, "fixtures", "migration");
 
-const ciRunId = resolveE2ERunId();
 const testRunId = Date.now().toString(36);
 const testAppName = `nestedrel-e2e-${testRunId}`;
-const testWorkspaceName = `e2e-ws-${ciRunId ? `${ciRunId}-` : ""}${testRunId}`;
+const testWorkspaceName = e2eWorkspaceName(testRunId);
 const tailordbName = `nestedreldb-${testRunId}`;
 
 const PARENT_ID = "60000000-0000-4000-8000-000000000001";
@@ -109,16 +103,7 @@ export type legacy = typeof legacy;
   aroundAll(async (runSuite) => {
     const accessToken = await loadAccessToken();
     client = await initOperatorClient(accessToken);
-    const region = await resolveE2EWorkspaceRegion(client);
-
-    const createResp = await client.createWorkspace({
-      workspaceName: testWorkspaceName,
-      workspaceRegion: region,
-      deleteProtection: false,
-      ...(await resolveE2EWorkspaceLocation()),
-    });
-    workspaceId = createResp.workspace!.id!;
-    await trackWorkspace(client, workspaceId);
+    workspaceId = await createTrackedWorkspace(client, testWorkspaceName);
     process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
 
     const sdkRoot = path.resolve(__dirname, "..");

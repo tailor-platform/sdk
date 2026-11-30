@@ -1,6 +1,11 @@
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { describe, expect, test, vi } from "vitest";
-import { selectWorkspacesToDelete, type CleanupWorkspace } from "./cleanup-e2e-selection";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  E2E_TEST_WORKSPACE_PREFIX,
+  e2eWorkspaceName,
+  selectWorkspacesToDelete,
+  type CleanupWorkspace,
+} from "./cleanup-e2e-selection";
 
 const NOW = new Date("2026-09-07T12:00:00Z");
 
@@ -111,5 +116,41 @@ describe("selectWorkspacesToDelete", () => {
     const all = [workspace("e2e-ws-mabc"), workspace("e2e-ws-123-sdk-mabc")];
 
     expect(selectWorkspacesToDelete(all, {}, NOW)).toEqual(all);
+  });
+});
+
+describe("e2eWorkspaceName", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("names a CI run's workspaces so the cleanup selects them for that run only", () => {
+    vi.stubEnv("TAILOR_PLATFORM_E2E_RUN_ID", "123-sdk");
+    const named = [
+      workspace(e2eWorkspaceName("mabc")),
+      workspace(e2eWorkspaceName("mabc", { suffix: "redeploy" })),
+    ];
+
+    expect(named[1]?.name).toBe(`${E2E_TEST_WORKSPACE_PREFIX}123-sdk-mabc-redeploy`);
+    expect(selectWorkspacesToDelete(named, { runId: "123-sdk" }, NOW)).toEqual(named);
+    expect(selectWorkspacesToDelete(named, { runId: "124-sdk" }, NOW)).toEqual([]);
+  });
+
+  test("falls back to the GitHub run id", () => {
+    vi.stubEnv("TAILOR_PLATFORM_E2E_RUN_ID", undefined);
+    vi.stubEnv("GITHUB_RUN_ID", "456");
+
+    expect(e2eWorkspaceName("mabc")).toBe(`${E2E_TEST_WORKSPACE_PREFIX}456-mabc`);
+  });
+
+  test("leaves the run id out without a run id variable so the local-orphan sweep selects the workspace", () => {
+    vi.stubEnv("TAILOR_PLATFORM_E2E_RUN_ID", undefined);
+    vi.stubEnv("GITHUB_RUN_ID", undefined);
+    const local = workspace(e2eWorkspaceName("mabc"));
+
+    expect(local.name).toBe(`${E2E_TEST_WORKSPACE_PREFIX}mabc`);
+    expect(selectWorkspacesToDelete([local], { localOrphans: true, minAgeHours: 24 }, NOW)).toEqual(
+      [local],
+    );
   });
 });
