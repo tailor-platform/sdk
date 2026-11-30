@@ -169,6 +169,7 @@
   "scripts": {
     "test": "vitest",
     "test:unit": "vitest --project=unit*",
+    "test:changed": "vitest run --project=unit* --changed",
     "test:e2e": "vitest --project=e2e",
     "test:coverage": "vitest --coverage",
     "test:mutation": "mootant run",
