@@ -569,8 +569,8 @@ snapshots:
 				"@tailor-platform/app-shell": "1.20.0",
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
-				"@types/node": "26.6.6",
-				"@types/react": "19.3.0",
+				"@types/node": "26.6.11",
+				"@types/react": "19.3.3",
 				"@types/react-dom": "19.3.0",
 				"@vitejs/plugin-react": "6.3.0",
 				"codemirror": "6.0.2",
@@ -1453,7 +1453,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/react": {
 					"specifier": "^18 || ^19",
-					"version": "19.3.0",
+					"version": "19.3.3",
 					"optional": true,
 				},
 				"react": {
@@ -3967,7 +3967,7 @@ snapshots:
 			"integrity": "sha512-h7Sf96kk1csj5Ty2/AltgX9NoaAJSvh+rbmcXejwJCUtD/SMK1kW3v9vtlvgeu6f5TL+0c/CH/NQwr5Kq7J1mg==",
 			"peerDependencies": {
 				"@types/react": {
-					"version": "19.3.0",
+					"version": "19.3.3",
 					"below": true,
 				},
 				"@types/react-dom": {
