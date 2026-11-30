@@ -11,6 +11,7 @@
 
 import * as fs from "node:fs/promises";
 import { CLIError } from "#/cli/shared/errors";
+import { columnTypeClientOptions, type ColumnTypeOptions } from "#/utils/field-column-type";
 import {
   collectForeignKeyReferences,
   collectForeignKeyTargets,
@@ -34,7 +35,6 @@ import {
 } from "./snapshot";
 import { collectBreakingNestedMemberChanges } from "./snapshot-comparison";
 import type { EffectiveDateDefault } from "#/runtime/types";
-import type { ColumnTypeOptions } from "#/utils/field-column-type";
 import type {
   MigrationDiff,
   DiffChange,
@@ -742,11 +742,11 @@ export function generateMigrationPgliteTestScript(
     ? `pgliteSchema.${diff.namespace}`
     : `pgliteSchema[${JSON.stringify(diff.namespace)}]`;
   const temporalDefault = diff.dateRepresentation === "temporal";
-  const clientOptions = [
-    ...(diff.temporal ? ["temporal: true"] : []),
-    ...(diff.decimal ? ["decimal: Decimal"] : []),
-  ];
-  const pgliteClientOptions = clientOptions.length > 0 ? `, { ${clientOptions.join(", ")} }` : "";
+  const clientOptions = columnTypeClientOptions({
+    temporal: diff.temporal,
+    decimal: diff.decimal,
+  });
+  const pgliteClientOptions = clientOptions ? `, ${clientOptions}` : "";
   return `/**
  * PGlite test for the ${diff.namespace} migration script.
  *

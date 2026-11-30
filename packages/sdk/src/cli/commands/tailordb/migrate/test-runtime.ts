@@ -40,8 +40,7 @@ import { executeScript } from "#/cli/shared/script-executor";
 import { chunkSeedData, type SeedData } from "#/cli/shared/seed-chunker";
 import { loadSeedContext, type SeedContext } from "#/cli/shared/seed-context";
 import { loadConfigFileNamespaces } from "#/cli/shared/tailordb-namespaces";
-import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
-import { resolvePluginConfig } from "#/plugin/get-plugin-config";
+import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
 import { collectForeignKeyTargets } from "#/utils/foreign-key-targets";
 import { bundleMigrationScript } from "./bundler";
@@ -1225,10 +1224,7 @@ export function createMigrationTestDependencies(): MigrationTestDependencies {
         0,
         state.loaded.config.env ?? {},
         path.dirname(state.loaded.config.path),
-        {
-          temporal: resolvePluginConfig(state.loaded.plugins, KyselyGeneratorID)?.temporal,
-          decimal: resolvePluginConfig(state.loaded.plugins, KyselyGeneratorID)?.decimal,
-        },
+        resolveKyselyColumnTypes(state.loaded.plugins),
         effectiveDateDefault(state.loaded.config),
       );
       const execution = await executeScript({

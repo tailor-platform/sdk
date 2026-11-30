@@ -1,6 +1,7 @@
 import {
   COLUMN_TYPE_ALIASES,
   type ColumnTypeOptions,
+  columnTypeClientOptions,
   isFilledOnCreate,
   mapFieldTypeToColumnType,
 } from "#/utils/field-column-type";
@@ -314,14 +315,6 @@ export async function processKyselyType(
   );
 }
 
-function createGetDBArguments(options: ColumnTypeOptions): string {
-  const entries = [
-    ...(options.temporal ? ["temporal: true"] : []),
-    ...(options.decimal ? ["decimal: Decimal"] : []),
-  ];
-  return entries.length > 0 ? `{ ${entries.join(", ")} }` : "";
-}
-
 /**
  * Generate unified types file from multiple namespaces.
  * @param namespaceData - Namespace metadata
@@ -407,7 +400,7 @@ export function generateUnifiedKyselyTypes(
       : `export interface Namespace {\n${namespaceInterfaces}\n}`;
 
   const getDBFunction = multiline /* ts */ `
-    export const getDB = createGetDB<Namespace>(${createGetDBArguments(options)});
+    export const getDB = createGetDB<Namespace>(${columnTypeClientOptions(options)});
 
     export type DB<N extends keyof Namespace = keyof Namespace> = NamespaceDB<Namespace, N>;
   `;

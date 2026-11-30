@@ -602,10 +602,10 @@ describe("incrementUserAge resolver", () => {
 
   test("increments age inside a transaction", async () => {
     // BEGIN → SELECT → UPDATE → COMMIT
-    mockQueryObject.mockResolvedValueOnce({});
-    mockQueryObject.mockResolvedValueOnce({ rows: [{ age: 30 }] });
-    mockQueryObject.mockResolvedValueOnce({});
-    mockQueryObject.mockResolvedValueOnce({});
+    mockQueryObject.mockResolvedValueOnce({ fields: [] });
+    mockQueryObject.mockResolvedValueOnce({ rows: [{ age: 30 }], fields: [] });
+    mockQueryObject.mockResolvedValueOnce({ fields: [] });
+    mockQueryObject.mockResolvedValueOnce({ fields: [] });
 
     const result = await resolver.body({
       input: { email: "test@example.com" },

@@ -257,7 +257,6 @@ describe("bundleMigrationSteps", () => {
    * @param temporal - Temporal mode to bundle the steps with
    * @param skipSteps - Steps the bundle's runner reports as skipped
    * @param decimal - Whether to bundle the steps with Decimal values
-   * @param decimal - Whether to bundle the steps with Decimal values
    * @returns The bundle's `main` and what it did against the stand-ins
    */
   async function loadStepsBundle(

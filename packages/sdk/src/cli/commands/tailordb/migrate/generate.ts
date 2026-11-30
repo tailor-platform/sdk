@@ -22,8 +22,7 @@ import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { printMutationResult } from "#/cli/shared/mutation-result";
 import { canPrompt, prompt } from "#/cli/shared/prompt";
-import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
-import { resolvePluginConfig } from "#/plugin/get-plugin-config";
+import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
 import { getNamespacesWithMigrations, type NamespaceWithMigrations } from "./config";
 import {
@@ -284,10 +283,7 @@ async function generateMigrations(options: GenerateOptions): Promise<GenerateRes
   const { plugins } = loaded;
   const config = configOf(loaded);
   const configDir = path.dirname(config.path);
-  const columnTypes: ColumnTypeOptions = {
-    temporal: resolvePluginConfig(plugins, KyselyGeneratorID)?.temporal,
-    decimal: resolvePluginConfig(plugins, KyselyGeneratorID)?.decimal,
-  };
+  const columnTypes: ColumnTypeOptions = resolveKyselyColumnTypes(plugins);
   const dateDefault = effectiveDateDefault(config);
 
   // Get namespaces with migrations config

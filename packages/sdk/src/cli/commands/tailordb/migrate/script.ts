@@ -24,8 +24,7 @@ import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { printMutationResult } from "#/cli/shared/mutation-result";
 import { canPrompt } from "#/cli/shared/prompt";
-import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
-import { resolvePluginConfig } from "#/plugin/get-plugin-config";
+import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
 import {
   getNamespacesWithMigrations,
@@ -345,7 +344,7 @@ async function script(options: ScriptOptions): Promise<void> {
   const { plugins } = loaded;
   const config = configOf(loaded);
   const configDir = path.dirname(config.path);
-  const kyselyOptions = resolvePluginConfig(plugins, KyselyGeneratorID);
+  const columnTypes = resolveKyselyColumnTypes(plugins);
   const dateDefault = effectiveDateDefault(config);
 
   const namespacesWithMigrations = getNamespacesWithMigrations(config, configDir);
@@ -409,8 +408,7 @@ async function script(options: ScriptOptions): Promise<void> {
     migrationNumber,
     withTest: options.withTest,
     pgliteAvailable,
-    temporal: kyselyOptions?.temporal,
-    decimal: kyselyOptions?.decimal,
+    ...columnTypes,
     dateDefault,
   });
   printMutationResult({

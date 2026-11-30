@@ -148,3 +148,18 @@ export function isFilledOnCreate(field: FilledOnCreateFieldConfig): boolean {
     field.optionalOnCreate === true
   );
 }
+
+/**
+ * The options object a generated `getDB`, or a PGlite client, takes to read the column
+ * representations `options` selects, as source text.
+ * @param options - Which opt-in representations the generated types use
+ * @returns The object literal, such as `{ temporal: true, decimal: Decimal }`, or an empty string
+ * when no option is set
+ */
+export function columnTypeClientOptions(options: ColumnTypeOptions): string {
+  const entries = [
+    ...(options.temporal ? ["temporal: true"] : []),
+    ...(options.decimal ? ["decimal: Decimal"] : []),
+  ];
+  return entries.length > 0 ? `{ ${entries.join(", ")} }` : "";
+}

@@ -1,11 +1,24 @@
 import { dirname, resolve } from "pathe";
+import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { generatePGliteSchemaModule } from "./pglite-schema";
 import { processKyselyType, generateUnifiedKyselyTypes } from "./type-processor";
 import type { Plugin, GeneratorResult, TailorDBReadyContext } from "#/plugin/types";
+import type { ColumnTypeOptions } from "#/utils/field-column-type";
 import type { KyselyTypeMetadata, KyselyNamespaceMetadata } from "./types";
 
 /** Unique identifier for the Kysely type generator plugin. */
 export const KyselyGeneratorID = "@tailor-platform/kysely-type";
+
+/**
+ * The column type options the `kyselyTypePlugin` in `plugins` is configured with, so generated code
+ * and migration scripts match the types its `db.ts` was generated with.
+ * @param plugins - Plugins loaded from the project's config
+ * @returns Which opt-in column representations the plugin selects; none when it is not configured
+ */
+export function resolveKyselyColumnTypes(plugins: readonly Plugin[]): ColumnTypeOptions {
+  const options = resolvePluginConfig(plugins, KyselyGeneratorID);
+  return { temporal: options?.temporal, decimal: options?.decimal };
+}
 
 type KyselyTypePluginOptions = (
   | {
