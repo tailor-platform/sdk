@@ -63,8 +63,8 @@ describe("logout --profile", () => {
     resetKeyringState();
     keyringPasswords.clear();
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         dev: {
@@ -186,8 +186,8 @@ describe("logout --profile", () => {
 
   test("reports no change when nobody is logged in under JSON output", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -250,8 +250,8 @@ describe("logout --profile", () => {
   test("clears current user when profile logout removes the default token while env selects another platform", async () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "u@example.com": {
           storage: "file",
@@ -287,8 +287,8 @@ describe("logout --profile", () => {
 
   test("clears current user when profile logout removes the only token for that user", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",
@@ -319,8 +319,8 @@ describe("logout --profile", () => {
   test("preserves default login when logging out an env-selected platform", async () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "u@example.com": {
           storage: "file",
@@ -354,8 +354,8 @@ describe("logout --profile", () => {
   test("falls back to an env-platform legacy token when logging out without a profile", async () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "u@example.com": {
           storage: "file",

@@ -42,8 +42,8 @@ describe("user list", () => {
 
   test("honors logger jsonMode when no users exist and parent command delegates without json args", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -61,8 +61,8 @@ describe("user list", () => {
 
   test("honors logger jsonMode for users when parent command delegates without json args", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "u@example.com": {
           storage: "file",
@@ -86,8 +86,8 @@ describe("user list", () => {
 
   test("renders scoped users as user-facing entries in json mode", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",
@@ -111,8 +111,8 @@ describe("user list", () => {
 
   test("renders scoped users without exposing the storage key in text mode", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "https://api.dev.tailor.tech|u@example.com": {
           storage: "file",
@@ -137,8 +137,8 @@ describe("user list", () => {
   test("marks only the active profile platform token current when users share an email", async () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "u@example.com": {
           storage: "file",
@@ -177,8 +177,8 @@ describe("user list", () => {
   ])("%s", async (_name, args) => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {
         "default@example.com": {
           storage: "file",

@@ -15,8 +15,8 @@ import type * as ContextModule from "#/cli/shared/context";
 
 function writeProfiles(profiles: Parameters<typeof writePlatformConfig>[0]["profiles"]) {
   writePlatformConfig({
-    version: 2,
-    min_sdk_version: "1.29.0",
+    version: 3,
+    min_sdk_version: "2.0.0",
     users: {},
     profiles,
     current_user: null,
@@ -149,8 +149,8 @@ describe("profile update --permission", () => {
     vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
 
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         rw: { user: "legacy@example.com", workspace_id: validUUID },
@@ -317,8 +317,8 @@ describe("profile update --platform", () => {
     vi.mocked(fetchAll).mockResolvedValue([{ id: validUUID }]);
     vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         myprofile: { user: "u@example.com", workspace_id: validUUID },
@@ -379,8 +379,8 @@ describe("profile update --platform", () => {
 
   test("clears platform settings when empty strings are passed", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         myprofile: {
@@ -413,8 +413,8 @@ describe("profile update --platform", () => {
 
   test("uses the existing platform URL for token lookup when clearing only platform-url", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         myprofile: {

@@ -137,7 +137,6 @@ type PfConfigV2 = z.output<typeof pfConfigSchemaV2>;
 type PfConfig = z.output<typeof pfConfigSchemaV3>;
 type PfUser = z.output<typeof pfUserSchemaV3>;
 type UserTokens = { accessToken: string; refreshToken?: string | undefined };
-type PfConfigV3 = PfConfig;
 type LoadWorkspaceIdOptions = {
   workspaceId?: string | undefined;
   profile?: string | undefined;
@@ -370,10 +369,6 @@ export function hasAnyUserTokenEntry(config: Pick<PfConfig, "users">, user: stri
   return hasUserKeyForName(config.users, user) || hasUserEmailEntry(config.users, user);
 }
 
-function hasCurrentUserEntry(users: PfConfigV1["users"], currentUser: string): boolean {
-  return hasUserKeyForName(users, currentUser);
-}
-
 type ObjectSchema = { shape: object };
 
 function declaredKeys(...schemas: ObjectSchema[]): Set<string> {
@@ -383,7 +378,6 @@ function declaredKeys(...schemas: ObjectSchema[]): Set<string> {
 const v2ConfigKeys = declaredKeys(pfConfigSchemaV2);
 const v2UserKeys = declaredKeys(pfUserKeyringSchema, pfUserFileSchema);
 const userTokenKeys = v2UserKeys.union(declaredKeys(pfUserIdentitySchemaV3));
-const profileKeys = declaredKeys(pfProfileSchema);
 // An older format does not validate keys a later format declares, so migration drops them.
 const v2OnlyConfigKeys = v2ConfigKeys.difference(declaredKeys(pfConfigSchemaV1));
 const v3OnlyConfigKeys = declaredKeys(pfConfigSchemaV3).difference(v2ConfigKeys);
@@ -408,7 +402,7 @@ function migrateV1ToV2(v1Config: PfConfigV1): PfConfigV2 {
   for (const [name, v1User] of Object.entries(v1Config.users)) {
     if (!v1User) continue;
 
-    users[name] = { ...withoutKeys(v1User, v3OnlyUserKeys), storage: "file" };
+    users[name] = { ...v1User, storage: "file" };
   }
 
   return {
@@ -602,105 +596,26 @@ function platformConfigInvalidError(
   );
 }
 
-function toV1ForDisk(config: PfConfigV2): PfConfigV1 {
-  const users: PfConfigV1["users"] = {};
-  for (const [name, entry] of Object.entries(config.users)) {
-    if (!entry || entry.storage === "keyring") continue;
-    users[name] = {
-      access_token: entry.access_token,
-      refresh_token: entry.refresh_token,
-      token_expires_at: entry.token_expires_at,
-    };
-  }
-  const currentUser =
-    config.current_user && hasCurrentUserEntry(users, config.current_user)
-      ? config.current_user
-      : null;
-  return {
-    version: 1,
-    users,
-    profiles: config.profiles,
-    current_user: currentUser,
-  };
-}
-
-function hasProfilePlatformSettings(config: Pick<PfConfig | PfConfigV1, "profiles">): boolean {
-  return Object.values(config.profiles).some(
-    (profile) =>
-      profile?.platform_url !== undefined ||
-      profile?.oauth2_client_id !== undefined ||
-      profile?.console_url !== undefined,
-  );
-}
-
-function hasScopedUserKeys(config: Pick<PfConfig | PfConfigV1, "users">): boolean {
-  return Object.keys(config.users).some((userKey) => userKey.includes("|"));
-}
-
-function hasKeysOutside(entry: object | undefined, knownKeys: ReadonlySet<string>): boolean {
-  return (
-    entry !== undefined &&
-    Object.entries(entry).some(([key, value]) => value !== undefined && !knownKeys.has(key))
-  );
-}
-
-function hasFieldsUnknownToV2(config: PfConfig | PfConfigV2 | PfConfigV1): boolean {
-  return (
-    hasKeysOutside(config, v2ConfigKeys) ||
-    Object.values(config.users).some((user) => hasKeysOutside(user, v2UserKeys)) ||
-    Object.values(config.profiles).some((profile) => hasKeysOutside(profile, profileKeys))
-  );
-}
-
-function toLatestForDisk(config: PfConfig | PfConfigV2 | PfConfigV1): PfConfigV3 {
-  const latestInput = config.version === 1 ? migrateV1ToV2(config) : config;
-  return {
-    ...latestInput,
-    version: LATEST_CONFIG_VERSION,
-    min_sdk_version: V3_MIN_SDK_VERSION,
-  };
-}
-
 /**
- * Write Tailor Platform CLI configuration to disk.
- * By default, file-backed configs without newer fields are converted to V1 for
- * backward compatibility, so an older SDK can still read the file. Configs
- * containing a keyring user are kept in V2 or later because the keyring storage
- * variant is not representable in V1. Configs containing profile-level Platform
- * settings, platform-scoped user tokens, canonical user IDs, email metadata, or
- * any other field the V2 format does not define are written in the latest
- * min-SDK-gated format because older SDKs would silently drop or misread those
- * settings.
+ * Write Tailor Platform CLI configuration to disk in the latest format.
  *
  * The config file may contain access/refresh tokens when the OS keyring is
  * unavailable, so it is written via {@link writeSecretFile} so other users
  * on the host cannot read it.
  * @param config - Platform configuration to write
  */
-export function writePlatformConfig(config: PfConfig | PfConfigV2 | PfConfigV1) {
-  const configPath = platformConfigPath();
-  const hasKeyringUser =
-    config.version !== 1 && Object.values(config.users).some((u) => u?.storage === "keyring");
-  const diskConfig =
-    config.version === LATEST_CONFIG_VERSION ||
-    hasProfilePlatformSettings(config) ||
-    hasScopedUserKeys(config) ||
-    hasFieldsUnknownToV2(config)
-      ? toLatestForDisk(config)
-      : config.version === V2_CONFIG_VERSION && !hasKeyringUser
-        ? toV1ForDisk(config)
-        : config;
+export function writePlatformConfig(config: PfConfig) {
   writeSecretFile(
-    configPath,
-    stringifyYAML(
-      diskConfig.version === 1
-        ? diskConfig
-        : { ...diskConfig, users: withoutKeyringFileTokens(diskConfig.users) },
-    ),
+    platformConfigPath(),
+    stringifyYAML({
+      ...config,
+      min_sdk_version: V3_MIN_SDK_VERSION,
+      users: withoutKeyringFileTokens(config.users),
+    }),
   );
 }
 
-function withoutKeyringFileTokens(users: PfConfig["users"] | PfConfigV2["users"]) {
+function withoutKeyringFileTokens(users: PfConfig["users"]) {
   return Object.fromEntries(
     Object.entries(users).map(([userKey, entry]) => {
       if (entry?.storage !== "keyring") return [userKey, entry];

@@ -35,8 +35,8 @@ describe("profile list", () => {
   aroundEach(async (runTest) => {
     resetKeyringState();
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {},
       current_user: null,
@@ -94,8 +94,8 @@ describe("profile list", () => {
     ],
   ])("%s", async (_name, profileFields, expectedMatch) => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         myprofile: {
@@ -120,8 +120,8 @@ describe("profile list", () => {
 
   test("omits machineUser from JSON output when profile has no machine_user", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         myprofile: {
@@ -145,8 +145,8 @@ describe("profile list", () => {
 
   test("includes platform settings in JSON output when profile has them", async () => {
     writePlatformConfig({
-      version: 2,
-      min_sdk_version: "1.29.0",
+      version: 3,
+      min_sdk_version: "2.0.0",
       users: {},
       profiles: {
         dev: {
