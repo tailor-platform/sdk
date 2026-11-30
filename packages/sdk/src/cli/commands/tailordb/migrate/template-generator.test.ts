@@ -1312,11 +1312,13 @@ describe("template-generator", () => {
     });
 
     test.each([
-      ["decreases", 2, true],
-      ["keeps", 3, false],
+      ["decreases scale", 2, true, true],
+      ["keeps scale", 3, true, false],
+      ["increases scale", 4, true, false],
+      ["decreases scale and drops unique", 2, false, false],
     ])(
-      "unique-to-unique decimal rename that %s scale adds a dedupe block: %s",
-      async (_label, afterScale, expectDedupe) => {
+      "decimal rename from a unique field that %s adds a dedupe block: %s",
+      async (_label, afterScale, afterUnique, expectDedupe) => {
         const renamePreviousSnapshot = createTestSnapshot({
           Item: {
             name: "Item",
@@ -1334,7 +1336,7 @@ describe("template-generator", () => {
               fieldName: "unitPrice",
               previousFieldName: "price",
               before: { type: "decimal", required: true, unique: true, scale: 3 },
-              after: { type: "decimal", required: true, unique: true, scale: afterScale },
+              after: { type: "decimal", required: true, unique: afterUnique, scale: afterScale },
             },
           ],
           hasBreakingChanges: true,
@@ -1361,6 +1363,7 @@ describe("template-generator", () => {
     test.each([
       ["decreases", 2, true],
       ["keeps", 3, false],
+      ["increases", 4, false],
     ])(
       "decimal rename copy that %s scale includes a rounding warning: %s",
       async (_label, afterScale, expectWarning) => {
@@ -1447,6 +1450,87 @@ describe("template-generator", () => {
 
       const dbTypesContent = await fs.readFile(result.dbTypesFilePath!, "utf-8");
       expect(dbTypesContent).toContain("displayName: ColumnType<string | null, string, string>;");
+    });
+
+    test.each([
+      ["stays required", true, true],
+      ["stays optional", false, false],
+    ])(
+      "rename copy whose target %s has nothing to resolve",
+      async (_label, beforeRequired, afterRequired) => {
+        const renamePreviousSnapshot = createTestSnapshot({
+          User: {
+            name: "User",
+            pluralForm: "Users",
+            fields: {
+              fullName: { type: "string", required: beforeRequired },
+            },
+          },
+        });
+        const diff = createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_renamed",
+              tableName: "User",
+              fieldName: "displayName",
+              previousFieldName: "fullName",
+              before: { type: "string", required: beforeRequired },
+              after: { type: "string", required: afterRequired },
+            },
+          ],
+          requiresMigrationScript: true,
+        });
+
+        const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+
+        const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
+        expect(scriptContent).toContain(
+          `  // not pruned, so a stale value could otherwise resurface under displayName.
+  await trx
+    .updateTable("User")
+    .set((eb) => ({ displayName: eb.ref("fullName") }))
+    .execute();`,
+        );
+        expect(countUnresolvedTodos(scriptContent, "migrate.ts")).toBe(0);
+      },
+    );
+
+    test("orders the null TODO, rounding warning, copy, and dedupe of a rename that tightens every constraint", async () => {
+      const renamePreviousSnapshot = createTestSnapshot({
+        Item: {
+          name: "Item",
+          pluralForm: "Items",
+          fields: {
+            price: { type: "decimal", required: false, scale: 3 },
+          },
+        },
+      });
+      const diff = createMockMigrationDiff({
+        changes: [
+          {
+            kind: "field_renamed",
+            tableName: "Item",
+            fieldName: "unitPrice",
+            previousFieldName: "price",
+            before: { type: "decimal", required: false, scale: 3 },
+            after: { type: "decimal", required: true, unique: true, scale: 2 },
+          },
+        ],
+        requiresMigrationScript: true,
+      });
+
+      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+
+      const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
+      const positions = [
+        'void TODO("resolve the null values of Item.price that unitPrice cannot hold");',
+        "WARNING: unitPrice has a smaller decimal scale than price",
+        '.set((eb) => ({ unitPrice: eb.ref("price") }))',
+        "Ensure unitPrice values are unique before adding constraint",
+      ].map((marker) => scriptContent.indexOf(marker));
+      expect(positions[0]).toBeGreaterThan(-1);
+      expect(positions).toEqual(positions.toSorted((a, b) => a - b));
+      expect(new Set(positions).size).toBe(positions.length);
     });
 
     test("should generate an id-preserving batched copy script for table renames", async () => {
@@ -2567,50 +2651,56 @@ describe("template-generator", () => {
       });
     });
 
-    test("should warn that decreasing decimal scale can round values", async () => {
-      const snapshotWithScale4 = createTestSnapshot({
-        Item: {
-          name: "Item",
-          pluralForm: "Items",
-          fields: {
-            price: { type: "decimal", required: true, scale: 4 },
+    test.each([
+      ["required", true],
+      ["optional", false],
+    ])(
+      "should warn that decreasing the scale of a %s decimal can round values",
+      async (_label, required) => {
+        const snapshotWithScale4 = createTestSnapshot({
+          Item: {
+            name: "Item",
+            pluralForm: "Items",
+            fields: {
+              price: { type: "decimal", required, scale: 4 },
+            },
           },
-        },
-      });
+        });
 
-      const diff = createMockMigrationDiff({
-        changes: [
-          {
-            kind: "field_modified",
-            tableName: "Item",
-            fieldName: "price",
-            before: { type: "decimal", required: true, scale: 4 },
-            after: { type: "decimal", required: true, scale: 2 },
-          },
-        ],
-        hasBreakingChanges: true,
-        breakingChanges: [
-          { tableName: "Item", fieldName: "price", reason: "Decimal scale changed from 4 to 2" },
-        ],
-        requiresMigrationScript: true,
-      });
+        const diff = createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_modified",
+              tableName: "Item",
+              fieldName: "price",
+              before: { type: "decimal", required, scale: 4 },
+              after: { type: "decimal", required, scale: 2 },
+            },
+          ],
+          hasBreakingChanges: true,
+          breakingChanges: [
+            { tableName: "Item", fieldName: "price", reason: "Decimal scale changed from 4 to 2" },
+          ],
+          requiresMigrationScript: true,
+        });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithScale4);
+        const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithScale4);
 
-      expect(result.migrateFilePath).toBeDefined();
+        expect(result.migrateFilePath).toBeDefined();
 
-      const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
-      expect(scriptContent).toContain('.selectFrom("Item")');
-      expect(scriptContent).toContain('.where("price", "is not", null)');
-      expect(scriptContent).toContain('.orderBy("id", "asc")');
-      expect(scriptContent).toContain(".limit(100)");
-      expect(scriptContent).toContain('.where("id", ">", lastId)');
-      expect(scriptContent).toContain(".set({ price: row.price })");
-      expect(scriptContent).toContain('.where("price", "=", row.price)');
-      expect(scriptContent).toContain("platform-side");
-      expect(scriptContent).toContain("WARNING: Values that exceed the new scale may be rounded");
-      expect(scriptContent).not.toContain("No data migration needed");
-    });
+        const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
+        expect(scriptContent).toContain('.selectFrom("Item")');
+        expect(scriptContent).toContain('.where("price", "is not", null)');
+        expect(scriptContent).toContain('.orderBy("id", "asc")');
+        expect(scriptContent).toContain(".limit(100)");
+        expect(scriptContent).toContain('.where("id", ">", lastId)');
+        expect(scriptContent).toContain(".set({ price: row.price })");
+        expect(scriptContent).toContain('.where("price", "=", row.price)');
+        expect(scriptContent).toContain("platform-side");
+        expect(scriptContent).toContain("WARNING: Values that exceed the new scale may be rounded");
+        expect(scriptContent).not.toContain("No data migration needed");
+      },
+    );
 
     test("should preserve optional-to-required migration when decimal scale also changes", async () => {
       const snapshotWithScale2 = createTestSnapshot({
@@ -2649,6 +2739,9 @@ describe("template-generator", () => {
 
       expect(scriptContent).toContain('.where("price", "is", null)');
       expect(scriptContent).toContain(".set({ price: row.price! })");
+      expect(scriptContent).toContain(
+        "your platform is confirmed to handle stored values across scale changes.\n  {",
+      );
     });
 
     test("should preserve unique migration when decimal scale also changes", async () => {
