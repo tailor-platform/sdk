@@ -19,14 +19,19 @@ import {
 import { isMigrationStepName } from "#/utils/migration-steps";
 import {
   addsForeignKey,
+  becomesRequired,
+  becomesUnique,
   changesForeignKeyTarget,
   generateUniqueDedupeScript,
   scaffoldFieldChange,
 } from "./field-change-rules";
-import { formatFieldShape, isSingleValueToArrayChange } from "./field-type-change";
+import {
+  formatFieldShape,
+  isSingleValueToArrayChange,
+  narrowsDecimalScale,
+} from "./field-type-change";
 import { writeMigrationTypeFiles } from "./pglite-schema-generator";
 import {
-  DEFAULT_DECIMAL_SCALE,
   getMigrationDirPath,
   getMigrationFilePath,
   isBreakingIndexChange,
@@ -873,7 +878,7 @@ function generateChangeStatements(
         plan.tableName === change.tableName &&
         plan.tempFieldName === change.previousFieldName &&
         plan.fieldName === change.fieldName &&
-        (plan.before.required || !plan.after.required),
+        !becomesRequired(plan.before, plan.after),
     );
     const scripts = [generateFieldRenameCopyScript(change, everyRowFilled)];
     // The unique constraint is deferred to the post-migration phase, so
@@ -882,8 +887,8 @@ function generateChangeStatements(
     // can collapse distinct values (e.g. a decreased decimal scale rounds
     // 1.231 and 1.232 both to 1.23).
     if (
-      (change.after.unique ?? false) &&
-      (!(change.before.unique ?? false) || renameCopyCanCollapseValues(change))
+      becomesUnique(change.before, change.after) ||
+      ((change.after.unique ?? false) && narrowsDecimalScale(change.before, change.after))
     ) {
       scripts.push(generateUniqueDedupeScript(change.tableName, change.fieldName, "suffix"));
     }
@@ -915,25 +920,19 @@ function generateChangeStatements(
   return scripts;
 }
 
-function renameCopyCanCollapseValues(change: FieldRenamedChange): boolean {
-  const { before, after } = change;
-  if (before.type !== "decimal" || after.type !== "decimal") return false;
-  return (after.scale ?? DEFAULT_DECIMAL_SCALE) < (before.scale ?? DEFAULT_DECIMAL_SCALE);
-}
-
 function generateFieldRenameCopyScript(
   change: FieldRenamedChange,
   everyRowFilled: boolean,
 ): string {
   const { tableName, fieldName, previousFieldName, before, after } = change;
   const requiredTodo =
-    !before.required && after.required && !everyRowFilled
+    becomesRequired(before, after) && !everyRowFilled
       ? `
   // ${previousFieldName} is optional but ${fieldName} is required: resolve its null values,
   // or the post-migration phase will fail.
   void TODO("resolve the null values of ${tableName}.${previousFieldName} that ${fieldName} cannot hold");`
       : "";
-  const roundingWarning = renameCopyCanCollapseValues(change)
+  const roundingWarning = narrowsDecimalScale(before, after)
     ? `
   // WARNING: ${fieldName} has a smaller decimal scale than ${previousFieldName}, so
   // copied values that exceed it may be rounded half-up. Review the resulting
