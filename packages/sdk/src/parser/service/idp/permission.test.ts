@@ -335,6 +335,11 @@ describe("findLoggedInOnlyPermitRules", () => {
       [],
     ],
     [
+      "ignores another boolean attribute compared with true, operands reversed",
+      { ...empty, create: [{ conditions: [[true, "=", { user: "isAdmin" }]], permit: true }] },
+      [],
+    ],
+    [
       "ignores an unconditional allow rule (unsafeAllowAllIdPPermission names its looseness)",
       { ...empty, create: [{ conditions: [], permit: true }] },
       [],

@@ -143,9 +143,11 @@ describe("PluginManager", () => {
 
   test("preserves pluralForm and plugin attachments when extending tables", () => {
     const manager = new PluginManager();
-    const original = db.table(["Person", "People"], {
-      name: db.string(),
-    });
+    const original = db
+      .table(["Person", "People"], {
+        name: db.string(),
+      })
+      .features({ aggregation: true });
     // "test-plugin" has no PluginConfigs entry, which .plugin() now rejects at
     // the type level; the runtime call is still valid for this test's purpose.
     // @ts-expect-error "test-plugin" is not a registered plugin id
@@ -160,6 +162,7 @@ describe("PluginManager", () => {
     });
 
     expect(extended.metadata.settings?.pluralForm).toBe("People");
+    expect(extended.metadata.settings?.aggregation).toBe(true);
     expect(extended.plugins).toEqual([{ pluginId: "test-plugin", config: { enabled: true } }]);
   });
 

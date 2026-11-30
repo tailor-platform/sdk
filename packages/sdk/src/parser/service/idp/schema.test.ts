@@ -29,6 +29,8 @@ describe("IdPUserAuthPolicySchema validation", () => {
     ],
     ["minimum password length", { passwordMinLength: 6 }],
     ["maximum password length", { passwordMaxLength: 4096 }],
+    ["passwordMinLength at its maximum (30)", { passwordMinLength: 30 }],
+    ["passwordMaxLength at its minimum (6)", { passwordMaxLength: 6 }],
   ])("accepts %s", (_name, policy) => {
     expect(() => IdPUserAuthPolicySchema.parse(policy)).not.toThrow();
   });
@@ -431,16 +433,24 @@ describe("IdPUserAuthPolicySchema validation", () => {
     );
   });
 
-  test("accepts disablePasswordAuth when allowSelfPasswordReset is false", () => {
-    const policy = {
-      disablePasswordAuth: true,
-      allowGoogleOauth: true,
-      allowedEmailDomains: ["example.com"],
-      allowSelfPasswordReset: false,
-    };
-
-    const result = IdPUserAuthPolicySchema.parse(policy);
-    expect(result.disablePasswordAuth).toBe(true);
+  test.each([
+    [
+      "disablePasswordAuth when allowSelfPasswordReset is false",
+      {
+        disablePasswordAuth: true,
+        allowGoogleOauth: true,
+        allowedEmailDomains: ["example.com"],
+        allowSelfPasswordReset: false,
+      },
+    ],
+    [
+      "allowSelfPasswordReset when disablePasswordAuth is not set",
+      { allowSelfPasswordReset: true },
+    ],
+  ])("accepts %s", (_name, policy) => {
+    const result = IdPUserAuthPolicySchema.safeParse(policy);
+    expect(result.error?.issues).toBeUndefined();
+    expect(result.data).toEqual(policy);
   });
 
   test("accepts partial password policy configuration", () => {

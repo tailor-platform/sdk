@@ -489,12 +489,12 @@ describe("parseTypes", () => {
       });
 
       const post = db.table("Post", {
-        authorID: db.uuid().relation({
+        authorId: db.uuid().relation({
           type: "n-1",
           toward: { table: user, as: "author" },
           backward: "authoredPosts",
         }),
-        reviewerID: db.uuid().relation({
+        authorID: db.uuid().relation({
           type: "n-1",
           toward: { table: user, as: "reviewer" },
           backward: "reviewedPosts",
@@ -508,12 +508,12 @@ describe("parseTypes", () => {
       expect(result.Post!.forwardRelationships.author).toMatchObject({
         name: "author",
         targetType: "User",
-        targetField: "authorID",
+        targetField: "authorId",
       });
       expect(result.Post!.forwardRelationships.reviewer).toMatchObject({
         name: "reviewer",
         targetType: "User",
-        targetField: "reviewerID",
+        targetField: "authorID",
       });
     });
 

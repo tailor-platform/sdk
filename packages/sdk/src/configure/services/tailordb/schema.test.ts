@@ -541,12 +541,11 @@ describe("TailorDBType type error message tests", () => {
   });
 
   test("failed duplicate-guarded calls can be retried", () => {
-    const retryable = db.table("RetryableHookedUser", { name: db.string() });
+    const retryable = db.table("RetryableUser", { name: db.string() });
 
-    retryable.hooks({ create: ({ input }) => ({ name: input.name }) });
-    expect(() => {
-      retryable.hooks({ update: ({ input }) => ({ name: input.name ?? "" }) });
-    }).toThrow(".hooks() has already been set");
+    expect(() => retryable.replication(null as never)).toThrow(TypeError);
+    expect(() => retryable.replication({})).not.toThrow();
+    expect(() => retryable.replication({})).toThrow(".replication() has already been set");
   });
 });
 
@@ -1375,6 +1374,7 @@ describe("TailorDBType/TailorDBField description support", () => {
     });
 
     expect(userType._description).toBe("User profile type");
+    expect(userType.metadata.description).toBe("User profile type");
   });
 
   test("TailorDBField nested object supports description", () => {
@@ -1661,15 +1661,15 @@ describe("TailorDBType does not mutate shared fields", () => {
   test("type.validate() does not mutate the shared field", () => {
     const sharedField = db.string();
 
-    const typeA = db.table("TypeA", {
-      email: sharedField.validate(({ value }) =>
-        !value.includes("@") ? "Invalid email" : undefined,
-      ),
+    const typeA = db.table("TypeA", { email: sharedField }).validate(({ newRecord }, issues) => {
+      if (!newRecord.email.includes("@")) {
+        issues("email", "Invalid email");
+      }
     });
     const typeB = db.table("TypeB", { email: sharedField });
 
-    expect(typeA.fields.email.metadata.validate).toBeDefined();
-    expect(typeB.fields.email.metadata.validate).toBeUndefined();
+    expect(typeA.metadata.typeValidate).toBeDefined();
+    expect(typeB.metadata.typeValidate).toBeUndefined();
     expect(sharedField.metadata.validate).toBeUndefined();
   });
 
@@ -1722,18 +1722,26 @@ describe("TailorDBField clone tests", () => {
   test("cloned field is independent from original", () => {
     const original = db.string().description("original");
     const cloned = original.clone();
+    const indexed = cloned.index();
 
-    // Modifying cloned should not affect original
+    expect(indexed.metadata.index).toBe(true);
+    expect(cloned.metadata.index).toBeUndefined();
+    expect(original.metadata.index).toBeUndefined();
     expect(cloned.metadata.description).toBe("original");
     expect(original.metadata.description).toBe("original");
   });
 
-  test("clone with optional override changes required to false", () => {
+  test("clone with optional override sets required and keeps array", () => {
     const required = db.string();
     expect(required.metadata.required).toBe(true);
 
     const optional = required.clone({ optional: true });
     expect(optional.metadata.required).toBe(false);
+    expect(optional.clone({ optional: false }).metadata.required).toBe(true);
+
+    const optionalArray = db.string({ array: true }).clone({ optional: true });
+    expect(optionalArray.metadata.required).toBe(false);
+    expect(optionalArray.metadata.array).toBe(true);
 
     // Original remains unchanged
     expect(required.metadata.required).toBe(true);
@@ -1851,7 +1859,7 @@ describe("TailorDBField clone tests", () => {
     expect(cloned.metadata.validate).not.toBe(original.metadata.validate);
   });
 
-  test("rejects changing the array shape of a validated field", () => {
+  test("rejects changing the array shape of a validated field but allows keeping it", () => {
     const scalar = db
       .string()
       .validate(({ value }) => (value.length > 0 ? undefined : "must not be empty"));
@@ -1895,6 +1903,8 @@ describe("TailorDBField clone tests", () => {
 
     expect(() => scalarClone({ array: true })).toThrow(expectedError);
     expect(() => arrayClone({ array: false })).toThrow(expectedError);
+    expect(() => scalar.clone({ array: false })).not.toThrow();
+    expect(() => arrayType.pickFields(["value"], { array: true })).not.toThrow();
   });
 
   test("clones serial config correctly", () => {
@@ -1979,7 +1989,9 @@ describe("TailorDBField decimal type tests", () => {
     expect(field._metadata.scale).toBeUndefined();
   });
 
-  test("decimal scale validation rejects out-of-range values", () => {
+  test("decimal scale validation accepts 0 and 12 and rejects values outside them", () => {
+    expect(() => db.decimal({ scale: 0 })).not.toThrow();
+    expect(() => db.decimal({ scale: 12 })).not.toThrow();
     expect(() => db.decimal({ scale: -1 })).toThrow("scale must be an integer between 0 and 12");
     expect(() => db.decimal({ scale: 13 })).toThrow("scale must be an integer between 0 and 12");
   });

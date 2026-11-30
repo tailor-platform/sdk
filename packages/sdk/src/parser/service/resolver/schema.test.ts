@@ -208,11 +208,12 @@ describe("ResolverPermissionSchema", () => {
     ).toThrow("must reference a `user` operand");
   });
 
-  test("rejects `_loggedIn` compared to a string", () => {
+  test.each([
+    ["on the left", [{ user: "_loggedIn" }, "=", "true"]],
+    ["on the right", ["true", "=", { user: "_loggedIn" }]],
+  ])("rejects `_loggedIn` %s compared to a string", (_, condition) => {
     expect(() =>
-      ResolverPermissionSchema.parse([
-        { conditions: [[{ user: "_loggedIn" }, "=", "true"]], permit: true },
-      ]),
+      ResolverPermissionSchema.parse([{ conditions: [condition], permit: true }]),
     ).toThrow("`_loggedIn` must compare to a boolean");
   });
 
@@ -243,11 +244,12 @@ describe("ResolverPermissionSchema", () => {
     ).toThrow("An `input` operand must be compared to a `user` operand");
   });
 
-  test("rejects an input operand compared with `!=`", () => {
+  test.each([
+    ["on the left", [{ input: "requesterId" }, "!=", { user: "id" }]],
+    ["on the right", [{ user: "id" }, "!=", { input: "requesterId" }]],
+  ])("rejects an input operand %s compared with `!=`", (_, condition) => {
     expect(() =>
-      ResolverPermissionSchema.parse([
-        { conditions: [[{ input: "requesterId" }, "!=", { user: "id" }]], permit: true },
-      ]),
+      ResolverPermissionSchema.parse([{ conditions: [condition], permit: true }]),
     ).toThrow("An `input` operand can only be compared with `=`");
   });
 
@@ -259,11 +261,22 @@ describe("ResolverPermissionSchema", () => {
     ).toThrow("`_loggedIn` must compare to a boolean");
   });
 
-  test("rejects an input operand in a `permit: false` policy", () => {
+  test.each([
+    ["on the left of its only condition", [[{ input: "employeeId" }, "=", { user: "id" }]]],
+    ["on the right of its only condition", [[{ user: "id" }, "=", { input: "employeeId" }]]],
+    [
+      "in the last of three conditions",
+      [
+        [{ user: "_loggedIn" }, "=", true],
+        [{ user: "role" }, "=", "ADMIN"],
+        [{ input: "employeeId" }, "=", { user: "id" }],
+      ],
+    ],
+  ])("rejects an input operand %s in a `permit: false` policy", (_, conditions) => {
     expect(() =>
       ResolverPermissionSchema.parse([
         { conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true },
-        { conditions: [[{ input: "employeeId" }, "=", { user: "id" }]], permit: false },
+        { conditions, permit: false },
       ]),
     ).toThrow("An `input` operand can only be used in a `permit: true` policy");
   });

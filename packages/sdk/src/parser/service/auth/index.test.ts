@@ -297,7 +297,12 @@ describe("OAuth2ClientSchema validation", () => {
 
   test.each([
     ["with the default lifetimes", {}, 86400],
-    ["at the refresh token lifetime", { refreshTokenLifetimeSeconds: 7776000 }, 2592000],
+    [
+      "at its maximum with the maximum refresh token lifetime",
+      { refreshTokenLifetimeSeconds: 7776000 },
+      2592000,
+    ],
+    ["at the refresh token lifetime", { refreshTokenLifetimeSeconds: 1209600 }, 1209600],
     [
       "at the access token lifetime",
       { accessTokenLifetimeSeconds: 60, refreshTokenLifetimeSeconds: 3600 },
@@ -306,13 +311,14 @@ describe("OAuth2ClientSchema validation", () => {
   ])(
     "accepts a refresh token idle lifetime %s and transforms to Duration",
     (_label, lifetimes, refreshTokenIdleLifetimeSeconds) => {
-      const result = OAuth2ClientSchema.parse({
+      const result = OAuth2ClientSchema.safeParse({
         redirectURIs: ["https://example.com/callback"],
         ...lifetimes,
         refreshTokenIdleLifetimeSeconds,
       });
 
-      expect(result.refreshTokenIdleLifetimeSeconds).toEqual({
+      expect(result.error?.issues).toBeUndefined();
+      expect(result.data?.refreshTokenIdleLifetimeSeconds).toEqual({
         seconds: BigInt(refreshTokenIdleLifetimeSeconds),
         nanos: 0,
       });
@@ -473,6 +479,8 @@ describe("AuthConfigSchema SAML idProvider", () => {
 });
 
 describe("AuthConfigSchema userProfile/machineUserAttributes validation", () => {
+  const bothKeysMessage = "Specify either `userProfile` or `machineUserAttributes`, not both.";
+
   test("rejects configs that include both userProfile and machineUserAttributes", () => {
     const config = {
       name: "my-auth",
@@ -485,9 +493,7 @@ describe("AuthConfigSchema userProfile/machineUserAttributes validation", () => 
       },
     };
 
-    expect(() => AuthConfigSchema.parse(config)).toThrow(
-      /Specify either `userProfile` or `machineUserAttributes`, not both/,
-    );
+    expect(() => AuthConfigSchema.parse(config)).toThrow(bothKeysMessage);
   });
 
   test("preserves an explicit userProfile.namespace", () => {
@@ -535,6 +541,7 @@ describe("AuthConfigSchema userProfile/machineUserAttributes validation", () => 
       throw new Error("Expected AuthConfigSchema parsing to fail");
     }
     expect(JSON.stringify(result.error.issues)).toContain("unknownOption");
+    expect(result.error.issues.map((issue) => issue.message)).not.toContain(bothKeysMessage);
   });
 
   test("omits unknown outer userProfile.type keys with TailorDB builder helpers", () => {

@@ -84,6 +84,11 @@ describe("toDDLTables", () => {
       maxValue: undefined,
       format: "INV-%05d",
     });
+    expect(table!.fields.sequentialId!.serial).toEqual({
+      start: 1,
+      maxValue: 999999,
+      format: undefined,
+    });
     expect(table!.indexes).toEqual({
       idx_region_email: { fields: ["region", "email"], unique: true },
       idx_region_invoiceNumber: { fields: ["region", "invoiceNumber"], unique: undefined },

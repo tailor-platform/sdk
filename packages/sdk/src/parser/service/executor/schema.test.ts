@@ -186,6 +186,8 @@ describe("WorkflowOperationSchema", () => {
     ["boolean", true],
     ["false", false],
     ["array", ["hello", 42, false, null]],
+    ["nested object", { order: { id: "123" } }],
+    ["nested array", { tags: ["a", "b"] }],
   ])("accepts %s static args", (_description, args) => {
     const result = WorkflowOperationSchema.safeParse({
       kind: "workflow",

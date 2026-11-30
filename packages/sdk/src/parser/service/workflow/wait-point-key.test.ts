@@ -20,6 +20,7 @@ describe("checkWaitPointKey", () => {
     expect(check("ab")).toContain("must match");
     expect(check("-my-step")).toContain("must match");
     expect(check("my-step-")).toContain("must match");
+    expect(check("a".repeat(64))).toContain("must match");
   });
 
   test("reports a key of only hyphens as a grammar failure, not a $params one", () => {
@@ -85,6 +86,7 @@ describe("checkWaitPointKey", () => {
   });
 
   test("rejects a key whose literal part cannot fit the limit", () => {
+    expect(check(`${"a".repeat(61)}-$id`, "define")).toBeUndefined();
     expect(check(`${"a".repeat(62)}-$id`, "define")).toContain("cannot fit in 63 characters");
   });
 });

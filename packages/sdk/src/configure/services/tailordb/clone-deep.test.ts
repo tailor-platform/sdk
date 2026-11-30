@@ -98,8 +98,12 @@ describe("cloneDeep", () => {
       expect(copy.self).toBe(copy);
     });
 
-    test("keeps two references to one object pointing at a single copy", () => {
-      const shared = { s: 1 };
+    test.each([
+      ["object", { s: 1 }],
+      ["array", [1]],
+      ["Map", new Map([["k", 1]])],
+      ["Set", new Set([1])],
+    ])("keeps two references to one %s pointing at a single copy", (_name, shared) => {
       const copy = cloneDeep({ a: shared, b: [shared] });
       expect(copy.a).not.toBe(shared);
       expect(copy.b[0]).toBe(copy.a);
@@ -109,10 +113,13 @@ describe("cloneDeep", () => {
   describe("symbols and errors", () => {
     test("copies enumerable symbol keys deeply", () => {
       const key = Symbol("k");
+      const hidden = Symbol("hidden");
       const source = { [key]: { a: 1 } };
+      Object.defineProperty(source, hidden, { value: { b: 2 }, enumerable: false });
       const copy = cloneDeep(source);
       expect(copy[key]).toEqual({ a: 1 });
       expect(copy[key]).not.toBe(source[key]);
+      expect(Object.getOwnPropertySymbols(copy)).toEqual([key]);
     });
 
     test("copies an Error with its message, stack and cause", () => {
@@ -125,6 +132,7 @@ describe("cloneDeep", () => {
       expect(copy.stack).toBe(source.stack);
       expect(copy.cause).toBeInstanceOf(Error);
       expect((copy.cause as Error).message).toBe("root");
+      expect(Object.hasOwn(copy.cause as Error, "cause")).toBe(false);
       expect(copy.cause).not.toBe(cause);
     });
   });
@@ -180,11 +188,12 @@ describe("cloneDeep", () => {
   describe("unusual objects", () => {
     test("keeps holes in sparse arrays", () => {
       const sparse: number[] = [];
-      sparse[0] = 1;
-      sparse[2] = 3;
+      sparse[1] = 2;
+      sparse[3] = 4;
+      sparse.length = 5;
       const copy = cloneDeep(sparse);
-      expect(copy.length).toBe(3);
-      expect(1 in copy).toBe(false);
+      expect(copy.length).toBe(5);
+      expect(Object.keys(copy)).toEqual(["1", "3"]);
     });
 
     test("copies a __proto__ key from JSON as an own property without changing the prototype", () => {
@@ -193,6 +202,9 @@ describe("cloneDeep", () => {
       expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
       expect((copy as { polluted?: string }).polluted).toBeUndefined();
       expect(Object.keys(copy)).toEqual(["a", "__proto__"]);
+      expect(Object.getOwnPropertyDescriptor(copy, "__proto__")).toEqual(
+        Object.getOwnPropertyDescriptor(source, "__proto__"),
+      );
     });
 
     test("keeps a null prototype", () => {
