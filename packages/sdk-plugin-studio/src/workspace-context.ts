@@ -1,9 +1,5 @@
 import { listProfileInfos } from "@tailor-platform/sdk/cli";
-
-export interface WorkspaceSelection {
-  profile?: string;
-  workspaceId?: string;
-}
+import type { WorkspaceSelection } from "@tailor-platform/shared/workspace-selection";
 
 export interface ProfileInfo {
   name: string;
@@ -41,6 +37,30 @@ export async function listProfiles(): Promise<ProfileInfo[]> {
   return profiles.map(({ name, workspaceId }) => ({ name, workspaceId }));
 }
 
+export interface WatchProfileChangesOptions {
+  intervalMs: number;
+  /** Called with what a look at the profile list threw; the looking goes on. */
+  onError?: (error: unknown) => void;
+}
+
+/**
+ * Look at the profile list on an interval so that a profile moved to another workspace reaches
+ * the listeners even when no browser asks for the context.
+ * @param workspace - The context to refresh
+ * @param options - Interval and error handler
+ * @returns The function that stops the looking
+ */
+export function watchProfileChanges(
+  workspace: Pick<WorkspaceContext, "describe">,
+  options: WatchProfileChangesOptions,
+): () => void {
+  const timer = setInterval(() => {
+    workspace.describe().catch((error: unknown) => options.onError?.(error));
+  }, options.intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 /**
  * Hold the profile / workspace every tab of the shell works against.
  * @param options - Startup selection and the profile source
@@ -49,6 +69,7 @@ export async function listProfiles(): Promise<ProfileInfo[]> {
 export function createWorkspaceContext(options: WorkspaceContextOptions): WorkspaceContext {
   let selected: WorkspaceSelection = {};
   let revision = 0;
+  let reads = 0;
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) {
@@ -88,8 +109,11 @@ export function createWorkspaceContext(options: WorkspaceContextOptions): Worksp
       notify();
     },
     describe: async () => {
+      const readTicket = ++reads;
+      const selectionTicket = revision;
       const profiles = await options.listProfiles();
-      const current = profiles.find((p) => p.name === selected.profile);
+      const superseded = readTicket !== reads || selectionTicket !== revision;
+      const current = superseded ? undefined : profiles.find((p) => p.name === selected.profile);
       if (current && current.workspaceId !== selected.workspaceId) {
         selected = { profile: current.name, workspaceId: current.workspaceId };
         notify();
@@ -101,43 +125,4 @@ export function createWorkspaceContext(options: WorkspaceContextOptions): Worksp
       return () => listeners.delete(listener);
     },
   };
-}
-
-/**
- * CLI options that point a `tailor` command at the selected profile. Only the profile is passed,
- * so the workspace is the one the profile points to when the command runs; a workspace ID read
- * when the profile was picked would go stale after `tailor profile update --workspace-id`.
- * @param selection - The shell's current selection
- * @returns `--profile=<name>`, or `--workspace-id=<id>` alone for a workspace without a profile, or nothing when nothing is selected
- */
-export function selectionArgs(selection: WorkspaceSelection): string[] {
-  if (selection.profile) return [`--profile=${selection.profile}`];
-  return selection.workspaceId ? [`--workspace-id=${selection.workspaceId}`] : [];
-}
-
-/**
- * The environment for a `tailor` command that works against the selected profile. The shell
- * starts with the token of the startup user, the platform of the startup profile and its
- * workspace in `TAILOR_PLATFORM_TOKEN`, `TAILOR_PLATFORM_URL`,
- * `TAILOR_PLATFORM_OAUTH2_CLIENT_ID` and `TAILOR_PLATFORM_WORKSPACE_ID`. The CLI prefers that
- * token and workspace to `--profile`, and uses the platform for what the profile does not store,
- * so a command for another profile would run with the wrong user's credentials, platform or
- * workspace; the four are left out while a profile is selected.
- * @param selection - The shell's current selection
- * @param env - Environment to start from
- * @returns A copy of `env` to pass to the command, leaving the process environment untouched
- */
-export function selectionEnv(
-  selection: WorkspaceSelection,
-  env: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv {
-  if (!selection.profile) return { ...env };
-  const {
-    TAILOR_PLATFORM_TOKEN: _token,
-    TAILOR_PLATFORM_URL: _url,
-    TAILOR_PLATFORM_OAUTH2_CLIENT_ID: _clientId,
-    TAILOR_PLATFORM_WORKSPACE_ID: _workspaceId,
-    ...rest
-  } = env;
-  return rest;
 }
