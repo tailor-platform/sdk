@@ -195,6 +195,30 @@ if (workerData.runOnStart === false) {
     ]);
   });
 
+  test("does not move to a fresh thread after a failed run, which would not see the files the failed bundle left out", async () => {
+    const file = workerFile(
+      "no-move-after-failure",
+      `import { parentPort, workerData } from "node:worker_threads";
+parentPort.on("message", (message) => { if (message.type === "stop") process.exit(0); });
+parentPort.postMessage({ type: "ready", argFile: "a" });
+if (workerData.runOnStart === false) {
+  console.log("fresh thread started");
+} else {
+  parentPort.postMessage({ type: "started" });
+  parentPort.postMessage({ type: "failed", error: { error: { message: "bad import" } } });
+}`,
+    );
+    const run = startWatchWorker(input, { workerFile: file, buildRoot, recycleAfterRuns: 1 });
+    const seen: RunEvent[] = [];
+
+    for await (const event of run.events) {
+      seen.push(event);
+      if (event.type === "failed") setTimeout(() => run.stop(), 300);
+    }
+
+    expect(seen.some((event) => event.type === "note")).toBe(false);
+  });
+
   test("gives up the move when a change arrives before the fresh thread is ready", async () => {
     const file = workerFile(
       "gives-up",

@@ -74,13 +74,22 @@ export function createSaver(options: SaverOptions) {
   }
 
   return {
-    /** The text the server holds now, from the first state or a change made from outside. */
-    setServer(field: SaveField, text: string): void {
+    /**
+     * The text the server holds now, from the first state or a change made from outside. With
+     * `keepEdit`, an edit that is still waiting stays and is written again, and the return value
+     * says so, so the caller leaves its editor as it is.
+     */
+    setServer(field: SaveField, text: string, { keepEdit = false } = {}): boolean {
       server[field] = text;
+      if (keepEdit && waiting(field)) {
+        schedule(field);
+        return true;
+      }
       latest[field] = undefined;
       cancelTimer(field);
       failures[field] = undefined;
       report();
+      return false;
     },
 
     /** The editor now holds `text`; an invalid one is never written and replaces what waited. */

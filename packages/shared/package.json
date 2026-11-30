@@ -15,7 +15,8 @@
     "./seed-order": "./src/seed-order.ts",
     "./local-server": "./src/local-server.ts",
     "./request-guard": "./src/request-guard.ts",
-    "./workspace-selection": "./src/workspace-selection.ts"
+    "./workspace-selection": "./src/workspace-selection.ts",
+    "./project-directory": "./src/project-directory.ts"
   },
   "scripts": {
     "lint": "oxlint --type-aware .",

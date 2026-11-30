@@ -37,6 +37,8 @@ export interface SessionOptions {
   file: string;
   runArgFile: string;
   getSelection: () => WorkspaceSelection;
+  /** What to tell the user when no workspace is selected; the shell's bar by default. */
+  noWorkspaceReason?: string;
   maxEntries?: number;
 }
 
@@ -214,7 +216,8 @@ export function createRunSession(options: SessionOptions) {
     start(): { ok: true } | { ok: false; reason: string } {
       if (active !== undefined) return { ok: true };
       const selection = options.getSelection();
-      if (selectionArgs(selection).length === 0) return { ok: false, reason: NO_WORKSPACE };
+      if (selectionArgs(selection).length === 0)
+        return { ok: false, reason: options.noWorkspaceReason ?? NO_WORKSPACE };
 
       entries = [];
       latestRun = undefined;

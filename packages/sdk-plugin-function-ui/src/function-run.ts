@@ -39,6 +39,8 @@ export interface FunctionRunOptions {
   watch: boolean;
   getSelection: () => WorkspaceSelection;
   onSelectionChange: (listener: () => void) => () => void;
+  /** What to tell the user when no workspace is selected; the shell's bar by default. */
+  noWorkspaceReason?: string;
   /** The built page; its `assets/` directory is served next to it. */
   pageFile?: string;
   startRun?: (input: RunInput) => RunHandle;
@@ -99,6 +101,9 @@ export async function createFunctionRun(options: FunctionRunOptions): Promise<Fu
     file,
     runArgFile,
     getSelection: options.getSelection,
+    ...(options.noWorkspaceReason === undefined
+      ? {}
+      : { noWorkspaceReason: options.noWorkspaceReason }),
   });
   const relative = (target: string) => path.relative(options.projectDir, target);
   const paths = {

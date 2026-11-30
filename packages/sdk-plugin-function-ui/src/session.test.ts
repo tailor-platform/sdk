@@ -65,6 +65,18 @@ function setup(
 }
 
 describe("start", () => {
+  test("gives the reason the host supplies when no workspace is selected", () => {
+    const session = createRunSession({
+      startRun: vi.fn(),
+      file: "/p/function.ts",
+      runArgFile: "/tmp/arg.json",
+      getSelection: () => ({}),
+      noWorkspaceReason: "Pass --profile to choose a workspace.",
+    });
+
+    expect(session.start()).toEqual({ ok: false, reason: "Pass --profile to choose a workspace." });
+  });
+
   test("asks for a workspace and starts nothing while none is selected", () => {
     const { session, startRun } = setup({});
 

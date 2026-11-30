@@ -1,6 +1,8 @@
 import { arg, defineAppCommand, logger, workspaceArgs } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
+import { projectDirectory } from "@tailor-platform/shared/project-directory";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
+import * as path from "pathe";
 import { z } from "zod";
 import { createFunctionRun } from "./function-run";
 import { openBrowser } from "./open-browser";
@@ -37,16 +39,23 @@ export const functionUiCommand = defineAppCommand({
     logger.warn(
       "The 'function-ui' command is a beta feature and may introduce breaking changes in future releases.",
     );
-    const selection = args.profile ? { profile: args.profile } : {};
-    if (!args.profile && !process.env.TAILOR_PLATFORM_WORKSPACE_ID) {
+    const environmentWorkspaceId = process.env.TAILOR_PLATFORM_WORKSPACE_ID;
+    const selection = args.profile
+      ? { profile: args.profile }
+      : environmentWorkspaceId
+        ? { workspaceId: environmentWorkspaceId }
+        : {};
+    if (!args.profile && !environmentWorkspaceId) {
       logger.warn("No workspace selected. Pass --profile to run the function.");
     }
+    const cwd = process.cwd();
     const functionRun = await createFunctionRun({
-      projectDir: process.cwd(),
-      file: args.file,
+      projectDir: projectDirectory(process.env, cwd),
+      file: args.file && path.resolve(cwd, args.file),
       watch: args.watch,
       getSelection: () => selection,
       onSelectionChange: () => () => {},
+      noWorkspaceReason: "Pass --profile to choose the workspace the function runs in.",
     });
     let server: Awaited<ReturnType<typeof startServer>> | undefined;
     try {

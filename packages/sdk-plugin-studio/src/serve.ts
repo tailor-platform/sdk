@@ -8,12 +8,13 @@ import {
   workspaceArgs,
 } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
+import { projectDirectory } from "@tailor-platform/shared/project-directory";
 import * as path from "pathe";
 import { z } from "zod";
 import { createAccounts } from "./accounts";
 import { discoverTab, type TabSpec } from "./discover-tab";
 import { openBrowser } from "./open-browser";
-import { createSelectionStore, projectDirectory } from "./selection-store";
+import { createSelectionStore } from "./selection-store";
 import { createShellHandler } from "./shell-handler";
 import { createWorkspaceContext, listProfiles, watchProfileChanges } from "./workspace-context";
 
@@ -79,7 +80,7 @@ export const uiCommand = defineAppCommand({
     try {
       functionRun = await createFunctionRun({
         projectDir,
-        file: args["function-file"],
+        file: args["function-file"] && path.resolve(process.cwd(), args["function-file"]),
         watch: args["function-watch"],
         getSelection: () => workspace.selection(),
         onSelectionChange: (listener) => workspace.subscribe(listener),

@@ -192,7 +192,7 @@ export function startWatchWorker(
       abandonSuccessor();
     }
     if (
-      (message.type === "finished" || message.type === "failed") &&
+      message.type === "finished" &&
       thread.runs >= recycleAfterRuns &&
       idle(thread) &&
       successor === undefined &&

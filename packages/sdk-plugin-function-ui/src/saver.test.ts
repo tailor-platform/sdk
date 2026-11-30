@@ -83,6 +83,28 @@ describe("setServer", () => {
   });
 });
 
+describe("setServer with keepEdit", () => {
+  test("keeps an edit that is still waiting, and writes it on the retry", async () => {
+    const write = vi
+      .fn(async (_field: "code" | "arg", _text: string) => {})
+      .mockRejectedValueOnce(new Error("server is down"));
+    const { saver } = setup(write);
+    saver.edit("code", "new");
+    await vi.advanceTimersByTimeAsync(400);
+
+    const kept = saver.setServer("code", "old", { keepEdit: true });
+    await vi.advanceTimersByTimeAsync(400);
+
+    expect([kept, write.mock.calls.at(-1)]).toEqual([true, ["code", "new"]]);
+  });
+
+  test("takes the server text and reports nothing kept when no edit is waiting", () => {
+    const { saver } = setup();
+
+    expect(saver.setServer("code", "changed", { keepEdit: true })).toBe(false);
+  });
+});
+
 describe("a write that fails", () => {
   test("is reported, and the edit stays waiting instead of counting as saved", async () => {
     const write = vi.fn(async () => {
