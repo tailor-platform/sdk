@@ -199,7 +199,7 @@ function serializeAsDecimal(_type: TailorFieldType, value: unknown, path: string
   }
   if (!isStorableDecimal(value)) {
     throw new RangeError(
-      `Expected a Decimal at ${describePathTarget(path)} within the range the Platform stores, but the value is out of range`,
+      `Expected a Decimal at ${describePathTarget(path)} with at most 131072 digits before and 16383 digits after the decimal point, but the value is out of range`,
     );
   }
   return value.toFixed();

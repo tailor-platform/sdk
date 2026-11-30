@@ -95,7 +95,7 @@ describe("as: decimal", () => {
     expect(parse("0.0")).not.toHaveProperty("issues");
   });
 
-  test("rejects input and output beyond the range the Platform can store", () => {
+  test("rejects input and output beyond the digit limits", () => {
     const field = t.object({ price: t.decimal({ as: "decimal" }) });
     expect(
       parseInputFields({
