@@ -31,6 +31,14 @@ describe("locateArgPath", () => {
     expect(at('{"a": "x", "b": 2}', ["a"])).toBe('"x"');
   });
 
+  test("reads an index the SDK writes as [1] in the array it points into", () => {
+    expect(at('{"items": [{"name": "a"}, {"name": 2}]}', ["items", "[1]", "name"])).toBe("2");
+  });
+
+  test("keeps a key that is literally written [1] when the object has it", () => {
+    expect(at('{"[1]": "x", "b": 2}', ["[1]"])).toBe('"x"');
+  });
+
   test("follows keys without quotes, comments and single quotes", () => {
     const text = "{\n  // first\n  a: 1,\n  nested: { c: 'five', },\n}";
 

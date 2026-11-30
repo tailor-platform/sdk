@@ -38,7 +38,10 @@ function childOf(node: JsonValueNode, segment: string | number): JsonValueNode |
   if (node instanceof JsonObjectNode) {
     return node.properties.find((property) => keyName(property) === String(segment))?.value;
   }
-  if (node instanceof JsonArrayNode) return node.elements[Number(segment)];
+  if (node instanceof JsonArrayNode) {
+    const bracketed = /^\[(\d+)\]$/.exec(String(segment));
+    return node.elements[Number(bracketed ? bracketed[1] : segment)];
+  }
   return undefined;
 }
 
