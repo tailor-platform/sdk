@@ -23,7 +23,7 @@ import {
   type ResolverPermissionPolicy,
 } from "#/parser/service/resolver/permission-operands";
 import { makePrincipalExpr, tailorPrincipalMap } from "#/parser/service/tailordb/index";
-import { hasDateRepresentationFields } from "#/runtime/date";
+import { hasValueRepresentationFields } from "#/runtime/date";
 import type { ApplicationEnv } from "#/cli/shared/client";
 import type { BundledRepresentations } from "#/cli/shared/platform-bundle-plugin";
 import type { EffectiveDateDefault } from "#/runtime/types";
@@ -318,7 +318,7 @@ export function buildResolverResultSerialization(
   output: Resolver["output"] | undefined,
   dateDefault: EffectiveDateDefault = "legacy",
 ): ResolverResultSerialization {
-  if (output && !hasDateRepresentationFields(output, undefined, dateDefault)) {
+  if (output && !hasValueRepresentationFields(output, undefined, dateDefault)) {
     return { importStatement: "", resultExpr: "result" };
   }
   return {
@@ -340,7 +340,7 @@ export type ResolverFields = Pick<Resolver, "input" | "output"> | undefined;
  * @param dateDefault - Representation applied to `t` date fields that omit `as`
  * @returns Value representations used by any input or output field, or by the default
  */
-export function resolverDateRepresentations(
+export function resolverRepresentations(
   resolver: ResolverFields,
   dateDefault: EffectiveDateDefault = "legacy",
 ): BundledRepresentations {
@@ -349,10 +349,10 @@ export function resolverDateRepresentations(
   return {
     date:
       dateDefault === "date" ||
-      fields.some((field) => hasDateRepresentationFields(field, "date", dateDefault)),
+      fields.some((field) => hasValueRepresentationFields(field, "date", dateDefault)),
     temporal:
       dateDefault === "temporal" ||
-      fields.some((field) => hasDateRepresentationFields(field, "temporal", dateDefault)),
-    decimal: fields.some((field) => hasDateRepresentationFields(field, "decimal", dateDefault)),
+      fields.some((field) => hasValueRepresentationFields(field, "temporal", dateDefault)),
+    decimal: fields.some((field) => hasValueRepresentationFields(field, "decimal", dateDefault)),
   };
 }

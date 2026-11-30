@@ -6,7 +6,7 @@ import {
   buildResolverResultSerialization,
   buildResolverValidatedInputExpr,
   INVOKER_EXPR,
-  resolverDateRepresentations,
+  resolverRepresentations,
 } from "#/cli/shared/runtime-exprs";
 import ml from "#/utils/multiline";
 import { loadResolver } from "./loader";
@@ -97,7 +97,7 @@ export async function bundleResolvers(
       sourceFile: resolver.sourceFile,
       tsconfig,
       dateDefault,
-      representations: resolverDateRepresentations(resolver, dateDefault),
+      representations: resolverRepresentations(resolver, dateDefault),
       runtimeGlobals: { label: `Resolver "${resolver.name}"`, allowed: allowedRuntimeGlobals },
       entry: (absoluteSourcePath) => {
         const validatedInputExpr = buildResolverValidatedInputExpr({

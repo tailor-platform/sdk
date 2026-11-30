@@ -29,7 +29,7 @@ const WITHOUT_TEMPORAL_GATE =
   /(?<![\w$.])globalThis\.process\?\.env\.__TAILOR_PLATFORM_BUNDLE_WITHOUT_TEMPORAL\b/g;
 const WITHOUT_DECIMAL_GATE =
   /(?<![\w$.])globalThis\.process\?\.env\.__TAILOR_PLATFORM_BUNDLE_WITHOUT_DECIMAL\b/g;
-// Read at call time by `dateRepresentationOf`; folded to the configured literal here.
+// Read at call time by `valueRepresentationOf`; folded to the configured literal here.
 const DATE_DEFAULT_GATE =
   /(?<![\w$.])globalThis\.process\?\.env\.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT\b/g;
 

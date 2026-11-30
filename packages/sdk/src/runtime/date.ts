@@ -59,10 +59,10 @@ type DateField = {
   readonly fields: Record<string, DateField>;
 };
 
-type DateRepresentationField = {
+type ValueRepresentationField = {
   readonly type: TailorFieldType;
   readonly metadata: Pick<FieldMetadata, "as">;
-  readonly fields: Record<string, DateRepresentationField>;
+  readonly fields: Record<string, ValueRepresentationField>;
 };
 
 function serialize(field: DateField, value: unknown, path: string): unknown {
@@ -101,7 +101,7 @@ function describeReceivedValue(value: unknown): string {
   return `a ${type} (${truncateForDescription(String(value))})`;
 }
 
-type DateRepresentation = "date" | "temporal" | "decimal";
+type ValueRepresentation = "date" | "temporal" | "decimal";
 
 type MaybeProcessGlobal = { process?: { env: Record<string, string | undefined> } };
 
@@ -121,23 +121,23 @@ function bundledDateDefault(): EffectiveDateDefault {
  * @returns The representation, or undefined when values stay strings
  * @internal
  */
-export function dateRepresentationOf(
+export function valueRepresentationOf(
   type: TailorFieldType,
   as: FieldMetadata["as"],
   defaultRepresentation: EffectiveDateDefault = bundledDateDefault(),
-): DateRepresentation | undefined {
+): ValueRepresentation | undefined {
   if (type === "decimal") return as === "decimal" ? "decimal" : undefined;
   if (type !== "date" && type !== "datetime" && type !== "time") return undefined;
   const resolved = as === "default" ? defaultRepresentation : as;
   return resolved === "date" || resolved === "temporal" ? resolved : undefined;
 }
 
-function isDateRepresentationField(
-  field: DateRepresentationField,
-  representation?: DateRepresentation,
+function isValueRepresentationField(
+  field: ValueRepresentationField,
+  representation?: ValueRepresentation,
   defaultRepresentation?: EffectiveDateDefault,
 ): boolean {
-  const as = dateRepresentationOf(field.type, field.metadata.as, defaultRepresentation);
+  const as = valueRepresentationOf(field.type, field.metadata.as, defaultRepresentation);
   return as !== undefined && (representation === undefined || as === representation);
 }
 
@@ -205,7 +205,7 @@ function serializeAsDecimal(_type: TailorFieldType, value: unknown, path: string
   return value.toFixed();
 }
 
-const dateSerializers: Record<DateRepresentation, DateSerializer | undefined> = {
+const dateSerializers: Record<ValueRepresentation, DateSerializer | undefined> = {
   date: (globalThis as MaybeProcessGlobal).process?.env.__TAILOR_PLATFORM_BUNDLE_WITHOUT_DATE
     ? undefined
     : serializeAsDate,
@@ -221,7 +221,7 @@ const dateSerializers: Record<DateRepresentation, DateSerializer | undefined> = 
 function serializeValue(field: DateField, value: unknown, path: string): unknown {
   if (value === null || value === undefined) return value;
   const { type } = field;
-  const as = dateRepresentationOf(type, field.metadata.as);
+  const as = valueRepresentationOf(type, field.metadata.as);
   if (as) {
     const serializeAs = dateSerializers[as];
     if (!serializeAs) {
@@ -257,15 +257,15 @@ function serializeValue(field: DateField, value: unknown, path: string): unknown
  * @returns Whether serializeDateFields would convert any value of the field
  * @internal
  */
-export function hasDateRepresentationFields(
-  field: DateRepresentationField,
-  representation?: DateRepresentation,
+export function hasValueRepresentationFields(
+  field: ValueRepresentationField,
+  representation?: ValueRepresentation,
   defaultRepresentation?: EffectiveDateDefault,
 ): boolean {
   return (
-    isDateRepresentationField(field, representation, defaultRepresentation) ||
+    isValueRepresentationField(field, representation, defaultRepresentation) ||
     Object.values(field.fields).some((child) =>
-      hasDateRepresentationFields(child, representation, defaultRepresentation),
+      hasValueRepresentationFields(child, representation, defaultRepresentation),
     )
   );
 }

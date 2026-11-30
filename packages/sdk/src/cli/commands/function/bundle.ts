@@ -29,7 +29,7 @@ import {
   buildResolverResultSerialization,
   buildResolverValidatedInputExpr,
   INVOKER_EXPR,
-  resolverDateRepresentations,
+  resolverRepresentations,
 } from "#/cli/shared/runtime-exprs";
 import { createSdkBuilderPurePlugin } from "#/cli/shared/sdk-builder-pure-plugin";
 import { chunkCodeWithSourcemap, type ProjectSourcesFilter } from "#/cli/shared/sourcemap-sources";
@@ -142,7 +142,7 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
         createTsconfigPathsPlugin(),
         createPlatformBundleDefinePlugin(
           detected.type === "resolver"
-            ? resolverDateRepresentations(detected.fields, dateDefault)
+            ? resolverRepresentations(detected.fields, dateDefault)
             : undefined,
           dateDefault,
           kyselyTemporal,
