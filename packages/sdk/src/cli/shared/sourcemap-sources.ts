@@ -14,7 +14,7 @@ export interface SourcemapData {
   version: number;
   file?: string | undefined;
   sourceRoot?: string | undefined;
-  sources: string[];
+  sources: (string | null)[];
   sourcesContent?: (string | null)[] | undefined;
   names: string[];
   mappings: string;
@@ -103,7 +103,7 @@ export function omitSourcesContent(params: OmitSourcesContentParams): SourcemapD
 
   const sourcesContent = map.sourcesContent.map((content, index) => {
     const source = map.sources[index];
-    return source !== undefined && isOmittedSource(source, keep) ? null : content;
+    return typeof source === "string" && isOmittedSource(source, keep) ? null : content;
   });
   return { ...map, sourcesContent };
 }
@@ -138,7 +138,7 @@ export function omitProjectSourcesContent(params: OmitProjectSourcesContentParam
   const root = realpathOrSelf(projectSources.root ?? process.cwd());
   const sourcesContent = map.sourcesContent.map((content, index) => {
     const source = map.sources[index];
-    if (source === undefined || isDependencySource(source)) return content;
+    if (typeof source !== "string" || isDependencySource(source)) return content;
     const projectPath = path.relative(root, path.resolve(sourcesDir, source));
     return keepsProjectSource(projectPath, projectSources) ? content : null;
   });

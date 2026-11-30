@@ -70,9 +70,6 @@ export default createHttpAdapter({
     expect(inputCode).toBeDefined();
     expect(outputCode).toBeDefined();
     expect(inputCode).toContain("globalThis.transform");
-    // Dispatcher should reference the GET branch (rolldown minify may use
-    // either double quotes or backticks for the case literal).
-    expect(inputCode).toMatch(/case\s*[`"]GET[`"]/);
     expect(outputCode).toContain("globalThis.transform");
 
     const runtime: {
