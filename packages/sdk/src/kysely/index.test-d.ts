@@ -449,6 +449,16 @@ describe("aggregate count", () => {
     expectTypeOf(row.n).toEqualTypeOf<number>();
   });
 
+  test("an explicit type argument is kept with an indexed schema", async () => {
+    const indexedDb = null as unknown as Kysely<Record<string, Record<string, unknown>>>;
+    const row = await indexedDb
+      .selectFrom("Item")
+      .select((eb) => [eb.fn.count<string>("id").as("a"), eb.fn.countAll<string>("Item").as("b")])
+      .executeTakeFirstOrThrow();
+    expectTypeOf(row.a).toEqualTypeOf<string>();
+    expectTypeOf(row.b).toEqualTypeOf<string>();
+  });
+
   test("an explicit type argument still takes precedence", async () => {
     const row = await countDb
       .selectFrom("Item")

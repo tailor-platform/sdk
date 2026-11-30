@@ -51,8 +51,13 @@ export type { Temporal } from "temporal-spec";
 declare module "kysely" {
   interface FunctionModule<DB, TB extends keyof DB> {
     countAll(): AggregateFunctionBuilder<DB, TB, number>;
-    countAll<T extends TB>(table: T): AggregateFunctionBuilder<DB, TB, number>;
-    count<RE extends ReferenceExpression<DB, TB>>(
+    countAll<_O extends never = never, T extends TB = TB>(
+      table: T,
+    ): AggregateFunctionBuilder<DB, TB, number>;
+    count<
+      _O extends never = never,
+      RE extends ReferenceExpression<DB, TB> = ReferenceExpression<DB, TB>,
+    >(
       expr: RE,
     ): AggregateFunctionBuilder<DB, TB, number>;
   }
