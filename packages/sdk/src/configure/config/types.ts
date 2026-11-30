@@ -120,7 +120,7 @@ export interface BuildOptions {
   logLevel?: LogLevelInput;
   /**
    * Lets `deploy` continue when an installed package bundled into a resolver,
-   * executor, or workflow references a Node-only global such as `process` or
+   * executor, workflow job, or auth before-login hook references a Node-only global such as `process` or
    * `Buffer`, which the Tailor Platform runtime does not define. Allow a global
    * only after confirming that the package's code referencing it never runs for
    * your use, since that code throws a `ReferenceError` at runtime. Only code

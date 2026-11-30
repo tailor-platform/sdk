@@ -16,7 +16,6 @@ import { transformWorkflowSource } from "./source-transformer";
 import { createStartTransformPlugin, detectResolvedStartCalls } from "./start-transformer";
 import type { HookFailures } from "#/cli/services/hook-failures";
 import type { StartContext } from "#/cli/shared/start-context";
-import type { AllowedRuntimeGlobals } from "#/configure/config/types";
 import type * as rolldown from "rolldown";
 
 interface JobInfo {
@@ -299,8 +298,6 @@ export interface BundleWorkflowJobsOptions extends FunctionBundleSettings {
   previousUsedJobs?:
     | Pick<BundleWorkflowJobsResult, "usedJobNames" | "mainJobDeps" | "sourceFileState">
     | undefined;
-  /** Globals each installed package may reference */
-  allowedRuntimeGlobals?: AllowedRuntimeGlobals | undefined;
 }
 
 /**

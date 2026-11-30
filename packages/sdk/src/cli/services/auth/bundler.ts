@@ -3,7 +3,6 @@ import { buildFunctionBundle, type FunctionBundleSettings } from "#/cli/services
 import { logger, styles } from "#/cli/shared/logger";
 import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
 import ml from "#/utils/multiline";
-import type { AllowedRuntimeGlobals } from "#/configure/config/types";
 
 /**
  * Options for bundling auth hooks
@@ -19,8 +18,6 @@ export interface BundleAuthHooksOptions extends FunctionBundleSettings {
   env?: Record<string, string | number | boolean> | undefined;
   /** Directory the tsconfig is resolved against */
   baseDir: string;
-  /** Globals each installed package may reference */
-  allowedRuntimeGlobals?: AllowedRuntimeGlobals | undefined;
 }
 
 /**
