@@ -27,6 +27,7 @@ import {
   loadApplication,
   loadWorkspace,
 } from "./application";
+import type { BundleCache } from "#/cli/cache/bundle-cache";
 import type { OperatorClient } from "#/cli/shared/client";
 
 describe("defineWorkspaceServices", () => {
@@ -1123,7 +1124,122 @@ export default createExecutor({
     expect(second.application.tailorDBServices).toBe(first.application.tailorDBServices);
     expect(second.reusableBuildState).toBe(first.reusableBuildState);
   });
+
+  test("bundles through the bundle cache each load passes", async () => {
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const workflowFile = path.join(tmpDir, "workflow.ts");
+    fs.writeFileSync(
+      workflowFile,
+      `
+import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
+
+export const mainJob = createWorkflowJob({ name: "main-job", body: () => "done" });
+
+export default createWorkflow({ name: "main-workflow", mainJob });
+`,
+    );
+    const executorFile = path.join(tmpDir, "executor.ts");
+    fs.writeFileSync(
+      executorFile,
+      `
+import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";
+
+export default createExecutor({
+  name: "webhook-executor",
+  trigger: incomingWebhookTrigger({ response: () => ({}) }),
+  operation: { kind: "function", body: () => {} },
 });
+`,
+    );
+    const config = {
+      ...defineConfig({
+        name: "testApp",
+        workflow: { files: [workflowFile] },
+        executor: { files: [executorFile] },
+      }),
+      path: path.join(tmpDir, "tailor.config.ts"),
+    };
+    const firstCache = recordingBundleCache();
+    const reloadCache = recordingBundleCache();
+
+    const first = await loadApplication({ config, bundleCache: firstCache.cache });
+    await loadApplication({ config, bundleCache: reloadCache.cache, previous: first });
+
+    expect(firstCache.saved).toEqual(["executor:webhook-executor", "workflow-job:main-job"]);
+    expect(reloadCache.saved).toEqual(["workflow-job:main-job"]);
+  });
+
+  test("rebundles with the bundle settings of the first load", async () => {
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const libDir = path.join(tmpDir, "node_modules", "application-buffer-lib");
+    fs.mkdirSync(libDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(libDir, "package.json"),
+      JSON.stringify({ name: "application-buffer-lib", type: "module", main: "index.js" }),
+    );
+    fs.writeFileSync(
+      path.join(libDir, "index.js"),
+      `export const encode = (value) => Buffer.from(value).toString("base64");\n`,
+    );
+    const workflowFile = path.join(tmpDir, "workflow.ts");
+    fs.writeFileSync(
+      workflowFile,
+      `
+import { createWorkflow, createWorkflowJob } from "@tailor-platform/sdk";
+import { encode } from "application-buffer-lib";
+
+export const mainJob = createWorkflowJob({
+  name: "main-job",
+  body: () => {
+    unknownGlobalMarker;
+    return {
+      encoded: encode("value"),
+      dateDefault: globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT,
+      kyselyTemporal: globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL,
+    };
+  },
+});
+
+export default createWorkflow({ name: "main-workflow", mainJob });
+`,
+    );
+    const config = {
+      ...defineConfig({
+        name: "testApp",
+        workflow: { files: [workflowFile] },
+        defaultDateRepresentation: "temporal",
+        buildOptions: {
+          inlineSourcemap: true,
+          inlineSourcemapProjectSources: { exclude: ["workflow.ts"] },
+          treeshake: { unknownGlobalSideEffects: true },
+          allowedRuntimeGlobals: { "application-buffer-lib": ["Buffer"] },
+        },
+      }),
+      path: path.join(tmpDir, "tailor.config.ts"),
+    };
+    const pluginManager = new PluginManager(
+      definePlugins(kyselyTypePlugin({ distPath: "./db.ts", temporal: true })),
+    );
+
+    const first = await loadApplication({ config, pluginManager });
+    const reloaded = await loadApplication({ config, pluginManager, previous: first });
+
+    const firstBundle = first.workflowBuildResult?.bundledCode.get("main-job");
+    expect(firstBundle).toContain("unknownGlobalMarker");
+    expect(reloaded.workflowBuildResult?.bundledCode.get("main-job")).toBe(firstBundle);
+  });
+});
+
+function recordingBundleCache() {
+  const saved: string[] = [];
+  const cache: BundleCache = {
+    tryRestore: () => undefined,
+    save: (params) => {
+      saved.push(`${params.kind}:${params.name}`);
+    },
+  };
+  return { cache, saved };
+}
 
 describe("loadApplication kysely temporal", () => {
   const GATE = "__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL";

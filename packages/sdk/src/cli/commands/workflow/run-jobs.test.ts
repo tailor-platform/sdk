@@ -79,6 +79,28 @@ describe("bundleWorkflowRunJobs", () => {
     expect(bundled.jobs.map((job) => job.jobName)).toEqual(["lonely"]);
   });
 
+  test("bundles the jobs with the config's build options", async () => {
+    using tmp = tempDir("workflow-run-jobs-");
+    const { target } = setup(tmp.dir, {
+      "logs.ts": `import { createWorkflowJob } from "@tailor-platform/sdk";
+export const logs = createWorkflowJob({
+  name: "logs",
+  body: () => {
+    console.debug("debug-marker");
+    console.error("error-marker");
+  },
+});
+`,
+    });
+    (target as { filePath: string }).filePath = path.join(tmp.dir, "logs.ts");
+    (target.config as { buildOptions?: unknown }).buildOptions = { logLevel: "ERROR" };
+
+    const bundled = await bundleWorkflowRunJobs({ target, runId: "r1", jobName: "logs" });
+
+    expect(bundled.jobs[0]?.code).toContain("error-marker");
+    expect(bundled.jobs[0]?.code).not.toContain("debug-marker");
+  });
+
   test("refuses a job the file does not define, listing the jobs it does", async () => {
     using tmp = tempDir("workflow-run-jobs-");
     const { target } = setup(tmp.dir);

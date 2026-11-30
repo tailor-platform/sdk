@@ -7,12 +7,9 @@ import { literalFilePattern } from "#/cli/services/file-loader";
 import { bundleWorkflowJobs } from "#/cli/services/workflow/bundler";
 import { findAllJobs } from "#/cli/services/workflow/job-detector";
 import { createWorkflowService, type CollectedJob } from "#/cli/services/workflow/service";
-import { buildOptionsOf, projectSourcesOf } from "#/cli/shared/build-options";
-import { resolveBundleLogLevel } from "#/cli/shared/bundle-log-level";
-import { effectiveDateDefault } from "#/cli/shared/date-default";
+import { bundleSettingsOf } from "#/cli/shared/build-options";
 import { CLIError } from "#/cli/shared/errors";
 import { functionEnv } from "#/cli/shared/function-env";
-import { resolveInlineSourcemap } from "#/cli/shared/inline-sourcemap";
 import { buildStartContext } from "#/cli/shared/start-context";
 import { createTsconfigLookupCache } from "#/cli/shared/tsconfig-paths-plugin";
 import { assertUniqueDefinitionNames } from "#/cli/shared/validation-errors";
@@ -162,21 +159,13 @@ export async function bundleWorkflowRunJobs(
     jobFunctionName: (name: string) => workflowRunJobFunctionName(runId, name),
   };
 
-  const buildOptions = buildOptionsOf(config);
   const { bundledCode } = await bundleWorkflowJobs({
+    ...bundleSettingsOf(config),
     allJobs,
     mainJobNames: [jobName],
     env: functionEnv(config, "workflow-job", filePath),
     startContext,
-    baseDir,
-    inlineSourcemap: resolveInlineSourcemap(buildOptions.inlineSourcemap),
-    inlineSourcemapDependencySources: buildOptions.inlineSourcemapDependencySources,
-    inlineSourcemapProjectSources: projectSourcesOf({ buildOptions, baseDir }),
-    bundleLogLevel: resolveBundleLogLevel(buildOptions.logLevel),
-    bundleTreeshake: buildOptions.treeshake,
-    allowedRuntimeGlobals: buildOptions.allowedRuntimeGlobals,
     tsconfigCache,
-    dateDefault: effectiveDateDefault(config),
     kyselyTemporal: target.kyselyTemporal ?? false,
   });
 
