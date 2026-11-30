@@ -2,6 +2,7 @@ import { type TailorDBInstance } from "../tailordb/schema";
 import type {
   AuthServiceInput,
   DefinedAuth,
+  MachineUserAttributeFieldErrors,
   UserAttributeListKey,
   UserAttributes,
 } from "#/configure/services/auth/types";
@@ -53,7 +54,8 @@ type MachineUserOnlyAuthInput<
   "userProfile" | "machineUserAttributes"
 > & {
   userProfile?: never;
-  machineUserAttributes: MachineUserAttributes;
+  machineUserAttributes: MachineUserAttributes &
+    MachineUserAttributeFieldErrors<MachineUserAttributes>;
 };
 
 export type {

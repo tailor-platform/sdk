@@ -20,7 +20,7 @@ import type {
   SCIMConfig,
   TenantProvider as TenantProviderConfig,
 } from "#/types/auth.generated";
-import type { NullableToOptional, output } from "#/types/helpers";
+import type { NullableToOptional, output, TypeLevelError } from "#/types/helpers";
 import type { IsAny, JsonObject, JsonValue } from "type-fest";
 
 // Derived from generated types (zinfer inlines these literal unions)
@@ -190,6 +190,15 @@ type MachineUserAttributeFields = Record<
   string,
   TailorField<DefinedFieldMetadata, unknown, FieldMetadata, TailorFieldType>
 >;
+
+type MachineUserAttributeValueError =
+  'A machine user attribute value must be a string, boolean, or an array of them; use as: "string" or a string field';
+
+export type MachineUserAttributeFieldErrors<Fields extends MachineUserAttributeFields> = {
+  [K in keyof Fields]: TailorFieldOutputValue<Fields[K]> extends ValueOperand | null | undefined
+    ? unknown
+    : TypeLevelError<MachineUserAttributeValueError>;
+};
 
 type TailorFieldOutputValue<Field> =
   Field extends TailorField<DefinedFieldMetadata, infer Output, FieldMetadata, TailorFieldType>
