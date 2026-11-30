@@ -1362,6 +1362,31 @@ function tokenExpiredError(loginFailure: LoginFailure): Error {
   );
 }
 
+const refreshesInFlight = new Set<Promise<void>>();
+
+function trackRefresh<T>(refresh: Promise<T>): Promise<T> {
+  const tracked = refresh.then(
+    () => {},
+    () => {},
+  );
+  refreshesInFlight.add(tracked);
+  void tracked.then(() => refreshesInFlight.delete(tracked));
+  return refresh;
+}
+
+/**
+ * Wait until every login refresh that is running in this process has stored its new token. A
+ * program that stops a thread or exits while a command may be refreshing a login calls this
+ * first, because a refresh token that was sent but not stored can no longer be used and the
+ * saved login stops working.
+ *
+ * **Beta:** This API may change in future releases.
+ * @returns Resolves once no refresh is running
+ */
+export async function settleCredentialRefreshes(): Promise<void> {
+  while (refreshesInFlight.size > 0) await Promise.all(refreshesInFlight);
+}
+
 async function resolveLatestToken(request: TokenRequest): Promise<ResolvedToken> {
   const { config, user, platformConfig, profile, rejectedToken } = request;
   const loginFailure = loginFailureFor(profile);
@@ -1370,16 +1395,18 @@ async function resolveLatestToken(request: TokenRequest): Promise<ResolvedToken>
 
   const expired = isExpired(stored, rejectedToken);
   try {
-    return await withPlatformConfigLock(
-      async () => {
-        const latest = await readPlatformConfig();
-        try {
-          return await refreshStoredToken({ ...request, config: latest }, loginFailure);
-        } finally {
-          replaceContents(config, latest);
-        }
-      },
-      expired ? undefined : { timeoutMs: EARLY_REFRESH_LOCK_TIMEOUT_MS },
+    return await trackRefresh(
+      withPlatformConfigLock(
+        async () => {
+          const latest = await readPlatformConfig();
+          try {
+            return await refreshStoredToken({ ...request, config: latest }, loginFailure);
+          } finally {
+            replaceContents(config, latest);
+          }
+        },
+        expired ? undefined : { timeoutMs: EARLY_REFRESH_LOCK_TIMEOUT_MS },
+      ),
     );
   } catch (error) {
     if (expired || !isConfigLockTimeout(error)) throw error;

@@ -254,6 +254,33 @@ if (workerData.runOnStart === false) {
     ]);
   });
 
+  test("asks the fresh thread it gives up to stop and lets it finish, instead of ending it at once, because it may be storing a refreshed login", async () => {
+    const file = workerFile(
+      "gives-up-gracefully",
+      `import { parentPort, workerData } from "node:worker_threads";
+if (workerData.runOnStart === false) {
+  parentPort.on("message", (message) => {
+    if (message.type === "stop") setTimeout(() => { console.log("fresh thread finished before exiting"); process.exit(0); }, 150);
+  });
+} else {
+  parentPort.on("message", (message) => { if (message.type === "stop") process.exit(0); });
+  parentPort.postMessage({ type: "ready", argFile: "a" });
+  parentPort.postMessage({ type: "started" });
+  parentPort.postMessage({ type: "finished", record: { success: true } });
+  setTimeout(() => parentPort.postMessage({ type: "scheduled" }), 100);
+}`,
+    );
+    const run = startWatchWorker(input, { workerFile: file, buildRoot, recycleAfterRuns: 1 });
+    const seen: RunEvent[] = [];
+
+    for await (const event of run.events) {
+      seen.push(event);
+      if (event.type === "scheduled") setTimeout(run.stop, 400);
+    }
+
+    expect(seen).toContainEqual({ type: "note", text: "fresh thread finished before exiting" });
+  });
+
   test("gives up the move when the fresh thread starts a run before it is ready, even if the active thread saw nothing", async () => {
     const file = workerFile(
       "successor-runs-first",

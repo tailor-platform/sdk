@@ -25,7 +25,7 @@ export type WatchWorkerMessage = FunctionRunWatchEvent | { type: "start-failed";
 /** What the thread that started the worker posts to it */
 export type WatchWorkerCommand = { type: "stop" } | { type: "activate" };
 
-const STOP_TIMEOUT_MS = 3000;
+const STOP_TIMEOUT_MS = 15_000;
 const RECYCLE_AFTER_RUNS = 100;
 
 function createEventQueue() {
@@ -139,7 +139,7 @@ export function startWatchWorker(
     const gone = successor;
     successor = undefined;
     gone.role = "leaving";
-    void gone.worker.terminate();
+    ask(gone);
   }
 
   function track(thread: WatchThread, message: WatchWorkerMessage) {
