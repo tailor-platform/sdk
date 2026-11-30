@@ -328,11 +328,20 @@ const CONFIG_ENV_VAR = "__TAILOR_RUNTIME_CONFIG";
 const DATE_DEFAULT_ENV_VAR = "__TAILOR_RUNTIME_DATE_DEFAULT";
 const DECIMAL_DEFAULT_ENV_VAR = "__TAILOR_RUNTIME_DECIMAL_DEFAULT";
 
+// The gates `t` fields read for their default representation. Set here too, so they exist before a
+// user setup file parses a field; an empty value reads as the legacy default.
+const DATE_DEFAULT_GATE_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT";
+const DECIMAL_DEFAULT_GATE_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT";
+
 // The gate `getDB` of `@tailor-platform/sdk/plugin/kysely-type/db` reads, set from the `temporal`
 // option of the kysely type plugin in that config. It is set here, rather than in setup.ts, so it
 // exists before a user setup file imports `getDB`. Empty reads as "no config".
 const KYSELY_TEMPORAL_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL";
 const KYSELY_DECIMAL_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_KYSELY_DECIMAL";
+
+function gateValue(value: string | undefined): string {
+  return value === undefined || value === "legacy" ? "" : value;
+}
 
 // An empty value reads as "no config" in setup.ts and, unlike omitting the
 // key, overrides a stale value inherited from the root `test.env`.
@@ -346,6 +355,8 @@ function setConfigEnv(
     [CONFIG_ENV_VAR]: configAbsPath,
     [DATE_DEFAULT_ENV_VAR]: defaults?.dateDefault ?? "",
     [DECIMAL_DEFAULT_ENV_VAR]: defaults?.decimalDefault ?? "",
+    [DATE_DEFAULT_GATE_ENV_VAR]: gateValue(defaults?.dateDefault),
+    [DECIMAL_DEFAULT_GATE_ENV_VAR]: gateValue(defaults?.decimalDefault),
     [KYSELY_TEMPORAL_ENV_VAR]: defaults ? String(defaults.kyselyTemporal) : "",
     [KYSELY_DECIMAL_ENV_VAR]: defaults ? String(defaults.kyselyDecimal) : "",
   };

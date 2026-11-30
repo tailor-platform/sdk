@@ -46,3 +46,8 @@ test("serializeDateFields formats a Decimal value of a field without `as` back t
   const output = t.object({ price: t.decimal() });
   expect(serializeDateFields(output, { price: new Decimal("1.5") })).toEqual({ price: "1.5" });
 });
+
+test("a field parsed in a user setup file that runs ahead of the SDK setup file is already a Decimal", () => {
+  const parsed = (globalThis as { __parsedAtUserSetup?: { decimal: unknown } }).__parsedAtUserSetup;
+  expect(Decimal.isDecimal(parsed?.decimal)).toBe(true);
+});

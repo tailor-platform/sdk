@@ -821,6 +821,34 @@ describe("createEnvironmentPlugin", () => {
     expect(userConfig.test.env.__TAILOR_RUNTIME_DECIMAL_DEFAULT).toBe("decimal");
   });
 
+  test("seeds the date and decimal gates so a user setup file sees the defaults", async () => {
+    const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async () => ({
+      dateDefault: "temporal",
+      decimalDefault: "decimal",
+      kyselyTemporal: false,
+      kyselyDecimal: false,
+    }));
+    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    await applyConfig(plugin, userConfig);
+
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("temporal");
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("decimal");
+  });
+
+  test("seeds empty gates for a config that leaves the defaults unset", async () => {
+    const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async () => ({
+      dateDefault: "legacy",
+      decimalDefault: "legacy",
+      kyselyTemporal: false,
+      kyselyDecimal: false,
+    }));
+    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    await applyConfig(plugin, userConfig);
+
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("");
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("");
+  });
+
   test("reads each project's config once and seeds its own date default", async () => {
     const seen: string[] = [];
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async (path) => {
