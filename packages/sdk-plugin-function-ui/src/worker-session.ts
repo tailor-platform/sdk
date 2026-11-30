@@ -38,7 +38,10 @@ export async function serveWatchCommands(options: WorkerSessionOptions): Promise
       if (command.type === "stop") {
         void watch
           .close()
-          .then(settle)
+          .then(() => {
+            port.postMessage({ type: "settling" });
+            return settle();
+          })
           .then(() => exit(0));
       }
     });

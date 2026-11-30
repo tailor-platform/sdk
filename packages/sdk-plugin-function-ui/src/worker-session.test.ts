@@ -75,6 +75,16 @@ describe("serveWatchCommands", () => {
     ]);
   });
 
+  test("tells the starting thread it is waiting for a login refresh before it waits, so that thread does not end it meanwhile", async () => {
+    const { serve, send, port, settle } = setup({ settle: () => new Promise<void>(() => {}) });
+    await serve();
+
+    send({ type: "stop" });
+    await vi.waitFor(() => expect(settle.mock.calls.length).toBe(1));
+
+    expect(port.postMessage.mock.calls).toEqual([[{ type: "settling" }]]);
+  });
+
   test("reports why the watch could not start and exits with 1", async () => {
     const { port, exit, settle } = setup();
     const failing = vi.fn(async () => {

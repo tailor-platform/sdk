@@ -18,7 +18,7 @@ import { locateArgPath, normalizeArg } from "../src/arg";
 import { HISTORY_LIMIT, prependEntry } from "../src/history";
 import { createSaver } from "../src/saver";
 import { parseEventFrame, splitFrames } from "../src/stream";
-import { parseTailorErrors, type TailorErrorItem } from "../src/tailor-errors";
+import { parseArgumentErrors, type TailorErrorItem } from "../src/tailor-errors";
 import { scopeTheme } from "../src/theme";
 import { Editor } from "./Editor";
 import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
@@ -353,7 +353,7 @@ function App() {
       } else if (event === "entry") {
         const { seq, message } = data as { seq: number; message: EntryBody };
         setEntries((current) => prependEntry(current, { ...message, id: seq }, HISTORY_LIMIT));
-        if (message.type === "run") setArgErrors(parseTailorErrors(message.record.error));
+        if (message.type === "run") setArgErrors(parseArgumentErrors(message.record.error));
       } else if (event === "file") {
         const change = data as { code?: string; arg?: string; origin?: string };
         if (change.origin === PAGE_ID) return;

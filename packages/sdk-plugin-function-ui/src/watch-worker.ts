@@ -20,12 +20,17 @@ export interface WatchWorkerInput {
 }
 
 /** What the worker posts to the thread that started it */
-export type WatchWorkerMessage = FunctionRunWatchEvent | { type: "start-failed"; message: string };
+export type WatchWorkerMessage =
+  | FunctionRunWatchEvent
+  | { type: "start-failed"; message: string }
+  /** The worker was told to stop and is waiting for a login refresh to store its token */
+  | { type: "settling" };
 
 /** What the thread that started the worker posts to it */
 export type WatchWorkerCommand = { type: "stop" } | { type: "activate" };
 
 const STOP_TIMEOUT_MS = 15_000;
+const SETTLE_TIMEOUT_MS = 120_000;
 const RECYCLE_AFTER_RUNS = 100;
 
 function createEventQueue() {
@@ -52,7 +57,7 @@ function createEventQueue() {
   };
 }
 
-function toRunEvent(message: WatchWorkerMessage): RunEvent {
+function toRunEvent(message: Exclude<WatchWorkerMessage, { type: "settling" }>): RunEvent {
   switch (message.type) {
     case "finished":
       return { type: "finished", record: message.record };
@@ -81,6 +86,7 @@ function toRunEvent(message: WatchWorkerMessage): RunEvent {
  * @param options.workerFile - Module the worker runs
  * @param options.buildRoot - Directory inside the project that holds each thread's build output, since the bundled entry resolves the SDK from where it is written
  * @param options.stopTimeoutMs - How long to wait for a worker to stop before ending it
+ * @param options.settleTimeoutMs - How long to wait for a worker that is waiting for a login refresh to store its token
  * @param options.recycleAfterRuns - Runs after which an idle watch moves to a fresh thread
  * @returns The watch's events, a function that stops it, and a promise for every thread being gone
  */
@@ -90,11 +96,13 @@ export function startWatchWorker(
     workerFile: string | URL;
     buildRoot: string;
     stopTimeoutMs?: number;
+    settleTimeoutMs?: number;
     recycleAfterRuns?: number;
   },
 ): RunHandle {
   const { push, events } = createEventQueue();
   const stopTimeoutMs = options.stopTimeoutMs ?? STOP_TIMEOUT_MS;
+  const settleTimeoutMs = options.settleTimeoutMs ?? SETTLE_TIMEOUT_MS;
   const recycleAfterRuns = options.recycleAfterRuns ?? RECYCLE_AFTER_RUNS;
   const workerData: WatchWorkerInput = {
     file: input.file,
@@ -148,6 +156,11 @@ export function startWatchWorker(
   }
 
   function onMessage(thread: WatchThread, message: WatchWorkerMessage) {
+    if (message.type === "settling") {
+      clearTimeout(thread.stopTimer);
+      thread.stopTimer = setTimeout(() => void thread.worker.terminate(), settleTimeoutMs);
+      return;
+    }
     if (thread.role === "leaving") return;
     if (thread.role === "successor") {
       if (message.type === "scheduled" || message.type === "queued" || message.type === "started") {

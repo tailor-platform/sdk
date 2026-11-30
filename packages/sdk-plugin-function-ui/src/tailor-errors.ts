@@ -32,3 +32,18 @@ export function parseTailorErrors(text: string | undefined): TailorErrorItem[] {
     return [];
   }
 }
+
+const PERMISSION_DENIAL = /^access denied/;
+
+/**
+ * Read the items of a `TailorErrors` that are about the argument. A resolver that denies the
+ * caller throws a `TailorErrors` too, with an empty path and an "access denied" message, and
+ * that says nothing about the argument.
+ * @param text - The `error` of a run record
+ * @returns The items that belong to the argument, or an empty list when there are none
+ */
+export function parseArgumentErrors(text: string | undefined): TailorErrorItem[] {
+  return parseTailorErrors(text).filter(
+    (item) => !(item.path.length === 0 && PERMISSION_DENIAL.test(item.message)),
+  );
+}

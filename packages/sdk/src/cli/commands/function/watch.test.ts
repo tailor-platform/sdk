@@ -683,6 +683,36 @@ describe("startFunctionRunWatch", () => {
       ]);
     });
 
+    test("holds back a change that arrives during the first preparation, and runs it once after ready", async () => {
+      const { events, onEvent } = collect();
+      let finishPreparing: (bundle: Awaited<ReturnType<typeof bundleForRun>>) => void = () => {};
+      vi.mocked(bundleForRun).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPreparing = resolve;
+          }),
+      );
+
+      const starting = start({ onEvent, runOnStart: false });
+      await vi.waitFor(() => expect(vi.mocked(bundleForRun)).toHaveBeenCalledTimes(1));
+      watcher.emit("change", fnPath);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const beforeReady = types(events);
+      finishPreparing({
+        bundledCode: "code",
+        scriptName: "test-run--fn.js",
+        sourceFiles: [fnPath],
+      });
+      await starting;
+      await vi.waitFor(() => expect(types(events)).toContain("finished"));
+
+      expect([beforeReady, types(events), vi.mocked(bundleForRun).mock.calls.length]).toEqual([
+        [],
+        ["ready", "scheduled", "started", "finished"],
+        2,
+      ]);
+    });
+
     test("still runs on the first change when the function cannot be bundled at start", async () => {
       const { events, onEvent } = collect();
       vi.mocked(bundleForRun).mockRejectedValueOnce(new Error("bundle boom"));

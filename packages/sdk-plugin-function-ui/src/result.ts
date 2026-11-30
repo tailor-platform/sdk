@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { parseTailorErrors, type TailorErrorItem } from "./tailor-errors";
+import { parseArgumentErrors, type TailorErrorItem } from "./tailor-errors";
 import type { createRunSession, SessionSnapshot } from "./session";
 import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
 
@@ -56,7 +56,7 @@ export function buildResult(options: BuildOptions): RunResult {
           at,
           type: "run",
           record: message.record,
-          argErrors: parseTailorErrors(message.record.error),
+          argErrors: parseArgumentErrors(message.record.error),
         }
       : { seq, at, type: message.type, text: message.text };
   const entries = snapshot.entries.toReversed().slice(0, MAX_ENTRIES).map(toResultEntry);

@@ -275,8 +275,13 @@ export async function startFunctionRunWatch(
   };
 
   let debounceTimer: NodeJS.Timeout | undefined;
-  let paused = options.startPaused ?? false;
+  let paused = true;
   let changedWhilePaused = false;
+  const takeHeldChange = () => {
+    const held = changedWhilePaused;
+    changedWhilePaused = false;
+    return held;
+  };
   const schedule = () => {
     if (paused) {
       changedWhilePaused = true;
@@ -319,7 +324,10 @@ export async function startFunctionRunWatch(
       `${tty}Ready! Running ${styles.path(displayPath(target.filePath))} on every save. Edit ${styles.path(displayPath(options.argFile ?? argFile))} to change its argument (^C to quit)`,
     );
   }
+  paused = options.startPaused ?? false;
+  const heldChange = takeHeldChange();
   if (runOnStart) void cycle();
+  else if (!paused && heldChange) schedule();
 
   let resolveClosed: () => void = () => {};
   const closed = new Promise<void>((resolve) => {
@@ -329,10 +337,7 @@ export async function startFunctionRunWatch(
     closed,
     resume() {
       paused = false;
-      if (changedWhilePaused) {
-        changedWhilePaused = false;
-        schedule();
-      }
+      if (takeHeldChange()) schedule();
     },
     async close() {
       if (closing) return;

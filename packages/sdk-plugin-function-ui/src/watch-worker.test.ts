@@ -147,6 +147,33 @@ parentPort.postMessage({ type: "ready", argFile: "a" });`,
     expect(seen).toEqual([{ type: "ready" }, { type: "exit", code: 0 }]);
   });
 
+  test("does not end a worker that says it is waiting for a login refresh, until the longer settle timeout", async () => {
+    const file = workerFile(
+      "settling",
+      `import { parentPort } from "node:worker_threads";
+parentPort.postMessage({ type: "ready", argFile: "a" });
+parentPort.on("message", (message) => {
+  if (message.type !== "stop") return;
+  parentPort.postMessage({ type: "settling" });
+  setTimeout(() => { console.log("refresh stored before exiting"); process.exit(0); }, 400);
+});`,
+    );
+    const run = startWatchWorker(input, {
+      workerFile: file,
+      buildRoot,
+      stopTimeoutMs: 100,
+      settleTimeoutMs: 5000,
+    });
+    const seen: RunEvent[] = [];
+
+    for await (const event of run.events) {
+      seen.push(event);
+      if (event.type === "ready") run.stop();
+    }
+
+    expect(seen).toContainEqual({ type: "note", text: "refresh stored before exiting" });
+  });
+
   test("terminates a worker that does not stop in time", async () => {
     const file = workerFile(
       "stuck",

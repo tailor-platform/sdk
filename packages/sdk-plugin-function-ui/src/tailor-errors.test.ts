@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseTailorErrors } from "./tailor-errors";
+import { parseArgumentErrors, parseTailorErrors } from "./tailor-errors";
 
 const rpc = (payload: unknown) =>
   `rpc error: code = Aborted desc = TailorErrors: ${JSON.stringify(payload)}\n    at file:///.tailor/test-run/add.entry.js:33:15\n    at <eval>:17:38`;
@@ -42,5 +42,34 @@ describe("parseTailorErrors", () => {
     });
 
     expect(parseTailorErrors(text)).toEqual([{ message: "ok", path: [] }]);
+  });
+});
+
+describe("parseArgumentErrors", () => {
+  test("leaves out a permission denial, which says nothing about the argument", () => {
+    const text = rpc({ errors: [{ message: "access denied: admins only", path: [] }] });
+
+    expect(parseArgumentErrors(text)).toEqual([]);
+  });
+
+  test("keeps the items that point into the argument next to a permission denial", () => {
+    const text = rpc({
+      errors: [
+        { message: "access denied", path: [] },
+        { message: "Required field is missing", path: ["b"] },
+      ],
+    });
+
+    expect(parseArgumentErrors(text)).toEqual([
+      { message: "Required field is missing", path: ["b"] },
+    ]);
+  });
+
+  test("keeps a validation failure of the whole argument, which has no path either", () => {
+    const text = rpc({ errors: [{ message: "Expected an object: received 5", path: [] }] });
+
+    expect(parseArgumentErrors(text)).toEqual([
+      { message: "Expected an object: received 5", path: [] },
+    ]);
   });
 });
