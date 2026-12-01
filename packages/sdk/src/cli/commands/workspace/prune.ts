@@ -6,7 +6,7 @@ import { confirmationArgs } from "#/cli/shared/args";
 import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
 import { defineAppCommand } from "#/cli/shared/command";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError, errorSummary, indentContinuation, internalError } from "#/cli/shared/errors";
+import { CLIError, errorSummary, indentContinuation } from "#/cli/shared/errors";
 import { formatTimestamp } from "#/cli/shared/format";
 import { logger } from "#/cli/shared/logger";
 import { profileNameSchema } from "#/cli/shared/profile-name";
@@ -15,7 +15,7 @@ import { assertWritable } from "#/cli/shared/readonly-guard";
 import ml from "#/utils/multiline";
 import { ageArg, parseAge } from "./age";
 import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "./expiry";
-import { isPruneCandidate } from "./expiry-deletion";
+import { decidePruneVerdict } from "./expiry-deletion";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import {
   workspaceDisplayName,
@@ -188,13 +188,13 @@ async function partitionByExpiry(
   const results = await Promise.all(
     workspaces.map(async (workspace) => ({
       workspace,
-      result: await limit(() => fetchWorkspaceExpiry(client, workspace.id, now)),
+      result: await limit(() => fetchWorkspaceExpiry(client, workspace.id)),
     })),
   );
 
   const partition: ExpiryPartition = { expired: [], pending: [], unset: [], unreadable: [] };
   for (const { workspace, result } of results) {
-    if (isPruneCandidate(result)) {
+    if (decidePruneVerdict(result, now).verdict === "candidate") {
       partition.expired.push(workspace);
       continue;
     }
@@ -213,9 +213,7 @@ function recordKeptExpiryState(
   expiry: WorkspaceExpiry,
 ): void {
   switch (expiry.state) {
-    case "expired":
-      throw internalError(`Workspace ${workspace.id} has an expired expiry but was kept.`);
-    case "pending":
+    case "recorded":
       partition.pending.push(workspace);
       return;
     case "unset":
@@ -537,7 +535,7 @@ export const pruneCommand = defineAppCommand({
           continue;
         }
         if (args.expired) {
-          const recheck = await fetchWorkspaceExpiry(client, workspace.id, new Date());
+          const recheck = await fetchWorkspaceExpiry(client, workspace.id);
           if (
             "error" in recheck &&
             recheck.error instanceof ConnectError &&
@@ -545,7 +543,7 @@ export const pruneCommand = defineAppCommand({
           ) {
             throw recheck.error;
           }
-          if (!isPruneCandidate(recheck)) {
+          if (decidePruneVerdict(recheck, new Date()).verdict !== "candidate") {
             result.skipped.expiryChanged.push(displayName);
             logger.info(
               `Skipped ${displayName} (${workspace.id}): its recorded expiry no longer selects it.`,
