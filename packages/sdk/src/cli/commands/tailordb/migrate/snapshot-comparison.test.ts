@@ -970,6 +970,41 @@ describe("snapshot", () => {
           ),
         ).toThrow("not rename-compatible");
       });
+
+      const unique: SnapshotFieldConfig = { ...str, unique: true };
+      test.each([
+        [
+          "reports a unique constraint the rename adds",
+          { zip: str },
+          { zipCode: unique },
+          [spec],
+          ["address.zipCode"],
+        ],
+        [
+          "does not report a unique constraint the renamed member keeps",
+          { zip: unique },
+          { zipCode: unique },
+          [spec],
+          [],
+        ],
+        [
+          "compares each renamed member with its own previous member",
+          { zip: unique, fax: str },
+          { zipCode: unique, faxNumber: unique },
+          [spec, { ...spec, previousPath: ["fax"], path: ["faxNumber"] }],
+          ["address.faxNumber"],
+        ],
+      ])("%s", (_label, before, after, renames, expected) => {
+        const diff = compareRawSnapshots(nestedUser(before), nestedUser(after), {
+          nestedMemberRenames: renames,
+        });
+
+        expect(
+          diff.breakingChanges
+            .filter(({ reason }) => reason === "Unique constraint added to field")
+            .map(({ fieldName }) => fieldName),
+        ).toEqual(expected);
+      });
     });
 
     describe("table renames", () => {

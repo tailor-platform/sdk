@@ -735,6 +735,29 @@ describe("template-generator", () => {
         expect(order(script)).toEqual(["updateUserAddress"]);
         expect(script).not.toContain("Overwrites existing values");
       });
+
+      test("is written before a nested member rename that makes the member unique", () => {
+        const script = generateMigrationScript(
+          stepsDiff({
+            kind: "field_modified",
+            tableName: "User",
+            fieldName: "address",
+            before: {
+              type: "nested",
+              required: false,
+              fields: { zip: { type: "string", required: false } },
+            },
+            after: {
+              type: "nested",
+              required: false,
+              fields: { zipCode: { type: "string", required: false, unique: true } },
+            },
+            memberRenames: [{ previousPath: ["zip"], path: ["zipCode"] }],
+          }),
+        );
+
+        expect(noteBefore(script, "updateUserAddress")).toBe(true);
+      });
     });
 
     test("names a step change<N> when its descriptive name cannot be a step name", () => {
@@ -1165,6 +1188,40 @@ describe("template-generator", () => {
       expect(script).toContain("User.address.geo.lng");
       expect(script).toContain("User.address.geo.status");
       expect(script).toContain('renameNestedMember(value, ["zip"], "zipCode")');
+    });
+
+    test("adds a duplicate-resolution TODO after the copy when a renamed member becomes unique", () => {
+      const script = generateMigrationScript(
+        createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_modified",
+              tableName: "User",
+              fieldName: "address",
+              before: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false } },
+              },
+              after: {
+                type: "nested",
+                required: false,
+                fields: { zipCode: { type: "string", required: false, unique: true } },
+              },
+              memberRenames: [{ previousPath: ["zip"], path: ["zipCode"] }],
+            },
+          ],
+          requiresMigrationScript: true,
+        }),
+      );
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      const copyPosition = script.indexOf('renameNestedMember(value, ["zip"], "zipCode")');
+      const todoPosition = script.indexOf(
+        'void TODO("migrate User.address.zipCode: Unique constraint added to field")',
+      );
+      expect(copyPosition).toBeGreaterThan(-1);
+      expect(todoPosition).toBeGreaterThan(copyPosition);
     });
 
     test("should generate a batched copy script for nested member renames", async () => {

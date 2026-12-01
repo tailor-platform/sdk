@@ -907,12 +907,13 @@ function generateChangeStatements(
   const scripts: string[] = [];
 
   if (change.kind === "field_modified") {
+    // Copy first: TODOs for a renamed member act on the copied values.
+    if (change.memberRenames?.length) {
+      scripts.push(generateNestedMemberRenameCopyScript(change));
+    }
     for (const memberChange of collectBreakingNestedMemberChanges(change, typeRenameTargets)) {
       const message = `migrate ${memberChange.tableName}.${memberChange.fieldName}: ${memberChange.reason}`;
       scripts.push(`  void TODO(${JSON.stringify(message)});`);
-    }
-    if (change.memberRenames?.length) {
-      scripts.push(generateNestedMemberRenameCopyScript(change));
     }
   }
 
