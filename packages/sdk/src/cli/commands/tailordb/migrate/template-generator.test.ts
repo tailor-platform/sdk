@@ -1224,6 +1224,37 @@ describe("template-generator", () => {
       expect(todoPosition).toBeGreaterThan(copyPosition);
     });
 
+    test("adds the same TODO without a copy when a member becomes unique in place", () => {
+      const script = generateMigrationScript(
+        createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_modified",
+              tableName: "User",
+              fieldName: "address",
+              before: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false } },
+              },
+              after: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false, unique: true } },
+              },
+            },
+          ],
+          requiresMigrationScript: true,
+        }),
+      );
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      expect(script).toContain(
+        'void TODO("migrate User.address.zip: Unique constraint added to field")',
+      );
+      expect(script).not.toContain("Copy renamed members");
+    });
+
     test("should generate a batched copy script for nested member renames", async () => {
       const previousSnapshot = createTestSnapshot({
         User: {

@@ -994,6 +994,13 @@ describe("snapshot", () => {
           [spec, { ...spec, previousPath: ["fax"], path: ["faxNumber"] }],
           ["address.faxNumber"],
         ],
+        [
+          "does not compare a member added next to a renamed member with the old member",
+          { geo: { type: "nested", required: false, fields: { lat: str } } },
+          { geo: { type: "nested", required: false, fields: { latitude: str, code: unique } } },
+          [{ ...spec, previousPath: ["geo", "lat"], path: ["geo", "latitude"] }],
+          [],
+        ],
       ])("%s", (_label, before, after, renames, expected) => {
         const diff = compareRawSnapshots(nestedUser(before), nestedUser(after), {
           nestedMemberRenames: renames,
