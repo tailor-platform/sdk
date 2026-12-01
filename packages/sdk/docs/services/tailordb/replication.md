@@ -120,7 +120,7 @@ When a deployed replication becomes `undefined`, `deploy` deletes it, and deploy
 
 ### Choosing fields
 
-By default every field of a table is replicated. Pass at most one of:
+By default every field of a table is replicated, including fields a plugin adds to the table. Pass at most one of:
 
 - `excludeFields`: replicate every field but these. Fields added to the table later are replicated.
 - `includeFields`: replicate only these fields. Fields added to the table later are not replicated.

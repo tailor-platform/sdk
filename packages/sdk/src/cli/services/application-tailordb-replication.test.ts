@@ -261,6 +261,31 @@ export const user = db
     expect(replications.every(({ types }) => types.length === 0)).toBe(true);
   });
 
+  test("adds a table a plugin extends to its replications, with fields of the extended table", async () => {
+    const stampPlugin: Plugin = {
+      id: "stamp",
+      description: "Add a stampedAt field to each table",
+      importPath: "@example/stamp",
+      onTableLoaded: () => ({
+        extends: { fields: { stampedAt: db.datetime({ optional: true }) } },
+      }),
+    };
+
+    const replications = await load({
+      plugins: [stampPlugin],
+      userTable: `.plugin({ stamp: {} } as never)
+  .replication(
+    { targets: ["analytics"], includeFields: ["name", "stampedAt"] },
+    { targets: ["lake"], excludeFields: ["email"] },
+  )`,
+    });
+
+    expect(replications).toEqual([
+      { name: "analytics", types: [{ name: "User", includeFields: ["name", "stampedAt"] }] },
+      { name: "lake", types: [{ name: "User", excludeFields: ["email"] }] },
+    ]);
+  });
+
   test("adds a plugin table only to the replications whose pluginTables list it, with their fields", async () => {
     const replications = await load({
       plugins: [auditLogPlugin],

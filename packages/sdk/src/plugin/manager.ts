@@ -624,7 +624,7 @@ export interface ExtendTableParams {
 
 /**
  * Copy metadata from original table to extended table.
- * Preserves files, settings, permissions, indexes, and plugins.
+ * Preserves the description, every table metadata setting, and plugin attachments.
  * @param original - The original TailorDB table with metadata
  * @param extended - The newly created extended table
  * @returns The extended table with copied metadata
@@ -683,6 +683,12 @@ function copyMetadataToExtendedTable(
   if (metadata.typeValidate) {
     result = result.validate(
       metadata.typeValidate as TypeValidateFn<Record<string, TailorAnyDBField>>,
+    );
+  }
+  if (metadata.replication) {
+    // Stored entries type both field lists as optional; .replication() types them as exclusive.
+    result = result.replication(
+      ...(metadata.replication as Parameters<TailorAnyDBType["replication"]>),
     );
   }
 
