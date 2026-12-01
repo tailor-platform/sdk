@@ -7,7 +7,7 @@ import { logger, symbols } from "#/cli/shared/logger";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { deployApplicationOf } from "./deploy-application";
 import { formatExecutorChangeEntries, planExecutor } from "./executor";
-import { applicationOwner, buildMetaRequest, sdkNameLabelKey } from "./label";
+import { applicationOwner, sdkNameLabelKey } from "./label";
 import type { Application } from "#/cli/services/application";
 import type { ExecutorService } from "#/cli/services/executor/service";
 import type { OperatorClient } from "#/cli/shared/client";
@@ -30,21 +30,9 @@ vi.mock("#/cli/shared/dist-dir", () => ({
 // Mock config values for tests
 const mockConfig = { path: "/test/tailor.config.ts" } as LoadedConfig;
 
-// Mock label.ts
-vi.mock("./label", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./label")>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:executor:test",
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 // Mock createChangeSet to suppress output in tests
 vi.mock("./change-set", async (importOriginal) => {
@@ -430,16 +418,15 @@ describe("planExecutor", () => {
       const createResult = await planExecutor(buildPlanContext(createMockApplication([executor])));
       const desiredExecutor = createResult.changeSet.creates[0]!.request.executor;
       const desiredLabels = { "sdk-name": appName, "sdk-version": "v1-0-0", "sdk-app-id": "app-1" };
-      vi.mocked(buildMetaRequest).mockImplementationOnce(async ({ trn }) => ({
-        trn,
-        labels: desiredLabels,
-      }));
       const client = createMockClient([
         { name: "existing-executor", label: appName, resource: desiredExecutor },
       ]);
 
       const result = await planExecutor(
-        buildPlanContext(createMockApplication([executor]), { client }),
+        buildPlanContext(createMockApplication([executor]), {
+          client,
+          owner: applicationOwner({ name: appName, id: "1" }),
+        }),
       );
 
       expect(result.changeSet.updates).toHaveLength(0);

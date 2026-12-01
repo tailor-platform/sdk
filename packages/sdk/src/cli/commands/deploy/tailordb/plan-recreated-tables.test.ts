@@ -18,15 +18,6 @@ import type { PendingMigration } from "#/cli/commands/tailordb/migrate/types";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
 import type { LoadedConfig } from "#/cli/shared/config-loader";
-import type * as LabelModule from "../label";
-
-vi.mock("../label", async (importOriginal) => ({
-  ...(await importOriginal<typeof LabelModule>()),
-  buildMetaRequest: vi.fn().mockImplementation(async () => ({
-    trn: "trn:v1:workspace:test-workspace:tailordb:test",
-    labels: { "sdk-name": "test-app", "sdk-version": "v1-0-0" },
-  })),
-}));
 
 vi.mock("./migration-validation", () => ({
   validateAndDetectMigrations: vi.fn(),
