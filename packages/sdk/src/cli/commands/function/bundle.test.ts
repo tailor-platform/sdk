@@ -198,6 +198,26 @@ export function main() {
       expect(result.bundledCode).toContain("console.error");
     });
 
+    test("drops an unused call whose argument reads properties when propertyReadSideEffects is false", async () => {
+      const detected: DetectedFunction = { type: "plain", name: "reads", namedMain: true };
+      const source = `
+const make = /* @__NO_SIDE_EFFECTS__ */ (value: unknown) => ({ value });
+const source = (globalThis as any).propertyReadMarker ?? { nested: { value: 1 } };
+const unused = make(source.nested.value);
+export function main() {
+  return true;
+}
+`;
+
+      const kept = await bundle("reads-kept.ts", source, detected);
+      const dropped = await bundle("reads-dropped.ts", source, detected, {
+        bundleTreeshake: { propertyReadSideEffects: false },
+      });
+
+      expect(kept.bundledCode).toContain("propertyReadMarker");
+      expect(dropped.bundledCode).not.toContain("propertyReadMarker");
+    });
+
     test("strips annotation comments but keeps legal comments", async () => {
       const detected: DetectedFunction = { type: "plain", name: "comments", namedMain: true };
       const result = await bundle(
