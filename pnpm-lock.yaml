@@ -549,7 +549,7 @@ snapshots:
 		"packages/sdk-plugin-seed": {
 			"name": "@tailor-platform/sdk-plugin-seed",
 			"dependencies": {
-				"@lines-db/studio": "0.16.7",
+				"@lines-db/studio": "0.16.9",
 				"@politty/zod": "0.7.8",
 				"lines-db": "0.19.4",
 				"open": "11.0.4",
@@ -2064,12 +2064,12 @@ snapshots:
 			"integrity": "sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==",
 		},
 
-		"@lines-db/studio@0.16.7": {
-			"integrity": "sha512-haV+4NtoUDjxSiMkM1067myOOuFPwDWUgVI98XL0rZ0v94AtMpcfKB/O+9xbQRfdqTfyvuQGNp7dfo/K7NiRtw==",
+		"@lines-db/studio@0.16.9": {
+			"integrity": "sha512-6dEJFAYeoJ3HlciwredQ/HunfWqfjCCvG/EyEc8fDgfhA/QnPOdymYrcIS9HAvPe+S2EjYjo6Ov9/4dmVp2VzQ==",
 			"engines": {"node": ">=22.18.0"},
 			"peerDependencies": {
 				"lines-db": {
-					"specifier": "^0.19.2",
+					"specifier": "^0.19.4",
 					"version": "0.19.4",
 				},
 				"typescript": {
@@ -2079,7 +2079,7 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"zygiella": "0.1.3",
+				"zygiella": "0.1.5",
 			},
 		},
 
@@ -8258,8 +8258,8 @@ snapshots:
 			"integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
 		},
 
-		"zygiella@0.1.3": {
-			"integrity": "sha512-U1MckD5/yFGa8oJ4VfQarrwdTz0leDk/aZ05s+liVj3s1pSdJ6w/obqK1/zlWvbpEIWAyo9M/9H77mMlHlk9Qg==",
+		"zygiella@0.1.5": {
+			"integrity": "sha512-O6k23VskjZDK4G+Om0eeiSZgCnGxYP4WlW+PxuxPITLs6RVz6qm4zBTUIS9nFgaRr/zQGqjnPpjwNYcnu8tEgA==",
 			"engines": {"node": ">=22.18.0"},
 		},
 	},
