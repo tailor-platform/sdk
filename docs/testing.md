@@ -18,6 +18,7 @@ pnpm test
 # In packages/sdk/:
 pnpm test                      # All projects
 pnpm test:unit                 # Unit only
+pnpm test:changed [<ref>]      # Unit tests affected by uncommitted changes, or by changes since <ref> (e.g. origin/main)
 pnpm test:e2e                  # E2E only (most suites need Platform credentials)
 pnpm test path/to/file.test.ts # Single file
 pnpm test -t "pattern"         # Pattern match

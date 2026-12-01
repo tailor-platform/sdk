@@ -48,6 +48,7 @@ When editing files matching these globs, read and follow the linked rule documen
 ### Package-specific (in packages/sdk)
 
 - `pnpm test` / `pnpm test path/to/test.ts` / `pnpm test -t "pattern"` - Run tests with Vitest
+- `pnpm test:changed` - Run only the unit tests that import files changed in the working tree (add a ref, e.g. `pnpm test:changed origin/main`, to compare against a branch). Prefer it over the full suite while iterating; CI still runs everything. Avoid `--since-last-run`: tests that create and delete temp files are always re-selected
 - `pnpm build` - Build SDK
 - `pnpm docs:check` / `pnpm docs:update` - Check/update CLI documentation
 
