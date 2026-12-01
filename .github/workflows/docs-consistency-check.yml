@@ -44,6 +44,7 @@ jobs:
     env:
       PR_NUMBER: ${{ github.event.number }}
       REVIEW_BODY_FILE: ${{ github.workspace }}/docs-consistency-review.md
+      REVIEW_MODEL: claude-sonnet-5-5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -247,7 +248,7 @@ jobs:
             - If unsure whether something is an issue, mention it with a note that it may be intentional
 
           claude_args: |
-            --model claude-sonnet-4-5-20250929
+            --model ${{ env.REVIEW_MODEL }}
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*),Read,Glob,Grep,Write"
 
       - name: Validate Recommended Actions heading
@@ -286,7 +287,7 @@ jobs:
             any other content in the file. Save your change with the Write
             tool.
           claude_args: |
-            --model claude-sonnet-4-5-20250929
+            --model ${{ env.REVIEW_MODEL }}
             --allowedTools "Read,Write"
 
       - name: Post docs consistency review
