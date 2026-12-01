@@ -9,7 +9,6 @@
  */
 
 import * as fs from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import * as path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, test, expect } from "vitest";
@@ -18,6 +17,7 @@ import {
   getMigrationFilePath,
   getMigrationFiles,
 } from "../src/cli/commands/tailordb/migrate/snapshot";
+import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import { GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS, MigrationWorkspace } from "./migration-workspace";
@@ -104,12 +104,8 @@ ${setup}
   async function runOnPglite(migrationNumber: number): Promise<void> {
     const schemaPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "pgliteSchema");
     const scriptPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "migrate");
-    const { pgliteSchema } = await import(
-      `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(schemaPath, "utf8"))).toString("base64")}`
-    );
-    const { main } = await import(
-      `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(scriptPath, "utf8"))).toString("base64")}`
-    );
+    const { pgliteSchema } = await importTypeScriptFile(schemaPath);
+    const { main } = await importTypeScriptFile(scriptPath);
     const pglite = new PGlite();
     const db = createKyselyPGlite(pglite);
     try {
