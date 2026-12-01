@@ -10,7 +10,6 @@
  */
 
 import * as fs from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +22,7 @@ import {
   getMigrationFiles,
   loadDiff,
 } from "../src/cli/commands/tailordb/migrate/snapshot";
+import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
@@ -214,12 +214,8 @@ export async function main(trx: Transaction): Promise<void> {
 `,
       );
       const schemaPath = getMigrationFilePath(migrationsDir, migrationNumber, "pgliteSchema");
-      const { pgliteSchema } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(schemaPath, "utf8"))).toString("base64")}`
-      );
-      const { main } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(scriptPath, "utf8"))).toString("base64")}`
-      );
+      const { pgliteSchema } = await importTypeScriptFile(schemaPath);
+      const { main } = await importTypeScriptFile(scriptPath);
       const pglite = new PGlite();
       const db = createKyselyPGlite(pglite);
       try {

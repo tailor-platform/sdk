@@ -1,5 +1,4 @@
 import * as fs from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
 import * as os from "node:os";
 import { PGlite } from "@electric-sql/pglite";
 import * as path from "pathe";
@@ -32,6 +31,7 @@ import {
 } from "./template-generator";
 import { createMockMigrationDiff } from "./test-helpers/migration-diff";
 import { getTypeScriptDiagnostics } from "./test-helpers/typescript-diagnostics";
+import { importTypeScriptFile } from "./test-helpers/typescript-module";
 import type { DiffChange, FieldRenamedChange } from "./diff-calculator";
 import type { ExpandContractPlan } from "./expand-contract";
 import type { SnapshotFieldConfig, SnapshotIndexConfig } from "./snapshot-types";
@@ -61,12 +61,6 @@ function replaceTodoCalls(source: string, replacement: string): string {
       'import { TODO, type MigrationSteps, type Transaction } from "./db";',
       'import type { MigrationSteps, Transaction } from "./db";',
     );
-}
-
-async function importTypeScript(source: string) {
-  return import(
-    `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString("base64")}`
-  );
 }
 
 describe("template-generator", () => {
@@ -1562,13 +1556,8 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
       const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
-      const source = await fs.readFile(result.migrateFilePath!, "utf8");
-      const { steps } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString("base64")}`
-      );
-      const { pgliteSchema } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(await fs.readFile(result.pgliteSchemaFilePath!, "utf8"))).toString("base64")}`
-      );
+      const { steps } = await importTypeScriptFile(result.migrateFilePath!);
+      const { pgliteSchema } = await importTypeScriptFile(result.pgliteSchemaFilePath!);
 
       const ids = {
         root: "00000000-0000-0000-0000-000000000001",
@@ -1648,13 +1637,8 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
       const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
-      const source = await fs.readFile(result.migrateFilePath!, "utf8");
-      const { steps } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString("base64")}`
-      );
-      const { pgliteSchema } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(await fs.readFile(result.pgliteSchemaFilePath!, "utf8"))).toString("base64")}`
-      );
+      const { steps } = await importTypeScriptFile(result.migrateFilePath!);
+      const { pgliteSchema } = await importTypeScriptFile(result.pgliteSchemaFilePath!);
 
       const ids = {
         root: "00000000-0000-0000-0000-000000000011",
@@ -2464,10 +2448,8 @@ describe("template-generator", () => {
           expect(countUnresolvedTodos(source, "migrate.ts")).toBe(1);
           const edited = replaceTodoCalls(source, "null");
           await fs.writeFile(result.migrateFilePath!, edited);
-          const { steps } = await importTypeScript(edited);
-          const { pgliteSchema } = await importTypeScript(
-            await fs.readFile(result.pgliteSchemaFilePath!, "utf8"),
-          );
+          const { steps } = await importTypeScriptFile(result.migrateFilePath!);
+          const { pgliteSchema } = await importTypeScriptFile(result.pgliteSchemaFilePath!);
           const pglite = new PGlite();
           const db = createKyselyPGlite(pglite);
           try {
@@ -2777,10 +2759,8 @@ describe("template-generator", () => {
         expect(countUnresolvedTodos(source, "migrate.ts")).toBe(1);
         const edited = replaceTodoCalls(source, JSON.stringify("ACTIVE"));
         await fs.writeFile(result.migrateFilePath!, edited);
-        const { steps } = await importTypeScript(edited);
-        const { pgliteSchema } = await importTypeScript(
-          await fs.readFile(result.pgliteSchemaFilePath!, "utf8"),
-        );
+        const { steps } = await importTypeScriptFile(result.migrateFilePath!);
+        const { pgliteSchema } = await importTypeScriptFile(result.pgliteSchemaFilePath!);
         const pglite = new PGlite();
         const db = createKyselyPGlite<{ Task: { id: string; status: string[] | null } }>(pglite);
         try {
