@@ -126,11 +126,13 @@ function printFailure(error: unknown): void {
   }
 }
 
+const MODULE_FILE = /\.(?:[cm]?[jt]sx?|json)$/;
+
 /**
  * Run the function now and again whenever its file, a project file the bundle read, or the
- * argument file changes. After the function failed to build, a file added, changed, or removed
- * anywhere in the project also runs it again. A change made while a run is in flight starts one
- * more run after it.
+ * argument file changes. After loading or bundling the function failed, a JavaScript, TypeScript,
+ * or JSON file added, changed, or removed anywhere in the project also runs it again. A change made
+ * while a run is in flight starts one more run after it.
  * @param options - Function to run and its argument file
  * @returns Handle that stops the watch
  */
@@ -232,7 +234,7 @@ export async function startFunctionRunWatch(
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
   const onFileEvent = (file: string) => {
-    if (watched.has(file) || preparationFailed) schedule();
+    if (watched.has(file) || (preparationFailed && MODULE_FILE.test(file))) schedule();
   };
   for (const event of ["add", "change", "unlink"] as const) watcher.on(event, onFileEvent);
   watcher.on("error", printFailure);

@@ -360,7 +360,21 @@ describe("startFunctionRunWatch", () => {
     },
   );
 
-  test("does not run again for a file added to the project after the function was prepared", async () => {
+  test("does not run again for a project file other than JavaScript, TypeScript, or JSON after loading the function failed", async () => {
+    using stderr = captureStderr();
+    vi.mocked(detectFunctionType).mockRejectedValueOnce(new Error("detect boom"));
+
+    await start();
+    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("detect boom"));
+    watcher.emit("add", path.join(cwd, "watch.log"));
+    watcher.emit("change", path.join(cwd, "watch.log"));
+    watcher.emit("unlink", path.join(cwd, "watch.log"));
+    await settle();
+
+    expect(detectFunctionType).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not run again for a project file added, changed, or removed after the function was prepared", async () => {
     using _stderr = captureStderr();
     await start();
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
