@@ -31,6 +31,15 @@ import type { BundleCache } from "#/cli/cache/bundle-cache";
 import type { OperatorClient } from "#/cli/shared/client";
 
 describe("defineWorkspaceServices", () => {
+  let tmpDir: string | undefined;
+
+  afterEach(() => {
+    if (tmpDir) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      tmpDir = undefined;
+    }
+  });
+
   test("defines every namespace the workspace declares, including one no application lists", () => {
     const corpAuth = defineAuth("corp-auth", { machineUserAttributes: {}, machineUsers: {} });
     const workspace = loadedWorkspace(
@@ -73,6 +82,20 @@ describe("defineWorkspaceServices", () => {
   });
 
   test("defines one Auth service per auth, each resolving its user profile, and every IdP", async () => {
+    // Inside the package, so the table files' `@tailor-platform/sdk` imports resolve to its build.
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    fs.mkdirSync(path.join(tmpDir, "people"));
+    for (const name of ["Employee", "Partner"]) {
+      fs.writeFileSync(
+        path.join(tmpDir, "people", `${name}.ts`),
+        `import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
+export const table = db
+  .table(${JSON.stringify(name)}, { email: db.string().unique() })
+  .permission(unsafeAllowAllTypePermission)
+  .gqlPermission(unsafeAllowAllGqlPermission);
+`,
+      );
+    }
     const employee = db.table("Employee", { email: db.string().unique() });
     const partner = db.table("Partner", { email: db.string().unique() });
     const corpAuth = defineAuth("corp-auth", {
@@ -85,7 +108,7 @@ describe("defineWorkspaceServices", () => {
     });
     const workspace = loadedWorkspace(
       defineWorkspace({
-        db: { "people-db": { files: [] } },
+        db: { "people-db": { files: ["./people/*.ts"] } },
         auth: { "corp-auth": corpAuth, "partner-auth": partnerAuth },
         idp: {
           "corp-idp": defineIdp("corp-idp", { clients: ["default"] }),
@@ -93,6 +116,7 @@ describe("defineWorkspaceServices", () => {
         },
         apps: {},
       }),
+      path.join(tmpDir, "tailor.config.ts"),
     );
 
     const services = defineWorkspaceServices({ workspace });

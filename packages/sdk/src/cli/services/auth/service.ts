@@ -1,5 +1,6 @@
 import { type TailorDBService } from "#/cli/services/tailordb/service";
 import { configIssuesError } from "#/cli/shared/validation-errors";
+import { type FlatIssue } from "#/cli/shared/zod-issues";
 import { type AuthConfigSchema } from "#/parser/service/auth/index";
 import { assertDefined } from "#/utils/assert";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";
@@ -54,82 +55,106 @@ export function createAuthService(
       return userProfile;
     },
     resolveNamespaces: async () => {
-      // No userProfile defined
-      if (!config.userProfile) {
-        return;
-      }
+      const invalidConfig = (issues: FlatIssue[], suggestion: string) =>
+        configIssuesError({
+          file: configPath,
+          exportName: "default",
+          subject: "Tailor config",
+          service: { configKey: "auth", name: config.name },
+          issues,
+          suggestion,
+        });
 
-      // 1. Explicit namespace
-      if (config.userProfile.namespace) {
-        userProfile = {
-          ...config.userProfile,
-          namespace: config.userProfile.namespace,
-        };
-        return;
-      }
+      await Promise.all(tailorDBServices.map((tailordb) => tailordb.loadTypes()));
+      const namespacesDefining = (typeName: string) =>
+        tailorDBServices
+          .filter((service) => Object.hasOwn(service.types, typeName))
+          .map((service) => service.namespace);
 
-      const totalNamespaceCount = tailorDBServices.length + externalTailorDBNamespaces.length;
-      let userProfileNamespace: string | undefined;
+      const tableIssues: FlatIssue[] = [];
+      const checkLocalTable = (namespace: string, typeName: string, path: FlatIssue["path"]) => {
+        if (!tailorDBServices.some((service) => service.namespace === namespace)) {
+          return;
+        }
+        const definingNamespaces = namespacesDefining(typeName);
+        if (!definingNamespaces.includes(namespace)) {
+          const elsewhere =
+            definingNamespaces.length > 0 ? `, only in ${definingNamespaces.join(", ")}` : "";
+          tableIssues.push({
+            path: [...configKeyPath, ...path],
+            message: `Type "${typeName}" is not defined in TailorDB namespace "${namespace}"${elsewhere}`,
+          });
+        }
+      };
 
-      // 2. Single TailorDB
-      if (totalNamespaceCount === 1) {
-        userProfileNamespace =
-          tailorDBServices[0]?.namespace ??
-          assertDefined(externalTailorDBNamespaces[0], "external TailorDB namespace missing");
-      } else {
-        // 3. Multiple TailorDBs
-        await Promise.all(tailorDBServices.map((tailordb) => tailordb.loadTypes()));
+      const resolveUserProfileNamespace = (
+        profile: NonNullable<ParsedAuthConfig["userProfile"]>,
+      ): string => {
+        const typeName = profile.type.name;
+        if (profile.namespace) {
+          checkLocalTable(profile.namespace, typeName, ["userProfile", "namespace"]);
+          return profile.namespace;
+        }
+        if (tailorDBServices.length === 0 && externalTailorDBNamespaces.length === 1) {
+          return assertDefined(
+            externalTailorDBNamespaces[0],
+            "external TailorDB namespace missing",
+          );
+        }
 
-        const userProfileTypeName =
-          typeof config.userProfile.type === "object" && "name" in config.userProfile.type
-            ? config.userProfile.type.name
-            : undefined;
-
-        const definingNamespaces = userProfileTypeName
-          ? tailorDBServices
-              .filter((service) => Object.hasOwn(service.types, userProfileTypeName))
-              .map((service) => service.namespace)
-          : [];
+        const definingNamespaces = namespacesDefining(typeName);
         if (definingNamespaces.length > 1) {
-          throw configIssuesError({
-            file: configPath,
-            exportName: "default",
-            subject: "Tailor config",
-            service: { configKey: "auth", name: config.name },
-            issues: [
+          throw invalidConfig(
+            [
               {
                 path: [...configKeyPath, "userProfile", "namespace"],
-                message: `Type "${config.userProfile.type.name}" is defined in several TailorDB namespaces: ${definingNamespaces.join(", ")}`,
+                message: `Type "${typeName}" is defined in several TailorDB namespaces: ${definingNamespaces.join(", ")}`,
               },
             ],
-            suggestion:
-              "Set `userProfile.namespace` to the namespace that owns the user profile table.",
-          });
+            "Set `userProfile.namespace` to the namespace that owns the user profile table.",
+          );
         }
-        userProfileNamespace = definingNamespaces[0];
-
-        if (!userProfileNamespace) {
-          throw configIssuesError({
-            file: configPath,
-            exportName: "default",
-            subject: "Tailor config",
-            service: { configKey: "auth", name: config.name },
-            issues: [
+        const [definingNamespace] = definingNamespaces;
+        if (!definingNamespace) {
+          throw invalidConfig(
+            [
               {
                 path: [...configKeyPath, "userProfile", "type"],
-                message: `Type "${config.userProfile.type.name}" not found in any TailorDB namespace`,
+                message: `Type "${typeName}" not found in any TailorDB namespace`,
               },
             ],
-            suggestion:
-              "Define the type in a TailorDB namespace of this config, or set `userProfile.namespace` to the namespace that owns it.",
-          });
+            "Define the type in a TailorDB namespace of this config, or set `userProfile.namespace` to the namespace that owns it.",
+          );
         }
+        return definingNamespace;
+      };
+
+      const resolvedUserProfile = config.userProfile && {
+        ...config.userProfile,
+        namespace: resolveUserProfileNamespace(config.userProfile),
+      };
+      if (config.tenantProvider) {
+        checkLocalTable(config.tenantProvider.namespace, config.tenantProvider.type, [
+          "tenantProvider",
+          "type",
+        ]);
+      }
+      config.scim?.resources.forEach((resource, index) => {
+        checkLocalTable(resource.tailorDBNamespace, resource.tailorDBType, [
+          "scim",
+          "resources",
+          index,
+          "tailorDBType",
+        ]);
+      });
+      if (tableIssues.length > 0) {
+        throw invalidConfig(
+          tableIssues,
+          "Set each namespace to the TailorDB namespace that defines the table, or define the table in that namespace.",
+        );
       }
 
-      userProfile = {
-        ...config.userProfile,
-        namespace: userProfileNamespace,
-      };
+      userProfile = resolvedUserProfile;
     },
   };
 }

@@ -112,6 +112,8 @@ userProfile: {
 },
 ```
 
+`deploy` and `generate` stop when `namespace` names a namespace of your `db` configuration that does not define the table. The same check applies to `tenantProvider`'s `namespace` and `type`.
+
 `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting the table while `userProfile` still names it, including when another application's config defines the table. The same holds for the table that `tenantProvider` or a SCIM resource names.
 
 **usernameField**: The field in the TailorDB table used as the username. This field must have a unique constraint (`.unique()`) since it is used to uniquely identify users.
@@ -465,7 +467,7 @@ scim: {
 
 - **machineUserName**: The machine user that SCIM requests run as. List it in [`machineUsers`](#machine-users) of the same `defineAuth()`, since `deploy` deletes the machine users that `machineUsers` does not list.
 - **authorization**: `"oauth2"` uses that machine user's client credentials; `"bearer"` uses a static token in the Secret Manager secret that `bearerSecret: { vaultName, secretKey }` names.
-- **resources**: Each entry maps SCIM attributes onto a TailorDB table. `deploy` accepts a `tailorDBType` that names no table, so check the names yourself. `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting a table while an entry still names it.
+- **resources**: Each entry maps SCIM attributes onto a TailorDB table. `deploy` and `generate` stop when `tailorDBNamespace` is a namespace of your `db` configuration that does not define `tailorDBType`; a table in an external namespace is not checked, so check that name yourself. `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting a table while an entry still names it.
 
 Removing `scim`, or an entry of `resources`, deletes it on the next `deploy`. See the [SCIM Provisioning guide](https://docs.tailor.tech/guides/auth/scim) for attribute types, path expressions, and the endpoint URL.
 
