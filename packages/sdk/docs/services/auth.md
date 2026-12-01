@@ -219,7 +219,7 @@ body: (context) => {
 
 // In a TailorDB field hook
 category: db.string({ optional: true }).hooks({
-  create: ({ invoker }) => (invoker?.attributes.role === "ADMIN" ? "default" : null),
+  create: ({ input, invoker }) => input ?? (invoker?.attributes.role === "ADMIN" ? "default" : null),
 }),
 
 // In a TailorDB table validator

@@ -260,13 +260,11 @@ createResolver({
   name: "createUser",
   operation: "mutation",
   input: {
-    email: t
-      .string()
-      .validate(
-        ({ value }) => value.includes("@"),
-        [({ value }) => value.length <= 255, "Email must be 255 characters or less"],
-      ),
-    age: t.int().validate(({ value }) => value >= 0 && value <= 150),
+    email: t.string().validate(
+      ({ value }) => (value.includes("@") ? undefined : "Email must contain @"),
+      ({ value }) => (value.length <= 255 ? undefined : "Email must be 255 characters or less"),
+    ),
+    age: t.int().validate(({ value }) => (value < 0 ? "Value must be non-negative" : undefined)),
   },
   body: (context) => {
     // Input is validated before body executes
@@ -276,17 +274,7 @@ createResolver({
 });
 ```
 
-Validation functions receive:
-
-- `value` - The field value being validated
-- `data` - The entire input object
-- `invoker` - The principal performing the operation
-
-You can specify validation as:
-
-- A function returning `boolean` (uses default error message)
-- A tuple of `[function, errorMessage]` for custom error messages
-- Multiple validators (pass multiple arguments to `validate`)
+Each validation function receives `{ value }`, the field value being validated, and returns an error message string to fail, or `undefined` to pass. Pass several functions to `validate` to run several checks.
 
 Validation runs automatically before the `body` function executes. When validation fails, individual errors are returned in the GraphQL `errors` array with field-level paths:
 
