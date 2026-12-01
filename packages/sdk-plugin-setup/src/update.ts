@@ -1,6 +1,6 @@
-import { logger } from "@tailor-platform/sdk/cli";
+import { errorToJson, logger } from "@tailor-platform/sdk/cli";
+import { locatedMessage } from "@tailor-platform/shared/plugin-error";
 import { setupAutofix, type AutofixSetupInputs, type AutofixSetupOptions } from "./autofix";
-import { locatedMessage } from "./error-message";
 import {
   setupTarget,
   type BranchSetupInputs,
@@ -161,7 +161,7 @@ function failureSummary(error: unknown): string {
   const labelled = (label: string, value: unknown) =>
     typeof value === "string" && value.length > 0 ? [`${label}: ${value}`] : [];
   return [
-    locatedMessage(error),
+    locatedMessage(error, errorToJson),
     ...labelled("Details", details),
     ...labelled("Suggestion", suggestion),
   ].join("\n");
