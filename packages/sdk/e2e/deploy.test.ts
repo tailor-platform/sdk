@@ -16,7 +16,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, test, expect, aroundAll, vi } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { deploy } from "../src/cli/commands/deploy/deploy";
@@ -25,9 +24,6 @@ import { loadAccessToken } from "../src/cli/shared/context";
 import { logger } from "../src/cli/shared/logger";
 import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const testRunId = Date.now().toString(36);
 const testAppName = `e2e-test-${testRunId}`;

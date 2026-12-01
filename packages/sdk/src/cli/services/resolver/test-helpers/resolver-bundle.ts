@@ -26,6 +26,10 @@ interface BundledResolver {
   code: string;
 }
 
+interface RunnableResolver extends BundledResolver {
+  run: (input: unknown) => Promise<unknown>;
+}
+
 /**
  * Bundles a resolver written in a temporary consumer project.
  * @param options - The bundling path and the project's resolver
@@ -44,7 +48,7 @@ export async function bundleResolver(options: ResolverBundleOptions): Promise<Bu
           (
             await bundleResolvers({
               namespace: "test",
-              files: fs.globSync(sourceFile),
+              files: [sourceFile],
               baseDir: dir,
               inlineSourcemap,
               bundleTreeshake,
@@ -74,7 +78,7 @@ export async function bundleResolver(options: ResolverBundleOptions): Promise<Bu
  */
 export async function bundleRunnableResolver(
   options: ResolverBundleOptions,
-): Promise<BundledResolver & { run: (input: unknown) => Promise<unknown> }> {
+): Promise<RunnableResolver> {
   const bundled = await bundleResolver(options);
   const main = await importBundleMain({ dir: options.dir, code: bundled.code });
   const run = (input: unknown) =>

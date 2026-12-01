@@ -236,8 +236,6 @@ describe("bundleMigrationSteps", () => {
     clientOptions: unknown[];
   }
 
-  type BundledMain = (input: unknown) => Promise<unknown>;
-
   /**
    * Bundle a steps script and import it with stand-ins for the platform globals.
    * @param stepsSource - Source of the `steps` object literal
@@ -249,7 +247,7 @@ describe("bundleMigrationSteps", () => {
     stepsSource: string,
     temporal?: boolean,
     skipSteps?: readonly string[],
-  ): Promise<{ main: BundledMain; record: RuntimeRecord }> {
+  ) {
     const scriptPath = path.join(testDir, "migrate.ts");
     fs.writeFileSync(
       scriptPath,
