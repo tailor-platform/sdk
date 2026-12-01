@@ -62,7 +62,7 @@ export async function bundleResolver(options: ResolverBundleOptions): Promise<Bu
             sourceFile,
             baseDir: dir,
             inlineSourcemap,
-            treeshake: bundleTreeshake,
+            bundleTreeshake,
             machineUser: { name: "test", id: "test", attributes: null, attributeList: [] },
             workspaceId: "test",
           })
