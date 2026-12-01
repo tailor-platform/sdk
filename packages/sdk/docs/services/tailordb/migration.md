@@ -186,9 +186,9 @@ If you decline the prompt (or confirm the removal with `--drop`), the change sta
 
 #### Changing nested member constraints
 
-Adding a required member, making an existing member required, or removing enum values inside a nested field requires a migration script, including inside arrays of objects. So does making a member unique. During Pre-migration, added or newly required members are optional, newly unique members are not yet unique, and removed enum values remain allowed. Post-migration enforces the target constraints after your script fills missing values, resolves duplicate values, or replaces removed enum values. A newly added optional object may keep required children: those children are required only when the object is present.
+Adding a required member, making an existing member required, or removing enum values inside a nested field requires a migration script, including inside arrays of objects. So does making a member of a non-array object unique. During Pre-migration, added or newly required members are optional, newly unique members are not yet unique, and removed enum values remain allowed. Post-migration enforces the target constraints after your script fills missing values, resolves duplicate values, or replaces removed enum values. A newly added optional object may keep required children: those children are required only when the object is present.
 
-The generated script includes a `TODO` for each nested constraint change. Replace these with updates to the containing nested field, preserving its other members and handling objects inside arrays. A confirmed member rename generates its copy step before these TODOs, so a `TODO` for a renamed member works on the copied values.
+The generated script includes a `TODO` for each nested constraint change. Replace these with updates to the containing nested field, preserving its other members and handling objects inside arrays. For a confirmed member rename, the script copies the values before these TODOs in the same step, so a `TODO` for a renamed member works on the copied values.
 
 Changing a nested member's type, array-ness, decimal scale, or foreign key target is unsupported in a single migration. Use separate migrations to add a member with the target shape, copy or transform values in a custom script, and then remove the old member.
 

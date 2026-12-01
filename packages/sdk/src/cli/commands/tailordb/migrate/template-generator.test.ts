@@ -1184,10 +1184,13 @@ describe("template-generator", () => {
         }),
       );
       expect(countUnresolvedTodos(script, "migrate.ts")).toBe(3);
-      expect(script).toContain("User.address.geo.lat");
-      expect(script).toContain("User.address.geo.lng");
-      expect(script).toContain("User.address.geo.status");
-      expect(script).toContain('renameNestedMember(value, ["zip"], "zipCode")');
+      const copyPosition = script.indexOf('renameNestedMember(value, ["zip"], "zipCode")');
+      expect(copyPosition).toBeGreaterThan(-1);
+      for (const member of ["geo.lat", "geo.lng", "geo.status"]) {
+        expect(script.indexOf(`TODO("migrate User.address.${member}:`)).toBeGreaterThan(
+          copyPosition,
+        );
+      }
     });
 
     test("adds a duplicate-resolution TODO after the copy when a renamed member becomes unique", () => {
