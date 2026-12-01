@@ -1,3 +1,4 @@
+import { relationKindByType } from "@tailor-platform/sdk/cli";
 import { describe, expect, test } from "vitest";
 import { buildViewerHtml } from "./viewer";
 import type { TailorDbErdSchema } from "./types";
@@ -45,9 +46,18 @@ describe("buildViewerHtml", () => {
     // Embedded as JSON data, not an executable global assignment.
     expect(html).not.toContain("window.__ERD_SCHEMA__");
     expect(extractEmbeddedSchema(html)).toMatchObject({ namespace: "tailordb" });
-    // Only the data block and the inlined module may close a <script> element;
+    // Only the data blocks and the inlined module may close a <script> element;
     // any "</script" leaking from the inlined JS must be escaped.
-    expect(html.match(/<\/script>/g)).toHaveLength(2);
+    expect(html.match(/<\/script>/g)).toHaveLength(3);
+  });
+
+  test("embeds the SDK's relation kind of each relation type for the viewer", () => {
+    const html = buildViewerHtml({ schema: buildSchema() });
+
+    const match = html.match(
+      /<script type="application\/json" id="erd-relation-kinds">([\s\S]*?)<\/script>/,
+    );
+    expect(JSON.parse(match?.[1] ?? "null")).toEqual(relationKindByType);
   });
 
   test("escapes < so embedded schema content cannot break out of the script tag", () => {
@@ -102,6 +112,6 @@ describe("buildViewerHtml", () => {
     expect(html).toContain('<script type="application/json" id="erd-diff">');
     expect(html).toContain("function diffDetail(");
     expect(html).toContain("diff-detail");
-    expect(html.match(/<\/script>/g)).toHaveLength(3);
+    expect(html.match(/<\/script>/g)).toHaveLength(4);
   });
 });

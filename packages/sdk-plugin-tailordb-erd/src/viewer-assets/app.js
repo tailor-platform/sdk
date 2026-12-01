@@ -287,6 +287,8 @@ function embeddedCurrentSchema() {
   return embeddedJson("erd-current-schema");
 }
 
+const relationKindByType = embeddedJson("erd-relation-kinds") ?? {};
+
 // Re-fetch the served HTML and extract its embedded schema. Used by watch mode
 // to pick up rebuilds without a separate schema.json.
 async function fetchServedSchema() {
@@ -681,20 +683,14 @@ function sourceColumnForRelation(relation) {
   return table?.columns.find((column) => column.name === sourceColumn);
 }
 
-function normalizedRelationType(relation) {
-  if (["1-1", "oneToOne"].includes(relation.relationType)) return "1-1";
-  if (["n-1", "N-1", "manyToOne"].includes(relation.relationType)) return "n-1";
-  return relation.relationType || "foreignKey";
-}
-
 function relationCardinality(relation) {
   const sourceColumn = sourceColumnForRelation(relation);
-  const relationType = normalizedRelationType(relation);
+  const relationKind = relationKindByType[relation.relationType] ?? "foreignKey";
   const sourceMultiple =
-    relationType === "n-1" ||
-    relationType === "keyOnly" ||
-    (relationType === "foreignKey" && sourceColumn?.unique !== true);
-  const targetMultiple = relationType === "keyOnly" && sourceColumn?.array === true;
+    relationKind === "n-1" ||
+    relationKind === "keyOnly" ||
+    (relationKind === "foreignKey" && sourceColumn?.unique !== true);
+  const targetMultiple = relationKind === "keyOnly" && sourceColumn?.array === true;
 
   return {
     source: { min: 0, max: sourceMultiple ? "n" : 1 },

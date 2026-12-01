@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { relationKindByType } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
 import type { TailorDbErdSchema } from "./types";
 
@@ -71,6 +72,9 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
   // <script> element early; JSON.parse restores the original characters.
   const schemaJson = JSON.stringify(options.schema).replaceAll("<", "\\u003c");
   const embedScript = `<script type="application/json" id="erd-schema">${schemaJson}</script>`;
+  const relationKindsScript = `\n    <script type="application/json" id="erd-relation-kinds">${JSON.stringify(
+    relationKindByType,
+  )}</script>`;
   const currentSchemaScript =
     options.currentSchema === undefined
       ? ""
@@ -96,7 +100,8 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
     .replace(STYLES_LINK, () => `<style>\n${css}\n</style>`)
     .replace(
       APP_SCRIPT,
-      () => `${embedScript}${currentSchemaScript}${diffScript}\n    ${inlineScript}`,
+      () =>
+        `${embedScript}${relationKindsScript}${currentSchemaScript}${diffScript}\n    ${inlineScript}`,
     );
 }
 
