@@ -14,7 +14,7 @@
     "test:generator:update-expects": "tsx tests/scripts/generate_files.ts expected",
     "test:e2e": "vitest --project e2e",
     "migration:e2e": "tsx tests/scripts/migration_e2e.ts",
-    "migration:check": "bash tests/scripts/check_migrations.sh",
+    "migration:check": "tsx tests/scripts/check_migrations.ts",
     "seed:validate": "tailor seed validate",
     "seed:truncate": "tailor tailordb truncate -a",
     "seed": "tailor seed apply",
