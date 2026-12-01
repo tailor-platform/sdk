@@ -64,6 +64,12 @@ function writeMigrateFile(baseDir: string, migrationNumber: number): void {
   fs.writeFileSync(path.join(migDir, MIGRATE_FILE_NAME), "export async function main() {}");
 }
 
+function installPglite(baseDir: string): void {
+  const pgliteDir = path.join(baseDir, "node_modules", "@electric-sql", "pglite");
+  fs.mkdirSync(pgliteDir, { recursive: true });
+  fs.writeFileSync(path.join(pgliteDir, "package.json"), '{"name":"@electric-sql/pglite"}');
+}
+
 afterAll(() => {
   try {
     fs.rmSync(TEST_MIGRATIONS_BASE, { recursive: true, force: true });
@@ -251,19 +257,90 @@ describe("addMigrationScriptFiles", () => {
     );
   });
 
-  test("throws when every requested test already exists", async () => {
-    setupMigration();
-    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
-    fs.writeFileSync(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME), "// existing pglite test");
+  test.each([
+    {
+      pgliteAvailable: true,
+      tests: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME],
+      error: /Migration tests already exist/,
+    },
+    {
+      pgliteAvailable: false,
+      tests: [MIGRATE_TEST_FILE_NAME],
+      error: /Migration test already exists/,
+    },
+  ])(
+    "throws when every requested file already exists (PGlite installed: $pgliteAvailable)",
+    async ({ pgliteAvailable, tests, error }) => {
+      setupMigration();
+      writeMigrateFile(testDir, 1);
+      fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
+      fs.writeFileSync(migrationFile(DB_PGLITE_SCHEMA_FILE_NAME), "// existing schema");
+      for (const test of tests) fs.writeFileSync(migrationFile(test), "// existing test");
 
-    await expect(
-      addMigrationScriptFiles({
+      await expect(
+        addMigrationScriptFiles({
+          migrationsDir: testDir,
+          migrationNumber: 1,
+          withTest: true,
+          pgliteAvailable,
+        }),
+      ).rejects.toThrow(error);
+    },
+  );
+
+  test.each([
+    { pgliteAvailable: true, tests: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME] },
+    { pgliteAvailable: false, tests: [MIGRATE_TEST_FILE_NAME] },
+  ])(
+    "restores a missing db.pglite.ts when the requested tests already exist (PGlite installed: $pgliteAvailable)",
+    async ({ pgliteAvailable, tests }) => {
+      setupMigration();
+      writeMigrateFile(testDir, 1);
+      fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
+      for (const test of tests) fs.writeFileSync(migrationFile(test), "// existing test");
+
+      const result = await addMigrationScriptFiles({
         migrationsDir: testDir,
         migrationNumber: 1,
         withTest: true,
-        pgliteAvailable: true,
-      }),
-    ).rejects.toThrow(/already exist/);
+        pgliteAvailable,
+      });
+
+      expect(result).toEqual({
+        pgliteSchemaPath: migrationFile(DB_PGLITE_SCHEMA_FILE_NAME),
+        pgliteTestRequested: false,
+      });
+      expect(fs.readFileSync(result.pgliteSchemaPath!, "utf-8")).toContain(
+        "export const pgliteSchema",
+      );
+      for (const test of tests) {
+        expect(fs.readFileSync(migrationFile(test), "utf-8")).toBe("// existing test");
+      }
+    },
+  );
+
+  test("creates migrate.ts when the requested tests exist without it", async () => {
+    setupMigration();
+    fs.writeFileSync(migrationFile(DB_PGLITE_SCHEMA_FILE_NAME), "// existing schema");
+    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
+    fs.writeFileSync(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME), "// existing pglite test");
+
+    const result = await addMigrationScriptFiles({
+      migrationsDir: testDir,
+      migrationNumber: 1,
+      withTest: true,
+      pgliteAvailable: true,
+    });
+
+    expect(result.migratePath).toBe(migrationFile(MIGRATE_FILE_NAME));
+    expect(result.testPath).toBeUndefined();
+    expect(result.pgliteTestPath).toBeUndefined();
+    expect(fs.readFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "utf-8")).toBe(
+      "// existing unit test",
+    );
+    expect(fs.readFileSync(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME), "utf-8")).toBe(
+      "// existing pglite test",
+    );
   });
 
   test("skips the PGlite test when db.pglite.ts could not be generated", async () => {
@@ -447,15 +524,6 @@ describe("addMigrationScriptFiles", () => {
     ).rejects.toThrow(/db\.ts/);
   });
 
-  test("throws when migrate.test.ts already exists", async () => {
-    setupMigration();
-    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing test");
-
-    await expect(
-      addMigrationScriptFiles({ migrationsDir: testDir, migrationNumber: 1, withTest: true }),
-    ).rejects.toThrow(/already exists/);
-  });
-
   test("throws when diff.json does not exist", async () => {
     await expect(
       addMigrationScriptFiles({ migrationsDir: testDir, migrationNumber: 1 }),
@@ -495,6 +563,29 @@ describe("addMigrationScriptFiles", () => {
 
     expect(result.clearedScriptSkip).toBe(true);
     expect(result.testPath).toBe(migrationFile(MIGRATE_TEST_FILE_NAME));
+    expect(loadDiff(migrationFile(DIFF_FILE_NAME)).scriptSkipped).toBeUndefined();
+  });
+
+  test("clears a stale skip record instead of failing when every requested file exists", async () => {
+    setupMigration({
+      hasBreakingChanges: true,
+      requiresMigrationScript: true,
+      scriptSkipped: { reason: "no data", acknowledgedAt: "2026-07-22T00:00:00.000Z" },
+    });
+    writeMigrateFile(testDir, 1);
+    fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
+    fs.writeFileSync(migrationFile(DB_PGLITE_SCHEMA_FILE_NAME), "// existing schema");
+    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
+    fs.writeFileSync(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME), "// existing pglite test");
+
+    const result = await addMigrationScriptFiles({
+      migrationsDir: testDir,
+      migrationNumber: 1,
+      withTest: true,
+      pgliteAvailable: true,
+    });
+
+    expect(result).toEqual({ clearedScriptSkip: true, pgliteTestRequested: false });
     expect(loadDiff(migrationFile(DIFF_FILE_NAME)).scriptSkipped).toBeUndefined();
   });
 });
@@ -710,9 +801,7 @@ describe("script command with an existing migrate.ts", () => {
     const migDir = path.join(testDir, formatMigrationNumber(1));
     fs.writeFileSync(path.join(migDir, DB_TYPES_FILE_NAME), "export interface Database {}\n");
     fs.writeFileSync(path.join(migDir, MIGRATE_TEST_FILE_NAME), "// existing unit test");
-    const pgliteDir = path.join(testDir, "node_modules", "@electric-sql", "pglite");
-    fs.mkdirSync(pgliteDir, { recursive: true });
-    fs.writeFileSync(path.join(pgliteDir, "package.json"), '{"name":"@electric-sql/pglite"}');
+    installPglite(testDir);
 
     const result = await runCommand(scriptCommand, ["0001", "--with-test"]);
 
@@ -952,9 +1041,7 @@ describe("script command results", () => {
     writeMigrateFile(testDir, 1);
     fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
     fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
-    const pgliteDir = path.join(testDir, "node_modules", "@electric-sql", "pglite");
-    fs.mkdirSync(pgliteDir, { recursive: true });
-    fs.writeFileSync(path.join(pgliteDir, "package.json"), '{"name":"@electric-sql/pglite"}');
+    installPglite(testDir);
     using _json = jsonMode();
     using stdout = captureStdout();
 
@@ -967,5 +1054,66 @@ describe("script command results", () => {
       pgliteSchemaError: expect.any(String),
       pgliteTestPath: null,
     });
+  });
+
+  test("reports a restored db.pglite.ts when the tests already exist", async () => {
+    writeInitialSchema(testDir, { User: snapshotType("User") });
+    writeDiffFile(testDir, 1, createMockMigrationDiff());
+    writeMigrateFile(testDir, 1);
+    fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
+    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
+    fs.writeFileSync(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME), "// existing pglite test");
+    installPglite(testDir);
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await runCommand(scriptCommand, ["0001", "--with-test"]);
+
+    expect(result.success).toBe(true);
+    expect(JSON.parse(stdout.output)).toEqual({
+      changed: true,
+      namespace: "tailordb",
+      migrationNumber: 1,
+      migratePath: null,
+      dbTypesPath: null,
+      pgliteSchemaPath: migrationFile(DB_PGLITE_SCHEMA_FILE_NAME),
+      pgliteSchemaError: null,
+      testPath: null,
+      pgliteTestPath: null,
+      clearedScriptSkip: false,
+    });
+    const stderr = vi
+      .mocked(process.stderr.write)
+      .mock.calls.map(([chunk]) => String(chunk))
+      .join("");
+    expect(stderr).toContain("Added PGlite schema");
+  });
+
+  test("reports a restored db.pglite.ts after clearing a stale skip record", async () => {
+    writeInitialSchema(testDir, { User: snapshotType("User") });
+    writeDiffFile(
+      testDir,
+      1,
+      createMockMigrationDiff({
+        hasBreakingChanges: true,
+        requiresMigrationScript: true,
+        scriptSkipped: { reason: "no data", acknowledgedAt: "2026-07-22T00:00:00.000Z" },
+      }),
+    );
+    writeMigrateFile(testDir, 1);
+    fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
+    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
+    fs.writeFileSync(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME), "// existing pglite test");
+    installPglite(testDir);
+
+    const result = await runCommand(scriptCommand, ["0001", "--with-test"]);
+
+    expect(result.success).toBe(true);
+    const stderr = vi
+      .mocked(process.stderr.write)
+      .mock.calls.map(([chunk]) => String(chunk))
+      .join("");
+    expect(stderr).toContain("Cleared the stale script skip record");
+    expect(stderr).toContain(`PGlite schema: ${migrationFile(DB_PGLITE_SCHEMA_FILE_NAME)}`);
   });
 });
