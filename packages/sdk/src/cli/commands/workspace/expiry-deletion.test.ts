@@ -1,4 +1,5 @@
-import * as c from "@toiroakr/chisel/full";
+import * as c from "@toiroakr/chisel";
+import { verify } from "@toiroakr/chisel/full";
 import { describe, expect, test } from "vitest";
 import { type WorkspaceExpiryRead } from "./expiry";
 import {
@@ -46,7 +47,7 @@ describe("decidePruneVerdict", () => {
 
 describe("the expiry deletion invariant", () => {
   test("holds for the model prune runs", () => {
-    expect(c.verify(decideExpiryDeletionImplementation).status).toBe("verified");
+    expect(verify(decideExpiryDeletionImplementation).status).toBe("verified");
   });
 
   test("refutes a model that deletes after a failed read", () => {
@@ -64,18 +65,19 @@ describe("the expiry deletion invariant", () => {
           result: { verdict: "keep", reason: "invalid" },
           effects: [],
         })),
-        recorded: c.model("compare", (read) =>
-          c.choose(
+        recorded: c.model("compare", (read) => ({
+          result: c.choose(
             c.lte(read.expiresAt, read.now),
-            { result: { verdict: "candidate" as const }, effects: [] },
-            { result: { verdict: "keep" as const, reason: "notExpired" as const }, effects: [] },
+            { verdict: "candidate" as const },
+            { verdict: "keep" as const, reason: "notExpired" as const },
           ),
-        ),
+          effects: [],
+        })),
       },
       controls: {},
     });
 
-    expect(c.verify(model).status).toBe("refuted");
+    expect(verify(model).status).toBe("refuted");
   });
 
   test("refutes a model whose comparison is off by one at the reference time", () => {
@@ -93,18 +95,19 @@ describe("the expiry deletion invariant", () => {
           result: { verdict: "keep", reason: "invalid" },
           effects: [],
         })),
-        recorded: c.model("compare", (read) =>
-          c.choose(
+        recorded: c.model("compare", (read) => ({
+          result: c.choose(
             c.lt(read.expiresAt, read.now),
-            { result: { verdict: "candidate" as const }, effects: [] },
-            { result: { verdict: "keep" as const, reason: "notExpired" as const }, effects: [] },
+            { verdict: "candidate" as const },
+            { verdict: "keep" as const, reason: "notExpired" as const },
           ),
-        ),
+          effects: [],
+        })),
       },
       controls: {},
     });
 
-    expect(c.verify(model).status).toBe("refuted");
+    expect(verify(model).status).toBe("refuted");
   });
 
   test("refutes a model that never deletes a workspace whose expiry has passed", () => {
@@ -130,7 +133,7 @@ describe("the expiry deletion invariant", () => {
       controls: {},
     });
 
-    expect(c.verify(model).status).toBe("refuted");
+    expect(verify(model).status).toBe("refuted");
   });
 
   test("does not verify a model whose comparison is inverted", () => {
@@ -148,17 +151,18 @@ describe("the expiry deletion invariant", () => {
           result: { verdict: "keep", reason: "invalid" },
           effects: [],
         })),
-        recorded: c.model("compare", (read) =>
-          c.choose(
+        recorded: c.model("compare", (read) => ({
+          result: c.choose(
             c.gte(read.expiresAt, read.now),
-            { result: { verdict: "candidate" as const }, effects: [] },
-            { result: { verdict: "keep" as const, reason: "notExpired" as const }, effects: [] },
+            { verdict: "candidate" as const },
+            { verdict: "keep" as const, reason: "notExpired" as const },
           ),
-        ),
+          effects: [],
+        })),
       },
       controls: {},
     });
 
-    expect(c.verify(model).status).not.toBe("verified");
+    expect(verify(model).status).not.toBe("verified");
   });
 });
