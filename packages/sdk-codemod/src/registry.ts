@@ -1372,7 +1372,7 @@ export const allCodemods: CodemodPackage[] = [
         before:
           ".hooks({\n  fullAddress: {\n    create: ({ data }) => `${data.postalCode} ${data.address}`,\n    update: ({ data }) => `${data.postalCode} ${data.address}`,\n  },\n})",
         after:
-          ".hooks({\n  create: ({ input }) => ({\n    fullAddress: `${input.postalCode} ${input.address}`,\n  }),\n  update: ({ input }) => ({\n    fullAddress: `${input.postalCode} ${input.address}`,\n  }),\n})",
+          ".hooks({\n  create: ({ input }) => ({\n    fullAddress: `${input.postalCode} ${input.address}`,\n  }),\n  update: ({ input, oldRecord }) => ({\n    fullAddress: `${input.postalCode ?? oldRecord.postalCode} ${input.address ?? oldRecord.address}`,\n  }),\n})",
       },
     ],
     prompt: [

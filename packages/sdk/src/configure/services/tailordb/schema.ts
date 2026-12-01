@@ -601,7 +601,7 @@ export interface TailorDBField<
   /**
    * Add validation functions to the field.
    *
-   * Validators receive `{ value, data, user }` and run after hooks and
+   * Validators receive `{ value }` and run after hooks and
    * built-in type validation; they are skipped when built-in validation
    * fails. For array fields, `value` is the complete array.
    */
