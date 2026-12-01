@@ -128,8 +128,9 @@ function printFailure(error: unknown): void {
 
 /**
  * Run the function now and again whenever its file, a project file the bundle read, or the
- * argument file changes. After the function failed to build, a file added anywhere in the
- * project also runs it again. A change made while a run is in flight starts one more run after it.
+ * argument file changes. After the function failed to build, a file added, changed, or removed
+ * anywhere in the project also runs it again. A change made while a run is in flight starts one
+ * more run after it.
  * @param options - Function to run and its argument file
  * @returns Handle that stops the watch
  */
@@ -230,15 +231,10 @@ export async function startFunctionRunWatch(
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
-  watcher.on("add", (file) => {
+  const onFileEvent = (file: string) => {
     if (watched.has(file) || preparationFailed) schedule();
-  });
-  watcher.on("change", (file) => {
-    if (watched.has(file)) schedule();
-  });
-  watcher.on("unlink", (file) => {
-    if (watched.has(file)) schedule();
-  });
+  };
+  for (const event of ["add", "change", "unlink"] as const) watcher.on(event, onFileEvent);
   watcher.on("error", printFailure);
   await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
 
