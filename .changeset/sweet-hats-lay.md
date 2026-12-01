@@ -2,4 +2,4 @@
 "@tailor-platform/sdk": patch
 ---
 
-Fix `tailor tailordb migration script <number> --with-test` failing with `MIGRATION_TEST_EXISTS` when the requested tests already exist but `db.pglite.ts` or `migrate.ts` is missing: it now writes the missing files. A stale `--no-script` record it clears no longer ends in that error either.
+Fix `tailor tailordb migration script <number> --with-test` failing with `MIGRATION_TEST_EXISTS` when the requested tests already exist but `db.pglite.ts` or `migrate.ts` is missing: it now writes the missing `db.pglite.ts`, or `migrate.ts` with its type files. A run that clears a stale `--no-script` record no longer fails with that error either.

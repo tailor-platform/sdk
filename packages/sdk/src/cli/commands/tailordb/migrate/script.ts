@@ -178,9 +178,10 @@ export function clearMigrationScriptSkipped(diffPath: string): void {
 /**
  * Create migration script files (migrate.ts, db.ts, db.pglite.ts, and optionally
  * migrate.test.ts plus migrate.pglite.test.ts) in an existing migration
- * directory. With withTest, an existing migrate.ts and existing tests are kept,
- * and only the missing ones and a missing db.pglite.ts are written. An existing
- * migrate.ts clears a stale --no-script acknowledgment instead of failing.
+ * directory. With withTest, existing tests are kept and only the missing ones
+ * are added; an existing migrate.ts is kept as well, with only a missing
+ * db.pglite.ts written beside it. An existing migrate.ts clears a stale
+ * --no-script acknowledgment instead of failing.
  * @param {AddMigrationScriptFilesOptions} options - Target migration and file selection
  * @returns {Promise<AddMigrationScriptFilesResult>} Paths of the created files
  */

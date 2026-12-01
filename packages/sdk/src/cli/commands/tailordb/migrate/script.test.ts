@@ -5,7 +5,7 @@ import * as path from "pathe";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/shared/config-loader";
 import { canPrompt } from "#/cli/shared/prompt";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
+import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import {
@@ -29,6 +29,7 @@ import {
 import { createMockMigrationDiff } from "./test-helpers/migration-diff";
 import { snapshotType, writeInitialSchema } from "./test-helpers/schema-fixtures";
 import type { MigrationDiff } from "./diff-calculator";
+import type { SnapshotFieldConfig } from "./snapshot-types";
 
 vi.mock("#/cli/shared/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -237,45 +238,61 @@ describe("addMigrationScriptFiles", () => {
     expect(fs.existsSync(result.pgliteSchemaPath!)).toBe(true);
   });
 
-  test("adds only the missing PGlite test when migrate.test.ts already exists", async () => {
-    setupMigration();
-    writeMigrateFile(testDir, 1);
-    fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
-    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
-
-    const result = await addMigrationScriptFiles({
-      migrationsDir: testDir,
-      migrationNumber: 1,
-      withTest: true,
-      pgliteAvailable: true,
-    });
-
-    expect(result.testPath).toBeUndefined();
-    expect(result.pgliteTestPath).toBe(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME));
-    expect(fs.readFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "utf-8")).toBe(
-      "// existing unit test",
-    );
-  });
-
   test.each([
     {
-      pgliteAvailable: true,
-      tests: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME],
-      error: /Migration tests already exist/,
+      missing: MIGRATE_PGLITE_TEST_FILE_NAME,
+      existing: MIGRATE_TEST_FILE_NAME,
+      added: "pgliteTestPath",
+      kept: "testPath",
     },
     {
-      pgliteAvailable: false,
-      tests: [MIGRATE_TEST_FILE_NAME],
-      error: /Migration test already exists/,
+      missing: MIGRATE_TEST_FILE_NAME,
+      existing: MIGRATE_PGLITE_TEST_FILE_NAME,
+      added: "testPath",
+      kept: "pgliteTestPath",
     },
-  ])(
-    "throws when every requested file already exists (PGlite installed: $pgliteAvailable)",
-    async ({ pgliteAvailable, tests, error }) => {
+  ] as const)(
+    "adds only the missing $missing when the other test already exists",
+    async ({ missing, existing, added, kept }) => {
       setupMigration();
       writeMigrateFile(testDir, 1);
       fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
       fs.writeFileSync(migrationFile(DB_PGLITE_SCHEMA_FILE_NAME), "// existing schema");
-      for (const test of tests) fs.writeFileSync(migrationFile(test), "// existing test");
+      fs.writeFileSync(migrationFile(existing), "// existing test");
+
+      const result = await addMigrationScriptFiles({
+        migrationsDir: testDir,
+        migrationNumber: 1,
+        withTest: true,
+        pgliteAvailable: true,
+      });
+
+      expect(result[added]).toBe(migrationFile(missing));
+      expect(result[kept]).toBeUndefined();
+      expect(result.pgliteSchemaPath).toBeUndefined();
+      expect(fs.readFileSync(migrationFile(existing), "utf-8")).toBe("// existing test");
+    },
+  );
+
+  test.each([
+    {
+      pgliteAvailable: true,
+      testFiles: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME],
+      error: /Migration tests already exist/,
+    },
+    {
+      pgliteAvailable: false,
+      testFiles: [MIGRATE_TEST_FILE_NAME],
+      error: /Migration test already exists/,
+    },
+  ])(
+    "throws when every requested file already exists (PGlite installed: $pgliteAvailable)",
+    async ({ pgliteAvailable, testFiles, error }) => {
+      setupMigration();
+      writeMigrateFile(testDir, 1);
+      fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
+      fs.writeFileSync(migrationFile(DB_PGLITE_SCHEMA_FILE_NAME), "// existing schema");
+      for (const file of testFiles) fs.writeFileSync(migrationFile(file), "// existing test");
 
       await expect(
         addMigrationScriptFiles({
@@ -289,15 +306,15 @@ describe("addMigrationScriptFiles", () => {
   );
 
   test.each([
-    { pgliteAvailable: true, tests: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME] },
-    { pgliteAvailable: false, tests: [MIGRATE_TEST_FILE_NAME] },
+    { pgliteAvailable: true, testFiles: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME] },
+    { pgliteAvailable: false, testFiles: [MIGRATE_TEST_FILE_NAME] },
   ])(
     "restores a missing db.pglite.ts when the requested tests already exist (PGlite installed: $pgliteAvailable)",
-    async ({ pgliteAvailable, tests }) => {
+    async ({ pgliteAvailable, testFiles }) => {
       setupMigration();
       writeMigrateFile(testDir, 1);
       fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
-      for (const test of tests) fs.writeFileSync(migrationFile(test), "// existing test");
+      for (const file of testFiles) fs.writeFileSync(migrationFile(file), "// existing test");
 
       const result = await addMigrationScriptFiles({
         migrationsDir: testDir,
@@ -313,8 +330,8 @@ describe("addMigrationScriptFiles", () => {
       expect(fs.readFileSync(result.pgliteSchemaPath!, "utf-8")).toContain(
         "export const pgliteSchema",
       );
-      for (const test of tests) {
-        expect(fs.readFileSync(migrationFile(test), "utf-8")).toBe("// existing test");
+      for (const file of testFiles) {
+        expect(fs.readFileSync(migrationFile(file), "utf-8")).toBe("// existing test");
       }
     },
   );
@@ -521,7 +538,10 @@ describe("addMigrationScriptFiles", () => {
 
     await expect(
       addMigrationScriptFiles({ migrationsDir: testDir, migrationNumber: 1, withTest: true }),
-    ).rejects.toThrow(/db\.ts/);
+    ).rejects.toMatchObject({
+      code: "GENERATED_TYPES_NOT_FOUND",
+      suggestion: expect.stringContaining("restore db.ts"),
+    });
   });
 
   test("throws when diff.json does not exist", async () => {
@@ -956,7 +976,7 @@ describe("script command results", () => {
       .mocked(process.stderr.write)
       .mock.calls.map(([chunk]) => String(chunk))
       .join("");
-    expect(stderr).toContain("Added migration script");
+    expect(stderr).toContain("Added migration script for migration");
     expect(stderr).not.toContain("Cleared the stale script skip record");
   });
 
@@ -1066,6 +1086,7 @@ describe("script command results", () => {
     installPglite(testDir);
     using _json = jsonMode();
     using stdout = captureStdout();
+    using stderr = captureStderr();
 
     const result = await runCommand(scriptCommand, ["0001", "--with-test"]);
 
@@ -1082,38 +1103,68 @@ describe("script command results", () => {
       pgliteTestPath: null,
       clearedScriptSkip: false,
     });
-    const stderr = vi
-      .mocked(process.stderr.write)
-      .mock.calls.map(([chunk]) => String(chunk))
-      .join("");
-    expect(stderr).toContain("Added PGlite schema");
+    expect(stderr.output).toContain("Added PGlite schema");
   });
 
-  test("reports a restored db.pglite.ts after clearing a stale skip record", async () => {
-    writeInitialSchema(testDir, { User: snapshotType("User") });
-    writeDiffFile(
-      testDir,
-      1,
-      createMockMigrationDiff({
-        hasBreakingChanges: true,
-        requiresMigrationScript: true,
-        scriptSkipped: { reason: "no data", acknowledgedAt: "2026-07-22T00:00:00.000Z" },
-      }),
-    );
-    writeMigrateFile(testDir, 1);
-    fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
-    fs.writeFileSync(migrationFile(MIGRATE_TEST_FILE_NAME), "// existing unit test");
-    fs.writeFileSync(migrationFile(MIGRATE_PGLITE_TEST_FILE_NAME), "// existing pglite test");
-    installPglite(testDir);
+  test.each<{
+    missing: string;
+    fields: Record<string, SnapshotFieldConfig>;
+    existing: string[];
+    expected: string;
+  }>([
+    {
+      missing: "db.pglite.ts",
+      fields: {},
+      existing: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME],
+      expected: "PGlite schema: ",
+    },
+    {
+      missing: "db.pglite.ts of a schema it cannot express",
+      fields: {
+        code: { type: "string", required: true, serial: { start: 1, format: "%d-%d" } },
+      },
+      existing: [MIGRATE_TEST_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME],
+      expected: "PGlite schema skipped: ",
+    },
+    {
+      missing: "migrate.test.ts",
+      fields: {},
+      existing: [DB_PGLITE_SCHEMA_FILE_NAME, MIGRATE_PGLITE_TEST_FILE_NAME],
+      expected: "Migration test: ",
+    },
+    {
+      missing: "migrate.pglite.test.ts",
+      fields: {},
+      existing: [DB_PGLITE_SCHEMA_FILE_NAME, MIGRATE_TEST_FILE_NAME],
+      expected: "PGlite test: ",
+    },
+  ])(
+    "reports the added $missing after clearing a stale skip record",
+    async ({ fields, existing, expected }) => {
+      writeInitialSchema(testDir, {
+        User: { ...snapshotType("User"), fields: { ...snapshotType("User").fields, ...fields } },
+      });
+      writeDiffFile(
+        testDir,
+        1,
+        createMockMigrationDiff({
+          hasBreakingChanges: true,
+          requiresMigrationScript: true,
+          scriptSkipped: { reason: "no data", acknowledgedAt: "2026-07-22T00:00:00.000Z" },
+        }),
+      );
+      writeMigrateFile(testDir, 1);
+      fs.writeFileSync(migrationFile(DB_TYPES_FILE_NAME), "export interface Database {}\n");
+      for (const file of existing) fs.writeFileSync(migrationFile(file), "// existing");
+      installPglite(testDir);
+      using stderr = captureStderr();
 
-    const result = await runCommand(scriptCommand, ["0001", "--with-test"]);
+      const result = await runCommand(scriptCommand, ["0001", "--with-test"]);
 
-    expect(result.success).toBe(true);
-    const stderr = vi
-      .mocked(process.stderr.write)
-      .mock.calls.map(([chunk]) => String(chunk))
-      .join("");
-    expect(stderr).toContain("Cleared the stale script skip record");
-    expect(stderr).toContain(`PGlite schema: ${migrationFile(DB_PGLITE_SCHEMA_FILE_NAME)}`);
-  });
+      expect(result.success).toBe(true);
+      expect(stderr.output).toContain("Cleared the stale script skip record");
+      expect(stderr.output).toContain(expected);
+      expect(stderr.output).not.toContain("Migration script: ");
+    },
+  );
 });
