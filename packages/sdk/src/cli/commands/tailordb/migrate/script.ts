@@ -484,11 +484,10 @@ async function script(options: ScriptOptions): Promise<void> {
   ]
     .filter(Boolean)
     .join(" and ");
-  const target = `for migration ${styles.bold(options.number)} in namespace ${styles.bold(targetNamespace)}`;
   if (added) {
-    logger.success(`Added ${added} ${target}`);
-  } else {
-    logger.warn(`Added no files ${target}`);
+    logger.success(
+      `Added ${added} for migration ${styles.bold(options.number)} in namespace ${styles.bold(targetNamespace)}`,
+    );
   }
   if (result.migratePath) {
     logger.info(`  Migration script: ${result.migratePath}`);

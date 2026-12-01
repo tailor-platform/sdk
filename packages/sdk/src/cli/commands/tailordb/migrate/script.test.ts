@@ -935,7 +935,9 @@ describe("script command with an existing migrate.ts", () => {
     const result = await runCommand(scriptCommand, ["0001", "--with-test"]);
 
     expect(result.success).toBe(true);
+    expect(stderr.join("")).toMatch(/PGlite schema skipped/);
     expect(stderr.join("")).toMatch(/PGlite test skipped/);
+    expect(stderr.join("")).not.toMatch(/Added no files/);
   });
 
   test("warns about the db.pglite.ts it could not restore after clearing a stale skip record without PGlite installed", async () => {
