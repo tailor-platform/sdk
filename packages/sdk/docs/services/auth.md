@@ -158,12 +158,10 @@ body: (context) => {
   const [organizationId, teamId] = context.caller?.attributeList ?? [];
 },
 
-// In TailorDB hooks
-.hooks({
-  field: {
-    create: ({ invoker }) => invoker?.attributeList[0] ?? null, // First UUID from list
-  },
-})
+// In a TailorDB field hook
+organizationId: db.uuid({ optional: true }).hooks({
+  create: ({ invoker }) => invoker?.attributeList[0] ?? null, // First UUID from list
+}),
 ```
 
 ## Machine User Attributes (without userProfile)
@@ -220,6 +218,22 @@ machineUsers: {
 body: (context) => {
   const role = context.caller?.attributes.role;
 },
+
+// In a TailorDB field hook
+category: db.string({ optional: true }).hooks({
+  create: ({ input, invoker }) => input ?? (invoker?.attributes.role === "ADMIN" ? "default" : null),
+}),
+
+// In a TailorDB table validator
+.validate(({ newRecord, oldRecord, invoker }, issues) => {
+  if (
+    newRecord.status === "APPROVED" &&
+    oldRecord?.status !== "APPROVED" &&
+    invoker?.attributes.role !== "ADMIN"
+  ) {
+    issues("status", "Only admins can approve");
+  }
+})
 ```
 
 **attributeList**: Values for fields enabled in `userProfile.attributeList`. Must be an array of valid UUIDs in the same order as declared in userProfile:
@@ -250,21 +264,6 @@ These values are accessible via the runtime principal's `attributeList`:
 body: (context) => {
   const [organizationId, teamId] = context.caller?.attributeList ?? [];
 },
-
-// In TailorDB hooks
-.hooks({
-  field: {
-    create: ({ invoker }) => invoker?.attributes.role === "ADMIN" ? "default" : null,
-  },
-})
-
-// In TailorDB validate
-.validate({
-  field: [
-    ({ invoker }) => invoker?.attributes.role === "ADMIN",
-    "Only admins can set this field",
-  ],
-})
 ```
 
 Machine users are useful for:

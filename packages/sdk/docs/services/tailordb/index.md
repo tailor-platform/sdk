@@ -413,7 +413,9 @@ Field-level and table-level validators must be synchronous: do not use `async`/`
 
 ```typescript
 // value is string[], not string
-db.string({ array: true }).validate(({ value }) => value.length >= 2);
+db.string({ array: true }).validate(({ value }) =>
+  value.length >= 2 ? undefined : "Select at least two",
+);
 ```
 
 #### Field-level Validation
