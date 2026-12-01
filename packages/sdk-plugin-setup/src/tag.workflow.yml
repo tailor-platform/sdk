@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: tailor-tag-guard
-        uses: tailor-platform/actions/tag-guard@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/tag-guard@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           target-branch: "__BRANCH__"
           github-token: ${{ github.token }}
@@ -49,17 +49,17 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/setup@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/install@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           package-manager: __PACKAGE_MANAGER__
       # __ENV_CHECK__
       # __GENERATE_CHECK_START__
       - id: tailor-generate-check
-        uses: tailor-platform/actions/generate-check@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/generate-check@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           package-manager: __PACKAGE_MANAGER__
           # __WORKING_DIRECTORY__
@@ -74,20 +74,20 @@ jobs:
       # __SEED_VALIDATE_END__
       # __PER_APP_SEED_VALIDATE__
       - id: tailor-drift-check
-        uses: tailor-platform/actions/drift-check@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/drift-check@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           package-manager: __PACKAGE_MANAGER__
           fail-on-drift: ${{ vars.TAILOR_PLATFORM_FAIL_ON_DRIFT == 'true' }}
       # __MIGRATION_DRIFT_CHECK_START__
       - id: tailor-migration-drift-check
-        uses: tailor-platform/actions/migration-drift-check@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/migration-drift-check@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           package-manager: __PACKAGE_MANAGER__
           # __WORKING_DIRECTORY__
       # __MIGRATION_DRIFT_CHECK_END__
       # __PER_APP_MIGRATION_DRIFT_CHECK__
       - id: tailor-plan
-        uses: tailor-platform/actions/plan@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/plan@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         # __CONFIG_ENV__
         with:
           workspace-id: ${{ vars.TAILOR_PLATFORM_WORKSPACE_ID }}
@@ -119,16 +119,16 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/setup@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/install@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           package-manager: __PACKAGE_MANAGER__
       # __ENV_CHECK__
       - id: tailor-apply
-        uses: tailor-platform/actions/deploy@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/deploy@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         # __CONFIG_ENV__
         with:
           workspace-id: ${{ vars.TAILOR_PLATFORM_WORKSPACE_ID }}
@@ -158,7 +158,7 @@ jobs:
           fi
       - id: tailor-notify
         if: always() && steps.tailor-slack-prereq.outputs.ready == 'true'
-        uses: tailor-platform/actions/notify@bf9462aff2d5047f752558a56e0d443d0138adf0 # v2.10.0
+        uses: tailor-platform/actions/notify@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
         with:
           provider: slack
           status: ${{ job.status }}
