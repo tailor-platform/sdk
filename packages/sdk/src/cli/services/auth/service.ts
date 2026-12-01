@@ -1,4 +1,4 @@
-import { type TailorDBService } from "#/cli/services/tailordb/service";
+import { type TailorDBService, tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
 import { configIssuesError } from "#/cli/shared/validation-errors";
 import { type FlatIssue } from "#/cli/shared/zod-issues";
 import { type AuthConfigSchema } from "#/parser/service/auth/index";
@@ -66,17 +66,13 @@ export function createAuthService(
         });
 
       await Promise.all(tailorDBServices.map((tailordb) => tailordb.loadTypes()));
-      const namespacesDefining = (typeName: string) =>
-        tailorDBServices
-          .filter((service) => Object.hasOwn(service.types, typeName))
-          .map((service) => service.namespace);
 
       const tableIssues: FlatIssue[] = [];
       const checkLocalTable = (namespace: string, typeName: string, path: FlatIssue["path"]) => {
         if (!tailorDBServices.some((service) => service.namespace === namespace)) {
           return;
         }
-        const definingNamespaces = namespacesDefining(typeName);
+        const definingNamespaces = tailorDBNamespacesDefining(tailorDBServices, typeName);
         if (!definingNamespaces.includes(namespace)) {
           const elsewhere =
             definingNamespaces.length > 0 ? `, only in ${definingNamespaces.join(", ")}` : "";
@@ -102,7 +98,7 @@ export function createAuthService(
           );
         }
 
-        const definingNamespaces = namespacesDefining(typeName);
+        const definingNamespaces = tailorDBNamespacesDefining(tailorDBServices, typeName);
         if (definingNamespaces.length > 1) {
           throw invalidConfig(
             [

@@ -82,7 +82,7 @@ describe("defineWorkspaceServices", () => {
   });
 
   test("defines one Auth service per auth, each resolving its user profile, and every IdP", async () => {
-    // Inside the package, so the table files' `@tailor-platform/sdk` imports resolve to its build.
+    // Inside the package, so the table files can resolve `@tailor-platform/sdk`.
     tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
     fs.mkdirSync(path.join(tmpDir, "people"));
     for (const name of ["Employee", "Partner"]) {
@@ -277,7 +277,7 @@ describe("defineAuth parse wiring", () => {
       ...defineConfig({
         name: "testApp",
         // A single TailorDB namespace ("main"). Without the fix the explicit
-        // namespace is stripped by parse and auto-resolution falls back to "main".
+        // namespace is stripped by parse and auto-resolution rejects "User", which "main" lacks.
         db: { main: { files: [] } },
         auth: defineAuth("my-auth", {
           userProfile: {

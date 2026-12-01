@@ -42,19 +42,19 @@ async function resolvedNamespace(
   return auth.userProfile?.namespace;
 }
 
-describe("createAuthService userProfile namespace", () => {
-  const sharedNamespaces = [
-    tailorDBService("shop-db", ["Customer", "Order"]),
-    tailorDBService("crm-db", ["Customer"]),
-  ];
-  const usersAndAudit = [
-    tailorDBService("users-db", ["Customer"]),
-    tailorDBService("audit-db", ["AuditLog"]),
-  ];
+const sharedNamespaces = () => [
+  tailorDBService("shop-db", ["Customer", "Order"]),
+  tailorDBService("crm-db", ["Customer"]),
+];
+const usersAndAudit = () => [
+  tailorDBService("users-db", ["Customer"]),
+  tailorDBService("audit-db", ["AuditLog"]),
+];
 
+describe("createAuthService userProfile namespace", () => {
   test("asks for userProfile.namespace when several namespaces define the table", async () => {
     await expect(
-      resolvedNamespace(authConfig({ userProfile: userProfile() }), sharedNamespaces),
+      resolvedNamespace(authConfig({ userProfile: userProfile() }), sharedNamespaces()),
     ).rejects.toMatchObject({
       context: {
         issues: [
@@ -71,7 +71,7 @@ describe("createAuthService userProfile namespace", () => {
     await expect(
       resolvedNamespace(
         authConfig({ userProfile: userProfile({ namespace: "crm-db" }) }),
-        sharedNamespaces,
+        sharedNamespaces(),
       ),
     ).resolves.toBe("crm-db");
   });
@@ -80,7 +80,7 @@ describe("createAuthService userProfile namespace", () => {
     await expect(
       resolvedNamespace(
         authConfig({ userProfile: userProfile({ namespace: "audit-db" }) }),
-        usersAndAudit,
+        usersAndAudit(),
       ),
     ).rejects.toMatchObject({
       code: "CONFIG_INVALID",
@@ -129,6 +129,12 @@ describe("createAuthService userProfile namespace", () => {
       resolvedNamespace(authConfig({ userProfile: userProfile() }), [], ["shared-db"]),
     ).resolves.toBe("shared-db");
   });
+
+  test("looks the table up when local namespaces sit beside a sole external one", async () => {
+    await expect(
+      resolvedNamespace(authConfig({ userProfile: userProfile() }), usersAndAudit(), ["shared-db"]),
+    ).resolves.toBe("users-db");
+  });
 });
 
 describe("createAuthService table references", () => {
@@ -136,16 +142,14 @@ describe("createAuthService table references", () => {
     const config = authConfig({
       tenantProvider: { namespace: "audit-db", type: "Tenant", signatureField: "signature" },
       scim: {
-        resources: [{ name: "User", tailorDBNamespace: "audit-db", tailorDBType: "Customer" }],
+        resources: [
+          { name: "User", tailorDBNamespace: "users-db", tailorDBType: "Customer" },
+          { name: "Auditor", tailorDBNamespace: "audit-db", tailorDBType: "Customer" },
+        ],
       },
     });
 
-    await expect(
-      resolvedNamespace(config, [
-        tailorDBService("users-db", ["Customer"]),
-        tailorDBService("audit-db", ["AuditLog"]),
-      ]),
-    ).rejects.toMatchObject({
+    await expect(resolvedNamespace(config, usersAndAudit())).rejects.toMatchObject({
       code: "CONFIG_INVALID",
       context: {
         issues: [
@@ -154,7 +158,7 @@ describe("createAuthService table references", () => {
             message: 'Type "Tenant" is not defined in TailorDB namespace "audit-db"',
           },
           {
-            path: ["auth", "corp-auth", "scim", "resources", 0, "tailorDBType"],
+            path: ["auth", "corp-auth", "scim", "resources", 1, "tailorDBType"],
             message:
               'Type "Customer" is not defined in TailorDB namespace "audit-db", only in users-db',
           },
