@@ -456,7 +456,7 @@ snapshots:
 				"globals": "17.14.0",
 				"inflection": "3.0.2",
 				"kysely": "0.29.9",
-				"lines-db": "0.19.3",
+				"lines-db": "0.19.4",
 				"mime-types": "3.0.2",
 				"open": "11.0.4",
 				"oxc-parser": "0.160.0",
@@ -551,7 +551,7 @@ snapshots:
 			"dependencies": {
 				"@lines-db/studio": "0.16.7",
 				"@politty/zod": "0.7.8",
-				"lines-db": "0.19.3",
+				"lines-db": "0.19.4",
 				"open": "11.0.4",
 				"pathe": "2.0.3",
 				"pkg-types": "2.4.0",
@@ -2070,7 +2070,7 @@ snapshots:
 			"peerDependencies": {
 				"lines-db": {
 					"specifier": "^0.19.2",
-					"version": "0.19.3",
+					"version": "0.19.4",
 				},
 				"typescript": {
 					"specifier": ">=5 <7 || >=7.1.0-0",
@@ -6251,8 +6251,8 @@ snapshots:
 			},
 		},
 
-		"lines-db@0.19.3": {
-			"integrity": "sha512-AgPn5pjalNu0A35eht/uSaHM/hto+uMspujqGtAsqOidM7iG9OQry0zK89HcW5NApn/EQqe7QRfXvRgnAFjuJw==",
+		"lines-db@0.19.4": {
+			"integrity": "sha512-WTvO5VWh9OsFiN0uV8VV9+mu0R+iyL6Pr30GPBv+3nL92no31+pzXx0yhMXsjj51FSO0BxVZfCIVKKOIwQxiww==",
 			"engines": {"node": ">=22.18.0"},
 			"hasBin": true,
 			"peerDependencies": {
