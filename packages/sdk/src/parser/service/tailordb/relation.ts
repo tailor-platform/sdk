@@ -8,7 +8,7 @@ import type { TailorDBTypeRaw as TailorDBTypeSchemaOutput } from "#/types/tailor
 import type { UnionToTuple } from "type-fest";
 
 // Runtime copy of RelationKindByType: the parser imports configure only type-only.
-/** The relation kind (`1-1`, `n-1`, or `keyOnly`) of each type a `relation()` accepts. */
+/** The relation kind (`1-1`, `n-1`, or `keyOnly`) of each type that `.relation()` accepts. */
 export const relationKindByType: RelationKindByType = {
   "1-1": "1-1",
   oneToOne: "1-1",

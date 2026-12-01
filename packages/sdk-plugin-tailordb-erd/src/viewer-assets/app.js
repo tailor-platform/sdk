@@ -287,7 +287,7 @@ function embeddedCurrentSchema() {
   return embeddedJson("erd-current-schema");
 }
 
-const relationKindByType = embeddedJson("erd-relation-kinds") ?? {};
+const relationKindByType = embeddedJson("erd-relation-kinds");
 
 // Re-fetch the served HTML and extract its embedded schema. Used by watch mode
 // to pick up rebuilds without a separate schema.json.
