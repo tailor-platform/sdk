@@ -334,10 +334,10 @@ jobs:
             | tail -n 1)
 
           if [ -n "$REVIEW_ID" ]; then
-            gh api --method PUT "repos/$REPO/pulls/$PR_NUMBER/reviews/$REVIEW_ID" \
+            gh api --silent --method PUT "repos/$REPO/pulls/$PR_NUMBER/reviews/$REVIEW_ID" \
               -F body=@"$REVIEW_BODY_FILE"
           else
-            gh api --method POST "repos/$REPO/pulls/$PR_NUMBER/reviews" \
+            gh api --silent --method POST "repos/$REPO/pulls/$PR_NUMBER/reviews" \
               -f event=COMMENT \
               -F body=@"$REVIEW_BODY_FILE"
           fi

@@ -65,7 +65,7 @@ for path in "${resolved_paths[@]}"; do
   base64 <"$path" | tr -d '\n' >"$content_file"
   sha="$(gh api "repos/${GITHUB_REPOSITORY}/contents/${path}?ref=${PR_BRANCH}" -q .sha)"
 
-  gh api "repos/${GITHUB_REPOSITORY}/contents/${path}" \
+  gh api --silent "repos/${GITHUB_REPOSITORY}/contents/${path}" \
     -X PUT \
     -f message="chore: resolve pending release version in ${path}" \
     -F content=@"$content_file" \
