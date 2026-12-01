@@ -95,6 +95,37 @@ export const otherJob = brand({ name: 1, start: () => {}, body: () => {} }, "wor
       },
     },
     {
+      case: "an unbranded default-exported workflow whose names the deploy rejects",
+      source: `
+export default {
+  name: "order_sync",
+  mainJob: { name: "processOrder", start: () => {}, body: () => {} },
+};
+`,
+      expected: {
+        code: "DEFINITION_INVALID",
+        message: expect.stringMatching(/^Invalid workflow:\n {2}- name: must be 3-63 /),
+        context: {
+          kind: "workflow",
+          exportName: "default",
+          issues: [{ path: ["name"] }, { path: ["mainJob", "name"] }],
+        },
+      },
+    },
+    {
+      case: "an unbranded job whose name the deploy rejects",
+      source: `
+export const processOrder = { name: "processOrder", start: () => {}, body: () => {} };
+`,
+      expected: {
+        code: "DEFINITION_INVALID",
+        message: expect.stringMatching(
+          /^Invalid workflow job `processOrder`:\n {2}- name: must be 3-63 /,
+        ),
+        context: { kind: "workflow-job", exportName: "processOrder", issues: [{ path: ["name"] }] },
+      },
+    },
+    {
       case: "a workflow under a named export",
       source: `
 export const mainJob = brand({ name: "main-job", start: () => {}, body: () => {} }, "workflow-job");

@@ -94,7 +94,8 @@ interface CreateWorkflowJobConfig<Name extends string, I, O> {
  * result of another function call. The build cannot see through that indirection to find
  * the job, and fails instead of silently leaving it out.
  * @param config - Job configuration with name and body function.
- * @param config.name - Unique job name across the project. Must be a string literal.
+ * @param config.name - Unique job name across the project. Must be a string literal of
+ * 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.
  * @param config.body - Function that processes the job input. Must be an inline function
  * expression, not a reference to a separately-defined function.
  * @returns A WorkflowJob that can be started from other jobs.

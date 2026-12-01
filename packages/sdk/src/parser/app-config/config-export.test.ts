@@ -9,6 +9,9 @@ const partnerIdp = { name: "partner-idp", clients: ["web"] };
 const workspace = (value: object) => brandValue({ ...value }, "workspace-config");
 const app = (value: object) => brandValue({ ...value }, "app-config");
 
+const RESOURCE_NAME_MESSAGE =
+  "must be 3-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
+
 function issuesOf(value: unknown) {
   const result = parseConfigExport(value);
   if (result.success) throw new Error("expected the config to be rejected");
@@ -16,6 +19,16 @@ function issuesOf(value: unknown) {
 }
 
 describe("parseConfigExport", () => {
+  test("leaves the names of Auth services and IdPs a defineConfig config defines to their own checks", () => {
+    const result = parseConfigExport({
+      name: "my-app",
+      auth: { name: "Corp_Auth", machineUsers: {} },
+      idp: [{ name: "Corp_IdP", clients: [] }],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
   test("parses an unbranded default export as a defineConfig config", () => {
     const result = parseConfigExport({ name: "my-app" });
 
@@ -342,6 +355,59 @@ describe("parseConfigExport", () => {
           message: `'auth.env' overrides "OTHER", which the root 'env' does not declare.`,
         },
       ],
+    },
+    {
+      name: "TailorDB and resolver namespaces the deploy rejects in defineConfig, external included",
+      value: {
+        name: "my-app",
+        db: { db: { files: [] }, "main-db": { files: [] }, Shared_DB: { external: true } },
+        resolver: { My_API: { files: [] }, "ext-api": { external: true } },
+      },
+      issues: [
+        ["db", "db"],
+        ["db", "Shared_DB"],
+        ["resolver", "My_API"],
+      ].map((path) => ({ path, message: RESOURCE_NAME_MESSAGE })),
+    },
+    {
+      name: "external Auth service and IdP names the deploy rejects in defineConfig",
+      value: {
+        name: "my-app",
+        auth: { name: "Corp_Auth", external: true },
+        idp: [
+          { name: "corp-idp", external: true },
+          { name: "ab", external: true },
+        ],
+      },
+      issues: [
+        ["auth", "name"],
+        ["idp", 1, "name"],
+      ].map((path) => ({ path, message: RESOURCE_NAME_MESSAGE })),
+    },
+    {
+      name: "a single external IdP name the deploy rejects in defineConfig",
+      value: { name: "my-app", idp: { name: "Corp_IdP", external: true } },
+      issues: [{ path: ["idp", "name"], message: RESOURCE_NAME_MESSAGE }],
+    },
+    {
+      name: "TailorDB and resolver namespaces the deploy rejects in defineApp",
+      value: app({ name: "shop", db: { db: { files: [] } }, resolver: { My_API: { files: [] } } }),
+      issues: [
+        ["db", "db"],
+        ["resolver", "My_API"],
+      ].map((path) => ({ path, message: RESOURCE_NAME_MESSAGE })),
+    },
+    {
+      name: "TailorDB and resolver namespaces the deploy rejects in defineWorkspace",
+      value: workspace({
+        db: { db: { files: [] } },
+        resolver: { My_API: { files: [] } },
+        apps: {},
+      }),
+      issues: [
+        ["db", "db"],
+        ["resolver", "My_API"],
+      ].map((path) => ({ path, message: RESOURCE_NAME_MESSAGE })),
     },
   ])("rejects $name", ({ value, issues }) => {
     expect(issuesOf(value)).toEqual(issues);
