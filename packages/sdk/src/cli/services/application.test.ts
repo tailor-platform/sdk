@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import { pathToFileURL } from "node:url";
 import { Code, ConnectError } from "@connectrpc/connect";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
@@ -7,6 +6,7 @@ import { loadConfig, loadConfigFile } from "#/cli/shared/config-loader";
 import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
 import { errorToJson } from "#/cli/shared/error-json";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { brandedDefault, loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
 import { defineConfig, definePlugins } from "#/configure/config/index";
@@ -1515,9 +1515,7 @@ export default createWorkflow({ name: "caller-workflow", mainJob: callerJob });
 });
 
 async function runHook(dir: string, code: string | undefined): Promise<unknown> {
-  const bundleFile = path.join(dir, `hook-${Math.random().toString(36).slice(2)}.mjs`);
-  fs.writeFileSync(bundleFile, assertDefined(code, "hook bundle missing"));
-  const { main } = await import(pathToFileURL(bundleFile).href);
+  const main = await importBundleMain({ dir, code: assertDefined(code, "hook bundle missing") });
   return main({ claims: {}, idpConfigName: "idp" });
 }
 

@@ -25,6 +25,7 @@ import {
 import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli, tryCli } from "./cli";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
@@ -122,8 +123,7 @@ export type user = typeof user;
 
     const nodeModulesDir = path.join(tempDir, "node_modules");
     const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
-    fs.mkdirSync(tailorPlatformDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(tailorPlatformDir, "sdk"));
+    linkSdk(tempDir);
     const sdkNodeModules = path.join(sdkRoot, "node_modules");
     fs.symlinkSync(path.join(sdkNodeModules, "kysely"), path.join(nodeModulesDir, "kysely"));
     fs.symlinkSync(

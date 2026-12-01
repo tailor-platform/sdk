@@ -16,6 +16,7 @@ import {
 } from "../src/cli/commands/tailordb/migrate/types";
 import { initOperatorClient, isNotFoundError, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, type CliResult, cliTestTimeout, runCli, tryCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
@@ -183,8 +184,7 @@ export class MigrationWorkspace {
     // Module resolution for migration script bundling.
     const nodeModulesDir = path.join(this.tempDir, "node_modules");
     const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
-    fs.mkdirSync(tailorPlatformDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(tailorPlatformDir, "sdk"));
+    linkSdk(this.tempDir);
 
     // In the pnpm workspace these live in the monorepo root node_modules.
     const monorepoNodeModules = path.join(sdkRoot, "../..", "node_modules");

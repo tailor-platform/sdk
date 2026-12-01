@@ -16,17 +16,14 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, test, expect, aroundAll, vi } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { deploy } from "../src/cli/commands/deploy/deploy";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { logger } from "../src/cli/shared/logger";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const testRunId = Date.now().toString(36);
 const testAppName = `e2e-test-${testRunId}`;
@@ -57,13 +54,9 @@ describe("E2E: Service deletion order", () => {
     process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
 
     // Create temp directory and symlink @tailor-platform/sdk for module resolution
-    const sdkRoot = path.resolve(__dirname, "..");
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-test-"));
     trackTempDir(tempDir);
-
-    const nodeModulesDir = path.join(tempDir, "node_modules", "@tailor-platform");
-    fs.mkdirSync(nodeModulesDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(nodeModulesDir, "sdk"));
+    linkSdk(tempDir);
 
     await runSuite();
   }, 120000); // 2 minute timeout for workspace creation
@@ -652,12 +645,9 @@ describe("E2E: static website env reference created in the same deploy", () => {
       e2eWorkspaceName(testRunId, { suffix: "static-env" }),
     );
 
-    const sdkRoot = path.resolve(__dirname, "..");
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-static-env-"));
     trackTempDir(tempDir);
-    const nodeModulesDir = path.join(tempDir, "node_modules", "@tailor-platform");
-    fs.mkdirSync(nodeModulesDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(nodeModulesDir, "sdk"));
+    linkSdk(tempDir);
 
     await runSuite();
   }, 120000);

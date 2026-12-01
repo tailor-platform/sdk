@@ -20,6 +20,7 @@ import {
 } from "../src/cli/commands/tailordb/migrate/snapshot";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli, type CliResult } from "./cli";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
 
@@ -128,8 +129,7 @@ export type legacy = typeof legacy;
 
     const nodeModulesDir = path.join(tempDir, "node_modules");
     const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
-    fs.mkdirSync(tailorPlatformDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(tailorPlatformDir, "sdk"));
+    linkSdk(tempDir);
     const sdkNodeModules = path.join(sdkRoot, "node_modules");
     fs.symlinkSync(path.join(sdkNodeModules, "kysely"), path.join(nodeModulesDir, "kysely"));
     fs.symlinkSync(

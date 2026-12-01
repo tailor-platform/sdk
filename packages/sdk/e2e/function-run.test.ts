@@ -34,6 +34,7 @@ import { detectFunctionType } from "../src/cli/commands/function/detect";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { executeScript, type ScriptExecutionResult } from "../src/cli/shared/script-executor";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
@@ -154,9 +155,7 @@ describe("E2E: function run", { concurrent: false }, () => {
 
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "function-run-e2e-"));
       trackTempDir(tempDir);
-      const tailorPlatformDir = path.join(tempDir, "node_modules", "@tailor-platform");
-      fs.mkdirSync(tailorPlatformDir, { recursive: true });
-      fs.symlinkSync(sdkRoot, path.join(tailorPlatformDir, "sdk"));
+      linkSdk(tempDir);
       const configPath = writeFixtureConfig(tempDir);
 
       await runCli(["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"], {

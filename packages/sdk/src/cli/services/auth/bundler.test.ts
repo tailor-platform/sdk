@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
-import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { bundleAuthHooks } from "./bundler";
@@ -64,12 +64,13 @@ export default {
       baseDir: path.dirname(configFile),
     });
 
-    const bundleFile = path.join(path.dirname(configFile), "hook.mjs");
-    fs.writeFileSync(
-      bundleFile,
-      assertDefined(bundled.get("auth-hook--admin-auth--before-login"), "hook bundle missing"),
-    );
-    const { main } = await import(pathToFileURL(bundleFile).href);
+    const main = await importBundleMain({
+      dir: path.dirname(configFile),
+      code: assertDefined(
+        bundled.get("auth-hook--admin-auth--before-login"),
+        "hook bundle missing",
+      ),
+    });
     await expect(main({ claims: {} })).resolves.toEqual({
       name: "admin-auth",
       env: { REGION: "jp" },
