@@ -33,7 +33,11 @@ import {
   type NamespaceWithMigrations,
 } from "./config";
 import { parseMigrationNumberArg } from "./migration-number";
-import { tryWritePgliteSchemaFile, writeMigrationTypeFiles } from "./pglite-schema-generator";
+import {
+  generateMigrationPgliteSchema,
+  tryWritePgliteSchemaFile,
+  writeMigrationTypeFiles,
+} from "./pglite-schema-generator";
 import { analyzeMigrationScript } from "./script-form";
 import {
   formatMigrationNumber,
@@ -229,16 +233,11 @@ export async function addMigrationScriptFiles(
   const pgliteSchemaPath = getMigrationFilePath(migrationsDir, migrationNumber, "pgliteSchema");
   // Existing tests are kept; only the requested ones that are missing are added.
   const writeUnitTest = withTest && !fs.existsSync(testPath);
-  const pgliteTestRequested = withTest && pgliteAvailable && !fs.existsSync(pgliteTestPath);
+  const pgliteTestExists = fs.existsSync(pgliteTestPath);
+  const pgliteTestRequested = withTest && pgliteAvailable && !pgliteTestExists;
   const pgliteSchemaMissing = withTest && !fs.existsSync(pgliteSchemaPath);
-  if (
-    withTest &&
-    migrateExists &&
-    !result.clearedScriptSkip &&
-    !writeUnitTest &&
-    !pgliteTestRequested &&
-    !pgliteSchemaMissing
-  ) {
+  const addsOnlyPgliteFiles = migrateExists && !result.clearedScriptSkip && !writeUnitTest;
+  if (addsOnlyPgliteFiles && !pgliteTestRequested && !pgliteSchemaMissing) {
     throw CLIError({
       code: "MIGRATION_TEST_EXISTS",
       message: pgliteAvailable
@@ -271,6 +270,22 @@ export async function addMigrationScriptFiles(
       message: `Could not reconstruct previous schema for migration ${label}.`,
       suggestion: `Make sure migration ${INITIAL_SCHEMA_NUMBER} exists.`,
     });
+  }
+
+  const pgliteSchemaRequired = pgliteSchemaMissing && (pgliteTestExists || addsOnlyPgliteFiles);
+  if (pgliteSchemaRequired && previousSnapshot) {
+    try {
+      generateMigrationPgliteSchema(previousSnapshot, diff);
+    } catch (error) {
+      throw CLIError({
+        code: "MIGRATION_PGLITE_SCHEMA_UNSUPPORTED",
+        message: `Could not generate ${pgliteSchemaPath}: ${error instanceof Error ? error.message : String(error)}`,
+        suggestion: pgliteTestExists
+          ? "migrate.pglite.test.ts imports ./db.pglite; write db.pglite.ts by hand or delete migrate.pglite.test.ts."
+          : undefined,
+        cause: error,
+      });
+    }
   }
 
   const scriptKind = migrateExists ? analyzeMigrationScript(migratePath).kind : "steps";
