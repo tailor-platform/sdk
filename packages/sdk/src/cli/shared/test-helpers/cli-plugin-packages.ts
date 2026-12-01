@@ -35,7 +35,7 @@ function binEntry(packageDir: string, name: string, binPath: string): string {
  * @returns Each `tailor-<slug>` bin with its package and the source module it runs
  */
 export function cliPluginPackages(): CliPluginPackage[] {
-  return globSync("packages/*/package.json", { cwd: repoRoot }).flatMap((file) => {
+  const plugins = globSync("packages/*/package.json", { cwd: repoRoot }).flatMap((file) => {
     const packageDir = path.join(repoRoot, path.dirname(file));
     const { name, bin } = JSON.parse(readFileSync(path.join(repoRoot, file), "utf8")) as {
       name: string;
@@ -53,4 +53,6 @@ export function cliPluginPackages(): CliPluginPackage[] {
         : [],
     );
   });
+  if (plugins.length === 0) throw internalError(`no tailor-<slug> bin in ${repoRoot}/packages`);
+  return plugins;
 }
