@@ -56,7 +56,9 @@ describe("createAuthService userProfile namespace", () => {
     await expect(
       resolvedNamespace(authConfig({ userProfile: userProfile() }), sharedNamespaces()),
     ).rejects.toMatchObject({
+      suggestion: "Set `userProfile.namespace` to the namespace that owns the user profile table.",
       context: {
+        exportName: "default",
         issues: [
           {
             path: ["auth", "corp-auth", "userProfile", "namespace"],
@@ -84,6 +86,8 @@ describe("createAuthService userProfile namespace", () => {
       ),
     ).rejects.toMatchObject({
       code: "CONFIG_INVALID",
+      suggestion:
+        "Set each namespace to the TailorDB namespace that defines the table, or define the table in that namespace.",
       context: {
         issues: [
           {
@@ -106,13 +110,21 @@ describe("createAuthService userProfile namespace", () => {
     ).resolves.toBe("shared-db");
   });
 
-  test("rejects a sole local namespace that does not define the table", async () => {
+  test.each([
+    { case: "a sole local namespace", local: ["audit-db"], external: [] },
+    { case: "no namespace", local: [], external: [] },
+    { case: "several external namespaces", local: [], external: ["shared-db", "partner-db"] },
+  ])("rejects $case that does not define the table", async ({ local, external }) => {
     await expect(
-      resolvedNamespace(authConfig({ userProfile: userProfile() }), [
-        tailorDBService("audit-db", ["AuditLog"]),
-      ]),
+      resolvedNamespace(
+        authConfig({ userProfile: userProfile() }),
+        local.map((namespace) => tailorDBService(namespace, ["AuditLog"])),
+        external,
+      ),
     ).rejects.toMatchObject({
       code: "CONFIG_INVALID",
+      suggestion:
+        "Define the type in a TailorDB namespace of this config, or set `userProfile.namespace` to the namespace that owns it.",
       context: {
         issues: [
           {
@@ -149,7 +161,9 @@ describe("createAuthService table references", () => {
       },
     });
 
-    await expect(resolvedNamespace(config, usersAndAudit())).rejects.toMatchObject({
+    await expect(
+      resolvedNamespace(config, [...usersAndAudit(), tailorDBService("crm-db", ["Customer"])]),
+    ).rejects.toMatchObject({
       code: "CONFIG_INVALID",
       context: {
         issues: [
@@ -160,7 +174,7 @@ describe("createAuthService table references", () => {
           {
             path: ["auth", "corp-auth", "scim", "resources", 1, "tailorDBType"],
             message:
-              'Type "Customer" is not defined in TailorDB namespace "audit-db", only in users-db',
+              'Type "Customer" is not defined in TailorDB namespace "audit-db", only in users-db, crm-db',
           },
         ],
       },
