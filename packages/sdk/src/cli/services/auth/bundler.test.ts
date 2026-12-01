@@ -193,6 +193,90 @@ export default {
     expect(code).not.toContain("process.env.TAILOR_APP_LOG_LEVEL");
   });
 
+  test("rejects a config that reads process at the top level, since the hook bundle includes the whole config", async () => {
+    const configFile = writeConfig(`
+const handler = async ({ claims }) => ({ claims });
+
+export const apiKey = process.env.API_KEY;
+
+export default {
+  auth: { hooks: { beforeLogin: { handler } } },
+};
+`);
+
+    await expect(
+      bundleAuthHooks({
+        configPath: configFile,
+        authName: "my-auth",
+        baseDir: path.dirname(configFile),
+      }),
+    ).rejects.toThrow(
+      expect.objectContaining({
+        code: "FORBIDDEN_RUNTIME_GLOBAL",
+        message: expect.stringContaining(
+          'Auth hook "my-auth" references a global unavailable in the Tailor Platform runtime: process',
+        ),
+        details: expect.stringContaining("tailor.config.ts"),
+      }),
+    );
+  });
+
+  test("bundles a config that reads process only behind a typeof check", async () => {
+    const configFile = writeConfig(`
+const handler = async ({ claims }) => ({ claims });
+
+export const apiKey = typeof process === "undefined" ? undefined : process.env.API_KEY;
+
+export default {
+  auth: { hooks: { beforeLogin: { handler } } },
+};
+`);
+
+    const bundled = await bundleAuthHooks({
+      configPath: configFile,
+      authName: "my-auth",
+      baseDir: path.dirname(configFile),
+    });
+
+    expect(bundled.get("auth-hook--my-auth--before-login")).toBeDefined();
+  });
+
+  test("allows an installed package's forbidden global only when allowedRuntimeGlobals names it", async () => {
+    const configFile = writeConfig(`
+import { encode } from "auth-buffer-lib";
+
+const handler = async ({ claims }) => ({ claims, encoded: encode("hi") });
+
+export default {
+  auth: { hooks: { beforeLogin: { handler } } },
+};
+`);
+    const libDir = path.join(path.dirname(configFile), "node_modules", "auth-buffer-lib");
+    fs.mkdirSync(libDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(libDir, "package.json"),
+      JSON.stringify({ name: "auth-buffer-lib", type: "module", main: "index.js" }),
+    );
+    fs.writeFileSync(
+      path.join(libDir, "index.js"),
+      "export const encode = (text) => Buffer.from(text).toString('base64');\n",
+    );
+    const options = {
+      configPath: configFile,
+      authName: "my-auth",
+      baseDir: path.dirname(configFile),
+    };
+
+    await expect(bundleAuthHooks(options)).rejects.toThrow(
+      expect.objectContaining({ details: expect.stringContaining("auth-buffer-lib") }),
+    );
+    const bundled = await bundleAuthHooks({
+      ...options,
+      allowedRuntimeGlobals: { "auth-buffer-lib": ["Buffer"] },
+    });
+    expect(bundled.get("auth-hook--my-auth--before-login")).toContain("base64");
+  });
+
   test("uses the passed baseDir rather than deriving one from the config file's own directory", async () => {
     const configFile = writeConfig();
     const baseDir = makeTempDir("auth-bundler-basedir-");

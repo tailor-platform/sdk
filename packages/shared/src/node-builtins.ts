@@ -42,7 +42,7 @@ const SUGGESTIONS: Record<string, string> = {
 // message below instead of a targeted one.
 const GLOBAL_SUGGESTIONS: Record<string, string> = {
   process:
-    "Use `defineConfig({ env })` and the `env` argument passed into the body function instead.",
+    "Read it behind a `typeof process` check, and use the `env` argument passed into the body function for values set in `defineConfig({ env })`.",
   Buffer: "Use Uint8Array or ArrayBuffer instead.",
   global: "Use globalThis instead.",
   __dirname: "File system paths are not available in the Tailor Platform runtime.",
