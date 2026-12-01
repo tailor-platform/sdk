@@ -21,7 +21,7 @@ export const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
     clause.always("only an expired expiry yields a candidate", (read, answer) =>
-      read.state.$eq("expired").$or(answer.verdict.$eq("keep")),
+      c.or(c.eq(read.state, "expired"), c.eq(answer.verdict, "keep")),
     ),
   ],
 });
