@@ -38,7 +38,7 @@ import {
 } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
 import { omitUndefined } from "#/utils/omit-undefined";
-import { applicationOwner, buildMetaRequest, sdkNameLabelKey } from "../label";
+import { applicationOwner, resourceTrn, sdkNameLabelKey } from "../label";
 import { tailorDBPlanResultContext } from "../test-helpers/plan-results";
 import { logMigrationPlanNotices } from "./migration-validation";
 import {
@@ -77,21 +77,9 @@ import type {
   TailorDBType_TypeSettingSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
-// Mock label.ts
-vi.mock("../label", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("../label")>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:tailordb:test",
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 vi.mock("#/cli/commands/tailordb/migrate/bundler", () => ({
   bundleMigrationScript: vi.fn(async () => ({ bundledCode: "" })),
@@ -525,17 +513,13 @@ describe("planTailorDB (service level)", () => {
       const client = createMockClient([{ name: "my-tailordb", label: appName }]);
       const application = createMockApplication([createMockTailorDBService("my-tailordb")]);
       const desiredLabels = { "sdk-name": appName, "sdk-version": "v1-0-0", "sdk-app-id": "app-1" };
-      vi.mocked(buildMetaRequest).mockImplementationOnce(async ({ trn }) => ({
-        trn,
-        labels: desiredLabels,
-      }));
 
       const result = await planTailorDB({
         client,
         workspaceId,
         application,
         applications: [],
-        owner: appOwner,
+        owner: applicationOwner({ name: appName, id: "1" }),
         forRemoval: false,
         config: mockConfig,
         noSchemaCheck: true,
@@ -551,7 +535,7 @@ describe("planTailorDB (service level)", () => {
       const client = createMockClient([]);
       const application = createMockApplication([createMockTailorDBService("my-tailordb")]);
 
-      await planTailorDB({
+      const result = await planTailorDB({
         client,
         workspaceId,
         application,
@@ -576,12 +560,12 @@ describe("planTailorDB (service level)", () => {
         noSchemaCheck: true,
       });
 
-      expect(buildMetaRequest).toHaveBeenCalledWith(
-        expect.objectContaining({
-          trn: expect.stringMatching(/:tailordb:my-tailordb$/),
-          onApps: ["shop", "admin"],
-        }),
-      );
+      const [create] = result.changeSet.service.creates;
+      expect(create!.metaRequest).toMatchObject({
+        trn: resourceTrn(workspaceId, "tailordb", "my-tailordb"),
+        labels: { "sdk-on-app-shop": "", "sdk-on-app-admin": "" },
+      });
+      expect(create!.metaRequest.labels).not.toHaveProperty("sdk-on-app-landing");
     });
 
     test("reports an unmanaged service with its resource type and label", async () => {

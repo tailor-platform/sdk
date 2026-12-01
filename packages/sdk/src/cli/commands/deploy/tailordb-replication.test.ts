@@ -20,16 +20,9 @@ import type { TailorDBReplicationDestination } from "#/types/tailordb-replicatio
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
-vi.mock("./label", async (importOriginal) => {
-  const original = await importOriginal<Record<string, unknown>>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async ({ trn }: { trn: string }) => ({
-      trn,
-      labels: { "sdk-name": "shop", "sdk-version": "v1-0-0" },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 const workspaceId = "test-workspace";
 
