@@ -11,10 +11,11 @@ describe("customer create hook", () => {
       email: "customer@example.com",
       country: "USA",
       postalCode: "12345",
+      city: "Los Angeles",
       fullAddress: "placeholder",
       state: "California",
     });
 
-    expect(record).toMatchObject({ fullAddress: "12345" });
+    expect(record).toMatchObject({ fullAddress: "12345 Los Angeles" });
   });
 });

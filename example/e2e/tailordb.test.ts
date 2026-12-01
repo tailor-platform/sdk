@@ -589,6 +589,7 @@ describe("dataplane", () => {
               email: "customer-${randomUUID()}@example.com"
               country: "USA"
               postalCode: "12345"
+              city: "Los Angeles"
               fullAddress: "placeholder"
               state: "California"
             }
@@ -615,7 +616,7 @@ describe("dataplane", () => {
       const updateResult = await graphQLClient.rawRequest(updateCustomer);
       expect(updateResult.errors).toBeUndefined();
       expect(updateResult.data).toEqual({
-        updateCustomer: { fullAddress: "67890" },
+        updateCustomer: { fullAddress: "67890 Los Angeles" },
       });
     });
   });
