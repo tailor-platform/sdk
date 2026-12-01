@@ -579,6 +579,45 @@ describe("dataplane", () => {
         },
       });
     });
+
+    test("custom update hook leaves out address components the record lacks", async () => {
+      const createCustomer = gql`
+        mutation {
+          createCustomer(
+            input: {
+              name: "customer"
+              email: "customer-${randomUUID()}@example.com"
+              country: "USA"
+              postalCode: "12345"
+              fullAddress: "placeholder"
+              state: "California"
+            }
+          ) {
+            id
+          }
+        }
+      `;
+      const createResult = await graphQLClient.rawRequest<{
+        createCustomer: { id: string };
+      }>(createCustomer);
+      expect(createResult.errors).toBeUndefined();
+
+      const updateCustomer = gql`
+        mutation {
+          updateCustomer(
+            id: "${createResult.data.createCustomer.id}"
+            input: { postalCode: "67890" }
+          ) {
+            fullAddress
+          }
+        }
+      `;
+      const updateResult = await graphQLClient.rawRequest(updateCustomer);
+      expect(updateResult.errors).toBeUndefined();
+      expect(updateResult.data).toEqual({
+        updateCustomer: { fullAddress: "67890" },
+      });
+    });
   });
 
   describe("validation", async () => {
