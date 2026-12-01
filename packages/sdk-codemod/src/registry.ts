@@ -1396,6 +1396,8 @@ export const allCodemods: CodemodPackage[] = [
       "- Create hooks do not receive `oldRecord`; update hooks receive `oldRecord` (always non-null)",
       "- Update hooks' `input` holds only the fields the update sets; read any other field as",
       "  `input.<field> ?? oldRecord.<field>`",
+      "- `??` also falls back to the old value when the update sets the field to `null`; for a field the",
+      '  update may clear, test the key instead: `"<field>" in input ? input.<field> : oldRecord.<field>`',
       "- Return an object with only the fields to override; unmentioned fields are unchanged",
       "",
       "Migration steps for each `.hooks()` call on a `db.type()`:",
