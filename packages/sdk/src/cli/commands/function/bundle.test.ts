@@ -188,7 +188,7 @@ export function main() {
 }
 `,
         detected,
-        { inlineSourcemap: false, logLevel: "WARN" },
+        { inlineSourcemap: false, bundleLogLevel: "WARN" },
       );
 
       expect(result.bundledCode).not.toContain("console.debug");
