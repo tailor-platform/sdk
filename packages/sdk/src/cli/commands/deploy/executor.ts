@@ -13,6 +13,7 @@ import {
   type ExecutorTriggerEventConfigSchema,
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
 import { type ApplicationEnv, type OperatorClient } from "#/cli/shared/client";
 import { type CLIError, internalError, locatedCLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
@@ -301,15 +302,6 @@ export function formatExecutorChangeEntries(
   );
 }
 
-function tailorDBNamespacesDefining(
-  application: Readonly<Pick<ConfigServices, "tailorDBServices">>,
-  tableName: string,
-): string[] {
-  return application.tailorDBServices
-    .filter((service) => Object.hasOwn(service.types, tableName))
-    .map((service) => service.namespace);
-}
-
 function resolverNamespacesDefining(
   application: Readonly<Pick<ConfigServices, "resolverServices">>,
   resolverName: string,
@@ -352,7 +344,7 @@ export function localTailorDBTriggerNamespace(
   trigger: TailorDBTriggerTarget,
 ): string | undefined {
   return pickLocalNamespace(
-    tailorDBNamespacesDefining(application, trigger.tableName),
+    tailorDBNamespacesDefining(application.tailorDBServices, trigger.tableName),
     trigger.namespace,
     "none",
   );
@@ -508,7 +500,7 @@ function resolveTailorDBNamespace(
     resource: { executor, label: "TailorDB table", name: trigger.tableName },
     namedNamespace: trigger.namespace,
     localNamespaces: application.tailorDBServices.map((service) => service.namespace),
-    definingNamespaces: tailorDBNamespacesDefining(application, trigger.tableName),
+    definingNamespaces: tailorDBNamespacesDefining(application.tailorDBServices, trigger.tableName),
     whenSeveral: "none",
     sameRunNamespaces,
   });
