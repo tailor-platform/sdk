@@ -2,6 +2,7 @@
 paths:
   - "packages/sdk/src/cli/**/*.ts"
   - "packages/sdk-plugin-*/src/**/*.ts"
+  - "packages/shared/src/plugin-error.ts"
 ---
 
 # CLI Logging Guidelines
@@ -173,5 +174,6 @@ you raise, which also puts the file in `context.file`; the `cli/shared/validatio
 factories, `atUserModule()`, `withSourceLocation()`), and its `message` leaves the file out: the
 printers put `<file>[:<line>]: ` before the message through `locatedMessage()`.
 
-The terminal error printer is the `cleanup` in `cli/main.ts`, and the `cleanup` of each CLI plugin
-(`packages/sdk-plugin-{seed,setup,tailordb-erd,studio}`) mirrors it; change them together.
+The terminal error printer is the `cleanup` in `cli/main.ts`, and `reportPluginError()`
+(`packages/shared/src/plugin-error.ts`), which every CLI plugin's `cleanup` calls, mirrors it; change
+them together.

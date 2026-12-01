@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { reportPluginError } from "./plugin-error";
 
-function output(jsonMode = false, verbose = false) {
+function output(jsonMode = false, verbose = false, message: unknown = "config.ts: failed") {
   const lines: string[] = [];
   const annotations: unknown[] = [];
   return {
@@ -10,17 +10,15 @@ function output(jsonMode = false, verbose = false) {
     logger: {
       jsonMode,
       verbose,
-      log: (message: string) => lines.push(message),
-      error: (message: string) => lines.push(message),
-      debug: (message: string) => {
-        if (verbose) lines.push(message);
+      log: (line: string) => lines.push(line),
+      error: (line: string) => lines.push(line),
+      debug: (line: string) => {
+        if (verbose) lines.push(line);
       },
     },
-    locatedMessage: (error: Error) => error.message,
-    serializeError: (_error: unknown, options: { includeStack: boolean }) =>
-      JSON.stringify({
-        error: { message: "failed", ...(options.includeStack && { stack: "trace" }) },
-      }),
+    errorToJson: (_error: unknown, options?: { includeStack?: boolean }) => ({
+      error: { message, ...(options?.includeStack && { stack: "trace" }) },
+    }),
     annotateTerminalError: (error: unknown, options: { jsonMode: boolean }) =>
       annotations.push({ error, ...options }),
   };
@@ -31,8 +29,14 @@ describe("plugin errors", () => {
     const target = output(true, true);
     const error = Object.assign(new Error("failed"), { format: () => "custom report" });
     reportPluginError(error, target);
-    expect(target.lines).toEqual(['{"error":{"message":"failed","stack":"trace"}}']);
+    expect(target.lines).toEqual(['{"error":{"message":"config.ts: failed","stack":"trace"}}']);
     expect(target.annotations).toEqual([{ error, jsonMode: true }]);
+  });
+
+  test("leaves the stack out of JSON by default", () => {
+    const target = output(true);
+    reportPluginError(new Error("failed"), target);
+    expect(target.lines).toEqual(['{"error":{"message":"config.ts: failed"}}']);
   });
 
   test("keeps formatted details and a verbose stack for human output", () => {
@@ -49,19 +53,27 @@ describe("plugin errors", () => {
   });
 
   test.each([
-    [new Error("failed"), "failed"],
-    ["failure", "Unknown error: failure"],
-  ])("prints plain errors without a stack by default: %s", (error, expected) => {
+    ["a plain error", new Error("failed")],
+    [
+      "an error whose format returns a non-string",
+      Object.assign(new Error("failed"), { format: () => ({ _errors: [] }) }),
+    ],
+  ])("prints the message of the JSON envelope for %s", (_, error) => {
     const target = output();
     reportPluginError(error, target);
-    expect(target.lines).toEqual([expected]);
+    expect(target.lines).toEqual(["config.ts: failed"]);
   });
 
-  test("falls back to the located message when format returns a non-string", () => {
-    const target = { ...output(), locatedMessage: () => "config.ts: failed" };
-    const error = Object.assign(new Error("failed"), { format: () => ({ _errors: [] }) });
-    reportPluginError(error, target);
-    expect(target.lines).toEqual(["config.ts: failed"]);
+  test("falls back to the error's own message when the envelope has no string message", () => {
+    const target = output(false, false, null);
+    reportPluginError(new Error("failed"), target);
+    expect(target.lines).toEqual(["failed"]);
+  });
+
+  test("prints a non-error value as unknown", () => {
+    const target = output();
+    reportPluginError("failure", target);
+    expect(target.lines).toEqual(["Unknown error: failure"]);
   });
 
   test("does not report successful cleanup", () => {
