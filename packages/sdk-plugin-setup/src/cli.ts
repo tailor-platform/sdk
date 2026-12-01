@@ -9,6 +9,7 @@ import {
   loadEnvFilesFromArgv,
   logger,
   runMain,
+  styles,
 } from "@tailor-platform/sdk/cli";
 import { reportPluginError } from "@tailor-platform/shared/plugin-error";
 import * as path from "pathe";
@@ -32,5 +33,6 @@ void runMain(mainCommand, {
   globalArgs: z.strictObject(createCommonArgs()),
   displayErrors: false,
   setup: () => loadEnvFilesFromArgv(process.argv.slice(2)),
-  cleanup: ({ error }) => reportPluginError(error, { logger, errorToJson, annotateTerminalError }),
+  cleanup: ({ error }) =>
+    reportPluginError(error, { logger, styles, errorToJson, annotateTerminalError }),
 });

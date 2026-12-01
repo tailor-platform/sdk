@@ -11,7 +11,7 @@ import {
   logger,
   arg,
 } from "@tailor-platform/sdk/cli";
-import { locatedMessage } from "@tailor-platform/shared/plugin-error";
+import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { watch, type FSWatcher } from "chokidar";
 import { lookup as lookupMime } from "mime-types";
 import open from "open";
@@ -402,7 +402,9 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
       logger.error("Failed to rebuild ERD schema. Serving the last successful build.", {
         mode: "stream",
       });
-      logger.error(error instanceof Error ? locatedMessage(error, errorToJson) : String(error));
+      logger.error(
+        error instanceof Error ? envelopeText(error, errorToJson).message : String(error),
+      );
     } finally {
       rebuilding = false;
       if (pending) {

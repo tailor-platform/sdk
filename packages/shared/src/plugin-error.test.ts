@@ -5,12 +5,14 @@ interface OutputOptions {
   jsonMode?: boolean;
   verbose?: boolean;
   message?: unknown;
+  suggestion?: string;
 }
 
 function output({
   jsonMode = false,
   verbose = false,
   message = "config.ts: failed",
+  suggestion,
 }: OutputOptions = {}) {
   const lines: string[] = [];
   const annotations: unknown[] = [];
@@ -26,11 +28,18 @@ function output({
         if (verbose) lines.push(line);
       },
     },
+    styles: { info: (text: string) => `<${text}>` },
     errorToJson: (_error: unknown, options?: { includeStack?: boolean }) => ({
-      error: { message, ...(options?.includeStack && { stack: "trace" }) },
+      error: {
+        message,
+        ...(suggestion && { suggestion }),
+        ...(options?.includeStack && { stack: "trace" }),
+      },
     }),
-    annotateTerminalError: (error: unknown, options: { jsonMode: boolean }) =>
-      annotations.push({ error, ...options }),
+    annotateTerminalError: (
+      error: unknown,
+      options: { jsonMode: boolean; suggestion?: string | undefined },
+    ) => annotations.push({ error, ...options }),
   };
 }
 
@@ -49,8 +58,8 @@ describe("plugin errors", () => {
     expect(target.lines).toEqual(['{"error":{"message":"config.ts: failed"}}']);
   });
 
-  test("keeps formatted details and a verbose stack for human output", () => {
-    const target = output({ verbose: true });
+  test("keeps formatted details and a verbose stack, without the envelope's suggestion, for human output", () => {
+    const target = output({ verbose: true, suggestion: "Check the profile." });
     const error = Object.assign(new Error("failed"), {
       format(this: Error) {
         return `${this.message}: details`;
@@ -72,6 +81,20 @@ describe("plugin errors", () => {
     const target = output();
     reportPluginError(error, target);
     expect(target.lines).toEqual(["config.ts: failed"]);
+  });
+
+  test("prints and annotates the suggestion of a plain error after its message", () => {
+    const target = output({ verbose: true, suggestion: "Check the profile." });
+    const error = Object.assign(new Error("failed"), { stack: "trace" });
+    reportPluginError(error, target);
+    expect(target.lines).toEqual([
+      "config.ts: failed",
+      "  <Suggestion:> Check the profile.",
+      "\nStack trace:\ntrace",
+    ]);
+    expect(target.annotations).toEqual([
+      { error, jsonMode: false, suggestion: "Check the profile." },
+    ]);
   });
 
   test("falls back to the error's own message when the envelope has no string message", () => {

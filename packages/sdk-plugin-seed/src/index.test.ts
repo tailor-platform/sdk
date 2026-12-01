@@ -37,6 +37,17 @@ function throwingConfig(thrown = 'new Error("config is broken")') {
   return { configPath, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+function typeOnlyImportConfig() {
+  const dir = mkdtempSync(path.join(tmpdir(), "seed-type-only-import-"));
+  const configPath = path.join(dir, "tailor.config.ts");
+  writeFileSync(path.join(dir, "types.ts"), "export type Name = string;\n");
+  writeFileSync(
+    configPath,
+    'import { Name } from "./types.ts";\nexport default { name: "app" as Name };\n',
+  );
+  return { configPath, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
 describe("seed CLI JSON errors", () => {
   test(
     "serializes a missing configuration error",
@@ -164,6 +175,28 @@ describe("seed CLI JSON errors", () => {
         `✖ ${located}`,
         `::error title=Error::${located}`,
       ]);
+    },
+    CLI_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "prints and annotates the suggestion of a plain error",
+    () => {
+      using tmp = typeOnlyImportConfig();
+      const file = path.relative(packageRoot, tmp.configPath);
+      const located = `${file}: The requested module './types.ts' does not provide an export named 'Name'`;
+      const suggestion = "If 'Name' is a type, import it with `import type`";
+
+      const result = runCli(["validate", "--config", tmp.configPath], { GITHUB_ACTIONS: "true" });
+
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      const lines = result.stderr.trim().split(/\r?\n/);
+      expect(lines).toHaveLength(3);
+      const [printed, suggestionLine, annotation] = lines;
+      expect(printed).toBe(`✖ ${located}`);
+      expect(suggestionLine).toContain(`  Suggestion: ${suggestion}`);
+      expect(annotation).toContain(`::${located}%0ASuggestion: ${suggestion}`);
     },
     CLI_TEST_TIMEOUT_MS,
   );
