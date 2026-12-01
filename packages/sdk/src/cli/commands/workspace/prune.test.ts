@@ -1045,6 +1045,38 @@ describe("workspace prune command", () => {
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
     });
 
+    test.for([
+      ["notExpired", "1 workspace(s) have not expired and 0 record no expiry"],
+      ["unset", "0 workspace(s) have not expired and 1 record no expiry"],
+    ] as const)(
+      "counts a workspace the decision keeps as %s by the reason it gives",
+      async ([reason, expected]) => {
+        const target = workspace("ws-counted", { createdAt: hoursAgo(1) });
+        stubClient([target], { [target.id]: hoursAgo(1) });
+        vi.mocked(decidePruneVerdict).mockReturnValueOnce({ verdict: "keep", reason });
+
+        await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A, "--yes"]);
+
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining(expected));
+      },
+    );
+
+    test("stops rather than misreport a workspace whose kept reason does not fit its read", async () => {
+      const target = workspace("ws-misfit", { createdAt: hoursAgo(1) });
+      const client = stubClient([target], { [target.id]: hoursAgo(1) });
+      vi.mocked(decidePruneVerdict).mockReturnValueOnce({ verdict: "keep", reason: "invalid" });
+
+      const result = await runCommand(pruneCommand, [
+        "--expired",
+        "--organization-root",
+        ORG_A,
+        "--yes",
+      ]);
+
+      expect(result.success).toBe(false);
+      expect(client.deleteWorkspace).not.toHaveBeenCalled();
+    });
+
     test("asks the decision again just before deleting, and obeys a keep", async () => {
       const target = workspace("ws-asked-twice", { createdAt: hoursAgo(1) });
       const client = stubClient([target], { [target.id]: hoursAgo(1) });

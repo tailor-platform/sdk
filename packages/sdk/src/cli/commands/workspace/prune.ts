@@ -6,7 +6,7 @@ import { confirmationArgs } from "#/cli/shared/args";
 import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
 import { defineAppCommand } from "#/cli/shared/command";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError, errorSummary, indentContinuation } from "#/cli/shared/errors";
+import { CLIError, errorSummary, indentContinuation, internalError } from "#/cli/shared/errors";
 import { formatTimestamp } from "#/cli/shared/format";
 import { logger } from "#/cli/shared/logger";
 import { profileNameSchema } from "#/cli/shared/profile-name";
@@ -14,7 +14,7 @@ import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
 import ml from "#/utils/multiline";
 import { ageArg, parseAge } from "./age";
-import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "./expiry";
+import { fetchWorkspaceExpiry, type WorkspaceExpiryRead } from "./expiry";
 import { decidePruneVerdict } from "./expiry-deletion";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import {
@@ -194,37 +194,35 @@ async function partitionByExpiry(
 
   const partition: ExpiryPartition = { expired: [], pending: [], unset: [], unreadable: [] };
   for (const { workspace, result } of results) {
-    if (decidePruneVerdict(result, now).verdict === "candidate") {
+    const verdict = decidePruneVerdict(result, now);
+    if (verdict.verdict === "candidate") {
       partition.expired.push(workspace);
       continue;
     }
-    if ("error" in result) {
-      partition.unreadable.push({ workspace, reason: errorSummary(result.error) });
-      continue;
+    switch (verdict.reason) {
+      case "notExpired":
+        partition.pending.push(workspace);
+        break;
+      case "unset":
+        partition.unset.push(workspace);
+        break;
+      case "readFailed":
+      case "invalid":
+        partition.unreadable.push({ workspace, reason: unreadableReason(result) });
+        break;
     }
-    recordKeptExpiryState(partition, workspace, result.expiry);
   }
   return partition;
 }
 
-function recordKeptExpiryState(
-  partition: ExpiryPartition,
-  workspace: Workspace,
-  expiry: WorkspaceExpiry,
-): void {
-  switch (expiry.state) {
-    case "recorded":
-      partition.pending.push(workspace);
-      return;
-    case "unset":
-      partition.unset.push(workspace);
-      return;
-    case "invalid":
-      partition.unreadable.push({
-        workspace,
-        reason: `recorded expiry "${expiry.value}" is not a value this CLI wrote`,
-      });
+function unreadableReason(read: WorkspaceExpiryRead): string {
+  if ("error" in read) return errorSummary(read.error);
+  if (read.expiry.state === "invalid") {
+    return `recorded expiry "${read.expiry.value}" is not a value this CLI wrote`;
   }
+  throw internalError(
+    `The prune decision kept a workspace as unreadable, but its expiry read is ${read.expiry.state}.`,
+  );
 }
 
 async function fetchAllWorkspaces(client: OperatorClient): Promise<Workspace[]> {
