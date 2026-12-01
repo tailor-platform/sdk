@@ -1,11 +1,12 @@
 import * as fs from "node:fs";
-import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
+import { injectMocks } from "#/vitest/mock";
 import { bundleForRun, type ResolvedMachineUser } from "./bundle";
 import type { DetectedFunction } from "./detect";
 import type * as pkgTypes from "pkg-types";
@@ -66,12 +67,10 @@ describe("bundleForRun", () => {
     });
   }
 
-  async function expectMainExport(fileName: string, bundledCode: string) {
-    const tempFile = path.join(testDir, fileName);
-    fs.writeFileSync(tempFile, bundledCode);
-    const mod = await import(pathToFileURL(tempFile).href);
-    expect(typeof mod.main).toBe("function");
-    return mod as { main: (input: unknown) => Promise<unknown> };
+  async function expectMainExport(bundledCode: string) {
+    const main = await importBundleMain({ dir: testDir, code: bundledCode });
+    expect(typeof main).toBe("function");
+    return main;
   }
 
   describe("plain function", () => {
@@ -106,7 +105,7 @@ export default function(input: any) {
       expect(result.scriptName).toBe("test-run--fn.js");
       expect(result.bundledCode).toContain("main");
       expect(result.bundledCode).toContain("export");
-      await expectMainExport("verify-plain.mjs", result.bundledCode);
+      await expectMainExport(result.bundledCode);
     });
 
     test("folds the gate of the kysely plugin's temporal option in what it bundles", async () => {
@@ -170,7 +169,7 @@ export function main(input: any) {
       expect(result.scriptName).toBe("test-run--named-main.js");
       expect(result.bundledCode).toContain("main");
       expect(result.bundledCode).toContain("export");
-      await expectMainExport("verify-named-main.mjs", result.bundledCode);
+      await expectMainExport(result.bundledCode);
     });
 
     test("drops console calls below the configured logLevel", async () => {
@@ -534,7 +533,7 @@ export default {
       expect(result.scriptName).toBe("test-run--test-executor.js");
       expect(result.bundledCode).toContain("main");
       expect(result.bundledCode).toContain("export");
-      await expectMainExport("verify-executor.mjs", result.bundledCode);
+      await expectMainExport(result.bundledCode);
     });
 
     test("embeds machine user as actor context", async () => {
@@ -589,7 +588,7 @@ export default {
       expect(result.scriptName).toBe("test-run--my-job.js");
       expect(result.bundledCode).toContain("main");
       expect(result.bundledCode).toContain("https://example.com");
-      await expectMainExport("verify-workflow.mjs", result.bundledCode);
+      await expectMainExport(result.bundledCode);
     });
 
     test.each(["main", "input", "env", "invoker", "fallbackInvoker", "tailor"])(
@@ -607,19 +606,14 @@ export const ${exportName} = {
           detected,
           { env: { APP_URL: "https://example.com" } },
         );
-        vi.stubGlobal("tailor", { context: { getInvoker: () => null } });
+        using _mocks = injectMocks(globalThis);
+        const main = await expectMainExport(result.bundledCode);
 
-        try {
-          const mod = await expectMainExport("verify-workflow-export-name.mjs", result.bundledCode);
-
-          await expect(mod.main({ a: 1 })).resolves.toEqual({
-            input: { a: 1 },
-            env: { APP_URL: "https://example.com" },
-            invokerId: defaultMachineUser.id,
-          });
-        } finally {
-          vi.unstubAllGlobals();
-        }
+        await expect(main({ a: 1 })).resolves.toEqual({
+          input: { a: 1 },
+          env: { APP_URL: "https://example.com" },
+          invokerId: defaultMachineUser.id,
+        });
       },
     );
   });

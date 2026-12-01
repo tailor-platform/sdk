@@ -12,6 +12,7 @@ import { aroundAll, describe, expect, test } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { initOperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
@@ -37,9 +38,7 @@ describe("E2E: redeploying an unchanged config", { concurrent: false }, () => {
     trackTempDir(projectDir);
     fs.cpSync(fixtureDir, projectDir, { recursive: true });
     fs.writeFileSync(path.join(projectDir, "package.json"), JSON.stringify({ type: "module" }));
-    const scopeDir = path.join(projectDir, "node_modules", "@tailor-platform");
-    fs.mkdirSync(scopeDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(scopeDir, "sdk"));
+    linkSdk(projectDir);
 
     await runSuite();
   }, WORKSPACE_CREATION_ALLOWANCE_MS);

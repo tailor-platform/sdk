@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { describe, expect, test, aroundEach, aroundAll, vi } from "vitest";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { bundleMigrationScript, bundleMigrationSteps, bundleSingleStepMigration } from "./bundler";
 import type * as pkgTypes from "pkg-types";
 
@@ -292,10 +293,8 @@ describe("bundleMigrationSteps", () => {
     };
     globals.__migrationEvents = [];
 
-    const bundlePath = path.join(testDir, "bundle.mjs");
-    fs.writeFileSync(bundlePath, result.bundledCode);
-    const module = (await import(/* @vite-ignore */ bundlePath)) as { main: BundledMain };
-    return { main: module.main, record };
+    const main = await importBundleMain({ dir: testDir, code: result.bundledCode });
+    return { main, record };
   }
 
   const STEPS = `{
@@ -493,12 +492,8 @@ export const steps = {
     };
     globals.__migrationEvents = [];
 
-    const bundlePath = path.join(testDir, "bundle.mjs");
-    fs.writeFileSync(bundlePath, result.bundledCode);
-    const module = (await import(/* @vite-ignore */ bundlePath)) as {
-      main: (input: unknown) => Promise<unknown>;
-    };
-    return { main: module.main, record };
+    const main = await importBundleMain({ dir: testDir, code: result.bundledCode });
+    return { main, record };
   }
 
   test("folds the recorded date default into the bundle", async () => {
