@@ -58,8 +58,8 @@ describe("plugin errors", () => {
     expect(target.lines).toEqual(['{"error":{"message":"config.ts: failed"}}']);
   });
 
-  test("keeps formatted details and a verbose stack for human output", () => {
-    const target = output({ verbose: true });
+  test("keeps formatted details and a verbose stack, without the envelope's suggestion, for human output", () => {
+    const target = output({ verbose: true, suggestion: "Check the profile." });
     const error = Object.assign(new Error("failed"), {
       format(this: Error) {
         return `${this.message}: details`;
@@ -95,14 +95,6 @@ describe("plugin errors", () => {
     expect(target.annotations).toEqual([
       { error, jsonMode: false, suggestion: "Check the profile." },
     ]);
-  });
-
-  test("leaves the suggestion to the report of an error with its own format", () => {
-    const target = output({ suggestion: "Check the profile." });
-    const error = Object.assign(new Error("failed"), { format: () => "custom report" });
-    reportPluginError(error, target);
-    expect(target.lines).toEqual(["custom report"]);
-    expect(target.annotations).toEqual([{ error, jsonMode: false }]);
   });
 
   test("falls back to the error's own message when the envelope has no string message", () => {

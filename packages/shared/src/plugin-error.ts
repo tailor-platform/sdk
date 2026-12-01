@@ -28,16 +28,12 @@ function formattedText(error: unknown): string | undefined {
 }
 
 /**
- * Prefix a failure's message with the file it points at, as the host CLI prints it.
+ * Read the message and suggestion the host CLI prints for a failure.
  * @param error - Failure to print
  * @param errorToJson - The host CLI's `errorToJson`
- * @returns The message of the failure's JSON error envelope
+ * @returns The located message and suggestion of the failure's JSON error envelope
  */
-export function locatedMessage(error: Error, errorToJson: ErrorToJson): string {
-  return envelopeText(error, errorToJson).message;
-}
-
-function envelopeText(
+export function envelopeText(
   error: Error,
   errorToJson: ErrorToJson,
 ): { message: string; suggestion: string | undefined } {

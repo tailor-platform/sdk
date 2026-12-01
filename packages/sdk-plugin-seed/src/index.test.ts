@@ -190,7 +190,10 @@ describe("seed CLI JSON errors", () => {
       const result = runCli(["validate", "--config", tmp.configPath], { GITHUB_ACTIONS: "true" });
 
       expect(result.status).toBe(1);
-      const [printed, suggestionLine, annotation] = result.stderr.trim().split(/\r?\n/);
+      expect(result.stdout).toBe("");
+      const lines = result.stderr.trim().split(/\r?\n/);
+      expect(lines).toHaveLength(3);
+      const [printed, suggestionLine, annotation] = lines;
       expect(printed).toBe(`✖ ${located}`);
       expect(suggestionLine).toContain(`  Suggestion: ${suggestion}`);
       expect(annotation).toContain(`::${located}%0ASuggestion: ${suggestion}`);
