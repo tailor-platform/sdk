@@ -33,6 +33,14 @@ describe("isPruneCandidate", () => {
   test.for(reads)("for %s answers %s", ([, read, expected]) => {
     expect(isPruneCandidate(read)).toBe(expected);
   });
+
+  test("names the prune decision when the expiry read does not fit the model", () => {
+    const malformed = { expiry: { state: "expired" } } as unknown as WorkspaceExpiryRead;
+
+    expect(() => isPruneCandidate(malformed)).toThrow(
+      /prune decision.*\$\.expiresAt: Expected a valid Date/s,
+    );
+  });
 });
 
 test("only an expired expiry can make a workspace a deletion candidate", () => {

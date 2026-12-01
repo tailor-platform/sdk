@@ -1,4 +1,5 @@
 import * as c from "@toiroakr/chisel";
+import { internalError } from "#/cli/shared/errors";
 import type { WorkspaceExpiryRead } from "./expiry";
 
 const ExpiryRead = c.variants("state", {
@@ -52,5 +53,12 @@ export const decideExpiryDeletionImplementation = c.implement(decideExpiryDeleti
  */
 export function isPruneCandidate(read: WorkspaceExpiryRead): boolean {
   const input = "error" in read ? ({ state: "readFailed" } as const) : read.expiry;
-  return c.performSync(decideExpiryDeletionImplementation, input).result.verdict === "candidate";
+  try {
+    return c.performSync(decideExpiryDeletionImplementation, input).result.verdict === "candidate";
+  } catch (error) {
+    throw internalError(
+      `The prune decision model rejected the expiry read: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
 }

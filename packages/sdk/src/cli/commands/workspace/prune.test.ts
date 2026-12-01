@@ -24,8 +24,14 @@ import {
   type OperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
+import { isPruneCandidate } from "./expiry-deletion";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
 import type { RunResult } from "@politty/zod";
+
+vi.mock("./expiry-deletion", async (importOriginal) => {
+  const original = await importOriginal<{ isPruneCandidate: typeof isPruneCandidate }>();
+  return { ...original, isPruneCandidate: vi.fn(original.isPruneCandidate) };
+});
 
 vi.mock("#/cli/shared/client", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -1020,6 +1026,22 @@ describe("workspace prune command", () => {
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: expired.id });
+    });
+
+    test("deletes nothing when the decision keeps a workspace whose expiry has passed", async () => {
+      const expired = workspace("ws-expired", { createdAt: hoursAgo(1) });
+      const client = stubClient([expired], { [expired.id]: hoursAgo(1) });
+      vi.mocked(isPruneCandidate).mockReturnValueOnce(false);
+
+      const result = await runCommand(pruneCommand, [
+        "--expired",
+        "--organization-root",
+        ORG_A,
+        "--yes",
+      ]);
+
+      expect(result.success).toBe(false);
+      expect(client.deleteWorkspace).not.toHaveBeenCalled();
     });
 
     test("keeps a workspace whose expiry stopped selecting it before the delete", async () => {
