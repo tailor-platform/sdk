@@ -11,6 +11,7 @@ vi.mock("#/cli/shared/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
+  readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
 }));
 
 vi.mock("#/cli/shared/client", async (importActual) => ({
@@ -30,7 +31,13 @@ function prepare(result: Partial<Awaited<ReturnType<typeof reclaimWorkflowRuns>>
   vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({}));
   vi.mocked(reclaimWorkflowRuns)
     .mockReset()
-    .mockResolvedValue({ removed: [], keptUnlabeled: [], removedUnlabeled: [], ...result });
+    .mockResolvedValue({
+      removed: [],
+      keptUnlabeled: [],
+      removedUnlabeled: [],
+      deferred: [],
+      ...result,
+    });
 }
 
 describe("workflow prune", () => {
@@ -52,7 +59,55 @@ describe("workflow prune", () => {
     expect(JSON.parse(stdout.output)).toEqual({
       removed: ["tmp-run-r1", "tmp-run-r2"],
       unlabeled: { kept: [], removed: [] },
+      deferred: [],
     });
+  });
+
+  test("lists the runs it left for now in JSON, with when they can be removed", async () => {
+    prepare({ deferred: [{ name: "tmp-run-r1", retryAt: new Date("2026-12-01T00:01:00Z") }] });
+    using stdout = captureStdout();
+    using _stderr = captureStderr();
+    using _json = jsonMode();
+
+    await invoke(pruneCommand, []);
+
+    expect(JSON.parse(stdout.output)).toMatchObject({
+      deferred: [{ name: "tmp-run-r1", retryAt: "2026-12-01T00:01:00.000Z" }],
+    });
+  });
+
+  test("warns about the runs it left for now and says when to run it again, keeping the flags", async () => {
+    prepare();
+    vi.mocked(reclaimWorkflowRuns).mockImplementation(async ({ now }) => ({
+      removed: [],
+      keptUnlabeled: [],
+      removedUnlabeled: [],
+      deferred: [
+        { name: "tmp-run-r1", retryAt: new Date(now.getTime() + 12_000) },
+        { name: "tmp-run-r2", retryAt: new Date(now.getTime() + 25_010) },
+      ],
+    }));
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+
+    await invoke(pruneCommand, ["--include-unlabeled", "--profile", "staging"]);
+
+    expect(stderr.output).toContain("tmp-run-r1");
+    expect(stderr.output).toContain("tmp-run-r2");
+    expect(stderr.output).toContain("26 second(s)");
+    expect(stderr.output).toContain(
+      `workflow prune --include-unlabeled --workspace-id=${WORKSPACE_ID} --profile=staging`,
+    );
+  });
+
+  test("warns about a single run it left for now", async () => {
+    prepare({ deferred: [{ name: "tmp-run-r1", retryAt: new Date(Date.now() + 30_000) }] });
+    using _stdout = captureStdout();
+    using stderr = captureStderr();
+
+    await invoke(pruneCommand, []);
+
+    expect(stderr.output).toContain("Left 1 run(s)");
   });
 
   test("warns about unlabeled resources it leaves, naming the flag that removes them", async () => {
@@ -81,7 +136,7 @@ describe("workflow prune", () => {
     expect(JSON.parse(stdout.output)).toMatchObject({ unlabeled: { removed: [leftover] } });
   });
 
-  test("does not warn when nothing unlabeled is left", async () => {
+  test("does not warn when nothing unlabeled or deferred is left", async () => {
     prepare({ removed: ["tmp-run-r1"] });
     using _stdout = captureStdout();
     using stderr = captureStderr();
@@ -89,5 +144,6 @@ describe("workflow prune", () => {
     await invoke(pruneCommand, []);
 
     expect(stderr.output).not.toContain("--include-unlabeled");
+    expect(stderr.output).not.toContain("second(s)");
   });
 });

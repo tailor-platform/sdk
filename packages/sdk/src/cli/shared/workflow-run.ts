@@ -445,6 +445,14 @@ interface UnlabeledResource {
   name: string;
 }
 
+/** A run kept because it shows no execution and was created moments ago. */
+interface DeferredRun {
+  /** Name of the run, as `removed` would report it */
+  name: string;
+  /** When the run is old enough to remove if it still shows no execution */
+  retryAt: Date;
+}
+
 export interface ReclaimResult {
   /** Names of the runs whose resources were removed */
   removed: string[];
@@ -452,6 +460,8 @@ export interface ReclaimResult {
   keptUnlabeled: UnlabeledResource[];
   /** Unlabeled resources removed because `includeUnlabeled` was set */
   removedUnlabeled: UnlabeledResource[];
+  /** Runs left in place because they show no execution and were created moments ago */
+  deferred: DeferredRun[];
 }
 
 interface RunResource {
@@ -547,14 +557,19 @@ function belongsToRun(resource: RunResource, runId: string): boolean {
  * namespace of the temporary resources that carry no run label are reported,
  * and removed only when asked.
  * @param params - Workspace to sweep
- * @returns The runs removed and the unlabeled resources found
+ * @returns The runs removed, the runs left until they are old enough to remove, and the unlabeled resources found
  */
 export async function reclaimWorkflowRuns(
   params: ReclaimWorkflowRunsParams,
 ): Promise<ReclaimResult> {
   const { client, workspaceId, now } = params;
   const warn = params.quiet ? (message: string) => logger.debug(message) : undefined;
-  const result: ReclaimResult = { removed: [], keptUnlabeled: [], removedUnlabeled: [] };
+  const result: ReclaimResult = {
+    removed: [],
+    keptUnlabeled: [],
+    removedUnlabeled: [],
+    deferred: [],
+  };
 
   const runs = new Map<string, RunResources>();
   const unlabeled: RunResource[] = [];
@@ -588,14 +603,15 @@ export async function reclaimWorkflowRuns(
 
   for (const [runId, run] of [...runs].toSorted(([a], [b]) => a.localeCompare(b))) {
     const name = workflowRunResourceName(runId);
+    const asyncName = functionRunResourceName(runId);
+    const isAsyncRun = !run.workflow && run.functions.some((item) => item.name === asyncName);
+    const reportedName = isAsyncRun ? asyncName : name;
     // The workflow may have lost its label while the functions kept theirs, so ask by name.
     const executions = await listAllTemporaryWorkflowExecutions(client, workspaceId, name);
     const functionExecutions = await listFunctionRunExecutions(
       client,
       workspaceId,
-      run.functions
-        .filter((item) => item.name === functionRunResourceName(runId))
-        .map((item) => item.name),
+      run.functions.filter((item) => item.name === asyncName).map((item) => item.name),
     );
     if (
       executions.some(isExecutionActive) ||
@@ -612,6 +628,10 @@ export async function reclaimWorkflowRuns(
       ]);
       const startedMs = createdMs ?? runIdStartedAt(runId)?.getTime();
       if (startedMs !== undefined && now.getTime() - startedMs < NOT_STARTED_GRACE_MS) {
+        result.deferred.push({
+          name: reportedName,
+          retryAt: new Date(startedMs + NOT_STARTED_GRACE_MS),
+        });
         keep(name);
         continue;
       }
@@ -642,9 +662,7 @@ export async function reclaimWorkflowRuns(
       leftoverNote: LEFTOVER_NOTE,
       ...(warn ? { warn } : {}),
     });
-    const asyncName = functionRunResourceName(runId);
-    const isAsyncRun = !run.workflow && run.functions.some((item) => item.name === asyncName);
-    if (gone) result.removed.push(isAsyncRun ? asyncName : name);
+    if (gone) result.removed.push(reportedName);
     if (stray) {
       unlabeled.splice(unlabeled.indexOf(stray), 1);
       if (gone) result.removedUnlabeled.push({ kind: stray.kind, name: stray.name });
