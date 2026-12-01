@@ -390,7 +390,7 @@ jobs:
             - If multiple libraries are being updated, investigate each one
 
           claude_args: |
-            --model claude-sonnet-4-5-20250929
+            --model claude-sonnet-5-5
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(pnpm view:*),WebSearch,WebFetch,Read,Glob,Grep,Write"
 
       - name: Validate Recommended Actions heading
@@ -427,7 +427,7 @@ jobs:
             any other content in the file. Save your change with the Write
             tool.
           claude_args: |
-            --model claude-sonnet-4-5-20250929
+            --model claude-sonnet-5-5
             --allowedTools "Read,Write"
 
       - name: Post dependency review comment
