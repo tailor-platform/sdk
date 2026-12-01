@@ -1,4 +1,5 @@
-import * as c from "@toiroakr/chisel/full";
+import * as c from "@toiroakr/chisel";
+import type { WorkspaceExpiryRead } from "./expiry";
 
 const ExpiryRead = c.variants("state", {
   readFailed: c.object({}),
@@ -40,3 +41,16 @@ export const decideExpiryDeletionImplementation = c.implement(decideExpiryDeleti
   },
   controls: {},
 });
+
+/**
+ * Whether a workspace's expiry read makes it a candidate for `prune --expired`.
+ *
+ * Only an expiry that has passed does. A failed read, a missing expiry, a value this CLI
+ * could not have written, and an expiry still in the future all keep the workspace.
+ * @param read - What reading the workspace's expiry produced
+ * @returns True when the workspace may be deleted
+ */
+export function isPruneCandidate(read: WorkspaceExpiryRead): boolean {
+  const input = "error" in read ? ({ state: "readFailed" } as const) : read.expiry;
+  return c.performSync(decideExpiryDeletionImplementation, input).result.verdict === "candidate";
+}

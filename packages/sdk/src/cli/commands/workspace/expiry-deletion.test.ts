@@ -1,9 +1,39 @@
 import * as c from "@toiroakr/chisel/full";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { readWorkspaceExpiry, type WorkspaceExpiryRead } from "./expiry";
 import {
   decideExpiryDeletion,
   decideExpiryDeletionImplementation,
-} from "./test-helpers/expiry-deletion";
+  isPruneCandidate,
+} from "./expiry-deletion";
+
+const NOW = new Date("2026-09-07T12:00:00Z");
+
+const reads: [string, WorkspaceExpiryRead, boolean][] = [
+  ["a failed read", { error: new Error("permission denied") }, false],
+  ["no recorded expiry", { expiry: readWorkspaceExpiry(undefined, NOW) }, false],
+  [
+    "a value this CLI could not have written",
+    { expiry: readWorkspaceExpiry({ "sdk-expires-at": "yesterday" }, NOW) },
+    false,
+  ],
+  [
+    "an expiry in the future",
+    { expiry: readWorkspaceExpiry({ "sdk-expires-at": "s-1788782401" }, NOW) },
+    false,
+  ],
+  [
+    "an expiry that has passed",
+    { expiry: readWorkspaceExpiry({ "sdk-expires-at": "s-1788782399" }, NOW) },
+    true,
+  ],
+];
+
+describe("isPruneCandidate", () => {
+  test.for(reads)("for %s answers %s", ([, read, expected]) => {
+    expect(isPruneCandidate(read)).toBe(expected);
+  });
+});
 
 test("only an expired expiry can make a workspace a deletion candidate", () => {
   const report = c.verify(decideExpiryDeletionImplementation);

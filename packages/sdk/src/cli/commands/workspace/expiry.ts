@@ -88,6 +88,9 @@ export function readWorkspaceExpiry(
     : { state: "pending", expiresAt };
 }
 
+/** What reading a workspace's expiry produced: its state, or the error that prevented reading it. */
+export type WorkspaceExpiryRead = { expiry: WorkspaceExpiry } | { error: Error };
+
 /**
  * Fetch one workspace's expiry state.
  *
