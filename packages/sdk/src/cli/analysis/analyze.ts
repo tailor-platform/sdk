@@ -13,6 +13,7 @@ import {
 import { getDistDir } from "#/cli/shared/dist-dir";
 import { readPackageJson } from "#/cli/shared/package-json";
 import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
+import { beginUserModuleRun } from "#/cli/shared/user-modules";
 import { PluginManager } from "#/plugin/manager";
 import { mergeCodeGraph, type FunctionBundle } from "./code-graph";
 import { buildConfigGraph } from "./config-graph";
@@ -82,6 +83,7 @@ function realpathOrSelf(dir: string): string {
 export async function analyzeApplication(
   options: AnalyzeApplicationOptions = {},
 ): Promise<AppGraph> {
+  beginUserModuleRun();
   const loaded = await loadConfigFile(options.configPath);
   if (loaded.kind === "workspace") {
     throw configKindUnsupportedError(loaded.workspace, {

@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "pathe";
 import { beforeAll, describe, expect, test } from "vitest";
 import { analyzeApplication } from "./analyze";
@@ -236,5 +238,40 @@ describe("analyzeApplication on fixtures", () => {
     await expect(analyzeApplication({ configPath: fixture("bundle-failure") })).rejects.toThrow(
       /Could not resolve '\.\/missing-helper'/,
     );
+  }, 120_000);
+});
+
+describe("analyzeApplication run repeatedly in one process", () => {
+  test("a second analysis sees a definition edited after the first", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-reanalysis-"));
+    try {
+      fs.cpSync(path.dirname(fixture("code-refs")), dir, {
+        recursive: true,
+        filter: (source) =>
+          !source.includes(`${path.sep}.tailor`) && !source.endsWith("shared-orders.ts"),
+      });
+      fs.writeFileSync(path.join(dir, "tsconfig.json"), "{}");
+      fs.mkdirSync(path.join(dir, "node_modules", "@tailor-platform"), { recursive: true });
+      fs.symlinkSync(
+        path.resolve(import.meta.dirname, "../../.."),
+        path.join(dir, "node_modules", "@tailor-platform", "sdk"),
+        "dir",
+      );
+      const configPath = path.join(dir, "tailor.config.ts");
+      const resolverIds = async () =>
+        (await analyzeApplication({ configPath })).nodes
+          .filter((n) => n.kind === "resolver")
+          .map((n) => n.id);
+
+      expect(await resolverIds()).toEqual(["resolver:api/recentOrders"]);
+      const resolverFile = path.join(dir, "resolvers", "recent-orders.ts");
+      fs.writeFileSync(
+        resolverFile,
+        fs.readFileSync(resolverFile, "utf8").replace('"recentOrders"', '"latestOrders"'),
+      );
+      expect(await resolverIds()).toEqual(["resolver:api/latestOrders"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }, 120_000);
 });
