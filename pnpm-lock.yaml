@@ -280,9 +280,10 @@ snapshots:
 				"@tailor-platform/eslint-plugin-sdk": "workspace:^",
 				"@tailor-platform/sdk": "workspace:^",
 				"@types/node": "26.6.11",
+				"cross-env": "10.1.0",
 				"oxfmt": "0.80.0",
 				"oxlint": "1.95.0",
-				"oxlint-tsgolint": "7.0.2009",
+				"tsrs": "0.25.0-ts7.1.0-beta",
 				"typescript": "7.1.0-beta",
 			},
 		},
@@ -1286,6 +1287,10 @@ snapshots:
 			"dependencies": {
 				"@enlumine/core": "0.2.1",
 			},
+		},
+
+		"@epic-web/invariant@1.0.0": {
+			"integrity": "sha512-lrTPqgvfFQtR/eY/qkIzp98OGdNJu0m5ji3q/nJI8v3SXkRKEnWiOxMmbvcSoAIzv/cGiuvRy57k4suKQSAdwA==",
 		},
 
 		"@esbuild/aix-ppc64@0.28.2": {
@@ -4626,6 +4631,16 @@ snapshots:
 			"integrity": "sha512-UaXxwISYJPTr9hwQxMFYZ7kNhSXboMXP+Z3TRX6f1/NyaGPfuNUZOWP1pUEb75B2HjfklIYLVRfWiFZJyC6Npg==",
 		},
 
+		"cross-env@10.1.0": {
+			"integrity": "sha512-GsYosgnACZTADcmEyJctkJIoqAhHjttw7RsFrVoJNXbsWWqaq6Ym+7kZjq6mS45O0jij6vtiReppKQEtqWy6Dw==",
+			"engines": {"node": ">=20"},
+			"hasBin": true,
+			"dependencies": {
+				"@epic-web/invariant": "1.0.0",
+				"cross-spawn": "7.0.6",
+			},
+		},
+
 		"cross-spawn@7.0.6": {
 			"integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
 			"engines": {"node": ">= 8"},
@@ -6463,6 +6478,7 @@ snapshots:
 		"oxlint-tsgolint@7.0.2009": {
 			"integrity": "sha512-KlIxq6cR8+O71Q9iUyFbkFat98FPfKwXMUIYXl91sdD2Cb4vBCDzviB9Yafk9OyUmYMGpqiDegn+aaGwHYCiog==",
 			"hasBin": true,
+			"optional": true,
 			"optionalDependencies": {
 				"@oxlint-tsgolint/darwin-arm64": "7.0.2009",
 				"@oxlint-tsgolint/darwin-x64": "7.0.2009",
