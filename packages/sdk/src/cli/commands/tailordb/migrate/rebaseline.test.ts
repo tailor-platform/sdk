@@ -378,7 +378,7 @@ describe("tailordb migration rebaseline", () => {
     expect(result.error).toMatchObject({
       code: "MIGRATION_HISTORY_MISMATCH",
       suggestion: expect.stringContaining(
-        `\`tailor tailordb migration generate ${formatConfigArg(configPath())}\``,
+        `First run \`tailor tailordb migration generate ${formatConfigArg(configPath())}\`.`,
       ),
     });
     expect(migrationDirectories()).toEqual(["0000", "0001"]);
