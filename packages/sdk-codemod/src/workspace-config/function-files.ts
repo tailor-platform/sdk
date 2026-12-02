@@ -226,16 +226,21 @@ type InputUse = "only" | "partly" | null;
  * a variable it initializes.
  * @param module - Module the expression appears in
  * @param expression - The expression
- * @param references - Whether to read the references to a variable it initializes
+ * @param seen - Where the variables already followed are declared
  * @returns Whether it is only that, is partly that and may be used otherwise, or is not
  */
-function inputUse(module: SourceModule, expression: SgNode, references = true): InputUse {
+function inputUse(
+  module: SourceModule,
+  expression: SgNode,
+  seen: readonly number[] = [],
+): InputUse {
   let use: InputUse = "only";
   let child = expression;
   for (const parent of expression.ancestors()) {
     const kind = String(parent.kind());
     if (kind === "variable_declarator") {
-      return references && use === "only" ? variableInputUse(module, parent) : null;
+      const variable = variableInputUse(module, parent, seen);
+      return variable === "only" ? use : variable;
     }
     const call = kind === "arguments" ? parent.parent()! : null;
     const position = call ? inputPosition(call) : undefined;
@@ -248,9 +253,15 @@ function inputUse(module: SourceModule, expression: SgNode, references = true): 
   return null;
 }
 
-function variableInputUse(module: SourceModule, declarator: SgNode): InputUse {
+function variableInputUse(
+  module: SourceModule,
+  declarator: SgNode,
+  seen: readonly number[],
+): InputUse {
+  const start = declarator.range().start.index;
+  if (seen.includes(start)) return null;
   const uses = referencesTo(module, declarator.children()[0]!).map((reference) =>
-    inputUse(module, reference, false),
+    inputUse(module, reference, [...seen, start]),
   );
   if (uses.every((use) => use === null)) return null;
   const exported = declarator.parent()?.parent()?.kind() === "export_statement";
@@ -261,9 +272,9 @@ function variableInputUse(module: SourceModule, declarator: SgNode): InputUse {
  * Whether an `invoker` entry sets the machine user something runs as: in an object whose `kind`
  * names an operation with one, under an `operation` key, or in a `createResolver()` config or the
  * options of a workflow's `.start()`, also through a `const` the module passes to them. It does not
- * in an object whose `kind` names another operation or that is only the input of a workflow or job,
- * is passed on in an object without a `kind` the module only passes to other calls, and may anywhere
- * else, such as in an object that is an input and may be an operation too.
+ * in an object with a `kind` that names another operation or that is only the input of a workflow or
+ * job, is passed on in an object without a `kind` the module only passes to other calls, and may
+ * anywhere else, such as in an object that is an input and may be an operation too.
  * @param cache - Module cache of the project
  * @param module - Module the entry appears in
  * @param entry - The entry
@@ -421,7 +432,14 @@ export function rewriteFunctionFiles(
         if (objectEntries(object).some((entry) => entryKey(entry) === "appName")) continue;
         const input = inputUse(module, object);
         if (input === "only") continue;
-        if (input === "partly" || hasDynamicKey(object)) {
+        if (input === "partly") {
+          report(
+            object,
+            "The merged workspace has several applications; if this object is a GraphQL operation, set `appName` on it.",
+          );
+          continue;
+        }
+        if (hasDynamicKey(object)) {
           report(
             object,
             "The merged workspace has several applications; set `appName` on this GraphQL operation.",

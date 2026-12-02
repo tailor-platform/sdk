@@ -657,6 +657,37 @@ describe("v3/config-to-workspace", () => {
       [],
     ],
     [
+      "a literal in a const with a kind in a const workflow input",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start(input)',
+        'const job = { kind: "function", invoker: "admin" };',
+        "const input = { job };",
+      ),
+      [],
+    ],
+    [
+      "a literal in an object with a kind a callback returns into a const workflow input",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start({ jobs })',
+        'const jobs = ids.map(() => ({ kind: "function", invoker: "admin" }));',
+      ),
+      [mayInvoker],
+    ],
+    [
+      "a literal in a const workflow input with a kind whose initializer names it",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start(input)',
+        'const input = { kind: "function", invoker: "admin", self: () => input };',
+      ),
+      [mayInvoker],
+    ],
+    [
       "a literal in a startWorkflow() input with a kind",
       "{ admin: {} }",
       "{ admin: {} }",
@@ -1101,7 +1132,7 @@ describe("v3/config-to-workspace", () => {
         {
           line: 1,
           message:
-            "The merged workspace has several applications; set `appName` on this GraphQL operation.",
+            "The merged workspace has several applications; if this object is a GraphQL operation, set `appName` on it.",
         },
       ],
     ],
