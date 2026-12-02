@@ -103,6 +103,8 @@ scheduleTrigger({ cron: "0 0 1 * *" }); // First day of every month
 scheduleTrigger({ cron: "0 * * * *", timezone: "Asia/Tokyo" });
 ```
 
+A cron expression has five fields (minute, hour, day of month, month, and day of week), so the shortest interval is one minute: `* * * * *`.
+
 ### Incoming Webhook Trigger
 
 Fires when an external webhook is received:

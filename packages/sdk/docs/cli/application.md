@@ -124,6 +124,23 @@ Dry-run and build-only deployments do not return deployed application informatio
 If resources were applied but loading the JSON result fails, the command reports
 `DEPLOY_RESULT_LOAD_FAILED`; fix the error and run `tailor deploy` again.
 
+**Build Only:**
+
+Set `TAILOR_DEPLOY_BUILD_ONLY=true` to check that the functions bundle, without logging in or selecting
+a workspace:
+
+```bash
+TAILOR_DEPLOY_BUILD_ONLY=true tailor deploy
+```
+
+`deploy` then loads the configuration and the definition files it names, writes `tailor.d.ts`,
+bundles the functions, and exits without contacting Tailor Platform. It exits non-zero when a
+function cannot be bundled. It does not plan or validate the deploy, does not bundle or check
+migration scripts, and does not run deploy plugins, and references to static website URLs stay
+unresolved in the bundles.
+
+`true`, `t`, `yes`, `y`, `on`, and `1` turn it on. With any other value, `deploy` deploys.
+
 **Workspace Selection:**
 
 After validating the configuration file, `deploy` resolves a workspace before bundling the

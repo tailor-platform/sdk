@@ -165,8 +165,7 @@ export interface DeployOptions {
   workspaceRegion?: string | undefined;
   organizationId?: string | undefined;
   folderId?: string | undefined;
-  // NOTE(remiposo): Provide an option to run build-only for testing purposes.
-  // This could potentially be exposed as a CLI option.
+  // NOTE(remiposo): This could potentially be exposed as a CLI option.
   buildOnly?: boolean | undefined;
 }
 

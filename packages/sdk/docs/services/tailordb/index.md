@@ -774,6 +774,28 @@ db.table("User", {
   ]);
 ```
 
+#### Sharing a Permission Between Tables
+
+To use one permission for several tables, annotate it with `TailorTypePermission`. The second type argument lists the record fields its conditions read; without it, `record`, `oldRecord`, and `newRecord` operands accept only `id`. Pass `Attributes` as the first type argument, so that `{ user: ... }` operands can use the attributes of your Auth service:
+
+```typescript
+import { db, type Attributes, type TailorTypePermission } from "@tailor-platform/sdk";
+
+export const ownerPermission: TailorTypePermission<Attributes, { ownerId: string }> = {
+  create: [[{ user: "_loggedIn" }, "=", true]],
+  read: [
+    [{ record: "ownerId" }, "=", { user: "id" }],
+    [{ user: "role" }, "=", "admin"],
+  ],
+  update: [[{ oldRecord: "ownerId" }, "=", { user: "id" }]],
+  delete: [[{ record: "ownerId" }, "=", { user: "id" }]],
+};
+
+db.table("Note", { body: db.string(), ownerId: db.uuid() }).permission(ownerPermission);
+```
+
+A table without an `ownerId` field does not accept `ownerPermission`.
+
 #### Development/Test Helpers
 
 For local development, prototyping, or testing, the SDK provides helper constants that grant full access without conditions:
