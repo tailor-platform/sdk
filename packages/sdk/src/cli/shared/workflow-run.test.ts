@@ -38,6 +38,7 @@ vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
 
 beforeEach(() => {
   vi.mocked(writeMetadataLabelsDirect).mockClear();
+  vi.mocked(logger.warn).mockClear();
 });
 
 const invoker = { namespace: "auth", machineUserName: "runner" } as ScriptInvoker;
@@ -74,6 +75,20 @@ function createClient(options: ClientOptions = {}) {
     deleteWorkflow: async () => ({}),
     deleteWorkflowJobFunction: async () => ({}),
     deleteFunctionRegistry: async () => ({}),
+  });
+}
+
+function startInStaging(client: ReturnType<typeof createClient>) {
+  return startWorkflowRun({
+    client,
+    workspaceId: "ws",
+    profile: "staging",
+    runId,
+    mainJobName: "main",
+    jobs: [{ jobName: "main", code: "" }],
+    description: "d",
+    invoker,
+    arg: undefined,
   });
 }
 
@@ -255,24 +270,11 @@ describe("startWorkflowRun", () => {
   });
 
   test("names the workspace and profile when what it registered cannot be removed", async () => {
-    vi.mocked(logger.warn).mockClear();
     const client = createClient();
     client.startWorkflow.mockRejectedValueOnce(new ConnectError("denied", Code.PermissionDenied));
     client.deleteWorkflow.mockRejectedValueOnce(new ConnectError("boom", Code.Unavailable));
 
-    await expect(
-      startWorkflowRun({
-        client,
-        workspaceId: "ws",
-        profile: "staging",
-        runId,
-        mainJobName: "main",
-        jobs: [{ jobName: "main", code: "" }],
-        description: "d",
-        invoker,
-        arg: undefined,
-      }),
-    ).rejects.toThrow("denied");
+    await expect(startInStaging(client)).rejects.toThrow("denied");
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
         "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal",
@@ -283,26 +285,13 @@ describe("startWorkflowRun", () => {
 
 describe("startWorkflowRun when a label write fails before the start", () => {
   test("suggests pruning unlabeled resources when the function cannot be removed", async () => {
-    vi.mocked(logger.warn).mockClear();
     const client = createClient();
     vi.mocked(writeMetadataLabelsDirect).mockRejectedValueOnce(
       new ConnectError("boom", Code.Unavailable),
     );
     client.deleteFunctionRegistry.mockRejectedValue(new ConnectError("boom", Code.Unavailable));
 
-    await expect(
-      startWorkflowRun({
-        client,
-        workspaceId: "ws",
-        profile: "staging",
-        runId,
-        mainJobName: "main",
-        jobs: [{ jobName: "main", code: "" }],
-        description: "d",
-        invoker,
-        arg: undefined,
-      }),
-    ).rejects.toThrow("boom");
+    await expect(startInStaging(client)).rejects.toThrow("boom");
     expect(client.startWorkflow).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
@@ -314,23 +303,10 @@ describe("startWorkflowRun when a label write fails before the start", () => {
 
 describe("startWorkflowRun when the start outcome is unknown", () => {
   test("keeps the resources, since an execution may have been created", async () => {
-    vi.mocked(logger.warn).mockClear();
     const client = createClient();
     client.startWorkflow.mockRejectedValueOnce(new ConnectError("reset", Code.Unavailable));
 
-    await expect(
-      startWorkflowRun({
-        client,
-        workspaceId: "ws",
-        profile: "staging",
-        runId,
-        mainJobName: "main",
-        jobs: [{ jobName: "main", code: "" }],
-        description: "d",
-        invoker,
-        arg: undefined,
-      }),
-    ).rejects.toThrow("reset");
+    await expect(startInStaging(client)).rejects.toThrow("reset");
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
@@ -1465,7 +1441,6 @@ describe("reclaimWorkflowRuns", () => {
   });
 
   test("names the workspace and profile when a labeled run cannot be removed, without --include-unlabeled", async () => {
-    vi.mocked(logger.warn).mockClear();
     const client = createSweepClient([
       {
         name: `tmp-run-${runId}`,
@@ -1916,7 +1891,6 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
     });
 
     test("suggests pruning with --include-unlabeled when the workflow cannot be removed", async () => {
-      vi.mocked(logger.warn).mockClear();
       const client = createSweepClient(remote());
       client.deleteWorkflow.mockRejectedValueOnce(new ConnectError("boom", Code.Unavailable));
 
@@ -1937,7 +1911,6 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
   });
 
   test("suggests pruning with --include-unlabeled when an unlabeled resource cannot be removed", async () => {
-    vi.mocked(logger.warn).mockClear();
     const client = createSweepClient([
       { kind: "function", name: "tmp-run-r00aaa-other", labels: {} },
     ]);

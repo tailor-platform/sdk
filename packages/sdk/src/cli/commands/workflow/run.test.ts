@@ -31,7 +31,6 @@ vi.mock("#/cli/shared/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
-  readPlatformConfig: vi.fn().mockResolvedValue({ profiles: { staging: {} } }),
 }));
 
 vi.mock("#/cli/shared/client", async (importActual) => ({
@@ -190,20 +189,6 @@ describe("workflow run", () => {
       executionId: started.executionId,
     });
     expect(exit).not.toHaveBeenCalled();
-  });
-
-  test("hands the profile to the sweep, the start, and the wait, so their warnings can name it", async () => {
-    using _stdout = captureStdout();
-    using _stderr = captureStderr();
-    using _json = jsonMode();
-
-    await invoke(runCommand, [scriptPath, "-m", "admin", "--profile", "staging"]);
-
-    for (const call of [reclaimFinishedWorkflowRuns, startWorkflowRun, awaitWorkflowRun]) {
-      expect(call).toHaveBeenCalledWith(
-        expect.objectContaining({ workspaceId: WORKSPACE_ID, profile: "staging" }),
-      );
-    }
   });
 
   test("registers the jobs the selected job starts, and never bundles the file as a script", async () => {

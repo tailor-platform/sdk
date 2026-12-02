@@ -55,6 +55,19 @@ function createClient(options: ClientOptions = {}) {
   });
 }
 
+function startInStaging(client: ReturnType<typeof createClient>) {
+  return startFunctionAsyncRun({
+    client,
+    workspaceId: "ws",
+    profile: "staging",
+    runId,
+    code: "",
+    description: "d",
+    invoker,
+    arg: undefined,
+  });
+}
+
 describe("startFunctionAsyncRun", () => {
   test("registers the function under the run's name and starts it directly with the argument and invoker", async () => {
     const client = createClient();
@@ -159,18 +172,7 @@ describe("startFunctionAsyncRun", () => {
     client.startJobFunction.mockRejectedValue(new ConnectError("bad", Code.InvalidArgument));
     client.deleteFunctionRegistry.mockRejectedValue(new ConnectError("boom", Code.Unavailable));
 
-    await expect(
-      startFunctionAsyncRun({
-        client,
-        workspaceId: "ws",
-        profile: "staging",
-        runId,
-        code: "",
-        description: "d",
-        invoker,
-        arg: undefined,
-      }),
-    ).rejects.toThrow(/bad/);
+    await expect(startInStaging(client)).rejects.toThrow(/bad/);
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
         "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal",
@@ -185,18 +187,7 @@ describe("startFunctionAsyncRun", () => {
     );
     client.deleteFunctionRegistry.mockRejectedValue(new ConnectError("boom", Code.Unavailable));
 
-    await expect(
-      startFunctionAsyncRun({
-        client,
-        workspaceId: "ws",
-        profile: "staging",
-        runId,
-        code: "",
-        description: "d",
-        invoker,
-        arg: undefined,
-      }),
-    ).rejects.toThrow("boom");
+    await expect(startInStaging(client)).rejects.toThrow("boom");
     expect(client.startJobFunction).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
@@ -209,18 +200,7 @@ describe("startFunctionAsyncRun", () => {
     const client = createClient();
     client.startJobFunction.mockRejectedValue(new ConnectError("lost", Code.Unavailable));
 
-    await expect(
-      startFunctionAsyncRun({
-        client,
-        workspaceId: "ws",
-        profile: "staging",
-        runId,
-        code: "",
-        description: "d",
-        invoker,
-        arg: undefined,
-      }),
-    ).rejects.toThrow(/lost/);
+    await expect(startInStaging(client)).rejects.toThrow(/lost/);
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
