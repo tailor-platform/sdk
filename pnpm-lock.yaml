@@ -208,7 +208,7 @@ snapshots:
 				"madge": "8.0.0",
 				"oxfmt": "0.80.0",
 				"oxlint": "1.95.0",
-				"pkg-pr-new": "0.0.94",
+				"pkg-pr-new": "0.0.95",
 				"publint": "0.3.25",
 				"tsx": "4.23.15",
 				"typescript": "6.0.3",
@@ -6621,8 +6621,8 @@ snapshots:
 			"engines": {"node": ">=12"},
 		},
 
-		"pkg-pr-new@0.0.94": {
-			"integrity": "sha512-+s3ZZl1Vt3wHfsIRH+chHG6/3wsu1N+Z5jitNYAPc0GGCYR8xmju34UShzTAMosi4WAYFCXvp80LZZc/fXSdpQ==",
+		"pkg-pr-new@0.0.95": {
+			"integrity": "sha512-rpuo5k4FIEHW7A84KBGE4iNTbBxX1+ehtKSKOeRXWuxdIEQCOhSg1X8Wop0Hpn+/YYH1AoKTkHg7RZqsdsZ2zQ==",
 			"hasBin": true,
 		},
 
