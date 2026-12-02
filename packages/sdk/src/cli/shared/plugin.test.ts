@@ -33,16 +33,16 @@ const spawnProbe = vi.hoisted(() => ({
 }));
 
 vi.mock("node:child_process", async (importOriginal) => {
-  const actual: typeof childProcess = await importOriginal();
+  const actual = await importOriginal<typeof childProcess>();
   return {
     ...actual,
-    spawn: ((...args: Parameters<typeof childProcess.spawn>) => {
+    spawn: (...args: Parameters<typeof childProcess.spawn>) => {
       spawnProbe.signalListenersAtSpawn = {
         term: process.listenerCount("SIGTERM"),
         int: process.listenerCount("SIGINT"),
       };
       return actual.spawn(...args);
-    }) as typeof childProcess.spawn,
+    },
   };
 });
 
