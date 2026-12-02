@@ -27,7 +27,7 @@ function planEdit(file: string, edit: Edit): () => void {
   const edited = edit(content);
   if (edited === undefined) {
     throw locatedCLIError(
-      { file: shown },
+      { file },
       {
         code: "AGENT_INSTRUCTIONS_INVALID",
         message:
@@ -50,11 +50,19 @@ function planEdit(file: string, edit: Edit): () => void {
 }
 
 function instructionFiles(root: string) {
+  const agentsMd = path.join(root, "AGENTS.md");
+  const claudeMds = ["CLAUDE.md", ".claude/CLAUDE.md"]
+    .map((name) => path.join(root, name))
+    .filter((file) => fs.existsSync(file))
+    .map((file, index) => ({ file, holdsBlock: index === 0 }));
+  // One file may have several names through symlinks.
+  const seen = new Set(fs.existsSync(agentsMd) ? [fs.realpathSync(agentsMd)] : []);
   return {
-    agentsMd: path.join(root, "AGENTS.md"),
-    claudeMds: ["CLAUDE.md", ".claude/CLAUDE.md"]
-      .map((name) => path.join(root, name))
-      .filter((file) => fs.existsSync(file)),
+    agentsMd,
+    claudeMds: claudeMds.filter(({ file }) => {
+      const target = fs.realpathSync(file);
+      return !seen.has(target) && seen.add(target);
+    }),
   };
 }
 
@@ -63,10 +71,10 @@ function planInstall(root: string): (() => void)[] {
   // Claude Code reads AGENTS.md only when there is no CLAUDE.md.
   return [
     planEdit(agentsMd, upsertAgentsMdBlock),
-    ...claudeMds.map((file, index) => {
+    ...claudeMds.map(({ file, holdsBlock }) => {
       const imported = path.relative(path.dirname(file), agentsMd);
       return planEdit(file, (content) =>
-        index === 0 &&
+        holdsBlock &&
         !content.split(/\s+/).some((word) => [`@${imported}`, `@./${imported}`].includes(word))
           ? upsertAgentsMdBlock(content)
           : removeAgentsMdBlock(content),
@@ -77,7 +85,9 @@ function planInstall(root: string): (() => void)[] {
 
 function planRemoval(root: string): (() => void)[] {
   const { agentsMd, claudeMds } = instructionFiles(root);
-  return [agentsMd, ...claudeMds].map((file) => planEdit(file, removeAgentsMdBlock));
+  return [agentsMd, ...claudeMds.map(({ file }) => file)].map((file) =>
+    planEdit(file, removeAgentsMdBlock),
+  );
 }
 
 function wrapRun(

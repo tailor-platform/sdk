@@ -64,8 +64,9 @@ the block, and a file that held nothing else.
 
 By default, Claude Code reads an `AGENTS.md` only when no `CLAUDE.md`,
 `.claude/CLAUDE.md`, or `CLAUDE.local.md` is in the working directory or above
-it. When a project without a `CLAUDE.md` is below one, or has a
-`CLAUDE.local.md`, import the project's `AGENTS.md` from that file.
+it, other than your `~/.claude/CLAUDE.md`. When a project without a `CLAUDE.md`
+has such a file, add a `CLAUDE.md` containing `@AGENTS.md` next to the project's
+`AGENTS.md`, or import the `AGENTS.md` from that file by its relative path.
 
 ## Learn More
 

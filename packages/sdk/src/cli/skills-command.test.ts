@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { extractFields, isLazyCommand, runCommand } from "@politty/zod";
 import { upsertAgentsMdBlock } from "@tailor-platform/shared/agents-md";
@@ -358,6 +366,51 @@ describe("agent instructions", () => {
     expect(read(".claude/CLAUDE.md")).toBe("# Nested\n");
   });
 
+  test.each<Record<"files" | "links", Record<string, string>>>([
+    { files: { ".claude/CLAUDE.md": "# Mine\n" }, links: { "CLAUDE.md": ".claude/CLAUDE.md" } },
+    { files: { "CLAUDE.md": "# Mine\n" }, links: { ".claude/CLAUDE.md": "../CLAUDE.md" } },
+    {
+      files: { "AGENTS.md": "# Mine\n", "CLAUDE.md": "@AGENTS.md\n" },
+      links: { ".claude/CLAUDE.md": "../AGENTS.md" },
+    },
+    {
+      files: { "AGENTS.md": "# Mine\n", ".claude/CLAUDE.md": "# Nested\n" },
+      links: { "CLAUDE.md": "AGENTS.md" },
+    },
+  ])("edits a file once when $links links to it", async ({ files, links }) => {
+    using project = setup(files);
+    for (const [name, target] of Object.entries(links)) {
+      mkdirSync(dirname(join(project.dir, name)), { recursive: true });
+      symlinkSync(target, join(project.dir, name));
+    }
+    const paths = [...Object.keys(files), ...Object.keys(links)];
+    const read = () => paths.map((name) => readFileSync(join(project.dir, name), "utf-8"));
+    const original = read();
+
+    await project.runSkills("add");
+    const installed = read();
+    expect(installed.filter((content) => content.includes(BLOCK_ONLY))).toHaveLength(2);
+    expect(project.read()).toContain(BLOCK_ONLY);
+
+    await project.runSkills("sync");
+    expect(read()).toEqual(installed);
+
+    await project.runSkills("remove");
+    expect(read()).toEqual(original);
+  });
+
+  test("reports one change for a CLAUDE.md that links to AGENTS.md", async () => {
+    using project = setup({ "AGENTS.md": "# Mine\n" });
+    symlinkSync("AGENTS.md", join(project.dir, "CLAUDE.md"));
+    using stderr = captureStderr();
+
+    await project.runSkills("add");
+
+    expect(stripVTControlCharacters(stderr.output).match(/Updated \S+\.md/g)).toEqual([
+      "Updated AGENTS.md",
+    ]);
+  });
+
   test.each(["add", "sync"])(
     "skills %s stops on broken markers before installing",
     async (command) => {
@@ -368,7 +421,7 @@ describe("agent instructions", () => {
 
       expectCommandFailure(result, "must hold one");
       expect(result).toMatchObject({
-        error: { code: "AGENT_INSTRUCTIONS_INVALID", context: { file: "AGENTS.md" } },
+        error: { code: "AGENT_INSTRUCTIONS_INVALID", context: { file: project.agentsMd } },
       });
       expect(project.read()).toBe(broken);
       expect(existsSync(join(project.dir, ".agents/skills/tailor"))).toBe(false);
