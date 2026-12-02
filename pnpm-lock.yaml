@@ -191,6 +191,7 @@ snapshots:
 			"esbuild@>=0.17.0 <0.28.1": "0.28.2",
 			"glob@>=9.0.0 <=14.0.1": "14.0.6",
 			"minimatch@<11.0.1": "11.0.9",
+			"tar@<8.0.0": "8.0.0",
 		},
 		"packageExtensionsChecksum": "sha256-366VrvjFdE9dy97BTVh0uNx88UlDPie1VVU5Ft1WOd4=",
 	},
@@ -1699,7 +1700,7 @@ snapshots:
 				"antlr4ts": "0.5.0-alpha.4",
 				"chalk": "4.1.2",
 				"cli-progress": "3.12.0",
-				"cross-spawn": "7.0.6",
+				"cross-spawn": "7.1.1",
 				"eol": "0.9.1",
 				"immutable": "4.3.9",
 				"json-bigint": "1.0.0",
@@ -1708,7 +1709,7 @@ snapshots:
 				"lodash.clonedeep": "4.5.0",
 				"protobufjs": "7.6.6",
 				"seedrandom": "3.0.5",
-				"tar": "7.5.24",
+				"tar": "8.0.0",
 				"yargs": "17.7.3",
 			},
 		},
@@ -1968,14 +1969,6 @@ snapshots:
 			"integrity": "sha512-M1dEn4c1U1HsSlaVR8upZtSqvXrTkHDfv18H01uCSJyjVLDxnBR38v/fMxecmlwXKR4i9HeZcmgQAPE6A+aGJQ==",
 			"dependencies": {
 				"@swc/helpers": "0.5.24",
-			},
-		},
-
-		"@isaacs/fs-minipass@4.0.1": {
-			"integrity": "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==",
-			"engines": {"node": ">=18.0.0"},
-			"dependencies": {
-				"minipass": "7.1.3",
 			},
 		},
 
@@ -4512,11 +4505,6 @@ snapshots:
 			},
 		},
 
-		"chownr@3.0.0": {
-			"integrity": "sha512-+IxzY9BZOQd/XuYPRmrvEVjF/nqj5kgT4kEq7VofrDoM1MxoRjEWkrCC3EtLi59TVawxTAn+orJwFQcrqEN1+g==",
-			"engines": {"node": ">=18"},
-		},
-
 		"class-variance-authority@0.7.1": {
 			"integrity": "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==",
 			"dependencies": {
@@ -4626,8 +4614,8 @@ snapshots:
 			"integrity": "sha512-UaXxwISYJPTr9hwQxMFYZ7kNhSXboMXP+Z3TRX6f1/NyaGPfuNUZOWP1pUEb75B2HjfklIYLVRfWiFZJyC6Npg==",
 		},
 
-		"cross-spawn@7.0.6": {
-			"integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+		"cross-spawn@7.1.1": {
+			"integrity": "sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==",
 			"engines": {"node": ">= 8"},
 			"dependencies": {
 				"path-key": "3.1.1",
@@ -5039,7 +5027,7 @@ snapshots:
 				"@humanwhocodes/retry": "0.4.3",
 				"@types/estree": "1.0.11",
 				"ajv": "6.15.0",
-				"cross-spawn": "7.0.6",
+				"cross-spawn": "7.1.1",
 				"debug": "4.4.3",
 				"escape-string-regexp": "4.0.0",
 				"eslint-scope": "9.1.2",
@@ -6096,14 +6084,6 @@ snapshots:
 		"minipass@7.1.3": {
 			"integrity": "sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==",
 			"engines": {"node": ">=16 || 14 >=14.17"},
-		},
-
-		"minizlib@3.1.0": {
-			"integrity": "sha512-KZxYo1BUkWD2TVFLr0MQoM8vUUigWD3LlD83a/75BqC+4qE0Hb1Vo5v1FgcfaNXvfXzr+5EhQ6ing/CaBijTlw==",
-			"engines": {"node": ">= 18"},
-			"dependencies": {
-				"minipass": "7.1.3",
-			},
 		},
 
 		"module-definition@6.0.2": {
@@ -7233,16 +7213,9 @@ snapshots:
 			"engines": {"node": ">=6"},
 		},
 
-		"tar@7.5.24": {
-			"integrity": "sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==",
-			"engines": {"node": ">=18"},
-			"dependencies": {
-				"@isaacs/fs-minipass": "4.0.1",
-				"chownr": "3.0.0",
-				"minipass": "7.1.3",
-				"minizlib": "3.1.0",
-				"yallist": "5.0.0",
-			},
+		"tar@8.0.0": {
+			"integrity": "sha512-tpXKQS/jFJRDHsrSWBJf4SFCS7R2L/l7yDlujqDVMtb/Vafxcix6pbpHRjAsWUC0MwUfgjo+LYcYwQEpxbGV5Q==",
+			"engines": {"node": ">=22"},
 		},
 
 		"temporal-polyfill@1.0.8": {
@@ -7787,11 +7760,6 @@ snapshots:
 		"y18n@5.0.8": {
 			"integrity": "sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==",
 			"engines": {"node": ">=10"},
-		},
-
-		"yallist@5.0.0": {
-			"integrity": "sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==",
-			"engines": {"node": ">=18"},
 		},
 
 		"yaml@2.9.1": {
