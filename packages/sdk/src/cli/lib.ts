@@ -306,7 +306,7 @@ export {
 } from "./commands/generate/seed/bundler";
 export { buildOptionsOf } from "./shared/build-options";
 export {
-  bundleMigrationScript,
+  bundleMigrationScriptOfAnyForm as bundleMigrationScript,
   type MigrationBundleResult,
 } from "./commands/tailordb/migrate/bundler";
 export {

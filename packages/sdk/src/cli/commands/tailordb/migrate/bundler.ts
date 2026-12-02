@@ -14,6 +14,7 @@ import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
 import { createTsconfigPathsPlugin } from "#/cli/shared/tsconfig-paths-plugin";
 import { createGeneratedEntryResolverPlugin } from "#/cli/shared/virtual-entry";
 import ml from "#/utils/multiline";
+import { analyzeMigrationScript, type MigrationScriptForm } from "./script-form";
 import type { EffectiveDateDefault } from "#/runtime/types";
 import type { ColumnTypeOptions } from "#/utils/field-column-type";
 
@@ -107,9 +108,7 @@ export interface MigrationBundleResult {
 }
 
 /**
- * Bundle a single migration script
- *
- * **Beta:** This API may change in future releases.
+ * Bundle a migration script that exports `main`
  *
  * Creates an entry that:
  * 1. Imports the migration script's main function
@@ -192,22 +191,30 @@ export interface BundleSingleStepMigrationOptions extends ColumnTypeOptions {
   dateDefault?: EffectiveDateDefault | undefined;
 }
 
-/**
- * Bundle a migration script whose `steps` holds a single step so that it runs
- * like a `main` script: the entry's `main` runs the step in one transaction,
- * without starting a runner job.
- * @param options - Bundle options
- * @returns Bundled migration result
- */
-export async function bundleSingleStepMigration(
-  options: BundleSingleStepMigrationOptions,
+interface BundleStepsInOneRunOptions extends Omit<BundleSingleStepMigrationOptions, "step"> {
+  /** Step names in execution order, as validated from the script's source. */
+  order: readonly string[];
+  /** Distinguishes the entry file from the other entries of the same migration. */
+  entryKind: string;
+}
+
+async function bundleStepsInOneRun(
+  options: BundleStepsInOneRunOptions,
 ): Promise<MigrationBundleResult> {
-  const { sourceFile, namespace, migrationNumber, env, step, dateDefault = "legacy" } = options;
+  const {
+    sourceFile,
+    namespace,
+    migrationNumber,
+    env,
+    order,
+    entryKind,
+    dateDefault = "legacy",
+  } = options;
   const outputDir = path.resolve(getDistDir(), "migrations");
   fs.mkdirSync(outputDir, { recursive: true });
   const entryPath = path.join(
     outputDir,
-    `migration_${namespace}_${migrationNumber}.single-step.entry.js`,
+    `migration_${namespace}_${migrationNumber}.${entryKind}.entry.js`,
   );
   const absoluteSourcePath = path.resolve(sourceFile).replace(/\\/g, "/");
 
@@ -216,14 +223,18 @@ export async function bundleSingleStepMigration(
     import { steps as _migrationSteps } from ${JSON.stringify(absoluteSourcePath)};
     ${kysely.imports}
 
+    const STEP_ORDER = ${JSON.stringify(order)};
+
     ${kysely.getDB}
 
     export async function main(input) {
       const env = ${JSON.stringify(env)};
       const db = getDB(${JSON.stringify(namespace)});
-      await db.transaction().execute(async (trx) => {
-        await _migrationSteps[${JSON.stringify(step)}].run(trx, { env });
-      });
+      for (const step of STEP_ORDER) {
+        await db.transaction().execute(async (trx) => {
+          await _migrationSteps[step].run(trx, { env });
+        });
+      }
       return { success: true };
     }
   `;
@@ -234,6 +245,85 @@ export async function bundleSingleStepMigration(
     dateDefault,
   );
   return { namespace, migrationNumber, bundledCode };
+}
+
+/**
+ * Bundle a migration script whose `steps` holds a single step so that it runs
+ * like a `main` script: the entry's `main` runs the step in one transaction,
+ * without starting a runner job.
+ * @param options - Bundle options
+ * @returns Bundled migration result
+ */
+export async function bundleSingleStepMigration(
+  options: BundleSingleStepMigrationOptions,
+): Promise<MigrationBundleResult> {
+  const { step, ...rest } = options;
+  return await bundleStepsInOneRun({ ...rest, order: [step], entryKind: "single-step" });
+}
+
+/**
+ * Bundle a migration script that exports either `main` or `steps`
+ *
+ * **Beta:** This API may change in future releases.
+ *
+ * The bundle's `main` runs a `main` script in one transaction, and the steps of
+ * a `steps` script in dependency order, each in its own transaction. Unlike
+ * `tailor deploy`, it runs every step in the same execution: they share its time
+ * limit and module state, a failure leaves the earlier steps committed with
+ * nothing to resume from, and `onFailure` has no effect.
+ * @param {string} sourceFile - Path to the migration script file
+ * @param {string} namespace - TailorDB namespace
+ * @param {number} migrationNumber - Migration number
+ * @param {Record<string, string | number | boolean>} env - Environment variables to inject into the migration context
+ * @param {string} [baseDir] - Directory to resolve the bundler's tsconfig against; defaults to the migration script's directory
+ * @param columnTypes - Which opt-in column representations, such as Temporal or Decimal, the script's
+ * `db.ts` was generated with; the client this script runs against matches them. Defaults to none.
+ * @param dateDefault - Representation applied to `t` date fields that omit `as`, as recorded in the
+ * migration's `diff.json` when it was generated. Defaults to `"legacy"`.
+ * @returns {Promise<MigrationBundleResult>} Bundled migration result
+ */
+export async function bundleMigrationScriptOfAnyForm(
+  sourceFile: string,
+  namespace: string,
+  migrationNumber: number,
+  env: Record<string, string | number | boolean> = {},
+  baseDir?: string,
+  columnTypes: ColumnTypeOptions = {},
+  dateDefault: EffectiveDateDefault = "legacy",
+): Promise<MigrationBundleResult> {
+  const bundleAsMain = () =>
+    bundleMigrationScript(
+      sourceFile,
+      namespace,
+      migrationNumber,
+      env,
+      baseDir,
+      columnTypes,
+      dateDefault,
+    );
+  let form: MigrationScriptForm;
+  try {
+    form = analyzeMigrationScript(sourceFile);
+  } catch (analysisError) {
+    // The analysis reads ES module exports only; the bundler also resolves CommonJS ones.
+    try {
+      return await bundleAsMain();
+    } catch {
+      throw analysisError;
+    }
+  }
+  if (form.kind === "main") return await bundleAsMain();
+  return await bundleStepsInOneRun({
+    sourceFile,
+    namespace,
+    migrationNumber,
+    env,
+    baseDir,
+    ...columnTypes,
+    dateDefault,
+    order: form.order,
+    entryKind: "steps-in-one-run",
+  });
 }
 
 export interface BundleMigrationStepsOptions extends ColumnTypeOptions {

@@ -3,7 +3,12 @@ import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { describe, expect, test, aroundEach, aroundAll, vi } from "vitest";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
-import { bundleMigrationScript, bundleMigrationSteps, bundleSingleStepMigration } from "./bundler";
+import {
+  bundleMigrationScript,
+  bundleMigrationScriptOfAnyForm,
+  bundleMigrationSteps,
+  bundleSingleStepMigration,
+} from "./bundler";
 import type * as pkgTypes from "pkg-types";
 
 type PkgTypesModule = typeof pkgTypes;
@@ -16,6 +21,53 @@ vi.mock("pkg-types", async (importOriginal) => {
 const TEST_BUNDLER_BASE = path.join(__dirname, "__test_bundler__");
 const DB_TS = `export type Transaction = any;\n`;
 const DB_TS_WITH_CONTEXT = `${DB_TS}export type MigrationContext = { env: Record<string, string | number | boolean> };\n`;
+
+interface RuntimeRecord {
+  sql: string[];
+  jobs: { name: string; args: unknown }[];
+  clientOptions: unknown[];
+}
+
+/**
+ * Import a bundle with stand-ins for the platform globals.
+ * @param dir - Directory to write the bundle to
+ * @param code - Bundled code
+ * @returns The bundle's `main` and what it did against the stand-ins
+ */
+async function importWithStandIns(dir: string, code: string) {
+  const record: RuntimeRecord = { sql: [], jobs: [], clientOptions: [] };
+  const globals = globalThis as Record<string, unknown>;
+  globals.tailordb = {
+    Client: class {
+      constructor(options: unknown) {
+        record.clientOptions.push(options);
+      }
+      async connect() {}
+      async end() {}
+      async queryObject(sql: string) {
+        record.sql.push(sql);
+        const isSelect = sql.startsWith("select");
+        return {
+          rows: isSelect ? [{ price: "1.50" }] : [],
+          fields: isSelect ? [{ name: "price", typeName: "numeric" }] : [],
+          command: "SELECT",
+        };
+      }
+    },
+  };
+  globals.tailor = {
+    workflow: {
+      execJobFunction: (name: string, args: unknown) => {
+        record.jobs.push({ name, args });
+        return args;
+      },
+    },
+  };
+  globals.__migrationEvents = [];
+
+  const main = await importBundleMain({ dir, code });
+  return { main, record };
+}
 
 describe("migration-bundler", () => {
   let testDir: string;
@@ -244,12 +296,6 @@ describe("bundleMigrationSteps", () => {
     await runTest();
   });
 
-  interface RuntimeRecord {
-    sql: string[];
-    jobs: { name: string; args: unknown }[];
-    clientOptions: unknown[];
-  }
-
   /**
    * Bundle a steps script and import it with stand-ins for the platform globals.
    * @param stepsSource - Source of the `steps` object literal
@@ -283,38 +329,7 @@ describe("bundleMigrationSteps", () => {
       skipSteps,
     });
 
-    const record: RuntimeRecord = { sql: [], jobs: [], clientOptions: [] };
-    const globals = globalThis as Record<string, unknown>;
-    globals.tailordb = {
-      Client: class {
-        constructor(options: unknown) {
-          record.clientOptions.push(options);
-        }
-        async connect() {}
-        async end() {}
-        async queryObject(sql: string) {
-          record.sql.push(sql);
-          const isSelect = sql.startsWith("select");
-          return {
-            rows: isSelect ? [{ price: "1.50" }] : [],
-            fields: isSelect ? [{ name: "price", typeName: "numeric" }] : [],
-            command: "SELECT",
-          };
-        }
-      },
-    };
-    globals.tailor = {
-      workflow: {
-        execJobFunction: (name: string, args: unknown) => {
-          record.jobs.push({ name, args });
-          return args;
-        },
-      },
-    };
-    globals.__migrationEvents = [];
-
-    const main = await importBundleMain({ dir: testDir, code: result.bundledCode });
-    return { main, record };
+    return importWithStandIns(testDir, result.bundledCode);
   }
 
   const STEPS = `{
@@ -528,32 +543,7 @@ export const steps = {
       temporal,
     });
 
-    const record = { sql: [] as string[], clientOptions: [] as unknown[], jobs: [] as unknown[] };
-    const globals = globalThis as Record<string, unknown>;
-    globals.tailordb = {
-      Client: class {
-        constructor(options: unknown) {
-          record.clientOptions.push(options);
-        }
-        async connect() {}
-        async end() {}
-        async queryObject(sql: string) {
-          record.sql.push(sql);
-          return { rows: [], command: "SELECT" };
-        }
-      },
-    };
-    globals.tailor = {
-      workflow: {
-        execJobFunction: (name: string) => {
-          record.jobs.push(name);
-        },
-      },
-    };
-    globals.__migrationEvents = [];
-
-    const main = await importBundleMain({ dir: testDir, code: result.bundledCode });
-    return { main, record };
+    return importWithStandIns(testDir, result.bundledCode);
   }
 
   test("folds the recorded date default into the bundle", async () => {
@@ -606,5 +596,196 @@ export const steps = {
     await main(undefined);
 
     expect(record.clientOptions).toEqual([{ namespace: "main-db", temporal: expected }]);
+  });
+});
+
+describe("bundleMigrationScriptOfAnyForm", () => {
+  let testDir: string;
+
+  aroundAll(async (runSuite) => {
+    await runSuite();
+    delete process.env.TAILOR_BUILD_OUTPUT_DIR;
+    fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
+  });
+
+  aroundEach(async (runTest) => {
+    testDir = path.join(
+      TEST_BUNDLER_BASE,
+      `any-form-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    );
+    fs.mkdirSync(testDir, { recursive: true });
+    process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
+    await runTest();
+  });
+
+  function writeScript(source: string): string {
+    const scriptPath = path.join(testDir, "migrate.ts");
+    fs.writeFileSync(scriptPath, source);
+    fs.writeFileSync(path.join(testDir, "db.ts"), DB_TS_WITH_CONTEXT);
+    return scriptPath;
+  }
+
+  function stepsScript(steps: string): string {
+    return writeScript(
+      `import type { Transaction, MigrationContext } from "./db";\nexport const steps = ${steps};\n`,
+    );
+  }
+
+  const events = () => (globalThis as Record<string, unknown>).__migrationEvents;
+
+  test("runs the only step of a script in one transaction", async () => {
+    const scriptPath = stepsScript(`{
+      backfill: {
+        run: async (trx: Transaction, { env }: MigrationContext) => {
+          (globalThis as any).__migrationEvents.push(env.STAGE);
+          await trx.selectFrom("User").selectAll().execute();
+        },
+      },
+    }`);
+    const result = await bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3, {
+      STAGE: "test",
+    });
+    const { main, record } = await importWithStandIns(testDir, result.bundledCode);
+
+    await expect(main({})).resolves.toEqual({ success: true });
+
+    expect(result).toMatchObject({ namespace: "main-db", migrationNumber: 3 });
+    expect(events()).toEqual(["test"]);
+    expect(record.sql).toEqual(["begin", 'select * from "User"', "commit"]);
+    expect(record.jobs).toEqual([]);
+  });
+
+  const TWO_STEPS = `{
+    second: {
+      dependsOn: ["first"],
+      run: async (trx: Transaction) => {
+        (globalThis as any).__migrationEvents.push("second");
+        await trx.selectFrom("Post").selectAll().execute();
+      },
+    },
+    first: {
+      run: async (trx: Transaction) => {
+        (globalThis as any).__migrationEvents.push("first");
+        await trx.selectFrom("User").selectAll().execute();
+      },
+    },
+  }`;
+
+  test("runs several steps in dependency order, each in its own transaction", async () => {
+    const result = await bundleMigrationScriptOfAnyForm(stepsScript(TWO_STEPS), "main-db", 3);
+    const { main, record } = await importWithStandIns(testDir, result.bundledCode);
+
+    await expect(main({})).resolves.toEqual({ success: true });
+
+    expect(events()).toEqual(["first", "second"]);
+    expect(record.sql).toEqual([
+      "begin",
+      'select * from "User"',
+      "commit",
+      "begin",
+      'select * from "Post"',
+      "commit",
+    ]);
+    expect(record.jobs).toEqual([]);
+  });
+
+  test("keeps the committed steps and stops at the one that throws", async () => {
+    const scriptPath = stepsScript(`{
+      first: { run: async () => {} },
+      second: { dependsOn: ["first"], run: async () => { throw new Error("boom"); } },
+      third: {
+        dependsOn: ["second"],
+        run: async () => { (globalThis as any).__migrationEvents.push("third"); },
+      },
+    }`);
+    const result = await bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3);
+    const { main, record } = await importWithStandIns(testDir, result.bundledCode);
+
+    await expect(main({})).rejects.toThrow("boom");
+
+    expect(record.sql).toEqual(["begin", "commit", "begin", "rollback"]);
+    expect(events()).toEqual([]);
+  });
+
+  test("applies the recorded column types to a steps script", async () => {
+    const scriptPath = stepsScript(`{
+      read: {
+        run: async (trx: Transaction) => {
+          const rows = await trx.selectFrom("User").selectAll().execute();
+          (globalThis as any).__migrationEvents.push((rows[0] as any).price?.constructor?.name);
+        },
+      },
+    }`);
+    const result = await bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3, {}, undefined, {
+      temporal: true,
+      decimal: true,
+    });
+    const { main, record } = await importWithStandIns(testDir, result.bundledCode);
+
+    await main({});
+
+    expect(record.clientOptions).toEqual([{ namespace: "main-db", temporal: true }]);
+    expect(events()).toEqual(["Decimal"]);
+  });
+
+  test("folds the recorded date default into a steps bundle and resolves tsconfig from baseDir", async () => {
+    vi.mocked(resolveTSConfig).mockClear();
+    const scriptPath = stepsScript(
+      `{ first: { run: async (trx: Transaction) => { await trx.updateTable("User").set({ stage: globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT }).execute(); } } }`,
+    );
+    const result = await bundleMigrationScriptOfAnyForm(
+      scriptPath,
+      "main-db",
+      3,
+      {},
+      __dirname,
+      {},
+      "temporal",
+    );
+
+    expect(result.bundledCode).not.toContain("__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT");
+    expect(result.bundledCode).toMatch(/["'`]temporal["'`]/);
+    expect(resolveTSConfig).toHaveBeenCalledWith(__dirname);
+  });
+
+  test("bundles a main script the same as bundleMigrationScript", async () => {
+    const scriptPath = writeScript(
+      'import type { Transaction } from "./db";\nexport async function main(trx: Transaction) {\n  await trx.selectFrom("User").selectAll().execute();\n}\n',
+    );
+
+    const anyForm = await bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3);
+
+    expect(anyForm).toEqual(await bundleMigrationScript(scriptPath, "main-db", 3));
+  });
+
+  test("is what @tailor-platform/sdk/cli exports as bundleMigrationScript", async () => {
+    const lib = await import("#/cli/lib");
+
+    expect(lib.bundleMigrationScript).toBe(bundleMigrationScriptOfAnyForm);
+  });
+
+  test("still bundles a CommonJS script that assigns exports.main", async () => {
+    const scriptPath = path.join(testDir, "migrate.cjs");
+    fs.writeFileSync(
+      scriptPath,
+      'exports.main = async (trx) => {\n  await trx.selectFrom("User").selectAll().execute();\n};\n',
+    );
+
+    const result = await bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3);
+    const { main, record } = await importWithStandIns(testDir, result.bundledCode);
+
+    await main({});
+    expect(record.sql).toEqual(["begin", 'select * from "User"', "commit"]);
+  });
+
+  test("reports what is wrong with an invalid steps script", async () => {
+    const scriptPath = stepsScript(`{
+      first: { dependsOn: ["second"], run: async () => {} },
+      second: { dependsOn: ["first"], run: async () => {} },
+    }`);
+
+    await expect(bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3)).rejects.toThrow(
+      /Invalid migration script .*migrate\.ts/,
+    );
   });
 });
