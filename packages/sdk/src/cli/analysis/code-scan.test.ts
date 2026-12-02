@@ -21,7 +21,7 @@ describe("scanBundle", () => {
 
   test("non-literal names are unresolved, with the method name", () => {
     const r = scanBundle(
-      'db.selectFrom(name); db.insertInto(`${prefix}Log`); s.getSecret(vault, "token");',
+      'db.selectFrom(name); db.insertInto(`${prefix}Log`); tailor.secretmanager.getSecret(vault, "token");',
     );
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "insertInto", "getSecret"]);
     expect(r.reads).toEqual([]);
@@ -29,7 +29,7 @@ describe("scanBundle", () => {
 
   test("secrets: single and multiple", () => {
     const r = scanBundle(
-      `s.getSecret("payments","api-key"); s.getSecrets("mail",["host","token"]);`,
+      `tailor.secretmanager.getSecret("payments","api-key"); globalThis.tailor.secretmanager.getSecrets("mail",["host","token"]);`,
     );
     expect(r.secrets.map((h) => h.vault + "/" + h.name)).toEqual([
       "payments/api-key",
@@ -61,7 +61,7 @@ describe("scanBundle", () => {
 
   test("computed member access with a literal property is scanned", () => {
     const r = scanBundle(
-      `a["selectFrom"]("Order"); a["getSecret"]("v","n"); a[\`insertInto\`]("Log"); a[name]("Order");`,
+      `a["selectFrom"]("Order"); tailor.secretmanager["getSecret"]("v","n"); a[\`insertInto\`]("Log"); a[name]("Order");`,
     );
     expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
     expect(r.writes.map((h) => h.table)).toEqual(["Log"]);
@@ -95,7 +95,7 @@ describe("scanBundle", () => {
 
   test("identifiers inside arrays and secret calls resolve", () => {
     const r = scanBundle(
-      `const t="Order",v="payments",k="api-key";db.selectFrom([t,"Customer"]);s.getSecret(v,k);s.getSecrets(v,[k,"host"]);`,
+      `const t="Order",v="payments",k="api-key";db.selectFrom([t,"Customer"]);tailor.secretmanager.getSecret(v,k);tailor.secretmanager.getSecrets(v,[k,"host"]);`,
     );
     expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer"]);
     expect(r.secrets.map((h) => h.vault + "/" + h.name)).toEqual([
@@ -436,6 +436,146 @@ describe("scanBundle", () => {
     test("calling a named forwarder directly is not detected", () => {
       const r = scanBundle(`${runtime} startWorkflow("approval");`);
       expect(r.starts).toEqual([]);
+      expect(r.unresolved).toEqual([]);
+    });
+  });
+
+  describe("the workflow runtime is the platform global", () => {
+    test("direct calls on the platform global are starts", () => {
+      const r = scanBundle(
+        `globalThis.tailor.workflow.startWorkflow("approval");tailor.workflow.execJobFunction("send-receipt")`,
+      );
+      expect(r.starts.map((h) => [h.kind, h.name])).toEqual([
+        ["workflow", "approval"],
+        ["job", "send-receipt"],
+      ]);
+    });
+
+    test.each([
+      [`client.workflow.startWorkflow("approval")`],
+      [`class C{run(){return this.workflow.startWorkflow("approval")}}`],
+      [`const tailor=make();tailor.workflow.startWorkflow("approval")`],
+      [`tailor.workflow.startWorkflow("approval");var tailor=make()`],
+      [`function f(tailor){return tailor.workflow.startWorkflow("approval")}`],
+      [`import { tailor } from "m";tailor.workflow.startWorkflow("approval")`],
+      [`const globalThis={};globalThis.tailor.workflow.startWorkflow("approval")`],
+      [`client.tailor.workflow.startWorkflow("approval")`],
+      [`jobs.map(client.workflow.execJobFunction)`],
+      [
+        `const api=()=>client.workflow,w={startWorkflow:(...e)=>api().startWorkflow(...e)};w.startWorkflow("approval")`,
+      ],
+      [
+        `const w={startWorkflow:(n,x)=>client.workflow.startWorkflow(n,x)};w.startWorkflow("approval")`,
+      ],
+      [
+        `const api=()=>this.workflow,{startWorkflow:s}={startWorkflow:(...e)=>api().startWorkflow(...e)};s("approval")`,
+      ],
+      [
+        `const api=()=>globalThis.tailor.secretmanager,w={startWorkflow:(...e)=>api().startWorkflow(...e)};w.startWorkflow("approval")`,
+      ],
+    ])("is not a runtime start: %s", (code) => {
+      const r = scanBundle(code);
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved).toEqual([]);
+    });
+  });
+
+  describe("secret reads through the runtime secretmanager wrapper", () => {
+    const runtime = `
+      const api = () => globalThis.tailor.secretmanager;
+      const getSecrets = (...args) => api().getSecrets(...args);
+      const getSecret = (...args) => api().getSecret(...args);
+      const secretmanager = { getSecrets, getSecret };
+    `;
+    const secrets = (r: ReturnType<typeof scanBundle>) =>
+      r.secrets.map((h) => `${h.vault}/${h.name}`);
+
+    test("calls through the object, an alias and destructuring", () => {
+      const r = scanBundle(`${runtime}
+        const vault = secretmanager;
+        const { getSecret: read, getSecrets } = secretmanager;
+        const v = "payments";
+        async function body() {
+          await secretmanager.getSecret("payments", "api-key");
+          await vault.getSecrets("mail", ["host", "token"]);
+          await read(v, "renamed");
+          await getSecrets("mail", ["port"]);
+        }`);
+      expect(secrets(r)).toEqual([
+        "payments/api-key",
+        "mail/host",
+        "mail/token",
+        "payments/renamed",
+        "mail/port",
+      ]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("the bundled wrapper with inline forwarders", () => {
+      const code =
+        "const api=()=>globalThis.tailor.secretmanager,{getSecret:a}={getSecrets:(...e)=>api().getSecrets(...e),getSecret:(...e)=>api().getSecret(...e)};var o={body:async()=>await a(`payments`,`api-key`)};";
+      const r = scanBundle(code);
+      expect(secrets(r)).toEqual(["payments/api-key"]);
+      expect(code.slice(r.secrets[0]!.offset)).toMatch(/^a\(`payments`/);
+    });
+
+    test("a dynamic argument through the destructured binding is unresolved", () => {
+      const r = scanBundle(`${runtime}
+        const { getSecret } = secretmanager;
+        async function body(e) { await getSecret("payments", e.name); }`);
+      expect(r.secrets).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toEqual(["getSecret"]);
+    });
+
+    test("a method taken off the wrapper without calling it is unresolved", () => {
+      const r = scanBundle(
+        `${runtime} const read = secretmanager.getSecret; read("payments", "api-key");`,
+      );
+      expect(r.secrets).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toEqual(["getSecret"]);
+    });
+
+    test("a method destructured through a bundled namespace object is unresolved", () => {
+      const r = scanBundle(`${runtime}
+        const { secretmanager: { getSecret: read } } = ns({ secretmanager: () => secretmanager });
+        read("payments", "api-key");`);
+      expect(r.secrets).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toEqual(["getSecret"]);
+    });
+
+    test("named parameters passed through in order are accepted", () => {
+      const r = scanBundle(`const api = () => globalThis.tailor.secretmanager;
+        const sm = { getSecret: (vault, name) => api().getSecret(vault, name) };
+        sm.getSecret("payments", "api-key");`);
+      expect(secrets(r)).toEqual(["payments/api-key"]);
+    });
+
+    test.each([
+      [`otherClient.getSecret("payments","api-key");otherClient.getSecrets("mail",["host"])`],
+      [`const otherClient={getSecret:async(e,t)=>e+t};otherClient.getSecret("payments","api-key")`],
+      [
+        `const api=()=>client.secretmanager,sm={getSecret:(...e)=>api().getSecret(...e)};sm.getSecret("payments","api-key")`,
+      ],
+      [
+        `const api=()=>globalThis.tailor.secretmanager,sm={getSecret:(v,n)=>api().getSecret(n,v)};sm.getSecret("payments","api-key")`,
+      ],
+      [
+        `const api=()=>globalThis.tailor.secretmanager,sm={getSecret:v=>api().getSecret(v,"fixed")};sm.getSecret("payments","api-key")`,
+      ],
+      [
+        `const api=()=>globalThis.tailor.workflow,sm={getSecret:(...e)=>api().getSecret(...e)};sm.getSecret("payments","api-key")`,
+      ],
+      [`const tailor=make();tailor.secretmanager.getSecret("payments","api-key")`],
+      [`f(client.getSecret)`],
+      [
+        `const {getSecret:read}={getSecret:(...e)=>vendor.getSecret(...e)};read("payments","api-key")`,
+      ],
+      [
+        `const api=()=>globalThis.tailor.secretmanager,{secretmanager:{getSecret:read}}=ns({secretmanager:()=>other});read("payments","api-key")`,
+      ],
+    ])("is not a secret read: %s", (code) => {
+      const r = scanBundle(code);
+      expect(r.secrets).toEqual([]);
       expect(r.unresolved).toEqual([]);
     });
   });

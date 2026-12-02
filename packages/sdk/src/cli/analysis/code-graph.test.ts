@@ -96,7 +96,7 @@ describe("mergeCodeGraph", () => {
   });
 
   test("a secret the config does not declare gets an undeclared node", () => {
-    const graph = merge([resolver], `secretmanager.getSecret("vault", "token");`);
+    const graph = merge([resolver], `globalThis.tailor.secretmanager.getSecret("vault", "token");`);
     expect(graph.nodes).toContainEqual({
       id: "secretVault:vault",
       kind: "secretVault",
