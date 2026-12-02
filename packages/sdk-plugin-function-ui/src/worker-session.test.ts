@@ -29,6 +29,29 @@ function setup(overrides: { close?: () => Promise<void>; settle?: () => Promise<
   };
 }
 
+function setupSlowStart() {
+  const base = setup();
+  let finish: () => void = () => {};
+  const runWatch = vi.fn(async (_options: RunFunctionWatchOptions) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    return base.watch;
+  });
+  return {
+    ...base,
+    finishStart: () => finish(),
+    serve: () =>
+      serveWatchCommands({
+        port: base.port,
+        input,
+        runWatch,
+        settle: base.settle,
+        exit: base.exit,
+      }),
+  };
+}
+
 describe("serveWatchCommands", () => {
   test("hands the watch the events it reports through the port and the input it was given", async () => {
     const { serve, runWatch, port } = setup();
@@ -83,6 +106,35 @@ describe("serveWatchCommands", () => {
     await vi.waitFor(() => expect(settle.mock.calls.length).toBe(1));
 
     expect(port.postMessage.mock.calls).toEqual([[{ type: "settling" }]]);
+  });
+
+  test("takes a stop that arrives while the watch is still starting, says it is waiting, and closes the watch once it is up", async () => {
+    const { serve, send, port, watch, settle, exit, finishStart } = setupSlowStart();
+
+    const serving = serve();
+    send({ type: "stop" });
+    const postedWhileStarting = [...port.postMessage.mock.calls];
+    finishStart();
+    await serving;
+    await vi.waitFor(() => expect(exit.mock.calls.length).toBe(1));
+
+    expect([
+      postedWhileStarting,
+      watch.close.mock.calls.length,
+      settle.mock.calls.length,
+      exit.mock.calls,
+    ]).toEqual([[[{ type: "settling" }]], 1, 1, [[0]]]);
+  });
+
+  test("resumes the watch once it is up when it was told to activate while it was still starting", async () => {
+    const { serve, send, watch, finishStart } = setupSlowStart();
+
+    const serving = serve();
+    send({ type: "activate" });
+    finishStart();
+    await serving;
+
+    expect(watch.resume).toHaveBeenCalledTimes(1);
   });
 
   test("reports why the watch could not start and exits with 1", async () => {

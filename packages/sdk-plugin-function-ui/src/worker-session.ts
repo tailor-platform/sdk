@@ -28,22 +28,33 @@ interface WorkerSessionOptions {
  */
 export async function serveWatchCommands(options: WorkerSessionOptions): Promise<void> {
   const { port, input, runWatch, settle, exit } = options;
+  let watch: WatchHandle | undefined;
+  let activateRequested = false;
+  let stopRequested = false;
+
+  const finish = async (handle: WatchHandle) => {
+    await handle.close();
+    port.postMessage({ type: "settling" });
+    await settle();
+    exit(0);
+  };
+
+  port.on("message", (command) => {
+    if (command.type === "activate") {
+      if (watch === undefined) activateRequested = true;
+      else watch.resume();
+    }
+    if (command.type === "stop") {
+      stopRequested = true;
+      if (watch === undefined) port.postMessage({ type: "settling" });
+      else void finish(watch);
+    }
+  });
+
   try {
-    const watch = await runWatch({
+    watch = await runWatch({
       ...input,
       onEvent: (event) => port.postMessage(event),
-    });
-    port.on("message", (command) => {
-      if (command.type === "activate") watch.resume();
-      if (command.type === "stop") {
-        void watch
-          .close()
-          .then(() => {
-            port.postMessage({ type: "settling" });
-            return settle();
-          })
-          .then(() => exit(0));
-      }
     });
   } catch (error) {
     port.postMessage({
@@ -51,5 +62,8 @@ export async function serveWatchCommands(options: WorkerSessionOptions): Promise
       message: error instanceof Error ? error.message : String(error),
     });
     exit(1);
+    return;
   }
+  if (activateRequested) watch.resume();
+  if (stopRequested) await finish(watch);
 }

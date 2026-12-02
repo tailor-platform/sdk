@@ -339,6 +339,7 @@ export async function startFunctionRunWatch(
   return {
     closed,
     resume() {
+      if (closing) return;
       paused = false;
       if (takeHeldChange()) schedule();
     },

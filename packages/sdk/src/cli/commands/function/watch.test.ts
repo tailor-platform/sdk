@@ -600,6 +600,18 @@ describe("startFunctionRunWatch", () => {
       expect(types(events)).toEqual(["ready", "scheduled", "started", "finished"]);
     });
 
+    test("does not run a change that was held while paused when resume is called after the watch was closed", async () => {
+      const { events, onEvent } = collect();
+      const watch = await start({ onEvent, runOnStart: false, startPaused: true });
+      watcher.emit("change", fnPath);
+      await stop(watch);
+
+      watch.resume();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+
+      expect(types(events)).toEqual(["ready"]);
+    });
+
     test("does not run anything on resume when nothing changed while paused", async () => {
       const { events, onEvent } = collect();
       const watch = await start({ onEvent, runOnStart: false, startPaused: true });
