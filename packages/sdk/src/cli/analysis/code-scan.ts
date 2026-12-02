@@ -41,9 +41,12 @@ const CHAINED_READ_METHODS = new Map([
 ]);
 
 function chainContains(node: ASTNode, method: string): boolean {
-  if (node.type === "CallExpression") return chainContains(node.callee as ASTNode, method);
+  if (node.type === "CallExpression") {
+    const callee = node.callee as ASTNode;
+    return memberName(callee)?.name === method || chainContains(callee, method);
+  }
   if (node.type !== "MemberExpression") return false;
-  return memberName(node)?.name === method || chainContains(node.object as ASTNode, method);
+  return chainContains(node.object as ASTNode, method);
 }
 
 function tableName(value: string | undefined): string | undefined {

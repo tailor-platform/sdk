@@ -45,6 +45,15 @@ describe("scanBundle", () => {
     expect(r.unresolved.map((h) => h.call)).toEqual(["from"]);
   });
 
+  test("an updateTable or deleteFrom property that is not called does not anchor from or using", () => {
+    const r = scanBundle(
+      `const h = { updateTable: Array, deleteFrom: Array }; h.updateTable.from(["Customer"]); h.deleteFrom.using(["Order"]);`,
+    );
+    expect(r.reads).toEqual([]);
+    expect(r.writes).toEqual([]);
+    expect(r.unresolved).toEqual([]);
+  });
+
   test("non-literal names are unresolved, with the method name", () => {
     const r = scanBundle(
       'db.selectFrom(name); db.insertInto(`${prefix}Log`); tailor.secretmanager.getSecret(vault, "token");',
