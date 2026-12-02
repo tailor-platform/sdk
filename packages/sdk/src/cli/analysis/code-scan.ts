@@ -17,7 +17,16 @@ export interface ScanResult {
   unresolved: (ScanHit & { call: string })[];
 }
 
-const READ_METHODS = new Set(["selectFrom", "innerJoin", "leftJoin", "rightJoin", "fullJoin"]);
+const READ_METHODS = new Set([
+  "selectFrom",
+  "innerJoin",
+  "leftJoin",
+  "rightJoin",
+  "fullJoin",
+  "innerJoinLateral",
+  "leftJoinLateral",
+  "crossJoinLateral",
+]);
 const WRITE_METHODS = new Set([
   "insertInto",
   "updateTable",
@@ -25,6 +34,17 @@ const WRITE_METHODS = new Set([
   "mergeInto",
   "replaceInto",
 ]);
+
+const CHAINED_READ_METHODS = new Map([
+  ["from", "updateTable"],
+  ["using", "deleteFrom"],
+]);
+
+function chainContains(node: ASTNode, method: string): boolean {
+  if (node.type === "CallExpression") return chainContains(node.callee as ASTNode, method);
+  if (node.type !== "MemberExpression") return false;
+  return memberName(node)?.name === method || chainContains(node.object as ASTNode, method);
+}
 
 function tableName(value: string | undefined): string | undefined {
   return value?.trim().split(/\s+/)[0] || undefined;
@@ -110,8 +130,10 @@ export function scanBundle(code: string): ScanResult {
     if (!member) return;
     const { name, offset } = member;
 
-    if (READ_METHODS.has(name) || WRITE_METHODS.has(name)) {
-      const target = result[READ_METHODS.has(name) ? "reads" : "writes"];
+    const chainedFrom = CHAINED_READ_METHODS.get(name);
+    const isChainedRead = chainedFrom !== undefined && chainContains(member.object, chainedFrom);
+    if (isChainedRead || READ_METHODS.has(name) || WRITE_METHODS.has(name)) {
+      const target = result[isChainedRead || READ_METHODS.has(name) ? "reads" : "writes"];
       const first = args[0];
       const candidates =
         first?.type === "ArrayExpression" ? (first.elements as ASTNode[]) : [first];

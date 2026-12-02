@@ -19,6 +19,32 @@ describe("scanBundle", () => {
     expect(r.unresolved).toEqual([]);
   });
 
+  test("lateral joins read the table they join", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").innerJoinLateral("Customer", (j) => j).leftJoinLateral("Item as i", (j) => j).crossJoinLateral("Tag", (j) => j);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer", "Item", "Tag"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("from after updateTable and using after deleteFrom read the extra table", () => {
+    const r = scanBundle(
+      `db.updateTable("Order").set({ a: 1 }).from("Customer as c").where("c.id", "=", 1); db.deleteFrom("Draft").using("Order").where("a", "=", 1);`,
+    );
+    expect(r.writes.map((h) => h.table)).toEqual(["Order", "Draft"]);
+    expect(r.reads.map((h) => h.table)).toEqual(["Customer", "Order"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("from and using on other chains are not table access", () => {
+    const r = scanBundle(
+      `Array.from(items); db.selectFrom("Order").using("x"); db.deleteFrom("W").from("z"); db.updateTable("Order").set({}).from(name);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
+    expect(r.writes.map((h) => h.table)).toEqual(["W", "Order"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["from"]);
+  });
+
   test("non-literal names are unresolved, with the method name", () => {
     const r = scanBundle(
       'db.selectFrom(name); db.insertInto(`${prefix}Log`); tailor.secretmanager.getSecret(vault, "token");',
@@ -618,6 +644,30 @@ describe("scanBundle", () => {
         ["job", "send-receipt"],
       ]);
       expect(secrets(r)).toEqual(["vault/token", "mail/host"]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("services destructured from the platform global, plain and renamed", () => {
+      const r = scanBundle(`
+        const { secretmanager, workflow: w } = globalThis.tailor;
+        const { workflow } = tailor;
+        secretmanager.getSecret("vault", "token");
+        w.execJobFunction("send-receipt");
+        workflow.startWorkflow("approval");`);
+      expect(starts(r)).toEqual([
+        ["job", "send-receipt"],
+        ["workflow", "approval"],
+      ]);
+      expect(secrets(r)).toEqual(["vault/token"]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("a service destructured from a locally bound tailor is not the platform", () => {
+      const r = scanBundle(`
+        const tailor = makeClient();
+        const { secretmanager } = tailor;
+        secretmanager.getSecret("vault", "token");`);
+      expect(r.secrets).toEqual([]);
       expect(r.unresolved).toEqual([]);
     });
 

@@ -361,6 +361,11 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
   const isFree = (node: ASTNode, name: string) =>
     node.type === "Identifier" && node.name === name && bindingOf(node) === undefined;
 
+  const isPlatformGlobal = (node: ASTNode | null | undefined): boolean =>
+    !!node &&
+    (isFree(node, "tailor") ||
+      (staticName(node, "tailor") && isFree(node.object as ASTNode, "globalThis")));
+
   /**
    * Whether an expression is the platform runtime service: `globalThis.tailor.<service>`, or
    * `tailor.<service>` with `tailor` bound nowhere in the module.
@@ -368,13 +373,17 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
    * @param service - Runtime service name
    * @returns Whether the expression is that service of the platform global
    */
-  const isPlatformRuntime = (node: ASTNode, service: string): boolean => {
-    if (!staticName(node, service)) return false;
-    const root = node.object as ASTNode;
-    return (
-      isFree(root, "tailor") ||
-      (staticName(root, "tailor") && isFree(root.object as ASTNode, "globalThis"))
+  const isPlatformRuntime = (node: ASTNode, service: string): boolean =>
+    staticName(node, service) && isPlatformGlobal(node.object as ASTNode);
+
+  const serviceMethods = (service: string | undefined): WrapperMethods | undefined => {
+    const methods: WrapperMethods = new Map(
+      RUNTIME_METHODS.filter((m) => METHOD_TARGETS[m].service === service).map((m) => [
+        m,
+        undefined,
+      ]),
     );
+    return methods.size > 0 ? methods : undefined;
   };
 
   const runtimeAccessor = (node: ASTNode | null | undefined): string | undefined => {
@@ -522,11 +531,16 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
     certain: boolean,
   ) => {
     const methods = forwardedMethods(init, scope);
+    const fromPlatform = isPlatformGlobal(init);
     for (const property of pattern.properties as ASTNode[]) {
       const key = propertyKey(property);
       const local = property.value as ASTNode | undefined;
       const method = RUNTIME_METHODS.find((m) => m === key);
-      if (methods && method && methods.has(method) && local?.type === "Identifier") {
+      if (fromPlatform && local?.type === "Identifier") {
+        const service = serviceMethods(key);
+        const binding = service && target.bindings.get(local.name as string);
+        if (binding) binding.wrapperMethods = service;
+      } else if (methods && method && methods.has(method) && local?.type === "Identifier") {
         const binding = target.bindings.get(local.name as string);
         if (binding) {
           binding.wrapperFunction = {
