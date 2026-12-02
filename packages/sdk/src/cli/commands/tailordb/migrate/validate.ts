@@ -779,11 +779,15 @@ async function collectValidationReports(
   };
 }
 
+function logIndented(lines: readonly string[]): void {
+  for (const line of lines) logger.log(line ? `    ${line}` : "");
+}
+
 function printSectionError(label: string, error: SectionError): void {
   const [first, ...rest] = String(error.message).split("\n");
   logger.log(`  ${label}: ${styles.error(first ?? "")}`);
   const details = typeof error.suggestion === "string" ? error.suggestion.split("\n") : [];
-  for (const line of [...rest, ...details]) logger.log(line ? `    ${line}` : "");
+  logIndented([...rest, ...details]);
 }
 
 function printValidationReports(reports: NamespaceValidationReport[]): void {
@@ -793,9 +797,7 @@ function printValidationReports(reports: NamespaceValidationReport[]): void {
 
     if (!report.migrationFiles.valid) {
       logger.log(`  Migration files: ${styles.error("invalid")}`);
-      for (const line of report.migrationFiles.error?.split("\n") ?? []) {
-        logger.log(line ? `    ${line}` : "");
-      }
+      logIndented(report.migrationFiles.error?.split("\n") ?? []);
       continue;
     }
     logger.log(`  Migration files: ${styles.success("OK")}`);

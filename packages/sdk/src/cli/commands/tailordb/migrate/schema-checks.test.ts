@@ -10,6 +10,7 @@ import {
 } from "#/parser/service/tailordb/type-script";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
+  formatMigrationCheckResults,
   buildInProgressSnapshot,
   formatRemoteVerificationResults,
   logRemoteDriftGuidance,
@@ -816,5 +817,20 @@ describe("formatRemoteVerificationResults", () => {
     ]);
 
     expect(output).toContain("Remote migration: <unset>");
+  });
+});
+
+describe("formatMigrationCheckResults", () => {
+  test("reports a namespace without a snapshot and leaves the next command to its caller", () => {
+    expect(
+      formatMigrationCheckResults([
+        {
+          namespace: "tailordb",
+          migrationsDir: "migrations",
+          hasDiff: true,
+          diff: undefined,
+        },
+      ]),
+    ).toBe("Namespace: tailordb\n  No migration snapshot found.\n");
   });
 });

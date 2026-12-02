@@ -223,9 +223,20 @@ describe("tailordb migration validate", () => {
   });
 
   test.each([
-    { name: "changes not in migration files", snapshot: true },
-    { name: "no migration snapshot", snapshot: false },
-  ])("suggests migration generate with the active --config for $name", async ({ snapshot }) => {
+    {
+      name: "changes not in migration files",
+      snapshot: true,
+      created: "migration files",
+      other: "the initial snapshot",
+    },
+    {
+      name: "no migration snapshot",
+      snapshot: false,
+      created: "the initial snapshot",
+      other: "migration files",
+    },
+  ])("suggests migration generate with the active --config for $name", async (row) => {
+    const { snapshot, created, other } = row;
     using stderr = captureStderr();
     state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
     if (!snapshot) fs.rmSync(state.migrationsDir, { recursive: true });
@@ -234,8 +245,9 @@ describe("tailordb migration validate", () => {
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
-      "Run `tailor tailordb migration generate --config=custom.config.ts` to create",
+      `Run \`tailor tailordb migration generate --config=custom.config.ts\` to create ${created}.`,
     );
+    expect(stderr.output).not.toContain(`to create ${other}.`);
   });
 
   test("fails when a field in the migration snapshot is missing on the remote", async () => {
@@ -814,7 +826,7 @@ describe("tailordb migration validate", () => {
     const [report] = JSON.parse(stdout.output);
     expect(report.migrationFiles.error).toContain("0001, 0002");
     expect(report.migrationFiles.error).toContain(
-      "\n  `tailor tailordb migration script 0001 --namespace tailordb`\n",
+      "\nClear the stale acknowledgment(s):\n  `tailor tailordb migration script 0001 --namespace tailordb`\n",
     );
     expect(report.migrationFiles.error).toContain(
       "\n  `tailor tailordb migration script 0002 --namespace tailordb`\n",
@@ -1112,6 +1124,9 @@ describe("tailordb migration validate", () => {
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
       "  `tailor tailordb migration script 0001 --namespace tailordb --config=custom.config.ts`\n",
+    );
+    expect(stderr.output).toContain(
+      "For each migration listed, either add a data migration script or record why none is needed:",
     );
     expect(stderr.output).not.toContain("<number>");
   });
