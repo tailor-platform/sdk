@@ -132,20 +132,20 @@ function otherOperand(
 }
 
 /**
- * The innermost statement or function that contains a node, and the tests of the branches of the
- * same function that lead to it.
+ * The innermost statement or function that contains a node, and the conditions of the `if`
+ * statements around it in the same function.
  */
 function guards(node: AstNode): AstNode[] {
-  const tests: AstNode[] = [];
-  let statement: AstNode | null = null;
+  const regions: AstNode[] = [];
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
-    if (/(Statement|Declaration|FunctionExpression)$/.test(current.type)) statement ??= current;
-    if (current.type === "IfStatement" || current.type === "ConditionalExpression") {
-      tests.push(current.test);
+    if (regions.length === 0 && /(Statement|Declaration|FunctionExpression)$/.test(current.type)) {
+      regions.push(current);
+    } else if (current.type === "IfStatement") {
+      regions.push(current.test);
     }
     if (/Function/.test(current.type)) break;
   }
-  return statement === null ? tests : [statement, ...tests];
+  return regions;
 }
 
 function isInside(node: AstNode, ancestor: AstNode): boolean {

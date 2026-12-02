@@ -190,6 +190,11 @@ describe("reports raw sql that TailorDB rejects", () => {
       },
       { code: raw("NOW()"), errors: [fn("now")] },
       { code: raw("SELECT/**/DISTINCT name FROM t"), errors: [DISTINCT] },
+      { code: raw('INSERT INTO "User" SELECT DISTINCT name FROM "User"'), errors: [DISTINCT] },
+      {
+        code: raw("SELECT id FROM t WHERE name LIKE '%/*%' OR lower(name) LIKE '%*/%'"),
+        errors: [fn("lower")],
+      },
       { code: raw(String.raw`SELECT\nDISTINCT name FROM t`), errors: [DISTINCT] },
       {
         code: 'import { sql } from "@tailor-platform/sdk/kysely";\nsql<string>`lower(${name})`;',
@@ -199,6 +204,16 @@ describe("reports raw sql that TailorDB rejects", () => {
         code: 'import { sql as raw } from "kysely";\nraw`lower(name)`;',
         errors: [fn("lower")],
       },
+    ],
+  });
+});
+
+describe("does not take a keyword before a parenthesis for a function", () => {
+  runRuleTests(RULE, {
+    valid: [
+      raw("SELECT id FROM t JOIN u USING (id) LIMIT (1) OFFSET (2)"),
+      raw("UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END"),
+      raw('SELECT id FROM "User" AS "u" (a)'),
     ],
   });
 });
@@ -214,10 +229,7 @@ describe("accepts raw sql that TailorDB runs", () => {
       raw("SELECT id FROM t -- lower(x)\nWHERE a /* now() */ = 1"),
       raw('SELECT "lower(name)" FROM t ORDER BY vector_similarity(body, ${1}) DESC'),
       raw("SELECT id FROM t\nWHERE name = 'a--b'\nAND note = 'lower(x)'"),
-      raw("SELECT id FROM t WHERE name LIKE '%/*%' AND note LIKE '%*/%'"),
-      raw("SELECT id FROM t JOIN u USING (id) LIMIT (1) OFFSET (2)"),
       raw("SELECT COUNT(DISTINCT (name)) FROM t"),
-      raw("UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END"),
       raw('"revisionNumber" + 1'),
       raw("(${a} is null or ${b} = ${false})"),
       'import { sql } from "another-library";\nsql`SELECT DISTINCT name FROM t`;',

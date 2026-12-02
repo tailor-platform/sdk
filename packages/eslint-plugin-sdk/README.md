@@ -160,11 +160,12 @@ export default db
 ```
 
 An action that the chain's `.features({ gqlOperations })` turns off, or that an entry of the same list
-denies, is not reported. A `.permission()` or `.features()` argument that is imported from another file
-or built with a spread cannot be read, so its table is not reported. An exported GraphQL permission is
-reported for its own entries, since the tables that use it are in other files. When each
-of those tables limits the rows in `.permission()` or turns the operations off, including through the
-namespace's `gqlOperations` in `tailor.config.ts`, suppress the report with
+denies for logged-in users, is not reported. A `.permission()` or `.features()` argument that is
+imported from another file or is an object built with a spread cannot be read, so its table is not
+reported. Entries spread or imported into a list are not read either. An exported GraphQL permission is
+reported for its own entries, since the tables that use it are in other files. When each of those tables
+limits the rows in `.permission()` or turns the operations off, including through the namespace's
+`gqlOperations` in `tailor.config.ts`, suppress the report with
 `// oxlint-disable-next-line tailor-sdk/no-unconditional-permit` (or `eslint-disable-next-line`).
 
 ### `valid-workflow-job-definition` (warning)
@@ -627,11 +628,11 @@ if (input.note != null) await saveNote(input.noteId, input.note);
 ```
 
 The rule reports `===` and `!==` comparisons with `undefined` of an input that the resolver declares
-with `optional: true`, also through aliases and destructuring of `body`'s argument. It does not report
-a comparison when the same statement, or the condition of an `if` or `?:` around it, also compares the
-input with `null` or tests whether it is truthy. Inputs spread into `input`, declared before a spread
-in it, or built by a function of your own, fields nested in an input, `typeof` checks, and a `body`
-imported from another file are not checked.
+with `optional: true`, also through aliases and destructuring of `body`'s argument. It does not report a
+comparison when the same statement, or the condition of an `if` around it in the same function, also
+compares the input with `null` or tests whether it is truthy. Inputs spread into `input`, declared
+before a spread in it, or built by a function of your own, fields nested in an input, `typeof` checks,
+and a `body` imported from another file are not checked.
 
 When `null` clears the stored value on purpose, and every client either omits the argument or sends a
 value for it, suppress the report with
@@ -675,6 +676,6 @@ const rows = await db
   .execute();
 ```
 
-Other syntax that TailorDB does not accept is not reported, and neither is a query assembled across
-functions, such as inside `.$if()`. Turn the rule off in an override for files whose Kysely queries run
-against another database.
+Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()` or `.union()`
+called on a callback's parameter, such as inside `.$if()`. Turn the rule off in an override for files
+whose Kysely queries run against another database.

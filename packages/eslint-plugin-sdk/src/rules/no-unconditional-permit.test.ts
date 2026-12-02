@@ -227,8 +227,39 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
         errors: [loggedInWrite("create")],
       },
       {
-        code: table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, shared]`),
+        code: table(
+          '{ create: [[{ user: "_loggedIn" }, "=", true], [{ oldRecord: "locked" }, "=", false]], read: [], update: [], delete: [] }',
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("create")],
+      },
+      {
+        code: table(
+          OPEN,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: ["bulkUpsert"], permit: false }]`,
+        ),
         errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
+        code: table(
+          OPEN,
+          `[{ conditions: ${LOGGED_IN}, actions: ["bulkUpsert"], permit: true }, { conditions: [role], actions: ["create", "update"], permit: false }]`,
+        ),
+        errors: [loggedInWrite("create and update")],
+      },
+      {
+        code: table(
+          OPEN,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [[{ user: "_loggedIn" }, "=", false]], actions: "all", permit: false }]`,
+        ),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
+        code: table(
+          '{ create: [[{ user: "_loggedIn" }, "=", true], [{ user: "_loggedIn" }, "!=", true, false]], read: [], update: [], delete: [] }',
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("create")],
       },
       {
         code: table(OPEN, entry('"all"'), ".features({ aggregation: true })"),
@@ -300,6 +331,9 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
       table(OPEN, entry('"all"', "[role]")),
       table(OPEN, entry('"all"', '[[{ user: "_loggedIn" }, "=", true], role]')),
       table(OPEN, entry('"all"', '[[{ user: "_loggedIn" }, "=", false]]')),
+      table(OPEN, entry('"all"', '[[{ user: "role" }, "!=", "guest"]]')),
+      table(OPEN, entry('"all"', '[[true, "=", { user: "isStaff" }]]')),
+      table(OPEN, entry('"all"', "shared")),
       table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all", permit: false }]`),
       table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all" }]`),
       table(OPEN, entry('"all"'), '.features({ gqlOperations: "query" })'),

@@ -14,7 +14,12 @@ import {
   unwrapExpression,
 } from "../lib/ast.js";
 import { callReceiver, chainCalls, methodName, outermostCall } from "../lib/chain.js";
-import { conditionTuples, operand, policyPermit } from "../lib/resolver-permission.js";
+import {
+  type ConditionTuple,
+  conditionTuples,
+  operand,
+  policyPermit,
+} from "../lib/resolver-permission.js";
 import {
   configureImportTracker,
   type ImportTracker,
@@ -35,7 +40,7 @@ const UNSAFE_CONSTANTS: ReadonlySet<string> = new Set([
 
 const RECORD_ACTIONS = ["create", "read", "update", "delete"] as const;
 const WRITE_ACTIONS = ["create", "update", "delete"] as const;
-const BULK_UPSERT_ACTIONS = ["create", "update"] as const;
+const GQL_WRITE_ACTIONS = [...WRITE_ACTIONS, "bulkUpsert"];
 type WriteAction = (typeof WRITE_ACTIONS)[number];
 
 function isDbTableReceiver(
@@ -112,68 +117,66 @@ function permissionEntries(context: Rule.RuleContext, node: AstNode): AstNode[] 
   );
 }
 
-/** Whether the conditions, if any, only require the user to be logged in. */
-function isLoggedInOnly(
+/** The value of `_loggedIn` that a condition tuple requires; null for any other condition. */
+function requiredLoggedIn(context: Rule.RuleContext, tuple: ConditionTuple): boolean | null {
+  const [left, operator, right] = tuple.elements;
+  if (left === undefined || operator === undefined || right === undefined) return null;
+  const isUser = (node: AstNode) => {
+    const side = operand(context, node);
+    return side.kind === "user" && side.key === "_loggedIn";
+  };
+  const other = isUser(left) ? right : isUser(right) ? left : null;
+  const value = staticBoolean(resolveValue(context, other));
+  if (value === null) return null;
+  return staticString(resolveValue(context, operator)) === "=" ? value : !value;
+}
+
+/** The condition tuples and the `permit` of an entry; null when the entry cannot be read. */
+function readEntry(
   context: Rule.RuleContext,
-  node: AstNode,
-  elements: readonly AstNode[],
-): boolean {
-  const { tuples, complete } = conditionTuples(context, node, elements);
-  return (
-    complete &&
-    tuples.every(({ elements: [left, operator, right] }) => {
-      if (left === undefined || operator === undefined || right === undefined) return false;
-      const expected = staticString(resolveValue(context, operator)) === "=";
-      return [
-        [left, right],
-        [right, left],
-      ].some(([user, value]) => {
-        if (user === undefined || value === undefined) return false;
-        const userOperand = operand(context, user);
-        return (
-          userOperand.kind === "user" &&
-          userOperand.key === "_loggedIn" &&
-          staticBoolean(resolveValue(context, value)) === expected
-        );
-      });
-    })
-  );
-}
-
-function isLoggedInOnlyObjectEntry(context: Rule.RuleContext, entry: AstNode): boolean {
-  const conditions = resolveValue(context, objectProperty(entry, "conditions")?.value);
-  const elements = literalElements(conditions);
-  return (
-    conditions !== null &&
-    conditions !== undefined &&
-    elements !== null &&
-    policyPermit(context, entry) === true &&
-    isLoggedInOnly(context, conditions, elements)
-  );
-}
-
-function isLoggedInOnlyShorthandEntry(
-  context: Rule.RuleContext,
-  entry: AstArrayExpression,
-): boolean {
-  const elements = literalElements(entry);
-  if (elements === null) return false;
-  const operator = staticString(resolveValue(context, elements[1]));
-  const last = staticBoolean(resolveValue(context, elements.at(-1)));
-  const length = operator !== null ? 3 : elements.length - (last === null ? 0 : 1);
-  if (elements.length > length && last !== true) return false;
-  return isLoggedInOnly(context, entry, elements.slice(0, length));
-}
-
-/** Whether an entry denies; an object entry without `permit` does, unlike the shorthand form. */
-function isDenyEntry(context: Rule.RuleContext, entry: AstNode): boolean {
-  if (entry.type === "ArrayExpression") {
-    const last = literalElements(entry)?.at(-1);
-    return staticBoolean(resolveValue(context, last)) === false;
+  entry: AstNode,
+): { tuples: ConditionTuple[]; complete: boolean; permit: boolean | null } | null {
+  if (entry.type !== "ArrayExpression") {
+    const properties = literalProperties(entry);
+    if (properties === null) return null;
+    const conditions = resolveValue(context, namedProperty(properties, "conditions")?.value);
+    const elements = literalElements(conditions);
+    const permit = namedProperty(properties, "permit");
+    return {
+      ...(conditions && elements !== null
+        ? conditionTuples(context, conditions, elements)
+        : { tuples: [], complete: false }),
+      permit: permit === null ? false : policyPermit(context, entry),
+    };
   }
-  const properties = literalProperties(entry);
-  if (properties === null) return false;
-  return namedProperty(properties, "permit") === null || policyPermit(context, entry) === false;
+  const elements = literalElements(entry);
+  if (elements === null) return null;
+  const isSingle = staticString(resolveValue(context, elements[1])) !== null;
+  const last = isSingle ? elements[3] : elements.at(-1);
+  const permit = staticBoolean(resolveValue(context, last));
+  const conditions = permit === null ? elements : elements.slice(0, -1);
+  return { ...conditionTuples(context, entry, conditions), permit: permit ?? true };
+}
+
+/** Whether an entry permits every logged-in user, with no other condition. */
+function permitsLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
+  const read = readEntry(context, entry);
+  return (
+    read !== null &&
+    read.complete &&
+    read.permit === true &&
+    read.tuples.every((tuple) => requiredLoggedIn(context, tuple) === true)
+  );
+}
+
+/** Whether an entry denies, and can apply to a logged-in user. */
+function deniesLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
+  const read = readEntry(context, entry);
+  return (
+    read !== null &&
+    read.permit === false &&
+    !read.tuples.some((tuple) => requiredLoggedIn(context, tuple) === false)
+  );
 }
 
 /** Whether a record permission lets every logged-in user take an action. */
@@ -184,25 +187,20 @@ function isOpenToLoggedIn(
 ): boolean {
   const list = literalProperty(resolveValue(context, permission), action);
   const entries = listEntries(context, list?.value);
-  if (entries.some((entry) => isDenyEntry(context, entry))) return false;
-  return entries.some((entry) =>
-    entry.type === "ArrayExpression"
-      ? isLoggedInOnlyShorthandEntry(context, entry)
-      : isLoggedInOnlyObjectEntry(context, entry),
+  return (
+    !entries.some((entry) => deniesLoggedIn(context, entry)) &&
+    entries.some((entry) => permitsLoggedIn(context, entry))
   );
 }
 
-function writeActions(context: Rule.RuleContext, entry: AstNode): WriteAction[] {
+/** The write actions a GraphQL entry names. */
+function gqlWriteActions(context: Rule.RuleContext, entry: AstNode): string[] {
   const actions = resolveValue(context, objectProperty(entry, "actions")?.value);
-  if (staticString(actions) === "all") return [...WRITE_ACTIONS];
-  const names = new Set(
-    literalElements(actions)?.map((element) => staticString(resolveValue(context, element))),
+  if (staticString(actions) === "all") return GQL_WRITE_ACTIONS;
+  const names = literalElements(actions)?.map((element) =>
+    staticString(resolveValue(context, element)),
   );
-  return WRITE_ACTIONS.filter(
-    (action) =>
-      names.has(action) ||
-      (names.has("bulkUpsert") && BULK_UPSERT_ACTIONS.some((bulk) => bulk === action)),
-  );
+  return GQL_WRITE_ACTIONS.filter((action) => names?.includes(action));
 }
 
 /** Whether a table's `.features()` leaves a GraphQL write on; false when it cannot be read. */
@@ -222,17 +220,17 @@ function isGqlOperationOn(
   return enabled === null || staticBoolean(resolveValue(context, enabled.value)) === true;
 }
 
-/** The writes a table's GraphQL entries open to every logged-in user at both permission levels. */
+/** The writes of a GraphQL entry that the table's record permission also opens. */
 function openTableWrites(
   context: Rule.RuleContext,
   gqlPermission: AstCallExpression,
-  entry: AstNode,
+  writes: readonly WriteAction[],
 ): WriteAction[] {
   const calls = chainCalls(outermostCall(gqlPermission), (node) => resolveValue(context, node));
   const call = (name: string) => calls.find((candidate) => methodName(candidate) === name);
   const permission = call("permission")?.arguments[0];
   const features = call("features");
-  return writeActions(context, entry).filter(
+  return writes.filter(
     (action) =>
       isOpenToLoggedIn(context, permission, action) && isGqlOperationOn(context, features, action),
   );
@@ -315,17 +313,24 @@ const rule = {
         const reportLoggedInWrites = (
           node: AstNode,
           messageId: "loggedInWrite" | "sharedLoggedInWrite",
-          openWrites: (entry: AstNode) => WriteAction[],
+          openWrites: (writes: readonly WriteAction[]) => readonly WriteAction[],
         ) => {
           const entries = listEntries(context, node);
           const denied = new Set(
             entries
-              .filter((entry) => isDenyEntry(context, entry))
-              .flatMap((entry) => writeActions(context, entry)),
+              .filter((entry) => deniesLoggedIn(context, entry))
+              .flatMap((entry) => gqlWriteActions(context, entry)),
           );
           for (const entry of entries) {
-            if (reported.has(entry) || !isLoggedInOnlyObjectEntry(context, entry)) continue;
-            const writes = openWrites(entry).filter((action) => !denied.has(action));
+            if (reported.has(entry) || !permitsLoggedIn(context, entry)) continue;
+            const permitted = gqlWriteActions(context, entry).filter((name) => !denied.has(name));
+            const writes = openWrites(
+              WRITE_ACTIONS.filter(
+                (action) =>
+                  permitted.includes(action) ||
+                  (action !== "delete" && permitted.includes("bulkUpsert")),
+              ),
+            );
             if (writes.length === 0) continue;
             reported.add(entry);
             const actions = ACTION_LIST.format(writes);
@@ -351,8 +356,8 @@ const rule = {
           if (permission === null) continue;
           reportUnconditional(permission);
           if (methodName(call) === "gqlPermission") {
-            reportLoggedInWrites(permission, "loggedInWrite", (entry) =>
-              openTableWrites(context, call, entry),
+            reportLoggedInWrites(permission, "loggedInWrite", (writes) =>
+              openTableWrites(context, call, writes),
             );
           }
         }
@@ -361,9 +366,7 @@ const rule = {
           if (value === null || value === undefined) continue;
           if (isGqlPermission(context, value)) {
             reportUnconditional(value);
-            reportLoggedInWrites(value, "sharedLoggedInWrite", (entry) =>
-              writeActions(context, entry),
-            );
+            reportLoggedInWrites(value, "sharedLoggedInWrite", (writes) => writes);
           } else if (isRecordPermission(value)) {
             reportUnconditional(value);
           }

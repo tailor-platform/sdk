@@ -89,9 +89,6 @@ describe("accepts a statement that also tests the input for null", () => {
       valid(
         "({ input }) => { if (input.note) save(); else if (input.note !== undefined) clear(); }",
       ),
-      valid(
-        "({ input }) => { const v = input.note === null ? 1 : save(input.note !== undefined); }",
-      ),
       valid("({ input }) => { if (input.note !== undefined) { if (input.note) save(); } }"),
       valid("({ input }) => save({ sent: input.note !== undefined, clear: input.note === null })"),
     ],
@@ -125,7 +122,6 @@ describe("accepts comparisons that do not read an optional input", () => {
       valid("({ input }) => input.note !== other"),
       valid("({ input }) => input.tags.optional !== undefined"),
       valid("({ input }) => input[key] !== undefined"),
-      valid("({ input }) => { var a = a.b; return a === undefined; }"),
       valid("({ input }) => { var a = b.x; var b = a.y; return a === undefined; }"),
       valid("imported"),
       `${resolverSource({ input: INPUT, body: "({ input }) => input.note" })}\nresolve({ input: { note: t.string({ optional: true }) }, body: ({ input }) => input.note !== undefined });`,

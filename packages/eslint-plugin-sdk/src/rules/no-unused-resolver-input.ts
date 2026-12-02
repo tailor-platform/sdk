@@ -12,6 +12,7 @@ import {
   staticString,
   unwrapExpression,
 } from "../lib/ast.js";
+import { methodName } from "../lib/chain.js";
 import { permissionInputFields } from "../lib/resolver-permission.js";
 import { type AstFunction, bodyFunction } from "../lib/resolver.js";
 import {
@@ -42,7 +43,7 @@ function mayValidate(context: Rule.RuleContext, imports: ImportTracker, field: A
       }
       case "CallExpression":
         return (
-          memberName(unwrapExpression(value.callee)) === "validate" ||
+          methodName(value) === "validate" ||
           visit(value.callee) ||
           value.arguments.some((argument) =>
             visit(argument.type === "SpreadElement" ? argument.argument : argument),

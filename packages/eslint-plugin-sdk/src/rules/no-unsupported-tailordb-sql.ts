@@ -30,7 +30,7 @@ const SET_METHODS: ReadonlySet<string> = new Set([
   "intersectAll",
 ]);
 // Methods that end a query, so a query built after or around them is a separate one.
-const TERMINAL_METHOD = /^(compile|execute|explain|stream|toOperationNode)/;
+const TERMINAL_METHOD = /^(compile|execute)/;
 const WITH_METHODS: ReadonlySet<string> = new Set(["with", "withRecursive"]);
 const NULLS_METHODS: ReadonlySet<string> = new Set(["nullsFirst", "nullsLast"]);
 const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -44,6 +44,7 @@ const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
 // Words that precede a parenthesis without calling a function.
 const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "and",
+  "as",
   "between",
   "by",
   "conflict",
@@ -98,7 +99,7 @@ function rawSqlConstruct(template: AstTaggedTemplate): string | null {
     .map((quasi) => quasi.value.cooked ?? quasi.value.raw)
     .join("$1")
     .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, " ")
-    .replaceAll(/\binto\s+\w+/gi, "into");
+    .replaceAll(/\binto\s+\w+(?=\s*\()/gi, "into");
   const construct = RAW_CONSTRUCTS.find(([pattern]) => pattern.test(text));
   if (construct !== undefined) return construct[1];
   for (const [, name = ""] of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
