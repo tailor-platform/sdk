@@ -3,7 +3,7 @@ import { isLazyCommand, type AnyCommand, type SubCommandValue } from "@politty/z
 import { readInstalledOwnership } from "@politty/zod/skill";
 import { removeAgentsMdBlock, upsertAgentsMdBlock } from "@tailor-platform/shared/agents-md";
 import * as path from "pathe";
-import { CLIError, internalError } from "#/cli/shared/errors";
+import { internalError, locatedCLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 
 /**
@@ -20,52 +20,64 @@ export function findSkillsRoot(start: string): string {
 
 type Edit = (content: string) => string | undefined;
 
-function editInstructions(file: string, edit: Edit): void {
+function planEdit(file: string, edit: Edit): () => void {
   const shown = path.relative(process.cwd(), file);
   const exists = fs.existsSync(file);
   const content = exists ? fs.readFileSync(file, "utf-8") : "";
   const edited = edit(content);
   if (edited === undefined) {
-    throw CLIError({
-      code: "AGENT_INSTRUCTIONS_INVALID",
-      message: `${shown} must hold one \`<!-- tailor-sdk:start -->\` followed by one \`<!-- tailor-sdk:end -->\`.`,
-      suggestion: "Delete the markers and rerun the command.",
-    });
+    throw locatedCLIError(
+      { file: shown },
+      {
+        code: "AGENT_INSTRUCTIONS_INVALID",
+        message:
+          "The file must hold one `<!-- tailor-sdk:start -->` followed by one `<!-- tailor-sdk:end -->`.",
+        suggestion:
+          "Keep one pair of markers, or delete the markers and the text between them, then rerun the command.",
+      },
+    );
   }
-  if (edited === content) return;
-  if (edited === "") {
-    fs.rmSync(file);
-    logger.success(`Removed ${shown}`);
-    return;
-  }
-  fs.writeFileSync(file, edited);
-  logger.success(`${exists ? "Updated" : "Created"} ${shown}`);
+  return () => {
+    if (edited === content) return;
+    if (edited === "") {
+      fs.rmSync(file);
+      logger.success(`Removed ${shown}`);
+      return;
+    }
+    fs.writeFileSync(file, edited);
+    logger.success(`${exists ? "Updated" : "Created"} ${shown}`);
+  };
 }
 
-function existingClaudeMd(root: string): string | undefined {
-  return ["CLAUDE.md", ".claude/CLAUDE.md"]
-    .map((name) => path.join(root, name))
-    .find((file) => fs.existsSync(file));
+function instructionFiles(root: string) {
+  return {
+    agentsMd: path.join(root, "AGENTS.md"),
+    claudeMds: ["CLAUDE.md", ".claude/CLAUDE.md"]
+      .map((name) => path.join(root, name))
+      .filter((file) => fs.existsSync(file)),
+  };
 }
 
-function installBlock(root: string): void {
-  const agentsMd = path.join(root, "AGENTS.md");
-  editInstructions(agentsMd, upsertAgentsMdBlock);
+function planInstall(root: string): (() => void)[] {
+  const { agentsMd, claudeMds } = instructionFiles(root);
   // Claude Code reads AGENTS.md only when there is no CLAUDE.md.
-  const claudeMd = existingClaudeMd(root);
-  if (claudeMd === undefined) return;
-  const imported = path.relative(path.dirname(claudeMd), agentsMd);
-  editInstructions(claudeMd, (content) =>
-    content.split(/\s+/).some((word) => word === `@${imported}` || word === `@./${imported}`)
-      ? removeAgentsMdBlock(content)
-      : upsertAgentsMdBlock(content),
-  );
+  return [
+    planEdit(agentsMd, upsertAgentsMdBlock),
+    ...claudeMds.map((file, index) => {
+      const imported = path.relative(path.dirname(file), agentsMd);
+      return planEdit(file, (content) =>
+        index === 0 &&
+        !content.split(/\s+/).some((word) => [`@${imported}`, `@./${imported}`].includes(word))
+          ? upsertAgentsMdBlock(content)
+          : removeAgentsMdBlock(content),
+      );
+    }),
+  ];
 }
 
-function removeBlock(root: string): void {
-  for (const file of [path.join(root, "AGENTS.md"), existingClaudeMd(root)]) {
-    if (file !== undefined) editInstructions(file, removeAgentsMdBlock);
-  }
+function planRemoval(root: string): (() => void)[] {
+  const { agentsMd, claudeMds } = instructionFiles(root);
+  return [agentsMd, ...claudeMds].map((file) => planEdit(file, removeAgentsMdBlock));
 }
 
 function wrapRun(
@@ -94,8 +106,9 @@ function wrapRun(
 export function withAgentsMdBlock(skills: AnyCommand, root: string, stamp: string): AnyCommand {
   const isInstalled = () => readInstalledOwnership("tailor", root) === stamp;
   const install = async (run: () => unknown) => {
+    const edits = planInstall(root);
     await run();
-    if (isInstalled()) installBlock(root);
+    if (isInstalled()) for (const apply of edits) apply();
   };
   const { subCommands } = skills;
   return {
@@ -105,9 +118,9 @@ export function withAgentsMdBlock(skills: AnyCommand, root: string, stamp: strin
       add: wrapRun(subCommands?.add, install),
       sync: wrapRun(subCommands?.sync, install),
       remove: wrapRun(subCommands?.remove, async (run) => {
-        const wasInstalled = isInstalled();
+        const edits = isInstalled() ? planRemoval(root) : [];
         await run();
-        if (wasInstalled && !isInstalled()) removeBlock(root);
+        if (!isInstalled()) for (const apply of edits) apply();
       }),
     },
   };

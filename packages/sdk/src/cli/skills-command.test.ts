@@ -8,6 +8,7 @@ import { z } from "zod";
 import { mainCommand } from "./main";
 import { commonArgs } from "./shared/args";
 import { logger } from "./shared/logger";
+import { captureStderr } from "./shared/test-helpers/capture-output";
 import { tempCwd } from "./shared/test-helpers/temp-cwd";
 import type { AnyCommand, RunResult, SubCommandValue } from "@politty/zod";
 
@@ -189,9 +190,9 @@ describe("skills command", () => {
 describe("agent instructions", () => {
   const BLOCK_ONLY = upsertAgentsMdBlock("") ?? "";
 
-  function setup(files: Record<string, string> = {}) {
+  function setup(files: Record<string, string> = {}, rootMarker = "package.json") {
     const tmp = tempCwd("tailor-skills-agents-md-");
-    for (const [name, content] of Object.entries({ "package.json": "{}\n", ...files })) {
+    for (const [name, content] of Object.entries({ [rootMarker]: "{}\n", ...files })) {
       mkdirSync(dirname(join(tmp.dir, name)), { recursive: true });
       writeFileSync(join(tmp.dir, name), content);
     }
@@ -212,17 +213,14 @@ describe("agent instructions", () => {
     };
   }
 
-  test.each([[["add"]], [["add", "tailor"]], [["sync"]], [[]]])(
-    "skills %s creates it with the block",
-    async (args) => {
-      using project = setup();
+  test.each([[["add"]], [["sync"]], [[]]])("skills %s creates it with the block", async (args) => {
+    using project = setup();
 
-      const result = await project.runSkills(...args);
+    const result = await project.runSkills(...args);
 
-      expect(result.success).toBe(true);
-      expect(project.read()).toBe(BLOCK_ONLY);
-    },
-  );
+    expect(result.success).toBe(true);
+    expect(project.read()).toBe(BLOCK_ONLY);
+  });
 
   test("skills sync keeps the text of an existing file and updates it once", async () => {
     using project = setup({ "AGENTS.md": "# Mine\n" });
@@ -235,19 +233,22 @@ describe("agent instructions", () => {
     expect(statSync(project.agentsMd).mtimeMs).toBe(0);
   });
 
-  test("skills add writes to the directory that holds package.json", async () => {
-    using project = setup({ "CLAUDE.md": "# Mine\n" });
-    const child = join(project.dir, "src");
-    mkdirSync(child);
-    process.chdir(child);
+  test.each(["package.json", ".git"])(
+    "skills add writes to the nearest ancestor that holds %s",
+    async (marker) => {
+      using project = setup({ "CLAUDE.md": "# Mine\n" }, marker);
+      const child = join(project.dir, "src");
+      mkdirSync(child);
+      process.chdir(child);
 
-    const result = await project.runSkills("add");
+      const result = await project.runSkills("add");
 
-    expect(result.success).toBe(true);
-    expect(project.read()).toBe(BLOCK_ONLY);
-    expect(existsSync(join(child, "AGENTS.md"))).toBe(false);
-    expect(readFileSync(join(project.dir, "CLAUDE.md"), "utf-8")).toContain(BLOCK_ONLY);
-  });
+      expect(result.success).toBe(true);
+      expect(project.read()).toBe(BLOCK_ONLY);
+      expect(existsSync(join(child, "AGENTS.md"))).toBe(false);
+      expect(readFileSync(join(project.dir, "CLAUDE.md"), "utf-8")).toContain(BLOCK_ONLY);
+    },
+  );
 
   test("skills remove drops the block and the file when nothing else is left", async () => {
     using project = setup();
@@ -265,19 +266,14 @@ describe("agent instructions", () => {
 
   test("reports each changed file", async () => {
     using project = setup({ "CLAUDE.md": "# Mine\n" });
-    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const reported = () => {
-      const lines = stderr.mock.calls.map(([chunk]) => stripVTControlCharacters(String(chunk)));
-      stderr.mockClear();
-      return lines.flatMap((line) => /(?:Created|Updated|Removed) \S+\.md/.exec(line) ?? []);
-    };
+    async function reported(...args: string[]) {
+      using stderr = captureStderr();
+      await project.runSkills(...args);
+      return stripVTControlCharacters(stderr.output).match(/(?:Created|Updated|Removed) \S+\.md/g);
+    }
 
-    await project.runSkills("add");
-    expect(reported()).toEqual(["Created AGENTS.md", "Updated CLAUDE.md"]);
-
-    await project.runSkills("remove");
-    expect(reported()).toEqual(["Removed AGENTS.md", "Updated CLAUDE.md"]);
-    stderr.mockRestore();
+    expect(await reported("add")).toEqual(["Created AGENTS.md", "Updated CLAUDE.md"]);
+    expect(await reported("remove")).toEqual(["Removed AGENTS.md", "Updated CLAUDE.md"]);
   });
 
   test("skills remove leaves a scaffolded file when the skill was not installed", async () => {
@@ -292,11 +288,11 @@ describe("agent instructions", () => {
   test("skills remove leaves it when another skill is named", async () => {
     using project = setup();
     await project.runSkills("add");
-    writeFileSync(project.agentsMd, "# Mine\n");
 
-    await project.runSkills("remove", "nope");
+    const result = await project.runSkills("remove", "nope");
 
-    expect(project.read()).toBe("# Mine\n");
+    expect(result.success).toBe(true);
+    expect(project.read()).toBe(BLOCK_ONLY);
   });
 
   test("skills sync --exclude leaves it when the skill is not installed", async () => {
@@ -345,14 +341,53 @@ describe("agent instructions", () => {
     expect(readFileSync(join(project.dir, "CLAUDE.local.md"), "utf-8")).toBe("# Mine\n");
   });
 
-  test("reports broken markers and writes nothing", async () => {
-    const broken = "<!-- tailor-sdk:start -->\nMine\n";
-    using project = setup({ "AGENTS.md": broken });
+  test("keeps one block when both CLAUDE.md files exist and removes it from either", async () => {
+    using project = setup({ ".claude/CLAUDE.md": "# Nested\n" });
+    const read = (name: string) => readFileSync(join(project.dir, name), "utf-8");
+    await project.runSkills("add");
+    expect(read(".claude/CLAUDE.md")).toContain(BLOCK_ONLY);
 
-    const result = await project.runSkills("add");
+    writeFileSync(join(project.dir, "CLAUDE.md"), "# Root\n");
+    await project.runSkills("sync");
+    expect(read("CLAUDE.md")).toContain(BLOCK_ONLY);
+    expect(read(".claude/CLAUDE.md")).toBe("# Nested\n");
 
-    expectCommandFailure(result, "AGENTS.md must hold one");
-    expect(result).toMatchObject({ error: { code: "AGENT_INSTRUCTIONS_INVALID" } });
-    expect(project.read()).toBe(broken);
+    writeFileSync(join(project.dir, ".claude/CLAUDE.md"), `# Nested\n\n${BLOCK_ONLY}`);
+    await project.runSkills("remove");
+    expect(read("CLAUDE.md")).toBe("# Root\n");
+    expect(read(".claude/CLAUDE.md")).toBe("# Nested\n");
+  });
+
+  test.each(["add", "sync"])(
+    "skills %s stops on broken markers before installing",
+    async (command) => {
+      const broken = "<!-- tailor-sdk:start -->\nMine\n";
+      using project = setup({ "AGENTS.md": broken });
+
+      const result = await project.runSkills(command);
+
+      expectCommandFailure(result, "must hold one");
+      expect(result).toMatchObject({
+        error: { code: "AGENT_INSTRUCTIONS_INVALID", context: { file: "AGENTS.md" } },
+      });
+      expect(project.read()).toBe(broken);
+      expect(existsSync(join(project.dir, ".agents/skills/tailor"))).toBe(false);
+    },
+  );
+
+  test("skills remove stops on broken markers before removing, and a rerun finishes", async () => {
+    using project = setup({ "CLAUDE.md": "# Mine\n" });
+    await project.runSkills("add");
+    writeFileSync(project.agentsMd, "<!-- tailor-sdk:start -->\nMine\n");
+
+    const result = await project.runSkills("remove");
+
+    expectCommandFailure(result, "must hold one");
+    expect(existsSync(join(project.dir, ".agents/skills/tailor"))).toBe(true);
+
+    writeFileSync(project.agentsMd, "Mine\n");
+    await project.runSkills("remove");
+    expect(readFileSync(join(project.dir, "CLAUDE.md"), "utf-8")).toBe("# Mine\n");
+    expect(project.read()).toBe("Mine\n");
   });
 });

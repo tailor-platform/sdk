@@ -57,12 +57,15 @@ into the current project under `.agents/skills` and `.claude/skills`, so rerun
 `skills sync` after upgrading the SDK.
 
 `skills add` and `skills sync` also write a block that points coding agents at
-the docs of the installed SDK to `AGENTS.md`, and to `CLAUDE.md` or
-`.claude/CLAUDE.md` when one exists and does not import `AGENTS.md`. The text
-outside the block's markers is kept, and `skills remove` removes the block.
-Claude Code reads an `AGENTS.md` only when no `CLAUDE.md` or `CLAUDE.local.md` is
-in the working directory or above it. When one is above the project, or the
-project has a `CLAUDE.local.md`, import the project's `AGENTS.md` from that file.
+the docs of the installed SDK to `AGENTS.md`, and to an existing `CLAUDE.md` (or
+`.claude/CLAUDE.md`) that does not import `AGENTS.md`. The text outside the
+block's markers is kept. When `skills remove` removes the skill, it also removes
+the block, and a file that held nothing else.
+
+By default, Claude Code reads an `AGENTS.md` only when no `CLAUDE.md`,
+`.claude/CLAUDE.md`, or `CLAUDE.local.md` is in the working directory or above
+it. When a project without a `CLAUDE.md` is below one, or has a
+`CLAUDE.local.md`, import the project's `AGENTS.md` from that file.
 
 ## Learn More
 

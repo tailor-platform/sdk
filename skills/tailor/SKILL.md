@@ -47,7 +47,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `cli/plugin.md`: Discover and list tailor CLI plugins, the external tailor-<name> executables found on your PATH or in node_modules/.bin.
 - `cli/query.md`: Run ad-hoc SQL or GraphQL queries from the tailor CLI, or explore data interactively in the query REPL.
 - `cli/secret.md`: Create and manage Secret Manager vaults and secrets from the tailor CLI.
-- `cli/skills.md`: Install, sync, list, and remove Tailor SDK agent skills for AI coding assistants.
+- `cli/skills.md`: Install, sync, list, and remove Tailor SDK agent skills for AI coding assistants, and point AGENTS.md and CLAUDE.md at the SDK docs.
 - `cli/staticwebsite.md`: Deploy static website files and manage static websites with the tailor CLI.
 - `cli/tailordb.md`: Truncate TailorDB table data and generate, test, validate, and apply TailorDB schema migrations with the tailor CLI.
 - `cli/upgrade.md`: Upgrade your project to a new SDK version by running codemods that update your code for breaking changes.

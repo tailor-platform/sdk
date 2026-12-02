@@ -62,6 +62,10 @@ describe("removeAgentsMdBlock", () => {
     expect(removeAgentsMdBlock(content)).toBe("Before\r\n\r\nAfter\r\n");
   });
 
+  test("keeps the indentation of the text after the block", () => {
+    expect(removeAgentsMdBlock(`Before\n\n${BLOCK_ONLY}\n    code\n`)).toBe("Before\n\n    code\n");
+  });
+
   test("leaves a file without the block as it is", () => {
     expect(removeAgentsMdBlock("Text\n\n\n")).toBe("Text\n\n\n");
   });

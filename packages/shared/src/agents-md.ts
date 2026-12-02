@@ -29,7 +29,7 @@ function findBlock(content: string): BlockRange | "absent" | "malformed" {
 
 /**
  * Write the block that points agents at the installed SDK's docs.
- * @param content - Content of an AGENTS.md, or an empty string when there is none
+ * @param content - Content of an AGENTS.md or CLAUDE.md, or an empty string when there is none
  * @returns The content with the current block, or undefined when its markers are malformed
  */
 export function upsertAgentsMdBlock(content: string): string | undefined {
@@ -46,7 +46,7 @@ export function upsertAgentsMdBlock(content: string): string | undefined {
 
 /**
  * Remove the block that upsertAgentsMdBlock writes.
- * @param content - Content of an AGENTS.md
+ * @param content - Content of an AGENTS.md or CLAUDE.md
  * @returns The content without the block, or undefined when its markers are malformed
  */
 export function removeAgentsMdBlock(content: string): string | undefined {
@@ -55,7 +55,10 @@ export function removeAgentsMdBlock(content: string): string | undefined {
   if (range === "absent") return content;
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const before = content.slice(0, range.start).trimEnd();
-  const after = content.slice(range.end).trim();
+  const after = content
+    .slice(range.end)
+    .replace(/^(?:[ \t]*\r?\n)+/, "")
+    .trimEnd();
   const text = [before, after].filter(Boolean).join(eol + eol);
   return text === "" ? "" : text + eol;
 }
