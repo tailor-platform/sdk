@@ -1,3 +1,4 @@
+import * as c from "@toiroakr/chisel/full";
 import { describe, expect, test } from "vitest";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import {
@@ -8,6 +9,7 @@ import {
   readWorkspaceExpiry,
   workspaceTrn,
 } from "./expiry";
+import { readWorkspaceExpiryExamples } from "./test-helpers/expiry";
 
 const NOW = new Date("2026-09-07T12:00:00Z");
 
@@ -124,5 +126,16 @@ describe("fetchWorkspaceExpiry", () => {
 
     expect(result).toEqual({ error: new Error("permission denied") });
     expect(result).not.toHaveProperty("expiry");
+  });
+});
+
+describe("readWorkspaceExpiry examples", () => {
+  test("answers as every example row says", async () => {
+    const outcome = await c.test(readWorkspaceExpiryExamples, (input) => ({
+      result: readWorkspaceExpiry(input.labels === "absent" ? undefined : input.values, input.now),
+      effects: [],
+    }));
+
+    expect(outcome).toStrictEqual({ failures: [], skipped: [] });
   });
 });
