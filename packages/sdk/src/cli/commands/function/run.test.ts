@@ -459,6 +459,18 @@ describe("function run --json", () => {
       });
     });
 
+    test("hands the profile to the start and the wait, so their warnings can name it", async () => {
+      using _stdout = captureStdout();
+      using _stderr = captureStderr();
+      using _json = jsonMode();
+
+      await runAsync("--profile", "staging");
+
+      for (const call of [startFunctionAsyncRun, awaitFunctionAsyncRun]) {
+        expect(call).toHaveBeenCalledWith(expect.objectContaining({ profile: "staging" }));
+      }
+    });
+
     test("sweeps the resources of finished runs before it starts", async () => {
       using _stdout = captureStdout();
       using _stderr = captureStderr();

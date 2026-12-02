@@ -15,7 +15,12 @@ interface SweepBeforeRunParams {
  */
 export async function sweepBeforeRun(params: SweepBeforeRunParams): Promise<void> {
   const { client, workspaceId, profile } = params;
-  const swept = await reclaimFinishedWorkflowRuns({ client, workspaceId, now: new Date() });
+  const swept = await reclaimFinishedWorkflowRuns({
+    client,
+    workspaceId,
+    profile,
+    now: new Date(),
+  });
   if (swept && swept.keptUnlabeled.length > 0) {
     logger.warn(
       `${swept.keptUnlabeled.length} resource(s) named \`tmp-run-…\` or \`tmp-fn-…\` carry no run label and were left in place. ` +

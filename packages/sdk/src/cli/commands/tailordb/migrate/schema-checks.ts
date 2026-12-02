@@ -1092,7 +1092,7 @@ export function formatMigrationCheckResults(results: MigrationCheckResult[]): st
     lines.push(`Namespace: ${result.namespace}`);
 
     if (!result.diff) {
-      lines.push("  No migration snapshot found. Run 'tailor tailordb migration generate' first.");
+      lines.push("  No migration snapshot found.");
     } else {
       lines.push(`  ${formatDiffSummary(result.diff)}`);
       lines.push("");

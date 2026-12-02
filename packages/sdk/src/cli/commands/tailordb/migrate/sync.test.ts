@@ -591,6 +591,34 @@ describe("tailordb migration sync", () => {
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
+  test("suggests migration generate with the config of the run when the history does not match", async () => {
+    using stderr = captureStderr();
+    state.localTypes = { User: parsedType("User") };
+
+    await runCommand(syncCommand, ["1", "--yes", "--config", "custom.config.ts"]);
+
+    expect(stderr.output).toMatch(
+      /run `tailor tailordb migration generate --config=\S+\/tailor\.config\.ts` first/,
+    );
+  });
+
+  test("suggests the deploy of the pending migrations in the config, workspace, and profile of the run", async () => {
+    using stderr = captureStderr();
+
+    await runCommand(syncCommand, [
+      "1",
+      "--yes",
+      "--config",
+      "custom.config.ts",
+      "--profile",
+      "staging",
+    ]);
+
+    expect(stderr.output).toContain(
+      "Run `tailor deploy --config=custom.config.ts --workspace-id=12345678-1234-4abc-8def-123456789012 --profile=staging` to apply migrations 0002–0002",
+    );
+  });
+
   test("applies the snapshot when the confirmation prompt is accepted", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(true);
 

@@ -259,4 +259,17 @@ describe("tailordb replication repair", () => {
       expect.stringContaining("tailor tailordb replication status analytics"),
     );
   });
+
+  test("points at status in the workspace and profile of the run", async () => {
+    mocks.client = mockOperatorClient({ repairTailorDBReplication: { typeNames: [] } });
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+
+    await runCommand(repairCommand, ["analytics", "--profile", "staging"]);
+
+    expect(info).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "`tailor tailordb replication status analytics --workspace-id=workspace-id --profile=staging`",
+      ),
+    );
+  });
 });

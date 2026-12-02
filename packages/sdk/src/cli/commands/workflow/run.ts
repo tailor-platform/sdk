@@ -197,6 +197,7 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
       ...source,
       client,
       workspaceId,
+      profile: args.profile,
       runId,
       description: `tailor workflow run ${path.basename(filePath)}`,
       invoker: create(AuthInvokerSchema, {
@@ -222,6 +223,7 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId,
+      profile: args.profile,
       started,
       pollInterval,
       timeoutMs,

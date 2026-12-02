@@ -21,8 +21,8 @@ import { getNamespacesWithMigrations, selectTargetNamespace } from "./config";
 import { formatMigrationDiff, hasChanges } from "./diff-calculator";
 import { captureFileState, captureMigrationFileState } from "./file-state";
 import {
+  formatMigrationGenerateHint,
   formatNamespaceMigrationHint,
-  migrationCommandArgs,
   migrationCommandContext,
   migrationContextArgs,
   type MigrationSubcommandArgs,
@@ -148,10 +148,7 @@ async function rebaseline(options: RebaselineOptions): Promise<RebaselineResult>
     getNamespacesWithMigrations(config, configDir),
     options.namespace,
   );
-  const generateFirstSuggestion = `First run ${formatCommandHint({
-    command: "tailor",
-    args: migrationCommandArgs(["generate"], { configPath: config.path }),
-  })}.`;
+  const generateFirstSuggestion = `First run ${formatMigrationGenerateHint(config.path)}.`;
 
   assertValidMigrationFiles(target.migrationsDir, target.namespace, config.path);
   const latestSnapshot = reconstructSnapshotFromMigrations(target.migrationsDir);

@@ -8,8 +8,8 @@ import {
 } from "#/cli/commands/tailordb/migrate/config";
 import { captureMigrationFileState } from "#/cli/commands/tailordb/migrate/file-state";
 import {
+  formatMigrationGenerateHint,
   formatNamespaceMigrationHint,
-  migrationCommandArgs,
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/commands/tailordb/migrate/hints";
@@ -46,7 +46,7 @@ import {
   type OperatorClient,
 } from "#/cli/shared/client";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError, formatCommandHint, toError } from "#/cli/shared/errors";
+import { CLIError, toError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { withSpan } from "#/cli/telemetry/index";
 import { assertDefined } from "#/utils/assert";
@@ -808,10 +808,7 @@ async function applyCreateUpdate(
 }
 
 function optionalToRequiredSuggestion(context: TailorDBPlanResult["context"]): string {
-  const generateCommand = formatCommandHint({
-    command: "tailor",
-    args: migrationCommandArgs(["generate"], { configPath: context.config.path }),
-  });
+  const generateCommand = formatMigrationGenerateHint(context.config.path);
   return (
     "Fill in those records first, for example with `tailor query`, then deploy again. " +
     `For a namespace with \`migration\` configured, run ${generateCommand} instead to fill them in with a migration script during the deploy.`
@@ -2219,11 +2216,7 @@ function localDefinitionError(
     "local definitions are written only to namespaces with pending migrations",
   );
   const created = [...failed.created].map(([namespace, tables]) => ({ namespace, tables }));
-  const generateCommand = formatNamespaceMigrationHint({
-    subcommand: ["generate"],
-    namespace: namespaceName,
-    configPath: flow.migrationContext.config.path,
-  });
+  const generateCommand = formatMigrationGenerateHint(flow.migrationContext.config.path);
   return withErrorDiagnostics(failure, {
     code: "MIGRATION_LOCAL_DEFINITIONS_FAILED",
     suggestion: [

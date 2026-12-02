@@ -5,6 +5,7 @@ import {
 } from "#/cli/commands/tailordb/migrate/config";
 import { captureMigrationFileState } from "#/cli/commands/tailordb/migrate/file-state";
 import {
+  formatMigrationGenerateHint,
   migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/commands/tailordb/migrate/hints";
@@ -420,13 +421,13 @@ export async function validateAndDetectMigrations(
         logger.error("Schema changes detected that are not in migration files:");
         logger.log(formatMigrationCheckResults(migrationResults));
         logger.newline();
-        logger.info("Run 'tailor tailordb migration generate' to create migration files.");
+        const generateHint = formatMigrationGenerateHint(config.path);
+        logger.info(`Run ${generateHint} to create migration files.`);
         logger.info("Or use '--no-schema-check' to skip this check.");
         throw CLIError({
           code: "MIGRATION_SCHEMA_CHECK_FAILED",
           message: "Schema migration check failed",
-          suggestion:
-            "Run 'tailor tailordb migration generate' to create migration files, or use --no-schema-check to skip this check.",
+          suggestion: `Run ${generateHint} to create migration files, or use --no-schema-check to skip this check.`,
         });
       }
 

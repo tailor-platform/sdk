@@ -38,6 +38,7 @@ A resource whose name starts with \`tmp-run-\` or \`tmp-fn-\` but that carries n
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId,
+      profile: args.profile,
       now,
       ignoreFinishedGrace: true,
       includeUnlabeled: args["include-unlabeled"],

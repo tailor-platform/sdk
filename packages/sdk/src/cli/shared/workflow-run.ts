@@ -63,7 +63,6 @@ import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_r
 import type { Jsonifiable } from "type-fest";
 
 const SUBJECT = "workflow run";
-const LEFTOVER_NOTE = "`tailor workflow prune` retries the removal once the run has finished.";
 
 /** A run that has not started is kept this long, since another process may be about to start it. */
 const NOT_STARTED_GRACE_MS = 60_000;
@@ -86,6 +85,8 @@ const MAX_WAIT_TIMEOUT_MS = 2_147_483_647;
 interface StartWorkflowRunBaseParams {
   client: OperatorClient;
   workspaceId: string;
+  /** Profile the run uses, kept in the prune command a warning suggests */
+  profile: string | undefined;
   runId: string;
   /** Description recorded on the registered functions */
   description: string;
@@ -162,7 +163,7 @@ function assertDistinctFunctionNames(params: StartWorkflowRunParams): void {
 export async function startWorkflowRun(
   params: StartWorkflowRunParams,
 ): Promise<StartedWorkflowRun> {
-  const { client, workspaceId, runId } = params;
+  const { client, workspaceId, profile, runId } = params;
   await assertMachineUserExists({ client, workspaceId, invoker: params.invoker });
   const name = workflowRunResourceName(runId);
   const { functions, mainFunctionName } = runFunctions(params);
@@ -225,7 +226,7 @@ export async function startWorkflowRun(
     if (startSent && !isStartRefused(error)) {
       logger.warn(
         `Could not confirm that run ${runId} was not started, so its resources were kept. ` +
-          "`tailor workflow prune` removes them once the run has finished.",
+          `${pruneHint({ workspaceId, profile })} removes them once the run has finished.`,
       );
       throw error;
     }
@@ -237,7 +238,7 @@ export async function startWorkflowRun(
       jobFunctionNames: created.jobFunctionNames ?? [],
       functionNames: uploaded,
       subject: SUBJECT,
-      leftoverNote: LEFTOVER_NOTE,
+      leftoverNote: runLeftoverNote({ workspaceId, profile }),
     });
     throw error;
   }
@@ -246,6 +247,8 @@ export async function startWorkflowRun(
 export interface AwaitWorkflowRunParams {
   client: OperatorClient;
   workspaceId: string;
+  /** Profile the run uses, kept in the prune command a warning suggests */
+  profile: string | undefined;
   started: StartedWorkflowRun;
   /** Poll interval in milliseconds */
   pollInterval: number;
@@ -277,7 +280,7 @@ export type WorkflowRunOutcome =
 export async function awaitWorkflowRun(
   params: AwaitWorkflowRunParams,
 ): Promise<WorkflowRunOutcome> {
-  const { client, workspaceId, started, pollInterval, timeoutMs } = params;
+  const { client, workspaceId, profile, started, pollInterval, timeoutMs } = params;
   const deadline = Number.isFinite(timeoutMs) ? Date.now() + timeoutMs : undefined;
   let execution;
   let jobExecutionId: string | undefined;
@@ -347,7 +350,7 @@ export async function awaitWorkflowRun(
     jobFunctionNames: started.functionNames,
     functionNames: started.functionNames,
     subject: SUBJECT,
-    leftoverNote: LEFTOVER_NOTE,
+    leftoverNote: runLeftoverNote({ workspaceId, profile }),
   });
   return { state: "finished", result };
 }
@@ -427,6 +430,8 @@ async function outcomeAfterWorkflowRemoved(
 export interface ReclaimWorkflowRunsParams {
   client: OperatorClient;
   workspaceId: string;
+  /** Profile of the command, kept in the prune command a warning suggests */
+  profile: string | undefined;
   now: Date;
   /** Also remove a run that finished moments ago (an explicit `workflow prune`) */
   ignoreFinishedGrace?: boolean | undefined;
@@ -562,7 +567,7 @@ function belongsToRun(resource: RunResource, runId: string): boolean {
 export async function reclaimWorkflowRuns(
   params: ReclaimWorkflowRunsParams,
 ): Promise<ReclaimResult> {
-  const { client, workspaceId, now } = params;
+  const { client, workspaceId, profile, now } = params;
   const warn = params.quiet ? (message: string) => logger.debug(message) : undefined;
   const result: ReclaimResult = {
     removed: [],
@@ -659,7 +664,11 @@ export async function reclaimWorkflowRuns(
       jobFunctionNames: run.jobFunctions.map((item) => item.name),
       functionNames: run.functions.map((item) => item.name),
       subject: SUBJECT,
-      leftoverNote: LEFTOVER_NOTE,
+      leftoverNote: runLeftoverNote({
+        workspaceId,
+        profile,
+        includeUnlabeled: stray !== undefined,
+      }),
       ...(warn ? { warn } : {}),
     });
     if (gone) result.removed.push(reportedName);
@@ -714,7 +723,7 @@ export async function reclaimWorkflowRuns(
       jobFunctionNames: resource.kind === "job function" ? [resource.name] : [],
       functionNames: resource.kind === "function" ? [resource.name] : [],
       subject: SUBJECT,
-      leftoverNote: LEFTOVER_NOTE,
+      leftoverNote: runLeftoverNote({ workspaceId, profile, includeUnlabeled: true }),
       ...(warn ? { warn } : {}),
     });
     if (gone) result.removedUnlabeled.push(listed);
@@ -897,4 +906,13 @@ export function pruneHint(params: PruneHintParams): string {
       ...recoveryContextArgs({ workspaceId: params.workspaceId, profile: params.profile }),
     ],
   });
+}
+
+/**
+ * Sentence telling how the resources of a run that could not be removed get removed.
+ * @param params - Workspace, profile, and whether the resources carry no run label
+ * @returns Sentence for a warning
+ */
+export function runLeftoverNote(params: PruneHintParams): string {
+  return `${pruneHint(params)} retries the removal once the run has finished.`;
 }

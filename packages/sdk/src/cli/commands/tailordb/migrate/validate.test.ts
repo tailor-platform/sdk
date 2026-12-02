@@ -106,6 +106,35 @@ function mockConfig(migration: MockConfigMigration = {}): void {
   } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
 }
 
+function analyticsMigrationsDir(): string {
+  return path.join(path.dirname(state.migrationsDir), "analytics");
+}
+
+function mockTwoNamespaces(): void {
+  writeInitialSchema(analyticsMigrationsDir(), {});
+  state.extraServices = [
+    {
+      namespace: "analytics",
+      config: {},
+      typeSourceInfo: {},
+      loadTypes: vi.fn().mockResolvedValue(undefined),
+      processNamespacePlugins: vi.fn().mockResolvedValue(undefined),
+      types: {},
+    },
+  ];
+  vi.mocked(loadConfigFile).mockResolvedValue({
+    kind: "config",
+    config: {
+      path: path.join(path.dirname(state.migrationsDir), "tailor.config.ts"),
+      db: {
+        tailordb: { migration: { directory: state.migrationsDir } },
+        analytics: { migration: { directory: analyticsMigrationsDir() } },
+      },
+    },
+    plugins: [],
+  } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
+}
+
 function writeMigrationFile(number: number, fileName: string, content: string): void {
   const dir = path.join(state.migrationsDir, number.toString().padStart(4, "0"));
   fs.mkdirSync(dir, { recursive: true });
@@ -191,6 +220,22 @@ describe("tailordb migration validate", () => {
       expect.objectContaining({ kind: "table_added", tableName: "Post" }),
     ]);
     expect(report.remoteSchema.hasDrift).toBe(false);
+  });
+
+  test.each([
+    { name: "changes not in migration files", snapshot: true },
+    { name: "no migration snapshot", snapshot: false },
+  ])("suggests migration generate with the active --config for $name", async ({ snapshot }) => {
+    using stderr = captureStderr();
+    state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
+    if (!snapshot) fs.rmSync(state.migrationsDir, { recursive: true });
+
+    const result = await runCommand(validateCommand, ["--config", "custom.config.ts"]);
+
+    expect(result.success).toBe(false);
+    expect(stderr.output).toContain(
+      "Run `tailor tailordb migration generate --config=custom.config.ts` to create",
+    );
   });
 
   test("fails when a field in the migration snapshot is missing on the remote", async () => {
@@ -657,6 +702,51 @@ describe("tailordb migration validate", () => {
     expect(report.migrationFiles.error).toMatch(/require a migration script/);
   });
 
+  test("suggests both remedies for each missing script, keeping the namespace and --config", async () => {
+    using stdout = captureStdout();
+    using _json = jsonMode();
+    mockTwoNamespaces();
+    for (const migrationNumber of [1, 2]) {
+      writeDiff(analyticsMigrationsDir(), migrationNumber, [], {
+        requiresMigrationScript: true,
+      });
+    }
+
+    const result = await runCommand(validateCommand, ["--config", "custom.config.ts"]);
+
+    expect(result.success).toBe(false);
+    const reports = JSON.parse(stdout.output);
+    const { error } = reports.find(
+      (report: { namespace: string }) => report.namespace === "analytics",
+    ).migrationFiles;
+    expect(error).toContain(
+      [
+        "Add a script:",
+        "  `tailor tailordb migration script 0001 --namespace analytics --config=custom.config.ts`",
+        "  `tailor tailordb migration script 0002 --namespace analytics --config=custom.config.ts`",
+        "Or record that no script is needed:",
+        "  `tailor tailordb migration script 0001 --namespace analytics --config=custom.config.ts --no-script --reason '<reason>'`",
+        "  `tailor tailordb migration script 0002 --namespace analytics --config=custom.config.ts --no-script --reason '<reason>'`",
+      ].join("\n"),
+    );
+  });
+
+  test("indents every line of a migration file error in the human output", async () => {
+    using stderr = captureStderr();
+    writeDiff(state.migrationsDir, 1, [], { requiresMigrationScript: true });
+
+    const result = await runCommand(validateCommand, []);
+
+    expect(result.success).toBe(false);
+    expect(stderr.output).toContain(
+      [
+        "    Add a script:",
+        "      `tailor tailordb migration script 0001 --namespace tailordb`",
+        "    Or record that no script is needed:",
+      ].join("\n"),
+    );
+  });
+
   test("reports a diff file in 0000 as misplaced rather than missing its script", async () => {
     using stdout = captureStdout();
     using _json = jsonMode();
@@ -1011,6 +1101,19 @@ describe("tailordb migration validate", () => {
     expect(stderr.output).toContain(
       "tailor tailordb migration script 0001 --namespace tailordb --config=custom.config.ts --no-script --reason '<reason>'",
     );
+  });
+
+  test("--strict names the script command beside the acknowledgment command", async () => {
+    using stderr = captureStderr();
+    writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
+
+    const result = await runCommand(validateCommand, ["--strict", "--config", "custom.config.ts"]);
+
+    expect(result.success).toBe(false);
+    expect(stderr.output).toContain(
+      "  `tailor tailordb migration script 0001 --namespace tailordb --config=custom.config.ts`\n",
+    );
+    expect(stderr.output).not.toContain("<number>");
   });
 
   test("--strict shell-quotes a config path with shell-special characters", async () => {

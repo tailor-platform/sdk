@@ -61,6 +61,7 @@ describe("startFunctionAsyncRun", () => {
     const started = await startFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       runId,
       code: "export async function main() {}",
       description: "function run --async",
@@ -82,6 +83,7 @@ describe("startFunctionAsyncRun", () => {
     await startFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       runId,
       code: "",
       description: "d",
@@ -97,6 +99,7 @@ describe("startFunctionAsyncRun", () => {
     await startFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       runId,
       code: "",
       description: "d",
@@ -118,6 +121,7 @@ describe("startFunctionAsyncRun", () => {
       startFunctionAsyncRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         code: "",
         description: "d",
@@ -136,6 +140,7 @@ describe("startFunctionAsyncRun", () => {
       startFunctionAsyncRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         code: "",
         description: "d",
@@ -149,6 +154,30 @@ describe("startFunctionAsyncRun", () => {
     );
   });
 
+  test("names the workspace and profile when the function of a refused start cannot be removed", async () => {
+    const client = createClient();
+    client.startJobFunction.mockRejectedValue(new ConnectError("bad", Code.InvalidArgument));
+    client.deleteFunctionRegistry.mockRejectedValue(new ConnectError("boom", Code.Unavailable));
+
+    await expect(
+      startFunctionAsyncRun({
+        client,
+        workspaceId: "ws",
+        profile: "staging",
+        runId,
+        code: "",
+        description: "d",
+        invoker,
+        arg: undefined,
+      }),
+    ).rejects.toThrow(/bad/);
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal",
+      ),
+    );
+  });
+
   test("keeps the function when it cannot tell whether the start was accepted", async () => {
     const client = createClient();
     client.startJobFunction.mockRejectedValue(new ConnectError("lost", Code.Unavailable));
@@ -157,6 +186,7 @@ describe("startFunctionAsyncRun", () => {
       startFunctionAsyncRun({
         client,
         workspaceId: "ws",
+        profile: "staging",
         runId,
         code: "",
         description: "d",
@@ -165,7 +195,11 @@ describe("startFunctionAsyncRun", () => {
       }),
     ).rejects.toThrow(/lost/);
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("tailor workflow prune"));
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --workspace-id=ws --profile=staging` removes it",
+      ),
+    );
   });
 
   test("removes nothing when the name is already taken, because this call created nothing", async () => {
@@ -176,6 +210,7 @@ describe("startFunctionAsyncRun", () => {
       startFunctionAsyncRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         code: "",
         description: "d",
@@ -195,6 +230,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -219,6 +255,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -250,6 +287,7 @@ describe("awaitFunctionAsyncRun", () => {
         started,
         pollInterval: 1,
         timeoutMs: 60_000,
+        profile: "staging",
       }).then((settled) => {
         outcome = settled;
       });
@@ -262,7 +300,7 @@ describe("awaitFunctionAsyncRun", () => {
       expect(vi.mocked(logger.warn).mock.calls).toEqual([
         [
           `The temporary function run function '${name}' may remain. ` +
-            "`tailor workflow prune` retries the removal once the run has finished. " +
+            "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal once the run has finished. " +
             `Reason: the removal of the function '${name}' got no answer within 30 seconds.`,
         ],
       ]);
@@ -291,6 +329,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -310,6 +349,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -328,6 +368,7 @@ describe("awaitFunctionAsyncRun", () => {
       const waiting = awaitFunctionAsyncRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         started,
         pollInterval: 1000,
         timeoutMs: 3500,
@@ -358,6 +399,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: Number.POSITIVE_INFINITY,
@@ -372,6 +414,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -388,6 +431,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -403,6 +447,7 @@ describe("awaitFunctionAsyncRun", () => {
     const outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,

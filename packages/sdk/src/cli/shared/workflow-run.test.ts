@@ -83,6 +83,7 @@ describe("startWorkflowRun", () => {
     const started = await startWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       runId,
       mainJobName: "main",
       jobs: [{ jobName: "main", code: "export async function main() {}" }],
@@ -107,6 +108,7 @@ describe("startWorkflowRun", () => {
     await startWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       runId,
       mainJobName: "main",
       jobs: [{ jobName: "main", code: "" }],
@@ -131,6 +133,7 @@ describe("startWorkflowRun", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         mainJobName: "process-order",
         jobs: [
@@ -203,6 +206,7 @@ describe("startWorkflowRun", () => {
       const outcome = await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         started,
         pollInterval: 1,
         timeoutMs: Number.POSITIVE_INFINITY,
@@ -218,6 +222,7 @@ describe("startWorkflowRun", () => {
       await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         started,
         pollInterval: 1,
         timeoutMs: 1000,
@@ -236,6 +241,7 @@ describe("startWorkflowRun", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         mainJobName: "main",
         jobs: [{ jobName: "main", code: "" }],
@@ -247,10 +253,37 @@ describe("startWorkflowRun", () => {
     expect(client.deleteWorkflow).toHaveBeenCalledOnce();
     expect(client.deleteFunctionRegistry).toHaveBeenCalledOnce();
   });
+
+  test("names the workspace and profile when what it registered cannot be removed", async () => {
+    vi.mocked(logger.warn).mockClear();
+    const client = createClient();
+    client.startWorkflow.mockRejectedValueOnce(new ConnectError("denied", Code.PermissionDenied));
+    client.deleteWorkflow.mockRejectedValueOnce(new ConnectError("boom", Code.Unavailable));
+
+    await expect(
+      startWorkflowRun({
+        client,
+        workspaceId: "ws",
+        profile: "staging",
+        runId,
+        mainJobName: "main",
+        jobs: [{ jobName: "main", code: "" }],
+        description: "d",
+        invoker,
+        arg: undefined,
+      }),
+    ).rejects.toThrow("denied");
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal",
+      ),
+    );
+  });
 });
 
 describe("startWorkflowRun when the start outcome is unknown", () => {
   test("keeps the resources, since an execution may have been created", async () => {
+    vi.mocked(logger.warn).mockClear();
     const client = createClient();
     client.startWorkflow.mockRejectedValueOnce(new ConnectError("reset", Code.Unavailable));
 
@@ -258,6 +291,7 @@ describe("startWorkflowRun when the start outcome is unknown", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: "staging",
         runId,
         mainJobName: "main",
         jobs: [{ jobName: "main", code: "" }],
@@ -268,6 +302,11 @@ describe("startWorkflowRun when the start outcome is unknown", () => {
     ).rejects.toThrow("reset");
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --workspace-id=ws --profile=staging` removes them",
+      ),
+    );
   });
 });
 
@@ -280,6 +319,7 @@ describe("startWorkflowRun with a machine user that does not exist", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         mainJobName: "main",
         jobs: [{ jobName: "main", code: "" }],
@@ -298,6 +338,7 @@ describe("startWorkflowRun when a later name is already taken", () => {
     startWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       runId,
       mainJobName: "process-order",
       jobs: [
@@ -353,6 +394,7 @@ describe("startWorkflowRun with two jobs that get the same name", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         mainJobName: longName,
         jobs: [
@@ -382,6 +424,7 @@ describe("startWorkflowRun when the run name is already taken", () => {
       startWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         runId,
         mainJobName: "main",
         jobs: [{ jobName: "main", code: "" }],
@@ -412,6 +455,7 @@ describe("awaitWorkflowRun", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -430,6 +474,7 @@ describe("awaitWorkflowRun", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 5,
@@ -458,6 +503,7 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
       started,
       pollInterval: 1,
       timeoutMs: 60_000,
+      profile: "staging",
     }).then((settled) => {
       outcome = settled;
     });
@@ -484,7 +530,7 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
       [
         `The temporary workflow run job function '${mainFunctionName}' ` +
           `and function '${mainFunctionName}' may remain. ` +
-          "`tailor workflow prune` retries the removal once the run has finished. " +
+          "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal once the run has finished. " +
           `Reason: the removal of the job function '${mainFunctionName}' got no answer within 30 seconds.`,
       ],
     ]);
@@ -529,6 +575,7 @@ describe("awaitWorkflowRun when the result of a finished run cannot be read", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 5,
       timeoutMs: 1000,
@@ -547,6 +594,7 @@ describe("awaitWorkflowRun when the result of a finished run cannot be read", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -566,6 +614,7 @@ describe("awaitWorkflowRun when a succeeded run has no readable job result", () 
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -585,6 +634,7 @@ describe("awaitWorkflowRun when a succeeded run has no readable job result", () 
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -600,6 +650,7 @@ describe("awaitWorkflowRun when a succeeded run has no readable job result", () 
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -639,6 +690,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -685,6 +737,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -721,6 +774,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
       const outcome = await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         started,
         pollInterval: 1,
         timeoutMs: 1000,
@@ -746,6 +800,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
       const outcome = await awaitWorkflowRun({
         client,
         workspaceId: "ws",
+        profile: undefined,
         started,
         pollInterval: 1,
         timeoutMs: 1000,
@@ -770,6 +825,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -788,6 +844,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -814,6 +871,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -840,6 +898,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 5,
       timeoutMs: 40,
@@ -858,6 +917,7 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 1,
       timeoutMs: 1000,
@@ -875,6 +935,7 @@ describe("awaitWorkflowRun deadline", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 5,
       timeoutMs: 30,
@@ -898,6 +959,7 @@ describe("awaitWorkflowRun deadline", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 5,
       timeoutMs: 40,
@@ -914,6 +976,7 @@ describe("awaitWorkflowRun deadline", () => {
     const outcome = await awaitWorkflowRun({
       client,
       workspaceId: "ws",
+      profile: undefined,
       started,
       pollInterval: 60_000,
       timeoutMs: 50,
@@ -1006,7 +1069,7 @@ describe("reclaimWorkflowRuns", () => {
       },
       { kind: "function", name: `tmp-run-${runId}-main`, labels: run(runId) },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow.mock.calls[0]?.[0].workflowId).toBe("wf-0");
     expect(client.deleteFunctionRegistry).toHaveBeenCalledWith(
@@ -1023,7 +1086,12 @@ describe("reclaimWorkflowRuns", () => {
         executions: [WorkflowExecution_Status.RUNNING],
       },
     ]);
-    const { deferred } = await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    const { deferred } = await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      now: old,
+    });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(deferred).toEqual([]);
@@ -1051,7 +1119,7 @@ describe("reclaimWorkflowRuns", () => {
           },
     );
 
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
   });
@@ -1063,6 +1131,7 @@ describe("reclaimWorkflowRuns", () => {
     const { deferred } = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: new Date(now.getTime() + 5000),
     });
 
@@ -1076,7 +1145,7 @@ describe("reclaimWorkflowRuns", () => {
     const client = createSweepClient([
       { name: `tmp-run-${runId}`, labels: run(runId), executions: [] },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).toHaveBeenCalledOnce();
   });
@@ -1098,6 +1167,7 @@ describe("reclaimWorkflowRuns", () => {
       const { deferred } = await reclaimWorkflowRuns({
         client,
         workspaceId: "ws",
+        profile: undefined,
         now: new Date(now.getTime() + 5000),
         ignoreFinishedGrace: true,
       });
@@ -1109,7 +1179,7 @@ describe("reclaimWorkflowRuns", () => {
 
     test("keeps the function while its execution is still running", async () => {
       const client = directFunction([FunctionExecution_Status.RUNNING]);
-      await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+      await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
       expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
     });
@@ -1119,6 +1189,7 @@ describe("reclaimWorkflowRuns", () => {
       await reclaimWorkflowRuns({
         client,
         workspaceId: "ws",
+        profile: undefined,
         now: old,
         ignoreFinishedGrace: true,
       });
@@ -1131,6 +1202,7 @@ describe("reclaimWorkflowRuns", () => {
       await reclaimWorkflowRuns({
         client,
         workspaceId: "ws",
+        profile: undefined,
         now: new Date(old.getTime() + 5000),
       });
 
@@ -1139,7 +1211,7 @@ describe("reclaimWorkflowRuns", () => {
 
     test("removes the function of an execution that finished long ago", async () => {
       const client = directFunction([FunctionExecution_Status.FAILED], now);
-      await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+      await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
       expect(client.deleteFunctionRegistry).toHaveBeenCalledWith(
         { workspaceId: "ws", name: `tmp-fn-${runId}` },
@@ -1149,7 +1221,12 @@ describe("reclaimWorkflowRuns", () => {
 
     test("reports the removed run by the name of its function", async () => {
       const client = directFunction([FunctionExecution_Status.FAILED], now);
-      const { removed } = await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+      const { removed } = await reclaimWorkflowRuns({
+        client,
+        workspaceId: "ws",
+        profile: undefined,
+        now: old,
+      });
 
       expect(removed).toEqual([`tmp-fn-${runId}`]);
     });
@@ -1159,6 +1236,7 @@ describe("reclaimWorkflowRuns", () => {
       await reclaimWorkflowRuns({
         client,
         workspaceId: "ws",
+        profile: undefined,
         now: new Date(old.getTime() + 5000),
         ignoreFinishedGrace: true,
       });
@@ -1181,7 +1259,7 @@ describe("reclaimWorkflowRuns", () => {
         functionExecutions: [FunctionExecution_Status.SUSPEND],
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).toHaveBeenCalledOnce();
   });
@@ -1194,7 +1272,7 @@ describe("reclaimWorkflowRuns", () => {
         executions: [WorkflowExecution_Status.SUCCESS],
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
   });
@@ -1203,7 +1281,7 @@ describe("reclaimWorkflowRuns", () => {
     const client = createSweepClient([
       { name: "orders", labels: run(runId), executions: [WorkflowExecution_Status.SUCCESS] },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
@@ -1217,7 +1295,7 @@ describe("reclaimWorkflowRuns", () => {
         executions: [WorkflowExecution_Status.SUCCESS],
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
   });
@@ -1235,6 +1313,7 @@ describe("reclaimWorkflowRuns", () => {
     const { removed } = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
     });
 
@@ -1250,7 +1329,12 @@ describe("reclaimWorkflowRuns", () => {
         finishedAt: new Date(old.getTime() - 10_000),
       },
     ]);
-    const { deferred } = await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    const { deferred } = await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      now: old,
+    });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(deferred).toEqual([]);
@@ -1265,7 +1349,7 @@ describe("reclaimWorkflowRuns", () => {
         finishedAt: new Date(old.getTime() - 3 * 60_000),
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
   });
@@ -1279,7 +1363,7 @@ describe("reclaimWorkflowRuns", () => {
         finishedAt: new Date(old.getTime() - 10 * 60_000),
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflow).toHaveBeenCalledOnce();
   });
@@ -1296,6 +1380,7 @@ describe("reclaimWorkflowRuns", () => {
     await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       ignoreFinishedGrace: true,
     });
@@ -1312,7 +1397,12 @@ describe("reclaimWorkflowRuns", () => {
         createdAt: new Date(old.getTime() - 5000),
       },
     ]);
-    const { deferred } = await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    const { deferred } = await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      now: old,
+    });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(deferred).toEqual([
@@ -1334,12 +1424,39 @@ describe("reclaimWorkflowRuns", () => {
     await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       quiet: true,
     });
 
     expect(logger.warn).not.toHaveBeenCalled();
     expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining(`tmp-run-${runId}`));
+  });
+
+  test("names the workspace and profile when a labeled run cannot be removed, without --include-unlabeled", async () => {
+    vi.mocked(logger.warn).mockClear();
+    const client = createSweepClient([
+      {
+        name: `tmp-run-${runId}`,
+        labels: run(runId),
+        executions: [WorkflowExecution_Status.SUCCESS],
+      },
+    ]);
+    client.deleteWorkflow.mockRejectedValueOnce(new ConnectError("boom", Code.Unavailable));
+
+    await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: "staging",
+      now: old,
+      includeUnlabeled: true,
+    });
+
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --workspace-id=ws --profile=staging` retries the removal",
+      ),
+    );
   });
 
   test("reports a workflow that has no metadata yet as unlabeled and still sweeps the others", async () => {
@@ -1361,6 +1478,7 @@ describe("reclaimWorkflowRuns", () => {
     const { removed, keptUnlabeled } = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
     });
 
@@ -1382,7 +1500,7 @@ describe("reclaimWorkflowRuns", () => {
       return { metadata: { labels: {} } };
     });
 
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(probe.maxInFlight()).toBeGreaterThan(1);
   });
@@ -1393,7 +1511,7 @@ describe("reclaimWorkflowRuns", () => {
       { kind: "jobFunction", name: "validate-order", labels: {} },
       { kind: "function", name: "workflow--validate-order", labels: {} },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.getMetadata).not.toHaveBeenCalled();
   });
@@ -1416,6 +1534,7 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
     const { removed } = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
     });
 
@@ -1439,6 +1558,7 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
     const { removed } = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
     });
 
@@ -1462,6 +1582,7 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
     const early = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       ignoreFinishedGrace: true,
     });
@@ -1472,6 +1593,7 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
     const retried = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: retryAt,
       ignoreFinishedGrace: true,
     });
@@ -1487,6 +1609,7 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
     await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: new Date(now.getTime() + 5000),
     });
 
@@ -1499,7 +1622,7 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
       { kind: "jobFunction", name: "tmp-run-other", labels: run(runId) },
     ]);
 
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteWorkflowJobFunction).not.toHaveBeenCalled();
   });
@@ -1509,7 +1632,7 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
       { kind: "function", name, labels: { ...run(runId), "sdk-name": "app" } },
     ]);
 
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    await reclaimWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old });
 
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
   });
@@ -1530,6 +1653,7 @@ describe("reclaimWorkflowRuns with resources that carry no run label", () => {
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
     });
 
@@ -1564,6 +1688,7 @@ describe("reclaimWorkflowRuns with resources that carry no run label", () => {
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1581,6 +1706,7 @@ describe("reclaimWorkflowRuns with resources that carry no run label", () => {
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1597,6 +1723,7 @@ describe("reclaimWorkflowRuns with resources that carry no run label", () => {
     await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1615,6 +1742,7 @@ describe("reclaimWorkflowRuns with resources that carry no run label", () => {
     await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1628,6 +1756,7 @@ describe("reclaimWorkflowRuns with resources that carry no run label", () => {
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1654,6 +1783,7 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
     });
 
@@ -1675,6 +1805,7 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1698,6 +1829,7 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
     await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1723,6 +1855,7 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
       const result = await reclaimWorkflowRuns({
         client,
         workspaceId: "ws",
+        profile: undefined,
         now: old,
       });
 
@@ -1739,6 +1872,7 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
       const result = await reclaimWorkflowRuns({
         client,
         workspaceId: "ws",
+        profile: undefined,
         now: old,
         includeUnlabeled: true,
       });
@@ -1749,6 +1883,48 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
       expect(result.removed).toEqual([name]);
       expect(result.removedUnlabeled).toEqual([{ kind: "workflow", name }]);
     });
+
+    test("suggests pruning with --include-unlabeled when the workflow cannot be removed", async () => {
+      vi.mocked(logger.warn).mockClear();
+      const client = createSweepClient(remote());
+      client.deleteWorkflow.mockRejectedValueOnce(new ConnectError("boom", Code.Unavailable));
+
+      await reclaimWorkflowRuns({
+        client,
+        workspaceId: "ws",
+        profile: "staging",
+        now: old,
+        includeUnlabeled: true,
+      });
+
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(
+          "`tailor workflow prune --include-unlabeled --workspace-id=ws --profile=staging` retries the removal",
+        ),
+      );
+    });
+  });
+
+  test("suggests pruning with --include-unlabeled when an unlabeled resource cannot be removed", async () => {
+    vi.mocked(logger.warn).mockClear();
+    const client = createSweepClient([
+      { kind: "function", name: "tmp-run-r00aaa-other", labels: {} },
+    ]);
+    client.deleteFunctionRegistry.mockRejectedValueOnce(new ConnectError("boom", Code.Unavailable));
+
+    await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      profile: "staging",
+      now: old,
+      includeUnlabeled: true,
+    });
+
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --include-unlabeled --workspace-id=ws --profile=staging` retries the removal",
+      ),
+    );
   });
 
   test("keeps the job functions and functions of an unlabeled running workflow even with the flag", async () => {
@@ -1762,6 +1938,7 @@ describe("reclaimWorkflowRuns for a workflow that is still running", () => {
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
       includeUnlabeled: true,
     });
@@ -1789,6 +1966,7 @@ describe("reclaimFinishedWorkflowRuns", () => {
     const swept = await reclaimFinishedWorkflowRuns({
       client,
       workspaceId: "ws",
+      profile: undefined,
       now: old,
     });
 
@@ -1800,7 +1978,7 @@ describe("reclaimFinishedWorkflowRuns", () => {
     client.listWorkflows.mockRejectedValueOnce(new ConnectError("down", Code.Unavailable));
 
     await expect(
-      reclaimFinishedWorkflowRuns({ client, workspaceId: "ws", now: old }),
+      reclaimFinishedWorkflowRuns({ client, workspaceId: "ws", profile: undefined, now: old }),
     ).resolves.toBeUndefined();
   });
 });

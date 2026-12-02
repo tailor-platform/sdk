@@ -23,17 +23,19 @@ import {
   uploadTemporaryFunction,
 } from "#/cli/shared/temporary-workflow";
 import { formatWaitError } from "#/cli/shared/wait-error";
+import { pruneHint, runLeftoverNote } from "#/cli/shared/workflow-run";
 import { functionRunResourceName, workflowRunLabels } from "#/cli/shared/workflow-run-labels";
 import type { OperatorClient } from "#/cli/shared/client";
 import type { ScriptExecutionResult, ScriptInvoker } from "#/cli/shared/script-executor";
 import type { Jsonifiable } from "type-fest";
 
 const SUBJECT = "function run";
-const LEFTOVER_NOTE = "`tailor workflow prune` retries the removal once the run has finished.";
 
 export interface StartFunctionAsyncRunParams {
   client: OperatorClient;
   workspaceId: string;
+  /** Profile the run uses, kept in the prune command a warning suggests */
+  profile: string | undefined;
   runId: string;
   /** Bundled script code exporting `main` */
   code: string;
@@ -60,7 +62,7 @@ export interface StartedFunctionAsyncRun {
 export async function startFunctionAsyncRun(
   params: StartFunctionAsyncRunParams,
 ): Promise<StartedFunctionAsyncRun> {
-  const { client, workspaceId, runId, invoker } = params;
+  const { client, workspaceId, profile, runId, invoker } = params;
   await assertMachineUserExists({ client, workspaceId, invoker });
   const name = functionRunResourceName(runId);
   let registered = false;
@@ -94,11 +96,11 @@ export async function startFunctionAsyncRun(
     if (startSent && !isStartRefused(error)) {
       logger.warn(
         `Could not confirm that run ${runId} was not started, so its function was kept. ` +
-          "`tailor workflow prune` removes it once the run has finished.",
+          `${pruneHint({ workspaceId, profile })} removes it once the run has finished.`,
       );
       throw error;
     }
-    if (registered) await removeFunction({ client, workspaceId, name });
+    if (registered) await removeFunction({ client, workspaceId, profile, name });
     throw error;
   }
 }
@@ -106,24 +108,30 @@ export async function startFunctionAsyncRun(
 interface RemoveFunctionParams {
   client: OperatorClient;
   workspaceId: string;
+  profile: string | undefined;
   /** Name of the registered function */
   name: string;
 }
 
 async function removeFunction(params: RemoveFunctionParams): Promise<boolean> {
+  const { client, workspaceId, profile, name } = params;
   return await teardownTemporaryWorkflow({
-    ...params,
+    client,
+    workspaceId,
+    name,
     workflowId: undefined,
     jobFunctionNames: [],
-    functionNames: [params.name],
+    functionNames: [name],
     subject: SUBJECT,
-    leftoverNote: LEFTOVER_NOTE,
+    leftoverNote: runLeftoverNote({ workspaceId, profile }),
   });
 }
 
 export interface AwaitFunctionAsyncRunParams {
   client: OperatorClient;
   workspaceId: string;
+  /** Profile the run uses, kept in the prune command a warning suggests */
+  profile: string | undefined;
   started: StartedFunctionAsyncRun;
   /** Poll interval in milliseconds */
   pollInterval: number;
@@ -146,7 +154,7 @@ export type FunctionAsyncRunOutcome =
 export async function awaitFunctionAsyncRun(
   params: AwaitFunctionAsyncRunParams,
 ): Promise<FunctionAsyncRunOutcome> {
-  const { client, workspaceId, started, pollInterval, timeoutMs } = params;
+  const { client, workspaceId, profile, started, pollInterval, timeoutMs } = params;
   const deadline = Number.isFinite(timeoutMs) ? Date.now() + timeoutMs : undefined;
   const notFound: FunctionAsyncRunOutcome = {
     state: "outcomeUnavailable",
@@ -183,7 +191,7 @@ export async function awaitFunctionAsyncRun(
                   ? "Script execution was canceled"
                   : "Script execution failed with unknown error"),
             };
-      await removeFunction({ client, workspaceId, name: started.name });
+      await removeFunction({ client, workspaceId, profile, name: started.name });
       return { state: "finished", result: outcome };
     },
   });

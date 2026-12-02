@@ -148,6 +148,18 @@ export function formatNamespaceMigrationHint(options: NamespaceMigrationCommandO
   return formatCommandHint({ command: "tailor", args: namespaceMigrationArgs(options) });
 }
 
+/**
+ * Render the `tailor tailordb migration generate` command, which selects no workspace.
+ * @param {string} [configPath] - Config path the current run used
+ * @returns {string} The command part of the hint, as rendered by `formatCommandHint`
+ */
+export function formatMigrationGenerateHint(configPath?: string): string {
+  return formatCommandHint({
+    command: "tailor",
+    args: migrationCommandArgs(["generate"], { configPath }),
+  });
+}
+
 interface CheckpointSyncHintOptions extends MigrationCommandContext {
   namespace: string;
   migrationNumber: number;
