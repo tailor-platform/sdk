@@ -194,27 +194,17 @@ export interface BundleSingleStepMigrationOptions extends ColumnTypeOptions {
 interface BundleStepsInOneRunOptions extends Omit<BundleSingleStepMigrationOptions, "step"> {
   /** Step names in execution order, as validated from the script's source. */
   order: readonly string[];
-  /** Distinguishes the entry file from the other entries of the same migration. */
-  entryKind: string;
 }
 
 async function bundleStepsInOneRun(
   options: BundleStepsInOneRunOptions,
 ): Promise<MigrationBundleResult> {
-  const {
-    sourceFile,
-    namespace,
-    migrationNumber,
-    env,
-    order,
-    entryKind,
-    dateDefault = "legacy",
-  } = options;
+  const { sourceFile, namespace, migrationNumber, env, order, dateDefault = "legacy" } = options;
   const outputDir = path.resolve(getDistDir(), "migrations");
   fs.mkdirSync(outputDir, { recursive: true });
   const entryPath = path.join(
     outputDir,
-    `migration_${namespace}_${migrationNumber}.${entryKind}.entry.js`,
+    `migration_${namespace}_${migrationNumber}.steps-in-one-run.entry.js`,
   );
   const absoluteSourcePath = path.resolve(sourceFile).replace(/\\/g, "/");
 
@@ -258,7 +248,7 @@ export async function bundleSingleStepMigration(
   options: BundleSingleStepMigrationOptions,
 ): Promise<MigrationBundleResult> {
   const { step, ...rest } = options;
-  return await bundleStepsInOneRun({ ...rest, order: [step], entryKind: "single-step" });
+  return await bundleStepsInOneRun({ ...rest, order: [step] });
 }
 
 /**
@@ -288,8 +278,8 @@ export async function bundleMigrationScriptOfAnyForm(
   migrationNumber: number,
   env: Record<string, string | number | boolean> = {},
   baseDir?: string,
-  columnTypes: ColumnTypeOptions = {},
-  dateDefault: EffectiveDateDefault = "legacy",
+  columnTypes?: ColumnTypeOptions,
+  dateDefault?: EffectiveDateDefault,
 ): Promise<MigrationBundleResult> {
   const bundleAsMain = () =>
     bundleMigrationScript(
@@ -322,7 +312,6 @@ export async function bundleMigrationScriptOfAnyForm(
     ...columnTypes,
     dateDefault,
     order: form.order,
-    entryKind: "steps-in-one-run",
   });
 }
 
