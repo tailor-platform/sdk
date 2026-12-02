@@ -481,7 +481,7 @@ snapshots:
 			"devDependencies": {
 				"@ark/attest": "0.58.1",
 				"@electric-sql/pglite": "0.6.1",
-				"@informalsystems/quint": "0.34.0",
+				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
 				"@types/mime-types": "3.0.1",
@@ -1682,8 +1682,8 @@ snapshots:
 			"engines": {"node": ">=18.18"},
 		},
 
-		"@informalsystems/quint@0.34.0": {
-			"integrity": "sha512-+lErYsupIixqctj52iu1ddw+0zQ5P9JUff66XjgNvxCVGht+SXT9OFuHVRbW5Wv25jYSe/A+w/lEar+Tu3SJbg==",
+		"@informalsystems/quint@0.35.0": {
+			"integrity": "sha512-IMCoGVKZCmbTLvvaZnAdpYj8xIIde+8TEOhpVV/lsljWPl9+OdsRoZv8PpvV7KYXyvDlUGfVEf9TPQ8GDzjmeA==",
 			"engines": {"node": ">=18"},
 			"hasBin": true,
 			"dependencies": {
