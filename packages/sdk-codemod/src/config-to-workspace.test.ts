@@ -286,6 +286,10 @@ describe("v3/config-to-workspace", () => {
     'invoker: "admin"',
     'invoker: { namespace: "b-auth", machineUserName: "admin" }',
   ] as const;
+  const namesAuthInOptions = [
+    ', { invoker: "admin" })',
+    ', { invoker: { namespace: "b-auth", machineUserName: "admin" } })',
+  ] as const;
   test.each<[string, string, string, string[], string[], (readonly [string, string])?]>([
     [
       "a literal when an Auth service's machine users cannot be read",
@@ -583,6 +587,171 @@ describe("v3/config-to-workspace", () => {
         "export const shared = { options };",
       ),
       [uncheckedInvoker],
+    ],
+    [
+      "a literal in a workflow input with a kind and in the options beside it",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start({ kind: "function", invoker: "admin" }, { invoker: "admin" })',
+      ),
+      [],
+      namesAuthInOptions,
+    ],
+    [
+      "a literal in a const workflow input with a kind and in the options beside it",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start(input, { invoker: "admin" })',
+        'const input = { kind: "function", invoker: "admin" };',
+      ),
+      [],
+      namesAuthInOptions,
+    ],
+    [
+      "a literal in an operation beside a workflow input with a kind",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start({ kind: "function", invoker: "admin" }), invoker: "admin"',
+      ),
+      [],
+      ['), invoker: "admin"', '), invoker: { namespace: "b-auth", machineUserName: "admin" }'],
+    ],
+    [
+      "a literal in an object with a kind nested in a workflow input",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start({ jobs: [{ kind: "function", invoker: "admin" } as const] })',
+      ),
+      [],
+    ],
+    [
+      "a literal in an object with a kind a conditional workflow input chooses",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start(flag ? { kind: "function", invoker: "admin" } : null)',
+      ),
+      [],
+    ],
+    [
+      "a literal in an object with a kind that is a workflow input's fallback",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start(saved ?? ({ kind: "function", invoker: "admin" } satisfies object)!)',
+      ),
+      [],
+    ],
+    [
+      "a literal in an object with a kind in a const spread into a workflow input",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start({ ...input, id: "1" })',
+        'const input = { job: { kind: "function", invoker: "admin" } };',
+      ),
+      [],
+    ],
+    [
+      "a literal in a startWorkflow() input with a kind",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => tailor.workflow.startWorkflow("sync", { kind: "function", invoker: "admin" })',
+      ),
+      [],
+    ],
+    [
+      "a literal in an execJobFunction() input with a kind",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => tailor.workflow.execJobFunction("sync", { kind: "function", invoker: "admin" })',
+      ),
+      [],
+    ],
+    [
+      "a value that cannot be read in a workflow input with a kind",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start({ kind: "function", invoker: getInvoker() })',
+      ),
+      [],
+    ],
+    [
+      "a literal in an object with a kind a callback in a workflow input returns",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start(ids.map(() => ({ kind: "function", invoker: "admin" })))',
+      ),
+      [mayInvoker],
+    ],
+    [
+      "a literal under an operation key in a workflow input",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor('kind: "function", body: () => workflow.start({ operation: { invoker: "admin" } })'),
+      [mayInvoker],
+    ],
+    [
+      "a literal in a const that is a workflow input and an operation",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      [
+        'const operation = { kind: "function", body: () => {}, invoker: "admin" };',
+        "const start = () => workflow.start(operation);",
+        "export default createExecutor({",
+        '  name: "sync",',
+        '  trigger: scheduleTrigger({ cron: "0 * * * *" }),',
+        "  operation,",
+        "});",
+      ],
+      [mayInvoker],
+    ],
+    [
+      "a literal in a const with a kind that is a workflow input and passed to another call",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      [
+        'const operation = { kind: "function", body: () => {}, invoker: "admin" };',
+        "const start = () => workflow.start(operation);",
+        "export default defineSync(operation);",
+      ],
+      [mayInvoker],
+    ],
+    [
+      "a literal in an exported const with a kind that is a workflow input",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start(input)',
+        'export const input = { kind: "function", invoker: "admin" };',
+      ),
+      [mayInvoker],
+    ],
+    [
+      "a literal in a const spread into a workflow input and passed as its options",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      executor(
+        'kind: "function", body: () => workflow.start({ ...options }, options)',
+        'const options = { invoker: "admin" };',
+      ),
+      [mayInvoker],
+    ],
+    [
+      "a literal in an operation passed to a function named start",
+      "{ admin: {} }",
+      "{ admin: {} }",
+      ['export default start({ kind: "function", body: () => {}, invoker: "admin" });'],
+      [],
+      namesAuth,
     ],
   ])(
     "checks an invoker written as %s against the merged Auth services",
@@ -910,6 +1079,46 @@ describe("v3/config-to-workspace", () => {
       const result = await runOnProject(CODEMODS, project);
 
       expect(project.read("b/executors/on-token.ts")).toBe(executor(converted));
+      expect(
+        findingsOf(result)
+          .filter(({ file }) => file === "b/executors/on-token.ts")
+          .map(({ line, message }) => ({ line, message })),
+      ).toEqual(findings);
+    },
+  );
+
+  test.each([
+    ["inline", [], 'workflow.start({ kind: "graphql", query: "query { x }" })', []],
+    ["with a spread", [], 'workflow.start({ kind: "graphql", ...rest })', []],
+    [
+      "in a const also used as an operation",
+      [
+        'const input = { kind: "graphql", query: "query { x }" };',
+        "export default createExecutor({ operation: input });",
+      ],
+      "workflow.start(input)",
+      [
+        {
+          line: 1,
+          message:
+            "The merged workspace has several applications; set `appName` on this GraphQL operation.",
+        },
+      ],
+    ],
+  ])(
+    "adds no appName to a workflow input with a graphql kind written %s",
+    async (_, before, start, findings) => {
+      const source = lines(...before, `export const run = () => ${start};`);
+      const project = createProject({
+        "package.json": deployedTogether("a/tailor.config.ts", "b/tailor.config.ts"),
+        "a/tailor.config.ts": idpConfig("a"),
+        "b/tailor.config.ts": idpConfig("b"),
+        "b/executors/on-token.ts": source,
+      });
+
+      const result = await runOnProject(CODEMODS, project);
+
+      expect(project.read("b/executors/on-token.ts")).toBe(source);
       expect(
         findingsOf(result)
           .filter(({ file }) => file === "b/executors/on-token.ts")

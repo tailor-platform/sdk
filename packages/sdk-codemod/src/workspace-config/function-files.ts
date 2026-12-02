@@ -42,6 +42,26 @@ const OPERATION_KINDS_WITH_INVOKER: ReadonlySet<string> = new Set([
   "workflow",
 ]);
 
+/** The argument that is the input, by the method that starts a workflow or job. */
+const INPUT_POSITIONS: ReadonlyMap<string, number> = new Map([
+  ["start", 0],
+  ["startWorkflow", 1],
+  ["execJobFunction", 1],
+]);
+/** Expressions that only compose the data written in them. */
+const DATA_EXPRESSIONS: ReadonlySet<string> = new Set([
+  "pair",
+  "object",
+  "array",
+  "spread_element",
+  "parenthesized_expression",
+  "as_expression",
+  "satisfies_expression",
+  "non_null_expression",
+  "ternary_expression",
+  "binary_expression",
+]);
+
 /** The service an executor trigger names, which a merge with several of them makes it name. */
 type TriggerService = {
   calls: ReadonlySet<string>;
@@ -170,23 +190,80 @@ function takesInvoker(call: SgNode, position: number): boolean {
   return name === "createResolver" || (name === "start" && position === 1);
 }
 
+function argumentPosition(call: SgNode, written: SgNode): number {
+  return callArguments(call).findIndex(
+    (argument) => argument.range().start.index === written.range().start.index,
+  );
+}
+
 function argumentUse(expression: SgNode): "sets" | "passed" | null {
   const written = withTypeOperators(expression);
   const parent = written.parent();
   if (parent?.kind() !== "arguments") return null;
   const call = parent.parent()!;
-  const position = callArguments(call).findIndex(
-    (argument) => argument.range().start.index === written.range().start.index,
+  return takesInvoker(call, argumentPosition(call, written)) ? "sets" : "passed";
+}
+
+function referencesTo(module: SourceModule, declared: SgNode): SgNode[] {
+  return module.root
+    .findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })
+    .filter(
+      (reference) =>
+        reference.text() === declared.text() &&
+        reference.range().start.index !== declared.range().start.index,
+    );
+}
+
+function inputPosition(call: SgNode): number | undefined {
+  if (call.children()[0]?.kind() !== "member_expression") return undefined;
+  return INPUT_POSITIONS.get(calleeName(call) ?? "");
+}
+
+type InputUse = "only" | "partly" | null;
+
+/**
+ * Whether an expression is part of the input of a call that starts a workflow or job, also through
+ * a variable it initializes.
+ * @param module - Module the expression appears in
+ * @param expression - The expression
+ * @param references - Whether to read the references to a variable it initializes
+ * @returns Whether it is only that, is partly that and may be used otherwise, or is not
+ */
+function inputUse(module: SourceModule, expression: SgNode, references = true): InputUse {
+  let use: InputUse = "only";
+  let child = expression;
+  for (const parent of expression.ancestors()) {
+    const kind = String(parent.kind());
+    if (kind === "variable_declarator") {
+      return references && use === "only" ? variableInputUse(module, parent) : null;
+    }
+    const call = kind === "arguments" ? parent.parent()! : null;
+    const position = call ? inputPosition(call) : undefined;
+    if (call && position !== undefined) {
+      return argumentPosition(call, child) === position ? use : null;
+    }
+    if (!DATA_EXPRESSIONS.has(kind)) use = "partly";
+    child = parent;
+  }
+  return null;
+}
+
+function variableInputUse(module: SourceModule, declarator: SgNode): InputUse {
+  const uses = referencesTo(module, declarator.children()[0]!).map((reference) =>
+    inputUse(module, reference, false),
   );
-  return takesInvoker(call, position) ? "sets" : "passed";
+  if (uses.every((use) => use === null)) return null;
+  const exported = declarator.parent()?.parent()?.kind() === "export_statement";
+  return !exported && uses.every((use) => use === "only") ? "only" : "partly";
 }
 
 /**
  * Whether an `invoker` entry sets the machine user something runs as: in an object whose `kind`
  * names an operation with one, under an `operation` key, or in a `createResolver()` config or the
  * options of a workflow's `.start()`, also through a `const` the module passes to them. It does not
- * in an object whose `kind` names another operation, is passed on in an object the module only
- * passes to other calls, and may anywhere else.
+ * in an object whose `kind` names another operation or that is only the input of a workflow or job,
+ * is passed on in an object without a `kind` the module only passes to other calls, and may anywhere
+ * else, such as in an object that is an input and may be an operation too.
  * @param cache - Module cache of the project
  * @param module - Module the entry appears in
  * @param entry - The entry
@@ -199,21 +276,20 @@ function invokerUse(
 ): "sets" | "no" | "passed" | "may" {
   const object = entry.parent()!;
   const kind = objectKind(cache, module, object);
-  if (kind !== null) return OPERATION_KINDS_WITH_INVOKER.has(kind) ? "sets" : "no";
+  const input = inputUse(module, object);
+  if (kind !== null) {
+    if (!OPERATION_KINDS_WITH_INVOKER.has(kind) || input === "only") return "no";
+    return input === null ? "sets" : "may";
+  }
   const written = withTypeOperators(object);
   const parent = written.parent()!;
-  if (parent.kind() === "pair") return entryKey(parent) === "operation" ? "sets" : "may";
+  if (parent.kind() === "pair")
+    return input === null && entryKey(parent) === "operation" ? "sets" : "may";
   if (parent.kind() !== "variable_declarator") return argumentUse(written) ?? "may";
-  const declared = parent.children()[0]!;
-  const uses = module.root
-    .findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })
-    .filter(
-      (reference) =>
-        reference.text() === declared.text() &&
-        reference.range().start.index !== declared.range().start.index,
-    )
-    .map((reference) => argumentUse(reference));
-  if (uses.includes("sets")) return "sets";
+  const uses = referencesTo(module, parent.children()[0]!).map((reference) =>
+    argumentUse(reference),
+  );
+  if (uses.includes("sets")) return input === null ? "sets" : "may";
   return uses.length > 0 && uses.every((use) => use === "passed") ? "passed" : "may";
 }
 
@@ -343,7 +419,9 @@ export function rewriteFunctionFiles(
       for (const object of module.root.findAll({ rule: { kind: "object" } })) {
         if (objectKind(cache, module, object) !== "graphql") continue;
         if (objectEntries(object).some((entry) => entryKey(entry) === "appName")) continue;
-        if (hasDynamicKey(object)) {
+        const input = inputUse(module, object);
+        if (input === "only") continue;
+        if (input === "partly" || hasDynamicKey(object)) {
           report(
             object,
             "The merged workspace has several applications; set `appName` on this GraphQL operation.",
