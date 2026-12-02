@@ -222,6 +222,18 @@ export class PluginManager {
       };
     }
 
+    if (output.tables) {
+      output = {
+        ...output,
+        tables: Object.fromEntries(
+          Object.entries(output.tables).map(([kind, table]) => [
+            kind,
+            dropSourceReplication(table, context.table),
+          ]),
+        ),
+      };
+    }
+
     for (const resolver of output.resolvers ?? []) {
       this.generatedResolvers.push({
         resolver,
@@ -620,6 +632,26 @@ export interface ExtendTableParams {
   extendFields: Record<string, unknown>;
   /** The ID of the plugin extending the table */
   pluginId: string;
+}
+
+/**
+ * Drop the replication entries a generated table shares with its source table, as a spread of the
+ * source table's metadata does. Entries the plugin sets with `.replication()` are kept.
+ * @param table - The table a plugin generated
+ * @param source - The table the plugin ran on
+ * @returns The generated table without the source table's replication entries
+ */
+function dropSourceReplication(
+  table: PluginGeneratedTable,
+  source: TailorAnyDBType,
+): PluginGeneratedTable {
+  const metadata = (table as Partial<Pick<TailorAnyDBType, "metadata">> | null)?.metadata;
+  if (!metadata?.replication || metadata.replication !== source.metadata.replication) {
+    return table;
+  }
+  const { replication: _replication, ...rest } = metadata;
+  const withoutReplication = { ...table, metadata: rest };
+  return withoutReplication;
 }
 
 /**

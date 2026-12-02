@@ -498,7 +498,7 @@ export const user = db.table("User", {
 import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
 export const user = db.table("User", {
   name: db.string(),
-}).permission(unsafeAllowAllTypePermission).gqlPermission(unsafeAllowAllGqlPermission).plugin({ archive: {} });
+}).permission(unsafeAllowAllTypePermission).gqlPermission(unsafeAllowAllGqlPermission).replication({}).plugin({ archive: {} });
 `,
     );
     const plugin: Plugin = {
@@ -511,7 +511,7 @@ export const user = db.table("User", {
             .table("UserArchive", { message: db.string() })
             .permission(unsafeAllowAllTypePermission)
             .gqlPermission(unsafeAllowAllGqlPermission)
-            .replication({ excludeFields: ["message"] }),
+            .replication({}),
         },
       }),
     };
@@ -528,6 +528,58 @@ export const user = db.table("User", {
       message:
         'TailorDB table "UserArchive" generated as "archive" by plugin "archive" in TailorDB service "main" calls .replication(), which a plugin cannot call on a table it generates',
     });
+  });
+
+  test.each([
+    { name: "the source table", attachments: `{ copy: {} }` },
+    {
+      name: "a source table another plugin extended",
+      attachments: `{ stamp: {}, copy: {} }`,
+    },
+  ])("drops .replication() a generated table copies from $name", async ({ attachments }) => {
+    const typeFile = writeTypeFile(
+      "with-copying-plugin.ts",
+      `
+import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
+export const user = db.table("User", {
+  name: db.string(),
+}).permission(unsafeAllowAllTypePermission).gqlPermission(unsafeAllowAllGqlPermission).replication({ excludeFields: ["name"] }).plugin(${attachments});
+`,
+    );
+    const stampPlugin: Plugin = {
+      id: "stamp",
+      description: "adds a field",
+      importPath: "@example/stamp",
+      onTableLoaded: () => ({
+        extends: { fields: { stampedAt: db.datetime({ optional: true }) } },
+      }),
+    };
+    const copyPlugin: Plugin = {
+      id: "copy",
+      description: "generates a copy of the table",
+      importPath: "@example/copy",
+      onTableLoaded: ({ table }) => {
+        const copy = {
+          ...table,
+          name: "UserCopy",
+          metadata: { ...table.metadata, name: "UserCopy" },
+        };
+        return { tables: { copy } };
+      },
+    };
+    const service = createTailorDBService({
+      namespace: "main",
+      config: { files: [typeFile] },
+      pluginManager: new PluginManager([stampPlugin, copyPlugin]),
+      baseDir: process.cwd(),
+    });
+
+    using _logger = silenceLogger("error", "log");
+    const types = await service.loadTypes();
+
+    expect(types?.UserCopy?.replication).toBeUndefined();
+    expect(types?.UserCopy?.name).toBe("UserCopy");
+    expect(types?.User?.replication).toEqual([{ excludeFields: ["name"] }]);
   });
 
   test("rejects a plugin-extended table that fails schema validation", async () => {
