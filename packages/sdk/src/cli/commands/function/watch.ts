@@ -171,9 +171,7 @@ export async function startFunctionRunWatch(
 
   const updateWatched = (sourceFiles: string[]) => {
     const next = new Set([functionFile, argFile, ...sourceFiles.map(realpathOrSelf)]);
-    const removed = [...watched].filter((file) => !next.has(file));
     const added = [...next].filter((file) => !watched.has(file));
-    if (removed.length > 0) watcher.unwatch(removed);
     if (added.length > 0) watcher.add(added);
     watched = next;
   };

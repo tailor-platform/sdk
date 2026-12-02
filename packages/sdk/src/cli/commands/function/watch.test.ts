@@ -287,7 +287,7 @@ describe("startFunctionRunWatch", () => {
     expect(output).toMatch(/^ {2}Available jobs:$/m);
   });
 
-  test("watches the function file, the argument file, and the files the bundle read", async () => {
+  test("watches the function file, the argument file, and the files any bundle read", async () => {
     using stderr = captureStderr();
     const helper = path.join(cwd, "helper.ts");
     vi.mocked(bundleForRun).mockResolvedValueOnce({
@@ -306,10 +306,10 @@ describe("startFunctionRunWatch", () => {
     vi.mocked(bundleForRun).mockRejectedValueOnce(new Error("bundle boom"));
     watcher.emit("change", helper);
     await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("bundle boom"));
-    expect(watcher.unwatch).not.toHaveBeenCalled();
 
     watcher.emit("change", fnPath);
-    await vi.waitFor(() => expect(watcher.unwatch).toHaveBeenCalledWith([helper]));
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
+    expect(watcher.unwatch).not.toHaveBeenCalled();
   });
 
   test("runs once more after a run in flight, however many changes arrived meanwhile", async () => {
