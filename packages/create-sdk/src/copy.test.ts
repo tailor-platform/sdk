@@ -38,6 +38,5 @@ describe("copyProject", () => {
     expect(sdkPaths).toContain("agent-skills/tailor/SKILL.md");
     expect(sdkPaths).toContain("docs/");
     expect(sdkPaths.filter((path) => !existsSync(join(sdkDir, path)))).toEqual([]);
-    expect(readFileSync(join(projectDir, "CLAUDE.md"), "utf-8")).toBe("@AGENTS.md\n");
   });
 });

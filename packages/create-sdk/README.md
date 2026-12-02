@@ -155,7 +155,7 @@ Types the project from `tailor.config.ts` through the SDK's content mapper, with
 This tool will:
 
 1. Create a new directory with the specified project name.
-2. Scaffold a new Tailor Platform SDK project in that directory using the selected template, with an `AGENTS.md` (and a `CLAUDE.md` that includes it) pointing coding agents at the documentation in the installed SDK.
+2. Scaffold a new Tailor Platform SDK project in that directory using the selected template, with an `AGENTS.md` pointing coding agents at the documentation in the installed SDK.
 3. Install the necessary dependencies with the package manager being used.
 4. Initialize a new Git repository in the project directory.
 

@@ -107,10 +107,6 @@ export interface MigrationBundleResult {
   bundledCode: string;
 }
 
-function mainEntryFileName(namespace: string, migrationNumber: number): string {
-  return `migration_${namespace}_${migrationNumber}.entry.js`;
-}
-
 /**
  * Bundle a migration script that exports `main`
  *
@@ -144,7 +140,7 @@ export async function bundleMigrationScript(
   fs.mkdirSync(outputDir, { recursive: true });
 
   // Entry file in output directory (consistent with resolver/executor bundlers)
-  const entryPath = path.join(outputDir, mainEntryFileName(namespace, migrationNumber));
+  const entryPath = path.join(outputDir, `migration_${namespace}_${migrationNumber}.entry.js`);
 
   const absoluteSourcePath = path.resolve(sourceFile).replace(/\\/g, "/");
 
@@ -255,13 +251,6 @@ export async function bundleSingleStepMigration(
   return await bundleStepsInOneRun({ ...rest, order: [step] });
 }
 
-function isMissingExport(error: unknown, importerFileName: string): boolean {
-  const { errors = [] } = error as Partial<rolldown.BundleError>;
-  return errors.some(
-    ({ code, id = "" }) => code === "MISSING_EXPORT" && path.basename(id) === importerFileName,
-  );
-}
-
 /**
  * Bundle a migration script that exports either `main` or `steps`
  *
@@ -305,15 +294,9 @@ export async function bundleMigrationScriptOfAnyForm(
   let form: MigrationScriptForm;
   try {
     form = analyzeMigrationScript(sourceFile);
-  } catch (analysisError) {
+  } catch {
     // The analysis reads ES module exports only; the bundler also resolves CommonJS ones.
-    try {
-      return await bundleAsMain();
-    } catch (bundleError) {
-      throw isMissingExport(bundleError, mainEntryFileName(namespace, migrationNumber))
-        ? analysisError
-        : bundleError;
-    }
+    return await bundleAsMain();
   }
   if (form.kind === "main") return await bundleAsMain();
   return await bundleStepsInOneRun({

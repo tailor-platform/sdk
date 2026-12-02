@@ -29,8 +29,6 @@ This project uses \`@tailor-platform/sdk\`, which ships the documentation of the
 - Check your changes with the scripts in \`package.json\`.
 `;
 
-const CLAUDE_MD = "@AGENTS.md\n";
-
 export const copyProject = async (ctx: Context) => {
   const s = spinner();
   s.start("📋 Copying template files...");
@@ -50,7 +48,6 @@ export const copyProject = async (ctx: Context) => {
   await writeFile(join(ctx.projectDir, "pnpm-workspace.yaml"), PNPM_WORKSPACE_YAML);
 
   await writeFile(join(ctx.projectDir, "AGENTS.md"), AGENTS_MD);
-  await writeFile(join(ctx.projectDir, "CLAUDE.md"), CLAUDE_MD);
 
   s.stop("✅ Template copied");
 };
