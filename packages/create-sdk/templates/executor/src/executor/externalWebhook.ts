@@ -27,6 +27,7 @@ export default createExecutor({
     body: { event: string; payload: Record<string, unknown> };
     headers: Record<string, string>;
   }>(),
+  // oxlint-disable-next-line tailor-sdk/require-executor-invoker -- accesses no records, so it runs anonymously
   operation: {
     kind: "function",
     body: async (args) => {

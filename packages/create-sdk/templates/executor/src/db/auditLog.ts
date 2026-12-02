@@ -17,8 +17,13 @@ export const auditLog = db
   })
   .gqlPermission([
     {
-      conditions: [[{ user: "_loggedIn" }, "=", true]],
+      conditions: [[{ user: "role" }, "=", "admin"]],
       actions: "all",
+      permit: true,
+    },
+    {
+      conditions: [[{ user: "_loggedIn" }, "=", true]],
+      actions: ["read"],
       permit: true,
     },
   ]);

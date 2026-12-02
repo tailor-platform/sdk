@@ -336,6 +336,7 @@ export default createExecutor({
       const records = await db.selectFrom("Order").selectAll().execute();
       // Process records...
     },
+    invoker: "batch-processor",
   },
 });
 ```
@@ -451,7 +452,7 @@ export default createExecutor({
 
 A machine user name given as a string is resolved in your application's auth namespace — the name of your Auth service, local or external. To name the Auth service as well, pass `{ namespace, machineUserName }`; see [Specifying a machine user invoker](./auth.md#specifying-a-machine-user-invoker). `webhook` is the only operation kind that does not accept `invoker`, since it calls an external URL rather than acting inside your workspace.
 
-Without an `invoker`, the operation runs as whoever raised the trigger event, or anonymously when there is no such principal — as with a `schedule` trigger. Declare an `invoker` whenever the operation needs an identity of its own.
+Without an `invoker`, the operation runs as whoever raised the trigger event, or anonymously when there is no such principal — as with a `schedule` trigger. Declare an `invoker` whenever the operation needs an identity of its own. The [`require-executor-invoker`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#require-executor-invoker-warning) lint rule reports a `schedule` or incoming webhook executor without one.
 
 ## Event Payloads
 
@@ -520,6 +521,7 @@ export default createExecutor({
       console.log(`Received ${body.type} event`);
       // Process webhook...
     },
+    invoker: "webhook-processor",
   },
 });
 ```
@@ -546,6 +548,7 @@ export default createExecutor({
     body: async ({ body }) => {
       console.log(`Received ${body.type} event`);
     },
+    invoker: "webhook-processor",
   },
 });
 ```
