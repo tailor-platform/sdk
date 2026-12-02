@@ -12,7 +12,6 @@ describe("runFunctionWatch", () => {
   test("watches the target selected by the options, reporting to onEvent without handling signals", async () => {
     using tmp = tempCwd("run-watch-");
     const file = `${tmp.dir}/fn.ts`;
-    await import("node:fs").then((fs) => fs.writeFileSync(file, "export default 1;\n"));
     const target = { workspaceId: "ws-1" } as FunctionRunTarget;
     const handle = { closed: Promise.resolve(), resume: () => {}, close: async () => {} };
     vi.mocked(resolveFunctionRunTarget).mockResolvedValue(target);
@@ -52,7 +51,6 @@ describe("runFunctionWatch", () => {
   test("hands startPaused to the watch", async () => {
     using tmp = tempCwd("run-watch-paused-");
     const file = `${tmp.dir}/fn.ts`;
-    await import("node:fs").then((fs) => fs.writeFileSync(file, "export default 1;\n"));
     vi.mocked(resolveFunctionRunTarget).mockResolvedValue({ workspaceId: "ws-1" } as never);
     vi.mocked(startFunctionRunWatch).mockClear();
     vi.mocked(startFunctionRunWatch).mockResolvedValue({

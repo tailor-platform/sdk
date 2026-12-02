@@ -33,14 +33,14 @@ function canonicalPath(file: string): string {
 
 export interface FunctionRunOptions {
   projectDir: string;
-  /** Edit this existing file instead of the scratch function. */
+  /** Edit this existing file instead of the scratch function; a relative path is taken from the working directory. */
   file?: string;
   /** Start watching as soon as the server is up. */
   watch: boolean;
   getSelection: () => WorkspaceSelection;
   onSelectionChange: (listener: () => void) => () => void;
-  /** What to tell the user when no workspace is selected; the shell's bar by default. */
-  noWorkspaceReason?: string;
+  /** What to tell the user when no workspace is selected. */
+  noWorkspaceReason: string;
   /** The built page; its `assets/` directory is served next to it. */
   pageFile?: string;
   startRun?: (input: RunInput) => RunHandle;
@@ -50,7 +50,8 @@ export interface FunctionRun {
   handler: FunctionRunHandler;
   /** Where the function and its argument are, relative to the project. */
   paths: FunctionRunPaths & { resultFile: string };
-  close: () => void;
+  /** Stops the watch and resolves once it has exited, which is after it has stored a refreshed login. */
+  close: () => Promise<void>;
 }
 
 /**
@@ -63,7 +64,7 @@ export async function createFunctionRun(options: FunctionRunOptions): Promise<Fu
   const editsScratch = options.file === undefined;
   const file = editsScratch
     ? path.join(studioDir, "function.ts")
-    : canonicalPath(path.resolve(options.projectDir, options.file!));
+    : canonicalPath(path.resolve(options.file!));
   const name = path.basename(file).replace(/\.[^.]+$/, "");
   const argFile = path.join(studioDir, `${name}.arg.json5`);
   const resultFile = path.join(studioDir, `${name}.result.json`);
@@ -101,9 +102,7 @@ export async function createFunctionRun(options: FunctionRunOptions): Promise<Fu
     file,
     runArgFile,
     getSelection: options.getSelection,
-    ...(options.noWorkspaceReason === undefined
-      ? {}
-      : { noWorkspaceReason: options.noWorkspaceReason }),
+    noWorkspaceReason: options.noWorkspaceReason,
   });
   const relative = (target: string) => path.relative(options.projectDir, target);
   const paths = {
@@ -139,11 +138,12 @@ export async function createFunctionRun(options: FunctionRunOptions): Promise<Fu
   return {
     handler,
     paths,
-    close: () => {
+    close: async () => {
       stopWatchingSelection();
       handler.close();
       result.close();
       fs.rmSync(runDir, { recursive: true, force: true });
+      await session.stopped();
     },
   };
 }

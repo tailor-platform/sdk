@@ -174,6 +174,31 @@ parentPort.on("message", (message) => {
     expect(seen).toContainEqual({ type: "note", text: "refresh stored before exiting" });
   });
 
+  test("terminates a worker that says it is waiting for a login refresh but never finishes, after the settle timeout", async () => {
+    const file = workerFile(
+      "settling-forever",
+      `import { parentPort } from "node:worker_threads";
+parentPort.postMessage({ type: "ready", argFile: "a" });
+parentPort.on("message", (message) => {
+  if (message.type === "stop") parentPort.postMessage({ type: "settling" });
+});`,
+    );
+    const run = startWatchWorker(input, {
+      workerFile: file,
+      buildRoot,
+      stopTimeoutMs: 5000,
+      settleTimeoutMs: 100,
+    });
+    const seen: RunEvent[] = [];
+
+    for await (const event of run.events) {
+      seen.push(event);
+      if (event.type === "ready") run.stop();
+    }
+
+    expect(seen.at(-1)).toEqual({ type: "exit", code: 1 });
+  });
+
   test("terminates a worker that does not stop in time", async () => {
     const file = workerFile(
       "stuck",
@@ -306,6 +331,46 @@ if (workerData.runOnStart === false) {
     }
 
     expect(seen).toContainEqual({ type: "note", text: "fresh thread finished before exiting" });
+  });
+
+  test("does not let a fresh thread that was given up take over when it becomes ready late", async () => {
+    const file = workerFile(
+      "late-ready-after-give-up",
+      `import { parentPort, workerData } from "node:worker_threads";
+if (workerData.runOnStart === false) {
+  parentPort.on("message", () => {});
+  setTimeout(() => parentPort.postMessage({ type: "ready", argFile: "a" }), 300);
+} else {
+  parentPort.on("message", (message) => {
+    if (message.type === "stop") { console.log("active thread asked to stop"); process.exit(0); }
+  });
+  parentPort.postMessage({ type: "ready", argFile: "a" });
+  parentPort.postMessage({ type: "started" });
+  parentPort.postMessage({ type: "finished", record: { success: true } });
+  setTimeout(() => parentPort.postMessage({ type: "scheduled" }), 30);
+}`,
+    );
+    const run = startWatchWorker(input, {
+      workerFile: file,
+      buildRoot,
+      recycleAfterRuns: 1,
+      stopTimeoutMs: 1000,
+    });
+    let stoppedAt = Number.POSITIVE_INFINITY;
+    let askedAt = 0;
+
+    for await (const event of run.events) {
+      if (event.type === "scheduled") {
+        setTimeout(() => {
+          stoppedAt = Date.now();
+          run.stop();
+        }, 700);
+      }
+      if (event.type === "note") askedAt = Date.now();
+    }
+    await run.exited;
+
+    expect(askedAt >= stoppedAt).toBe(true);
   });
 
   test("gives up the move when the fresh thread starts a run before it is ready, even if the active thread saw nothing", async () => {

@@ -1,6 +1,5 @@
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
-import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { createFunctionRun } from "./function-run";
@@ -60,34 +59,23 @@ describe("functionUiCommand", () => {
     vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "11111111-1111-4111-8111-111111111111");
     vi.mocked(startServer).mockRejectedValue(new Error("stop here"));
 
-    try {
-      await runCommand(functionUiCommand, ["--port", "0"], { globalArgs });
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    await runCommand(functionUiCommand, ["--port", "0"], { globalArgs });
 
     expect(vi.mocked(createFunctionRun).mock.calls[0]?.[0].getSelection()).toEqual({
       workspaceId: "11111111-1111-4111-8111-111111111111",
     });
   });
 
-  test("keeps the scratch files in the directory of the config file and resolves the function file from where the command was run", async () => {
+  test("keeps the scratch files in the directory of the config file and passes the function file as it was given", async () => {
     vi.stubEnv("TAILOR_CONFIG_PATH", "/work/app/tailor.config.ts");
     vi.mocked(startServer).mockRejectedValue(new Error("stop here"));
 
-    try {
-      await runCommand(functionUiCommand, ["add.ts", "--profile", "dev", "--port", "0"], {
-        globalArgs,
-      });
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    await runCommand(functionUiCommand, ["add.ts", "--profile", "dev", "--port", "0"], {
+      globalArgs,
+    });
 
     const options = vi.mocked(createFunctionRun).mock.calls[0]?.[0];
-    expect([options?.projectDir, options?.file]).toEqual([
-      "/work/app",
-      path.resolve(process.cwd(), "add.ts"),
-    ]);
+    expect([options?.projectDir, options?.file]).toEqual(["/work/app", "add.ts"]);
   });
 
   test("tells the user to pass --profile when no workspace is selected, since this page has no workspace bar", async () => {

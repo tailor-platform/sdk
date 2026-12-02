@@ -44,6 +44,19 @@ describe("selectionEnv", () => {
     expect(selectionEnv({}, env)).toEqual(env);
   });
 
+  test("leaves out the token the CLI took from the saved login of the startup user when no profile is selected, so the command uses the saved login and renews it", () => {
+    const fromSavedLogin = {
+      ...env,
+      TAILOR_PLATFORM_USER: "me@example.com",
+      TAILOR_PLATFORM_WORKSPACE_ID: "startup-workspace",
+    };
+    expect(selectionEnv({ workspaceId: "startup-workspace" }, fromSavedLogin)).toEqual({
+      PATH: "/bin",
+      TAILOR_PLATFORM_USER: "me@example.com",
+      TAILOR_PLATFORM_WORKSPACE_ID: "startup-workspace",
+    });
+  });
+
   test("does not change the environment it was given", () => {
     selectionEnv({ profile: "test" }, env);
     expect(env.TAILOR_PLATFORM_TOKEN).toBe("startup-user-token");

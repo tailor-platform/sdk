@@ -1375,13 +1375,14 @@ function trackRefresh<T>(refresh: Promise<T>): Promise<T> {
 }
 
 /**
- * Wait until every login refresh that is running in this process has stored its new token. A
- * program that stops a thread or exits while a command may be refreshing a login calls this
- * first, because a refresh token that was sent but not stored can no longer be used and the
- * saved login stops working.
+ * Wait until every login refresh that is running in this thread has stored its new token. The
+ * refreshes are tracked per thread, so a program that runs commands in a worker thread has to
+ * call this in that worker, not in the thread that started it. Call it before stopping that
+ * thread or exiting, because a refresh token that was sent but not stored can no longer be used
+ * and the saved login stops working.
  *
  * **Beta:** This API may change in future releases.
- * @returns Resolves once no refresh is running
+ * @returns Resolves once no refresh is running in this thread
  */
 export async function settleCredentialRefreshes(): Promise<void> {
   while (refreshesInFlight.size > 0) await Promise.all(refreshesInFlight);

@@ -5,7 +5,7 @@ import {
 } from "@tailor-platform/shared/workspace-selection";
 import * as path from "pathe";
 import { HISTORY_LIMIT } from "./history";
-import { advancePhase, type RunFlags } from "./run-phase";
+import { advancePhase, hasPendingRun, type RunFlags } from "./run-phase";
 import type { RunEvent, RunHandle, RunInput } from "./run-types";
 import type { SessionMessage } from "./stream";
 
@@ -38,12 +38,10 @@ export interface SessionOptions {
   file: string;
   runArgFile: string;
   getSelection: () => WorkspaceSelection;
-  /** What to tell the user when no workspace is selected; the shell's bar by default. */
-  noWorkspaceReason?: string;
+  /** What to tell the user when no workspace is selected. */
+  noWorkspaceReason: string;
   maxEntries?: number;
 }
-
-const NO_WORKSPACE = "Select a workspace in the bar at the top of the page.";
 
 interface ActiveRun {
   /** Undefined while the run waits for the one it replaces to be gone */
@@ -64,7 +62,7 @@ interface RunPhase extends RunFlags {
   booting: boolean;
 }
 
-const isBusy = (phase: RunPhase) => phase.booting || phase.armed || phase.inRun || phase.queued;
+const isBusy = (phase: RunPhase) => phase.booting || hasPendingRun(phase);
 
 function describeWorkspace(selection: WorkspaceSelection): string {
   return selection.profile ?? selection.workspaceId ?? "no workspace";
@@ -204,7 +202,7 @@ export function createRunSession(options: SessionOptions) {
       if (active !== undefined) return { ok: true };
       const selection = options.getSelection();
       if (selectionArgs(selection).length === 0)
-        return { ok: false, reason: options.noWorkspaceReason ?? NO_WORKSPACE };
+        return { ok: false, reason: options.noWorkspaceReason };
 
       entries = [];
       latestRun = undefined;
@@ -274,6 +272,11 @@ export function createRunSession(options: SessionOptions) {
 
     close(): void {
       stopRun("The server was shut down.");
+    },
+
+    /** Resolves once every watch that was stopped has exited. */
+    async stopped(): Promise<void> {
+      await Promise.all(exiting);
     },
   };
 }

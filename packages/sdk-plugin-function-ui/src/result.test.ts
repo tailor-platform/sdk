@@ -165,6 +165,7 @@ describe("createResultWriter", () => {
       wake?.();
     };
     const session = createRunSession({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       startRun: () => handle,
       file: "f",
       runArgFile: "a",

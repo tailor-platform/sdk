@@ -1,10 +1,7 @@
 import type { WatchWorkerCommand, WatchWorkerInput, WatchWorkerMessage } from "./watch-worker";
-import type { RunFunctionWatchOptions } from "@tailor-platform/sdk/cli";
+import type { FunctionRunWatch, RunFunctionWatchOptions } from "@tailor-platform/sdk/cli";
 
-interface WatchHandle {
-  resume(): void;
-  close(): Promise<void>;
-}
+type WatchHandle = Pick<FunctionRunWatch, "resume" | "close">;
 
 interface WorkerPort {
   on(event: "message", handler: (command: WatchWorkerCommand) => void): unknown;
@@ -23,7 +20,8 @@ interface WorkerSessionOptions {
 /**
  * Run the watch for the thread that started this worker and obey what that thread tells it. On
  * stop it exits only after a login refresh in flight has stored its token, because a refresh
- * token that was sent but not stored can no longer be used.
+ * token that was sent but not stored can no longer be used. A stop during start does not wait
+ * for the start, which may be hanging, only for that refresh.
  * @param options - The port to the starting thread, what to watch, and how to run and stop it
  */
 export async function serveWatchCommands(options: WorkerSessionOptions): Promise<void> {
@@ -46,8 +44,10 @@ export async function serveWatchCommands(options: WorkerSessionOptions): Promise
     }
     if (command.type === "stop") {
       stopRequested = true;
-      if (watch === undefined) port.postMessage({ type: "settling" });
-      else void finish(watch);
+      if (watch === undefined) {
+        port.postMessage({ type: "settling" });
+        void settle().then(() => exit(0));
+      } else void finish(watch);
     }
   });
 
@@ -65,5 +65,5 @@ export async function serveWatchCommands(options: WorkerSessionOptions): Promise
     return;
   }
   if (activateRequested) watch.resume();
-  if (stopRequested) await finish(watch);
+  if (stopRequested) await watch.close();
 }

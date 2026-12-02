@@ -95,7 +95,44 @@ describe("setServer with keepEdit", () => {
     const kept = saver.setServer("code", "old", { keepEdit: true });
     await vi.advanceTimersByTimeAsync(400);
 
-    expect([kept, write.mock.calls.at(-1)]).toEqual([true, ["code", "new"]]);
+    expect([kept, write.mock.calls]).toEqual([
+      true,
+      [
+        ["code", "new"],
+        ["code", "new"],
+      ],
+    ]);
+  });
+
+  test("takes a change made outside while the page was disconnected, instead of writing the edit over it", async () => {
+    const { saver, write } = setup();
+    saver.edit("code", "new");
+
+    const kept = saver.setServer("code", "from-outside", { keepEdit: true });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect([kept, write.mock.calls.length]).toEqual([false, 0]);
+  });
+
+  test("takes the text of another file instead of writing the edit of the previous one into it", async () => {
+    const { saver, write } = setup();
+    saver.setServer("code", "old", { source: "/work/a.ts" });
+    saver.edit("code", "new");
+
+    const kept = saver.setServer("code", "old", { keepEdit: true, source: "/work/b.ts" });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect([kept, write.mock.calls.length]).toEqual([false, 0]);
+  });
+
+  test("keeps an argument that does not parse yet, though it is never written", async () => {
+    const { saver, write } = setup();
+    saver.edit("arg", "{a: ", false);
+
+    const kept = saver.setServer("arg", "{}", { keepEdit: true });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect([kept, write.mock.calls.length]).toEqual([true, 0]);
   });
 
   test("takes a change made outside after the page saved its own text, instead of writing the saved text back", async () => {

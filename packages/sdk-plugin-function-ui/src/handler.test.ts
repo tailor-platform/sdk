@@ -75,6 +75,7 @@ async function setup(options: { selection?: { profile?: string; workspaceId?: st
   });
   await files.init();
   const session = createRunSession({
+    noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
     startRun,
     file: path.join(dir, "studio", "function.ts"),
     runArgFile: path.join(dir, "run", "arg.json"),

@@ -47,6 +47,7 @@ function setup(
   const startRun = vi.fn((_input: RunInput) => run.handle);
   let current = selection;
   const session = createRunSession({
+    noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
     startRun,
     file: "/p/function.ts",
     runArgFile: "/tmp/arg.json",
@@ -123,6 +124,7 @@ describe("start", () => {
   test("records the failure and stops when the run cannot be started", () => {
     const run = controllableRun();
     const session = createRunSession({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       startRun: () => {
         throw new Error("cannot find the tailor CLI");
       },
@@ -190,6 +192,7 @@ describe("what the run reports", () => {
   test("keeps only the newest entries", async () => {
     const run = controllableRun();
     const session = createRunSession({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       startRun: () => run.handle,
       file: "f",
       runArgFile: "a",
@@ -333,6 +336,7 @@ describe("latestRun", () => {
   test("is the newest run, kept after the bounded entries have moved past it", async () => {
     const run = controllableRun();
     const session = createRunSession({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       startRun: () => run.handle,
       file: "f",
       runArgFile: "a",
@@ -463,6 +467,7 @@ describe("checkSelection", () => {
     const startRun = vi.fn((_input: RunInput) => handles.shift()!);
     let current: { profile?: string; workspaceId?: string } = { profile: "a", workspaceId: "w1" };
     const session = createRunSession({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       startRun,
       file: "f",
       runArgFile: "a",
@@ -488,6 +493,7 @@ describe("checkSelection", () => {
     const first = controllableRun(true);
     const startRun = vi.fn((_input: RunInput) => first.handle);
     const session = createRunSession({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       startRun,
       file: "f",
       runArgFile: "a",

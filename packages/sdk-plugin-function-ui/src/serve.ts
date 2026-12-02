@@ -3,7 +3,6 @@ import { startServer } from "@tailor-platform/shared/local-server";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { projectDirectory } from "@tailor-platform/shared/project-directory";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
-import * as path from "pathe";
 import { z } from "zod";
 import { createFunctionRun } from "./function-run";
 
@@ -48,10 +47,9 @@ export const functionUiCommand = defineAppCommand({
     if (!args.profile && !environmentWorkspaceId) {
       logger.warn("No workspace selected. Pass --profile to run the function.");
     }
-    const cwd = process.cwd();
     const functionRun = await createFunctionRun({
-      projectDir: projectDirectory(process.env, cwd),
-      file: args.file && path.resolve(cwd, args.file),
+      projectDir: projectDirectory(process.env, process.cwd()),
+      file: args.file,
       watch: args.watch,
       getSelection: () => selection,
       onSelectionChange: () => () => {},
@@ -72,7 +70,7 @@ export const functionUiCommand = defineAppCommand({
 
       await stopRequested;
     } finally {
-      functionRun.close();
+      await functionRun.close();
       await server?.close();
     }
   },

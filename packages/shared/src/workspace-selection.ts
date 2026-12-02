@@ -22,7 +22,10 @@ export function selectionArgs(selection: WorkspaceSelection): string[] {
  * `TAILOR_PLATFORM_OAUTH2_CLIENT_ID` and `TAILOR_PLATFORM_WORKSPACE_ID`. The CLI prefers that
  * token and workspace to `--profile`, and uses the platform for what the profile does not store,
  * so a command for another profile would run with the wrong user's credentials, platform or
- * workspace; the four are left out while a profile is selected.
+ * workspace; the four are left out while a profile is selected. Without a profile, the token is
+ * left out too when the CLI took it from the saved login of the startup user, which it shows by
+ * also setting `TAILOR_PLATFORM_USER`: the command then uses the saved login and renews it, where
+ * the injected token would expire and could not be replaced. A token the user set is kept.
  * @param selection - The shell's current selection
  * @param env - Environment to start from
  * @returns A copy of `env` to pass to the command, leaving the process environment untouched
@@ -31,7 +34,11 @@ export function selectionEnv(
   selection: WorkspaceSelection,
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  if (!selection.profile) return { ...env };
+  if (!selection.profile) {
+    if (!env.TAILOR_PLATFORM_USER) return { ...env };
+    const { TAILOR_PLATFORM_TOKEN: _token, ...rest } = env;
+    return rest;
+  }
   const {
     TAILOR_PLATFORM_TOKEN: _token,
     TAILOR_PLATFORM_URL: _url,

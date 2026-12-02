@@ -80,10 +80,11 @@ export const uiCommand = defineAppCommand({
     try {
       functionRun = await createFunctionRun({
         projectDir,
-        file: args["function-file"] && path.resolve(process.cwd(), args["function-file"]),
+        file: args["function-file"],
         watch: args["function-watch"],
         getSelection: () => workspace.selection(),
         onSelectionChange: (listener) => workspace.subscribe(listener),
+        noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
       });
       const tabs = [
         ...(await Promise.all(DEFAULT_TABS.map((spec) => discoverTab(spec, projectDir)))),
@@ -119,7 +120,7 @@ export const uiCommand = defineAppCommand({
       await stopRequested;
     } finally {
       stopWatchingProfiles();
-      functionRun?.close();
+      await functionRun?.close();
       await server?.close();
     }
   },

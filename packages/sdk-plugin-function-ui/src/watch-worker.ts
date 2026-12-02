@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { createInterface } from "node:readline";
 import { Worker } from "node:worker_threads";
 import * as path from "pathe";
-import { advancePhase } from "./run-phase";
+import { advancePhase, hasPendingRun, type RunFlags } from "./run-phase";
 import { describeFailure } from "./stream";
 import type { RunEvent, RunHandle, RunInput } from "./run-types";
 import type { FunctionRunWatchEvent } from "@tailor-platform/sdk/cli";
@@ -123,19 +123,14 @@ export function startWatchWorker(
   let current: WatchThread;
   let successor: WatchThread | undefined;
 
-  interface WatchThread {
+  interface WatchThread extends RunFlags {
     worker: Worker;
     role: "active" | "successor" | "leaving";
-    armed: boolean;
-    queued: boolean;
-    inRun: boolean;
     runs: number;
     stopTimer: NodeJS.Timeout | undefined;
     /** The thread to activate once this one has exited. */
     handoffTo: WatchThread | undefined;
   }
-
-  const idle = (thread: WatchThread) => !thread.armed && !thread.queued && !thread.inRun;
 
   function ask(thread: WatchThread) {
     thread.worker.postMessage({ type: "stop" } satisfies WatchWorkerCommand);
@@ -189,7 +184,7 @@ export function startWatchWorker(
     if (
       message.type === "finished" &&
       thread.runs >= recycleAfterRuns &&
-      idle(thread) &&
+      !hasPendingRun(thread) &&
       successor === undefined &&
       !stopped
     ) {

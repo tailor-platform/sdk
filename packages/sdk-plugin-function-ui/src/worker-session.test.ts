@@ -108,22 +108,42 @@ describe("serveWatchCommands", () => {
     expect(port.postMessage.mock.calls).toEqual([[{ type: "settling" }]]);
   });
 
-  test("takes a stop that arrives while the watch is still starting, says it is waiting, and closes the watch once it is up", async () => {
-    const { serve, send, port, watch, settle, exit, finishStart } = setupSlowStart();
+  test("settles and exits on a stop without waiting for a start that does not finish", async () => {
+    const { send, port, settle, exit, watch } = setup();
+    const hanging = vi.fn(() => new Promise<never>(() => {}));
+    void serveWatchCommands({
+      port,
+      input,
+      runWatch: hanging,
+      settle,
+      exit,
+    });
 
-    const serving = serve();
     send({ type: "stop" });
-    const postedWhileStarting = [...port.postMessage.mock.calls];
-    finishStart();
-    await serving;
     await vi.waitFor(() => expect(exit.mock.calls.length).toBe(1));
 
     expect([
-      postedWhileStarting,
-      watch.close.mock.calls.length,
+      port.postMessage.mock.calls,
       settle.mock.calls.length,
+      watch.close.mock.calls.length,
       exit.mock.calls,
-    ]).toEqual([[[{ type: "settling" }]], 1, 1, [[0]]]);
+    ]).toEqual([[[{ type: "settling" }]], 1, 0, [[0]]]);
+  });
+
+  test("closes a watch that finishes starting after the stop", async () => {
+    const { serve, send, watch, settle, exit, finishStart } = setupSlowStart();
+
+    const serving = serve();
+    send({ type: "stop" });
+    await vi.waitFor(() => expect(exit.mock.calls.length).toBe(1));
+    finishStart();
+    await serving;
+
+    expect([watch.close.mock.calls.length, settle.mock.calls.length, exit.mock.calls]).toEqual([
+      1,
+      1,
+      [[0]],
+    ]);
   });
 
   test("resumes the watch once it is up when it was told to activate while it was still starting", async () => {

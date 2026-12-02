@@ -328,8 +328,14 @@ function App() {
     const handle = (event: string, data: unknown) => {
       if (event === "state") {
         const state = data as ServerState;
-        const keptCode = saver.setServer("code", state.code, { keepEdit: true });
-        const keptArg = saver.setServer("arg", state.arg, { keepEdit: true });
+        const keptCode = saver.setServer("code", state.code, {
+          keepEdit: true,
+          source: state.absolute?.file ?? state.file,
+        });
+        const keptArg = saver.setServer("arg", state.arg, {
+          keepEdit: true,
+          source: state.absolute?.argFile ?? state.argFile,
+        });
         if (!keptCode) setCode(state.code);
         if (!keptArg) setArg(state.arg);
         setPaths({

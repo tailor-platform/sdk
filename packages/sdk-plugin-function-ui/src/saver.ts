@@ -20,15 +20,17 @@ const FIELDS: SaveField[] = ["code", "arg"];
 export function createSaver(options: SaverOptions) {
   const delayMs = options.delayMs ?? 400;
   const server: Record<SaveField, string | undefined> = { code: undefined, arg: undefined };
+  const sources: Record<SaveField, string | undefined> = { code: undefined, arg: undefined };
   const latest: Record<SaveField, string | undefined> = { code: undefined, arg: undefined };
+  const valid: Record<SaveField, boolean> = { code: true, arg: true };
   const failures: Record<SaveField, string | undefined> = { code: undefined, arg: undefined };
   const timers: Partial<Record<SaveField, ReturnType<typeof setTimeout>>> = {};
   let queue: Promise<unknown> = Promise.resolve();
   let reported: string | undefined;
 
   const failure = () => failures.code ?? failures.arg;
-  const waiting = (field: SaveField) =>
-    latest[field] !== undefined && latest[field] !== server[field];
+  const held = (field: SaveField) => latest[field] !== undefined && latest[field] !== server[field];
+  const waiting = (field: SaveField) => held(field) && valid[field];
 
   function report() {
     const next = failure();
@@ -56,7 +58,7 @@ export function createSaver(options: SaverOptions) {
     cancelTimer(field);
     const result = queue.then(async () => {
       const text = latest[field];
-      if (text === undefined || text === server[field]) return;
+      if (text === undefined || text === server[field] || !valid[field]) return;
       try {
         await options.write(field, text);
       } catch (error) {
@@ -75,14 +77,20 @@ export function createSaver(options: SaverOptions) {
 
   return {
     /**
-     * The text the server holds now, from the first state or a change made from outside. With
-     * `keepEdit`, an edit that is still waiting stays and is written again, and the return value
-     * says so, so the caller leaves its editor as it is.
+     * The text the server holds now, from the first state or a change made from outside, and
+     * `source`, which file it is (the previous one when left out). With `keepEdit`, an edit that has not reached the server stays
+     * when the server still holds the text it held before, from the same file, and the return
+     * value says so, so the caller leaves its editor as it is. Otherwise the edit is dropped.
      */
-    setServer(field: SaveField, text: string, { keepEdit = false } = {}): boolean {
-      const pending = waiting(field);
+    setServer(
+      field: SaveField,
+      text: string,
+      { keepEdit = false, source = sources[field] }: { keepEdit?: boolean; source?: string } = {},
+    ): boolean {
+      const keep = keepEdit && held(field) && text === server[field] && source === sources[field];
       server[field] = text;
-      if (keepEdit && pending && latest[field] !== text) {
+      sources[field] = source;
+      if (keep) {
         schedule(field);
         return true;
       }
@@ -94,8 +102,9 @@ export function createSaver(options: SaverOptions) {
     },
 
     /** The editor now holds `text`; an invalid one is never written and replaces what waited. */
-    edit(field: SaveField, text: string, valid = true): void {
-      latest[field] = valid ? text : undefined;
+    edit(field: SaveField, text: string, isValid = true): void {
+      latest[field] = text;
+      valid[field] = isValid;
       schedule(field);
     },
 

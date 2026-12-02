@@ -1,7 +1,6 @@
 import { createFunctionRun } from "@tailor-platform/sdk-plugin-function-ui";
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
-import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { discoverTab } from "./discover-tab";
@@ -57,13 +56,11 @@ describe("uiCommand", () => {
     expect([result.exitCode === 0, close.mock.calls.length]).toEqual([false, 1]);
   });
 
-  test("passes --function-file as a path from where the command was run, not from the project directory", async () => {
+  test("passes --function-file as it was given, for the function run to take from where the command was run", async () => {
     vi.mocked(startServer).mockRejectedValue(new Error("stop here"));
 
     await runCommand(uiCommand, ["--port", "0", "--function-file", "add.ts"], { globalArgs });
 
-    expect(vi.mocked(createFunctionRun).mock.calls[0]?.[0].file).toBe(
-      path.resolve(process.cwd(), "add.ts"),
-    );
+    expect(vi.mocked(createFunctionRun).mock.calls[0]?.[0].file).toBe("add.ts");
   });
 });
