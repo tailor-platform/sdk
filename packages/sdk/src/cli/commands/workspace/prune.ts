@@ -194,7 +194,7 @@ async function partitionByExpiry(
   const partition: ExpiryPartition = { expired: [], pending: [], unset: [], unreadable: [] };
   for (const { workspace, result } of results) {
     if ("error" in result) {
-      partition.unreadable.push({ workspace, reason: result.error.message });
+      partition.unreadable.push({ workspace, reason: errorSummary(result.error) });
       continue;
     }
     recordExpiryState(partition, workspace, result.expiry);
@@ -448,7 +448,9 @@ export const pruneCommand = defineAppCommand({
       }
       for (const { workspace, reason } of partition.unreadable) {
         result.skipped.unreadableExpiry.push(workspace.name);
-        logger.warn(`Keeping ${workspace.name} (${workspace.id}): ${reason}`);
+        logger.warn(
+          `Keeping ${workspace.name} (${workspace.id}): ${reason.replaceAll("\n", "\n  ")}`,
+        );
       }
       logger.info(
         `${partition.pending.length} workspace(s) have not expired and ${partition.unset.length} record no expiry; both were kept.`,

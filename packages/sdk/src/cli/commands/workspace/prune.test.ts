@@ -1183,6 +1183,19 @@ describe("workspace prune command", () => {
       );
     });
 
+    test("keeps the suggestion of a failed expiry read", async () => {
+      const unreadable = workspace("ws-unreadable", { createdAt: hoursAgo(999) });
+      stubClient([unreadable], {
+        [unreadable.id]: new ConnectError("no route", Code.Unavailable),
+      });
+
+      await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A, "--yes"]);
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/^Keeping ws-unreadable .*no route\n {2}Check network connectivity/),
+      );
+    });
+
     test("still honours delete protection and --exclude", async () => {
       const guarded = workspace("ws-guarded", { deleteProtection: true });
       const excluded = workspace("ws-excluded");

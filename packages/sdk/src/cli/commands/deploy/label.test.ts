@@ -924,6 +924,7 @@ describe("withMetadataWriteBatch", () => {
 
     expect(error).toBeInstanceOf(AggregateError);
     expect(error).toHaveProperty("message", expect.stringContaining("tailor deploy --dry-run"));
+    expect(error).toHaveProperty("message", expect.stringContaining("Check network connectivity"));
     expect(errorToJson(error).error).toMatchObject({
       code: "DEPLOY_METADATA_RECOVERY_FAILED",
       context: {

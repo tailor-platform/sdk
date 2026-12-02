@@ -463,7 +463,7 @@ describe("tailordb migration status --json", () => {
   });
 
   test("propagates metadata errors other than NotFound", async () => {
-    client.getMetadata.mockRejectedValue(new ConnectError("unavailable", Code.Unavailable));
+    client.getMetadata.mockRejectedValue(new ConnectError("no route", Code.Unavailable));
     using stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
@@ -473,23 +473,6 @@ describe("tailordb migration status --json", () => {
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Migration status check failed for 1 namespace: tailordb/);
     expect(JSON.parse(stdout.output)).toMatchObject([
-      {
-        status: "error",
-        namespace: "tailordb",
-        error: expect.stringContaining("unavailable"),
-      },
-    ]);
-  });
-
-  test("reports a remote failure with its suggestion", async () => {
-    client.getMetadata.mockRejectedValue(new ConnectError("no route", Code.Unavailable));
-    using stdout = captureStdout();
-    using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    using _json = jsonMode();
-
-    await runCommand(statusCommand, []);
-
-    expect(JSON.parse(stdout.output)).toEqual([
       {
         status: "error",
         namespace: "tailordb",
