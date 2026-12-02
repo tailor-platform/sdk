@@ -44,7 +44,9 @@ export interface GraphNode {
   /**
    * Kind-specific details; `analyzed: false` marks a function whose code was not bundled, so not
    * scanned, and `external: true` a TailorDB, resolver namespace, Auth or IdP the application
-   * declares but another application defines.
+   * declares but another application defines. `gqlOperations` lists, comma-separated, the
+   * GraphQL operations clients can run directly: on a TailorDB type those its own settings or
+   * else its namespace enable, empty when none; on a TailorDB the union over its types.
    */
   attrs?: Record<string, string | number | boolean>;
   source?: SourceRef;

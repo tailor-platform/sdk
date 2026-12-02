@@ -57,14 +57,22 @@ const nodes: GraphNode[] = [
     kind: "tailordbType",
     name: "AuditLog",
     parent: "tailordb:main",
+    attrs: { gqlOperations: "create,update,delete,read" },
   },
   {
     id: "tailordbType:main/Customer",
     kind: "tailordbType",
     name: "Customer",
     parent: "tailordb:main",
+    attrs: { gqlOperations: "create,update,delete,read" },
   },
-  { id: "tailordbType:main/Order", kind: "tailordbType", name: "Order", parent: "tailordb:main" },
+  {
+    id: "tailordbType:main/Order",
+    kind: "tailordbType",
+    name: "Order",
+    parent: "tailordb:main",
+    attrs: { gqlOperations: "create,update,delete,read" },
+  },
   { id: "secretVault:payments", kind: "secretVault", name: "payments" },
   {
     id: "secret:payments/api-key",

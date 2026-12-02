@@ -259,10 +259,10 @@ export function cardFact(g: GraphIndex, node: GraphNode): string | undefined {
       return triggerFact(g, node);
     case "workflow":
       return count(childrenOf(g, node.id, "workflowJob").length, "job");
-    case "tailordb":
-      return `${count(childrenOf(g, node.id, "tailordbType").length, "type")} · direct GraphQL access ${
-        directGraphqlAccess(node) ? "on" : "off"
-      }`;
+    case "tailordb": {
+      const types = count(childrenOf(g, node.id, "tailordbType").length, "type");
+      return directGraphqlAccess(node) ? `${types} · direct GraphQL access on` : types;
+    }
     case "secretVault": {
       const read = childrenOf(g, node.id, "secret").filter(
         (secret) => readersOfSecret(g, secret.id).length > 0,
@@ -384,9 +384,13 @@ function overviewPanel(g: GraphIndex): PanelView {
     notices.push({ tone: "ok", title: "All table and secret references were resolved", body: "" });
   }
   for (const db of nodesOfKind(g, "tailordb").filter(directGraphqlAccess)) {
+    const types = childrenOf(g, db.id, "tailordbType");
+    const accessible = types.filter(directGraphqlAccess).length;
     notices.push({
       tone: "info",
-      title: `${db.name} allows direct GraphQL access`,
+      title: `${db.name} allows direct GraphQL access${
+        accessible < types.length ? ` (${accessible} of ${types.length} types)` : ""
+      }`,
       body: "Clients can read and write its types without going through a function. That access is not shown here.",
     });
   }
@@ -412,7 +416,7 @@ function typePanel(g: GraphIndex, node: GraphNode, erdHref: string | undefined):
   const owners = [...new Set(edgesIn(g, node.id, "userProfile").map((edge) => edge.from))];
   return {
     ...basePanel(g, node),
-    attributes: db ? [["Direct GraphQL access", directGraphqlAccess(db) ? "On" : "Off"]] : [],
+    attributes: db ? [["Direct GraphQL access", directGraphqlAccess(node) ? "On" : "Off"]] : [],
     sections: sections(
       section(
         "Written by",

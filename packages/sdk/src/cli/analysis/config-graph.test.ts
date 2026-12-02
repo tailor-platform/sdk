@@ -247,3 +247,66 @@ describe("buildConfigGraph with external services", () => {
     ]);
   });
 });
+
+describe("buildConfigGraph direct GraphQL access", () => {
+  type GqlOperations = { create?: boolean; update?: boolean; delete?: boolean; read?: boolean };
+  const off = { create: false, update: false, delete: false, read: false };
+  const readOnly = { create: false, update: false, delete: false, read: true };
+
+  function tailordbApplication(
+    namespaceDefault: GqlOperations | undefined,
+    tables: Record<string, GqlOperations | undefined>,
+  ): Application {
+    return {
+      name: "gql-app",
+      config: {},
+      staticWebsiteServices: [],
+      subgraphs: [],
+      aiGatewayServices: [],
+      idpServices: [],
+      tailorDBServices: [
+        {
+          namespace: "main",
+          config: { gqlOperations: namespaceDefault },
+          types: Object.fromEntries(
+            Object.entries(tables).map(([name, gqlOperations]) => [
+              name,
+              { name, settings: gqlOperations ? { gqlOperations } : {} },
+            ]),
+          ),
+        },
+      ],
+      externalTailorDBNamespaces: [],
+      authServices: [],
+      resolverServices: [],
+      secrets: [],
+    } as unknown as Application;
+  }
+
+  const gqlOperationsOf = (application: Application) =>
+    Object.fromEntries(
+      buildConfigGraph(application, "/app")
+        .nodes.filter((n) => n.kind === "tailordb" || n.kind === "tailordbType")
+        .map((n) => [n.id, n.attrs?.gqlOperations]),
+    );
+
+  test("a table enabling reads under a disabled default is the only one accessible", () => {
+    expect(
+      gqlOperationsOf(tailordbApplication(off, { Order: readOnly, Customer: undefined })),
+    ).toEqual({
+      "tailordb:main": "read",
+      "tailordbType:main/Order": "read",
+      "tailordbType:main/Customer": "",
+    });
+  });
+
+  test("a table disabling all operations under the default is the only one not accessible", () => {
+    expect(
+      gqlOperationsOf(tailordbApplication(undefined, { Order: off, Customer: undefined })),
+    ).toEqual({
+      "tailordb:main": "create,update,delete,read",
+      "tailordbType:main/Order": "",
+      "tailordbType:main/Customer": "create,update,delete,read",
+    });
+  });
+});

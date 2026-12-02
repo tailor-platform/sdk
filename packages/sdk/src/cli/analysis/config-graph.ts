@@ -164,11 +164,23 @@ export function buildConfigGraph(
       .filter((service) => typeName in service.types)
       .map((service) => service.namespace);
   for (const service of application.tailorDBServices) {
+    const types = Object.entries(service.types).map(([typeName, type]) => ({
+      typeName,
+      gqlOperations: enabledGqlOperations(
+        type.settings.gqlOperations ?? service.config.gqlOperations,
+      ),
+    }));
+    const accessible = new Set(types.flatMap(({ gqlOperations }) => gqlOperations.split(",")));
     const id = addNode("tailordb", [service.namespace], {
-      attrs: { gqlOperations: enabledGqlOperations(service.config.gqlOperations) },
+      attrs: {
+        gqlOperations: GQL_OPERATIONS.filter((operation) => accessible.has(operation)).join(","),
+      },
     });
-    for (const typeName of Object.keys(service.types)) {
-      addNode("tailordbType", [service.namespace, typeName], { parent: id });
+    for (const { typeName, gqlOperations } of types) {
+      addNode("tailordbType", [service.namespace, typeName], {
+        parent: id,
+        attrs: { gqlOperations },
+      });
     }
   }
 

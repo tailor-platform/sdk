@@ -778,3 +778,47 @@ describe("buildView", () => {
     expect(view.edges.every((edge) => !edge.dimmed && !edge.active)).toBe(true);
   });
 });
+
+describe("direct GraphQL access", () => {
+  function withAccess(namespace: string, types: Record<string, string>): AppGraph {
+    const base = fixtureGraph();
+    return fixtureGraph({
+      nodes: [
+        {
+          ...base.nodes.find((n) => n.id === "tailordb:main")!,
+          attrs: { gqlOperations: namespace },
+        },
+        ...Object.entries(types).map(([name, gqlOperations]) => ({
+          ...base.nodes.find((n) => n.id === `tailordbType:main/${name}`)!,
+          attrs: { gqlOperations },
+        })),
+      ],
+    });
+  }
+  const infoTitles = (graph: AppGraph) =>
+    buildView(graph, state())
+      .panel.notices.filter((notice) => notice.tone === "info")
+      .map((notice) => notice.title);
+
+  test("the type panel shows the type's own access, not its namespace's", () => {
+    const graph = withAccess("read", { Order: "read", Customer: "", AuditLog: "" });
+    const attributesOf = (id: string) => buildView(graph, state({ selected: id })).panel.attributes;
+    expect(attributesOf("tailordbType:main/Order")).toEqual([["Direct GraphQL access", "On"]]);
+    expect(attributesOf("tailordbType:main/Customer")).toEqual([["Direct GraphQL access", "Off"]]);
+  });
+
+  test("the overview counts the accessible types when only some are", () => {
+    const graph = withAccess("read", { Order: "read", Customer: "", AuditLog: "" });
+    expect(infoTitles(graph)).toEqual(["main allows direct GraphQL access (1 of 3 types)"]);
+    expect(card(buildView(graph, state()), "tailordb:main").fact).toBe(
+      "3 types · direct GraphQL access on",
+    );
+    expect(infoTitles(fixtureGraph())).toEqual(["main allows direct GraphQL access"]);
+  });
+
+  test("no type accessible: no notice and no access fact", () => {
+    const graph = withAccess("", { Order: "", Customer: "", AuditLog: "" });
+    expect(infoTitles(graph)).toEqual([]);
+    expect(card(buildView(graph, state()), "tailordb:main").fact).toBe("3 types");
+  });
+});
