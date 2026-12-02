@@ -145,3 +145,7 @@ jobs:
           # `@deprecated` declaration fails here.
           - name: Check deprecations
             run: pnpm run check:deprecations
+
+      # Not in the group above: it writes a migration when example/migrations is stale.
+      - name: Check example migrations are up to date
+        run: pnpm run check:example-migrations
