@@ -100,7 +100,9 @@ export async function startFunctionAsyncRun(
       );
       throw error;
     }
-    if (registered) await removeFunction({ client, workspaceId, profile, name });
+    if (registered) {
+      await removeFunction({ client, workspaceId, profile, name, mayBeUnlabeled: !startSent });
+    }
     throw error;
   }
 }
@@ -111,10 +113,12 @@ interface RemoveFunctionParams {
   profile: string | undefined;
   /** Name of the registered function */
   name: string;
+  /** Whether the function may carry no run label, because its label write was not confirmed */
+  mayBeUnlabeled: boolean;
 }
 
 async function removeFunction(params: RemoveFunctionParams): Promise<boolean> {
-  const { client, workspaceId, profile, name } = params;
+  const { client, workspaceId, profile, name, mayBeUnlabeled } = params;
   return await teardownTemporaryWorkflow({
     client,
     workspaceId,
@@ -123,7 +127,7 @@ async function removeFunction(params: RemoveFunctionParams): Promise<boolean> {
     jobFunctionNames: [],
     functionNames: [name],
     subject: SUBJECT,
-    leftoverNote: runLeftoverNote({ workspaceId, profile }),
+    leftoverNote: runLeftoverNote({ workspaceId, profile, includeUnlabeled: mayBeUnlabeled }),
   });
 }
 
@@ -191,7 +195,13 @@ export async function awaitFunctionAsyncRun(
                   ? "Script execution was canceled"
                   : "Script execution failed with unknown error"),
             };
-      await removeFunction({ client, workspaceId, profile, name: started.name });
+      await removeFunction({
+        client,
+        workspaceId,
+        profile,
+        name: started.name,
+        mayBeUnlabeled: false,
+      });
       return { state: "finished", result: outcome };
     },
   });

@@ -238,7 +238,7 @@ export async function startWorkflowRun(
       jobFunctionNames: created.jobFunctionNames ?? [],
       functionNames: uploaded,
       subject: SUBJECT,
-      leftoverNote: runLeftoverNote({ workspaceId, profile }),
+      leftoverNote: runLeftoverNote({ workspaceId, profile, includeUnlabeled: !startSent }),
     });
     throw error;
   }

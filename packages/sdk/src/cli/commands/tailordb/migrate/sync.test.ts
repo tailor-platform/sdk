@@ -579,27 +579,20 @@ describe("tailordb migration sync", () => {
     // Local tables lack Post, but reconstruct(latest) contains it — the
     // history (or the working tree) is inconsistent and nothing may be sent.
     state.localTypes = { User: parsedType("User") };
+    using stderr = captureStderr();
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes", "--config", "custom.config.ts"]);
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/must reproduce the current local schema/);
+    expect(stderr.output).toMatch(
+      /run `tailor tailordb migration generate --config=\S+\/tailor\.config\.ts` first/,
+    );
     expect(client.listTailorDBTypes).not.toHaveBeenCalled();
     expect(client.createTailorDBType).not.toHaveBeenCalled();
     expect(client.updateTailorDBType).not.toHaveBeenCalled();
     expect(client.deleteTailorDBType).not.toHaveBeenCalled();
     expect(client.setMetadata).not.toHaveBeenCalled();
-  });
-
-  test("suggests migration generate with the config of the run when the history does not match", async () => {
-    using stderr = captureStderr();
-    state.localTypes = { User: parsedType("User") };
-
-    await runCommand(syncCommand, ["1", "--yes", "--config", "custom.config.ts"]);
-
-    expect(stderr.output).toMatch(
-      /run `tailor tailordb migration generate --config=\S+\/tailor\.config\.ts` first/,
-    );
   });
 
   test("suggests the deploy of the pending migrations in the config, workspace, and profile of the run", async () => {

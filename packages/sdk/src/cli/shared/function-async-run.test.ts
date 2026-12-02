@@ -178,6 +178,33 @@ describe("startFunctionAsyncRun", () => {
     );
   });
 
+  test("suggests pruning unlabeled resources when the function that could not be removed may have no label", async () => {
+    const client = createClient();
+    vi.mocked(writeMetadataLabelsDirect).mockRejectedValueOnce(
+      new ConnectError("boom", Code.Unavailable),
+    );
+    client.deleteFunctionRegistry.mockRejectedValue(new ConnectError("boom", Code.Unavailable));
+
+    await expect(
+      startFunctionAsyncRun({
+        client,
+        workspaceId: "ws",
+        profile: "staging",
+        runId,
+        code: "",
+        description: "d",
+        invoker,
+        arg: undefined,
+      }),
+    ).rejects.toThrow("boom");
+    expect(client.startJobFunction).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --include-unlabeled --workspace-id=ws --profile=staging` retries the removal",
+      ),
+    );
+  });
+
   test("keeps the function when it cannot tell whether the start was accepted", async () => {
     const client = createClient();
     client.startJobFunction.mockRejectedValue(new ConnectError("lost", Code.Unavailable));

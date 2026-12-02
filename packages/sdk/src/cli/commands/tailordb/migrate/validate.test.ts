@@ -95,12 +95,22 @@ interface MockConfigMigration {
   machineUser?: string;
 }
 
-function mockConfig(migration: MockConfigMigration = {}): void {
+function mockConfig(
+  migration: MockConfigMigration = {},
+  otherMigrationsDirs: Record<string, string> = {},
+): void {
+  const others = Object.entries(otherMigrationsDirs).map(([namespace, directory]) => [
+    namespace,
+    { migration: { directory } },
+  ]);
   vi.mocked(loadConfigFile).mockResolvedValue({
     kind: "config",
     config: {
       path: path.join(path.dirname(state.migrationsDir), "tailor.config.ts"),
-      db: { tailordb: { migration: { directory: state.migrationsDir, ...migration } } },
+      db: {
+        tailordb: { migration: { directory: state.migrationsDir, ...migration } },
+        ...Object.fromEntries(others),
+      },
     },
     plugins: [],
   } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
@@ -122,17 +132,7 @@ function mockTwoNamespaces(): void {
       types: {},
     },
   ];
-  vi.mocked(loadConfigFile).mockResolvedValue({
-    kind: "config",
-    config: {
-      path: path.join(path.dirname(state.migrationsDir), "tailor.config.ts"),
-      db: {
-        tailordb: { migration: { directory: state.migrationsDir } },
-        analytics: { migration: { directory: analyticsMigrationsDir() } },
-      },
-    },
-    plugins: [],
-  } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
+  mockConfig({}, { analytics: analyticsMigrationsDir() });
 }
 
 function writeMigrationFile(number: number, fileName: string, content: string): void {
@@ -1103,19 +1103,7 @@ describe("tailordb migration validate", () => {
     );
   });
 
-  test("--strict includes the active --config in the acknowledgment command", async () => {
-    using stderr = captureStderr();
-    writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
-
-    const result = await runCommand(validateCommand, ["--strict", "--config", "custom.config.ts"]);
-
-    expect(result.success).toBe(false);
-    expect(stderr.output).toContain(
-      "tailor tailordb migration script 0001 --namespace tailordb --config=custom.config.ts --no-script --reason '<reason>'",
-    );
-  });
-
-  test("--strict names the script command beside the acknowledgment command", async () => {
+  test("--strict names the script and acknowledgment commands with the active --config", async () => {
     using stderr = captureStderr();
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
 
@@ -1124,6 +1112,9 @@ describe("tailordb migration validate", () => {
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
       "  `tailor tailordb migration script 0001 --namespace tailordb --config=custom.config.ts`\n",
+    );
+    expect(stderr.output).toContain(
+      "tailor tailordb migration script 0001 --namespace tailordb --config=custom.config.ts --no-script --reason '<reason>'",
     );
     expect(stderr.output).toContain(
       "For each migration listed, either add a data migration script or record why none is needed:",

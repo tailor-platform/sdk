@@ -281,6 +281,37 @@ describe("startWorkflowRun", () => {
   });
 });
 
+describe("startWorkflowRun when a label write fails before the start", () => {
+  test("suggests pruning unlabeled resources when the function cannot be removed", async () => {
+    vi.mocked(logger.warn).mockClear();
+    const client = createClient();
+    vi.mocked(writeMetadataLabelsDirect).mockRejectedValueOnce(
+      new ConnectError("boom", Code.Unavailable),
+    );
+    client.deleteFunctionRegistry.mockRejectedValue(new ConnectError("boom", Code.Unavailable));
+
+    await expect(
+      startWorkflowRun({
+        client,
+        workspaceId: "ws",
+        profile: "staging",
+        runId,
+        mainJobName: "main",
+        jobs: [{ jobName: "main", code: "" }],
+        description: "d",
+        invoker,
+        arg: undefined,
+      }),
+    ).rejects.toThrow("boom");
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        "`tailor workflow prune --include-unlabeled --workspace-id=ws --profile=staging` retries the removal",
+      ),
+    );
+  });
+});
+
 describe("startWorkflowRun when the start outcome is unknown", () => {
   test("keeps the resources, since an execution may have been created", async () => {
     vi.mocked(logger.warn).mockClear();

@@ -3129,42 +3129,26 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(stderr.output).toContain("already be at migration 0005");
   });
 
-  test("suggests migration generate with the config of the deploy for changes not in migration files", async () => {
-    const planResult = makePlanResult(true);
-    planResult.context.tailorDBInputs = [
-      { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
-    ];
-    const { client } = createMigrationClient({ "sdk-migration": "m0000" });
-    using stderr = captureStderr();
-
-    const error = await runValidation(client, {
-      ...planResult,
-      context: { ...planResult.context, noSchemaCheck: false },
-    }).catch((e: unknown) => e);
-
-    const generate =
-      /Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create/;
-    expect(stderr.output).toMatch(generate);
-    expect(error).toMatchObject({
-      code: "MIGRATION_SCHEMA_CHECK_FAILED",
-      suggestion: expect.stringMatching(generate),
-    });
-  });
-
   test("skips only the schema checks for a checkpoint in the local migration history (--no-schema-check)", async () => {
     const planResult = makePlanResult(true);
     planResult.context.tailorDBInputs = [
       { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
     ];
     const { client } = createMigrationClient({ "sdk-migration": "m0000" });
-    using _stderr = captureStderr();
+    using stderr = captureStderr();
+    const generate =
+      /Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create/;
 
     await expect(
       runValidation(client, {
         ...planResult,
         context: { ...planResult.context, noSchemaCheck: false },
       }),
-    ).rejects.toMatchObject({ code: "MIGRATION_SCHEMA_CHECK_FAILED" });
+    ).rejects.toMatchObject({
+      code: "MIGRATION_SCHEMA_CHECK_FAILED",
+      suggestion: expect.stringMatching(generate),
+    });
+    expect(stderr.output).toMatch(generate);
     const result = await runValidation(client, planResult);
 
     expect(result.pendingMigrations).toEqual([]);

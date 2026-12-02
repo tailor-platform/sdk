@@ -87,6 +87,10 @@ describe("logRemoteDriftGuidance", () => {
       "  - Run `tailor tailordb migration status --config=custom.config.ts --workspace-id=ws-1 --profile=staging` to compare local vs remote.",
       { mode: "plain" },
     );
+    expect(infoSpy).toHaveBeenCalledWith(
+      "  - If remote is correct, update local tables and run `tailor tailordb migration generate --config=custom.config.ts`.",
+      { mode: "plain" },
+    );
   });
 
   test("lists the ways to resolve the drift", () => {
@@ -95,7 +99,7 @@ describe("logRemoteDriftGuidance", () => {
     const messages = (infoSpy.mock.calls as unknown[][]).map(([message]) => message);
     expect(messages.slice(messages.indexOf("To resolve:") + 1)).toEqual([
       "  - Run `tailor tailordb migration status` to compare local vs remote.",
-      "  - If remote is correct, update local tables and run 'migration generate'.",
+      "  - If remote is correct, update local tables and run `tailor tailordb migration generate`.",
       "  - If local migration history is correct, run 'migration sync <N>' to overwrite remote.",
       "  - If remote already matches another migration, run 'migration sync <N>' with that migration to move only the checkpoint.",
     ]);
