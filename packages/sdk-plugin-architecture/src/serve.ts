@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
@@ -107,6 +108,14 @@ export function createLatestAnalysis(
   };
 }
 
+function realpathOrSelf(dir: string): string {
+  try {
+    return fs.realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
+
 /**
  * List the project source files the graph points at that lie outside the project directory,
  * such as shared code in a sibling workspace package, which the directory watch does not see.
@@ -115,6 +124,7 @@ export function createLatestAnalysis(
  * @returns Absolute paths, each once
  */
 export function outsideSourceFiles(graph: AppGraph, projectDir: string): string[] {
+  const base = realpathOrSelf(projectDir);
   const refs = [
     ...graph.nodes.flatMap((node) => [node.source, ...(node.unresolved ?? [])]),
     ...graph.edges.map((edge) => edge.source),
@@ -122,8 +132,8 @@ export function outsideSourceFiles(graph: AppGraph, projectDir: string): string[
   const files = new Set<string>();
   for (const ref of refs) {
     if (!ref) continue;
-    const file = path.resolve(projectDir, ref.file);
-    if (path.relative(projectDir, file).startsWith("..")) files.add(file);
+    const file = path.resolve(base, ref.file);
+    if (path.relative(base, file).startsWith("..")) files.add(file);
   }
   return [...files];
 }
