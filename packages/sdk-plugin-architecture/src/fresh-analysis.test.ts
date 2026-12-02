@@ -109,4 +109,31 @@ describe("analyzeInChildProcess", () => {
     expect(await outcome).toMatchObject({ name: "AbortError" });
     await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
   });
+
+  test("settles an aborted analysis only after the child has exited", async () => {
+    const pidFile = path.join(tempDir, "pid");
+    const exitedFile = path.join(tempDir, "exited");
+    const cliEntry = script(
+      "lingering.mjs",
+      [
+        `import * as fs from "node:fs";`,
+        `process.on("SIGTERM", () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(exitedFile)}, ""); process.exit(0); }, 300));`,
+        `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+        `setInterval(() => {}, 1000);`,
+      ].join("\n"),
+    );
+    const abandoned = new AbortController();
+    const outcome = analyzeInChildProcess({ cliEntry, signal: abandoned.signal }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5000 });
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+
+    abandoned.abort();
+
+    expect(await outcome).toMatchObject({ name: "AbortError" });
+    expect(fs.existsSync(exitedFile)).toBe(true);
+    expect(isRunning(pid)).toBe(false);
+  });
 });

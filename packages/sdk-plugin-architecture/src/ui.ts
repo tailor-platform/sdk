@@ -26,15 +26,40 @@ function erdHrefOf(basePath: string): string | undefined {
     : undefined;
 }
 
+function errorResponse(error: unknown): Response {
+  return Response.json(
+    { error: error instanceof Error ? error.message : String(error) },
+    { status: 500, headers: NO_CACHE },
+  );
+}
+
+async function untilTurnOrAbort(turn: Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  let onAbort = () => {};
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = resolve;
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([turn, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+  signal.throwIfAborted();
+}
+
 /**
  * Create the handler that `tailor studio` mounts as the Architecture tab, and that
  * `tailor architecture serve` serves at `/`. `/` answers at once with the viewer, which
  * then asks `/graph.json` for the analysis of the local definition; the Studio profile
- * selection is not used. Under Studio, a type links to its ERD tab.
+ * selection is not used. Under Studio, a type links to its ERD tab. Analyses run one at a
+ * time: a request waits until the previous analysis has settled, and leaves the queue
+ * without analyzing when it is aborted while waiting.
  * @param options - Analysis and viewer assets, replaceable for tests
  * @returns A Web-standard request handler
  */
 export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiHandler {
+  let previousAnalysis: Promise<void> = Promise.resolve();
   return async (request, { basePath }) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
@@ -58,13 +83,23 @@ export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiH
         headers: { ...NO_CACHE, "content-type": "application/json" },
       });
     }
+    const turn = previousAnalysis;
+    let release = () => {};
+    previousAnalysis = new Promise((resolve) => {
+      release = resolve;
+    });
+    try {
+      await untilTurnOrAbort(turn, request.signal);
+    } catch (error) {
+      void turn.then(release);
+      return errorResponse(error);
+    }
     try {
       return Response.json(await options.analyze(request.signal), { headers: NO_CACHE });
     } catch (error) {
-      return Response.json(
-        { error: error instanceof Error ? error.message : String(error) },
-        { status: 500, headers: NO_CACHE },
-      );
+      return errorResponse(error);
+    } finally {
+      release();
     }
   };
 }

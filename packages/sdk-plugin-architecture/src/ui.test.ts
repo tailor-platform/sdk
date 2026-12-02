@@ -63,6 +63,95 @@ describe("createArchitectureUiHandler", () => {
     expect(received[0]?.aborted).toBe(true);
   });
 
+  describe("concurrent analyses", () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      let reject!: (error: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    function queuedAnalyses() {
+      const runs: {
+        signal: AbortSignal | undefined;
+        result: ReturnType<typeof deferred<AppGraph>>;
+      }[] = [];
+      const h = createArchitectureUiHandler({
+        analyze: (signal) => {
+          const result = deferred<AppGraph>();
+          runs.push({ signal, result });
+          return result.promise;
+        },
+      });
+      const request = (controller = new AbortController()) =>
+        h(new Request("http://x/graph.json", { signal: controller.signal }), ctx);
+      return { runs, request };
+    }
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+    test("a second request starts its analysis only after the first settles", async () => {
+      const { runs, request } = queuedAnalyses();
+      const first = request();
+      const second = request();
+      await settle();
+      expect(runs).toHaveLength(1);
+
+      runs[0]!.result.resolve(graph);
+      expect(await (await first).json()).toEqual(graph);
+      await settle();
+      expect(runs).toHaveLength(2);
+      runs[1]!.result.resolve(graph);
+      expect((await second).status).toBe(200);
+    });
+
+    test("aborting a queued request never starts its analysis", async () => {
+      const { runs, request } = queuedAnalyses();
+      const first = request();
+      const abandoned = new AbortController();
+      const second = request(abandoned);
+      const third = request();
+      await settle();
+
+      abandoned.abort();
+      const aborted = await second;
+      expect(aborted.status).toBe(500);
+      expect(await aborted.json()).toEqual({ error: "This operation was aborted" });
+      expect(runs).toHaveLength(1);
+
+      runs[0]!.result.resolve(graph);
+      await first;
+      await settle();
+      expect(runs).toHaveLength(2);
+      expect(runs[1]!.signal?.aborted).toBe(false);
+      runs[1]!.result.resolve(graph);
+      expect((await third).status).toBe(200);
+    });
+
+    test("aborting the running request starts the queued one only after the first settles", async () => {
+      const { runs, request } = queuedAnalyses();
+      const abandoned = new AbortController();
+      const first = request(abandoned);
+      const second = request();
+      await settle();
+
+      abandoned.abort();
+      await settle();
+      expect(runs[0]!.signal?.aborted).toBe(true);
+      expect(runs).toHaveLength(1);
+
+      runs[0]!.result.reject(new Error("aborted"));
+      expect((await first).status).toBe(500);
+      await settle();
+      expect(runs).toHaveLength(2);
+      runs[1]!.result.resolve(graph);
+      expect((await second).status).toBe(200);
+    });
+  });
+
   test("analysis failure becomes a 500 with the message", async () => {
     const h = createArchitectureUiHandler({
       analyze: async () => {

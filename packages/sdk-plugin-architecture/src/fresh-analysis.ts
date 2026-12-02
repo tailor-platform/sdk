@@ -38,7 +38,8 @@ export function freshAnalysisFailureMessage(stderr: string): string | undefined 
 
 /**
  * Analyze the project in a fresh child process running `export --json`, so every call
- * sees the current files instead of modules cached by a long-running process.
+ * sees the current files instead of modules cached by a long-running process. Settles only
+ * after the child has exited, also when the signal aborts it.
  * @param options - CLI entry, config path and abort signal
  * @returns The application graph the child printed
  */
@@ -62,8 +63,16 @@ export async function analyzeInChildProcess(options: FreshAnalysisOptions = {}):
     child.stderr.on("data", (chunk: string) => {
       stderr += chunk;
     });
-    child.on("error", reject);
+    let failure: Error | undefined;
+    child.on("error", (error) => {
+      if (child.pid === undefined) reject(error);
+      else failure = error;
+    });
     child.on("close", (code, signal) => {
+      if (failure) {
+        reject(failure);
+        return;
+      }
       if (code !== 0) {
         reject(new Error(freshAnalysisFailureMessage(stderr) ?? signal ?? `exit code ${code}`));
         return;
