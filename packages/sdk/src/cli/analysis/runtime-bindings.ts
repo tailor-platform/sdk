@@ -539,7 +539,9 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
       if (fromPlatform && local?.type === "Identifier") {
         const service = serviceMethods(key);
         const binding = service && target.bindings.get(local.name as string);
-        if (binding) binding.wrapperMethods = service;
+        if (binding && (binding.constant || (!binding.mutated && !directEval))) {
+          binding.wrapperMethods = service;
+        }
       } else if (methods && method && methods.has(method) && local?.type === "Identifier") {
         const binding = target.bindings.get(local.name as string);
         if (binding) {
@@ -579,7 +581,7 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
       if (methods) binding.wrapperMethods = methods;
       const accessor = runtimeAccessor(init);
       if (accessor) binding.runtimeAccessor = accessor;
-    } else if (id.type === "ObjectPattern" && constant) {
+    } else if (id.type === "ObjectPattern" && (constant || isPlatformGlobal(init))) {
       destructure(id, init, scope, target, true);
     }
   }

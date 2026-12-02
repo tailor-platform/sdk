@@ -662,6 +662,21 @@ describe("scanBundle", () => {
       expect(r.unresolved).toEqual([]);
     });
 
+    test("a let destructuring is a binding while nothing writes to it", () => {
+      const r = scanBundle(`
+        let{secretmanager:e,workflow:w}=globalThis.tailor;
+        e.getSecret("vault","token");
+        w.startWorkflow("approval");`);
+      expect(secrets(r)).toEqual(["vault/token"]);
+      expect(starts(r)).toEqual([["workflow", "approval"]]);
+
+      const written = scanBundle(`
+        let{secretmanager:e}=globalThis.tailor;
+        e=other;
+        e.getSecret("vault","token");`);
+      expect(written.secrets).toEqual([]);
+    });
+
     test("a service destructured from a locally bound tailor is not the platform", () => {
       const r = scanBundle(`
         const tailor = makeClient();

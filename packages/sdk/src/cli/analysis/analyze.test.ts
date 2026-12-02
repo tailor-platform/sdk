@@ -152,6 +152,7 @@ describe("analyzeApplication on fixtures", () => {
         ["aliased", "workflowJob:send-receipt"],
         ["constant", "workflow:approval"],
         ["destructured", "workflow:approval"],
+        ["globalService", "workflow:approval"],
         ["grouped", "workflow:approval"],
         ["namespace", "workflow:approval"],
         ["subpath", "workflow:approval"],
@@ -177,6 +178,7 @@ describe("analyzeApplication on fixtures", () => {
       [
         ["aliased", "payments/aliased-key"],
         ["destructured", "payments/destructured-key"],
+        ["globalService", "payments/global-key"],
         ["named", "payments/api-key"],
         ["namespace", "payments/namespace-key"],
         ["renamed", "mail/host"],
