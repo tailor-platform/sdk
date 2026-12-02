@@ -173,9 +173,13 @@ test("redacts the token in text and binary files without following links", async
 test("names the version of a problem by its Git tree, without touching the index", async (t) => {
   const repository = await temporaryDirectory(t);
   const problem = path.join(repository, "problems", "p");
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-  );
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!name.startsWith("GIT_")) continue;
+    delete process.env[name];
+    t.after(() => {
+      process.env[name] = value;
+    });
+  }
   const git = (...args: string[]) =>
     execFileSync(
       "git",
@@ -186,8 +190,9 @@ test("names the version of a problem by its Git tree, without touching the index
         "user.email=t@example.invalid",
         "-c",
         "commit.gpgsign=false",
-      ].concat(args),
-      { cwd: repository, encoding: "utf8", env },
+        ...args,
+      ],
+      { cwd: repository, encoding: "utf8" },
     ).trim();
   await mkdir(problem, { recursive: true });
   await writeFile(path.join(repository, "outside"), "outside");
@@ -204,14 +209,12 @@ test("names the version of a problem by its Git tree, without touching the index
   await writeFile(path.join(problem, "ignored"), "x");
   assert.equal(await problemTree(problem), committed);
   await writeFile(path.join(problem, "root-ignored"), "x");
-  const rootIgnored = await problemTree(problem);
-  assert.notEqual(rootIgnored, committed);
+  assert.notEqual(await problemTree(problem), committed);
 
   await writeFile(path.join(problem, "prompt.md"), "edited");
   await writeFile(path.join(problem, "new.md"), "new");
   const before = git("status", "--porcelain");
   const edited = await problemTree(problem);
-  assert.notEqual(edited, rootIgnored);
   assert.equal(git("status", "--porcelain"), before);
   assert.equal(git("show", `${edited}:prompt.md`), "edited");
   assert.equal(git("show", `${edited}:new.md`), "new");
@@ -419,10 +422,10 @@ test("runs the problem, sends the token to the solver alone, and removes the con
   ]);
   const problem = path.join(import.meta.dirname, "problems", "tool-library");
   assert.deepEqual(
-    steps.slice(0, 2).map(({ cwd }) => cwd),
+    steps.filter(({ line }) => line.startsWith("git ")).map(({ cwd }) => cwd),
     [problem, problem],
   );
-  assert.match(steps[2]!.input, /^FROM node:/);
+  assert.match(steps.find(({ line }) => line.startsWith("docker build"))!.input, /^FROM node:/);
   assert.deepEqual(
     steps.map(({ uninterruptible }) => uninterruptible),
     lines.map((_, index) => index >= lines.length - 5),
@@ -477,7 +480,7 @@ test("records a failed setup without starting the solver", async (t) => {
   assert.ok(lines.every((line) => !line.includes("claude -p") && !line.includes("docker cp C:")));
 });
 
-test("records the problem's version before anything else can fail", async (t) => {
+test("records the problem's version before packing, and stops when Git cannot name it", async (t) => {
   const packing = await challenge(t, {
     pack: async () => {
       throw new Error("no SDK");
