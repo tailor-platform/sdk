@@ -7,7 +7,10 @@ import noNodeOnlyGlobals from "./rules/no-node-only-globals.js";
 import noPlainTailorAnyFieldParam from "./rules/no-plain-tailor-any-field-param.js";
 import noUnboundCallerIdInput from "./rules/no-unbound-caller-id-input.js";
 import noUnconditionalPermit from "./rules/no-unconditional-permit.js";
+import noUndefinedOnlyInputCheck from "./rules/no-undefined-only-input-check.js";
+import noUnsupportedTailordbSql from "./rules/no-unsupported-tailordb-sql.js";
 import noUnusedResolverInput from "./rules/no-unused-resolver-input.js";
+import requireExecutorInvoker from "./rules/require-executor-invoker.js";
 import validExecutionPolicyDefinition from "./rules/valid-execution-policy-definition.js";
 import validResolverPermission from "./rules/valid-resolver-permission.js";
 import validWorkflowExports from "./rules/valid-workflow-exports.js";
@@ -31,7 +34,10 @@ const rules = defineRules({
   "no-plain-tailor-any-field-param": noPlainTailorAnyFieldParam,
   "no-unbound-caller-id-input": noUnboundCallerIdInput,
   "no-unconditional-permit": noUnconditionalPermit,
+  "no-undefined-only-input-check": noUndefinedOnlyInputCheck,
+  "no-unsupported-tailordb-sql": noUnsupportedTailordbSql,
   "no-unused-resolver-input": noUnusedResolverInput,
+  "require-executor-invoker": requireExecutorInvoker,
   "valid-execution-policy-definition": validExecutionPolicyDefinition,
   "valid-resolver-permission": validResolverPermission,
   "valid-workflow-exports": validWorkflowExports,

@@ -33,7 +33,10 @@ Add the plugin and its rules to `.oxlintrc.json`:
     "tailor-sdk/no-plain-tailor-any-field-param": "warn",
     "tailor-sdk/no-unbound-caller-id-input": "warn",
     "tailor-sdk/no-unconditional-permit": "warn",
+    "tailor-sdk/no-undefined-only-input-check": "warn",
+    "tailor-sdk/no-unsupported-tailordb-sql": "warn",
     "tailor-sdk/no-unused-resolver-input": "warn",
+    "tailor-sdk/require-executor-invoker": "warn",
     "tailor-sdk/valid-execution-policy-definition": "warn",
     "tailor-sdk/valid-resolver-permission": "warn",
     "tailor-sdk/valid-workflow-exports": "warn",
@@ -125,7 +128,43 @@ export default db.table("User", fields).permission({
 ```
 
 The rule checks `.permission()` / `.gqlPermission()` on `db.table()` and `db.type()` chains and the `permission`
-option of `defineIdp()`, including values defined as `const` in the same file.
+option of `defineIdp()`, including values defined as `const` in the same file. It also checks exported
+permission constants, which other files pass to those calls: an object with `create`, `read`, `update`,
+and `delete` lists, and a list whose entries all have `conditions` and `actions`.
+
+A GraphQL permission entry whose only condition is `_loggedIn` lets every logged-in user run its
+`actions`. The rule reports one that permits `create`, `update`, `delete`, or `bulkUpsert` when the
+same chain's `.permission()` also lets every logged-in user take that action.
+
+Incorrect:
+
+```ts
+const loggedIn = [{ user: "_loggedIn" }, "=", true] as const;
+
+export default db
+  .table("User", fields)
+  .permission({ create: [loggedIn], read: [loggedIn], update: [loggedIn], delete: [loggedIn] })
+  .gqlPermission([{ conditions: [loggedIn], actions: "all", permit: true }]);
+```
+
+Correct:
+
+```ts
+export default db
+  .table("User", fields)
+  .permission({ create: [loggedIn], read: [loggedIn], update: [loggedIn], delete: [loggedIn] })
+  .gqlPermission([
+    { conditions: [[{ user: "role" }, "=", "ADMIN"]], actions: "all", permit: true },
+    { conditions: [loggedIn], actions: ["read"], permit: true },
+  ]);
+```
+
+An action that the chain's `.features({ gqlOperations })` turns off is not reported. A `.permission()`
+argument imported from another file cannot be read, so its table is not reported. An exported GraphQL
+permission is reported for its own entries, since the tables that use it are in other files. When each
+of those tables limits the rows in `.permission()` or turns the operations off, including through the
+namespace's `gqlOperations` in `tailor.config.ts`, suppress the report with
+`// oxlint-disable-next-line tailor-sdk/no-unconditional-permit` (or `eslint-disable-next-line`).
 
 ### `valid-workflow-job-definition` (warning)
 
@@ -525,3 +564,114 @@ input: {
   draft: t.bool(),
 },
 ```
+
+### `require-executor-invoker` (warning)
+
+An executor without an `invoker` runs as whoever raised the trigger event. A `scheduleTrigger()` or
+`incomingWebhookTrigger()` event has no such principal, so the operation runs anonymously: tables that
+do not permit anonymous access return no rows or reject the write. The rule reports a `function`,
+`jobFunction`, `graphql`, or `workflow` operation of these triggers that sets no `invoker`.
+
+Incorrect:
+
+```ts
+export default createExecutor({
+  name: "nightly-cleanup",
+  trigger: scheduleTrigger({ cron: "0 0 * * *" }),
+  operation: { kind: "function", body: async () => cleanUp() },
+});
+```
+
+Correct:
+
+```ts
+export default createExecutor({
+  name: "nightly-cleanup",
+  trigger: scheduleTrigger({ cron: "0 0 * * *" }),
+  operation: { kind: "function", body: async () => cleanUp(), invoker: "batch-processor" },
+});
+```
+
+When the operation runs anonymously on purpose, suppress the report on `operation` with
+`// oxlint-disable-next-line tailor-sdk/require-executor-invoker` (or `eslint-disable-next-line`). The
+rule reads literals and `const` values defined in the same file; it does not report an executor whose
+trigger, operation, or `kind` it cannot read.
+
+### `no-undefined-only-input-check` (warning)
+
+An optional resolver input is `undefined` when the client omits the argument, and `null` when the
+client sends `null` or leaves a variable it passes for the argument unset. A check against `undefined`
+alone treats that `null` as a value, which can overwrite a stored value the client did not mean to
+change.
+
+Incorrect:
+
+```ts
+export default createResolver({
+  name: "updateNote",
+  operation: "mutation",
+  input: { noteId: t.uuid(), note: t.string({ optional: true }) },
+  body: async ({ input }) => {
+    if (input.note !== undefined) await saveNote(input.noteId, input.note);
+    return true;
+  },
+  output: t.bool(),
+});
+```
+
+Correct:
+
+```ts
+if (input.note != null) await saveNote(input.noteId, input.note);
+```
+
+The rule reports `===` and `!==` comparisons with `undefined` of an input that the resolver declares
+with `optional: true`, also through aliases and destructuring of `body`'s argument. It does not report
+a comparison when the same statement also compares the input with `null` or tests whether it is
+truthy. Inputs spread into `input` or built by a function of your own, fields nested in an input, and
+`typeof` checks are not checked.
+
+When `null` clears the stored value on purpose, and every client either omits the argument or sends a
+value for it, suppress the report with
+`// oxlint-disable-next-line tailor-sdk/no-undefined-only-input-check` (or `eslint-disable-next-line`).
+
+### `no-unsupported-tailordb-sql` (warning)
+
+TailorDB accepts [a subset of SQL](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax).
+A Kysely query outside it passes type checking and fails when it runs. The rule reports:
+
+- `SELECT DISTINCT`: `.distinct()` and `.distinctOn()`. `COUNT(DISTINCT ...)` is accepted.
+- `ON CONFLICT` on several columns: `oc.columns()` with more than one column
+- `WITH`: `.with()` and `.withRecursive()`
+- `UNION`: `.union()` and `.unionAll()`
+- Subqueries: a query built inside another query's call, or passed to one as a `const`
+- `NULLS FIRST` and `NULLS LAST`: `.nullsFirst()` and `.nullsLast()` in `.orderBy()`
+- Functions other than `count`, `sum`, `avg`, `min`, `max`, and `vector_similarity`: `fn("lower", ...)`
+  and `fn.coalesce(...)`
+
+It also looks for these in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
+or `@tailor-platform/sdk/kysely`, and reports the first one it finds.
+
+Incorrect:
+
+```ts
+const rows = await db
+  .selectFrom("User")
+  .select("id")
+  .where("id", "in", (eb) => eb.selectFrom("Membership").select("userId"))
+  .execute();
+```
+
+Correct:
+
+```ts
+const rows = await db
+  .selectFrom("User")
+  .innerJoin("Membership", "Membership.userId", "User.id")
+  .select("User.id")
+  .groupBy("User.id")
+  .execute();
+```
+
+Other syntax that TailorDB does not accept is not reported. Turn the rule off in an override for files
+whose Kysely queries run against another database.

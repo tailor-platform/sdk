@@ -17,6 +17,7 @@ import {
   operand,
   policyPermit,
 } from "../lib/resolver-permission.js";
+import { inputFields } from "../lib/resolver.js";
 import {
   configureImportTracker,
   type ImportTracker,
@@ -96,17 +97,6 @@ function unboundReason(
     );
   });
   return unbound ? "unboundPolicy" : null;
-}
-
-function inputFields(context: Rule.RuleContext, input: AstProperty | null): AstProperty[] {
-  const value = unwrapExpression(resolveValue(context, input?.value));
-  if (value?.type !== "ObjectExpression") return [];
-  const lastSpread = value.properties.findLastIndex(
-    (property) => property.type === "SpreadElement",
-  );
-  return value.properties
-    .slice(lastSpread + 1)
-    .filter((property): property is AstProperty => property.type === "Property");
 }
 
 function checkResolver(

@@ -7,6 +7,16 @@ const RULE = "no-unconditional-permit";
 const UNCONDITIONAL_ENTRY =
   "This permission entry permits access without any conditions; add conditions or remove it.";
 
+const LOGGED_IN = '[[{ user: "_loggedIn" }, "=", true]]';
+
+function loggedInWrite(actions: string): string {
+  return `This GraphQL permission entry and the record permission let every logged-in user ${actions} any record; limit one of them to the users who may.`;
+}
+
+function sharedLoggedInWrite(actions: string): string {
+  return `This GraphQL permission entry lets every logged-in user ${actions} any record of a table that uses it, unless the table's \`.permission()\` limits them; add a condition on the users who may.`;
+}
+
 function unsafeConstant(name: string): string {
   return `${name} grants access unconditionally; define restrictive permission conditions instead.`;
 }
@@ -171,5 +181,109 @@ describe.each(["type", "table"])("on db.%s", (factory) => {
         'import { unsafeAllowAllTypePermission } from "another-sdk";\nexport const permission = unsafeAllowAllTypePermission;',
       ],
     });
+  });
+});
+
+describe("rejects unconditional entries in exported permissions", () => {
+  const RECORD = "{ create: [{ conditions: [], permit: true }], read: [], update: [], delete: [] }";
+  const GQL = '[{ conditions: [], actions: "all", permit: true }]';
+
+  runRuleTests(RULE, {
+    invalid: [
+      `export const permission = ${RECORD} as const;`,
+      `export const permission = ${GQL} as const;`,
+      `const permission = ${RECORD};\nexport { permission as shared };`,
+      `const permission = ${GQL};\nexport default permission;`,
+      `export default ${RECORD};`,
+      "const open = [{ conditions: [], permit: true }] as const;\nexport const permission = { create: open, read: list, update: [...shared], delete: make() };",
+      `import { db } from "@tailor-platform/sdk";\nexport const permission = ${RECORD};\nexport const user = db.table("User", {}).permission(permission);\nexport const post = db.table("Post", {}).permission(permission);`,
+    ].map((code) => ({ code, errors: [UNCONDITIONAL_ENTRY] })),
+    valid: [
+      `const permission = ${RECORD};`,
+      `export function permission() { return ${RECORD}; }`,
+      'export { permission } from "./permissions";',
+      "export const rule = { create: [{ conditions: [], permit: true }] };",
+      "export const rules = [{ conditions: [], permit: true }];",
+      "export const list = [];",
+    ],
+  });
+});
+
+describe("rejects logged-in-only GraphQL writes on open tables", () => {
+  const OPEN = `{ create: [${LOGGED_IN}], read: [${LOGGED_IN}], update: [${LOGGED_IN}], delete: [${LOGGED_IN}] }`;
+  const table = (record: string, gql: string, rest = "") =>
+    `import { db } from "@tailor-platform/sdk";\nconst role = [{ user: "role" }, "=", "admin"];\nexport const user = db.table("User", {}).permission(${record}).gqlPermission(${gql})${rest};`;
+  const entry = (actions: string, conditions = LOGGED_IN) =>
+    `[{ conditions: ${conditions}, actions: ${actions}, permit: true }]`;
+
+  runRuleTests(RULE, {
+    invalid: [
+      { code: table(OPEN, entry('"all"')), errors: [loggedInWrite("create, update, and delete")] },
+      { code: table(OPEN, entry('["read", "update"]')), errors: [loggedInWrite("update")] },
+      {
+        code: table(OPEN, entry('["bulkUpsert"]')),
+        errors: [loggedInWrite("create and update")],
+      },
+      {
+        code: table(OPEN, entry('"all"', '[[true, "=", { user: "_loggedIn" }]]')),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
+        code: table(OPEN, entry('"all"', '[[{ user: "_loggedIn" }, "!=", false]]')),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
+        code: table(
+          `{ create: [{ conditions: ${LOGGED_IN}, permit: true }], read: [], update: [[role]], delete: [[role]] }`,
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("create")],
+      },
+      {
+        code: table(
+          '{ create: [[[{ user: "_loggedIn" }, "=", true], true]], read: [], update: [[{ user: "_loggedIn" }, "=", true, true]], delete: [[{ user: "_loggedIn" }, "=", true, false]] }',
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("create and update")],
+      },
+      {
+        code: table(OPEN, entry('"all"'), ".features({ gqlOperations: { delete: false } })"),
+        errors: [loggedInWrite("create and update")],
+      },
+      {
+        code: `import { db } from "@tailor-platform/sdk";\nconst base = db.table("User", {}).permission(${OPEN});\nexport const user = base.gqlPermission(${entry('"all"')});`,
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+    ],
+    valid: [
+      table(OPEN, entry('["read", "aggregate"]')),
+      table(OPEN, entry('"all"', "[role]")),
+      table(OPEN, entry('"all"', '[[{ user: "_loggedIn" }, "=", true], role]')),
+      table(OPEN, entry('"all"', '[[{ user: "_loggedIn" }, "=", false]]')),
+      table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all", permit: false }]`),
+      table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all" }]`),
+      table(OPEN, entry('"all"'), '.features({ gqlOperations: "query" })'),
+      table(OPEN, entry('["delete"]'), ".features({ gqlOperations: { delete: false } })"),
+      table(
+        '{ create: [[role]], read: [], update: [[{ oldRecord: "id" }, "=", { user: "id" }]], delete: [] }',
+        entry('"all"'),
+      ),
+      table("imported", entry('"all"')),
+    ],
+  });
+});
+
+describe("rejects logged-in-only GraphQL writes in exported permissions", () => {
+  runRuleTests(RULE, {
+    invalid: [
+      {
+        code: `const loggedIn = [{ user: "_loggedIn" }, "=", true] as const;\nexport const gql: TailorTypeGqlPermission = [{ conditions: [loggedIn], actions: "all", permit: true }, { conditions: [loggedIn], actions: ["read"], permit: true }];`,
+        errors: [sharedLoggedInWrite("create, update, and delete")],
+      },
+    ],
+    valid: [
+      `export const gql = [{ conditions: ${LOGGED_IN}, actions: ["read"], permit: true }];`,
+      `export const record = { create: [${LOGGED_IN}], read: [], update: [], delete: [] };`,
+    ],
   });
 });
