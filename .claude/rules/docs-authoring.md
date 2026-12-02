@@ -29,7 +29,7 @@ Never link to or mention private/internal repositories or internal issue tracker
 
 ## Every page needs a `description`
 
-Each page under `packages/sdk/docs/**` starts with a YAML frontmatter `description` that says what the user can do on the page. Docs tooling reads it for summaries such as the table of contents in `llms.txt`.
+Each page under `packages/sdk/docs/**` starts with a YAML frontmatter `description` that says what the user can do on the page. Docs tooling reads it for summaries such as the table of contents in `llms.txt`, and the `tailor` skill lists every page by it: after adding, moving, or removing a page or changing a `description`, run `pnpm docs:update` in `packages/sdk`, then `bash .github/scripts/sync-skills.sh` at the repository root.
 
 - Hand-written pages: put `description` in the page's own frontmatter.
 - CLI pages: put `description` as a top-level key in the `.template.md`, next to the `politty` block. The generator keeps it and strips only `politty`.

@@ -28,14 +28,14 @@ pnpm build
 
 In `packages/sdk/`:
 
-| Command                     | Description                    |
-| --------------------------- | ------------------------------ |
-| `pnpm test`                 | Run all tests                  |
-| `pnpm test path/to/test.ts` | Run specific test file         |
-| `pnpm test -t "pattern"`    | Run tests matching pattern     |
-| `pnpm build`                | Build SDK                      |
-| `pnpm docs:check`           | Verify CLI docs match commands |
-| `pnpm docs:update`          | Regenerate CLI docs            |
+| Command                     | Description                                                                              |
+| --------------------------- | ---------------------------------------------------------------------------------------- |
+| `pnpm test`                 | Run all tests                                                                            |
+| `pnpm test path/to/test.ts` | Run specific test file                                                                   |
+| `pnpm test -t "pattern"`    | Run tests matching pattern                                                               |
+| `pnpm build`                | Build SDK                                                                                |
+| `pnpm docs:check`           | Verify CLI docs match commands, and the `tailor` skill's docs page list matches the docs |
+| `pnpm docs:update`          | Regenerate CLI docs and the `tailor` skill's docs page list                              |
 
 The native compiler check is `pnpm typecheck:rs`; `pnpm typecheck` uses stable TypeScript.
 
