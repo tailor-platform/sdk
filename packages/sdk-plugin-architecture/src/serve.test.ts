@@ -1,0 +1,77 @@
+import { describe, expect, test } from "vitest";
+import { createLatestAnalysis, watchIgnored } from "./serve";
+import type { AppGraph } from "@tailor-platform/sdk/cli";
+
+function graphNamed(name: string): AppGraph {
+  return { version: 1, app: { name }, nodes: [], edges: [] };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("createLatestAnalysis", () => {
+  test("runs an analysis on the first request and reuses it until refreshed", async () => {
+    let runs = 0;
+    const analysis = createLatestAnalysis(async () => graphNamed(`run ${(runs += 1)}`));
+
+    expect((await analysis.latest()).app.name).toBe("run 1");
+    expect((await analysis.latest()).app.name).toBe("run 1");
+    analysis.refresh();
+    expect((await analysis.latest()).app.name).toBe("run 2");
+  });
+
+  test("a request made during an older analysis gets the newest one", async () => {
+    const runs = [deferred<AppGraph>(), deferred<AppGraph>()];
+    let index = 0;
+    const analysis = createLatestAnalysis(() => runs[index++]!.promise);
+    analysis.refresh();
+    const waiting = analysis.latest();
+
+    analysis.refresh();
+    runs[0]!.resolve(graphNamed("stale"));
+    runs[1]!.resolve(graphNamed("fresh"));
+
+    expect((await waiting).app.name).toBe("fresh");
+  });
+
+  test("rejects with the failure, and reports only the newest result", async () => {
+    const reported: string[] = [];
+    const runs = [deferred<AppGraph>(), deferred<AppGraph>()];
+    let index = 0;
+    const analysis = createLatestAnalysis(
+      () => runs[index++]!.promise,
+      (result) => reported.push("graph" in result ? result.graph.app.name : result.error.message),
+    );
+    analysis.refresh();
+    analysis.refresh();
+    runs[0]!.resolve(graphNamed("stale"));
+    runs[1]!.reject(new Error("Build failed: resolvers/a.ts"));
+
+    await expect(analysis.latest()).rejects.toThrow("Build failed: resolvers/a.ts");
+    expect(reported).toEqual(["Build failed: resolvers/a.ts"]);
+  });
+});
+
+describe("watchIgnored", () => {
+  const ignored = watchIgnored("/app", "/app/build-out");
+
+  test("skips dependencies, VCS data and build output", () => {
+    expect(ignored("/app/node_modules/x/index.js")).toBe(true);
+    expect(ignored("/app/.git/HEAD")).toBe(true);
+    expect(ignored("/app/.tailor/cache/a.js")).toBe(true);
+    expect(ignored("/app/build-out/a.js")).toBe(true);
+  });
+
+  test("watches project sources", () => {
+    expect(ignored("/app")).toBe(false);
+    expect(ignored("/app/tailor.config.ts")).toBe(false);
+    expect(ignored("/app/resolvers/a.ts")).toBe(false);
+  });
+});

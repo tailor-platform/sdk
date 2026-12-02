@@ -1,0 +1,206 @@
+import * as http from "node:http";
+import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
+import { watch, type FSWatcher } from "chokidar";
+import open from "open";
+import * as path from "pathe";
+import { z } from "zod";
+import { analyzeInChildProcess } from "./fresh-analysis";
+import { createArchitectureUiHandler } from "./ui";
+import type { AppGraph } from "@tailor-platform/sdk/cli";
+
+const LOCAL_HOST = "127.0.0.1";
+const IGNORED_DIRS = new Set(["node_modules", ".git", ".tailor"]);
+
+type AnalysisResult = { graph: AppGraph } | { error: Error };
+
+interface LatestAnalysis {
+  /** Start a new analysis; requests from now on get its result. */
+  refresh(): void;
+  /** Result of the most recently started analysis. */
+  latest(): Promise<AppGraph>;
+}
+
+/**
+ * Keep the result of the most recently started analysis. A request waits for the newest
+ * one, so a change made while an older analysis runs is never answered with stale output.
+ * @param analyze - Runs one analysis
+ * @param onResult - Called with each settled result that is still the newest
+ * @returns The analysis holder
+ */
+export function createLatestAnalysis(
+  analyze: () => Promise<AppGraph>,
+  onResult: (result: AnalysisResult) => void = () => {},
+): LatestAnalysis {
+  let current: Promise<AnalysisResult> | undefined;
+  const refresh = () => {
+    const started: Promise<AnalysisResult> = analyze().then(
+      (graph) => ({ graph }),
+      (error: unknown) => ({ error: error instanceof Error ? error : new Error(String(error)) }),
+    );
+    current = started;
+    void started.then((result) => {
+      if (current === started) onResult(result);
+    });
+  };
+  return {
+    refresh,
+    async latest() {
+      if (!current) refresh();
+      for (;;) {
+        const waiting = current!;
+        const result = await waiting;
+        if (waiting !== current) continue;
+        if ("error" in result) throw result.error;
+        return result.graph;
+      }
+    },
+  };
+}
+
+/**
+ * Decide which paths under the project the watcher skips: dependencies, VCS data and
+ * the build output, where the analysis itself writes its bundle cache.
+ * @param projectDir - Directory being watched
+ * @param buildOutputDir - Build output directory to skip in addition to `.tailor`
+ * @returns Predicate for chokidar's `ignored`
+ */
+export function watchIgnored(
+  projectDir: string,
+  buildOutputDir?: string,
+): (file: string) => boolean {
+  const outputDir = buildOutputDir === undefined ? undefined : path.resolve(buildOutputDir);
+  return (file) => {
+    const resolved = path.resolve(file);
+    if (
+      outputDir !== undefined &&
+      (resolved === outputDir || resolved.startsWith(`${outputDir}/`))
+    ) {
+      return true;
+    }
+    return path
+      .relative(projectDir, resolved)
+      .split("/")
+      .some((segment) => IGNORED_DIRS.has(segment));
+  };
+}
+
+async function respond(
+  handler: ReturnType<typeof createArchitectureUiHandler>,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const aborted = new AbortController();
+  res.on("close", () => aborted.abort());
+  const request = new Request(new URL(req.url ?? "/", `http://${LOCAL_HOST}`), {
+    method: req.method ?? "GET",
+    signal: aborted.signal,
+  });
+  const response = await handler(request, { basePath: "/" });
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  res.end(Buffer.from(await response.arrayBuffer()));
+}
+
+async function listen(server: http.Server, port: number): Promise<string> {
+  return await new Promise<string>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, LOCAL_HOST, () => {
+      server.off("error", reject);
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        reject(new Error("Failed to determine the architecture server address."));
+        return;
+      }
+      resolve(`http://${LOCAL_HOST}:${address.port}`);
+    });
+  });
+}
+
+function watchProject(projectDir: string, onChange: () => void): FSWatcher {
+  const watcher = watch(projectDir, {
+    ignored: watchIgnored(projectDir, process.env.TAILOR_BUILD_OUTPUT_DIR),
+    ignoreInitial: true,
+    awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 100 },
+  });
+  let debounceTimer: NodeJS.Timeout | undefined;
+  const schedule = (changedPath: string) => {
+    logger.info(`Changed: ${path.relative(process.cwd(), changedPath)}`, { mode: "stream" });
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(onChange, 150);
+  };
+  watcher.on("add", schedule);
+  watcher.on("change", schedule);
+  watcher.on("unlink", schedule);
+  watcher.on("error", (error) => {
+    logger.error(`Architecture watcher error: ${String(error)}`, { mode: "stream" });
+  });
+  return watcher;
+}
+
+export const architectureServeCommand = defineAppCommand({
+  name: "serve",
+  description: "Serve the architecture viewer locally, re-analyzing when project files change.",
+  args: z.strictObject({
+    ...configArg,
+    port: arg(z.coerce.number().int().min(0).max(65535).default(0), {
+      description: "Local server port (0 selects a free port)",
+    }),
+    open: arg(z.boolean().default(false), {
+      description: "Open the architecture viewer in the default browser",
+    }),
+  }),
+  gracefulShutdown: true,
+  run: async (args) => {
+    const stopRequested = new Promise<void>((resolve) => {
+      args.$signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+
+    const { config } = await loadConfig(args.config);
+    const projectDir = path.dirname(path.resolve(config.path));
+    const analysis = createLatestAnalysis(
+      () => analyzeInChildProcess(args.config ? { configPath: args.config } : {}),
+      (result) => {
+        if ("graph" in result) {
+          logger.success("Analyzed the architecture.", { mode: "stream" });
+        } else {
+          logger.error("Failed to analyze the architecture.", { mode: "stream" });
+          logger.error(result.error.message);
+        }
+      },
+    );
+    analysis.refresh();
+
+    const handler = createArchitectureUiHandler({ analyze: () => analysis.latest() });
+    const server = http.createServer((req, res) => {
+      respond(handler, req, res).catch(() => res.destroy());
+    });
+    const url = `${await listen(server, args.port)}/?watch=1`;
+    const watcher = watchProject(projectDir, () => analysis.refresh());
+
+    logger.newline();
+    if (args.json) {
+      logger.out({ url });
+    } else {
+      logger.success("Architecture server started.");
+      logger.out(url);
+    }
+
+    if (args.open) {
+      try {
+        await open(url);
+      } catch {
+        logger.warn("Failed to open browser automatically. Please open the URL above manually.");
+      }
+    }
+
+    await stopRequested;
+    try {
+      await watcher.close();
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    }
+    logger.info("Architecture server stopped.");
+  },
+});

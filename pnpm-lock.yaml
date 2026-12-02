@@ -227,6 +227,7 @@ snapshots:
 				"@connectrpc/connect": "2.3.0",
 				"@connectrpc/connect-node": "2.3.0",
 				"@electric-sql/pglite": "0.6.1",
+				"@tailor-platform/sdk-plugin-architecture": "workspace:^",
 				"@tailor-platform/sdk-plugin-seed": "workspace:^",
 				"@tailor-platform/sdk-plugin-tailordb-erd": "workspace:^",
 				"@types/node": "26.6.11",
@@ -524,6 +525,29 @@ snapshots:
 				"@types/picomatch": "4.0.3",
 				"@types/semver": "7.8.0",
 				"eslint-plugin-zod": "5.4.0",
+				"oxlint": "1.95.0",
+				"tsdown": "0.23.7",
+				"tsrs": "0.25.0-ts7.1.0-beta",
+				"typescript": "6.0.3",
+				"vitest": "5.1.2",
+			},
+		},
+
+		"packages/sdk-plugin-architecture": {
+			"name": "@tailor-platform/sdk-plugin-architecture",
+			"dependencies": {
+				"@politty/zod": "0.7.8",
+				"chokidar": "5.0.0",
+				"open": "11.0.4",
+				"pathe": "2.0.3",
+				"pkg-types": "2.4.0",
+				"zod": "4.6.7",
+			},
+			"devDependencies": {
+				"@tailor-platform/sdk": "workspace:^",
+				"@tailor-platform/shared": "workspace:^",
+				"@types/node": "26.6.11",
+				"lucide-static": "1.83.0",
 				"oxlint": "1.95.0",
 				"tsdown": "0.23.7",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -6181,6 +6205,10 @@ snapshots:
 					"version": "19.3.1",
 				},
 			},
+		},
+
+		"lucide-static@1.83.0": {
+			"integrity": "sha512-GOJktV2eBckh8MAHAOajiW+DErsADmQrGHNoyT57Un6F/Xrq2MP3IwIhgIUHaekyCtKNawJjSCXMI5ND3yRxbQ==",
 		},
 
 		"madge@8.0.0": {
