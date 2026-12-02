@@ -159,9 +159,7 @@ describe("scriptNameToRegistryName", () => {
   });
 
   test("translates workflow job scriptName that contains dots under JOB type", () => {
-    // WorkflowJobSchema.name is an unconstrained string, so job names
-    // may legitimately contain dots. The JOB type discriminator must
-    // take precedence over any extension-based heuristic.
+    // The JOB type takes precedence over any extension-based heuristic.
     expect(scriptNameToRegistryName("billing.retry.v2", FunctionExecution_Type.JOB)).toBe(
       "workflow--billing.retry.v2",
     );
@@ -203,9 +201,7 @@ describe("scriptNameToRegistryName", () => {
 
   test("falls back to workflow for bare names under UNSPECIFIED (legacy servers)", () => {
     // Without a reliable `type`, we can only assume bare-name
-    // scriptNames are workflow jobs. Dotted job names cannot be
-    // disambiguated from resolver/executor/seed scripts in this
-    // branch and remain unsupported for legacy servers.
+    // scriptNames are workflow jobs.
     expect(scriptNameToRegistryName("validate-order", FunctionExecution_Type.UNSPECIFIED)).toBe(
       "workflow--validate-order",
     );

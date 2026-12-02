@@ -64,6 +64,7 @@ describe("bundleSettingsOf", () => {
           allowedRuntimeGlobals: { "@ai-sdk/gateway": ["Buffer"] },
         },
         defaultDateRepresentation: "temporal",
+        defaultDecimalRepresentation: "decimal",
       }),
     ).toStrictEqual({
       baseDir: "/project",
@@ -74,6 +75,7 @@ describe("bundleSettingsOf", () => {
       bundleTreeshake: { propertyReadSideEffects: false },
       allowedRuntimeGlobals: { "@ai-sdk/gateway": ["Buffer"] },
       dateDefault: "temporal",
+      decimalDefault: "decimal",
     });
   });
 });

@@ -49,10 +49,12 @@ const MENTION_FILES = [
 
 // Codemod inputs hold the old names their codemods rewrite.
 const EXCLUDED_FILES =
-  /\.test(?:-d)?\.ts$|\/(?:__test_fixtures__|fixtures|test-helpers)\/|\/codemods\/.*\/tests\/.*\binput\./;
+  /\.test(?:-d)?\.ts$|\/(?:__test_[a-z_]+__|fixtures|test-helpers)\/|\/codemods\/.*\/tests\/.*\binput\./;
 
 // The docs name this third-party plugin to show how `tailor <name>` dispatches to a plugin.
 const EXAMPLE_PLUGINS = new Set(["hello"]);
+
+const isExcludedFile = (file: string) => EXCLUDED_FILES.test(file);
 
 type Mention = { line: number; words: string[] };
 
@@ -152,7 +154,7 @@ test("every tailor command that the sources and docs name exists", async () => {
     globSync(pattern, { cwd: repoRoot }).map((file) => path.normalize(file)),
   );
   expect(MENTION_FILES.filter((_, index) => matches[index]!.length === 0)).toEqual([]);
-  const files = matches.flat().filter((file) => !EXCLUDED_FILES.test(file));
+  const files = matches.flat().filter((file) => !isExcludedFile(file));
 
   const unknown: string[] = [];
   for (const file of new Set(files)) {
@@ -167,6 +169,22 @@ test("every tailor command that the sources and docs name exists", async () => {
   }
 
   expect(unknown).toEqual([]);
+});
+
+describe("isExcludedFile", () => {
+  test.each([
+    "packages/sdk/src/cli/commands/tailordb/migrate/__test_migrations_script__/add-1/0001/db.ts",
+    "packages/sdk/src/cli/commands/generate/seed/__test_bundler__/upsert-1/main-tailordb.mjs",
+    "packages/sdk/src/cli/commands/deploy/__test_fixtures__/tailor.config.ts",
+    "packages/sdk/src/cli/shared/test-helpers/cli-plugin-packages.ts",
+  ])("excludes %s", (file) => {
+    expect(isExcludedFile(file)).toBe(true);
+  });
+
+  test("keeps the sources that name commands", () => {
+    expect(isExcludedFile("packages/sdk/src/cli/main.ts")).toBe(false);
+    expect(isExcludedFile("packages/sdk/docs/cli/workspace.md")).toBe(false);
+  });
 });
 
 describe("mentionsIn", () => {

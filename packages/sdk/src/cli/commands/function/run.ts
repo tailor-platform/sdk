@@ -340,6 +340,7 @@ export async function resolveFunctionRunTarget(
     jobName: options.name,
     config,
     kyselyTemporal: resolvePluginConfig(plugins, KyselyGeneratorID)?.temporal ?? false,
+    kyselyDecimal: resolvePluginConfig(plugins, KyselyGeneratorID)?.decimal ?? false,
     client,
     workspaceId,
     authNamespace,

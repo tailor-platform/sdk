@@ -416,4 +416,22 @@ describe("ExecutorSchema", () => {
       }),
     );
   });
+
+  test("rejects a name the platform rejects", () => {
+    const error = expectParseFailure(
+      ExecutorSchema.safeParse({
+        name: "userCreated",
+        trigger: { kind: "schedule", cron: "0 12 * * *" },
+        operation: { kind: "function", body: () => {} },
+      }),
+    );
+
+    expect(error.issues).toEqual([
+      expect.objectContaining({
+        path: ["name"],
+        message:
+          "must be 3-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit",
+      }),
+    ]);
+  });
 });

@@ -6,12 +6,11 @@
  */
 
 import * as path from "pathe";
-import { stripExecutorTriggerArgs } from "#/cli/services/executor/loader";
+import { AnyNameExecutorSchema, stripExecutorTriggerArgs } from "#/cli/services/executor/loader";
+import { AnyNameWorkflowJobSchema } from "#/cli/services/workflow/service";
 import { CLIError } from "#/cli/shared/errors";
 import { importUserModule } from "#/cli/shared/user-modules";
-import { ExecutorSchema } from "#/parser/service/executor/index";
 import { ResolverSchema } from "#/parser/service/resolver/index";
-import { WorkflowJobSchema } from "#/parser/service/workflow/index";
 import { type FieldRuntime, parseInputFields } from "#/runtime/field-parse";
 import { assertDefined } from "#/utils/assert";
 import type { TailorPrincipal } from "#/runtime/types";
@@ -99,7 +98,7 @@ export async function detectFunctionType(
   }
 
   // 2. Check executor (only function/jobFunction kinds)
-  const executorResult = ExecutorSchema.safeParse(stripExecutorTriggerArgs(module.default));
+  const executorResult = AnyNameExecutorSchema.safeParse(stripExecutorTriggerArgs(module.default));
   if (executorResult.success) {
     const { operation } = executorResult.data;
     if (operation.kind === "function" || operation.kind === "jobFunction") {
@@ -144,7 +143,7 @@ function workflowMainJobName(workflow: unknown): string | undefined {
   if (typeof workflow !== "object" || workflow === null || !("mainJob" in workflow)) {
     return undefined;
   }
-  const mainJob = WorkflowJobSchema.safeParse(workflow.mainJob);
+  const mainJob = AnyNameWorkflowJobSchema.safeParse(workflow.mainJob);
   return mainJob.success ? mainJob.data.name : undefined;
 }
 
@@ -163,7 +162,7 @@ function assertMainJobExported(
   const exported = Object.entries(module).some(
     ([exportName, exportValue]) =>
       exportName !== "default" &&
-      WorkflowJobSchema.safeParse(exportValue).data?.name === mainJobName,
+      AnyNameWorkflowJobSchema.safeParse(exportValue).data?.name === mainJobName,
   );
   if (exported) return;
   throw CLIError({
@@ -192,7 +191,7 @@ function detectWorkflowJob(
 
   for (const [exportName, exportValue] of Object.entries(module)) {
     if (exportName === "default") continue;
-    const result = WorkflowJobSchema.safeParse(exportValue);
+    const result = AnyNameWorkflowJobSchema.safeParse(exportValue);
     if (result.success) {
       jobs.push({ name: result.data.name, exportName });
     }

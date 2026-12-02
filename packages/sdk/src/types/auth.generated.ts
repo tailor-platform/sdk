@@ -12,7 +12,7 @@ export type AuthInvoker = AuthInvokerObject;
 export type AuthInvokerInput = AuthInvoker;
 
 export type OIDC = {
-  /** Identity provider name */
+  /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   kind: "OIDC";
   /** OAuth2 client ID */
@@ -34,7 +34,7 @@ export type OIDC = {
 export type OIDCInput = OIDC;
 
 export type SAMLInput = {
-  /** Identity provider name */
+  /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   kind: "SAML";
   /** Enable signing of SAML requests (defaults to false) */
@@ -48,7 +48,7 @@ export type SAMLInput = {
 };
 
 export type SAML = {
-  /** Identity provider name */
+  /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   kind: "SAML";
   /** Enable signing of SAML requests (defaults to false) */
@@ -62,7 +62,7 @@ export type SAML = {
 };
 
 export type IDToken = {
-  /** Identity provider name */
+  /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   kind: "IDToken";
   /** ID token provider URL */
@@ -77,7 +77,7 @@ export type IDToken = {
 export type IDTokenInput = IDToken;
 
 export type BuiltinIdP = {
-  /** Identity provider name */
+  /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   kind: "BuiltInIdP";
   /** IdP namespace */
@@ -251,7 +251,7 @@ export type TenantProviderInput = TenantProvider;
 
 export type AuthConfigInput =
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:
@@ -309,7 +309,7 @@ export type AuthConfigInput =
       /** Identity provider configuration */
       idProvider?:
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "OIDC";
             /** OAuth2 client ID */
@@ -329,7 +329,7 @@ export type AuthConfigInput =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "SAML";
             /** Enable signing of SAML requests (defaults to false) */
@@ -342,7 +342,7 @@ export type AuthConfigInput =
             defaultRedirectURL?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "IDToken";
             /** OIDC provider URL */
@@ -355,7 +355,7 @@ export type AuthConfigInput =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "BuiltInIdP";
             /** IdP namespace */
@@ -1392,7 +1392,7 @@ export type AuthConfigInput =
       machineUserAttributes?: undefined;
     }
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:
@@ -1450,7 +1450,7 @@ export type AuthConfigInput =
       /** Identity provider configuration */
       idProvider?:
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "OIDC";
             /** OAuth2 client ID */
@@ -1470,7 +1470,7 @@ export type AuthConfigInput =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "SAML";
             /** Enable signing of SAML requests (defaults to false) */
@@ -1483,7 +1483,7 @@ export type AuthConfigInput =
             defaultRedirectURL?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "IDToken";
             /** OIDC provider URL */
@@ -1496,7 +1496,7 @@ export type AuthConfigInput =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "BuiltInIdP";
             /** IdP namespace */
@@ -1678,8 +1678,8 @@ export type AuthConfigInput =
             scale?: number | undefined;
             /** Default value for the field on create */
             default?: unknown;
-            /** Date value representation; "default" follows defaultDateRepresentation */
-            as?: "date" | "default" | "string" | "temporal" | undefined;
+            /** Value representation; "default" follows defaultDateRepresentation (defaultDecimalRepresentation for a decimal field) */
+            as?: "date" | "decimal" | "default" | "string" | "temporal" | undefined;
           };
           fields: any;
         };
@@ -1688,7 +1688,7 @@ export type AuthConfigInput =
 
 export type AuthConfig =
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:
@@ -1761,7 +1761,7 @@ export type AuthConfig =
       /** Identity provider configuration */
       idProvider?:
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "OIDC";
             /** OAuth2 client ID */
@@ -1781,7 +1781,7 @@ export type AuthConfig =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "SAML";
             /** Enable signing of SAML requests (defaults to false) */
@@ -1794,7 +1794,7 @@ export type AuthConfig =
             defaultRedirectURL?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "IDToken";
             /** OIDC provider URL */
@@ -1807,7 +1807,7 @@ export type AuthConfig =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "BuiltInIdP";
             /** IdP namespace */
@@ -2898,7 +2898,7 @@ export type AuthConfig =
       machineUserAttributes?: undefined;
     }
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:
@@ -2971,7 +2971,7 @@ export type AuthConfig =
       /** Identity provider configuration */
       idProvider?:
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "OIDC";
             /** OAuth2 client ID */
@@ -2991,7 +2991,7 @@ export type AuthConfig =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "SAML";
             /** Enable signing of SAML requests (defaults to false) */
@@ -3004,7 +3004,7 @@ export type AuthConfig =
             defaultRedirectURL?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "IDToken";
             /** OIDC provider URL */
@@ -3017,7 +3017,7 @@ export type AuthConfig =
             usernameClaim?: string | undefined;
           }
         | {
-            /** Identity provider name */
+            /** Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
             name: string;
             kind: "BuiltInIdP";
             /** IdP namespace */
@@ -3199,8 +3199,8 @@ export type AuthConfig =
             scale?: number | undefined;
             /** Default value for the field on create */
             default?: unknown;
-            /** Date value representation; "default" follows defaultDateRepresentation */
-            as?: "date" | "default" | "string" | "temporal" | undefined;
+            /** Value representation; "default" follows defaultDateRepresentation (defaultDecimalRepresentation for a decimal field) */
+            as?: "date" | "decimal" | "default" | "string" | "temporal" | undefined;
           };
           fields: any;
         };

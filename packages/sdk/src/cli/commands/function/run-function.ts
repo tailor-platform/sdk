@@ -27,6 +27,8 @@ export interface FunctionRunTarget {
   /** Loaded config of either kind */
   config: LoadedConfig | LoadedWorkspaceConfig;
   kyselyTemporal?: boolean | undefined;
+  /** Whether `kyselyTypePlugin` is configured with `decimal: true`, which the bundled `getDB` follows */
+  kyselyDecimal?: boolean | undefined;
   /** Operator client */
   client: OperatorClient;
   /** Workspace the function runs in */
@@ -212,6 +214,7 @@ export async function prepareFunction(options: PrepareFunctionOptions): Promise<
         : undefined,
     env: functionEnv(config, detected.type, filePath),
     kyselyTemporal: target.kyselyTemporal ?? false,
+    kyselyDecimal: target.kyselyDecimal ?? false,
     machineUser: target.machineUser,
     workspaceId: target.workspaceId,
   });

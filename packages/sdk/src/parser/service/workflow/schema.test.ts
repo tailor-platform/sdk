@@ -3,7 +3,12 @@ import {
   ExecutionPolicyKeySchema,
   ExecutionPolicyNameSchema,
   WorkflowJobFunctionExecutionPolicySchema,
+  WorkflowJobSchema,
+  WorkflowSchema,
 } from "./schema";
+
+const RESOURCE_NAME_MESSAGE =
+  "must be 3-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
 
 describe("ExecutionPolicyNameSchema", () => {
   test.each([
@@ -89,5 +94,26 @@ describe("WorkflowJobFunctionExecutionPolicySchema", () => {
       key: "!bad",
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("workflow and job names", () => {
+  const job = (name: string) => ({ name, start: () => {}, body: () => {} });
+
+  test("rejects a job name the platform rejects", () => {
+    const result = WorkflowJobSchema.safeParse(job("processOrder"));
+
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ["name"], message: RESOURCE_NAME_MESSAGE }),
+    ]);
+  });
+
+  test("rejects workflow and main job names the platform rejects", () => {
+    const result = WorkflowSchema.safeParse({ name: "order_sync", mainJob: job("processOrder") });
+
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ["name"], message: RESOURCE_NAME_MESSAGE }),
+      expect.objectContaining({ path: ["mainJob", "name"], message: RESOURCE_NAME_MESSAGE }),
+    ]);
   });
 });

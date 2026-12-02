@@ -35,6 +35,7 @@ export interface Workflow<Job extends WorkflowJob<any, any, any> = WorkflowJob<a
 }
 
 interface WorkflowDefinition<Job extends WorkflowJob<any, any, any>> {
+  /** Workflow name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   mainJob: Job;
   retryPolicy?: RetryPolicy;

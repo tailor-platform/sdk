@@ -54,8 +54,8 @@
     "typecheck:root": "tsc --noEmit"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "1.0.1",
-    "@changesets/cli": "3.0.3",
+    "@changesets/changelog-github": "2.0.0",
+    "@changesets/cli": "3.1.0",
     "@tailor-platform/sdk": "workspace:^",
     "@types/node": "26.6.11",
     "eslint-plugin-zod": "5.4.0",
@@ -64,7 +64,7 @@
     "madge": "8.0.0",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
-    "pkg-pr-new": "0.0.94",
+    "pkg-pr-new": "0.0.95",
     "publint": "0.3.25",
     "tsx": "4.23.15",
     "typescript": "6.0.3"

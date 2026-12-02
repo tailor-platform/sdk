@@ -115,7 +115,7 @@ GraphQL still accepts and returns `YYYY-MM-DD` strings. The SDK converts input t
 
 This option also works in nested objects and with `array: true` or `optional: true`. Input must be a valid calendar date, and output must be a valid `Date` with a 4-digit UTC year (0000-9999). Both deployed resolvers and `tailor function run` perform these conversions.
 
-A resolver bundle only includes the conversion code for the representations (`as: "date"` or `as: "temporal"`) its `input` and `output` use; with [`defaultDateRepresentation: "temporal"`](../configuration.md#application-settings), the Temporal conversion is always included. To parse other values with such fields inside `body`, for example an external API response, use `parseDateFields` instead of `.parse()`. It takes the same arguments and returns the same result as `.parse()`. Calling `.parse()` on a field whose representation the bundle leaves out throws an error that points to `parseDateFields`.
+A resolver bundle only includes the conversion code for the representations (`as: "date"` or `as: "temporal"`) its `input` and `output` use; with [`defaultDateRepresentation: "temporal"`](../configuration.md#application-settings), the Temporal conversion is always included, and with [`defaultDecimalRepresentation: "decimal"`](../configuration.md#application-settings), the Decimal conversion is. To parse other values with such fields inside `body`, for example an external API response, use `parseDateFields` instead of `.parse()`. It takes the same arguments and returns the same result as `.parse()`. Calling `.parse()` on a field whose representation the bundle leaves out throws an error that points to `parseDateFields`.
 
 ```typescript
 import { parseDateFields } from "@tailor-platform/sdk/runtime";
@@ -191,6 +191,37 @@ const time: Temporal.PlainTime = Temporal.PlainTime.from("12:30:59.999");
 ```
 
 This import uses the runtime's Temporal implementation. Deployed resolvers and `tailor function run` use the Tailor Platform's native Temporal. The SDK's [`tailor-runtime` Vitest environment](../testing.md) installs a polyfill when Node.js does not provide Temporal; no Node.js flags or separate polyfill setup are needed. Other local runtimes must provide Temporal to construct or parse Temporal values. Importing the SDK and defining fields does not require it, so CLI configuration loading works on Node.js without Temporal. The SDK does not add ambient global Temporal types or include the polyfill in deployed functions.
+
+### Decimal Values
+
+`t.decimal()` uses numeric strings such as `"12.34"` by default. Use `t.decimal({ as: "decimal" })` to work with [`Decimal`](https://mikemcl.github.io/decimal.js/) values from decimal.js in the resolver body and input validators, so arithmetic keeps its precision:
+
+```typescript
+createResolver({
+  name: "addPrices",
+  operation: "query",
+  input: { a: t.decimal({ as: "decimal" }), b: t.decimal({ as: "decimal" }) },
+  output: t.decimal({ as: "decimal" }),
+  body: ({ input }) => input.a.plus(input.b),
+});
+```
+
+- Input must be a decimal string (for example `"12.34"` or `"1e-7"`). Output must be a finite `Decimal`; `NaN` and `Infinity` are rejected. Values with more than 131072 digits before or 16383 digits after the decimal point are rejected too. A TailorDB Decimal field is stricter: it stores at most 12 digits after the decimal point (6 when its `scale` is omitted) and rounds any further digits when a value is written, so a resolver can return more digits than the field keeps.
+- Output is written in plain notation without an exponent: `new Decimal("1e-7")` is returned as `"0.0000001"`.
+- `array`, `optional`, and nested objects are supported. Without `as`, or with `as: "string"`, decimal values remain strings.
+- To construct values or name the type, import `Decimal` from the SDK. It is the same class as in decimal.js, and `Decimal.isDecimal()` also recognizes values created by another copy of decimal.js:
+
+```typescript
+import { Decimal } from "@tailor-platform/sdk/runtime";
+
+const price: Decimal = new Decimal("12.34");
+```
+
+Arithmetic on `Decimal` rounds results to 20 significant digits by default (decimal.js's default precision), so `new Decimal("12345678901234567890.123456789").plus(1)` becomes `12345678901234567891`. Parsing and output do not round. If your values need more digits, raise the precision before calculating, for example `Decimal.set({ precision: 40 })` at the top of the resolver file.
+
+To use `Decimal` values without writing `as: "decimal"` on every field, set [`defaultDecimalRepresentation: "decimal"`](../configuration.md#application-settings) in `defineConfig()`. Fields that omit `as` then use `Decimal`, and `as: "string"` opts a single field back to strings. Run `tailor generate` after changing the setting so `tailor.d.ts` updates the field types.
+
+A resolver bundle only includes decimal.js when its `input` or `output` declares a field with `as: "decimal"`, or when [`defaultDecimalRepresentation`](../configuration.md#application-settings) is `"decimal"`. Without the setting, `.parse()` converts decimal fields only in such a resolver. In any other deployed code (an executor, a workflow job, an auth hook, or a TailorDB hook), `.parse()` on a field with `as: "decimal"` throws an error that points to `parseDecimalFields`. With `defaultDecimalRepresentation: "decimal"`, resolvers, executors, workflow jobs, and auth hooks all keep the converter, so `.parse()` converts decimal fields there too; TailorDB hooks and validators are not affected by the setting and still throw. The [`tailor-runtime` Vitest environment](../testing.md) converts decimal fields everywhere, so a test can pass for code that throws once deployed. To parse values with such fields in code that does not keep the converter, or inside the `body` of a resolver that declares none while the setting is unset, use `parseDecimalFields`, exported by `@tailor-platform/sdk/runtime`. It takes the same arguments and returns the same result as `.parse()`, and converts decimal fields even when the bundle would not. `parseDecimalFields` also converts `as: "date"` and `as: "temporal"` fields in the same schema. `parseDateFields` does not convert decimal fields; it throws an error that points to `parseDecimalFields`.
 
 ### Custom Type Name (`typeName`)
 

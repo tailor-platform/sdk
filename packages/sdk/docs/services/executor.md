@@ -27,6 +27,7 @@ Define executors in files matching glob patterns specified in `tailor.config.ts`
 - **One executor per file**: Each file must contain exactly one executor definition
 - **Export method**: Must use `export default`
 - **Uniqueness**: Executor names must be unique globally across your entire application
+- **Name pattern**: Executor names must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit (see [Names](../configuration.md#service-configuration))
 
 ```typescript
 import { createExecutor, recordCreatedTrigger, t } from "@tailor-platform/sdk";

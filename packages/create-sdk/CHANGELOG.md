@@ -1,5 +1,9 @@
 # @tailor-platform/create-sdk
 
+## 2.51.0
+
+No changes in this release.
+
 ## 2.50.0
 
 No changes in this release.

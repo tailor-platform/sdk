@@ -120,6 +120,17 @@ The default applies wherever the SDK parses or serializes `t` fields on your beh
 
 The setting is per `tailor.config.ts`, but the field types are declared through `tailor.d.ts`, which TypeScript merges across every file in a program. If one `tsconfig.json` includes the `tailor.d.ts` of several applications, they must agree on `defaultDateRepresentation`. When they differ, `t.date()`, `t.datetime()`, and `t.time()` called without `as` fail to type-check in that program until the configs are aligned or each application gets its own `tsconfig.json`.
 
+**Decimal Representation** (`defaultDecimalRepresentation`): Sets the value representation of `t.decimal()` fields that omit `as`. With `"decimal"`, those fields carry [`Decimal`](https://mikemcl.github.io/decimal.js/) values from decimal.js instead of strings, so a project that uses `Decimal` everywhere does not have to repeat `as: "decimal"` on every field. A field's own `as` still wins, including `as: "string"`. The setting applies to the `t` fields of resolvers, executors, workflows, and auth hooks; TailorDB fields are not affected. Run `tailor generate` after changing the setting so `tailor.d.ts` updates the field types.
+
+```typescript
+export default defineConfig({
+  name: "my-app",
+  defaultDecimalRepresentation: "decimal",
+});
+```
+
+As with `defaultDateRepresentation`, one `tsconfig.json` that includes the `tailor.d.ts` of several applications requires them to agree on `defaultDecimalRepresentation`. When they differ, `t.decimal()` called without `as` fails to type-check in that program until the configs are aligned or each application gets its own `tsconfig.json`.
+
 **Maintenance Mode** (`maintenanceMode`, Beta): Whether `deploy` restricts the TailorDB namespaces it migrates while it applies pending migrations: `"migration"` (the default) restricts them until the migrations complete, `"deploy"` until the whole deploy completes, and `false` does not restrict them. See [Maintenance mode](./services/tailordb/migration.md#maintenance-mode) for what is restricted and what concurrent requests can observe without it.
 
 ```typescript
@@ -205,6 +216,8 @@ Only the pattern text counts: `e2e/*.{test,spec}.ts` does not end in `.test.ts` 
 **defaultPermission** (resolver namespaces only): Access requirement applied to every resolver in the namespace that declares no `permission` of its own. Optional, and takes the same values as a resolver's own `permission`, except that it cannot use an `input` operand. See [Namespace-wide default](./services/resolver.md#namespace-wide-default-defaultpermission).
 
 **Pattern resolution**: `files` patterns, `!` patterns included, and `ignores` patterns are resolved relative to the directory of the `tailor.config.ts` file that declares them, not the directory you run the command from. This matters when deploying [multiple configs](./cli/application.md#deploy) together — each config's patterns only match files under its own directory. If a config's _relative_ patterns match nothing under its own directory, the SDK falls back to resolving them from the directory you ran the command from and logs a warning (this fallback doesn't apply to already-absolute patterns, since their resolution can't change). Update such patterns to be relative to the config's own directory — this fallback is removed in v3, and `tailor upgrade` rewrites string-literal patterns that match from the project directory it runs on (`--path`, the current directory by default).
+
+**Names**: The keys of `db` and `resolver` name the TailorDB and resolver namespaces, `external` ones included. These keys, the names of Auth services, IdPs, static websites, executors, workflows, and workflow jobs, and the names of an Auth service's identity provider, machine users, and connections must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit, such as `main-db`. The same rule applies to OAuth2 client, IdP client, secret vault, secret, and HTTP adapter names. `tailor deploy` stops at any other name and reports where it is defined; other commands, such as `tailor generate`, stop at such a name only when they check it.
 
 ### Bundling
 
@@ -620,6 +633,16 @@ export const plugins = definePlugins(
 Relative output paths in the options of the built-in plugins, such as `distPath`, are resolved against the directory of `tailor.config.ts`, so `tailor generate` writes to the same place from any directory.
 
 When several TailorDB namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](./workspace.md#services-and-applications) (Beta) can, `fileUtilsPlugin`, `enumConstantsPlugin`, and seedPlugin name that table after its namespace: `fileUtilsPlugin` keys it `"crm-db.Customer"`, `enumConstantsPlugin` starts its constants with the namespace (`CrmDbCustomerTier`), and seedPlugin names its files `crm-db.Customer.jsonl` and `crm-db.Customer.schema.ts`. A table whose name only one namespace defines keeps its own name. The `Table`, `Insertable`, `Selectable`, and `Updateable` types that `kyselyTypePlugin` generates take a table name alone, so for such a name they describe the tables of every namespace that defines it at once. Queries through `getDB("crm-db")` are typed by that namespace's tables, and `Namespace["crm-db"]["Customer"]` from the same module is that namespace's table type.
+
+Set `decimal: true` to read TailorDB decimal fields as [`Decimal`](https://mikemcl.github.io/decimal.js/) values from decimal.js instead of strings:
+
+```typescript
+kyselyTypePlugin({ distPath: "./generated/tailordb.ts", decimal: true });
+```
+
+The generated table types then give each decimal column the type `Decimal` when you read it, and accept `Decimal` or a string when you write it. The columns come back as `Decimal` whatever name the query gives them, so `select price as p` and `sum(price)` are covered; a decimal field inside an object stays a string. Every result column the Platform reports as `numeric` becomes a `Decimal`: decimal columns, and aggregates and arithmetic over them (`sum(price)`, `avg(price)`, `price * 2`). Aggregates over integer or float columns come back as numbers. Kysely types an aggregate such as `sum()` as `string | number | bigint`, so read a decimal aggregate with `new Decimal(String(row.total))`. `Decimal` parameters are sent without an exponent (`new Decimal("1e-7")` is sent as `"0.0000001"`). The generated `getDB()` imports `Decimal` from `@tailor-platform/sdk/runtime`, which also exports the class for your own code. A function that uses this `getDB()` bundles decimal.js; a function that does not use the option does not.
+
+With `contentMapper: true`, set `decimal: true` the same way; the `getDB` you import from `@tailor-platform/sdk/plugin/kysely-type/db` then returns `Decimal` values, and TypeScript derives the `Decimal` column types through the content mapper.
 
 `kyselyTypePlugin` requires either `distPath` or `contentMapper: true`, and accepts only one of them. With `contentMapper: true`, `tailor generate` writes no types file, and you import `getDB()` from the SDK instead:
 

@@ -14,7 +14,8 @@ type SafeParseSchema<T> = {
  * Simulates the brand-based error categorization pattern used by all service loaders.
  * - Branded value with matching kind + invalid schema -> rejected (user's SDK code has a bug)
  * - Branded value with different kind + invalid schema -> skipped (different SDK object)
- * - Non-branded value + invalid schema -> skipped (unrelated export)
+ * - Non-branded value + invalid schema -> skipped (unrelated export), except that the executor
+ *   and workflow loaders reject one whose only invalid field is its name
  * - Branded value + valid schema -> returns parsed data
  * @param schema - Zod schema with safeParse method
  * @param schema.safeParse - Safely parses a value and returns a discriminated union result
@@ -130,7 +131,7 @@ describe("service brand-based error categorization", () => {
       ExecutorSchema,
       "executor",
       {
-        name: "onUserCreated",
+        name: "on-user-created",
         trigger: {
           kind: "tailordb",
           events: ["tailordb.type_record.created"],
@@ -138,8 +139,8 @@ describe("service brand-based error categorization", () => {
         },
         operation: { kind: "function", body: () => {} },
       },
-      { name: "onUserCreated", trigger: "invalid" },
-      "onUserCreated",
+      { name: "on-user-created", trigger: "invalid" },
+      "on-user-created",
       "some constant",
     );
   });
@@ -149,11 +150,11 @@ describe("service brand-based error categorization", () => {
       WorkflowSchema,
       "workflow",
       {
-        name: "approvalFlow",
-        mainJob: { name: "startApproval", start: () => {}, body: () => {} },
+        name: "approval-flow",
+        mainJob: { name: "start-approval", start: () => {}, body: () => {} },
       },
-      { name: "approvalFlow" },
-      "approvalFlow",
+      { name: "approval-flow" },
+      "approval-flow",
       [1, 2, 3],
     );
   });
@@ -162,9 +163,9 @@ describe("service brand-based error categorization", () => {
     itLoadsBrandedValues(
       WorkflowJobSchema,
       "workflow-job",
-      { name: "processOrder", start: () => {}, body: () => {} },
-      { name: "processOrder", body: "not a function" },
-      "processOrder",
+      { name: "process-order", start: () => {}, body: () => {} },
+      { name: "process-order", body: "not a function" },
+      "process-order",
       { helperFn: () => {} },
     );
   });

@@ -12,7 +12,7 @@ export type {
 /**
  * Define an IdP service configuration for the Tailor SDK.
  * @template TClients
- * @param name - IdP service name
+ * @param name - IdP service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.
  * @param config - IdP configuration
  * @returns Defined IdP service
  */

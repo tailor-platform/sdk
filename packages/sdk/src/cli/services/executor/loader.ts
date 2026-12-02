@@ -1,7 +1,11 @@
+import { z } from "zod";
 import { importUserModule } from "#/cli/shared/user-modules";
 import { ExecutorSchema } from "#/parser/service/executor/index";
 import { isSdkBranded } from "#/utils/brand";
 import type { Executor } from "#/types/executor.generated";
+
+// Accepts any name, so a definition whose name a deploy rejects is still recognized as one.
+export const AnyNameExecutorSchema = ExecutorSchema.extend({ name: z.string() });
 
 export function stripExecutorTriggerArgs(executor: unknown): unknown {
   if (!isSdkBranded(executor, "executor")) {

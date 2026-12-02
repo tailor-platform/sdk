@@ -25,7 +25,7 @@ import {
   buildResolverResultSerialization,
   buildResolverValidatedInputExpr,
   INVOKER_EXPR,
-  resolverDateRepresentations,
+  resolverRepresentations,
 } from "#/cli/shared/runtime-exprs";
 import { createSdkBuilderPurePlugin } from "#/cli/shared/sdk-builder-pure-plugin";
 import { chunkCodeWithSourcemap } from "#/cli/shared/sourcemap-sources";
@@ -34,7 +34,7 @@ import { createGeneratedEntryResolverPlugin } from "#/cli/shared/virtual-entry";
 import { assertDefined } from "#/utils/assert";
 import ml from "#/utils/multiline";
 import type { FunctionBundleSettings } from "#/cli/services/function-bundle";
-import type { EffectiveDateDefault } from "#/runtime/types";
+import type { EffectiveDateDefault, EffectiveDecimalDefault } from "#/runtime/types";
 import type { Resolver } from "#/types/resolver.generated";
 import type { DetectedFunction } from "./detect";
 
@@ -95,7 +95,9 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
     inlineSourcemap = false,
     bundleLogLevel = "DEBUG",
     dateDefault = "legacy",
+    decimalDefault = "legacy",
     kyselyTemporal = false,
+    kyselyDecimal = false,
   } = options;
 
   const outputDir = path.resolve(getDistDir(), "test-run");
@@ -113,6 +115,7 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
     workspaceId,
     defaultPermission: options.defaultPermission,
     dateDefault,
+    decimalDefault,
   });
   fs.writeFileSync(entryPath, entryContent);
 
@@ -128,10 +131,9 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
         createTsconfigPathsPlugin(),
         createPlatformBundleDefinePlugin(
           detected.type === "resolver"
-            ? resolverDateRepresentations(detected.fields, dateDefault)
-            : { date: true, temporal: true },
-          dateDefault,
-          kyselyTemporal,
+            ? resolverRepresentations(detected.fields, dateDefault, decimalDefault)
+            : undefined,
+          { dateDefault, decimalDefault, kyselyTemporal, kyselyDecimal },
         ),
         createSdkBuilderPurePlugin(),
       ],
@@ -192,6 +194,8 @@ type GenerateEntryOptions = {
   defaultPermission?: Resolver["permission"] | undefined;
   /** Representation applied to `t` date fields that omit `as` */
   dateDefault: EffectiveDateDefault;
+  /** Representation applied to `t.decimal()` fields that omit `as` */
+  decimalDefault: EffectiveDecimalDefault;
 };
 
 /**
@@ -200,8 +204,16 @@ type GenerateEntryOptions = {
  * @returns Entry file content string
  */
 function generateEntry(options: GenerateEntryOptions): string {
-  const { detected, sourceFile, env, machineUser, workspaceId, defaultPermission, dateDefault } =
-    options;
+  const {
+    detected,
+    sourceFile,
+    env,
+    machineUser,
+    workspaceId,
+    defaultPermission,
+    dateDefault,
+    decimalDefault,
+  } = options;
   const absoluteSourcePath = path.resolve(sourceFile);
 
   switch (detected.type) {
@@ -230,6 +242,7 @@ function generateEntry(options: GenerateEntryOptions): string {
       const { importStatement, resultExpr } = buildResolverResultSerialization(
         detected.fields?.output,
         dateDefault,
+        decimalDefault,
       );
       return ml /* js */ `
         import _internalResolver from "${absoluteSourcePath}";

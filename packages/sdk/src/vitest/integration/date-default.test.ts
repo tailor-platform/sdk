@@ -51,3 +51,8 @@ test("serializeDateFields formats a Temporal value of a field without `as` back 
     }),
   ).toEqual({ day: "2026-10-05", at: "2026-10-05T01:02:03Z" });
 });
+
+test("a field parsed in a user setup file that runs ahead of the SDK setup file is already a Temporal value", () => {
+  const parsed = (globalThis as { __parsedAtUserSetup?: { date: unknown } }).__parsedAtUserSetup;
+  expect(parsed?.date).toBeInstanceOf(Temporal.PlainDate);
+});

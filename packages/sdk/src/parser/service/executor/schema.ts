@@ -241,7 +241,9 @@ export const OperationSchema = z.union([
 ]);
 
 export const ExecutorSchema = z.strictObject({
-  name: z.string().describe("Executor name"),
+  name: resourceNameSchema.describe(
+    "Executor name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   description: z.string().optional().describe("Executor description"),
   disabled: z.boolean().optional().default(false).describe("Whether the executor is disabled"),
   trigger: TriggerSchema.describe("Event trigger configuration"),

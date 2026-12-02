@@ -6,7 +6,7 @@ import ts from "typescript";
 import { describe, expect, test, aroundEach } from "vitest";
 import { runMigrationSteps } from "#/vitest/migration-steps";
 import { createKyselyPGlite } from "#/vitest/pglite-kysely";
-import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
+import { DECIMAL_MIGRATION_FILE_VERSION, SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import { analyzeMigrationScriptSource, countUnresolvedTodos } from "./script-form";
 import {
   SCHEMA_FILE_NAME,
@@ -190,6 +190,47 @@ describe("template-generator", () => {
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
       expect(parsed.temporal).toBe(true);
+    });
+
+    test("records decimal: true in diff.json and writes it as a format version older SDKs refuse", async () => {
+      const result = await generateDataOnlyMigrationFiles({
+        diff: createMockMigrationDiff({ requiresMigrationScript: true }),
+        migrationsDir: tempDir,
+        migrationNumber: 1,
+        snapshot: createTestSnapshot({
+          Item: {
+            name: "Item",
+            pluralForm: "Items",
+            fields: { price: { type: "decimal", required: true } },
+          },
+        }),
+        decimal: true,
+      });
+
+      const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
+      expect(parsed.decimal).toBe(true);
+      expect(parsed.version).toBe(DECIMAL_MIGRATION_FILE_VERSION);
+      expect(await fs.readFile(result.dbTypesFilePath, "utf-8")).toContain("price: DecimalValue;");
+    });
+
+    test("keeps the baseline format version and records no decimal when decimal is off", async () => {
+      const result = await generateDataOnlyMigrationFiles({
+        diff: createMockMigrationDiff({ requiresMigrationScript: true }),
+        migrationsDir: tempDir,
+        migrationNumber: 1,
+        snapshot: createTestSnapshot({
+          Item: {
+            name: "Item",
+            pluralForm: "Items",
+            fields: { price: { type: "decimal", required: true } },
+          },
+        }),
+      });
+
+      const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
+      expect(parsed).not.toHaveProperty("decimal");
+      expect(parsed.version).toBe(SCHEMA_SNAPSHOT_VERSION);
+      expect(await fs.readFile(result.dbTypesFilePath, "utf-8")).toContain("price: string;");
     });
 
     test("records the date default in diff.json so the script keeps running with it", async () => {
@@ -735,6 +776,29 @@ describe("template-generator", () => {
         expect(order(script)).toEqual(["updateUserAddress"]);
         expect(script).not.toContain("Overwrites existing values");
       });
+
+      test("is written before a nested member rename that makes the member unique", () => {
+        const script = generateMigrationScript(
+          stepsDiff({
+            kind: "field_modified",
+            tableName: "User",
+            fieldName: "address",
+            before: {
+              type: "nested",
+              required: false,
+              fields: { zip: { type: "string", required: false } },
+            },
+            after: {
+              type: "nested",
+              required: false,
+              fields: { zipCode: { type: "string", required: false, unique: true } },
+            },
+            memberRenames: [{ previousPath: ["zip"], path: ["zipCode"] }],
+          }),
+        );
+
+        expect(noteBefore(script, "updateUserAddress")).toBe(true);
+      });
     });
 
     test("names a step change<N> when its descriptive name cannot be a step name", () => {
@@ -939,7 +1003,7 @@ describe("template-generator", () => {
         previousSnapshot,
         undefined,
         [],
-        true,
+        { temporal: true },
       );
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
@@ -954,7 +1018,7 @@ describe("template-generator", () => {
         previousSnapshot,
         undefined,
         [],
-        false,
+        { temporal: false },
         "temporal",
       );
       expect(JSON.parse(await fs.readFile(pinned.diffFilePath, "utf-8")).dateRepresentation).toBe(
@@ -986,15 +1050,9 @@ describe("template-generator", () => {
         ],
       });
 
-      const result = await generateDiffFiles(
-        diff,
-        tempDir,
-        1,
-        previousSnapshot,
-        undefined,
-        [],
-        true,
-      );
+      const result = await generateDiffFiles(diff, tempDir, 1, previousSnapshot, undefined, [], {
+        temporal: true,
+      });
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
       expect(parsed).not.toHaveProperty("temporal");
@@ -1161,10 +1219,78 @@ describe("template-generator", () => {
         }),
       );
       expect(countUnresolvedTodos(script, "migrate.ts")).toBe(3);
-      expect(script).toContain("User.address.geo.lat");
-      expect(script).toContain("User.address.geo.lng");
-      expect(script).toContain("User.address.geo.status");
-      expect(script).toContain('renameNestedMember(value, ["zip"], "zipCode")');
+      const copyPosition = script.indexOf('renameNestedMember(value, ["zip"], "zipCode")');
+      expect(copyPosition).toBeGreaterThan(-1);
+      for (const member of ["geo.lat", "geo.lng", "geo.status"]) {
+        expect(script.indexOf(`TODO("migrate User.address.${member}:`)).toBeGreaterThan(
+          copyPosition,
+        );
+      }
+    });
+
+    test("adds a duplicate-resolution TODO after the copy when a renamed member becomes unique", () => {
+      const script = generateMigrationScript(
+        createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_modified",
+              tableName: "User",
+              fieldName: "address",
+              before: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false } },
+              },
+              after: {
+                type: "nested",
+                required: false,
+                fields: { zipCode: { type: "string", required: false, unique: true } },
+              },
+              memberRenames: [{ previousPath: ["zip"], path: ["zipCode"] }],
+            },
+          ],
+          requiresMigrationScript: true,
+        }),
+      );
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      const copyPosition = script.indexOf('renameNestedMember(value, ["zip"], "zipCode")');
+      const todoPosition = script.indexOf(
+        'void TODO("migrate User.address.zipCode: Unique constraint added to field")',
+      );
+      expect(copyPosition).toBeGreaterThan(-1);
+      expect(todoPosition).toBeGreaterThan(copyPosition);
+    });
+
+    test("adds the same TODO without a copy when a member becomes unique in place", () => {
+      const script = generateMigrationScript(
+        createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_modified",
+              tableName: "User",
+              fieldName: "address",
+              before: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false } },
+              },
+              after: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false, unique: true } },
+              },
+            },
+          ],
+          requiresMigrationScript: true,
+        }),
+      );
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      expect(script).toContain(
+        'void TODO("migrate User.address.zip: Unique constraint added to field")',
+      );
+      expect(script).not.toContain("Copy renamed members");
     });
 
     test("should generate a batched copy script for nested member renames", async () => {
@@ -1295,6 +1421,38 @@ describe("template-generator", () => {
       );
       expect(copyPosition).toBeGreaterThan(-1);
       expect(dedupePosition).toBeGreaterThan(copyPosition);
+    });
+
+    test("adds a duplicate-resolution TODO after the copy when a member of a renamed field gains unique", async () => {
+      const { script } = await generateRenameFiles({
+        tableName: "User",
+        previousFieldName: "address",
+        fieldName: "place",
+        before: {
+          type: "nested",
+          required: false,
+          fields: {
+            zip: { type: "string", required: false },
+            price: { type: "decimal", required: false, scale: 3, unique: true },
+          },
+        },
+        after: {
+          type: "nested",
+          required: false,
+          fields: {
+            zip: { type: "string", required: false, unique: true },
+            price: { type: "decimal", required: false, scale: 2, unique: true },
+          },
+        },
+      });
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      const copyPosition = script.indexOf('eb.ref("address")');
+      const todoPosition = script.indexOf(
+        'void TODO("migrate User.place.zip: Unique constraint added to field")',
+      );
+      expect(copyPosition).toBeGreaterThan(-1);
+      expect(todoPosition).toBeGreaterThan(copyPosition);
     });
 
     test.each([
@@ -2998,6 +3156,29 @@ describe("template-generator", () => {
         "const db = createKyselyPGlite<Unmigrated<Database>>(pglite, { temporal: true });",
       );
       expect(script).toContain("tailor-runtime");
+    });
+
+    test("reads Decimal values from PGlite for a migration recorded as decimal", () => {
+      const script = generateMigrationPgliteTestScript(createMockMigrationDiff({ decimal: true }));
+
+      expect(script).toContain('import { Decimal } from "@tailor-platform/sdk/runtime";');
+      expect(script).toContain(
+        "const db = createKyselyPGlite<Unmigrated<Database>>(pglite, { decimal: Decimal });",
+      );
+    });
+
+    test("passes temporal and decimal together for a migration recorded as both", () => {
+      const script = generateMigrationPgliteTestScript(
+        createMockMigrationDiff({ temporal: true, decimal: true }),
+      );
+
+      expect(script).toContain(
+        "createKyselyPGlite<Unmigrated<Database>>(pglite, { temporal: true, decimal: Decimal });",
+      );
+    });
+
+    test("imports no Decimal for a migration that is not recorded as decimal", () => {
+      expect(generateMigrationPgliteTestScript(createMockMigrationDiff())).not.toContain("Decimal");
     });
 
     test("applies the recorded date representation before running a temporal-default migration", () => {
