@@ -10,9 +10,9 @@ import tagTemplate from "./tag.workflow.yml";
 // The release PR updates RELEASED_TEMPLATE_VERSION and the fingerprint below. When a PR changes
 // the renders, template-fingerprint.test.ts says when to set TEMPLATE_CHANGED_SINCE_RELEASE to
 // true and when to re-record the fingerprint.
-// Released template fingerprint: 2f897c74455f557ff9ae8802e317177d9af108b0e5251893989454ad69983226
-const RELEASED_TEMPLATE_VERSION = 34;
-const TEMPLATE_CHANGED_SINCE_RELEASE = true;
+// Released template fingerprint: 1a7774190bde28256fe92c4c9cfd63235e0952e0a9c114e41a7b1d5ddccc9dff
+const RELEASED_TEMPLATE_VERSION = 35;
+const TEMPLATE_CHANGED_SINCE_RELEASE = false;
 export const ACTIONS_SHA = "d4022ad9ea9d2b50f5c9c74dfa10a021960955f6";
 export const ACTIONS_VERSION = "v2.10.1";
 
