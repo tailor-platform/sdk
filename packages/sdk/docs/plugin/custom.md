@@ -453,7 +453,7 @@ import type {
 
 ## Replicating Generated Tables
 
-A plugin cannot call `.replication()` on a table it generates: if it does, commands that load TailorDB tables, such as `tailor generate`, fail with `PLUGIN_TABLE_INVALID`. Users choose which generated tables each replication copies, and which fields, in the replication's [`pluginTables`](../services/tailordb/replication.md#tables-that-plugins-generate). Document the tables your plugin generates and the fields users may want to leave out, such as personal data.
+A plugin cannot call `.replication()` on a table it generates: if it does, commands that load TailorDB tables, such as `tailor generate`, fail with `PLUGIN_TABLE_INVALID`. Those commands leave the source table's `.replication()` out of a generated table that spreads `context.table.metadata`, but when the source table has `.replication()`, a table built from a deep copy of the metadata keeps it and fails with the same error, so remove `replication` from the copy. Users choose which generated tables each replication copies, and which fields, in the replication's [`pluginTables`](../services/tailordb/replication.md#tables-that-plugins-generate). Document the tables your plugin generates and the fields users may want to leave out, such as personal data.
 
 ## getGeneratedTable Helper
 

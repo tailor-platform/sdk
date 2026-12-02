@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { definePlugins } from "#/configure/config/index";
 import { db } from "#/configure/services/tailordb/index";
+import {
+  unsafeAllowAllGqlPermission,
+  unsafeAllowAllTypePermission,
+} from "#/configure/services/tailordb/permission";
+import { TailorDBTypeSchema } from "#/parser/service/tailordb/schema";
 import { KyselyGeneratorID, kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import { getRawPluginTableName } from "#/plugin/guards";
 import { PluginManager } from "#/plugin/manager";
@@ -141,13 +146,35 @@ describe("PluginManager", () => {
     expect(manager.getPluginGeneratedExecutorsWithImportPath()).toHaveLength(1);
   });
 
-  test("preserves pluralForm and plugin attachments when extending tables", () => {
+  test("preserves every table metadata setting and plugin attachment when extending tables", () => {
     const manager = new PluginManager();
     const original = db
       .table(["Person", "People"], {
         name: db.string(),
+        email: db.string(),
+        note: db.string({ optional: true }),
       })
-      .features({ aggregation: true });
+      .description("A person")
+      .files({ avatar: "profile image" })
+      .features({
+        aggregation: true,
+        bulkUpsert: true,
+        gqlOperations: "query",
+        publishEvents: true,
+      })
+      .permission(unsafeAllowAllTypePermission)
+      .gqlPermission(unsafeAllowAllGqlPermission)
+      .indexes({ name: "person_name_email", fields: ["name", "email"], unique: true })
+      .hooks({ create: () => ({ note: "created" }) })
+      .validate(({ newRecord }, issues) => {
+        if (newRecord.name === "") {
+          issues("name", "name is required");
+        }
+      })
+      .replication(
+        { targets: ["analytics"], excludeFields: ["email"] },
+        { targets: ["lake"], includeFields: ["name"] },
+      );
     // "test-plugin" has no PluginConfigs entry, which .plugin() now rejects at
     // the type level; the runtime call is still valid for this test's purpose.
     // @ts-expect-error "test-plugin" is not a registered plugin id
@@ -155,36 +182,15 @@ describe("PluginManager", () => {
 
     const extended = manager.extendTable({
       originalTable: original,
-      extendFields: {
-        age: db.int(),
-      },
-      pluginId: "extender",
-    });
-
-    expect(extended.metadata.settings?.pluralForm).toBe("People");
-    expect(extended.metadata.settings?.aggregation).toBe(true);
-    expect(extended.plugins).toEqual([{ pluginId: "test-plugin", config: { enabled: true } }]);
-  });
-
-  test("preserves table-level hooks and validate when extending tables", () => {
-    const manager = new PluginManager();
-    const original = db
-      .table("Order", { name: db.string(), note: db.string({ optional: true }) })
-      .hooks({ create: () => ({ note: "created" }) })
-      .validate(({ newRecord }, issues) => {
-        if (newRecord.name === "") {
-          issues("name", "name is required");
-        }
-      });
-
-    const extended = manager.extendTable({
-      originalTable: original,
       extendFields: { age: db.int() },
       pluginId: "extender",
     });
 
-    expect(extended.metadata.typeHook).toBe(original.metadata.typeHook);
-    expect(extended.metadata.typeValidate).toBe(original.metadata.typeValidate);
+    expect(Object.keys(original.metadata).toSorted()).toEqual(
+      TailorDBTypeSchema.shape.metadata.keyof().options.toSorted(),
+    );
+    expect(extended.metadata).toEqual(original.metadata);
+    expect(extended.plugins).toEqual([{ pluginId: "test-plugin", config: { enabled: true } }]);
   });
 
   test("rejects an extended field name that collides with an existing .files() key", () => {
