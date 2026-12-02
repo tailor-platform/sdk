@@ -302,7 +302,13 @@ export function formatExecutorChangeEntries(
   );
 }
 
-function resolverNamespacesDefining(
+/**
+ * Find the resolver namespaces of a config that define a resolver.
+ * @param application - Services the config defines
+ * @param resolverName - Name of the resolver
+ * @returns The namespaces, in config order
+ */
+export function resolverNamespacesDefining(
   application: Readonly<Pick<ConfigServices, "resolverServices">>,
   resolverName: string,
 ): string[] {
