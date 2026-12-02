@@ -210,5 +210,40 @@ describe("buildConfigGraph with external services", () => {
     ]);
     expect(graph.nodes.filter((n) => n.id === "tailordb:shared-db")).toHaveLength(1);
     expect(graph.nodes.find((n) => n.id === "resolverNamespace:api")?.attrs).toBeUndefined();
+    expect(
+      graph.edges.filter(
+        (e) => e.from === "application:external-services" && e.relation === "auth",
+      ),
+    ).toEqual([
+      {
+        from: "application:external-services",
+        to: "auth:corp-auth",
+        relation: "auth",
+        origin: "config",
+      },
+    ]);
   }, 120_000);
+
+  test("an AI gateway without an Auth namespace uses the external Auth", () => {
+    const application = {
+      name: "gateway-app",
+      config: { auth: { name: "corp-auth", external: true } },
+      staticWebsiteServices: [],
+      subgraphs: [{ Type: "auth", Name: "corp-auth" }],
+      aiGatewayServices: [{ name: "assistant" }],
+      idpServices: [],
+      tailorDBServices: [],
+      externalTailorDBNamespaces: [],
+      authServices: [],
+      resolverServices: [],
+      secrets: [],
+    } as unknown as Application;
+    const authEdges = buildConfigGraph(application, "/app")
+      .edges.filter((e) => e.relation === "auth")
+      .map((e) => [e.from, e.to]);
+    expect(authEdges).toEqual([
+      ["application:gateway-app", "auth:corp-auth"],
+      ["aiGateway:assistant", "auth:corp-auth"],
+    ]);
+  });
 });

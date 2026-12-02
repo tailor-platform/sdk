@@ -98,8 +98,13 @@ export function buildConfigGraph(
   addOrigins(appId, application.config.cors);
 
   const auth = application.authServices.length === 1 ? application.authServices[0] : undefined;
-  const authIdOf = (namespace: string | undefined) =>
-    namespace !== undefined ? nodeId("auth", namespace) : auth && nodeId("auth", auth.config.name);
+  const authNamespace =
+    auth?.config.name ??
+    (application.authServices.length === 0 ? application.config.auth?.name : undefined);
+  const authIdOf = (namespace: string | undefined) => {
+    const name = namespace ?? authNamespace;
+    return name !== undefined ? nodeId("auth", name) : undefined;
+  };
   const machineUserAuths = application.authServices.map(({ config }) => ({
     name: config.name,
     machineUsers: Object.keys(config.machineUsers ?? {}),
@@ -139,7 +144,8 @@ export function buildConfigGraph(
       localServiceIds.add(id);
     }
   }
-  if (auth) addEdge(appId, nodeId("auth", auth.config.name), "auth");
+  const appAuthId = authIdOf(undefined);
+  if (appAuthId !== undefined) addEdge(appId, appAuthId, "auth");
 
   for (const gateway of application.aiGatewayServices) {
     const id = addNode("aiGateway", [gateway.name]);
