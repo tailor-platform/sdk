@@ -20,28 +20,54 @@ interface LatestAnalysis {
   latest(): Promise<AppGraph>;
 }
 
+function shutDownError(): Error {
+  return new Error("Architecture analysis stopped because the server is shutting down.");
+}
+
+function settleOnAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(shutDownError());
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /**
  * Keep the result of the most recently requested analysis, running one at a time. A
  * refresh during a run queues a single rerun that starts once the run settles, and the
  * superseded result is dropped, so a request never gets output older than its change.
- * @param analyze - Runs one analysis
+ * Once `signal` aborts, the running analysis gets an aborted signal, no analysis starts
+ * again, and requests reject.
+ * @param analyze - Runs one analysis, stopping when the signal it gets aborts
  * @param onResult - Called with each settled result that has no rerun queued behind it
+ * @param signal - Shutdown signal
  * @returns The analysis holder
  */
 export function createLatestAnalysis(
-  analyze: () => Promise<AppGraph>,
+  analyze: (signal?: AbortSignal) => Promise<AppGraph>,
   onResult: (result: AnalysisResult) => void = () => {},
+  signal?: AbortSignal,
 ): LatestAnalysis {
   let current: Promise<AnalysisResult> | undefined;
   let running = false;
   let rerunPending = false;
+  const stopped = () => signal?.aborted === true;
   const run = async (): Promise<AnalysisResult> => {
     for (;;) {
       let result: AnalysisResult;
       try {
-        result = { graph: await analyze() };
+        result = { graph: await analyze(signal) };
       } catch (error) {
         result = { error: error instanceof Error ? error : new Error(String(error)) };
+      }
+      if (stopped()) {
+        running = false;
+        return { error: shutDownError() };
       }
       if (!rerunPending) {
         running = false;
@@ -56,6 +82,7 @@ export function createLatestAnalysis(
     }
   };
   const refresh = () => {
+    if (stopped()) return;
     if (running) {
       rerunPending = true;
       return;
@@ -66,10 +93,11 @@ export function createLatestAnalysis(
   return {
     refresh,
     async latest() {
+      if (stopped()) throw shutDownError();
       if (!current) refresh();
       for (;;) {
         const waiting = current!;
-        const result = await waiting;
+        const result = await settleOnAbort(waiting, signal);
         if (waiting !== current) continue;
         if ("error" in result) throw result.error;
         return result.graph;
@@ -178,7 +206,11 @@ export const architectureServeCommand = defineAppCommand({
     const { config } = await loadConfig(args.config);
     const projectDir = path.dirname(path.resolve(config.path));
     const analysis = createLatestAnalysis(
-      () => analyzeInChildProcess(args.config ? { configPath: args.config } : {}),
+      (signal) =>
+        analyzeInChildProcess({
+          ...(args.config ? { configPath: args.config } : {}),
+          ...(signal ? { signal } : {}),
+        }),
       (result) => {
         if ("graph" in result) {
           logger.success("Analyzed the architecture.", { mode: "stream" });
@@ -187,6 +219,7 @@ export const architectureServeCommand = defineAppCommand({
           logger.error(result.error.message);
         }
       },
+      args.$signal,
     );
     analysis.refresh();
 

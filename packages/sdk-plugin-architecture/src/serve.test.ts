@@ -124,6 +124,83 @@ describe("createLatestAnalysis", () => {
     expect((await waiting).app.name).toBe("rerun");
     expect(reported).toEqual(["rerun"]);
   });
+
+  test("shutdown aborts the running analysis, drops the pending rerun and settles waiters", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const reported: string[] = [];
+      const signals: (AbortSignal | undefined)[] = [];
+      const run = deferred<AppGraph>();
+      const shutdown = new AbortController();
+      const analysis = createLatestAnalysis(
+        (signal) => {
+          signals.push(signal);
+          signal?.addEventListener("abort", () => run.reject(signal.reason), { once: true });
+          return run.promise;
+        },
+        (result) => reported.push("graph" in result ? result.graph.app.name : result.error.message),
+        shutdown.signal,
+      );
+      analysis.refresh();
+      const waiting = analysis.latest();
+      analysis.refresh();
+
+      shutdown.abort();
+
+      await expect(waiting).rejects.toThrow("shutting down");
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(true);
+      analysis.refresh();
+      await expect(analysis.latest()).rejects.toThrow("shutting down");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(signals).toHaveLength(1);
+      expect(reported).toEqual([]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a waiting request settles at shutdown even if the analysis ignores the signal", async () => {
+    const run = deferred<AppGraph>();
+    let calls = 0;
+    const shutdown = new AbortController();
+    const analysis = createLatestAnalysis(
+      () => {
+        calls += 1;
+        return run.promise;
+      },
+      () => {},
+      shutdown.signal,
+    );
+    const waiting = analysis.latest();
+    analysis.refresh();
+
+    shutdown.abort();
+    await expect(waiting).rejects.toThrow("shutting down");
+    run.resolve(graphNamed("late"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calls).toBe(1);
+  });
+
+  test("refresh after shutdown does not start an analysis", async () => {
+    let calls = 0;
+    const shutdown = new AbortController();
+    shutdown.abort();
+    const analysis = createLatestAnalysis(
+      async () => {
+        calls += 1;
+        return graphNamed("never");
+      },
+      () => {},
+      shutdown.signal,
+    );
+    analysis.refresh();
+    await expect(analysis.latest()).rejects.toThrow("shutting down");
+    expect(calls).toBe(0);
+  });
 });
 
 describe("watchIgnored", () => {
