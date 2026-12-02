@@ -134,10 +134,11 @@ TAILOR_DEPLOY_BUILD_ONLY=true tailor deploy
 ```
 
 `deploy` then loads the configuration and the definition files it names, writes `tailor.d.ts` and
-the files that plugins generate, bundles the functions, and exits without changing a workspace. It
-exits non-zero when a definition is invalid or a function cannot be bundled. It does not plan or
-validate the deploy, does not bundle or check migration scripts, and does not run deploy plugins,
-and references to static website URLs stay unresolved in the bundles.
+the tables, resolvers, and executors that plugins generate, bundles the functions, and exits without
+changing a workspace. Run `tailor generate` first when the functions import other generated files,
+such as Kysely types. The command exits non-zero when a definition is invalid or a function cannot
+be bundled. It does not plan or validate the deploy, does not bundle or check migration scripts, and
+does not run deploy plugins, and references to static website URLs stay unresolved in the bundles.
 
 `true`, `t`, `yes`, `y`, `on`, and `1` turn it on, in any letter case. With any other value,
 `deploy` deploys.

@@ -1,5 +1,5 @@
 ---
-description: "Call Tailor Platform runtime APIs such as secrets, IdP, workflows, execution context, auth connections, character encodings (iconv), file uploads, AI Gateway, and logging from your functions with typed imports from @tailor-platform/sdk/runtime."
+description: "Call Tailor Platform runtime APIs such as secrets, IdP, workflows, execution context, auth connections, character encodings (iconv), file uploads, AI Gateway, sandboxes, and logging from your functions with typed imports from @tailor-platform/sdk/runtime."
 ---
 
 # Runtime API

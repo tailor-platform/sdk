@@ -38,8 +38,9 @@ pnpm check
 # Check the CLI documentation and the tailor skill's docs page list
 pnpm -C packages/sdk docs:check
 
-# Update the CLI documentation and the tailor skill's docs page list
+# Update the CLI documentation and the tailor skill's docs page list, and copy the skill to skills/
 pnpm -C packages/sdk docs:update
+bash .github/scripts/sync-skills.sh
 ```
 
 ## Structure

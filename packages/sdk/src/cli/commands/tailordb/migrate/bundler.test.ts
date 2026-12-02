@@ -770,15 +770,42 @@ describe("bundleMigrationScriptOfAnyForm", () => {
     expect(record.sql).toEqual(["begin", 'select * from "User"', "commit"]);
   });
 
-  test("reports why a CommonJS script cannot be bundled", async () => {
-    const scriptPath = path.join(testDir, "migrate.cjs");
-    fs.writeFileSync(
-      scriptPath,
-      'const missing = require("./missing");\nexports.main = async () => missing();\n',
-    );
+  test.each([
+    {
+      problem: "an unresolved require",
+      files: {
+        "migrate.cjs": 'const x = require("./missing");\nexports.main = async () => x();\n',
+      },
+      message: /Could not resolve '\.\/missing'/,
+    },
+    {
+      problem: "a missing export of an imported module",
+      files: {
+        "migrate.cjs": 'const { x } = require("./helper.mjs");\nexports.main = async () => x();\n',
+        "helper.mjs": 'import { missing } from "./values.mjs";\nexport const x = () => missing;\n',
+        "values.mjs": "export const other = 1;\n",
+      },
+      message: /"missing" is not exported by/,
+    },
+  ])(
+    "reports why a CommonJS script with $problem cannot be bundled",
+    async ({ files, message }) => {
+      for (const [name, source] of Object.entries(files)) {
+        fs.writeFileSync(path.join(testDir, name), source);
+      }
+
+      await expect(
+        bundleMigrationScriptOfAnyForm(path.join(testDir, "migrate.cjs"), "main-db", 3),
+      ).rejects.toThrow(message);
+    },
+  );
+
+  test("reports a script that exports neither main nor steps", async () => {
+    const scriptPath = path.join(testDir, "migrate.mjs");
+    fs.writeFileSync(scriptPath, "export const other = 1;\n");
 
     await expect(bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3)).rejects.toThrow(
-      /Could not resolve '\.\/missing'/,
+      /it must export either `main` or `steps`/,
     );
   });
 
