@@ -138,6 +138,24 @@
       "matchManagers": ["npm"],
       "matchPackageNames": ["rolldown", "rolldown-plugin-dts", "tsdown"],
       "groupName": "rolldown"
+    },
+    {
+      "description": "Group lines-db with its studio UI (@lines-db/studio reads lines-db's data, so versions must stay in sync)",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["lines-db", "@lines-db/*"],
+      "groupName": "lines-db"
+    },
+    {
+      "description": "Group enlumine packages (graphql, sql, terminal are released in lockstep)",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@enlumine/*"],
+      "groupName": "@enlumine"
+    },
+    {
+      "description": "Group React runtime with its type packages",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "react"
     }
   ]
 }

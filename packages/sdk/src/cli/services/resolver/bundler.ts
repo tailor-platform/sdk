@@ -10,7 +10,6 @@ import {
 } from "#/cli/shared/runtime-exprs";
 import ml from "#/utils/multiline";
 import { loadResolver } from "./loader";
-import type { AllowedRuntimeGlobals } from "#/configure/config/types";
 import type { Resolver } from "#/types/resolver.generated";
 
 interface ResolverInfo {
@@ -30,8 +29,6 @@ export interface BundleResolversOptions extends FunctionBundleSettings {
   baseDir: string;
   /** The namespace's `defaultPermission`, applied to resolvers declaring none */
   defaultPermission?: Resolver["permission"] | undefined;
-  /** Globals each installed package may reference */
-  allowedRuntimeGlobals?: AllowedRuntimeGlobals | undefined;
 }
 
 /**

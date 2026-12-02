@@ -1,5 +1,15 @@
 # @tailor-platform/sdk-plugin-setup
 
+## 0.20.1
+
+### Patch Changes
+
+- [#3328](https://github.com/tailor-platform/sdk/pull/3328) [`8273b0e`](https://github.com/tailor-platform/sdk/commit/8273b0e0b0649d37cf12c4630eaaf7b262989746) Thanks [@dqn](https://github.com/dqn)! - The workflows `tailor setup ci` generates now check the GitHub secrets and variables each job reads before using them. When a required one is empty, a `tailor-env-check` step fails the job with one error that names every empty entry and points to `tailor setup ci env --check` and `tailor setup ci env`, instead of the job failing later with a message that differs per entry. In the deploy, plan, preview, preview cleanup, and migration test jobs, it also prints the output of `tailor setup ci env --environment <environment>` in its log. The plan job and the autofix workflow's agent job only warn, and empty optional entries are listed in the log without failing. The step receives only whether each entry is set, never its value.
+  
+  This release also raises the workflow template version, so `tailor setup check` reports a template-version finding for existing workflows until you run `tailor setup update`. With `TAILOR_PLATFORM_FAIL_ON_DRIFT` set to `true`, the drift check fails until then.
+- Updated dependencies [[`58cd6e7`](https://github.com/tailor-platform/sdk/commit/58cd6e7ad7ba5c8c2a07047470c4931bd137ccde), [`55b6e86`](https://github.com/tailor-platform/sdk/commit/55b6e86d853b747a35b10d4e5b5358c38d7ad332), [`bb99cda`](https://github.com/tailor-platform/sdk/commit/bb99cda7e3fe5f72f11de2237a3e05b78dad6637), [`c760da1`](https://github.com/tailor-platform/sdk/commit/c760da1328733ff6ff21301f1a8d254fce36faf0), [`3fd7c58`](https://github.com/tailor-platform/sdk/commit/3fd7c588c4de6fd2903beb412057a6b544650718), [`ae75361`](https://github.com/tailor-platform/sdk/commit/ae75361b2cf34918b9b5bb640cde2c59a07444f4), [`0cf785d`](https://github.com/tailor-platform/sdk/commit/0cf785daa1f3da45a3f9f13c926f109ecba3f9df), [`cdd63e8`](https://github.com/tailor-platform/sdk/commit/cdd63e837b9531028f8e81e94074b345bb96daf0), [`da9a274`](https://github.com/tailor-platform/sdk/commit/da9a274c01cfdda457b2e61fd99f6ef3818a40a5), [`05fc3ef`](https://github.com/tailor-platform/sdk/commit/05fc3efa1e74213ae8010eae12c5d49edf8a8cfb), [`8273b0e`](https://github.com/tailor-platform/sdk/commit/8273b0e0b0649d37cf12c4630eaaf7b262989746), [`004deba`](https://github.com/tailor-platform/sdk/commit/004debafa4b5bb5dfe79fccbb4a957f15e20ba56), [`28185db`](https://github.com/tailor-platform/sdk/commit/28185db6c46f878f92a76eadfe221cf529002708), [`bdf862c`](https://github.com/tailor-platform/sdk/commit/bdf862c12c9a516780f34738e3f9a9d3f720b395), [`8360ec9`](https://github.com/tailor-platform/sdk/commit/8360ec91ad10b335fec9b812fe418e3d82f0b7fc), [`bdf862c`](https://github.com/tailor-platform/sdk/commit/bdf862c12c9a516780f34738e3f9a9d3f720b395)]:
+  - @tailor-platform/sdk@2.50.0
+
 ## 0.20.0
 
 ### Minor Changes

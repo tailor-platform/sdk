@@ -1,6 +1,6 @@
-import { logger } from "@tailor-platform/sdk/cli";
+import { errorToJson, logger } from "@tailor-platform/sdk/cli";
+import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { setupAutofix, type AutofixSetupInputs, type AutofixSetupOptions } from "./autofix";
-import { locatedMessage } from "./error-message";
 import {
   setupTarget,
   type BranchSetupInputs,
@@ -157,14 +157,13 @@ export type UpdateOptions = Omit<SetupRun, "loadConfigName">;
 // and importing it would make this plugin require a newer SDK.
 function failureSummary(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
-  const { details, suggestion } = error as { details?: unknown; suggestion?: unknown };
+  const { message, suggestion } = envelopeText(error, errorToJson);
+  const { details } = error as { details?: unknown };
   const labelled = (label: string, value: unknown) =>
     typeof value === "string" && value.length > 0 ? [`${label}: ${value}`] : [];
-  return [
-    locatedMessage(error),
-    ...labelled("Details", details),
-    ...labelled("Suggestion", suggestion),
-  ].join("\n");
+  return [message, ...labelled("Details", details), ...labelled("Suggestion", suggestion)].join(
+    "\n",
+  );
 }
 
 /**

@@ -5,7 +5,7 @@ import {
   TailorDBReplicationsSchema,
   TailorDBTypeReplicationSchema,
 } from "../tailordb-replication/schema";
-import { relationTypesKeys } from "./relation";
+import { relationTypes } from "./relation";
 import type { TailorDBFieldOutput } from "#/parser/service/tailordb/types";
 
 /**
@@ -99,7 +99,7 @@ export const DBFieldMetadataSchema = z.strictObject({
   default: z.unknown().optional().describe("Default value for the field on create"),
 });
 
-const RelationTypeSchema = z.enum(relationTypesKeys);
+const RelationTypeSchema = z.enum(relationTypes);
 
 export const RawRelationConfigSchema = z.strictObject({
   type: RelationTypeSchema.describe("Relation cardinality type"),

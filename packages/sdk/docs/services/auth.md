@@ -112,6 +112,8 @@ userProfile: {
 },
 ```
 
+`deploy` and `generate` stop when the table is not defined in its namespace, whether `namespace` names it or it is auto-resolved. A namespace declared `external: true`, or one your `db` configuration does not declare, is not checked. The same check applies to `tenantProvider`'s `namespace` and `type`.
+
 `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting the table while `userProfile` still names it, including when another application's config defines the table. The same holds for the table that `tenantProvider` or a SCIM resource names.
 
 **usernameField**: The field in the TailorDB table used as the username. This field must have a unique constraint (`.unique()`) since it is used to uniquely identify users.
@@ -156,12 +158,10 @@ body: (context) => {
   const [organizationId, teamId] = context.caller?.attributeList ?? [];
 },
 
-// In TailorDB hooks
-.hooks({
-  field: {
-    create: ({ invoker }) => invoker?.attributeList[0] ?? null, // First UUID from list
-  },
-})
+// In a TailorDB field hook
+organizationId: db.uuid({ optional: true }).hooks({
+  create: ({ invoker }) => invoker?.attributeList[0] ?? null, // First UUID from list
+}),
 ```
 
 ## Machine User Attributes (without userProfile)
@@ -218,6 +218,22 @@ machineUsers: {
 body: (context) => {
   const role = context.caller?.attributes.role;
 },
+
+// In a TailorDB field hook
+category: db.string({ optional: true }).hooks({
+  create: ({ input, invoker }) => input ?? (invoker?.attributes.role === "ADMIN" ? "default" : null),
+}),
+
+// In a TailorDB table validator
+.validate(({ newRecord, oldRecord, invoker }, issues) => {
+  if (
+    newRecord.status === "APPROVED" &&
+    oldRecord?.status !== "APPROVED" &&
+    invoker?.attributes.role !== "ADMIN"
+  ) {
+    issues("status", "Only admins can approve");
+  }
+})
 ```
 
 **attributeList**: Values for fields enabled in `userProfile.attributeList`. Must be an array of valid UUIDs in the same order as declared in userProfile:
@@ -248,21 +264,6 @@ These values are accessible via the runtime principal's `attributeList`:
 body: (context) => {
   const [organizationId, teamId] = context.caller?.attributeList ?? [];
 },
-
-// In TailorDB hooks
-.hooks({
-  field: {
-    create: ({ invoker }) => invoker?.attributes.role === "ADMIN" ? "default" : null,
-  },
-})
-
-// In TailorDB validate
-.validate({
-  field: [
-    ({ invoker }) => invoker?.attributes.role === "ADMIN",
-    "Only admins can set this field",
-  ],
-})
 ```
 
 Machine users are useful for:
@@ -465,7 +466,7 @@ scim: {
 
 - **machineUserName**: The machine user that SCIM requests run as. List it in [`machineUsers`](#machine-users) of the same `defineAuth()`, since `deploy` deletes the machine users that `machineUsers` does not list.
 - **authorization**: `"oauth2"` uses that machine user's client credentials; `"bearer"` uses a static token in the Secret Manager secret that `bearerSecret: { vaultName, secretKey }` names.
-- **resources**: Each entry maps SCIM attributes onto a TailorDB table. `deploy` accepts a `tailorDBType` that names no table, so check the names yourself. `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting a table while an entry still names it.
+- **resources**: Each entry maps SCIM attributes onto a TailorDB table. `deploy` and `generate` stop when `tailorDBNamespace` does not define `tailorDBType`. A namespace declared `external: true`, or one your `db` configuration does not declare, is not checked, so check those names yourself. `deploy` and `remove` stop with `SERVICE_IN_USE` instead of deleting a table while an entry still names it.
 
 Removing `scim`, or an entry of `resources`, deletes it on the next `deploy`. See the [SCIM Provisioning guide](https://docs.tailor.tech/guides/auth/scim) for attribute types, path expressions, and the endpoint URL.
 
@@ -612,6 +613,8 @@ export const auth = defineAuth("my-auth", {
 **handler**: An async function that receives `{ claims, idpConfigName, env }` and is called before each login. `claims` contains the token claims from the identity provider, `idpConfigName` is the name of the IdP configuration used for authentication, and `env` exposes the environment variables defined in `defineConfig({ env })` (the same values available via `context.env` in resolvers).
 
 **invoker**: The machine user whose permissions are used to execute the hook. Must reference a machine user defined in the same auth configuration.
+
+The hook is bundled together with your whole `tailor.config.ts`, so the config must not reference Node-only globals such as `process` outside a `typeof` check. `tailor deploy` fails with `FORBIDDEN_RUNTIME_GLOBAL` otherwise. See [Node-only globals](../configuration.md#node-only-globals).
 
 ### Federated identity claims
 

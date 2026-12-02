@@ -5,26 +5,16 @@ import {
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
 import { planAIGateway } from "./aigateway";
-import { applicationOwner, buildMetaRequest } from "./label";
+import { applicationOwner } from "./label";
 import type { Application } from "#/cli/services/application";
 import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AIGatewaySchema } from "@tailor-platform/tailor-proto/aigateway_resource_pb";
 
-vi.mock("./label", async (importOriginal) => {
-  const original = await importOriginal<Record<string, unknown>>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:aigateway:gateway-a",
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 vi.mock("./change-set", async (importOriginal) => importOriginal());
 
@@ -121,12 +111,11 @@ describe("planAIGateway", () => {
       },
     ]);
     const desiredLabels = { "sdk-name": appName, "sdk-version": sdkVersion, "sdk-app-id": "app-1" };
-    vi.mocked(buildMetaRequest).mockImplementationOnce(async ({ trn }) => ({
-      trn,
-      labels: desiredLabels,
-    }));
 
-    const result = await planAIGateway(createContext(client));
+    const result = await planAIGateway({
+      ...createContext(client),
+      owner: applicationOwner({ name: appName, id: "1" }),
+    });
 
     expect(result.changeSet.updates).toEqual([]);
     expect(result.changeSet.unchanged).toEqual([

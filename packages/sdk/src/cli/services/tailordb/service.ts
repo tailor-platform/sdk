@@ -66,6 +66,21 @@ export interface CreateTailorDBServiceParams {
 }
 
 /**
+ * List the namespaces whose loaded tables include a table.
+ * @param tailorDBServices - TailorDB services, after `loadTypes()`
+ * @param tableName - Name of the table
+ * @returns Namespaces that define the table, in the order of `tailorDBServices`
+ */
+export function tailorDBNamespacesDefining(
+  tailorDBServices: ReadonlyArray<Pick<TailorDBService, "namespace" | "types">>,
+  tableName: string,
+): string[] {
+  return tailorDBServices
+    .filter((service) => Object.hasOwn(service.types, tableName))
+    .map((service) => service.namespace);
+}
+
+/**
  * Creates a new TailorDBService instance.
  * @param params - Parameters for creating the service
  * @returns A new TailorDBService instance

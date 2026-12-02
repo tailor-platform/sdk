@@ -22,18 +22,6 @@ const remoteCheckpoint = vi.hoisted(() => ({
   historyId: null as string | null,
 }));
 
-vi.mock("../label", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("../label")>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:tailordb:test-ns",
-      labels: {},
-    })),
-  };
-});
-
 vi.mock("../change-set", async (importOriginal) => {
   // eslint-disable-next-line @typescript-eslint/consistent-type-imports
   const original = await importOriginal<typeof import("../change-set")>();

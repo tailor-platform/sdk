@@ -76,6 +76,15 @@ describe("omitSourcesContent", () => {
     expect(result.sourcesContent).toEqual([null, "plain source", "app source"]);
   });
 
+  test("keeps the content of a source whose path is null", () => {
+    const map = createMap();
+    map.sources = [null, PNPM_PLAIN, APP];
+
+    const result = omitSourcesContent({ map, keep: [] });
+
+    expect(result.sourcesContent).toEqual(["scoped source", null, "app source"]);
+  });
+
   test("never drops the content of a source outside node_modules", () => {
     const result = omitSourcesContent({ map: createMap(), keep: [] });
 
@@ -170,6 +179,20 @@ describe("omitProjectSourcesContent", () => {
     });
 
     expect(result.sourcesContent).toEqual([null, null, "plain source"]);
+  });
+
+  test("keeps the content of a source whose path is null", () => {
+    const map = createProjectMap();
+    map.sources = [null, "src/generated/types.ts"];
+    map.sourcesContent = ["anonymous source", "generated source"];
+
+    const result = omitProjectSourcesContent({
+      map,
+      projectSources: { root: sourcesDir, exclude: ["src/generated/**"] },
+      sourcesDir,
+    });
+
+    expect(result.sourcesContent).toEqual(["anonymous source", null]);
   });
 
   test("returns the input map itself when no rule is given", () => {

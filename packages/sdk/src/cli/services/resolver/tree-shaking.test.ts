@@ -2,26 +2,25 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
-import { bundleResolvers } from "./bundler";
+import { bundleResolver } from "./test-helpers/resolver-bundle";
+import type { TreeshakeOptions } from "#/configure/config/types";
 
 interface BundleResolverOptions {
   /** Extra project files, keyed by path relative to the project root */
   files?: Record<string, string>;
-  bundleTreeshake?: Parameters<typeof bundleResolvers>[0]["bundleTreeshake"];
+  bundleTreeshake?: TreeshakeOptions;
 }
 
 async function bundleResolverWith(prelude: string, options: BundleResolverOptions = {}) {
   using tmp = tempCwd("sdk-tree-shaking-");
-  const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-  fs.mkdirSync(scopeDir, { recursive: true });
-  fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
   for (const [name, content] of Object.entries(options.files ?? {})) {
     fs.mkdirSync(path.dirname(path.join(tmp.dir, name)), { recursive: true });
     fs.writeFileSync(path.join(tmp.dir, name), content);
   }
-  fs.writeFileSync(
-    path.join(tmp.dir, "resolver.mjs"),
-    `
+  const { code } = await bundleResolver({
+    mode: "production",
+    dir: tmp.dir,
+    source: `
     import { createResolver, db, t } from "@tailor-platform/sdk";
     ${prelude}
     export default createResolver({
@@ -32,16 +31,9 @@ async function bundleResolverWith(prelude: string, options: BundleResolverOption
       output: t.int(),
     });
   `,
-  );
-
-  return (
-    await bundleResolvers({
-      namespace: "treeshake",
-      files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-      baseDir: tmp.dir,
-      bundleTreeshake: options.bundleTreeshake,
-    })
-  ).get("add")!;
+    bundleTreeshake: options.bundleTreeshake,
+  });
+  return code;
 }
 
 describe("resolver bundle tree-shaking", () => {

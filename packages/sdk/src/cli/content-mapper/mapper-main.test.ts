@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
+import { linkSdk } from "#/cli/shared/test-helpers/consumer-project";
 
 const mapperEntry = fileURLToPath(
   new URL("../../../dist/cli/content-mapper/mapper-main.mjs", import.meta.url),
@@ -404,11 +405,7 @@ import { stage } from "@acme/shared";
 export default defineConfig({ name: "app", env: { stage } });
 `,
       );
-      fs.mkdirSync(path.join(dir, "node_modules", "@tailor-platform"), { recursive: true });
-      fs.symlinkSync(
-        fileURLToPath(new URL("../../..", import.meta.url)),
-        path.join(dir, "node_modules", "@tailor-platform", "sdk"),
-      );
+      linkSdk(dir);
       const mapper = startMapper();
       const typesOf = async () => {
         await open(mapper, dir);

@@ -5,7 +5,7 @@ import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { planIdP } from "./idp";
-import { applicationOwner, buildMetaRequest } from "./label";
+import { applicationOwner, resourceTrn } from "./label";
 import type { Application } from "#/cli/services/application";
 import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanContext } from "./types";
@@ -18,19 +18,9 @@ import type {
   IdPUserAuthPolicySchema,
 } from "@tailor-platform/tailor-proto/idp_resource_pb";
 
-vi.mock("./label", async (importOriginal) => {
-  const original = await importOriginal<Record<string, unknown>>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:idp:idp-a",
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 vi.mock("./change-set", async (importOriginal) => importOriginal());
 
@@ -223,7 +213,7 @@ describe("planIdP", () => {
   });
 
   test("labels a workspace IdP with the applications that list it", async () => {
-    await planIdP({
+    const result = await planIdP({
       ...createContext(createMockClient({ services: [], clients: {} })),
       owner: { kind: "workspace" },
       applications: [
@@ -243,12 +233,12 @@ describe("planIdP", () => {
       ],
     });
 
-    expect(buildMetaRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        trn: expect.stringMatching(/:idp:idp-a$/),
-        onApps: ["shop", "admin"],
-      }),
-    );
+    const [create] = result.changeSet.service.creates;
+    expect(create!.metaRequest).toMatchObject({
+      trn: resourceTrn(workspaceId, "idp", "idp-a"),
+      labels: { "sdk-on-app-shop": "", "sdk-on-app-admin": "" },
+    });
+    expect(create!.metaRequest.labels).not.toHaveProperty("sdk-on-app-landing");
   });
 
   test("refreshes the labels of an unchanged idp service whose SDK labels differ", async () => {
@@ -257,12 +247,11 @@ describe("planIdP", () => {
       clients: defaultIdpClients,
     });
     const desiredLabels = { "sdk-name": appName, "sdk-version": sdkVersion, "sdk-app-id": "app-1" };
-    vi.mocked(buildMetaRequest).mockImplementationOnce(async ({ trn }) => ({
-      trn,
-      labels: desiredLabels,
-    }));
 
-    const result = await planIdP(createContext(client));
+    const result = await planIdP({
+      ...createContext(client),
+      owner: applicationOwner({ name: appName, id: "1" }),
+    });
 
     expect(result.changeSet.service.updates).toEqual([]);
     expect(result.changeSet.service.unchanged).toEqual([

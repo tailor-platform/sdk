@@ -51,6 +51,8 @@ export interface FunctionBundleSettings {
   bundleLogLevel?: LogLevel | undefined;
   /** Overrides how unused code is removed from bundled code */
   bundleTreeshake?: TreeshakeOptions | undefined;
+  /** Globals each installed package may reference */
+  allowedRuntimeGlobals?: AllowedRuntimeGlobals | undefined;
   /** Optional tsconfig lookup cache shared across bundles in this CLI run */
   tsconfigCache?: TsconfigLookupCache | undefined;
   /** Optional SDK builder annotation results shared across bundles in this CLI run */
@@ -92,8 +94,8 @@ export interface BuildFunctionBundleOptions extends FunctionBundleSettings {
   representations?: BundledRepresentations | undefined;
   /** Expressions replaced with constants while bundling */
   define?: Record<string, string> | undefined;
-  /** Rejects Node-only globals in the bundle, or `false` to skip the check */
-  runtimeGlobals: RuntimeGlobalsCheck | false;
+  /** Rejects Node-only globals in the bundle */
+  runtimeGlobals: RuntimeGlobalsCheck;
 }
 
 /**
@@ -213,19 +215,15 @@ export async function buildFunctionBundle(options: BuildFunctionBundleOptions): 
           dependencySources: inlineSourcemapDependencySources ?? false,
           projectSources: inlineSourcemapProjectSources,
         }),
-        packageRuntimeGlobals: runtimeGlobals
-          ? checkForbiddenRuntimeGlobals(chunk, runtimeGlobals.label)
-          : {},
+        packageRuntimeGlobals: checkForbiddenRuntimeGlobals(chunk, runtimeGlobals.label),
       };
     },
   });
-  if (runtimeGlobals) {
-    assertPackageRuntimeGlobalsAllowed(
-      packageRuntimeGlobals,
-      runtimeGlobals.label,
-      runtimeGlobals.allowed,
-    );
-  }
+  assertPackageRuntimeGlobalsAllowed(
+    packageRuntimeGlobals,
+    runtimeGlobals.label,
+    runtimeGlobals.allowed,
+  );
 
   return code;
 }

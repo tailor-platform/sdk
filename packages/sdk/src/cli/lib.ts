@@ -81,6 +81,7 @@ export {
 } from "./commands/staticwebsite/deploy";
 export { assertWritable } from "./shared/readonly-guard";
 export { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
+export { relationKindByType } from "#/parser/service/tailordb/relation";
 export type {
   GeneratorResult,
   Plugin,

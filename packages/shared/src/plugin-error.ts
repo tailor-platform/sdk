@@ -1,3 +1,8 @@
+type ErrorToJson = (
+  error: unknown,
+  options?: { includeStack?: boolean },
+) => { error: Readonly<Record<string, unknown>> };
+
 interface PluginErrorOutput {
   logger: {
     readonly jsonMode: boolean;
@@ -6,9 +11,12 @@ interface PluginErrorOutput {
     error(message: string): void;
     debug(message: string): void;
   };
-  locatedMessage(error: Error): string;
-  serializeError(error: unknown, options: { includeStack: boolean }): string;
-  annotateTerminalError(error: unknown, options: { jsonMode: boolean }): void;
+  styles: { info(text: string): string };
+  errorToJson: ErrorToJson;
+  annotateTerminalError(
+    error: unknown,
+    options: { jsonMode: boolean; suggestion?: string | undefined },
+  ): void;
 }
 
 function formattedText(error: unknown): string | undefined {
@@ -19,17 +27,40 @@ function formattedText(error: unknown): string | undefined {
   return typeof formatted === "string" ? formatted : undefined;
 }
 
+/**
+ * Read the message and suggestion the host CLI prints for a failure.
+ * @param error - Failure to print
+ * @param errorToJson - The host CLI's `errorToJson`
+ * @returns The located message and suggestion of the failure's JSON error envelope
+ */
+export function envelopeText(
+  error: Error,
+  errorToJson: ErrorToJson,
+): { message: string; suggestion: string | undefined } {
+  const { message, suggestion } = errorToJson(error).error;
+  return {
+    message: typeof message === "string" ? message : error.message,
+    suggestion: typeof suggestion === "string" ? suggestion : undefined,
+  };
+}
+
 /** Render a plugin's terminal failure using the host CLI's output facilities. */
 export function reportPluginError(error: unknown, output: PluginErrorOutput): void {
   if (!error) return;
   const { logger } = output;
   const formatted = formattedText(error);
+  let suggestion: string | undefined;
   if (logger.jsonMode) {
-    logger.log(output.serializeError(error, { includeStack: logger.verbose }));
+    logger.log(JSON.stringify(output.errorToJson(error, { includeStack: logger.verbose })));
   } else if (formatted !== undefined) {
     logger.log(formatted);
   } else if (error instanceof Error) {
-    logger.error(output.locatedMessage(error));
+    const text = envelopeText(error, output.errorToJson);
+    logger.error(text.message);
+    suggestion = text.suggestion;
+    if (suggestion) {
+      logger.log(`  ${output.styles.info("Suggestion:")} ${suggestion}`);
+    }
   } else {
     // oxlint-disable-next-line typescript/no-base-to-string -- Preserve the fallback for non-Error thrown values.
     logger.error(`Unknown error: ${String(error)}`);
@@ -37,5 +68,5 @@ export function reportPluginError(error: unknown, output: PluginErrorOutput): vo
   if (!logger.jsonMode && error instanceof Error && error.stack) {
     logger.debug(`\nStack trace:\n${error.stack}`);
   }
-  output.annotateTerminalError(error, { jsonMode: logger.jsonMode });
+  output.annotateTerminalError(error, { jsonMode: logger.jsonMode, suggestion });
 }
