@@ -550,6 +550,8 @@ export const pruneCommand = defineAppCommand({
           }
         }
         profileCleanupIds.add(workspace.id);
+        // The expiry recheck above and this delete are one step; the delete API takes only a workspace id,
+        // so a change between the two calls cannot be excluded.
         await client.deleteWorkspace({ workspaceId: workspace.id });
         result.deleted.push(workspace);
         logger.success(`Deleted ${displayName} (${workspace.id}).`);
