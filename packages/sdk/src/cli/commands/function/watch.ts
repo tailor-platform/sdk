@@ -325,9 +325,12 @@ export async function startFunctionRunWatch(
     );
   }
   paused = options.startPaused ?? false;
-  const heldChange = takeHeldChange();
-  if (runOnStart) void cycle();
-  else if (!paused && heldChange) schedule();
+  if (runOnStart) {
+    takeHeldChange();
+    void cycle();
+  } else if (!paused && takeHeldChange()) {
+    schedule();
+  }
 
   let resolveClosed: () => void = () => {};
   const closed = new Promise<void>((resolve) => {
