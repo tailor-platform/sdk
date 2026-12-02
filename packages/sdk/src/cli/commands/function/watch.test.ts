@@ -342,7 +342,7 @@ describe("startFunctionRunWatch", () => {
     ["add", "lib.ts"],
     ["change", "lib.ts"],
     ["unlink", "lib.ts"],
-    ["change", "data.json"],
+    ["add", "data.json"],
     ["change", "lib.mjs"],
     ["change", "view.tsx"],
   ] as const)("runs again on %s of %s after loading the function failed", async (event, file) => {
@@ -363,15 +363,21 @@ describe("startFunctionRunWatch", () => {
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
   });
 
-  test.each(["watch.log", "public/style.css", "lib.js.map", "mail.ejs"])(
-    "does not run again for %s, which is not JavaScript, TypeScript, or JSON, after loading the function failed",
-    async (file) => {
+  test.each([
+    [["add", "change", "unlink"], "watch.log"],
+    [["add", "change", "unlink"], "public/style.css"],
+    [["add", "change", "unlink"], "lib.js.map"],
+    [["add", "change", "unlink"], "mail.ejs"],
+    [["change", "unlink"], "errors.json"],
+  ] as const)(
+    "does not run again on %s of %s after loading the function failed",
+    async (events, file) => {
       using stderr = captureStderr();
       vi.mocked(detectFunctionType).mockRejectedValueOnce(new Error("detect boom"));
 
       await start();
       await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("detect boom"));
-      for (const event of ["add", "change", "unlink"]) watcher.emit(event, path.join(cwd, file));
+      for (const event of events) watcher.emit(event, path.join(cwd, file));
       await settle();
 
       expect(detectFunctionType).toHaveBeenCalledTimes(1);

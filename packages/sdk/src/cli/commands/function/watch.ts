@@ -126,13 +126,13 @@ function printFailure(error: unknown): void {
   }
 }
 
-const MODULE_FILE = /\.(?:[cm]?[jt]sx?|json)$/;
+const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 
 /**
  * Run the function now and again whenever its file, a project file the bundle read, or the
- * argument file changes. After loading or bundling the function failed, a JavaScript, TypeScript,
- * or JSON file added, changed, or removed in the project also runs it again. A change made
- * while a run is in flight starts one more run after it.
+ * argument file changes. After loading or bundling the function failed, a JavaScript or
+ * TypeScript file added, changed, or removed in the project, or a JSON file added to it, also runs
+ * it again. A change made while a run is in flight starts one more run after it.
  * @param options - Function to run and its argument file
  * @returns Handle that stops the watch
  */
@@ -233,10 +233,13 @@ export async function startFunctionRunWatch(
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
-  const onFileEvent = (file: string) => {
-    if (watched.has(file) || (preparationFailed && MODULE_FILE.test(file))) schedule();
-  };
-  for (const event of ["add", "change", "unlink"] as const) watcher.on(event, onFileEvent);
+  for (const event of ["add", "change", "unlink"] as const) {
+    watcher.on(event, (file) => {
+      // JSON only when added: a failed run changes the JSON file its output is redirected into.
+      const mayFixLoad = SOURCE_FILE.test(file) || (event === "add" && file.endsWith(".json"));
+      if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
+    });
+  }
   watcher.on("error", printFailure);
   await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
 
