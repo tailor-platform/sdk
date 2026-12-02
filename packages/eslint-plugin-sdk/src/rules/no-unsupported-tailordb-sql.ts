@@ -8,7 +8,7 @@ import {
   staticString,
   unwrapExpression,
 } from "../lib/ast.js";
-import { chainCalls, methodName, outermostCall } from "../lib/chain.js";
+import { callReceiver, chainCalls, methodName, outermostCall } from "../lib/chain.js";
 import { findVariable, kyselyImportTracker, resolveValue } from "../lib/sdk-bindings.js";
 import type { Rule } from "eslint";
 
@@ -22,6 +22,15 @@ const QUERY_STARTS: ReadonlySet<string> = new Set([
 ]);
 const DISTINCT_METHODS: ReadonlySet<string> = new Set(["distinct", "distinctOn"]);
 const UNION_METHODS: ReadonlySet<string> = new Set(["union", "unionAll"]);
+const SET_METHODS: ReadonlySet<string> = new Set([
+  ...UNION_METHODS,
+  "except",
+  "exceptAll",
+  "intersect",
+  "intersectAll",
+]);
+// Methods that end a query, so a query built after or around them is a separate one.
+const TERMINAL_METHOD = /^(compile|execute|explain|stream|toOperationNode)/;
 const WITH_METHODS: ReadonlySet<string> = new Set(["with", "withRecursive"]);
 const NULLS_METHODS: ReadonlySet<string> = new Set(["nullsFirst", "nullsLast"]);
 const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -35,20 +44,29 @@ const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
 // Words that precede a parenthesis without calling a function.
 const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "and",
+  "as",
   "between",
   "by",
+  "case",
   "conflict",
+  "distinct",
+  "else",
   "from",
   "having",
   "ilike",
   "in",
   "into",
   "like",
+  "limit",
   "not",
+  "offset",
   "on",
   "or",
   "select",
+  "then",
+  "using",
   "values",
+  "when",
   "where",
 ]);
 
@@ -79,11 +97,11 @@ function isSupportedFunction(name: string): boolean {
 
 function rawSqlConstruct(template: AstTaggedTemplate): string | null {
   const text = template.quasi.quasis
-    .map((quasi) => quasi.value.raw)
+    .map((quasi) => quasi.value.cooked ?? quasi.value.raw)
     .join("$1")
-    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
-    .replaceAll(/'(?:[^']|'')*'/g, "''")
-    .replaceAll(/"(?:[^"]|"")*"/g, '""')
+    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, (token) =>
+      /^["']/.test(token) ? "''" : " ",
+    )
     .replaceAll(/\binto\s+\w+/gi, "into");
   const construct = RAW_CONSTRUCTS.find(([pattern]) => pattern.test(text));
   if (construct !== undefined) return construct[1];
@@ -109,8 +127,8 @@ function startsQuery(methods: readonly string[]): boolean {
   return methods.some((method) => QUERY_STARTS.has(method));
 }
 
-function isUnexecutedSelect(methods: readonly string[]): boolean {
-  return methods.includes("selectFrom") && !methods.some((method) => method.startsWith("execute"));
+function isEnded(methods: readonly string[]): boolean {
+  return methods.some((method) => TERMINAL_METHOD.test(method));
 }
 
 /** The calls that receive a node, or an inline function around it, as an argument. */
@@ -125,7 +143,8 @@ function* receivingCalls(node: AstNode): Generator<AstCallExpression> {
 
 function receivingQueryMethod(context: Rule.RuleContext, node: AstNode): string | null {
   for (const call of receivingCalls(node)) {
-    if (startsQuery(queryMethods(context, call))) return methodName(call);
+    const methods = queryMethods(context, call);
+    if (startsQuery(methods) && !isEnded(methods)) return methodName(call);
   }
   return null;
 }
@@ -134,11 +153,7 @@ function callbackParameterMethod(
   context: Rule.RuleContext,
   call: AstCallExpression,
 ): string | null {
-  const callee = unwrapExpression(call.callee);
-  if (callee?.type !== "MemberExpression" && callee?.type !== "OptionalMemberExpression") {
-    return null;
-  }
-  const receiver = unwrapExpression(callee.object);
+  const receiver = unwrapExpression(callReceiver(call));
   if (receiver?.type !== "Identifier") return null;
   const definition = findVariable(context.sourceCode, receiver)?.defs[0];
   if (definition?.type !== "Parameter") return null;
@@ -151,10 +166,7 @@ function calledFunction(call: AstCallExpression): string | null {
   const name = callee?.type === "Identifier" ? callee.name : memberName(callee);
   if (name === "fn") return staticString(call.arguments[0]);
   if (name !== "coalesce") return null;
-  const owner =
-    callee?.type === "MemberExpression" || callee?.type === "OptionalMemberExpression"
-      ? unwrapExpression(callee.object)
-      : null;
+  const owner = unwrapExpression(callReceiver(call));
   const ownerName = owner?.type === "Identifier" ? owner.name : memberName(owner);
   return ownerName === "fn" ? name : null;
 }
@@ -174,7 +186,7 @@ function builderConstruct(context: Rule.RuleContext, call: AstCallExpression): s
   }
   if (
     WITH_METHODS.has(method) &&
-    isFunctionExpression(unwrapExpression(call.arguments[1])) &&
+    call.arguments.length === 2 &&
     startsQuery(queryMethods(context, outermostCall(call)))
   ) {
     return CONSTRUCTS.with;
@@ -194,20 +206,21 @@ function builderConstruct(context: Rule.RuleContext, call: AstCallExpression): s
   }
   if (method === "selectFrom") {
     const query = outermostCall(call);
-    if (!isUnexecutedSelect(queryMethods(context, query))) return null;
+    if (isEnded(queryMethods(context, query))) return null;
     const receiver = receivingQueryMethod(context, query);
-    return receiver === null || UNION_METHODS.has(receiver) ? null : CONSTRUCTS.subquery;
+    return receiver === null || SET_METHODS.has(receiver) ? null : CONSTRUCTS.subquery;
   }
   return null;
 }
 
-/** The arguments of a query's call that name a `const` holding a query never executed. */
+/** The arguments of a query's call that name a `const` holding a query never ended. */
 function subqueryArguments(context: Rule.RuleContext, call: AstCallExpression): AstNode[] {
-  const candidates = call.arguments.filter(
-    (argument) =>
-      unwrapExpression(argument)?.type === "Identifier" &&
-      isUnexecutedSelect(queryMethods(context, resolveValue(context, argument))),
-  );
+  if (SET_METHODS.has(methodName(call) ?? "")) return [];
+  const candidates = call.arguments.filter((argument) => {
+    if (unwrapExpression(argument)?.type !== "Identifier") return false;
+    const methods = queryMethods(context, resolveValue(context, argument));
+    return methods.includes("selectFrom") && !isEnded(methods);
+  });
   return candidates.length > 0 && startsQuery(queryMethods(context, call)) ? candidates : [];
 }
 

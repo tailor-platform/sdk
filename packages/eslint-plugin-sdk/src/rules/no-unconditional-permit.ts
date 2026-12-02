@@ -4,14 +4,17 @@ import {
   type AstNode,
   isValueReference,
   literalElements,
+  literalProperties,
+  literalProperty,
   memberName,
+  namedProperty,
   objectProperty,
   staticBoolean,
   staticString,
   unwrapExpression,
 } from "../lib/ast.js";
-import { chainCalls, methodName, outermostCall } from "../lib/chain.js";
-import { conditionTuples, operand } from "../lib/resolver-permission.js";
+import { callReceiver, chainCalls, methodName, outermostCall } from "../lib/chain.js";
+import { conditionTuples, operand, policyPermit } from "../lib/resolver-permission.js";
 import {
   configureImportTracker,
   type ImportTracker,
@@ -54,13 +57,9 @@ function permissionArgument(
     const property = objectProperty(options, "permission");
     return property?.value ?? null;
   }
-  const callee = unwrapExpression(call.callee);
-  if (callee?.type !== "MemberExpression" && callee?.type !== "OptionalMemberExpression") {
-    return null;
-  }
-  const method = memberName(callee);
+  const method = methodName(call);
   if (method !== "permission" && method !== "gqlPermission") return null;
-  if (!isDbTableReceiver(context, imports, callee.object)) return null;
+  if (!isDbTableReceiver(context, imports, callReceiver(call))) return null;
   return call.arguments[0] ?? null;
 }
 
@@ -142,14 +141,13 @@ function isLoggedInOnly(
 }
 
 function isLoggedInOnlyObjectEntry(context: Rule.RuleContext, entry: AstNode): boolean {
-  const permit = objectProperty(entry, "permit");
   const conditions = resolveValue(context, objectProperty(entry, "conditions")?.value);
   const elements = literalElements(conditions);
   return (
     conditions !== null &&
     conditions !== undefined &&
     elements !== null &&
-    staticBoolean(resolveValue(context, permit?.value)) === true &&
+    policyPermit(context, entry) === true &&
     isLoggedInOnly(context, conditions, elements)
   );
 }
@@ -167,14 +165,27 @@ function isLoggedInOnlyShorthandEntry(
   return isLoggedInOnly(context, entry, elements.slice(0, length));
 }
 
+/** Whether an entry denies; an object entry without `permit` does, unlike the shorthand form. */
+function isDenyEntry(context: Rule.RuleContext, entry: AstNode): boolean {
+  if (entry.type === "ArrayExpression") {
+    const last = literalElements(entry)?.at(-1);
+    return staticBoolean(resolveValue(context, last)) === false;
+  }
+  const properties = literalProperties(entry);
+  if (properties === null) return false;
+  return namedProperty(properties, "permit") === null || policyPermit(context, entry) === false;
+}
+
 /** Whether a record permission lets every logged-in user take an action. */
 function isOpenToLoggedIn(
   context: Rule.RuleContext,
   permission: AstNode | null | undefined,
   action: WriteAction,
 ): boolean {
-  const list = objectProperty(resolveValue(context, permission), action);
-  return listEntries(context, list?.value).some((entry) =>
+  const list = literalProperty(resolveValue(context, permission), action);
+  const entries = listEntries(context, list?.value);
+  if (entries.some((entry) => isDenyEntry(context, entry))) return false;
+  return entries.some((entry) =>
     entry.type === "ArrayExpression"
       ? isLoggedInOnlyShorthandEntry(context, entry)
       : isLoggedInOnlyObjectEntry(context, entry),
@@ -194,16 +205,21 @@ function writeActions(context: Rule.RuleContext, entry: AstNode): WriteAction[] 
   );
 }
 
-function isGqlOperationDisabled(
+/** Whether a table's `.features()` leaves a GraphQL write on; false when it cannot be read. */
+function isGqlOperationOn(
   context: Rule.RuleContext,
   features: AstCallExpression | undefined,
   action: WriteAction,
 ): boolean {
-  const options = resolveValue(context, features?.arguments[0]);
-  const operations = resolveValue(context, objectProperty(options, "gqlOperations")?.value);
-  if (staticString(operations) === "query") return true;
-  const enabled = resolveValue(context, objectProperty(operations, action)?.value);
-  return staticBoolean(enabled) === false;
+  if (features === undefined) return true;
+  const options = literalProperties(resolveValue(context, features.arguments[0]));
+  if (options === null) return false;
+  const property = namedProperty(options, "gqlOperations");
+  if (property === null) return true;
+  const operations = literalProperties(resolveValue(context, property.value));
+  if (operations === null) return false;
+  const enabled = namedProperty(operations, action);
+  return enabled === null || staticBoolean(resolveValue(context, enabled.value)) === true;
 }
 
 /** The writes a table's GraphQL entries open to every logged-in user at both permission levels. */
@@ -218,8 +234,7 @@ function openTableWrites(
   const features = call("features");
   return writeActions(context, entry).filter(
     (action) =>
-      isOpenToLoggedIn(context, permission, action) &&
-      !isGqlOperationDisabled(context, features, action),
+      isOpenToLoggedIn(context, permission, action) && isGqlOperationOn(context, features, action),
   );
 }
 
@@ -302,9 +317,15 @@ const rule = {
           messageId: "loggedInWrite" | "sharedLoggedInWrite",
           openWrites: (entry: AstNode) => WriteAction[],
         ) => {
-          for (const entry of listEntries(context, node)) {
+          const entries = listEntries(context, node);
+          const denied = new Set(
+            entries
+              .filter((entry) => isDenyEntry(context, entry))
+              .flatMap((entry) => writeActions(context, entry)),
+          );
+          for (const entry of entries) {
             if (reported.has(entry) || !isLoggedInOnlyObjectEntry(context, entry)) continue;
-            const writes = openWrites(entry);
+            const writes = openWrites(entry).filter((action) => !denied.has(action));
             if (writes.length === 0) continue;
             reported.add(entry);
             const actions = ACTION_LIST.format(writes);

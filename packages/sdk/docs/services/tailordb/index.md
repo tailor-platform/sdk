@@ -774,7 +774,7 @@ db.table("User", {
   ]);
 ```
 
-A condition on `{ user: "_loggedIn" }` alone admits every logged-in user. The [`no-unconditional-permit`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unconditional-permit-warning) lint rule reports a `.gqlPermission()` policy that lets every logged-in user write records, unless `.permission()` limits those writes.
+A condition on `{ user: "_loggedIn" }` alone admits every logged-in user. The [`no-unconditional-permit`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unconditional-permit-warning) lint rule reports a `.gqlPermission()` policy that lets every logged-in user write records when the `.permission()` of the same definition leaves those writes open too. It also reports such a policy in an exported constant, since other files may use it.
 
 #### Sharing a Permission Between Tables
 

@@ -331,7 +331,7 @@ Define actual resolver logic in the `body` function. Function arguments include:
 
 An `input` field that `body` never reads still appears in the GraphQL schema, so a caller may expect it to take effect. The [`no-unused-resolver-input`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unused-resolver-input-warning) lint rule reports such a field; a field that `permission` compares with the caller, or that declares a `validate`, counts as used.
 
-An input declared with `optional: true` is `undefined` when the client omits the argument, and `null` when the client sends `null` or leaves a variable it passes for the argument unset. To tell whether the client sent a value, check for both, for example with `input.note != null`. The [`no-undefined-only-input-check`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-undefined-only-input-check-warning) lint rule reports a comparison with `undefined` alone.
+A top-level input declared with `optional: true` is `undefined` when the client omits the argument, and `null` when the client sends `null` or leaves a variable it passes for the argument unset. To tell whether the client sent a value, check for both, for example with `input.note != null`. The [`no-undefined-only-input-check`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-undefined-only-input-check-warning) lint rule reports a comparison with `undefined` alone.
 
 ### Using Kysely for Database Access
 

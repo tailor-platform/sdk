@@ -7,6 +7,7 @@ import {
   nodeStart,
   unwrapExpression,
 } from "./ast.js";
+import { callReceiver, chainCalls, methodName } from "./chain.js";
 import type { Rule, Scope, SourceCode } from "eslint";
 
 const SDK_CONFIGURE_MODULE = "@tailor-platform/sdk";
@@ -116,15 +117,10 @@ export function sdkChainRoot(
   imports: ImportTracker,
   node: AstNode | null | undefined,
 ): SdkChainRoot | null {
-  let current = resolveValue(context, node);
-  while (current?.type === "CallExpression") {
-    const callee = unwrapExpression(current.callee);
-    if (callee?.type !== "MemberExpression" && callee?.type !== "OptionalMemberExpression") {
-      return null;
-    }
-    const receiver = imports.referenceName(callee.object);
-    if (receiver !== null) return { receiver, method: memberName(callee), call: current };
-    current = resolveValue(context, callee.object);
+  const resolve = (value: AstNode) => resolveValue(context, value);
+  for (const call of chainCalls(resolveValue(context, node), resolve)) {
+    const receiver = imports.referenceName(callReceiver(call));
+    if (receiver !== null) return { receiver, method: methodName(call), call };
   }
   return null;
 }

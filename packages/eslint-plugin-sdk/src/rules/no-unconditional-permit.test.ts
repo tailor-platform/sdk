@@ -219,6 +219,17 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
   runRuleTests(RULE, {
     invalid: [
       { code: table(OPEN, entry('"all"')), errors: [loggedInWrite("create, update, and delete")] },
+      {
+        code: table(OPEN, entry('"all"'), ".features({ aggregation: true })"),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
+        code: table(
+          OPEN,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: ["delete"], permit: false }]`,
+        ),
+        errors: [loggedInWrite("create and update")],
+      },
       { code: table(OPEN, entry('["read", "update"]')), errors: [loggedInWrite("update")] },
       {
         code: table(
@@ -282,6 +293,28 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
       table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all" }]`),
       table(OPEN, entry('"all"'), '.features({ gqlOperations: "query" })'),
       table(OPEN, entry('["delete"]'), ".features({ gqlOperations: { delete: false } })"),
+      table(OPEN, entry('"all"'), ".features(shared)"),
+      table(OPEN, entry('"all"'), ".features({ ...shared })"),
+      table(OPEN, entry('"all"'), ".features({ gqlOperations: shared })"),
+      table(OPEN, entry('"all"'), ".features({ gqlOperations: { ...shared } })"),
+      table(
+        OPEN,
+        entry('"all"'),
+        ".features({ gqlOperations: { create: enabled, update: false, delete: false } })",
+      ),
+      table(OPEN.replace(/ \}$/, ", ...shared }"), entry('"all"')),
+      table(
+        OPEN,
+        `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: "all", permit: false }]`,
+      ),
+      table(
+        OPEN,
+        `[{ conditions: ${LOGGED_IN}, actions: ["create"], permit: true }, { conditions: [role], actions: ["create"] }]`,
+      ),
+      table(
+        `{ create: [${LOGGED_IN}, { conditions: [role], permit: false }], read: [], update: [${LOGGED_IN}, [[{ user: "role" }, "=", "guest"], false]], delete: [] }`,
+        entry('"all"'),
+      ),
       table(
         '{ create: [[role]], read: [], update: [[{ oldRecord: "id" }, "=", { user: "id" }]], delete: [] }',
         entry('"all"'),
@@ -304,6 +337,7 @@ describe("rejects logged-in-only GraphQL writes in exported permissions", () => 
     ],
     valid: [
       `export const gql = [{ conditions: ${LOGGED_IN}, actions: ["read"], permit: true }];`,
+      `export const gql = [{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: "all", permit: false }];`,
       `export const record = { create: [${LOGGED_IN}], read: [], update: [], delete: [] };`,
     ],
   });

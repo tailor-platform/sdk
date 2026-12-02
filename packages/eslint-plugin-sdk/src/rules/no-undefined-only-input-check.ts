@@ -76,24 +76,31 @@ interface ParameterPath {
 function parameterPath(
   context: Rule.RuleContext,
   node: AstNode | null | undefined,
+  seen = new Set<unknown>(),
 ): ParameterPath | null {
   const value = unwrapExpression(node);
-  if (value?.type === "Identifier") return bindingPath(context, value);
+  if (value?.type === "Identifier") return bindingPath(context, value, seen);
   if (value?.type !== "MemberExpression" && value?.type !== "OptionalMemberExpression") return null;
   const name = memberName(value);
-  const object = parameterPath(context, value.object);
+  const object = parameterPath(context, value.object, seen);
   return name === null || object === null ? null : { fn: object.fn, path: [...object.path, name] };
 }
 
-function bindingPath(context: Rule.RuleContext, node: AstIdentifier): ParameterPath | null {
+function bindingPath(
+  context: Rule.RuleContext,
+  node: AstIdentifier,
+  seen: Set<unknown>,
+): ParameterPath | null {
   const variable = findVariable(context.sourceCode, node);
   const [definition] = variable?.defs ?? [];
   if (
     definition === undefined ||
+    seen.has(variable) ||
     variable?.references.some((reference) => reference.isWrite() && !reference.init)
   ) {
     return null;
   }
+  seen.add(variable);
   if (definition.type === "Parameter") {
     const fn = definition.node as AstFunction;
     const [parameter] = fn.params;
@@ -102,7 +109,7 @@ function bindingPath(context: Rule.RuleContext, node: AstIdentifier): ParameterP
   }
   if (definition.type !== "Variable") return null;
   const path = patternPath(definition.node.id, node.name);
-  const source = path === null ? null : parameterPath(context, definition.node.init);
+  const source = path === null ? null : parameterPath(context, definition.node.init, seen);
   return path === null || source === null
     ? null
     : { fn: source.fn, path: [...source.path, ...path] };
@@ -124,14 +131,21 @@ function otherOperand(
   return matches(comparison.left) ? comparison.right : null;
 }
 
-/** The innermost statement or function that contains a node. */
-function enclosingStatement(node: AstNode): AstNode {
-  let current = node;
-  for (let parent = parentOf(current); parent !== null; parent = parentOf(current)) {
-    if (/(Statement|Declaration|FunctionExpression)$/.test(parent.type)) return parent;
-    current = parent;
+/**
+ * The innermost statement or function that contains a node, and the tests of the branches of the
+ * same function that lead to it.
+ */
+function guards(node: AstNode): AstNode[] {
+  const tests: AstNode[] = [];
+  let statement: AstNode | null = null;
+  for (let current = parentOf(node); current !== null; current = parentOf(current)) {
+    if (/(Statement|Declaration|FunctionExpression)$/.test(current.type)) statement ??= current;
+    if (current.type === "IfStatement" || current.type === "ConditionalExpression") {
+      tests.push(current.test);
+    }
+    if (/Function/.test(current.type)) break;
   }
-  return current;
+  return statement === null ? tests : [statement, ...tests];
 }
 
 function isInside(node: AstNode, ancestor: AstNode): boolean {
@@ -187,8 +201,10 @@ const rule = {
         if (!/^[!=]==?$/.test(node.operator)) return;
         const nullOperand = otherOperand(node, isNull);
         if (nullOperand !== null) nullTests.push(nullOperand);
-        const operand = node.operator.length === 3 ? otherOperand(node, isUndefined) : null;
-        if (operand !== null) comparisons.push({ node, operand });
+        const operand = otherOperand(node, isUndefined);
+        if (operand === null) return;
+        if (node.operator.length === 3) comparisons.push({ node, operand });
+        else nullTests.push(operand);
       },
       "Program:exit"() {
         const resolvers = new Map<AstNode, Set<string>>();
@@ -197,6 +213,7 @@ const rule = {
           const resolver = optionalInputs(context, imports, call);
           if (resolver !== null) resolvers.set(resolver.body, resolver.fields);
         }
+        if (resolvers.size === 0) return;
         const inputField = (node: AstNode): { fn: AstNode; field: string } | null => {
           const read = parameterPath(context, node);
           const [root, field, ...nested] = read?.path ?? [];
@@ -209,9 +226,9 @@ const rule = {
         for (const { node, operand } of comparisons) {
           const input = inputField(operand);
           if (input === null) continue;
-          const statement = enclosingStatement(node);
+          const regions = guards(node);
           const testsNull = nullTests.some((test) => {
-            if (!isInside(test, statement)) return false;
+            if (!regions.some((region) => isInside(test, region))) return false;
             const tested = inputField(test);
             return tested?.fn === input.fn && tested.field === input.field;
           });

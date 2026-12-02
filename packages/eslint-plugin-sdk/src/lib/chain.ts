@@ -12,6 +12,14 @@ export function methodName(call: AstCallExpression): string | null {
   return memberName(unwrapExpression(call.callee));
 }
 
+/** The object a method is called on, such as `query` in `query.select("id")`; null otherwise. */
+export function callReceiver(call: AstCallExpression): AstNode | null {
+  const callee = unwrapExpression(call.callee);
+  return callee?.type === "MemberExpression" || callee?.type === "OptionalMemberExpression"
+    ? callee.object
+    : null;
+}
+
 /** The last call of the method chain that a call is part of. */
 export function outermostCall(call: AstCallExpression): AstCallExpression {
   let current = call;
@@ -40,9 +48,8 @@ export function chainCalls(
   let current = unwrapExpression(call);
   while (current?.type === "CallExpression" && !calls.includes(current)) {
     calls.push(current);
-    const callee = unwrapExpression(current.callee);
-    if (callee?.type !== "MemberExpression" && callee?.type !== "OptionalMemberExpression") break;
-    current = unwrapExpression(resolve(callee.object));
+    const receiver = callReceiver(current);
+    current = receiver === null ? null : unwrapExpression(resolve(receiver));
   }
   return calls;
 }
