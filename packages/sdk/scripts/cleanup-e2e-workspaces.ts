@@ -13,11 +13,11 @@
  * Local orphans:
  *   Every e2e test suite reads TAILOR_PLATFORM_ORGANIZATION_ID from the environment and passes it
  *   as organizationId to createWorkspace, so organizationId is set the same way locally and in CI —
- *   it does not distinguish the two. What does is the workspace name: each suite embeds
- *   resolveE2ERunId() (GITHUB_RUN_ID, empty locally) in the name, so only CI-run workspaces carry a
- *   numeric run id. A local test run's teardown runs on normal exit but not when the process is
- *   killed or crashes, so a killed local run leaves a run-id-less workspace behind that CI's own
- *   run-id-scoped cleanup can never match (it has no run to look up). This authenticates as
+ *   it does not distinguish the two. What does is the workspace name: e2eWorkspaceName() embeds
+ *   the run id (TAILOR_PLATFORM_E2E_RUN_ID, else GITHUB_RUN_ID) in the name, so only CI-run
+ *   workspaces carry a numeric run id. A local test run's teardown runs on normal exit but not when
+ *   the process is killed or crashes, so a killed local run leaves a run-id-less workspace behind
+ *   that CI's own run-id-scoped cleanup can never match (it has no run to look up). This authenticates as
  *   loadAccessToken()'s fallback identity (the local `tailor login` session, i.e. whoever is running
  *   the script) — the same identity the orphan workspace was created under — so it can actually
  *   delete it, unlike a CI machine user that generally cannot. `--local-orphans` restricts the sweep

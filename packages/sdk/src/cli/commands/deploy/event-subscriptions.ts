@@ -1,3 +1,5 @@
+import * as path from "pathe";
+import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
 import { CLIError, locatedCLIError } from "#/cli/shared/errors";
 import {
   eventSourceLabel,
@@ -10,6 +12,7 @@ import {
   collectConfigIdpNames,
   localResolverTriggerNamespace,
   localTailorDBTriggerNamespace,
+  resolverNamespacesDefining,
 } from "./executor";
 import { applicationIdOf, dependedByAppLabelKey, eventSourceKey } from "./label";
 import {
@@ -21,6 +24,7 @@ import {
 import type { Executor } from "#/types/executor.generated";
 import type { BuiltDeploymentTarget } from "./deployment-target";
 import type { DependentAppsByResource, DeployDependencyReason } from "./label";
+import type { ManagedResourceType } from "./managed-resource-type";
 import type { NamespacesByName } from "./types";
 import type { WorkflowEventSubscribers } from "./workflow";
 
@@ -112,6 +116,55 @@ function missingOwnerMessage(
   return `${subject} This config declares nothing external that could hold it, so check the name.`;
 }
 
+/** An executor whose trigger subscribes to an event, and the file that defines it. */
+type SubscribingExecutor = {
+  name: string;
+  file: string;
+};
+
+type UndeclaredNamespaceErrorParams = {
+  kind: NamespaceKind;
+  subscriber: BuiltDeploymentTarget;
+  executor: SubscribingExecutor;
+  /** Subscribed resource, named as error messages name it, e.g. `Resolver "createLead"`. */
+  resource: string;
+  /** Name of the TailorDB table or resolver. */
+  resourceName: string;
+  /** Namespace the trigger names, when it names one. */
+  namedNamespace: string | undefined;
+  /** The namespace the trigger names, or else the namespaces other configs define the resource in. */
+  namespaces: readonly [string, ...string[]];
+};
+
+function undeclaredNamespaceError(params: UndeclaredNamespaceErrorParams): CLIError {
+  const { kind, subscriber, executor, resource, resourceName, namedNamespace, namespaces } = params;
+  const subject = `Executor "${executor.name}" subscribes to ${resource}`;
+  const one = namespaces.length === 1;
+  const message =
+    namedNamespace === undefined
+      ? `${subject}, which only ${describeNames(kind.label, namespaces)} ${one ? "defines" : "define"} in this deploy, and this config does not declare ${one ? "it" : "them"}.`
+      : `${subject}, which this config does not declare.`;
+  const configPath = path.relative(process.cwd(), subscriber.config.path);
+  const entry = `\`"${namespaces[0]}": { external: true }\``;
+  return locatedCLIError(
+    { file: executor.file },
+    {
+      code: "DEPLOY_RESOURCE_NAMESPACE_UNDECLARED",
+      message,
+      suggestion: one
+        ? `Add ${entry} under \`${kind.configKey}\` in ${configPath}.`
+        : `Add the namespace to subscribe to under \`${kind.configKey}\` in ${configPath}, e.g. ${entry}.`,
+      context: {
+        executor: executor.name,
+        resource: resourceName,
+        namespaces: [...namespaces],
+        configPath: subscriber.config.path,
+        resourceType: kind.resourceType,
+      },
+    },
+  );
+}
+
 /**
  * Resolve every event subscription in the run to the config that declares the
  * subscribed resource.
@@ -130,7 +183,7 @@ export function collectEventSubscriptions(
     const executors = subscriber.application.executorService?.executors ?? {};
     const visibility = collectSubscriberVisibility(subscriber, targets);
     for (const [file, executor] of Object.entries(executors)) {
-      const lookup = eventSourceLookup(executor, subscriber, visibility);
+      const lookup = eventSourceLookup({ executor, subscriber, visibility, targets });
       if (!lookup) {
         continue;
       }
@@ -154,6 +207,10 @@ export function collectEventSubscriptions(
       const peers = targets.filter(
         (target) => target.config.path !== subscriber.config.path && lookup.declaredBy(target),
       );
+      const undeclared = lookup.undeclaredError?.(peers, { name: executor.name, file });
+      if (undeclared) {
+        throw undeclared;
+      }
       const owners = lookup.narrowOwners(peers);
       // The subscriber sees the name in more than one namespace. Which one the
       // trigger means is reported when the executor's namespace is resolved.
@@ -435,7 +492,104 @@ type EventSourceLookup = {
    * referenced from another config at all.
    */
   externalHint: (target: BuiltDeploymentTarget) => string | undefined;
+  /**
+   * For a TailorDB table or resolver: the error when the subscriber cannot subscribe because it
+   * does not declare the namespace the trigger names, or any namespace that `peers` define the
+   * resource in. Undefined when that is not the reason.
+   */
+  undeclaredError?:
+    | ((
+        peers: ReadonlyArray<BuiltDeploymentTarget>,
+        executor: SubscribingExecutor,
+      ) => CLIError | undefined)
+    | undefined;
 };
+
+/** The kind of namespace a TailorDB table or resolver lives in. */
+type NamespaceKind = {
+  /** Kind named in error messages, e.g. `TailorDB namespace`. */
+  label: string;
+  /** `defineConfig()` key that declares namespaces of this kind. */
+  configKey: "db" | "resolver";
+  resourceType: Extract<ManagedResourceType, "tailordb.service" | "pipeline.service">;
+  definesNamespace: (target: BuiltDeploymentTarget, namespace: string) => boolean;
+  /** Namespaces of this kind that `target` declares with `external: true`. */
+  externalNamespaces: (target: BuiltDeploymentTarget) => ReadonlyArray<string>;
+};
+
+const tailorDBNamespaceKind: NamespaceKind = {
+  label: "TailorDB namespace",
+  configKey: "db",
+  resourceType: "tailordb.service",
+  definesNamespace: (target, namespace) =>
+    target.application.tailorDBServices.some((service) => service.namespace === namespace),
+  externalNamespaces: externalTailorDBNamespaces,
+};
+
+const resolverNamespaceKind: NamespaceKind = {
+  label: "resolver namespace",
+  configKey: "resolver",
+  resourceType: "pipeline.service",
+  definesNamespace: (target, namespace) =>
+    target.application.resolverServices.some((service) => service.namespace === namespace),
+  externalNamespaces: externalResolverNamespaces,
+};
+
+type NamespacedLookupParams = {
+  kind: NamespaceKind;
+  subscriber: BuiltDeploymentTarget;
+  targets: ReadonlyArray<BuiltDeploymentTarget>;
+  /** Subscribed resource, named as error messages name it. */
+  resource: string;
+  /** Name of the TailorDB table or resolver. */
+  resourceName: string;
+  /** Namespace the trigger names, when it names one. */
+  namedNamespace: string | undefined;
+  /** Whether a namespace the subscriber defines or declares holds the resource. */
+  visible: boolean;
+  /** Namespaces of `target` that define the resource. */
+  definingIn: (target: BuiltDeploymentTarget) => ReadonlyArray<string>;
+};
+
+/**
+ * Build the parts of a lookup that depend on which namespaces of a kind the subscriber declares.
+ * @param params - The subscriber, the resource, and how its namespaces are found
+ * @returns The lookup's external hint and undeclared-namespace error
+ */
+function namespacedLookup(
+  params: NamespacedLookupParams,
+): Pick<EventSourceLookup, "externalHint" | "undeclaredError"> {
+  const { kind, subscriber, targets, namedNamespace, visible, definingIn } = params;
+  const external = kind.externalNamespaces(subscriber);
+  // An external namespace no config in the run defines may be the one that holds the
+  // resource, which the missing-owner error asks to add to the run.
+  const ownerMissing = external.some(
+    (namespace) => !targets.some((target) => kind.definesNamespace(target, namespace)),
+  );
+  const undeclaredIn = (peers: ReadonlyArray<BuiltDeploymentTarget>): string[] => {
+    if (peers.length === 0) return [];
+    if (namedNamespace !== undefined) {
+      return external.includes(namedNamespace) ? [] : [namedNamespace];
+    }
+    if (visible || ownerMissing) return [];
+    return [...new Set(peers.flatMap(definingIn))];
+  };
+  return {
+    externalHint: (target) =>
+      describeExternal(
+        kind.label,
+        kind
+          .externalNamespaces(target)
+          .filter((name) => namedNamespace === undefined || name === namedNamespace),
+      ),
+    undeclaredError: (peers, executor) => {
+      const [first, ...others] = undeclaredIn(peers);
+      return first === undefined
+        ? undefined
+        : undeclaredNamespaceError({ ...params, executor, namespaces: [first, ...others] });
+    },
+  };
+}
 
 /**
  * TailorDB namespaces the config declares as owned elsewhere.
@@ -477,8 +631,12 @@ function describeExternal(kind: string, names: ReadonlyArray<string>): string | 
   if (names.length === 0) {
     return undefined;
   }
-  const plural = names.length === 1 ? kind : `${kind}s`;
-  return `external ${plural} ${names.map((name) => `"${name}"`).join(", ")}`;
+  return `external ${describeNames(kind, names)}`;
+}
+
+function describeNames(label: string, names: ReadonlyArray<string>): string {
+  const plural = names.length === 1 ? label : `${label}s`;
+  return `${plural} ${names.map((name) => `"${name}"`).join(", ")}`;
 }
 
 function declaresResolver(
@@ -617,18 +775,24 @@ function declaresResolverIn(
   );
 }
 
+type EventSourceLookupParams = {
+  /** Executor declared by the subscribing config. */
+  executor: Executor;
+  /** Deployment target declaring the executor. */
+  subscriber: BuiltDeploymentTarget;
+  /** What the subscribing config can see, by resource kind. */
+  visibility: SubscriberVisibility;
+  /** Built deployment targets in the run. */
+  targets: ReadonlyArray<BuiltDeploymentTarget>;
+};
+
 /**
  * Resolve how to find the resource an executor's event trigger subscribes to.
- * @param executor - Executor declared by the subscribing config
- * @param subscriber - Deployment target declaring the executor
- * @param visibility - What the subscribing config can see, by resource kind
+ * @param params - The executor, the config declaring it, and what that config sees in the run
  * @returns The lookup, or undefined for triggers with no publishing resource
  */
-function eventSourceLookup(
-  executor: Executor,
-  subscriber: BuiltDeploymentTarget,
-  visibility: SubscriberVisibility,
-): EventSourceLookup | undefined {
+function eventSourceLookup(params: EventSourceLookupParams): EventSourceLookup | undefined {
+  const { executor, subscriber, visibility, targets } = params;
   const { trigger } = executor;
   switch (trigger.kind) {
     case "tailordb": {
@@ -639,15 +803,15 @@ function eventSourceLookup(
         localTailorDBTriggerNamespace(subscriber.application, trigger) ??
         namedNamespace ??
         soleNamespace(visibility.tailorDBTypes.get(trigger.tableName));
+      const resource = eventSourceLabel.tailorDBType(trigger.tableName, namedNamespace);
       return {
-        resource: eventSourceLabel.tailorDBType(trigger.tableName, namedNamespace),
+        resource,
         trigger,
         namespace,
         declaredBy: declaresNamespacedResource({
           namedNamespace,
           namespace,
-          definesNamespace: (target, name) =>
-            target.application.tailorDBServices.some((service) => service.namespace === name),
+          definesNamespace: tailorDBNamespaceKind.definesNamespace,
           declaresIn: (target, name) => declaresTailorDBTypeIn(target, name, trigger.tableName),
           declaresAnywhere: (target) =>
             target.application.tailorDBServices.some((service) =>
@@ -663,13 +827,17 @@ function eventSourceLookup(
             namespace,
             visibility.tailorDBTypes.get(trigger.tableName),
           ),
-        externalHint: (target) =>
-          describeExternal(
-            "TailorDB namespace",
-            externalTailorDBNamespaces(target).filter(
-              (name) => namedNamespace === undefined || name === namedNamespace,
-            ),
-          ),
+        ...namespacedLookup({
+          kind: tailorDBNamespaceKind,
+          subscriber,
+          targets,
+          resource,
+          resourceName: trigger.tableName,
+          namedNamespace,
+          visible: visibility.tailorDBTypes.has(trigger.tableName),
+          definingIn: (target) =>
+            tailorDBNamespacesDefining(target.application.tailorDBServices, trigger.tableName),
+        }),
       };
     }
     case "resolverExecuted": {
@@ -684,15 +852,15 @@ function eventSourceLookup(
         localResolverTriggerNamespace(subscriber.application, trigger) ??
         namedNamespace ??
         soleNamespace(visibility.resolvers.get(trigger.resolverName));
+      const resource = eventSourceLabel.resolver(trigger.resolverName, namedNamespace);
       return {
-        resource: eventSourceLabel.resolver(trigger.resolverName, namedNamespace),
+        resource,
         trigger,
         namespace,
         declaredBy: declaresNamespacedResource({
           namedNamespace,
           namespace,
-          definesNamespace: (target, name) =>
-            target.application.resolverServices.some((service) => service.namespace === name),
+          definesNamespace: resolverNamespaceKind.definesNamespace,
           declaresIn: (target, name) => declaresResolverIn(target, name, trigger.resolverName),
           declaresAnywhere: (target) => declaresResolver(target, trigger.resolverName),
         }),
@@ -705,13 +873,17 @@ function eventSourceLookup(
             namespace,
             visibility.resolvers.get(trigger.resolverName),
           ),
-        externalHint: (target) =>
-          describeExternal(
-            "resolver namespace",
-            externalResolverNamespaces(target).filter(
-              (name) => namedNamespace === undefined || name === namedNamespace,
-            ),
-          ),
+        ...namespacedLookup({
+          kind: resolverNamespaceKind,
+          subscriber,
+          targets,
+          resource,
+          resourceName: trigger.resolverName,
+          namedNamespace,
+          visible: visibility.resolvers.has(trigger.resolverName),
+          definingIn: (target) =>
+            resolverNamespacesDefining(target.application, trigger.resolverName),
+        }),
       };
     }
     case "idpUser": {

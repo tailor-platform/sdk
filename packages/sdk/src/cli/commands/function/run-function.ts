@@ -3,8 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import * as path from "pathe";
 import { resolveResolverDefaultPermissionForFile } from "#/cli/services/resolver/default-permission";
-import { buildOptionsOf, projectSourcesOf } from "#/cli/shared/build-options";
-import { effectiveDateDefault } from "#/cli/shared/date-default";
+import { bundleSettingsOf } from "#/cli/shared/build-options";
 import { CLIError } from "#/cli/shared/errors";
 import { functionEnv } from "#/cli/shared/function-env";
 import { logger, styles } from "#/cli/shared/logger";
@@ -199,28 +198,21 @@ export async function prepareFunction(options: PrepareFunctionOptions): Promise<
   progress(`Detected: ${styles.bold(detected.type)} ${styles.info(`"${detected.name}"`)}`);
 
   progress("Bundling...");
-  const buildOptions = buildOptionsOf(config);
-  const baseDir = path.dirname(config.path);
+  const bundleSettings = bundleSettingsOf(config);
   const { bundledCode, scriptName, sourceFiles } = await bundleForRun({
+    ...bundleSettings,
     detected,
     sourceFile: filePath,
-    baseDir,
     defaultPermission:
       detected.type === "resolver"
         ? resolveResolverDefaultPermissionForFile({
             config: config.resolver,
             filePath,
-            baseDir,
+            baseDir: bundleSettings.baseDir,
             configPath: config.path,
           })
         : undefined,
     env: functionEnv(config, detected.type, filePath),
-    inlineSourcemap: buildOptions.inlineSourcemap,
-    inlineSourcemapDependencySources: buildOptions.inlineSourcemapDependencySources,
-    inlineSourcemapProjectSources: projectSourcesOf({ buildOptions, baseDir }),
-    logLevel: buildOptions.logLevel,
-    treeshake: buildOptions.treeshake,
-    dateDefault: effectiveDateDefault(config),
     kyselyTemporal: target.kyselyTemporal ?? false,
     kyselyDecimal: target.kyselyDecimal ?? false,
     machineUser: target.machineUser,

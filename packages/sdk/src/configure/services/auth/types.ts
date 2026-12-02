@@ -186,7 +186,7 @@ type UserProfile<
   attributeList?: AttributeList;
 };
 
-type MachineUserAttributeFields = Record<
+export type MachineUserAttributeFields = Record<
   string,
   TailorField<DefinedFieldMetadata, unknown, FieldMetadata, TailorFieldType>
 >;

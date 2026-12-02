@@ -533,6 +533,37 @@ describe("TailorDBField relation modifier tests", () => {
       authorId: string;
     }>();
   });
+
+  test("only one-to-one relation types mark the field unique", () => {
+    const user = db.table("User", { name: db.string() });
+    type AlreadyUnique = TypeLevelError<".unique() has already been set">;
+
+    expectTypeOf(
+      db.uuid().relation({ type: "1-1", toward: { table: user } }).unique,
+    ).toEqualTypeOf<AlreadyUnique>();
+    expectTypeOf(
+      db.uuid().relation({ type: "oneToOne", toward: { table: user } }).unique,
+    ).toEqualTypeOf<AlreadyUnique>();
+    expectTypeOf(
+      db.uuid().relation({ type: "1-1", toward: { table: "self" } }).unique,
+    ).toEqualTypeOf<AlreadyUnique>();
+    expectTypeOf(
+      db.uuid().relation({ type: "oneToOne", toward: { table: "self" } }).unique,
+    ).toEqualTypeOf<AlreadyUnique>();
+
+    expectTypeOf(
+      db.uuid().relation({ type: "n-1", toward: { table: "self" } }).unique,
+    ).not.toEqualTypeOf<AlreadyUnique>();
+    expectTypeOf(
+      db.uuid().relation({ type: "manyToOne", toward: { table: "self" } }).unique,
+    ).not.toEqualTypeOf<AlreadyUnique>();
+    expectTypeOf(
+      db.uuid().relation({ type: "N-1", toward: { table: "self" } }).unique,
+    ).not.toEqualTypeOf<AlreadyUnique>();
+    expectTypeOf(
+      db.uuid().relation({ type: "keyOnly", toward: { table: "self" } }).unique,
+    ).not.toEqualTypeOf<AlreadyUnique>();
+  });
 });
 
 describe("TailorDBField hooks modifier tests", () => {

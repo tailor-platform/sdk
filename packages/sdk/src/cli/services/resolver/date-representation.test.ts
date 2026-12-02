@@ -1,39 +1,17 @@
-import * as fs from "node:fs";
-import { pathToFileURL } from "node:url";
-import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { bundleForRun } from "#/cli/commands/function/bundle";
-import { detectFunctionType } from "#/cli/commands/function/detect";
+import { aroundEach, describe, expect, test } from "vitest";
 import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
-import { bundleResolvers } from "./bundler";
+import { injectMocks } from "#/vitest/mock";
+import { bundleRunnableResolver, resolverBundleModes } from "./test-helpers/resolver-bundle";
 
 describe("resolver Date representation bundles", () => {
   aroundEach(async (runTest) => {
-    vi.stubGlobal("tailor", { context: { getInvoker: () => null } });
-    vi.stubGlobal(
-      "TailorErrors",
-      class extends Error {
-        constructor(readonly issues: unknown[]) {
-          super(JSON.stringify(issues));
-        }
-      },
-    );
-    try {
-      await runTest();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    using _mocks = injectMocks(globalThis);
+    await runTest();
   });
 
-  test.each(["production", "function run"] as const)("converts dates through %s", async (mode) => {
+  test.each(resolverBundleModes)("converts dates through %s", async (mode) => {
     using tmp = tempCwd("sdk-date-representation-");
-    const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-    fs.mkdirSync(scopeDir, { recursive: true });
-    fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
-    const sourceFile = path.join(tmp.dir, "resolver.mjs");
-    fs.writeFileSync(
-      sourceFile,
-      `
+    const source = `
       import { createResolver, t } from "@tailor-platform/sdk";
       import { Temporal } from "@tailor-platform/sdk/runtime";
       const date = t.date({ as: "date" }).validate(({ value }) =>
@@ -70,10 +48,13 @@ describe("resolver Date representation bundles", () => {
         },
         output: fields,
       });
-    `,
-    );
-    const detected = await detectFunctionType({ filePath: sourceFile });
-    expect(detected.type).toBe("resolver");
+    `;
+    const { detected, code, run } = await bundleRunnableResolver({
+      mode,
+      dir: tmp.dir,
+      source,
+      inlineSourcemap: true,
+    });
     const input = {
       rows: [
         {
@@ -91,31 +72,6 @@ describe("resolver Date representation bundles", () => {
     expect(
       detected.inputSchema?.parse({ value: input, data: input, invoker: null }).issues,
     ).toBeUndefined();
-
-    const code =
-      mode === "production"
-        ? (
-            await bundleResolvers({
-              namespace: "date",
-              files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-              baseDir: tmp.dir,
-              inlineSourcemap: true,
-            })
-          ).get("dateRoundTrip")!
-        : (
-            await bundleForRun({
-              detected,
-              sourceFile,
-              baseDir: tmp.dir,
-              machineUser: { name: "test", id: "test", attributes: null, attributeList: [] },
-              workspaceId: "test",
-            })
-          ).bundledCode;
-    const bundlePath = path.join(tmp.dir, "bundle.mjs");
-    fs.writeFileSync(bundlePath, code);
-    const { main } = await import(pathToFileURL(bundlePath).href);
-    const run = (value: unknown) =>
-      main(mode === "production" ? { input: value, caller: null, env: {} } : value);
 
     await expect(run(input)).resolves.toEqual({
       rows: [
@@ -137,17 +93,11 @@ describe("resolver Date representation bundles", () => {
     expect(code).not.toContain("Temporal is unavailable");
   });
 
-  test.each(["production", "function run"] as const)(
+  test.each(resolverBundleModes)(
     "leaves date conversion out of %s bundles when no field uses Date or Temporal",
     async (mode) => {
       using tmp = tempCwd("sdk-date-representation-string-");
-      const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-      fs.mkdirSync(scopeDir, { recursive: true });
-      fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
-      const sourceFile = path.join(tmp.dir, "resolver.mjs");
-      fs.writeFileSync(
-        sourceFile,
-        `
+      const source = `
       import { createResolver, t } from "@tailor-platform/sdk";
       export default createResolver({
         name: "stringDateRoundTrip",
@@ -162,35 +112,10 @@ describe("resolver Date representation bundles", () => {
           rows: t.object({ day: t.date(), at: t.datetime({ as: "string" }) }, { array: true }),
         },
       });
-    `,
-      );
-      const detected = await detectFunctionType({ filePath: sourceFile });
-      const code =
-        mode === "production"
-          ? (
-              await bundleResolvers({
-                namespace: "date",
-                files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-                baseDir: tmp.dir,
-              })
-            ).get("stringDateRoundTrip")!
-          : (
-              await bundleForRun({
-                detected,
-                sourceFile,
-                baseDir: tmp.dir,
-                machineUser: { name: "test", id: "test", attributes: null, attributeList: [] },
-                workspaceId: "test",
-              })
-            ).bundledCode;
-      const bundlePath = path.join(tmp.dir, "bundle.mjs");
-      fs.writeFileSync(bundlePath, code);
-      const { main } = await import(pathToFileURL(bundlePath).href);
-      const input = { n: 1 };
+    `;
+      const { code, run } = await bundleRunnableResolver({ mode, dir: tmp.dir, source });
 
-      await expect(
-        main(mode === "production" ? { input, caller: null, env: {} } : input),
-      ).resolves.toEqual({
+      await expect(run({ n: 1 })).resolves.toEqual({
         n: 1,
         rows: [{ day: "2024-02-29", at: "2024-02-29T15:45:12.123Z" }],
       });
@@ -201,17 +126,11 @@ describe("resolver Date representation bundles", () => {
     },
   );
 
-  test.each(["production", "function run"] as const)(
+  test.each(resolverBundleModes)(
     "points %s bundles without Date input parsing to parseDateFields",
     async (mode) => {
       using tmp = tempCwd("sdk-date-representation-manual-");
-      const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-      fs.mkdirSync(scopeDir, { recursive: true });
-      fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
-      const sourceFile = path.join(tmp.dir, "resolver.mjs");
-      fs.writeFileSync(
-        sourceFile,
-        `
+      const source = `
       import { createResolver, t } from "@tailor-platform/sdk";
       import { parseDateFields } from "@tailor-platform/sdk/runtime";
       const payload = t.object({ due: t.date({ as: "date" }) });
@@ -226,32 +145,8 @@ describe("resolver Date representation bundles", () => {
         },
         output: t.bool(),
       });
-    `,
-      );
-      const detected = await detectFunctionType({ filePath: sourceFile });
-      const code =
-        mode === "production"
-          ? (
-              await bundleResolvers({
-                namespace: "date",
-                files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-                baseDir: tmp.dir,
-              })
-            ).get("manualDateParse")!
-          : (
-              await bundleForRun({
-                detected,
-                sourceFile,
-                baseDir: tmp.dir,
-                machineUser: { name: "test", id: "test", attributes: null, attributeList: [] },
-                workspaceId: "test",
-              })
-            ).bundledCode;
-      const bundlePath = path.join(tmp.dir, "bundle.mjs");
-      fs.writeFileSync(bundlePath, code);
-      const { main } = await import(pathToFileURL(bundlePath).href);
-      const run = (value: unknown) =>
-        main(mode === "production" ? { input: value, caller: null, env: {} } : value);
+    `;
+      const { run } = await bundleRunnableResolver({ mode, dir: tmp.dir, source });
 
       await expect(run({ day: "2024-02-29", helper: true })).resolves.toBe(true);
       await expect(run({ day: "2024-02-29", helper: false })).rejects.toThrow(
@@ -260,17 +155,9 @@ describe("resolver Date representation bundles", () => {
     },
   );
 
-  test.each(["production", "function run"] as const)(
-    "converts Temporal.PlainDate through %s",
-    async (mode) => {
-      using tmp = tempCwd("sdk-date-representation-temporal-");
-      const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-      fs.mkdirSync(scopeDir, { recursive: true });
-      fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
-      const sourceFile = path.join(tmp.dir, "resolver.mjs");
-      fs.writeFileSync(
-        sourceFile,
-        `
+  test.each(resolverBundleModes)("converts Temporal.PlainDate through %s", async (mode) => {
+    using tmp = tempCwd("sdk-date-representation-temporal-");
+    const source = `
       import { createResolver, t } from "@tailor-platform/sdk";
       import { Temporal } from "@tailor-platform/sdk/runtime";
       const fields = {
@@ -303,71 +190,48 @@ describe("resolver Date representation bundles", () => {
         },
         output: fields,
       });
-    `,
-      );
-      const detected = await detectFunctionType({ filePath: sourceFile });
-      expect(detected.type).toBe("resolver");
-      const input = {
-        rows: [
-          {
-            day: "2024-02-29",
-            dates: ["0000-02-29", "0099-12-31"],
-            absent: null,
-            at: "2024-02-29T23:45:12.123+09:00",
-            times: ["00:00", "23:59"],
-            absentAt: null,
-            absentTime: null,
-          },
-        ],
-      };
-      expect(
-        detected.inputSchema?.parse({ value: input, data: input, invoker: null }).issues,
-      ).toBeUndefined();
+    `;
+    const { detected, code, run } = await bundleRunnableResolver({
+      mode,
+      dir: tmp.dir,
+      source,
+      inlineSourcemap: true,
+    });
+    const input = {
+      rows: [
+        {
+          day: "2024-02-29",
+          dates: ["0000-02-29", "0099-12-31"],
+          absent: null,
+          at: "2024-02-29T23:45:12.123+09:00",
+          times: ["00:00", "23:59"],
+          absentAt: null,
+          absentTime: null,
+        },
+      ],
+    };
+    expect(
+      detected.inputSchema?.parse({ value: input, data: input, invoker: null }).issues,
+    ).toBeUndefined();
 
-      const code =
-        mode === "production"
-          ? (
-              await bundleResolvers({
-                namespace: "date",
-                files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-                baseDir: tmp.dir,
-                inlineSourcemap: true,
-              })
-            ).get("temporalDateRoundTrip")!
-          : (
-              await bundleForRun({
-                detected,
-                sourceFile,
-                baseDir: tmp.dir,
-                machineUser: { name: "test", id: "test", attributes: null, attributeList: [] },
-                workspaceId: "test",
-              })
-            ).bundledCode;
-      const bundlePath = path.join(tmp.dir, "bundle.mjs");
-      fs.writeFileSync(bundlePath, code);
-      const { main } = await import(pathToFileURL(bundlePath).href);
-      const run = (value: unknown) =>
-        main(mode === "production" ? { input: value, caller: null, env: {} } : value);
-
-      await expect(run(input)).resolves.toEqual({
-        rows: [
-          {
-            ...input.rows[0],
-            day: "2024-03-01",
-            at: "2024-02-29T15:45:12.123Z",
-            times: ["00:01", "00:00"],
-          },
-        ],
-      });
-      expect(input.rows[0]?.day).toBe("2024-02-29");
-      await expect(run({ rows: [{ ...input.rows[0], day: "2023-02-29" }] })).rejects.toThrow(
-        "valid calendar date",
-      );
-      await expect(run({ ...input, invalidOutput: true })).rejects.toThrow(
-        "Expected a Temporal.PlainDate instance at rows[0].day",
-      );
-      expect(code).not.toContain("Expected a Date with a 4-digit year");
-      expect(code).not.toContain("Invalid calendar date");
-    },
-  );
+    await expect(run(input)).resolves.toEqual({
+      rows: [
+        {
+          ...input.rows[0],
+          day: "2024-03-01",
+          at: "2024-02-29T15:45:12.123Z",
+          times: ["00:01", "00:00"],
+        },
+      ],
+    });
+    expect(input.rows[0]?.day).toBe("2024-02-29");
+    await expect(run({ rows: [{ ...input.rows[0], day: "2023-02-29" }] })).rejects.toThrow(
+      "valid calendar date",
+    );
+    await expect(run({ ...input, invalidOutput: true })).rejects.toThrow(
+      "Expected a Temporal.PlainDate instance at rows[0].day",
+    );
+    expect(code).not.toContain("Expected a Date with a 4-digit year");
+    expect(code).not.toContain("Invalid calendar date");
+  });
 });

@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aroundAll } from "vitest";
+import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { resourceTrn } from "../src/cli/commands/deploy/label";
 import { migrationWorkflowResourceName } from "../src/cli/commands/deploy/tailordb/migration-workflow";
 import {
@@ -15,19 +16,15 @@ import {
 } from "../src/cli/commands/tailordb/migrate/types";
 import { initOperatorClient, isNotFoundError, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, type CliResult, cliTestTimeout, runCli, tryCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
-  resolveE2ERunId,
-  resolveE2EWorkspaceLocation,
-  resolveE2EWorkspaceRegion,
+  createTrackedWorkspace,
   trackTempDir,
-  trackWorkspace,
 } from "./globalSetup";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-const E2E_WORKSPACE_PREFIX = "e2e-ws-";
 
 const FIXTURE_DIR = path.join(__dirname, "fixtures", "migration");
 
@@ -133,10 +130,9 @@ export class MigrationWorkspace {
    * @param suffix - Distinguishes this file's workspace and namespace from the other migration files
    */
   constructor(suffix: string) {
-    const ciRunId = resolveE2ERunId();
     const testRunId = Date.now().toString(36);
     this.appName = `migration-e2e-${suffix}-${testRunId}`;
-    this.workspaceName = `${E2E_WORKSPACE_PREFIX}${ciRunId ? `${ciRunId}-` : ""}${testRunId}-${suffix}`;
+    this.workspaceName = e2eWorkspaceName(testRunId, { suffix });
     this.tailordbName = `testdb-${suffix}-${testRunId}`;
   }
 
@@ -151,18 +147,7 @@ export class MigrationWorkspace {
   register(): void {
     aroundAll(async (runSuite) => {
       this.client = await initOperatorClient(await loadAccessToken());
-
-      const region = await resolveE2EWorkspaceRegion(this.client);
-      console.log(`Creating workspace "${this.workspaceName}" in region "${region}"...`);
-      const createResp = await this.client.createWorkspace({
-        workspaceName: this.workspaceName,
-        workspaceRegion: region,
-        deleteProtection: false,
-        ...(await resolveE2EWorkspaceLocation()),
-      });
-      this.workspaceId = createResp.workspace!.id!;
-      await trackWorkspace(this.client, this.workspaceId);
-      console.log(`Workspace created: ${this.workspaceId}`);
+      this.workspaceId = await createTrackedWorkspace(this.client, this.workspaceName);
       process.env.TAILOR_PLATFORM_WORKSPACE_ID = this.workspaceId;
 
       this.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-e2e-"));
@@ -199,8 +184,7 @@ export class MigrationWorkspace {
     // Module resolution for migration script bundling.
     const nodeModulesDir = path.join(this.tempDir, "node_modules");
     const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
-    fs.mkdirSync(tailorPlatformDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(tailorPlatformDir, "sdk"));
+    linkSdk(this.tempDir);
 
     // In the pnpm workspace these live in the monorepo root node_modules.
     const monorepoNodeModules = path.join(sdkRoot, "../..", "node_modules");

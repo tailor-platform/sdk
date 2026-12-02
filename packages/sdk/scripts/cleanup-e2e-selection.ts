@@ -1,15 +1,23 @@
-// Workspace selection for the e2e cleanup script, kept apart from the script's
-// CLI entrypoint so importing it (from a test) starts no platform work.
+// Naming and selection of e2e workspaces, kept apart from the cleanup script's
+// CLI entrypoint so importing it (from e2e suites and tests) starts no platform work.
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
 /**
+ * Name prefix of the workspaces e2e tests create.
+ * Keep in sync with .github/workflows/deploy-drift-check.yml and
+ * .agents/skills/e2e-test/scripts/cleanup-e2e-workspaces.mjs.
+ */
+export const E2E_TEST_WORKSPACE_PREFIX = "e2e-ws-";
+
+/**
  * Name prefixes of the workspaces CI creates, longest first so
  * `sdk-ci-migration-` wins over `sdk-ci-`.
- * Keep in sync with the run-id regex in .github/workflows/cleanup-e2e-workspaces.yml.
+ * Keep in sync with .github/workflows/cleanup-e2e-workspaces.yml: its candidate filter,
+ * run-id regex, and prune `--name` pattern.
  */
 export const E2E_WORKSPACE_PREFIXES = [
-  "e2e-ws-",
+  E2E_TEST_WORKSPACE_PREFIX,
   "template-e2e-",
   "sdk-ci-migration-",
   "sdk-ci-",
@@ -17,6 +25,19 @@ export const E2E_WORKSPACE_PREFIXES = [
 
 /** The numeric run id right after a recognized prefix. */
 const RUN_ID_PATTERN = new RegExp(`^(?:${E2E_WORKSPACE_PREFIXES.join("|")})(\\d+)`);
+
+/**
+ * Name an e2e test workspace so the cleanup selects it by the CI run that created it.
+ * @param testRunId - Identifies the test file's run
+ * @param options - Naming options
+ * @param options.suffix - Distinguishes workspaces that share a test run id
+ * @returns Workspace name
+ */
+export function e2eWorkspaceName(testRunId: string, options: { suffix?: string } = {}): string {
+  const runId = process.env.TAILOR_PLATFORM_E2E_RUN_ID ?? process.env.GITHUB_RUN_ID ?? "";
+  const name = `${E2E_TEST_WORKSPACE_PREFIX}${runId ? `${runId}-` : ""}${testRunId}`;
+  return options.suffix ? `${name}-${options.suffix}` : name;
+}
 
 export interface CleanupWorkspace {
   id?: string;

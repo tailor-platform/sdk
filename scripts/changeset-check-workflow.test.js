@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { matchesGlob } from "node:path";
 import { describe, expect, test } from "vitest";
+import { pluginPackages } from "./plugin-packages.js";
 
 const workflowLines = readFileSync(
   new URL("../.github/workflows/changeset-check.yml", import.meta.url),
@@ -86,15 +87,25 @@ describe("changeset-check workflow", () => {
     filterPatterns("packages")
       .map((pattern) => /^packages\/([^/*]+)\/\*\*$/.exec(pattern)?.[1])
       .filter((name) => name !== undefined && name !== "sdk-codemod"),
-  )("covers the source and bin of packages/%s, which the packages filter lists", (name) => {
+  )("covers the shipped sources of packages/%s, which the packages filter lists", (name) => {
     const shipped = [
       `packages/${name}/src/index.ts`,
       ...(existsSync(new URL(`../packages/${name}/bin`, import.meta.url))
         ? [`packages/${name}/bin/cli.mjs`]
         : []),
+      ...(existsSync(new URL(`../packages/${name}/client`, import.meta.url))
+        ? [`packages/${name}/client/index.html`]
+        : []),
     ];
     expect(shipped.filter((file) => !matchesFilter(packageSource, file))).toEqual([]);
   });
+
+  test.each(pluginPackages().map(({ dir }) => dir))(
+    "lists packages/%s, a plugin package, in the packages filter",
+    (dir) => {
+      expect(filterPatterns("packages")).toContain(`packages/${dir}/**`);
+    },
+  );
 
   test("fails a PR that changes package source without a changeset, whatever its labels", () => {
     expect(stepCondition("Fail if package source changes without a changeset")).toBe(

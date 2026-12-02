@@ -56,14 +56,6 @@ export function trackTempDir(tempDir: string): void {
 }
 
 /**
- * Resolve the run id prefix for e2e test workspace names.
- * @returns Run id prefix
- */
-export function resolveE2ERunId(): string {
-  return process.env.TAILOR_PLATFORM_E2E_RUN_ID ?? process.env.GITHUB_RUN_ID ?? "";
-}
-
-/**
  * Resolve the organization and folder for e2e test workspaces.
  * Environment variables win; without them the user's defaults from `tailor user update` apply.
  * @returns Organization and folder IDs, undefined when neither source provides one
@@ -84,7 +76,7 @@ export async function resolveE2EWorkspaceLocation(): Promise<{
  * @param client - Operator client
  * @returns Workspace region
  */
-export async function resolveE2EWorkspaceRegion(client: OperatorClient): Promise<string> {
+async function resolveE2EWorkspaceRegion(client: OperatorClient): Promise<string> {
   const configuredRegion = process.env.TAILOR_PLATFORM_WORKSPACE_REGION;
   if (configuredRegion) {
     return configuredRegion;
@@ -96,6 +88,40 @@ export async function resolveE2EWorkspaceRegion(client: OperatorClient): Promise
     throw new Error("No available regions found");
   }
   return region;
+}
+
+type WorkspacePlacement = { workspaceRegion: string } & Awaited<
+  ReturnType<typeof resolveE2EWorkspaceLocation>
+>;
+
+/**
+ * Create a workspace without delete protection and track it for cleanup.
+ * @param client - Operator client
+ * @param workspaceName - Name of the workspace, such as one from `e2eWorkspaceName`
+ * @param placement - Region, organization and folder; the e2e defaults when omitted
+ * @returns ID of the created workspace
+ */
+export async function createTrackedWorkspace(
+  client: OperatorClient,
+  workspaceName: string,
+  placement?: WorkspacePlacement,
+): Promise<string> {
+  const { workspaceRegion, organizationId, folderId } = placement ?? {
+    workspaceRegion: await resolveE2EWorkspaceRegion(client),
+    ...(await resolveE2EWorkspaceLocation()),
+  };
+  console.log(`Creating workspace "${workspaceName}" in region "${workspaceRegion}"...`);
+  const { workspace } = await client.createWorkspace({
+    workspaceName,
+    workspaceRegion,
+    deleteProtection: false,
+    organizationId,
+    folderId,
+  });
+  const workspaceId = workspace!.id;
+  await trackWorkspace(client, workspaceId);
+  console.log(`Workspace created: ${workspaceId}`);
+  return workspaceId;
 }
 
 /**

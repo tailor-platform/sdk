@@ -1,0 +1,32 @@
+{
+  "version": 8,
+  "namespace": "tailordb",
+  "createdAt": "2026-12-01T12:08:01.541Z",
+  "changes": [
+    {
+      "kind": "table_scripts_modified",
+      "tableName": "Customer",
+      "reason": "table-level scripts changed",
+      "before": {
+        "typeHookExpr": {
+          "create": "(({ input })=>({\n            fullAddress: `${input.postalCode} ${input.address} ${input.city}`\n        }))({ input: _input, oldRecord: _oldRecord, invoker: _principal, now: _now })",
+          "update": "(({ input, oldRecord })=>({\n            fullAddress: `${input.postalCode ?? oldRecord.postalCode} ${input.address ?? oldRecord.address} ${input.city ?? oldRecord.city}`\n        }))({ input: _input, oldRecord: _oldRecord, invoker: _principal, now: _now })"
+        },
+        "typeValidateExpr": "(({ newRecord }, issues)=>{\n    if (newRecord.country === \"JP\" && !newRecord.postalCode) {\n        issues(\"postalCode\", \"Postal code is required for Japan\");\n    }\n})({ newRecord: _newRecord, oldRecord: _oldRecord, invoker: _principal }, __issues)"
+      },
+      "after": {
+        "typeHookExpr": {
+          "create": "(({ input })=>({\n            fullAddress: [\n                input.postalCode,\n                input.address,\n                input.city\n            ].filter(Boolean).join(\" \")\n        }))({ input: _input, oldRecord: _oldRecord, invoker: _principal, now: _now })",
+          "update": "(({ input, oldRecord })=>({\n            fullAddress: [\n                input.postalCode ?? oldRecord.postalCode,\n                input.address ?? oldRecord.address,\n                input.city ?? oldRecord.city\n            ].filter(Boolean).join(\" \")\n        }))({ input: _input, oldRecord: _oldRecord, invoker: _principal, now: _now })"
+        },
+        "typeValidateExpr": "(({ newRecord }, issues)=>{\n    if (newRecord.country === \"JP\" && !newRecord.postalCode) {\n        issues(\"postalCode\", \"Postal code is required for Japan\");\n    }\n})({ newRecord: _newRecord, oldRecord: _oldRecord, invoker: _principal }, __issues)"
+      }
+    }
+  ],
+  "hasBreakingChanges": false,
+  "breakingChanges": [],
+  "hasWarnings": false,
+  "warnings": [],
+  "requiresMigrationScript": false,
+  "description": "customer-full-address-hooks"
+}

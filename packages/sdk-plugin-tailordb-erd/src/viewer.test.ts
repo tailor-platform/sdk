@@ -1,3 +1,5 @@
+import * as vm from "node:vm";
+import { relationKindByType } from "@tailor-platform/sdk/cli";
 import { describe, expect, test } from "vitest";
 import { buildViewerHtml } from "./viewer";
 import type { TailorDbErdSchema } from "./types";
@@ -25,12 +27,58 @@ function buildSchema(overrides: Partial<TailorDbErdSchema> = {}): TailorDbErdSch
   };
 }
 
-// Extract and parse the embedded schema JSON the same way the viewer (and any
-// external tooling such as a future ERD diff) would.
-function extractEmbeddedSchema(html: string): unknown {
-  const match = html.match(/<script type="application\/json" id="erd-schema">([\s\S]*?)<\/script>/);
-  if (!match) throw new Error("embedded schema block not found");
-  return JSON.parse(match[1]!);
+function jsonBlockText(html: string, id: string): string | undefined {
+  return html.match(
+    new RegExp(`<script type="application/json" id="${id}">([\\s\\S]*?)</script>`),
+  )?.[1];
+}
+
+// Extract and parse an embedded JSON block the same way the viewer (and any
+// external tooling such as the ERD diff) would.
+function extractJsonBlock(html: string, id: string): unknown {
+  const text = jsonBlockText(html, id);
+  if (text === undefined) throw new Error(`JSON block not found: ${id}`);
+  return JSON.parse(text);
+}
+
+function loadViewer(html: string): vm.Context {
+  const script = html.match(/<script type="module">\n([\s\S]*)\n<\/script>/)?.[1];
+  if (script === undefined) throw new Error("viewer module not found");
+  const stub: object = new Proxy(function () {}, {
+    get: (_target, key) => (key === Symbol.toPrimitive ? () => "" : stub),
+    set: () => true,
+    apply: () => stub,
+    construct: () => stub,
+  });
+  const document = new Proxy(
+    {},
+    {
+      get: (_target, key) =>
+        key === "getElementById"
+          ? (id: string) => {
+              const textContent = jsonBlockText(html, id);
+              return textContent === undefined ? stub : { textContent };
+            }
+          : stub,
+    },
+  );
+  const context = vm.createContext({
+    document,
+    window: stub,
+    location: stub,
+    history: stub,
+    navigator: stub,
+    fetch: () => Promise.reject(new Error("offline")),
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    URL,
+    URLSearchParams,
+  });
+  vm.runInContext(script, context);
+  return context;
 }
 
 describe("buildViewerHtml", () => {
@@ -44,10 +92,43 @@ describe("buildViewerHtml", () => {
     expect(html).toContain('<script type="application/json" id="erd-schema">');
     // Embedded as JSON data, not an executable global assignment.
     expect(html).not.toContain("window.__ERD_SCHEMA__");
-    expect(extractEmbeddedSchema(html)).toMatchObject({ namespace: "tailordb" });
-    // Only the data block and the inlined module may close a <script> element;
+    expect(extractJsonBlock(html, "erd-schema")).toMatchObject({ namespace: "tailordb" });
+    // Only the data blocks and the inlined module may close a <script> element;
     // any "</script" leaking from the inlined JS must be escaped.
-    expect(html.match(/<\/script>/g)).toHaveLength(2);
+    expect(html.match(/<\/script>/g)).toHaveLength(3);
+  });
+
+  test("embeds the SDK's relation kind of each relation type for the viewer", () => {
+    const html = buildViewerHtml({ schema: buildSchema() });
+
+    expect(extractJsonBlock(html, "erd-relation-kinds")).toEqual(relationKindByType);
+  });
+
+  test("draws a relation type with the kind the embedded relation kinds give it", () => {
+    const html = buildViewerHtml({ schema: buildSchema() }).replace(
+      `id="erd-relation-kinds">${JSON.stringify(relationKindByType)}`,
+      `id="erd-relation-kinds">${JSON.stringify({ ...relationKindByType, tagList: "keyOnly" })}`,
+    );
+    const viewer = loadViewer(html);
+    viewer.relation = {
+      sourceTable: "Post",
+      sourceColumns: ["tagIds"],
+      targetTable: "Tag",
+      targetColumns: ["id"],
+      required: false,
+      relationType: "tagList",
+    };
+
+    const cardinality = vm.runInContext(
+      `schema = { tables: [{ name: "Post", columns: [{ name: "tagIds", array: true }] }] };
+      JSON.stringify(relationCardinality(relation))`,
+      viewer,
+    );
+
+    expect(JSON.parse(cardinality)).toEqual({
+      source: { min: 0, max: "n" },
+      target: { min: 0, max: "n" },
+    });
   });
 
   test("escapes < so embedded schema content cannot break out of the script tag", () => {
@@ -58,7 +139,9 @@ describe("buildViewerHtml", () => {
     expect(html).not.toContain("</script><img src=x>");
     expect(html).toContain("\\u003c/script>\\u003cimg src=x>");
     // The escaped value round-trips back to the original via JSON.parse.
-    expect(extractEmbeddedSchema(html)).toMatchObject({ namespace: "</script><img src=x>" });
+    expect(extractJsonBlock(html, "erd-schema")).toMatchObject({
+      namespace: "</script><img src=x>",
+    });
   });
 
   test("preserves U+2028/U+2029 in embedded values via JSON round-trip", () => {
@@ -81,7 +164,7 @@ describe("buildViewerHtml", () => {
       }),
     });
 
-    const parsed = extractEmbeddedSchema(html) as TailorDbErdSchema;
+    const parsed = extractJsonBlock(html, "erd-schema") as TailorDbErdSchema;
     expect(parsed.tables[0]?.description).toBe(description);
   });
 
@@ -102,6 +185,6 @@ describe("buildViewerHtml", () => {
     expect(html).toContain('<script type="application/json" id="erd-diff">');
     expect(html).toContain("function diffDetail(");
     expect(html).toContain("diff-detail");
-    expect(html.match(/<\/script>/g)).toHaveLength(3);
+    expect(html.match(/<\/script>/g)).toHaveLength(4);
   });
 });

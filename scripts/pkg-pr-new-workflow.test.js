@@ -1,10 +1,18 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { pluginPackages } from "./plugin-packages.js";
 
 const workflow = readFileSync(
   new URL("../.github/workflows/pkg-pr-new.yml", import.meta.url),
   "utf8",
 );
+const publishCommand = workflow.split("\n").find((line) => line.includes("pkg-pr-new publish"));
+const buildCommand = readFileSync(
+  new URL("../.github/actions/install-deps/action.yml", import.meta.url),
+  "utf8",
+)
+  .split("\n")
+  .find((line) => /^\s+run: pnpm --filter .* run build$/.test(line));
 
 describe("pkg.pr.new workflow", () => {
   test("uses repository-qualified preview URLs for the combined publish", () => {
@@ -16,23 +24,20 @@ describe("pkg.pr.new workflow", () => {
 
     expect(workflow).not.toContain("SHORT_SHA");
 
-    const publishCommand = workflow.split("\n").find((line) => line.includes("pkg-pr-new publish"));
     expect(publishCommand).toBeDefined();
     expect(publishCommand).toContain("--no-compact");
-    expect(publishCommand).toContain('"packages/sdk-plugin-frontend"');
   });
 
-  test("builds the frontend plugin before publishing and checks its changesets", () => {
-    const installAction = readFileSync(
-      new URL("../.github/actions/install-deps/action.yml", import.meta.url),
-      "utf8",
+  test.each(pluginPackages())("builds and publishes $dir", ({ dir, name }) => {
+    expect([...(buildCommand ?? "").matchAll(/--filter (\S+)/g)].map(([, arg]) => arg)).toContain(
+      name,
     );
-    const changesetWorkflow = readFileSync(
-      new URL("../.github/workflows/changeset-check.yml", import.meta.url),
-      "utf8",
-    );
-    expect(installAction).toContain("--filter @tailor-platform/sdk-plugin-frontend");
-    expect(changesetWorkflow).toContain("packages/sdk-plugin-frontend/**");
+    expect(
+      [...(publishCommand ?? "").matchAll(/"(packages\/[^"]+)"/g)].map(([, arg]) => arg),
+    ).toContain(`packages/${dir}`);
+  });
+
+  test("exposes the frontend plugin's preview URL", () => {
     expect(workflow).toContain(
       "frontend_plugin_url: ${{ steps.urls.outputs.frontend_plugin_url }}",
     );

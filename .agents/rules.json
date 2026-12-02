@@ -7,7 +7,11 @@
     },
     {
       "name": "cli-logging",
-      "paths": ["packages/sdk/src/cli/**/*.ts", "packages/sdk-plugin-*/src/**/*.ts"],
+      "paths": [
+        "packages/sdk/src/cli/**/*.ts",
+        "packages/sdk-plugin-*/src/**/*.ts",
+        "packages/shared/src/plugin-error.ts"
+      ],
       "file": ".agents/rules/cli-logging.md"
     },
     {

@@ -4,12 +4,12 @@ import { fileURLToPath } from "node:url";
 import {
   annotateTerminalError,
   errorToJson,
-  serializeError,
   createCommonArgs,
   loadEnvFilesFromArgv,
   logger,
   defineCommand,
   runMain,
+  styles,
 } from "@tailor-platform/sdk/cli";
 import { reportPluginError } from "@tailor-platform/shared/plugin-error";
 import * as path from "pathe";
@@ -20,16 +20,6 @@ import { seedDumpCommand } from "./dump";
 import { seedFillCommand } from "./fill";
 import { seedStudioCommand } from "./studio";
 import { seedValidateCommand } from "./validate";
-
-/**
- * Prefix a failure's message with the file it points at, as the host CLI prints it.
- * @param error - Failure to print
- * @returns The message of the failure's JSON error envelope
- */
-function locatedMessage(error: Error): string {
-  const { message } = errorToJson(error).error;
-  return typeof message === "string" ? message : error.message;
-}
 
 const packageRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = await readPackageJSON(packageRoot);
@@ -58,5 +48,5 @@ void runMain(mainCommand, {
   displayErrors: false,
   setup: () => loadEnvFilesFromArgv(process.argv.slice(2), commonArgsOptions),
   cleanup: ({ error }) =>
-    reportPluginError(error, { logger, serializeError, annotateTerminalError, locatedMessage }),
+    reportPluginError(error, { logger, styles, errorToJson, annotateTerminalError }),
 });

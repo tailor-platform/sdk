@@ -7,9 +7,11 @@ import {
   type LoadedConfig,
   configArg,
   defineAppCommand,
+  errorToJson,
   logger,
   arg,
 } from "@tailor-platform/sdk/cli";
+import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { watch, type FSWatcher } from "chokidar";
 import { lookup as lookupMime } from "mime-types";
 import open from "open";
@@ -17,7 +19,7 @@ import * as path from "pathe";
 import { z } from "zod";
 import { prepareErdBuildsFromContext, type ErdBuildResult } from "./export";
 import { loadLocalErdSchema, type LocalErdSchemaContext } from "./local-schema";
-import { initErdCommand, locatedMessage } from "./utils";
+import { initErdCommand } from "./utils";
 
 const DEFAULT_ERD_BASE_DIR = ".tailor/erd";
 const LOCAL_HOST = "127.0.0.1";
@@ -400,7 +402,9 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
       logger.error("Failed to rebuild ERD schema. Serving the last successful build.", {
         mode: "stream",
       });
-      logger.error(error instanceof Error ? locatedMessage(error) : String(error));
+      logger.error(
+        error instanceof Error ? envelopeText(error, errorToJson).message : String(error),
+      );
     } finally {
       rebuilding = false;
       if (pending) {

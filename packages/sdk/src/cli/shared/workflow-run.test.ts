@@ -1023,9 +1023,10 @@ describe("reclaimWorkflowRuns", () => {
         executions: [WorkflowExecution_Status.RUNNING],
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    const { deferred } = await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    expect(deferred).toEqual([]);
   });
 
   test("keeps a run whose active execution is beyond the first page of executions", async () => {
@@ -1055,17 +1056,20 @@ describe("reclaimWorkflowRuns", () => {
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
   });
 
-  test("keeps a run created moments ago that has not started yet", async () => {
+  test("keeps a run created moments ago that has not started yet, and says when it can be removed", async () => {
     const client = createSweepClient([
       { name: `tmp-run-${runId}`, labels: run(runId), executions: [] },
     ]);
-    await reclaimWorkflowRuns({
+    const { deferred } = await reclaimWorkflowRuns({
       client,
       workspaceId: "ws",
       now: new Date(now.getTime() + 5000),
     });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    expect(deferred).toEqual([
+      { name: `tmp-run-${runId}`, retryAt: new Date(now.getTime() + 60_000) },
+    ]);
   });
 
   test("removes a run that never started once it is old enough", async () => {
@@ -1088,6 +1092,20 @@ describe("reclaimWorkflowRuns", () => {
           ...(finishedAt === undefined ? {} : { finishedAt }),
         },
       ]);
+
+    test("reports a function that has not started yet as deferred, by the name of its function", async () => {
+      const client = directFunction([]);
+      const { deferred } = await reclaimWorkflowRuns({
+        client,
+        workspaceId: "ws",
+        now: new Date(now.getTime() + 5000),
+        ignoreFinishedGrace: true,
+      });
+
+      expect(deferred).toEqual([
+        { name: `tmp-fn-${runId}`, retryAt: new Date(now.getTime() + 60_000) },
+      ]);
+    });
 
     test("keeps the function while its execution is still running", async () => {
       const client = directFunction([FunctionExecution_Status.RUNNING]);
@@ -1232,9 +1250,10 @@ describe("reclaimWorkflowRuns", () => {
         finishedAt: new Date(old.getTime() - 10_000),
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    const { deferred } = await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    expect(deferred).toEqual([]);
   });
 
   test("keeps a run for the whole window a waiter polling at the longest allowed interval may need", async () => {
@@ -1293,9 +1312,12 @@ describe("reclaimWorkflowRuns", () => {
         createdAt: new Date(old.getTime() - 5000),
       },
     ]);
-    await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
+    const { deferred } = await reclaimWorkflowRuns({ client, workspaceId: "ws", now: old });
 
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    expect(deferred).toEqual([
+      { name: `tmp-run-${runId}`, retryAt: new Date(old.getTime() + 55_000) },
+    ]);
   });
 
   test("reports a failed removal only to the debug output when asked to stay quiet", async () => {
@@ -1424,6 +1446,37 @@ describe("reclaimWorkflowRuns across the resources of a run", () => {
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(client.deleteWorkflowJobFunction).toHaveBeenCalledOnce();
     expect(client.deleteFunctionRegistry).toHaveBeenCalledOnce();
+  });
+
+  test("defers the job function a short finished run left after its workflow was removed until a minute after its creation", async () => {
+    const retryAt = new Date(old.getTime() + 40_000);
+    const client = createSweepClient([
+      {
+        kind: "jobFunction",
+        name: `${name}-main`,
+        labels: run(runId),
+        createdAt: new Date(old.getTime() - 20_000),
+      },
+    ]);
+
+    const early = await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      now: old,
+      ignoreFinishedGrace: true,
+    });
+
+    expect(early).toMatchObject({ removed: [], deferred: [{ name, retryAt }] });
+    expect(client.deleteWorkflowJobFunction).not.toHaveBeenCalled();
+
+    const retried = await reclaimWorkflowRuns({
+      client,
+      workspaceId: "ws",
+      now: retryAt,
+      ignoreFinishedGrace: true,
+    });
+
+    expect(retried).toMatchObject({ removed: [name], deferred: [] });
   });
 
   test("keeps the functions of a run that is registering them and has no workflow yet", async () => {

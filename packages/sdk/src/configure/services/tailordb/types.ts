@@ -67,8 +67,19 @@ export interface DefinedDBFieldMetadata extends DefinedFieldMetadata {
 
 type GqlOperationsConfig = GqlOperationsInput;
 
+export interface RelationKindByType {
+  "1-1": "1-1";
+  oneToOne: "1-1";
+  "n-1": "n-1";
+  manyToOne: "n-1";
+  "N-1": "n-1";
+  keyOnly: "keyOnly";
+}
+
+export type RelationType = Extract<keyof RelationKindByType, string>;
+
 export interface RawRelationConfig {
-  type: "1-1" | "n-1" | "keyOnly" | "oneToOne" | "manyToOne" | "N-1";
+  type: RelationType;
   toward: {
     table: string;
     as?: string;
@@ -370,8 +381,6 @@ export type IndexDef<T extends { fields: Record<PropertyKey, unknown> }> = {
   unique?: boolean;
   name?: string;
 };
-
-export type RelationType = "1-1" | "oneToOne" | "n-1" | "manyToOne" | "N-1" | "keyOnly";
 
 type TailorDBExternalConfig = { external: true };
 

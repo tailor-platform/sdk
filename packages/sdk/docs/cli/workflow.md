@@ -250,7 +250,7 @@ $ tailor workflow prune --include-unlabeled
 
 **Notes**
 
-Removes the workflow, job functions and functions of every `workflow run`, and the function of every `function run --async`, that has finished, at once. A run that is still executing is left alone.
+Removes the workflow, job functions and functions of every `workflow run`, and the function of every `function run --async`, that has finished, at once. A run that is still executing is left alone. A run that shows no execution and was created less than a minute ago is left too, because another command may be about to start it; this includes a finished run whose workflow an earlier removal already deleted while its other resources remain. The command lists such runs and says when to run it again.
 
 A resource whose name starts with `tmp-run-` or `tmp-fn-` but that carries no run label is reported and left in place, because the name alone does not prove `workflow run` or `function run --async` created it. When it is a leftover of an interrupted run, `--include-unlabeled` removes it.
 

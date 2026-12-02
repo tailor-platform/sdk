@@ -25,10 +25,16 @@ export const customer = db
   })
   .hooks({
     create: ({ input }) => ({
-      fullAddress: `${input.postalCode} ${input.address} ${input.city}`,
+      fullAddress: [input.postalCode, input.address, input.city].filter(Boolean).join(" "),
     }),
     update: ({ input, oldRecord }) => ({
-      fullAddress: `${input.postalCode ?? oldRecord.postalCode} ${input.address ?? oldRecord.address} ${input.city ?? oldRecord.city}`,
+      fullAddress: [
+        input.postalCode ?? oldRecord.postalCode,
+        input.address ?? oldRecord.address,
+        input.city ?? oldRecord.city,
+      ]
+        .filter(Boolean)
+        .join(" "),
     }),
   })
   .validate(({ newRecord }, issues) => {

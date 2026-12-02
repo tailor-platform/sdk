@@ -85,7 +85,7 @@ recordUpdatedTrigger({
 });
 ```
 
-A trigger subscribes to the table in the TailorDB namespace that defines it. When several namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](../workspace.md#services-and-applications) (Beta) can, name the namespace with `namespace`; without it, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. `recordTrigger()` takes `namespace` too:
+A trigger subscribes to the table in the TailorDB namespace that defines it. When several namespaces define a table with the same name, which namespaces of different applications in a [`defineWorkspace()` config](../workspace.md#services-and-applications) (Beta) can, name the namespace with `namespace`; without it, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. A table that another config defines is reached only through a namespace the config declares [`external`](../configuration.md#external-resources). `recordTrigger()` takes `namespace` too:
 
 ```typescript
 recordCreatedTrigger({ type: crmCustomer, namespace: "crm-db" });
@@ -147,7 +147,7 @@ resolverExecutedTrigger({
 });
 ```
 
-When several resolver namespaces of the config define a resolver with the same name, the trigger subscribes to the first of them and `deploy` warns. When the config defines no resolver of that name and other configs in the same `deploy` define it in several resolver namespaces that it declares `external`, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. Name the namespace with `namespace` to choose one.
+When several resolver namespaces of the config define a resolver with the same name, the trigger subscribes to the first of them and `deploy` warns. When the config defines no resolver of that name and other configs in the same `deploy` define it in several resolver namespaces that it declares `external`, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_AMBIGUOUS`. Name the namespace with `namespace` to choose one. A resolver that another config defines is reached only through a resolver namespace the config declares [`external`](../configuration.md#external-resources).
 
 ### IdP User Triggers
 

@@ -6,7 +6,6 @@ import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
 import { INVOKER_EXPR } from "#/cli/shared/runtime-exprs";
 import ml from "#/utils/multiline";
 import { loadExecutor } from "./loader";
-import type { AllowedRuntimeGlobals } from "#/configure/config/types";
 
 interface ExecutorInfo {
   name: string;
@@ -23,8 +22,6 @@ export interface BundleExecutorsOptions extends FunctionBundleSettings {
   additionalFiles?: string[] | undefined;
   /** Directory the config's file patterns are resolved against */
   baseDir: string;
-  /** Globals each installed package may reference */
-  allowedRuntimeGlobals?: AllowedRuntimeGlobals | undefined;
 }
 
 /**

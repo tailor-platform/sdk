@@ -16,19 +16,9 @@ import type { Application } from "#/cli/services/application";
 import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanContext } from "./types";
 
-vi.mock("./label", async (importOriginal) => {
-  const original = await importOriginal<Record<string, unknown>>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(({ trn }: { trn: string }) => ({
-      trn,
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 vi.mock("./change-set", async (importOriginal) => importOriginal());
 
@@ -365,7 +355,7 @@ describe("planStaticWebsite", () => {
     ]);
     const app = createMockApplication({ customDomains: ["example.com"] });
     const labelRefresh = expect.objectContaining({
-      labels: { "sdk-name": "test-app", "sdk-version": "v1-0-0" },
+      labels: { "sdk-name": appName, "sdk-version": sdkVersion, "sdk-app-id": "app-test-id" },
     });
 
     const result = await planStaticWebsite(createContext(client, app));
