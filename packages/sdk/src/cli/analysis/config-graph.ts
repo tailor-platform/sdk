@@ -1,4 +1,5 @@
 import * as path from "pathe";
+import { authNamespacesDefining } from "#/cli/shared/machine-user";
 import { nodeId, type GraphEdge, type GraphNode, type NodeKind, type Relation } from "./graph";
 import type { Application } from "#/cli/services/application";
 import type { Executor } from "#/types/executor.generated";
@@ -99,13 +100,23 @@ export function buildConfigGraph(
   const auth = application.authServices.length === 1 ? application.authServices[0] : undefined;
   const authIdOf = (namespace: string | undefined) =>
     namespace !== undefined ? nodeId("auth", namespace) : auth && nodeId("auth", auth.config.name);
+  const machineUserAuths = application.authServices.map(({ config }) => ({
+    name: config.name,
+    machineUsers: Object.keys(config.machineUsers ?? {}),
+  }));
   const machineUserIdOf = (
     invoker: string | { namespace: string; machineUserName: string } | undefined,
   ) => {
     if (invoker === undefined) return undefined;
-    const namespace = typeof invoker === "string" ? auth?.config.name : invoker.namespace;
-    const machineUser = typeof invoker === "string" ? invoker : invoker.machineUserName;
-    return namespace === undefined ? undefined : nodeId("machineUser", namespace, machineUser);
+    if (typeof invoker !== "string") {
+      return nodeId("machineUser", invoker.namespace, invoker.machineUserName);
+    }
+    const [namespace, ...alsoDefining] = auth
+      ? [auth.config.name]
+      : authNamespacesDefining(invoker, machineUserAuths);
+    return namespace !== undefined && alsoDefining.length === 0
+      ? nodeId("machineUser", namespace, invoker)
+      : undefined;
   };
 
   for (const { Type, Name } of application.subgraphs) {
@@ -156,8 +167,7 @@ export function buildConfigGraph(
     }
     for (const [hookName, hook] of Object.entries(config.hooks ?? {})) {
       const hookId = addNode("authHook", [config.name, hookName], { parent: id });
-      const machineUserId = machineUserIdOf(hook.invoker);
-      if (machineUserId !== undefined) addEdge(hookId, machineUserId, "auth");
+      addEdge(hookId, nodeId("machineUser", config.name, hook.invoker), "auth");
     }
     if (config.idProvider?.kind === "BuiltInIdP") {
       addEdge(id, nodeId("idp", config.idProvider.namespace), "idProvider");

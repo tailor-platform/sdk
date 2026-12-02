@@ -104,3 +104,78 @@ describe("buildConfigGraph", () => {
     });
   });
 });
+
+describe("buildConfigGraph with two Auth services", () => {
+  type Invoker = string | { namespace: string; machineUserName: string };
+
+  function twoAuthApplication(resolvers: Record<string, Invoker>): Application {
+    const auth = (name: string, machineUsers: string[], hookInvoker?: string) => ({
+      config: {
+        name,
+        machineUsers: Object.fromEntries(machineUsers.map((m) => [m, {}])),
+        ...(hookInvoker !== undefined && {
+          hooks: { beforeLogin: { handler: () => undefined, invoker: hookInvoker } },
+        }),
+      },
+    });
+    return {
+      name: "two-auth",
+      config: {},
+      staticWebsiteServices: [],
+      subgraphs: [],
+      aiGatewayServices: [],
+      idpServices: [],
+      tailorDBServices: [],
+      externalTailorDBNamespaces: [],
+      authServices: [
+        auth("customer-auth", ["shared", "customer-only"], "shared"),
+        auth("staff-auth", ["shared", "staff-only"]),
+      ],
+      resolverServices: [
+        {
+          namespace: "api",
+          resolvers: Object.fromEntries(
+            Object.entries(resolvers).map(([name, invoker]) => [
+              `resolvers/${name}.ts`,
+              { name, operation: "query", invoker },
+            ]),
+          ),
+        },
+      ],
+      secrets: [],
+    } as unknown as Application;
+  }
+
+  const authEdgesFrom = (application: Application, from: string) =>
+    buildConfigGraph(application, "/app")
+      .edges.filter((e) => e.from === from && e.relation === "auth")
+      .map((e) => e.to);
+
+  test("a string invoker resolves to the one Auth service that defines it", () => {
+    const application = twoAuthApplication({ staffReport: "staff-only" });
+    expect(authEdgesFrom(application, "resolver:api/staffReport")).toEqual([
+      "machineUser:staff-auth/staff-only",
+    ]);
+  });
+
+  test("a string invoker that several or no Auth services define gets no edge", () => {
+    const application = twoAuthApplication({ ambiguous: "shared", unknown: "missing" });
+    expect(authEdgesFrom(application, "resolver:api/ambiguous")).toEqual([]);
+    expect(authEdgesFrom(application, "resolver:api/unknown")).toEqual([]);
+  });
+
+  test("an invoker with an explicit namespace is used as given", () => {
+    const application = twoAuthApplication({
+      explicit: { namespace: "staff-auth", machineUserName: "shared" },
+    });
+    expect(authEdgesFrom(application, "resolver:api/explicit")).toEqual([
+      "machineUser:staff-auth/shared",
+    ]);
+  });
+
+  test("an auth hook's invoker resolves against its own Auth service", () => {
+    expect(authEdgesFrom(twoAuthApplication({}), "authHook:customer-auth/beforeLogin")).toEqual([
+      "machineUser:customer-auth/shared",
+    ]);
+  });
+});
