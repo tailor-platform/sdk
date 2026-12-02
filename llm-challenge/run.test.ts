@@ -1,7 +1,17 @@
 /// <reference types="node" />
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -12,6 +22,7 @@ import {
   execArgs,
   isTimeout,
   parseRunArgs,
+  problemTree,
   redactTree,
   removeContainer,
   resolveToken,
@@ -159,6 +170,69 @@ test("redacts the token in text and binary files without following links", async
   assert.equal(await readFile(path.join(dir, "node_modules", "dep"), "utf8"), "[REDACTED]");
 });
 
+test("names the version of a problem by its Git tree, without touching the index", async (t) => {
+  const repository = await temporaryDirectory(t);
+  const problem = path.join(repository, "problems", "p");
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+      ].concat(args),
+      { cwd: repository, encoding: "utf8", env },
+    ).trim();
+  await mkdir(problem, { recursive: true });
+  await writeFile(path.join(repository, "outside"), "outside");
+  await writeFile(path.join(repository, ".gitignore"), "root-ignored\n");
+  await writeFile(path.join(problem, ".gitignore"), "ignored\n");
+  await writeFile(path.join(problem, "prompt.md"), "prompt");
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "initial");
+  const committed = git("rev-parse", "HEAD:problems/p");
+
+  assert.equal(await problemTree(problem), committed);
+
+  await writeFile(path.join(problem, "ignored"), "x");
+  assert.equal(await problemTree(problem), committed);
+  await writeFile(path.join(problem, "root-ignored"), "x");
+  const rootIgnored = await problemTree(problem);
+  assert.notEqual(rootIgnored, committed);
+
+  await writeFile(path.join(problem, "prompt.md"), "edited");
+  await writeFile(path.join(problem, "new.md"), "new");
+  const before = git("status", "--porcelain");
+  const edited = await problemTree(problem);
+  assert.notEqual(edited, rootIgnored);
+  assert.equal(git("status", "--porcelain"), before);
+  assert.equal(git("show", `${edited}:prompt.md`), "edited");
+  assert.equal(git("show", `${edited}:new.md`), "new");
+});
+
+test("removes the temporary index, also when Git fails", async () => {
+  for (const failing of [false, true]) {
+    let index = "";
+    const tree = problemTree("/problem", async (_, __, options) => {
+      index = options?.env?.GIT_INDEX_FILE ?? "";
+      await access(path.dirname(index));
+      if (failing) throw new Error("git failed");
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    if (failing) await assert.rejects(tree, /git failed/);
+    else await tree;
+    assert.notEqual(index, "");
+    await assert.rejects(access(path.dirname(index)), { code: "ENOENT" });
+  }
+});
+
 test("summarizes the stream by its result event and the models that served it", () => {
   const lines = [
     { type: "system", subtype: "init", model: "claude-opus-5-5" },
@@ -248,8 +322,10 @@ async function challenge(
     with: runOptions = options,
     solverExitCode = 0,
     solverMs = 0,
+    pack = async () => ({ commit: "abc", tarball: "/sdk.tgz" }),
   }: {
     fail?: (line: string) => boolean;
+    pack?: () => Promise<{ commit: string; tarball: string }>;
     session?: boolean;
     with?: typeof options;
     solverExitCode?: number;
@@ -261,13 +337,14 @@ async function challenge(
     line: string;
     tokenSent: boolean;
     input: string;
+    cwd: string | undefined;
     uninterruptible: boolean;
   }[] = [];
   const record = await runChallenge(runOptions, {
     token: secret,
     results,
-    pack: async () => ({ commit: "abc", tarball: "/sdk.tgz" }),
-    run: async (command, args, { env, input, allowFailure, uninterruptible = false } = {}) => {
+    pack,
+    run: async (command, args, { cwd, env, input, allowFailure, uninterruptible = false } = {}) => {
       const line = [command, ...args]
         .join(" ")
         .replaceAll(/llm-challenge-tool-library-\S+?(?=[: ]|$)/g, "C")
@@ -277,6 +354,7 @@ async function challenge(
         line,
         tokenSent: JSON.stringify(env ?? {}).includes(secret),
         input: String(input ?? ""),
+        cwd,
         uninterruptible,
       });
       if (fail(line)) {
@@ -298,6 +376,7 @@ async function challenge(
         );
       }
       if (from === "/workspace") await mkdir(to);
+      if (line === "git write-tree") return { exitCode: 0, stdout: "tree-id\n", stderr: "" };
       if (line.includes(" claude -p ")) {
         await setTimeout(solverMs);
         return { exitCode: solverExitCode, stdout: "", stderr: "" };
@@ -317,6 +396,8 @@ test("runs the problem, sends the token to the solver alone, and removes the con
 
   const chown = "docker exec --user root C chown -R node:node /workspace";
   assert.deepEqual(lines, [
+    "git add .",
+    "git write-tree",
     `docker build --build-arg CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION} --tag llm-challenge -`,
     "docker run --detach --init --name C llm-challenge sleep infinity",
     "docker cp ROOT/problems/tool-library/workspace/. C:/workspace/",
@@ -336,7 +417,12 @@ test("runs the problem, sends the token to the solver alone, and removes the con
     "docker cp C:/workspace STAGING/workspace",
     "docker rm --force C",
   ]);
-  assert.match(steps[0]!.input, /^FROM node:/);
+  const problem = path.join(import.meta.dirname, "problems", "tool-library");
+  assert.deepEqual(
+    steps.slice(0, 2).map(({ cwd }) => cwd),
+    [problem, problem],
+  );
+  assert.match(steps[2]!.input, /^FROM node:/);
   assert.deepEqual(
     steps.map(({ uninterruptible }) => uninterruptible),
     lines.map((_, index) => index >= lines.length - 5),
@@ -350,6 +436,7 @@ test("runs the problem, sends the token to the solver alone, and removes the con
 
   assert.equal(record.failure, undefined);
   assert.equal(record.sdkCommit, "abc");
+  assert.equal(record.problemTree, "tree-id");
   assert.equal(record.turns, 3);
   assert.deepEqual([record.exitCode, record.checkExitCode, record.timedOut], [0, 0, false]);
   assert.ok(record.durationMs! >= 0 && record.totalMs! >= record.durationMs!);
@@ -388,6 +475,21 @@ test("records a failed setup without starting the solver", async (t) => {
   const { record, lines } = await challenge(t, { fail: (line) => line.includes("pnpm install") });
   assert.equal(record.failure, "failed with [REDACTED]");
   assert.ok(lines.every((line) => !line.includes("claude -p") && !line.includes("docker cp C:")));
+});
+
+test("records the problem's version before anything else can fail", async (t) => {
+  const packing = await challenge(t, {
+    pack: async () => {
+      throw new Error("no SDK");
+    },
+  });
+  assert.equal(packing.record.problemTree, "tree-id");
+  assert.equal(packing.record.failure, "no SDK");
+
+  const git = await challenge(t, { fail: (line) => line === "git write-tree" });
+  assert.equal(git.record.problemTree, undefined);
+  assert.equal(git.record.failure, "failed with [REDACTED]");
+  assert.ok(git.lines.every((line) => !line.includes("docker build")));
 });
 
 test("fails a run whose session log is missing", async (t) => {

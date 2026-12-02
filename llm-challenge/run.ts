@@ -71,6 +71,7 @@ type Summary = {
 type RunRecord = RunOptions & {
   runId: string;
   claudeCodeVersion: string;
+  problemTree?: string;
   sdkCommit?: string;
   exitCode?: number | null;
   timedOut?: boolean;
@@ -390,6 +391,21 @@ async function packSdk(sdkRef: string): Promise<{ commit: string; tarball: strin
   return { commit, tarball: cached };
 }
 
+export async function problemTree(problem: string, run: RunCommand = runCommand): Promise<string> {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "llm-challenge-index-"));
+  try {
+    const options = {
+      cwd: problem,
+      env: { GIT_INDEX_FILE: path.join(temporary, "index"), GIT_WORK_TREE: problem },
+    };
+    await run("git", ["add", "."], options);
+    const { stdout } = await run("git", ["write-tree"], options);
+    return stdout.trim();
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
 export async function runChallenge(
   options: RunOptions,
   {
@@ -410,6 +426,7 @@ export async function runChallenge(
 
   try {
     await mkdir(results, { recursive: true });
+    record.problemTree = await problemTree(problem, run);
     const sdk = await pack(options.sdkRef);
     record.sdkCommit = sdk.commit;
     await run(
