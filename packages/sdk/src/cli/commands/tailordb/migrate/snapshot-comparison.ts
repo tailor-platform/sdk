@@ -76,16 +76,32 @@ export function collectBreakingNestedMemberChanges(
 ): BreakingChangeInfo[] {
   return collectNestedMemberChanges(change.before, change.after).flatMap((member) => {
     if (member.kind === "removed") return [];
-    return collectBreakingFieldChanges(
-      { tableName: change.tableName, fieldName: [change.fieldName, ...member.path].join(".") },
-      {
-        before:
-          member.kind === "modified" ? member.before : renamedMemberBefore(change, member.path),
-        after: member.after,
-        nestedMember: true,
-        typeRenameTargets,
-      },
-    );
+    const fieldName = [change.fieldName, ...member.path].join(".");
+    const renamedFrom =
+      member.kind === "added" ? renamedMemberBefore(change, member.path) : undefined;
+    return [
+      ...collectBreakingFieldChanges(
+        { tableName: change.tableName, fieldName },
+        {
+          before: member.kind === "modified" ? member.before : renamedFrom,
+          after: member.after,
+          nestedMember: true,
+          typeRenameTargets,
+        },
+      ),
+      ...(renamedFrom
+        ? collectBreakingNestedMemberChanges(
+            {
+              ...change,
+              fieldName,
+              before: renamedFrom,
+              after: member.after,
+              memberRenames: undefined,
+            },
+            typeRenameTargets,
+          )
+        : []),
+    ];
   });
 }
 

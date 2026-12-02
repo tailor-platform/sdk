@@ -1388,6 +1388,38 @@ describe("template-generator", () => {
       expect(dedupePosition).toBeGreaterThan(copyPosition);
     });
 
+    test("adds a duplicate-resolution TODO after the copy when a member of a renamed field gains unique", async () => {
+      const { script } = await generateRenameFiles({
+        tableName: "User",
+        previousFieldName: "address",
+        fieldName: "place",
+        before: {
+          type: "nested",
+          required: false,
+          fields: {
+            zip: { type: "string", required: false },
+            price: { type: "decimal", required: false, scale: 3, unique: true },
+          },
+        },
+        after: {
+          type: "nested",
+          required: false,
+          fields: {
+            zip: { type: "string", required: false, unique: true },
+            price: { type: "decimal", required: false, scale: 2, unique: true },
+          },
+        },
+      });
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      const copyPosition = script.indexOf('eb.ref("address")');
+      const todoPosition = script.indexOf(
+        'void TODO("migrate User.place.zip: Unique constraint added to field")',
+      );
+      expect(copyPosition).toBeGreaterThan(-1);
+      expect(todoPosition).toBeGreaterThan(copyPosition);
+    });
+
     test.each([
       ["decreases scale", 2, true, true],
       ["keeps scale", 3, true, false],

@@ -139,6 +139,8 @@ function withholdForeignKey(field: PreMigrationField): void {
   delete field.foreignKeyField;
 }
 
+export const UNIQUE_ADDED_REASON = "Unique constraint added to field";
+
 const unsupportedWhen = (unsupported: boolean) =>
   unsupported ? { unsupported: true as const } : {};
 
@@ -239,7 +241,7 @@ const FIELD_CHANGE_RULES: readonly FieldChangeRule[] = [
   {
     on: "modified",
     breaks: ({ before, after }) =>
-      becomesUnique(before, after) ? { reason: "Unique constraint added to field" } : undefined,
+      becomesUnique(before, after) ? { reason: UNIQUE_ADDED_REASON } : undefined,
     relax: {
       apply: (field) => {
         field.unique = false;

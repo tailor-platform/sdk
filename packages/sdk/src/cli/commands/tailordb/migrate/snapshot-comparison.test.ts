@@ -1001,6 +1001,13 @@ describe("snapshot", () => {
           [{ ...spec, previousPath: ["geo", "lat"], path: ["geo", "latitude"] }],
           [],
         ],
+        [
+          "compares the members of a renamed member with those of its previous member",
+          { geo: { type: "nested", required: false, fields: { lat: str, code: unique } } },
+          { location: { type: "nested", required: false, fields: { lat: unique, code: unique } } },
+          [{ ...spec, previousPath: ["geo"], path: ["location"] }],
+          ["address.location.lat"],
+        ],
       ])("%s", (_label, before, after, renames, expected) => {
         const diff = compareRawSnapshots(nestedUser(before), nestedUser(after), {
           nestedMemberRenames: renames,
