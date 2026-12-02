@@ -417,8 +417,7 @@ interface DownloadScriptForMappingOptions {
   scriptName: string;
   /**
    * FunctionExecution.type. Used as the discriminator for the registry
-   * name translation so that workflow job names containing dots are
-   * not misread as resolver / seed scripts.
+   * name translation.
    */
   executionType: FunctionExecution_Type;
   /**
