@@ -1,5 +1,11 @@
 # @tailor-platform/sdk-codemod
 
+## 0.16.1
+
+### Patch Changes
+
+- [#3323](https://github.com/tailor-platform/sdk/pull/3323) [`bdf862c`](https://github.com/tailor-platform/sdk/commit/bdf862c12c9a516780f34738e3f9a9d3f720b395) Thanks [@dqn](https://github.com/dqn)! - `v3/config-to-workspace` no longer asks to rename a TailorDB type name that two merged namespaces repeat. It reports what has to name the namespace instead: record triggers, `userProfile`, and the seed data files. A resolver name that two namespaces repeat is reported as needing `namespace` on its `resolverExecutedTrigger()` calls.
+
 ## 0.16.0
 
 ### Minor Changes

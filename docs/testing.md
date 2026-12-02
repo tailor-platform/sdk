@@ -18,6 +18,7 @@ pnpm test
 # In packages/sdk/:
 pnpm test                      # All projects
 pnpm test:unit                 # Unit only
+pnpm test:changed [<ref>]      # Unit tests affected by uncommitted changes, or by changes since <ref> (e.g. origin/main)
 pnpm test:e2e                  # E2E only (most suites need Platform credentials)
 pnpm test path/to/file.test.ts # Single file
 pnpm test -t "pattern"         # Pattern match
@@ -67,6 +68,7 @@ Located in `packages/sdk/e2e/`. CI runs these only in the `sdk-e2e.yml` workflow
 
 ### Writing E2E Suites
 
+- Create each workspace with `createTrackedWorkspace` (`e2e/globalSetup.ts`), named by `e2eWorkspaceName` (`scripts/cleanup-e2e-selection.ts`). The name carries the prefix and run ID the CI cleanup selects by, and the helper registers the workspace for teardown and its 24-hour expiry.
 - Deploy only a fixture the suite owns, declaring just the resources its tests use. Do not deploy `example/`: a fresh deploy replays its whole migration history, and each data migration waits on a Platform job, so setup time grows with every migration added there. The `Workspace Deploy Test` workflow already covers a fresh deploy of `example/`.
 - Run CLI subprocesses through `e2e/cli.ts` (`runCli` / `tryCli`, or `runProcess` / `tryProcess` for another executable). A synchronous call blocks the test worker for the whole call, so Vitest timeouts cannot fire and the worker's Platform connections can go stale. oxlint rejects importing `execSync`, `execFileSync`, `spawnSync`, or the default export of `child_process` under `e2e/`.
 - Pass the test's `signal` (`test("…", async ({ signal }) => …)`) to every call. A timed-out test keeps running in the background, so without it the call it started, or one it starts later, overlaps the next test against the same workspace. Hooks have no test signal; pass `undefined` there and keep the hook timeout above the call's budget.

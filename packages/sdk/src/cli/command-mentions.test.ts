@@ -1,4 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import {
   defineCommand,
   isLazyCommand,
@@ -9,6 +10,7 @@ import {
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { mainCommand } from "./main";
+import { cliPluginPackages } from "./shared/test-helpers/cli-plugin-packages";
 
 const { runMain } = vi.hoisted(() => ({ runMain: vi.fn<(command: AnyCommand) => void>() }));
 
@@ -19,16 +21,11 @@ vi.mock("@politty/zod", async () => ({
 
 const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 
-const PLUGIN_ENTRIES = [
-  "sdk-plugin-setup/src/cli.ts",
-  "sdk-plugin-seed/src/index.ts",
-  "sdk-plugin-tailordb-erd/src/cli.ts",
-  "sdk-plugin-studio/src/cli.ts",
-];
+const cliPlugins = cliPluginPackages();
 
-for (const entry of PLUGIN_ENTRIES) {
+for (const { entry } of cliPlugins) {
   // A URL import keeps the plugin sources out of this package's type-check program.
-  await import(/* @vite-ignore */ new URL(`../../../${entry}`, import.meta.url).href);
+  await import(/* @vite-ignore */ pathToFileURL(entry).href);
 }
 
 const pluginCommands = new Map<string, AnyCommand>();
@@ -143,6 +140,12 @@ async function unknownCommandReason(
   }
   return undefined;
 }
+
+test("each CLI plugin entry registers the command its bin is named after", () => {
+  expect([...pluginCommands.keys()].toSorted()).toEqual(
+    cliPlugins.map(({ slug }) => slug).toSorted(),
+  );
+});
 
 test("every tailor command that the sources and docs name exists", async () => {
   const matches = MENTION_FILES.map((pattern) =>

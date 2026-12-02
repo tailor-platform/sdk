@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { afterEach, aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { bundleQueryScript } from "./query-bundler";
 import type { TailordbQueryResult } from "#/runtime/index";
 import type * as pkgTypes from "pkg-types";
@@ -124,11 +125,10 @@ describe("query-bundler", () => {
           }
         },
       });
-      const modulePath = path.join(process.env.TAILOR_BUILD_OUTPUT_DIR!, "query-sql.mjs");
-      fs.writeFileSync(modulePath, await bundleQueryScript("sql", __dirname));
-      const { main } = (await import(/* @vite-ignore */ modulePath)) as {
-        main: (input: { namespace: string; queries: string[] }) => Promise<unknown>;
-      };
+      const main = await importBundleMain({
+        dir: process.env.TAILOR_BUILD_OUTPUT_DIR!,
+        code: await bundleQueryScript("sql", __dirname),
+      });
       const result = await main({ namespace: "tailordb", queries: ["statement"] });
       return JSON.parse(JSON.stringify(result));
     }

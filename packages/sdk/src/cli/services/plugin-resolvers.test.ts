@@ -1,6 +1,5 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import {
@@ -11,6 +10,7 @@ import { applicationOwner } from "#/cli/commands/deploy/label";
 import { planPipeline } from "#/cli/commands/deploy/resolver";
 import { createGenerationManager } from "#/cli/commands/generate/service";
 import { logger } from "#/cli/shared/logger";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
@@ -18,6 +18,7 @@ import { defineConfig } from "#/configure/config/index";
 import { defineApp, defineWorkspace } from "#/configure/config/workspace";
 import { t } from "#/configure/types/type";
 import { PluginManager } from "#/plugin/manager";
+import { injectMocks } from "#/vitest/mock";
 import {
   defineApplication,
   definePluginResolverServices,
@@ -35,20 +36,11 @@ describe("plugin-generated resolvers", () => {
       fs.mkdtempSync(path.join(os.tmpdir(), "plugin-resolvers-")),
     );
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(baseDir, ".tailor"));
-    vi.stubGlobal("tailor", { context: { getInvoker: () => null } });
-    vi.stubGlobal(
-      "TailorErrors",
-      class extends Error {
-        constructor(issues: unknown) {
-          super(JSON.stringify(issues));
-        }
-      },
-    );
+    using _mocks = injectMocks(globalThis);
     try {
       await runTest();
     } finally {
       vi.unstubAllEnvs();
-      vi.unstubAllGlobals();
       fs.rmSync(baseDir, { recursive: true, force: true });
       fs.rmSync(externalOutputDir, { recursive: true, force: true });
     }
@@ -89,9 +81,7 @@ describe("plugin-generated resolvers", () => {
       ]);
       const code = bundledScripts.resolvers.get("main:greet");
       expect(code).toBeDefined();
-      const bundleFile = path.join(baseDir, "greet.mjs");
-      fs.writeFileSync(bundleFile, code!);
-      const { main } = await import(pathToFileURL(bundleFile).href);
+      const main = await importBundleMain({ dir: baseDir, code: code! });
       await expect(main({ input: { name: "Tailor" } })).resolves.toEqual({
         message: "Hello, Tailor!",
       });
@@ -506,9 +496,7 @@ describe("plugin-generated resolvers", () => {
     const { bundledScripts } = await loadApplication({ config, pluginManager });
     const code = bundledScripts.resolvers.get("main:day");
     expect(code).toBeDefined();
-    const bundleFile = path.join(baseDir, "day.mjs");
-    fs.writeFileSync(bundleFile, code!);
-    const { main } = await import(pathToFileURL(bundleFile).href);
+    const main = await importBundleMain({ dir: baseDir, code: code! });
     await expect(main({ input: { day: "2026-10-22" }, caller: null })).rejects.toThrow(
       "access denied",
     );

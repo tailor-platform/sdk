@@ -18,7 +18,7 @@ export const pruneCommand = defineAppCommand({
         "Also remove resources named `tmp-run-…` or `tmp-fn-…` that carry no run label (a run that was cut off before it labeled them)",
     }),
   }),
-  notes: `Removes the workflow, job functions and functions of every \`workflow run\`, and the function of every \`function run --async\`, that has finished, at once. A run that is still executing is left alone.
+  notes: `Removes the workflow, job functions and functions of every \`workflow run\`, and the function of every \`function run --async\`, that has finished, at once. A run that is still executing is left alone. A run that shows no execution and was created less than a minute ago is left too, because another command may be about to start it; this includes a finished run whose workflow an earlier removal already deleted while its other resources remain. The command lists such runs and says when to run it again.
 
 A resource whose name starts with \`tmp-run-\` or \`tmp-fn-\` but that carries no run label is reported and left in place, because the name alone does not prove \`workflow run\` or \`function run --async\` created it. When it is a leftover of an interrupted run, \`--include-unlabeled\` removes it.`,
   examples: [
@@ -34,10 +34,11 @@ A resource whose name starts with \`tmp-run-\` or \`tmp-fn-\` but that carries n
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
+    const now = new Date();
     const result = await reclaimWorkflowRuns({
       client,
       workspaceId,
-      now: new Date(),
+      now,
       ignoreFinishedGrace: true,
       includeUnlabeled: args["include-unlabeled"],
     });
@@ -46,6 +47,10 @@ A resource whose name starts with \`tmp-run-\` or \`tmp-fn-\` but that carries n
       logger.out({
         removed: result.removed,
         unlabeled: { kept: result.keptUnlabeled, removed: result.removedUnlabeled },
+        deferred: result.deferred.map(({ name, retryAt }) => ({
+          name,
+          retryAt: retryAt.toISOString(),
+        })),
       });
       return;
     }
@@ -55,6 +60,24 @@ A resource whose name starts with \`tmp-run-\` or \`tmp-fn-\` but that carries n
       for (const { kind, name } of result.removedUnlabeled) {
         logger.log(`  ${kind} ${name}`);
       }
+    }
+    if (result.deferred.length > 0) {
+      logger.warn(
+        `Left ${result.deferred.length} run(s) that show no execution and were created less than a minute ago, ` +
+          "because another command may be about to start them or an earlier removal already deleted their workflow:",
+      );
+      for (const { name } of result.deferred) {
+        logger.log(`  ${name}`);
+      }
+      const retryMs = Math.max(...result.deferred.map(({ retryAt }) => retryAt.getTime()));
+      const hint = pruneHint({
+        workspaceId,
+        profile: args.profile,
+        includeUnlabeled: args["include-unlabeled"],
+      });
+      logger.log(
+        `After ${Math.ceil((retryMs - now.getTime()) / 1000)} second(s), ${hint} removes them unless they have started by then.`,
+      );
     }
     if (result.keptUnlabeled.length > 0) {
       logger.warn(

@@ -6,6 +6,7 @@ import {
   IN_PLACE_TYPE_CHANGES,
   formatFieldShape,
   getExpandContractFieldChangeEligibility,
+  narrowsDecimalScale,
   supportsInPlaceFieldTypeChange,
 } from "./field-type-change";
 import { snapshotField } from "./test-helpers/schema-fixtures";
@@ -132,6 +133,33 @@ describe("supportsInPlaceFieldTypeChange", () => {
         true,
       );
     });
+  });
+});
+
+describe("narrowsDecimalScale", () => {
+  test.each([
+    [
+      "a decreased decimal scale",
+      true,
+      field("decimal", { scale: 3 }),
+      field("decimal", { scale: 2 }),
+    ],
+    [
+      "an unchanged decimal scale",
+      false,
+      field("decimal", { scale: 3 }),
+      field("decimal", { scale: 3 }),
+    ],
+    [
+      "an increased decimal scale",
+      false,
+      field("decimal", { scale: 3 }),
+      field("decimal", { scale: 4 }),
+    ],
+    ["a decimal becoming an integer", false, field("decimal", { scale: 7 }), field("integer")],
+    ["an integer becoming a decimal", false, field("integer"), field("decimal", { scale: 2 })],
+  ])("reports %s as narrowing: %s", (_label, expected, before, after) => {
+    expect(narrowsDecimalScale(before, after)).toBe(expected);
   });
 });
 

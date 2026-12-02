@@ -6,7 +6,7 @@ import {
   mockOperatorClient,
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
-import { buildMetaRequest, resourceTrn, sdkNameLabelKey } from "./label";
+import { resourceTrn, sdkNameLabelKey } from "./label";
 import { applyWorkflow, formatWorkflowChangeEntries, planWorkflow } from "./workflow";
 import type { Workflow, WorkflowJob } from "#/types/workflow.generated";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -18,23 +18,9 @@ import type {
 
 type JobFunctionRequest = MessageInitShape<typeof CreateWorkflowJobFunctionRequestSchema>;
 
-// Mock label.ts
-vi.mock("./label", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./label")>();
-  return {
-    ...original,
-    // A fresh object per call, as the real one returns: callers mutate the write
-    // they get back, so a shared literal accumulates across tests.
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:workflow:test",
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 // Mock createChangeSet to suppress output in tests
 vi.mock("./change-set", async (importOriginal) => {
@@ -814,15 +800,11 @@ describe("planWorkflow", () => {
         },
       ]);
       const desiredLabels = { "sdk-name": appName, "sdk-version": "v1-0-0", "sdk-app-id": "app-1" };
-      vi.mocked(buildMetaRequest).mockImplementationOnce(async ({ trn }) => ({
-        trn,
-        labels: { ...desiredLabels },
-      }));
 
       const result = await planWorkflow(
         client,
         workspaceId,
-        { kind: "application", name: appName, id: undefined },
+        { kind: "application", name: appName, id: "1" },
         { "sample-workflow": createMockWorkflow("sample-workflow", "validate-order") },
         { "validate-order": ["validate-order", "check-inventory", "process-payment"] },
         new Set(["validate-order", "check-inventory", "process-payment"]),
@@ -1205,58 +1187,50 @@ describe("planWorkflow", () => {
     });
 
     test("applies the planned job function requests and passes their versions to the workflows using them", async () => {
-      const original = vi.mocked(buildMetaRequest).getMockImplementation();
-      vi.mocked(buildMetaRequest).mockImplementation(async ({ trn }) => ({
-        trn,
-        labels: { [sdkNameLabelKey]: appName, "sdk-version": "v1-0-0" },
-      }));
-      try {
-        const { client, result } = await planSharedJob(true);
-        expect(result.changeSet.unchanged.map((entry) => entry.name)).toEqual(["kept"]);
-        expect(result.jobFunctionChanges.unchanged).toEqual([]);
-        const versions: Record<string, bigint> = {
-          "kept-job": 3n,
-          "shared-job": 4n,
-          "new-job": 7n,
-        };
-        const registered = async (request: Pick<JobFunctionRequest, "jobFunctionName">) => ({
-          jobFunction: { version: versions[request.jobFunctionName ?? ""] },
-        });
-        const applyClient = withOperatorClientMocks(client, {
-          getMetadata: { metadata: { labels: {} } },
-          setMetadata: {},
-          createWorkflowJobFunction: registered,
-          updateWorkflowJobFunction: registered,
-          createWorkflow: {},
-        });
+      const { client, result } = await planSharedJob(true);
+      expect(result.changeSet.unchanged.map((entry) => entry.name)).toEqual(["kept"]);
+      expect(result.jobFunctionChanges.unchanged).toEqual([]);
+      const versions: Record<string, bigint> = {
+        "kept-job": 3n,
+        "shared-job": 4n,
+        "new-job": 7n,
+      };
+      const registered = async (request: Pick<JobFunctionRequest, "jobFunctionName">) => ({
+        jobFunction: { version: versions[request.jobFunctionName ?? ""] },
+      });
+      const applyClient = withOperatorClientMocks(client, {
+        getMetadata: { metadata: { labels: {} } },
+        setMetadata: {},
+        createWorkflowJobFunction: registered,
+        updateWorkflowJobFunction: registered,
+        createWorkflow: {},
+      });
 
-        await applyWorkflow(applyClient, result);
+      await applyWorkflow(applyClient, result);
 
-        expect(
-          applyClient.createWorkflowJobFunction.mock.calls.map(([request]) => request),
-        ).toEqual([jobFunctionRequest("new-job", true)]);
-        expect(
-          applyClient.updateWorkflowJobFunction.mock.calls.map(([request]) => request),
-        ).toEqual([jobFunctionRequest("kept-job", false), jobFunctionRequest("shared-job", true)]);
-        expect(
-          applyClient.setMetadata.mock.calls
-            .map(([request]) => request.trn)
-            .filter((trn) => trn?.includes(":workflow_job_function:"))
-            .toSorted(),
-        ).toEqual(
-          ["kept-job", "new-job", "shared-job"].map((jobName) =>
-            resourceTrn(workspaceId, "workflow_job_function", jobName),
-          ),
-        );
-        expect(applyClient.createWorkflow).toHaveBeenCalledTimes(1);
-        expect(applyClient.createWorkflow.mock.calls[0]![0].jobFunctions).toEqual({
-          "new-job": 7n,
-          "shared-job": 4n,
-        });
-        expect(client.listWorkflowJobFunctions).toHaveBeenCalledTimes(1);
-      } finally {
-        vi.mocked(buildMetaRequest).mockImplementation(original!);
-      }
+      expect(applyClient.createWorkflowJobFunction.mock.calls.map(([request]) => request)).toEqual([
+        jobFunctionRequest("new-job", true),
+      ]);
+      expect(applyClient.updateWorkflowJobFunction.mock.calls.map(([request]) => request)).toEqual([
+        jobFunctionRequest("kept-job", false),
+        jobFunctionRequest("shared-job", true),
+      ]);
+      expect(
+        applyClient.setMetadata.mock.calls
+          .map(([request]) => request.trn)
+          .filter((trn) => trn?.includes(":workflow_job_function:"))
+          .toSorted(),
+      ).toEqual(
+        ["kept-job", "new-job", "shared-job"].map((jobName) =>
+          resourceTrn(workspaceId, "workflow_job_function", jobName),
+        ),
+      );
+      expect(applyClient.createWorkflow).toHaveBeenCalledTimes(1);
+      expect(applyClient.createWorkflow.mock.calls[0]![0].jobFunctions).toEqual({
+        "new-job": 7n,
+        "shared-job": 4n,
+      });
+      expect(client.listWorkflowJobFunctions).toHaveBeenCalledTimes(1);
     });
   });
 

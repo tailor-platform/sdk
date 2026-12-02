@@ -3,20 +3,10 @@ import type {
   AuthServiceInput,
   DefinedAuth,
   MachineUserAttributeFieldErrors,
+  MachineUserAttributeFields,
   UserAttributeListKey,
   UserAttributes,
 } from "#/configure/services/auth/types";
-import type {
-  DefinedFieldMetadata,
-  FieldMetadata,
-  TailorFieldType,
-  TailorField,
-} from "#/configure/types/field.types";
-
-type MachineUserAttributeFields = Record<
-  string,
-  TailorField<DefinedFieldMetadata, unknown, FieldMetadata, TailorFieldType>
->;
 
 type PlaceholderUser = TailorDBInstance<Record<string, never>, Record<string, never>>;
 type PlaceholderAttributes = UserAttributes<PlaceholderUser>;

@@ -10,12 +10,8 @@ describe("BuildFunctionBundleOptions", () => {
     entry: () => "",
   } as const;
 
-  test("accepts turning the runtime-global check off", () => {
-    assertType<BuildFunctionBundleOptions>({ ...options, runtimeGlobals: false });
-  });
-
   test("rejects omitting runtimeGlobals", () => {
-    // @ts-expect-error every caller chooses whether to check runtime globals
+    // @ts-expect-error every caller names the function for runtime-global errors
     assertType<BuildFunctionBundleOptions>(options);
   });
 });

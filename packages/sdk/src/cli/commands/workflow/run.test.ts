@@ -134,7 +134,7 @@ describe("workflow run", () => {
       });
     vi.mocked(reclaimFinishedWorkflowRuns)
       .mockReset()
-      .mockResolvedValue({ removed: [], keptUnlabeled: [], removedUnlabeled: [] });
+      .mockResolvedValue({ removed: [], keptUnlabeled: [], removedUnlabeled: [], deferred: [] });
     vi.mocked(bundleForRun).mockClear();
     vi.mocked(detectFunctionType).mockClear();
     exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
@@ -158,6 +158,7 @@ describe("workflow run", () => {
       removed: [],
       keptUnlabeled: [{ kind: "function", name: "tmp-run-r1" }],
       removedUnlabeled: [],
+      deferred: [],
     });
     using _stdout = captureStdout();
     using stderr = captureStderr();

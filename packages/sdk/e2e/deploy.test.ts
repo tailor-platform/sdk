@@ -16,28 +16,18 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, test, expect, aroundAll, vi } from "vitest";
+import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { deploy } from "../src/cli/commands/deploy/deploy";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { logger } from "../src/cli/shared/logger";
-import {
-  resolveE2ERunId,
-  resolveE2EWorkspaceLocation,
-  resolveE2EWorkspaceRegion,
-  trackTempDir,
-  trackWorkspace,
-} from "./globalSetup";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
+import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Generate unique test identifiers (include run id in CI to avoid cross-run cleanup conflicts)
-const ciRunId = resolveE2ERunId();
 const testRunId = Date.now().toString(36);
 const testAppName = `e2e-test-${testRunId}`;
-const testWorkspaceName = `e2e-ws-${ciRunId ? `${ciRunId}-` : ""}${testRunId}`;
+const testWorkspaceName = e2eWorkspaceName(testRunId);
 
 // Shared service names used across tests
 const sharedTailordbName = `shared-db-${testRunId}`;
@@ -58,31 +48,15 @@ describe("E2E: Service deletion order", () => {
     const accessToken = await loadAccessToken();
     client = await initOperatorClient(accessToken);
 
-    const region = await resolveE2EWorkspaceRegion(client);
-
-    // Create workspace dynamically
-    console.log(`Creating workspace "${testWorkspaceName}" in region "${region}"...`);
-    const createResp = await client.createWorkspace({
-      workspaceName: testWorkspaceName,
-      workspaceRegion: region,
-      deleteProtection: false,
-      ...(await resolveE2EWorkspaceLocation()),
-    });
-    workspaceId = createResp.workspace!.id!;
-    await trackWorkspace(client, workspaceId);
-    console.log(`Workspace created: ${workspaceId}`);
+    workspaceId = await createTrackedWorkspace(client, testWorkspaceName);
 
     // Set workspace ID for apply operations
     process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
 
     // Create temp directory and symlink @tailor-platform/sdk for module resolution
-    const sdkRoot = path.resolve(__dirname, "..");
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-test-"));
     trackTempDir(tempDir);
-
-    const nodeModulesDir = path.join(tempDir, "node_modules", "@tailor-platform");
-    fs.mkdirSync(nodeModulesDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(nodeModulesDir, "sdk"));
+    linkSdk(tempDir);
 
     await runSuite();
   }, 120000); // 2 minute timeout for workspace creation
@@ -666,24 +640,14 @@ describe("E2E: static website env reference created in the same deploy", () => {
   aroundAll(async (runSuite) => {
     const accessToken = await loadAccessToken();
     client = await initOperatorClient(accessToken);
-    const region = await resolveE2EWorkspaceRegion(client);
+    workspaceId = await createTrackedWorkspace(
+      client,
+      e2eWorkspaceName(testRunId, { suffix: "static-env" }),
+    );
 
-    const workspaceName = `e2e-ws-${ciRunId ? `${ciRunId}-` : ""}${testRunId}-static-env`;
-    const createResp = await client.createWorkspace({
-      workspaceName,
-      workspaceRegion: region,
-      deleteProtection: false,
-      ...(await resolveE2EWorkspaceLocation()),
-    });
-    workspaceId = createResp.workspace!.id!;
-    await trackWorkspace(client, workspaceId);
-
-    const sdkRoot = path.resolve(__dirname, "..");
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-static-env-"));
     trackTempDir(tempDir);
-    const nodeModulesDir = path.join(tempDir, "node_modules", "@tailor-platform");
-    fs.mkdirSync(nodeModulesDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(nodeModulesDir, "sdk"));
+    linkSdk(tempDir);
 
     await runSuite();
   }, 120000);

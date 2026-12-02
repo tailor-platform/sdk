@@ -32,7 +32,15 @@ export interface BundleAuthHooksOptions extends FunctionBundleSettings {
 export async function bundleAuthHooks(
   options: BundleAuthHooksOptions,
 ): Promise<Map<string, string>> {
-  const { configPath, authName, authKey, env = {}, bundleLogLevel = "DEBUG", baseDir } = options;
+  const {
+    configPath,
+    authName,
+    authKey,
+    env = {},
+    bundleLogLevel = "DEBUG",
+    baseDir,
+    allowedRuntimeGlobals,
+  } = options;
 
   logger.newline();
   logger.log(`Bundling auth hook for ${styles.info(`"${authName}"`)}`);
@@ -49,7 +57,7 @@ export async function bundleAuthHooks(
     tsconfig,
     bundleLogLevel,
     define: { "process.env.TAILOR_APP_LOG_LEVEL": JSON.stringify(bundleLogLevel) },
-    runtimeGlobals: false,
+    runtimeGlobals: { label: `Auth hook "${authName}"`, allowed: allowedRuntimeGlobals },
     entry: (absoluteConfigPath) => ml /* js */ `
       import _config from "${absoluteConfigPath}";
       const __auth_hook_function = _config.auth${authKey === undefined ? "" : `[${JSON.stringify(authKey)}]`}.hooks.beforeLogin.handler;

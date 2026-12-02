@@ -11,10 +11,7 @@ import * as path from "pathe";
 import * as rolldown from "rolldown";
 import { createHookFailures } from "#/cli/services/hook-failures";
 import { createBundleLog } from "#/cli/shared/bundle-log";
-import {
-  createLogLevelTreeshakeOptions,
-  resolveBundleLogLevel,
-} from "#/cli/shared/bundle-log-level";
+import { createLogLevelTreeshakeOptions } from "#/cli/shared/bundle-log-level";
 import { createCliEntryExternalPlugin } from "#/cli/shared/cli-entry-external";
 import { getDistDir } from "#/cli/shared/dist-dir";
 import {
@@ -22,7 +19,6 @@ import {
   createUserTreeshakeOptions,
   FUNCTION_BUNDLE_COMMENT_OPTIONS,
 } from "#/cli/shared/function-treeshake";
-import { resolveInlineSourcemap } from "#/cli/shared/inline-sourcemap";
 import { createPlatformBundleDefinePlugin } from "#/cli/shared/platform-bundle-plugin";
 import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
 import {
@@ -32,12 +28,12 @@ import {
   resolverRepresentations,
 } from "#/cli/shared/runtime-exprs";
 import { createSdkBuilderPurePlugin } from "#/cli/shared/sdk-builder-pure-plugin";
-import { chunkCodeWithSourcemap, type ProjectSourcesFilter } from "#/cli/shared/sourcemap-sources";
+import { chunkCodeWithSourcemap } from "#/cli/shared/sourcemap-sources";
 import { createTsconfigPathsPlugin } from "#/cli/shared/tsconfig-paths-plugin";
 import { createGeneratedEntryResolverPlugin } from "#/cli/shared/virtual-entry";
 import { assertDefined } from "#/utils/assert";
 import ml from "#/utils/multiline";
-import type { LogLevelInput, TreeshakeOptions } from "#/configure/config/types";
+import type { FunctionBundleSettings } from "#/cli/services/function-bundle";
 import type { EffectiveDateDefault, EffectiveDecimalDefault } from "#/runtime/types";
 import type { Resolver } from "#/types/resolver.generated";
 import type { DetectedFunction } from "./detect";
@@ -54,7 +50,10 @@ export interface ResolvedMachineUser {
   attributeList: unknown[];
 }
 
-interface BundleForRunOptions {
+interface BundleForRunOptions extends Omit<
+  FunctionBundleSettings,
+  "startContext" | "cache" | "tsconfigCache" | "sdkBuilderAnnotationCache" | "allowedRuntimeGlobals"
+> {
   /** Detected function info */
   detected: DetectedFunction;
   /** Absolute path to the source file */
@@ -63,29 +62,12 @@ interface BundleForRunOptions {
   baseDir: string;
   /** Environment variables (injected into workflow job bundles) */
   env?: Record<string, string | number | boolean> | undefined;
-  /** Inline sourcemap config value from defineConfig */
-  inlineSourcemap?: boolean | undefined;
-  /** Whether inline sourcemaps embed the source text of installed packages */
-  inlineSourcemapDependencySources?: boolean | string[] | undefined;
-  inlineSourcemapProjectSources?: ProjectSourcesFilter | undefined;
-  /** Log level config value from defineConfig */
-  logLevel?: LogLevelInput | undefined;
-  /** Treeshake config value from defineConfig */
-  treeshake?: TreeshakeOptions | undefined;
   /** Machine user info for injecting principal context into the bundle */
   machineUser: ResolvedMachineUser;
   /** Workspace ID for user context */
   workspaceId: string;
   /** For resolvers: the `defaultPermission` of the namespace owning the file */
   defaultPermission?: Resolver["permission"] | undefined;
-  /** Representation applied to `t` date fields that omit `as` */
-  dateDefault?: EffectiveDateDefault | undefined;
-  /** Representation applied to `t.decimal()` fields that omit `as` */
-  decimalDefault?: EffectiveDecimalDefault | undefined;
-  /** Whether `kyselyTypePlugin` is configured with `temporal: true`, which the bundled `getDB` follows */
-  kyselyTemporal?: boolean | undefined;
-  /** Whether `kyselyTypePlugin` is configured with `decimal: true`, which the bundled `getDB` follows */
-  kyselyDecimal?: boolean | undefined;
 }
 
 interface BundleForRunResult {
@@ -110,13 +92,13 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
     env = {},
     machineUser,
     workspaceId,
+    inlineSourcemap = false,
+    bundleLogLevel = "DEBUG",
     dateDefault = "legacy",
     decimalDefault = "legacy",
     kyselyTemporal = false,
     kyselyDecimal = false,
   } = options;
-  const inlineSourcemap = resolveInlineSourcemap(options.inlineSourcemap);
-  const bundleLogLevel = resolveBundleLogLevel(options.logLevel);
 
   const outputDir = path.resolve(getDistDir(), "test-run");
   fs.mkdirSync(outputDir, { recursive: true });
@@ -178,7 +160,7 @@ export async function bundleForRun(options: BundleForRunOptions): Promise<Bundle
       tsconfig,
       treeshake: composeFunctionTreeshakeOptions([
         createLogLevelTreeshakeOptions(bundleLogLevel),
-        createUserTreeshakeOptions(options.treeshake),
+        createUserTreeshakeOptions(options.bundleTreeshake),
       ]),
       ...bundleLog.options,
     } as rolldown.BuildOptions),

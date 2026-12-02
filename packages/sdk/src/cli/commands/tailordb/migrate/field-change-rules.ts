@@ -7,8 +7,7 @@
  */
 
 import { formatForeignKeyTarget } from "./diff-calculator";
-import { supportsInPlaceFieldTypeChange } from "./field-type-change";
-import { DEFAULT_DECIMAL_SCALE } from "./snapshot-normalization";
+import { narrowsDecimalScale, supportsInPlaceFieldTypeChange } from "./field-type-change";
 import type {
   BreakingChangeInfo,
   FieldAddedChange,
@@ -91,6 +90,26 @@ export function changesForeignKeyTarget(
     (before.foreignKeyType !== after.foreignKeyType ||
       before.foreignKeyField !== after.foreignKeyField)
   );
+}
+
+/**
+ * Whether a field stops accepting the null values its stored rows may hold.
+ * @param before - Field configuration before the change
+ * @param after - Field configuration after the change
+ * @returns True if the change makes an optional field required
+ */
+export function becomesRequired(before: SnapshotFieldConfig, after: SnapshotFieldConfig): boolean {
+  return !before.required && after.required;
+}
+
+/**
+ * Whether a field stops accepting the duplicate values its stored rows may hold.
+ * @param before - Field configuration before the change
+ * @param after - Field configuration after the change
+ * @returns True if the change adds a unique constraint
+ */
+export function becomesUnique(before: SnapshotFieldConfig, after: SnapshotFieldConfig): boolean {
+  return !(before.unique ?? false) && (after.unique ?? false);
 }
 
 /**
@@ -195,7 +214,7 @@ const FIELD_CHANGE_RULES: readonly FieldChangeRule[] = [
   {
     on: "modified",
     breaks: ({ before, after }) =>
-      !before.required && after.required
+      becomesRequired(before, after)
         ? { reason: "Field changed from optional to required" }
         : undefined,
     relax: {
@@ -220,9 +239,7 @@ const FIELD_CHANGE_RULES: readonly FieldChangeRule[] = [
   {
     on: "modified",
     breaks: ({ before, after }) =>
-      !(before.unique ?? false) && (after.unique ?? false)
-        ? { reason: "Unique constraint added to field" }
-        : undefined,
+      becomesUnique(before, after) ? { reason: "Unique constraint added to field" } : undefined,
     relax: {
       apply: (field) => {
         field.unique = false;
@@ -448,16 +465,14 @@ function generateDecimalScaleChangeScript(
   change: FieldModifiedChange | FieldTypeModifiedChange,
 ): string {
   const { before, after } = change;
-  const valueExpression =
-    !before.required && after.required ? `row.${change.fieldName}!` : `row.${change.fieldName}`;
-  const beforeScale = before.scale ?? DEFAULT_DECIMAL_SCALE;
-  const afterScale = after.scale ?? DEFAULT_DECIMAL_SCALE;
-  const roundingWarning =
-    afterScale < beforeScale
-      ? `
+  const valueExpression = becomesRequired(before, after)
+    ? `row.${change.fieldName}!`
+    : `row.${change.fieldName}`;
+  const roundingWarning = narrowsDecimalScale(before, after)
+    ? `
   // WARNING: Values that exceed the new scale may be rounded half-up, so
   // review the resulting precision before deploying.`
-      : "";
+    : "";
 
   return `  // Re-save existing ${change.tableName} rows so ${change.fieldName} is stored under the new scale.
   // This is a workaround for a platform-side gap where rows written under the

@@ -1368,11 +1368,12 @@ export const allCodemods: CodemodPackage[] = [
           "db.datetime().hooks({\n  create: ({ input, now }) => input ?? now,\n  update: ({ now }) => now,\n})",
       },
       {
-        caption: "Type-level hooks: per-field mapping replaced by single create/update functions:",
+        caption:
+          "Type-level hooks: per-field mapping replaced by single create/update functions; an update's `input` holds only the fields the update sets, so read the others from `oldRecord`:",
         before:
           ".hooks({\n  fullAddress: {\n    create: ({ data }) => `${data.postalCode} ${data.address}`,\n    update: ({ data }) => `${data.postalCode} ${data.address}`,\n  },\n})",
         after:
-          ".hooks({\n  create: ({ input }) => ({\n    fullAddress: `${input.postalCode} ${input.address}`,\n  }),\n  update: ({ input }) => ({\n    fullAddress: `${input.postalCode} ${input.address}`,\n  }),\n})",
+          ".hooks({\n  create: ({ input }) => ({\n    fullAddress: `${input.postalCode} ${input.address}`,\n  }),\n  update: ({ input, oldRecord }) => ({\n    fullAddress: `${input.postalCode ?? oldRecord.postalCode} ${input.address ?? oldRecord.address}`,\n  }),\n})",
       },
     ],
     prompt: [
@@ -1393,6 +1394,10 @@ export const allCodemods: CodemodPackage[] = [
       "- Each function: `({ input, oldRecord, invoker, now }) => ({ fieldName: value, ... })`",
       "- `input` is the pre-hook input (may have nullish values for optional/defaulted fields)",
       "- Create hooks do not receive `oldRecord`; update hooks receive `oldRecord` (always non-null)",
+      "- Update hooks' `input` holds only the fields the update sets; read any other field as",
+      "  `input.<field> ?? oldRecord.<field>`",
+      "- `??` also falls back to the old value when the update sets the field to `null`; for a field the",
+      '  update may clear, test the key instead: `"<field>" in input ? input.<field> : oldRecord.<field>`',
       "- Return an object with only the fields to override; unmentioned fields are unchanged",
       "",
       "Migration steps for each `.hooks()` call on a `db.type()`:",

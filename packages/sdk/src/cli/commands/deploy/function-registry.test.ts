@@ -14,7 +14,7 @@ import {
   splitFunctionRegistryChanges,
   workflowJobFunctionName,
 } from "./function-registry";
-import { buildMetaRequest, sdkNameLabelKey } from "./label";
+import { resourceTrn, sdkNameLabelKey } from "./label";
 import type { Application } from "#/cli/services/application";
 import type { CollectedJob } from "#/cli/services/workflow/service";
 import type { OperatorClient } from "#/cli/shared/client";
@@ -23,21 +23,9 @@ import type { DeployOwner } from "./label";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionRegistrySchema } from "@tailor-platform/tailor-proto/function_registry_pb";
 
-// Mock label.ts
-vi.mock("./label", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./label")>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:function_registry:test",
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 // Mock createChangeSet to suppress output in tests
 vi.mock("./change-set", async (importOriginal) => {
@@ -239,12 +227,13 @@ describe("planFunctionRegistry", () => {
         { name: "resolver/ns/getUser", contentHash: entry.contentHash, label: appName },
       ]);
       const desiredLabels = { "sdk-name": appName, "sdk-version": "v1-0-0", "sdk-app-id": "app-1" };
-      vi.mocked(buildMetaRequest).mockImplementationOnce(async ({ trn }) => ({
-        trn,
-        labels: desiredLabels,
-      }));
 
-      const result = await planFunctionRegistry(client, workspaceId, appOwner, [entry]);
+      const result = await planFunctionRegistry(
+        client,
+        workspaceId,
+        { kind: "application", name: appName, id: "1" },
+        [entry],
+      );
 
       expect(result.changeSet.updates).toHaveLength(0);
       expect(result.changeSet.unchanged).toEqual([
@@ -286,7 +275,7 @@ describe("planFunctionRegistry", () => {
         settings: {},
       });
 
-      await planFunctionRegistry(
+      const result = await planFunctionRegistry(
         createMockClient([]),
         workspaceId,
         { kind: "workspace" },
@@ -295,15 +284,18 @@ describe("planFunctionRegistry", () => {
         [listing("shop", "orders"), listing("admin", "orders"), listing("landing", "pages")],
       );
 
-      expect(buildMetaRequest).toHaveBeenCalledWith(
-        expect.objectContaining({
-          trn: expect.stringMatching(/:function_registry:resolver--orders--list$/),
-          onApps: ["shop", "admin"],
-        }),
-      );
-      expect(buildMetaRequest).toHaveBeenCalledWith(
-        expect.not.objectContaining({ onApps: expect.anything() }),
-      );
+      const [resolverCreate, executorCreate] = result.changeSet.creates;
+      expect(resolverCreate!.metaRequest).toMatchObject({
+        trn: resourceTrn(workspaceId, "function_registry", "resolver--orders--list"),
+        labels: { "sdk-on-app-shop": "", "sdk-on-app-admin": "" },
+      });
+      expect(resolverCreate!.metaRequest.labels).not.toHaveProperty("sdk-on-app-landing");
+      expect(executorCreate!.name).toBe("executor--sync");
+      expect(
+        Object.keys(executorCreate!.metaRequest.labels ?? {}).filter((key) =>
+          key.startsWith("sdk-on-app-"),
+        ),
+      ).toEqual([]);
     });
 
     test("labels are left alone when content and sdk version both match", async () => {

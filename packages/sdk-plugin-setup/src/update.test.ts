@@ -550,26 +550,39 @@ describe("setupUpdate", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/from pull request #100\b/));
   });
 
-  test("lists a CLI error's suggestion under its target, labelled as in `setup ci`", async () => {
-    writeAppConfig("apps/front");
-    await generate({
-      kind: "branch",
-      workspaceName: "front",
-      dir: "apps/front",
-      erdPreview: false,
-    });
+  test.each([
+    {
+      name: "a CLI error",
+      loadConfigId: async () => "c98794dd-9bf1-480f-a5c9-bf92b3679d42",
+      suggestion: /Neither can be chosen automatically/,
+    },
+    {
+      name: "a plain error",
+      loadConfigId: async () => {
+        throw new SyntaxError(
+          "The requested module './types.ts' does not provide an export named 'Foo'",
+        );
+      },
+      suggestion: /If 'Foo' is a type, import it with `import type`/,
+    },
+  ])(
+    "lists $name's suggestion under its target, labelled as in `setup ci`",
+    async ({ loadConfigId, suggestion }) => {
+      writeAppConfig("apps/front");
+      await generate({
+        kind: "branch",
+        workspaceName: "front",
+        dir: "apps/front",
+        erdPreview: false,
+      });
 
-    await expect(
-      setupUpdate({
-        force: false,
-        outputDir: testDir,
-        ...loaders,
-        loadConfigId: async () => "c98794dd-9bf1-480f-a5c9-bf92b3679d42",
-      }),
-    ).rejects.toThrow(
-      /\[branch front\] [^\n]+\n {4}Suggestion: Neither can be chosen automatically/,
-    );
-  });
+      await expect(
+        setupUpdate({ force: false, outputDir: testDir, ...loaders, loadConfigId }),
+      ).rejects.toThrow(
+        new RegExp(String.raw`\[branch front\] [^\n]+\n {4}Suggestion: ` + suggestion.source),
+      );
+    },
+  );
 
   test("--force resets hand edits to SDK-managed parts of every target", async () => {
     await generateMonorepo();

@@ -83,6 +83,23 @@ export function hasFieldShapeChange(
 }
 
 /**
+ * Whether a decimal field's stored values can round when written under its new scale.
+ * @param before - Previous field configuration
+ * @param after - Target field configuration
+ * @returns Whether both are decimal and the scale decreases
+ */
+export function narrowsDecimalScale(
+  before: SnapshotFieldConfig,
+  after: SnapshotFieldConfig,
+): boolean {
+  return (
+    before.type === "decimal" &&
+    after.type === "decimal" &&
+    (after.scale ?? DEFAULT_DECIMAL_SCALE) < (before.scale ?? DEFAULT_DECIMAL_SCALE)
+  );
+}
+
+/**
  * Whether a change turns a single value into an array whose elements accept
  * every stored value, which the generated conversion completes on its own by
  * wrapping each value. Narrowing enum values or decimal scale still needs the
@@ -96,12 +113,7 @@ export function isSingleValueToArrayChange(
   after: SnapshotFieldConfig,
 ): boolean {
   if (before.type !== after.type || before.array || !after.array) return false;
-  if (
-    before.type === "decimal" &&
-    (after.scale ?? DEFAULT_DECIMAL_SCALE) < (before.scale ?? DEFAULT_DECIMAL_SCALE)
-  ) {
-    return false;
-  }
+  if (narrowsDecimalScale(before, after)) return false;
   const afterValues = new Set((after.allowedValues ?? []).map((v) => v.value));
   return (before.allowedValues ?? []).every((v) => afterValues.has(v.value));
 }

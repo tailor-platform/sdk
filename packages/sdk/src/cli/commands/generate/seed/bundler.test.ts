@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { afterAll, afterEach, aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { bundleSeedDumpScript, bundleSeedScript } from "./bundler";
 import type * as pkgTypes from "pkg-types";
 
@@ -131,14 +132,11 @@ describe("seed-bundler", () => {
 
 const loadMain = async (namespace: string, tableNames: string[]) => {
   const { bundledCode } = await bundleSeedScript(namespace, tableNames);
-  const modulePath = path.join(
-    process.env.TAILOR_BUILD_OUTPUT_DIR as string,
-    `main-${namespace}.mjs`,
-  );
-  fs.writeFileSync(modulePath, bundledCode);
-  return (await import(/* @vite-ignore */ modulePath)) as {
-    main: (input: SeedInput) => Promise<SeedResult>;
-  };
+  const main = await importBundleMain({
+    dir: process.env.TAILOR_BUILD_OUTPUT_DIR as string,
+    code: bundledCode,
+  });
+  return { main: main as (input: SeedInput) => Promise<SeedResult> };
 };
 
 describe("seed script upsert behavior", () => {
@@ -164,11 +162,10 @@ describe("seed script upsert behavior", () => {
       bundleSeedScript: typeof bundleSeedScript;
     };
     const { bundledCode } = await built.bundleSeedScript("tailordb", ["Category"]);
-    const modulePath = path.join(process.env.TAILOR_BUILD_OUTPUT_DIR as string, "built-seed.mjs");
-    fs.writeFileSync(modulePath, bundledCode);
-    const { main } = (await import(/* @vite-ignore */ modulePath)) as {
-      main: (input: SeedInput) => Promise<SeedResult>;
-    };
+    const main = (await importBundleMain({
+      dir: process.env.TAILOR_BUILD_OUTPUT_DIR as string,
+      code: bundledCode,
+    })) as (input: SeedInput) => Promise<SeedResult>;
     const queries = stubTailordb();
     const result = await main({
       data: {
@@ -668,14 +665,11 @@ function stubTailordbReads(pages: Record<string, unknown>[][]): RecordedQuery[] 
 describe("seed dump script behavior", () => {
   const loadDumpMain = async (namespace: string) => {
     const { bundledCode } = await bundleSeedDumpScript(namespace);
-    const modulePath = path.join(
-      process.env.TAILOR_BUILD_OUTPUT_DIR as string,
-      `dump-main-${namespace}.mjs`,
-    );
-    fs.writeFileSync(modulePath, bundledCode);
-    return (await import(/* @vite-ignore */ modulePath)) as {
-      main: (input: DumpInput) => Promise<DumpResult>;
-    };
+    const main = await importBundleMain({
+      dir: process.env.TAILOR_BUILD_OUTPUT_DIR as string,
+      code: bundledCode,
+    });
+    return { main: main as (input: DumpInput) => Promise<DumpResult> };
   };
 
   aroundEach(async (runTest) => {

@@ -234,7 +234,13 @@ If the unresolved specifier is a Node.js built-in (e.g. `fs`, `crypto`, `path`),
 
 #### Node-only globals
 
-The Tailor Platform runtime does not define Node-only globals such as `process`, `Buffer`, or `require`. When a bundled resolver, executor, or workflow job references one, the build fails with `FORBIDDEN_RUNTIME_GLOBAL`, naming the global and where it is referenced: the file in your own code, or the installed package (code under `node_modules`). A reference behind a `typeof` check, such as `if (typeof process !== "undefined") { ... }`, is not reported.
+The Tailor Platform runtime does not define Node-only globals such as `process`, `Buffer`, or `require`. When a bundled resolver, executor, workflow job, or auth before-login hook references one, the build fails with `FORBIDDEN_RUNTIME_GLOBAL`, naming the global and where it is referenced: the file in your own code, or the installed package (code under `node_modules`). A reference behind a `typeof` check, such as `if (typeof process !== "undefined") { ... }`, is not reported.
+
+An auth before-login hook runs together with your whole `tailor.config.ts`, so a top-level `process.env` read in the config fails the hook's build too, even if the hook itself never uses it. Read it behind a `typeof` check instead:
+
+```typescript
+const env: Record<string, string | undefined> = typeof process === "undefined" ? {} : process.env;
+```
 
 You cannot change an installed package's code, and it may reference a global only on a code path your use never reaches. When you have confirmed that, allow the reference with `buildOptions.allowedRuntimeGlobals`, keyed by package name. List the globals to allow, or set `true` to allow all of them, including any the package only starts referencing in a later version. Code in that package that does reach the global throws a `ReferenceError` at runtime:
 
@@ -322,6 +328,7 @@ When using external resources:
 - A TailorDB namespace, resolver namespace, IdP, or Auth service that another application references as external cannot be deleted. `deploy` and `remove` both stop with `SERVICE_IN_USE` before changing anything and list every application that still uses it, including applications the `deploy` does not include. For `deploy`, keep the resource in the config that defines it, or deploy the referencing applications so that they stop using it, first or in the same `deploy`. For `remove`, first remove the referencing applications or deploy them so that they stop using it. The [`deploy` command reference](cli/application.md#deploy) lists the other uses that stop them
 - Destructive operations like `tailordb truncate` (and `tailor seed apply --truncate`) automatically exclude external resources to prevent accidental data loss in shared resources
 - Subscribing an executor to an external resource's events requires the config that owns the resource in the same `deploy`. Publishing is then enabled automatically, and `deploy` records the dependency so a later deploy without that config asks for confirmation instead of silently turning publishing off
+- An executor triggers on another config's TailorDB table or resolver only through a namespace its own config declares `external`. When the trigger names, or can only reach, a namespace that another config in the `deploy` defines and its own config does not declare, `deploy` stops with `DEPLOY_RESOURCE_NAMESPACE_UNDECLARED`. For a trigger that names no namespace while an external namespace the config declares has no owner in the `deploy`, it first asks to add that owner to `--config`
 
 #### Referencing another app's Auth with `asExternal()`
 
@@ -477,7 +484,7 @@ export default defineConfig({
 });
 ```
 
-If the same config defines an auth before-login hook, make sure the config module can be evaluated without Node-only globals in the platform runtime. Avoid arbitrary `process.env` reads in that module; pass literal values, or values generated into a config module before deployment, and read them from the hook's `env` argument.
+If the same config defines an auth before-login hook, `tailor deploy` fails with `FORBIDDEN_RUNTIME_GLOBAL` when the config reads `process.env` outside a `typeof process` check (see [Node-only globals](#node-only-globals)). Read it behind that check, or pass literal values, or values generated into a config module before deployment, and read them from the hook's `env` argument.
 
 When the SDK deploys application code or runs detected service code with `function run`, it passes the values `tailor.config.ts` evaluated to as the `env` argument -- except a static website `<name>:url` reference, which only `deploy` resolves (see above). Do not read `process.env` from deployed resolvers, executors, workflow jobs, auth hooks, or migration scripts; Node-side environment variables are not available there. Put sensitive values in [Secret Manager](./services/secret.md) instead of `env`.
 
