@@ -1,7 +1,6 @@
 import * as c from "@toiroakr/chisel";
 import { internalError } from "#/cli/shared/errors";
 import type { WorkspaceExpiryRead } from "./expiry";
-import type { Terms } from "@toiroakr/chisel";
 
 const ExpiryRead = c.variants("state", {
   readFailed: c.object({}),
@@ -15,11 +14,6 @@ const Verdict = c.variants("verdict", {
   keep: c.object({ reason: c.enum(["readFailed", "unset", "invalid", "notExpired"]) }),
 });
 
-type Recorded = { readonly expiresAt: Date; readonly now: Date };
-
-// Terms of a union only expose the keys every case shares, so the recorded case's fields are read through this cast.
-const recorded = (read: unknown) => read as Terms<Recorded>;
-
 export const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   input: ExpiryRead,
   result: Verdict,
@@ -28,15 +22,13 @@ export const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
     clause.always("only an expiry that has passed yields a candidate", (read, answer) =>
       c.or(
         c.eq(answer.verdict, "keep"),
-        c.and(c.eq(read.state, "recorded"), c.lte(recorded(read).expiresAt, recorded(read).now)),
+        c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now)),
       ),
     ),
     clause.always("an expiry that has passed always yields a candidate", (read, answer) =>
       c.or(
         c.eq(answer.verdict, "candidate"),
-        c.not(
-          c.and(c.eq(read.state, "recorded"), c.lte(recorded(read).expiresAt, recorded(read).now)),
-        ),
+        c.not(c.and(c.eq(read.state, "recorded"), c.lte(read.expiresAt, read.now))),
       ),
     ),
   ],
