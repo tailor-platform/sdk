@@ -1,5 +1,13 @@
 # @tailor-platform/sdk-codemod
 
+## 0.16.2
+
+### Patch Changes
+
+- [#3398](https://github.com/tailor-platform/sdk/pull/3398) [`d580304`](https://github.com/tailor-platform/sdk/commit/d5803040d87d234e413692efa3c385363f30bee4) Thanks [@toiroakr](https://github.com/toiroakr)! - The v2 migration guide and the `v2/tailordb-hook-redesign` prompt now say that `input.<field> ?? oldRecord.<field>` in a table-level update hook also falls back to the old value when the update sets the field to `null`, and tell hooks for fields an update may clear to test `"<field>" in input` instead.
+
+- [#3394](https://github.com/tailor-platform/sdk/pull/3394) [`1518cdb`](https://github.com/tailor-platform/sdk/commit/1518cdb7dd12f58dfaa7ffb2af9087e2f4e2cb71) Thanks [@dqn](https://github.com/dqn)! - Fix hook and validator examples that no longer type-check or never report an error: the Auth guide now uses the current field-level `.hooks()` and table-level `.validate()` syntax, the Resolver and TailorDB guides' validators return an error message instead of a boolean, and the field `.validate()` JSDoc lists `{ value }` as its only argument. The v2 migration guide and the `v2/tailordb-hook-redesign` prompt now tell table-level update hooks to read fields the update leaves out from `oldRecord`.
+
 ## 0.16.1
 
 ### Patch Changes
