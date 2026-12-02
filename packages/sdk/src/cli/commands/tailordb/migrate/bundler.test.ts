@@ -633,33 +633,11 @@ describe("bundleMigrationScriptOfAnyForm", () => {
 
   const events = () => (globalThis as Record<string, unknown>).__migrationEvents;
 
-  test("runs the only step of a script in one transaction", async () => {
-    const scriptPath = stepsScript(`{
-      backfill: {
-        run: async (trx: Transaction, { env }: MigrationContext) => {
-          (globalThis as any).__migrationEvents.push(env.STAGE);
-          await trx.selectFrom("User").selectAll().execute();
-        },
-      },
-    }`);
-    const result = await bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3, {
-      STAGE: "test",
-    });
-    const { main, record } = await importWithStandIns(testDir, result.bundledCode);
-
-    await expect(main({})).resolves.toEqual({ success: true });
-
-    expect(result).toMatchObject({ namespace: "main-db", migrationNumber: 3 });
-    expect(events()).toEqual(["test"]);
-    expect(record.sql).toEqual(["begin", 'select * from "User"', "commit"]);
-    expect(record.jobs).toEqual([]);
-  });
-
   const TWO_STEPS = `{
     second: {
       dependsOn: ["first"],
-      run: async (trx: Transaction) => {
-        (globalThis as any).__migrationEvents.push("second");
+      run: async (trx: Transaction, { env }: MigrationContext) => {
+        (globalThis as any).__migrationEvents.push(["second", env.STAGE]);
         await trx.selectFrom("Post").selectAll().execute();
       },
     },
@@ -672,12 +650,15 @@ describe("bundleMigrationScriptOfAnyForm", () => {
   }`;
 
   test("runs several steps in dependency order, each in its own transaction", async () => {
-    const result = await bundleMigrationScriptOfAnyForm(stepsScript(TWO_STEPS), "main-db", 3);
+    const result = await bundleMigrationScriptOfAnyForm(stepsScript(TWO_STEPS), "main-db", 3, {
+      STAGE: "test",
+    });
     const { main, record } = await importWithStandIns(testDir, result.bundledCode);
 
     await expect(main({})).resolves.toEqual({ success: true });
 
-    expect(events()).toEqual(["first", "second"]);
+    expect(result).toMatchObject({ namespace: "main-db", migrationNumber: 3 });
+    expect(events()).toEqual(["first", ["second", "test"]]);
     expect(record.sql).toEqual([
       "begin",
       'select * from "User"',
@@ -748,14 +729,25 @@ describe("bundleMigrationScriptOfAnyForm", () => {
     expect(resolveTSConfig).toHaveBeenCalledWith(__dirname);
   });
 
-  test("bundles a main script the same as bundleMigrationScript", async () => {
+  test("bundles a main script with the same options as bundleMigrationScript", async () => {
+    vi.mocked(resolveTSConfig).mockClear();
     const scriptPath = writeScript(
-      'import type { Transaction } from "./db";\nexport async function main(trx: Transaction) {\n  await trx.selectFrom("User").selectAll().execute();\n}\n',
+      'import type { Transaction, MigrationContext } from "./db";\nexport async function main(trx: Transaction, { env }: MigrationContext) {\n  await trx.updateTable("User").set({ stage: env.STAGE, date: globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT }).execute();\n}\n',
     );
+    const args = [
+      scriptPath,
+      "main-db",
+      3,
+      { STAGE: "test" },
+      __dirname,
+      { temporal: true },
+      "temporal",
+    ] as const;
 
-    const anyForm = await bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3);
+    const anyForm = await bundleMigrationScriptOfAnyForm(...args);
 
-    expect(anyForm).toEqual(await bundleMigrationScript(scriptPath, "main-db", 3));
+    expect(resolveTSConfig).toHaveBeenCalledWith(__dirname);
+    expect(anyForm).toEqual(await bundleMigrationScript(...args));
   });
 
   test("is what @tailor-platform/sdk/cli exports as bundleMigrationScript", async () => {
@@ -776,6 +768,18 @@ describe("bundleMigrationScriptOfAnyForm", () => {
 
     await main({});
     expect(record.sql).toEqual(["begin", 'select * from "User"', "commit"]);
+  });
+
+  test("reports why a CommonJS script cannot be bundled", async () => {
+    const scriptPath = path.join(testDir, "migrate.cjs");
+    fs.writeFileSync(
+      scriptPath,
+      'const missing = require("./missing");\nexports.main = async () => missing();\n',
+    );
+
+    await expect(bundleMigrationScriptOfAnyForm(scriptPath, "main-db", 3)).rejects.toThrow(
+      /Could not resolve '\.\/missing'/,
+    );
   });
 
   test("reports what is wrong with an invalid steps script", async () => {

@@ -251,6 +251,11 @@ export async function bundleSingleStepMigration(
   return await bundleStepsInOneRun({ ...rest, order: [step] });
 }
 
+function isMissingExport(error: unknown): boolean {
+  const { errors = [] } = error as Partial<rolldown.BundleError>;
+  return errors.some((cause) => cause.code === "MISSING_EXPORT");
+}
+
 /**
  * Bundle a migration script that exports either `main` or `steps`
  *
@@ -298,8 +303,8 @@ export async function bundleMigrationScriptOfAnyForm(
     // The analysis reads ES module exports only; the bundler also resolves CommonJS ones.
     try {
       return await bundleAsMain();
-    } catch {
-      throw analysisError;
+    } catch (bundleError) {
+      throw isMissingExport(bundleError) ? analysisError : bundleError;
     }
   }
   if (form.kind === "main") return await bundleAsMain();

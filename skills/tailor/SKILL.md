@@ -63,7 +63,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `plugin/frontend.md`: Build your frontend and upload it to a Static Website on every tailor deploy, with deployed URLs and OAuth client IDs passed in as build variables.
 - `plugin/index.md`: Extend TailorDB tables with plugins that generate additional tables, executors, and files, and learn how to register, attach, and configure them.
 - `quickstart.md`: Create an example app with the Tailor Platform SDK, set up a workspace, and deploy it in a few commands.
-- `runtime.md`: Call Tailor Platform runtime APIs such as secrets, IdP, workflows, file uploads, AI Gateway, and logging from your functions with typed imports from @tailor-platform/sdk/runtime.
+- `runtime.md`: Call Tailor Platform runtime APIs such as secrets, IdP, workflows, execution context, auth connections, character encodings (iconv), file uploads, AI Gateway, and logging from your functions with typed imports from @tailor-platform/sdk/runtime.
 - `services/aigateway.md`: Define AI Gateways that give your app one OpenAI-compatible endpoint for multiple LLMs, with workspace authentication and platform-managed credentials.
 - `services/auth.md`: Configure authentication and authorization with defineAuth, including user profiles, machine users, OAuth 2.0 clients, identity providers, SCIM provisioning, auth connections, before-login hooks, and session events.
 - `services/executor.md`: Create executors that run functions, webhooks, GraphQL operations, or workflows in response to record changes, schedules, incoming webhooks, and resolver events.

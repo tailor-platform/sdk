@@ -376,26 +376,25 @@ const due = await db
 
 #### Locking Rows and Isolation Levels
 
-Add `.forUpdate()` to a query in a transaction to lock the rows it reads until the transaction ends. With `.noWait()` the query fails when another transaction holds a lock on a row, and with `.skipLocked()` it leaves locked rows out. Set the transaction's isolation level with `.setIsolationLevel()`:
+Add `.forUpdate()` to a query in a transaction to lock the rows it reads until the transaction ends. With `.noWait()` the query fails when another transaction holds a lock on a row, and with `.skipLocked()` it leaves locked rows out:
 
 ```typescript
-await db
-  .transaction()
-  .setIsolationLevel("serializable")
-  .execute(async (trx) => {
-    const product = await trx
-      .selectFrom("Product")
-      .select(["id", "stock"])
-      .where("id", "=", productId)
-      .forUpdate()
-      .executeTakeFirstOrThrow();
-    await trx
-      .updateTable("Product")
-      .set({ stock: product.stock - quantity })
-      .where("id", "=", product.id)
-      .execute();
-  });
+await db.transaction().execute(async (trx) => {
+  const product = await trx
+    .selectFrom("Product")
+    .select(["id", "stock"])
+    .where("id", "=", productId)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+  await trx
+    .updateTable("Product")
+    .set({ stock: product.stock - quantity })
+    .where("id", "=", product.id)
+    .execute();
+});
 ```
+
+Set the isolation level with `db.transaction().setIsolationLevel("serializable")`. A `repeatable read` or `serializable` transaction fails when it locks or updates a row that another transaction changed after it started, so catch the error and run the transaction again.
 
 For the accepted SQL, see [Lock rows](https://docs.tailor.tech/guides/function/accessing-tailordb#lock-rows) and [Syntax](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax) in the Tailor Platform documentation. `getDB` works the same way in executors and workflow jobs.
 

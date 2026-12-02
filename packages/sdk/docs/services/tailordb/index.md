@@ -782,19 +782,27 @@ To use one permission for several tables, annotate it with `TailorTypePermission
 import { db, type Attributes, type TailorTypePermission } from "@tailor-platform/sdk";
 
 export const ownerPermission: TailorTypePermission<Attributes, { ownerId: string }> = {
-  create: [[{ user: "_loggedIn" }, "=", true]],
+  create: [[{ record: "ownerId" }, "=", { user: "id" }]],
   read: [
     [{ record: "ownerId" }, "=", { user: "id" }],
     [{ user: "role" }, "=", "admin"],
   ],
-  update: [[{ oldRecord: "ownerId" }, "=", { user: "id" }]],
+  update: [
+    {
+      conditions: [
+        [{ oldRecord: "ownerId" }, "=", { user: "id" }],
+        [{ newRecord: "ownerId" }, "=", { user: "id" }],
+      ],
+      permit: true,
+    },
+  ],
   delete: [[{ record: "ownerId" }, "=", { user: "id" }]],
 };
 
 db.table("Note", { body: db.string(), ownerId: db.uuid() }).permission(ownerPermission);
 ```
 
-A table without an `ownerId` field does not accept `ownerPermission`.
+The `newRecord` condition keeps an owner from reassigning the record. A table without an `ownerId` field does not accept `ownerPermission`.
 
 #### Development/Test Helpers
 
