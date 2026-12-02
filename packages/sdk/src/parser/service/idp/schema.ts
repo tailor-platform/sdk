@@ -337,7 +337,9 @@ export const IdPPermissionSchema = z
 
 export const IdPSchema = z
   .strictObject({
-    name: resourceNameSchema.describe("IdP service name"),
+    name: resourceNameSchema.describe(
+      "IdP service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+    ),
     authorization: z
       .union([z.literal("insecure"), z.literal("loggedIn"), z.strictObject({ cel: z.string() })])
       .optional()

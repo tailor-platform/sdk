@@ -251,7 +251,7 @@ export type TenantProviderInput = TenantProvider;
 
 export type AuthConfigInput =
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:
@@ -1392,7 +1392,7 @@ export type AuthConfigInput =
       machineUserAttributes?: undefined;
     }
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:
@@ -1688,7 +1688,7 @@ export type AuthConfigInput =
 
 export type AuthConfig =
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:
@@ -2898,7 +2898,7 @@ export type AuthConfig =
       machineUserAttributes?: undefined;
     }
   | {
-      /** Auth service name */
+      /** Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
       name: string;
       /** Auth hooks */
       hooks?:

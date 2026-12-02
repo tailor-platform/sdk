@@ -301,7 +301,9 @@ const BeforeLoginHookSchema = z.strictObject({
 });
 
 const AuthConfigBaseSchema = z.strictObject({
-  name: resourceNameSchema.describe("Auth service name"),
+  name: resourceNameSchema.describe(
+    "Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   hooks: z
     .strictObject({
       beforeLogin: BeforeLoginHookSchema.optional().describe("Before login auth hook"),

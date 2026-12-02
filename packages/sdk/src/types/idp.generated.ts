@@ -1334,7 +1334,7 @@ export type IdPPermission = {
 export type IdPPermissionInput = IdPPermission;
 
 export type IdPInput = {
-  /** IdP service name */
+  /** IdP service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   /** Authorization mode for IdP API access */
   authorization?:
@@ -1414,7 +1414,7 @@ export type IdPInput = {
 };
 
 export type IdP = {
-  /** IdP service name */
+  /** IdP service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   /** Authorization mode for IdP API access */
   authorization?:
