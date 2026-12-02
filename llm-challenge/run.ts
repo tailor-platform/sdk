@@ -314,7 +314,7 @@ function describeError(error: unknown, secret?: string): string {
 
 const interrupted = new AbortController();
 
-function runCommand(
+export function runCommand(
   command: string,
   args: string[],
   { cwd, input, env, allowFailure = false, uninterruptible = false }: RunCommandOptions = {},
@@ -344,7 +344,9 @@ function runCommand(
         reject(new Error(`${command} ${args.join(" ")} exited with ${exitCode}\n${detail}`));
       }
     });
-    child.stdin.end(input ?? "");
+    // A command may exit without reading its input; its exit code says what happened.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
   });
 }
 

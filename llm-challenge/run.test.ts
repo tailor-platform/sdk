@@ -27,6 +27,7 @@ import {
   removeContainer,
   resolveToken,
   runChallenge,
+  runCommand,
   setupCommand,
   solverCommand,
   summarizeStream,
@@ -168,6 +169,16 @@ test("redacts the token in text and binary files without following links", async
   assert.equal(await readFile(path.join(outside, "host.txt"), "utf8"), secret);
   assert.equal(await readFile(path.join(dir, "nested", "deep.txt"), "utf8"), "[REDACTED]");
   assert.equal(await readFile(path.join(dir, "node_modules", "dep"), "utf8"), "[REDACTED]");
+});
+
+test("survives a command that does not read its input", async () => {
+  const input = "x".repeat(10_000_000);
+  const { exitCode } = await runCommand("sh", ["-c", "exec 0<&-; exit 3"], {
+    input,
+    allowFailure: true,
+  });
+  assert.equal(exitCode, 3);
+  assert.equal((await runCommand("cat", [], { input: "text" })).stdout, "text");
 });
 
 test("names the version of a problem by its Git tree, without touching the index", async (t) => {
