@@ -57,6 +57,73 @@ describe("createLatestAnalysis", () => {
     await expect(analysis.latest()).rejects.toThrow("Build failed: resolvers/a.ts");
     expect(reported).toEqual(["Build failed: resolvers/a.ts"]);
   });
+
+  test("refreshes during a run collapse into one rerun started after it settles", async () => {
+    const reported: string[] = [];
+    const runs = [deferred<AppGraph>(), deferred<AppGraph>()];
+    let calls = 0;
+    const analysis = createLatestAnalysis(
+      () => runs[calls++]!.promise,
+      (result) => reported.push("graph" in result ? result.graph.app.name : result.error.message),
+    );
+    analysis.refresh();
+    const waiting = analysis.latest();
+    analysis.refresh();
+    analysis.refresh();
+    analysis.refresh();
+    expect(calls).toBe(1);
+
+    runs[0]!.resolve(graphNamed("superseded"));
+    await expect.poll(() => calls).toBe(2);
+    runs[1]!.resolve(graphNamed("rerun"));
+
+    expect((await waiting).app.name).toBe("rerun");
+    expect(calls).toBe(2);
+    expect(reported).toEqual(["rerun"]);
+  });
+
+  test("a throwing result listener affects neither latest() nor raises an unhandled rejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const run = deferred<AppGraph>();
+      const analysis = createLatestAnalysis(
+        () => run.promise,
+        () => {
+          throw new Error("listener failed");
+        },
+      );
+      analysis.refresh();
+      run.resolve(graphNamed("fresh"));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+      expect((await analysis.latest()).app.name).toBe("fresh");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a failed run with a pending rerun resolves with the rerun", async () => {
+    const reported: string[] = [];
+    const runs = [deferred<AppGraph>(), deferred<AppGraph>()];
+    let calls = 0;
+    const analysis = createLatestAnalysis(
+      () => runs[calls++]!.promise,
+      (result) => reported.push("graph" in result ? result.graph.app.name : result.error.message),
+    );
+    analysis.refresh();
+    analysis.refresh();
+    const waiting = analysis.latest();
+    expect(calls).toBe(1);
+
+    runs[0]!.reject(new Error("Build failed: resolvers/a.ts"));
+    await expect.poll(() => calls).toBe(2);
+    runs[1]!.resolve(graphNamed("rerun"));
+
+    expect((await waiting).app.name).toBe("rerun");
+    expect(reported).toEqual(["rerun"]);
+  });
 });
 
 describe("watchIgnored", () => {

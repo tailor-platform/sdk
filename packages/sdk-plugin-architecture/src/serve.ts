@@ -14,17 +14,18 @@ const IGNORED_DIRS = new Set(["node_modules", ".git", ".tailor"]);
 type AnalysisResult = { graph: AppGraph } | { error: Error };
 
 interface LatestAnalysis {
-  /** Start a new analysis; requests from now on get its result. */
+  /** Request a new analysis; requests from now on get its result. */
   refresh(): void;
-  /** Result of the most recently started analysis. */
+  /** Result of the most recently requested analysis. */
   latest(): Promise<AppGraph>;
 }
 
 /**
- * Keep the result of the most recently started analysis. A request waits for the newest
- * one, so a change made while an older analysis runs is never answered with stale output.
+ * Keep the result of the most recently requested analysis, running one at a time. A
+ * refresh during a run queues a single rerun that starts once the run settles, and the
+ * superseded result is dropped, so a request never gets output older than its change.
  * @param analyze - Runs one analysis
- * @param onResult - Called with each settled result that is still the newest
+ * @param onResult - Called with each settled result that has no rerun queued behind it
  * @returns The analysis holder
  */
 export function createLatestAnalysis(
@@ -32,15 +33,35 @@ export function createLatestAnalysis(
   onResult: (result: AnalysisResult) => void = () => {},
 ): LatestAnalysis {
   let current: Promise<AnalysisResult> | undefined;
+  let running = false;
+  let rerunPending = false;
+  const run = async (): Promise<AnalysisResult> => {
+    for (;;) {
+      let result: AnalysisResult;
+      try {
+        result = { graph: await analyze() };
+      } catch (error) {
+        result = { error: error instanceof Error ? error : new Error(String(error)) };
+      }
+      if (!rerunPending) {
+        running = false;
+        try {
+          onResult(result);
+        } catch {
+          // A failing listener must not change what latest() returns.
+        }
+        return result;
+      }
+      rerunPending = false;
+    }
+  };
   const refresh = () => {
-    const started: Promise<AnalysisResult> = analyze().then(
-      (graph) => ({ graph }),
-      (error: unknown) => ({ error: error instanceof Error ? error : new Error(String(error)) }),
-    );
-    current = started;
-    void started.then((result) => {
-      if (current === started) onResult(result);
-    });
+    if (running) {
+      rerunPending = true;
+      return;
+    }
+    running = true;
+    current = run();
   };
   return {
     refresh,
