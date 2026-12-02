@@ -676,7 +676,7 @@ describe("buildView", () => {
         {
           tone: "info",
           title: "main allows direct GraphQL access",
-          body: "Clients can read and write its types without going through a function. That access is not shown here.",
+          body: "Clients can run create, update, delete, read on its types without going through a function. That access is not shown here.",
         },
       ]);
       const one = fixtureGraph({ nodes: [notAnalyzed[2]!] });
@@ -814,6 +814,20 @@ describe("direct GraphQL access", () => {
       "3 types · direct GraphQL access on",
     );
     expect(infoTitles(fixtureGraph())).toEqual(["main allows direct GraphQL access"]);
+  });
+
+  test("the overview notice names the operations clients can run", () => {
+    const infoBodies = (graph: AppGraph) =>
+      buildView(graph, state())
+        .panel.notices.filter((notice) => notice.tone === "info")
+        .map((notice) => notice.body);
+    const readOnly = withAccess("read", { Order: "read", Customer: "read", AuditLog: "read" });
+    expect(infoBodies(readOnly)).toEqual([
+      "Clients can run read on its types without going through a function. That access is not shown here.",
+    ]);
+    expect(infoBodies(fixtureGraph())).toEqual([
+      "Clients can run create, update, delete, read on its types without going through a function. That access is not shown here.",
+    ]);
   });
 
   test("no type accessible: no notice and no access fact", () => {

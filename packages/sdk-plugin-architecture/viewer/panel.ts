@@ -391,7 +391,7 @@ function overviewPanel(g: GraphIndex): PanelView {
       title: `${db.name} allows direct GraphQL access${
         accessible < types.length ? ` (${accessible} of ${types.length} types)` : ""
       }`,
-      body: "Clients can read and write its types without going through a function. That access is not shown here.",
+      body: `Clients can run ${String(db.attrs?.gqlOperations).split(",").join(", ")} on its types without going through a function. That access is not shown here.`,
     });
   }
   return {
