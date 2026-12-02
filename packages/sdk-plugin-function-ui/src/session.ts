@@ -146,6 +146,11 @@ export function createRunSession(options: SessionOptions) {
     setRunning(isBusy(phase));
   }
 
+  function awaitExit(handle: RunHandle) {
+    exiting.add(handle.exited);
+    void handle.exited.then(() => exiting.delete(handle.exited));
+  }
+
   async function consume(run: ActiveRun, handle: RunHandle) {
     for await (const event of handle.events) {
       if (active !== run) return;
@@ -155,6 +160,7 @@ export function createRunSession(options: SessionOptions) {
       }
       const why = `The watch ended (exit code ${event.code ?? "none"}).`;
       active = undefined;
+      awaitExit(handle);
       record({ type: "note", text: why });
       setStatus("stopped", why);
       return;
@@ -168,8 +174,7 @@ export function createRunSession(options: SessionOptions) {
     if (run.handle !== undefined) {
       const { handle } = run;
       handle.stop();
-      exiting.add(handle.exited);
-      void handle.exited.then(() => exiting.delete(handle.exited));
+      awaitExit(handle);
     }
     setStatus("stopped", why);
   }

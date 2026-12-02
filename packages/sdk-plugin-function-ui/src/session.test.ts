@@ -422,6 +422,39 @@ describe("when the process ends by itself", () => {
   });
 });
 
+describe("when the process ends by itself while a thread of it is still exiting", () => {
+  test("neither lets stopped() finish nor starts another watch until every thread has exited", async () => {
+    const first = controllableRun(true);
+    const second = controllableRun();
+    const handles = [first.handle, second.handle];
+    const startRun = vi.fn((_input: RunInput) => handles.shift()!);
+    const session = createRunSession({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
+      startRun,
+      file: "f",
+      runArgFile: "a",
+      getSelection: () => ({ profile: "a", workspaceId: "w1" }),
+    });
+    session.start();
+    first.push({ type: "exit", code: 1 });
+    await settle();
+
+    const stoppedDuring: boolean[] = [];
+    void session.stopped().then(() => stoppedDuring.push(true));
+    session.start();
+    await settle();
+    const whileExiting = [stoppedDuring.length, startRun.mock.calls.length];
+    first.release();
+    await settle();
+
+    expect([whileExiting, stoppedDuring.length, startRun.mock.calls.length]).toEqual([
+      [0, 1],
+      1,
+      2,
+    ]);
+  });
+});
+
 describe("checkSelection", () => {
   test("restarts the watch on the newly selected workspace and notes the change", async () => {
     const { session, run, select, startRun } = setup();
