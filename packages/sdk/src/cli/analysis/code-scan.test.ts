@@ -579,4 +579,178 @@ describe("scanBundle", () => {
       expect(r.unresolved).toEqual([]);
     });
   });
+
+  describe("a constant bound to the platform service itself", () => {
+    const secrets = (r: ReturnType<typeof scanBundle>) =>
+      r.secrets.map((h) => `${h.vault}/${h.name}`);
+    const starts = (r: ReturnType<typeof scanBundle>) => r.starts.map((h) => [h.kind, h.name]);
+
+    test("member calls through the binding and its alias", () => {
+      const r = scanBundle(`
+        const w = globalThis.tailor.workflow;
+        const flows = w;
+        const s = tailor.secretmanager;
+        const vault = s;
+        w.startWorkflow("approval");
+        flows.execJobFunction("send-receipt");
+        s.getSecret("vault", "token");
+        vault.getSecrets("mail", ["host"]);`);
+      expect(starts(r)).toEqual([
+        ["workflow", "approval"],
+        ["job", "send-receipt"],
+      ]);
+      expect(secrets(r)).toEqual(["vault/token", "mail/host"]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("functions destructured from it, plain and renamed", () => {
+      const r = scanBundle(`
+        const { startWorkflow, execJobFunction: exec } = globalThis.tailor.workflow;
+        const sm = globalThis.tailor.secretmanager;
+        const { getSecret } = globalThis.tailor.secretmanager;
+        const { getSecrets: read } = sm;
+        startWorkflow("approval");
+        exec("send-receipt");
+        getSecret("vault", "token");
+        read("mail", ["host"]);`);
+      expect(starts(r)).toEqual([
+        ["workflow", "approval"],
+        ["job", "send-receipt"],
+      ]);
+      expect(secrets(r)).toEqual(["vault/token", "mail/host"]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("non-literal arguments and methods taken without calling are unresolved", () => {
+      const r = scanBundle(`
+        const w = globalThis.tailor.workflow;
+        const { getSecret } = globalThis.tailor.secretmanager;
+        const s = tailor.secretmanager;
+        function body(e) {
+          w.startWorkflow(e.name);
+          getSecret("vault", e.name);
+          const take = w.execJobFunction;
+          jobs.map(s.getSecret);
+        }`);
+      expect(r.starts).toEqual([]);
+      expect(r.secrets).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toEqual([
+        "startWorkflow",
+        "getSecret",
+        "execJobFunction",
+        "getSecret",
+      ]);
+    });
+
+    test.each([
+      [`const w=globalThis.tailor.workflow;function f(w){w.startWorkflow("approval")}`],
+      [`let w=globalThis.tailor.workflow;w=other;w.startWorkflow("approval")`],
+      [
+        `let {startWorkflow}=globalThis.tailor.workflow;startWorkflow=other;startWorkflow("approval")`,
+      ],
+      [
+        `const {startWorkflow}=globalThis.tailor.workflow;function f(startWorkflow){startWorkflow("approval")}`,
+      ],
+      [`const s=globalThis.tailor.secretmanager;function f(s){s.getSecret("vault","token")}`],
+      [`let s=tailor.secretmanager;s=other;s.getSecret("vault","token")`],
+      [
+        `const {getSecret}=globalThis.tailor.secretmanager;function f(getSecret){getSecret("vault","token")}`,
+      ],
+      [`const w=globalThis.tailor.secretmanager;w.startWorkflow("approval")`],
+      [`const w=client.workflow;w.startWorkflow("approval")`],
+      [`const tailor=make(),w=tailor.workflow;w.startWorkflow("approval")`],
+      [`const {getSecret}=globalThis.tailor.workflow;getSecret("vault","token")`],
+    ])("is not a platform call: %s", (code) => {
+      const r = scanBundle(code);
+      expect(r.starts).toEqual([]);
+      expect(r.secrets).toEqual([]);
+      expect(r.unresolved).toEqual([]);
+    });
+  });
+
+  describe("a wrapper method a later element of its object literal can replace", () => {
+    const forwarder = `startWorkflow:n=>globalThis.tailor.workflow.startWorkflow(n)`;
+    const startsOf = (literal: string) => {
+      const r = scanBundle(`const w=${literal};w.startWorkflow("approval")`);
+      return r.starts.map((h) => h.name);
+    };
+
+    test.each([
+      ["a later spread", `{${forwarder},...vendor}`],
+      ["a later duplicate key with a vendor function", `{${forwarder},startWorkflow:vendor.start}`],
+      ["a later computed key that is not statically known", `{${forwarder},[key]:vendor.start}`],
+      ["a later getter of the same key", `{${forwarder},get startWorkflow(){return vendor.start}}`],
+    ])("is not a start: %s", (_, literal) => {
+      expect(startsOf(literal)).toEqual([]);
+    });
+
+    test.each([
+      ["a spread before the forwarder", `{...vendor,${forwarder}}`],
+      ["a later duplicate key that again forwards", `{startWorkflow:vendor.start,${forwarder}}`],
+      ["a later forwarder of the same key", `{${forwarder},${forwarder}}`],
+      ["a later property of another key", `{${forwarder},other:vendor.start}`],
+    ])("is a start: %s", (_, literal) => {
+      expect(startsOf(literal)).toEqual(["approval"]);
+    });
+  });
+
+  describe("a wrapper whose method is written to", () => {
+    const runtime = `
+      const api = () => globalThis.tailor.workflow;
+      const w = { startWorkflow: (...e) => api().startWorkflow(...e), wait: (...e) => api().wait(...e) };
+    `;
+    const call = `w.startWorkflow("approval")`;
+
+    test.each([
+      ["a property assignment", `w.startWorkflow = vendorClient.startWorkflow;`],
+      ["a write through an alias", `const v = w; v.startWorkflow = vendorClient.startWorkflow;`],
+      ["a write through a let alias", `let v = w; v.startWorkflow = vendorClient.startWorkflow;`],
+      ["a computed write", `w[key] = vendorClient.startWorkflow;`],
+      ["a compound assignment", `w.startWorkflow ||= vendorClient.startWorkflow;`],
+      ["a delete", `delete w.startWorkflow;`],
+      ["Object.assign", `Object.assign(w, vendor);`],
+      ["Object.defineProperty", `Object.defineProperty(w, "startWorkflow", { value: vendor });`],
+      ["Object.defineProperties", `Object.defineProperties(w, descriptors);`],
+      ["a write after the call", `${call}; w.startWorkflow = vendorClient.startWorkflow;`],
+    ])("the call is unresolved: %s", (_, write) => {
+      const code = `${runtime} ${write} ${call};`;
+      const r = scanBundle(code);
+      expect(r.starts).toEqual([]);
+      const offset = code.lastIndexOf(call) + 2;
+      expect(r.unresolved.filter((h) => h.offset === offset)).toEqual([
+        { offset, call: "startWorkflow" },
+      ]);
+    });
+
+    test("a function destructured from a written wrapper is unresolved", () => {
+      const r = scanBundle(
+        `${runtime} const { startWorkflow: s } = w; w.startWorkflow = vendor; s("approval");`,
+      );
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toContain("startWorkflow");
+    });
+
+    test("an update of a method makes the call unresolved", () => {
+      const r = scanBundle(`${runtime} w.startWorkflow++; ${call};`);
+      expect(r.starts).toEqual([]);
+    });
+
+    test("a write to a method of the platform service alias makes its calls unresolved", () => {
+      const r = scanBundle(
+        `const w = globalThis.tailor.workflow; w.startWorkflow = vendor; w.startWorkflow("approval");`,
+      );
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toContain("startWorkflow");
+    });
+
+    test.each([
+      ["a write to a different method", `w.wait = other;`],
+      ["a write to a property of another object", `other.startWorkflow = vendor;`],
+      ["a write to a shadowing binding", `function f(w) { w.startWorkflow = vendor; }`],
+      ["a write to a nested property", `w.startWorkflow.label = "x";`],
+    ])("the call is still a start: %s", (_, write) => {
+      const r = scanBundle(`${runtime} ${write} ${call};`);
+      expect(r.starts.map((h) => h.name)).toEqual(["approval"]);
+    });
+  });
 });

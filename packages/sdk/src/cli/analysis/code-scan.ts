@@ -91,8 +91,9 @@ export function scanBundle(code: string): ScanResult {
   walkAst(program, (node, parents) => {
     if (node.type === "MemberExpression" && !isCallee(node, parents)) {
       const member = memberName(node);
-      const method = member && memberMethod(member.name, member.object);
-      if (member && method) result.unresolved.push({ offset: member.offset, call: method });
+      const reached = member && memberMethod(member.name, member.object);
+      if (member && reached)
+        result.unresolved.push({ offset: member.offset, call: reached.method });
       return;
     }
     if (node.type !== "CallExpression") return;
@@ -125,8 +126,9 @@ export function scanBundle(code: string): ScanResult {
       for (const table of resolved) target.push({ offset, table });
       return;
     }
-    const method = memberMethod(name, member.object);
-    if (method) addRuntimeCall(method, offset, args);
+    const reached = memberMethod(name, member.object);
+    if (reached?.certain) addRuntimeCall(reached.method, offset, args);
+    else if (reached) result.unresolved.push({ offset, call: reached.method });
   });
 
   for (const hits of [

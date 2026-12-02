@@ -16,6 +16,8 @@ const METHOD_TARGETS: Record<RuntimeMethod, { service: string; args: number }> =
   getSecrets: { service: "secretmanager", args: 2 },
 };
 
+type WrapperMethods = Map<RuntimeMethod, ASTNode | undefined>;
+
 interface Binding {
   value: string | undefined;
   constant: boolean;
@@ -23,13 +25,19 @@ interface Binding {
   /**
    * Runtime methods of a constant object that forwards them to the platform runtime, each
    * with the identifier naming its forwarding function when the object does not hold it inline.
+   * A constant bound to the platform service itself holds all of that service's methods inline.
    */
-  wrapperMethods?: Map<RuntimeMethod, ASTNode | undefined>;
+  wrapperMethods?: WrapperMethods;
   /**
    * Runtime method a constant function was destructured from such an object; not certain when
    * it was reached through an object built by a call, such as a bundled namespace import.
    */
-  wrapperFunction?: { method: RuntimeMethod; forwarder: ASTNode | undefined; certain: boolean };
+  wrapperFunction?: {
+    method: RuntimeMethod;
+    forwarder: ASTNode | undefined;
+    certain: boolean;
+    from: WrapperMethods;
+  };
   /** Runtime method a function bound here forwards its own arguments to on the platform runtime. */
   forwards?: RuntimeMethod;
   /** Service returned by a constant arrow function such as `() => globalThis.tailor.workflow`. */
@@ -85,33 +93,50 @@ export function memberName(
   };
 }
 
-function patternNames(node: ASTNode | null | undefined, names: ASTNode[] = []): ASTNode[] {
+function patternNames(
+  node: ASTNode | null | undefined,
+  names: ASTNode[] = [],
+  members: ASTNode[] = [],
+): ASTNode[] {
   switch (node?.type) {
     case "Identifier":
       names.push(node);
       break;
+    case "MemberExpression":
+      members.push(node);
+      break;
     case "ParenthesizedExpression":
-      patternNames(node.expression as ASTNode, names);
+      patternNames(node.expression as ASTNode, names, members);
       break;
     case "ObjectPattern":
       for (const property of node.properties as ASTNode[]) {
         patternNames(
           (property.type === "RestElement" ? property : property.value) as ASTNode,
           names,
+          members,
         );
       }
       break;
     case "ArrayPattern":
-      for (const element of node.elements as (ASTNode | null)[]) patternNames(element, names);
+      for (const element of node.elements as (ASTNode | null)[])
+        patternNames(element, names, members);
       break;
     case "AssignmentPattern":
-      patternNames(node.left as ASTNode, names);
+      patternNames(node.left as ASTNode, names, members);
       break;
     case "RestElement":
-      patternNames(node.argument as ASTNode, names);
+      patternNames(node.argument as ASTNode, names, members);
   }
   return names;
 }
+
+function unparenthesized(node: ASTNode | undefined): ASTNode | undefined {
+  return node?.type === "ParenthesizedExpression"
+    ? unparenthesized(node.expression as ASTNode)
+    : node;
+}
+
+const OBJECT_WRITERS = new Set(["assign", "defineProperty", "defineProperties"]);
 
 function lookup(scope: Scope | undefined, name: string): Binding | undefined {
   for (let s = scope; s; s = s.parent) {
@@ -150,9 +175,13 @@ export interface ProgramBindings {
   /**
    * The platform runtime method `object.name` reaches: a method of the platform global
    * (`globalThis.tailor.workflow`, or `tailor.workflow` with `tailor` unbound), or of a
-   * constant object that forwards it there.
+   * constant object that forwards it there or is bound to the service itself; not certain when
+   * that object's method is written to anywhere in the module.
    */
-  memberMethod: (name: string, object: ASTNode) => RuntimeMethod | undefined;
+  memberMethod: (
+    name: string,
+    object: ASTNode,
+  ) => { method: RuntimeMethod; certain: boolean } | undefined;
   /** The platform runtime method a callee identifier was destructured from such an object. */
   functionMethod: (callee: ASTNode) => { method: RuntimeMethod; certain: boolean } | undefined;
 }
@@ -169,7 +198,15 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
   const writes: { identifier: ASTNode; scope: Scope }[] = [];
   const loopHeads = new Set<ASTNode>();
   const declarations: { node: ASTNode; scope: Scope; target: Scope; constant: boolean }[] = [];
+  const memberWrites: { object: ASTNode; key: string | undefined }[] = [];
   let directEval = false;
+  const writeMembers = (members: ASTNode[]) => {
+    for (const member of members) {
+      const object = unparenthesized(member.object as ASTNode);
+      if (object?.type === "Identifier")
+        memberWrites.push({ object, key: memberName(member)?.name });
+    }
+  };
 
   const newScope = (parent: Scope, hoists: boolean): Scope => ({
     parent,
@@ -233,17 +270,40 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
         declare(scope, node.id as ASTNode | undefined);
         break;
       case "AssignmentExpression":
-        for (const identifier of patternNames(node.left as ASTNode))
+      case "UpdateExpression": {
+        const members: ASTNode[] = [];
+        const target = (node.type === "UpdateExpression" ? node.argument : node.left) as ASTNode;
+        for (const identifier of patternNames(target, [], members))
           writes.push({ identifier, scope });
+        writeMembers(members);
         break;
-      case "UpdateExpression":
-        for (const identifier of patternNames(node.argument as ASTNode))
-          writes.push({ identifier, scope });
+      }
+      case "UnaryExpression":
+        if (node.operator === "delete") {
+          const argument = unparenthesized(node.argument as ASTNode);
+          if (argument?.type === "MemberExpression") writeMembers([argument]);
+        }
         break;
       case "CallExpression": {
         let callee = node.callee as ASTNode;
         while (callee.type === "ParenthesizedExpression") callee = callee.expression as ASTNode;
         if (callee.type === "Identifier" && callee.name === "eval") directEval = true;
+        const writer = memberName(callee);
+        const receiver = unparenthesized(writer?.object);
+        const [first, second] = node.arguments as ASTNode[];
+        const object = unparenthesized(first);
+        if (
+          writer &&
+          OBJECT_WRITERS.has(writer.name) &&
+          receiver?.type === "Identifier" &&
+          receiver.name === "Object" &&
+          object?.type === "Identifier"
+        ) {
+          memberWrites.push({
+            object,
+            key: writer.name === "defineProperty" ? literalString(second) : undefined,
+          });
+        }
         break;
       }
     }
@@ -269,7 +329,10 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
       const head = (node.init ?? node.left) as ASTNode | undefined;
       if (head?.type === "VariableDeclaration") loopHeads.add(head);
       else if (head && node.type !== "ForStatement") {
-        for (const identifier of patternNames(head)) writes.push({ identifier, scope });
+        const members: ASTNode[] = [];
+        for (const identifier of patternNames(head, [], members))
+          writes.push({ identifier, scope });
+        writeMembers(members);
       }
     }
 
@@ -387,7 +450,9 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
    * Runtime methods an object literal forwards to the platform runtime, as the public runtime
    * wrappers do: `{ startWorkflow: (...args) => api().startWorkflow(...args) }`, or
    * `{ getSecret }` naming such a function. A named function is only a candidate here;
-   * whether its binding forwards is checked when a call is resolved.
+   * whether its binding forwards is checked when a call is resolved. A method counts only when
+   * no later spread, computed key, or property of the same key in the literal can replace it.
+   * The platform service itself, such as `globalThis.tailor.workflow`, holds all its methods.
    * @param node - Initializer of a declaration
    * @param scope - Scope the initializer is evaluated in
    * @returns The forwarded methods; undefined when the value is not such an object
@@ -395,19 +460,36 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
   const forwardedMethods = (
     node: ASTNode | null | undefined,
     scope: Scope,
-  ): Map<RuntimeMethod, ASTNode | undefined> | undefined => {
+  ): WrapperMethods | undefined => {
     if (node?.type === "Identifier") {
       const binding = lookup(scope, node.name as string);
       return binding?.constant ? binding.wrapperMethods : undefined;
     }
+    if (node?.type === "MemberExpression") {
+      const methods: WrapperMethods = new Map(
+        RUNTIME_METHODS.filter((m) => isPlatformRuntime(node, METHOD_TARGETS[m].service)).map(
+          (m) => [m, undefined],
+        ),
+      );
+      return methods.size > 0 ? methods : undefined;
+    }
     if (node?.type !== "ObjectExpression") return undefined;
-    const methods = new Map<RuntimeMethod, ASTNode | undefined>();
+    const methods: WrapperMethods = new Map();
     for (const property of node.properties as ASTNode[]) {
-      const method = RUNTIME_METHODS.find((m) => m === propertyKey(property));
+      const key = property.computed
+        ? literalString(property.key as ASTNode)
+        : propertyKey(property);
+      if (property.type !== "Property" || (property.computed && key === undefined)) {
+        methods.clear();
+        continue;
+      }
+      const method = RUNTIME_METHODS.find((m) => m === key);
       const value = property.value as ASTNode | undefined;
       if (!method) continue;
-      if (value?.type === "Identifier") methods.set(method, value);
+      if (property.computed || property.kind !== "init") methods.delete(method);
+      else if (value?.type === "Identifier") methods.set(method, value);
       else if (forwardsToRuntime(value, method, scope)) methods.set(method, undefined);
+      else methods.delete(method);
     }
     return methods.size > 0 ? methods : undefined;
   };
@@ -446,7 +528,14 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
       const method = RUNTIME_METHODS.find((m) => m === key);
       if (methods && method && methods.has(method) && local?.type === "Identifier") {
         const binding = target.bindings.get(local.name as string);
-        if (binding) binding.wrapperFunction = { method, forwarder: methods.get(method), certain };
+        if (binding) {
+          binding.wrapperFunction = {
+            method,
+            forwarder: methods.get(method),
+            certain,
+            from: methods,
+          };
+        }
       } else if (!methods && local?.type === "ObjectPattern") {
         const member = namespaceMember(init, key);
         if (member) destructure(local, member, scope, target, false);
@@ -454,6 +543,7 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
     }
   };
 
+  const aliasInits = new Map<Binding, ASTNode>();
   for (const { node, scope, target, constant } of declarations) {
     if (node.type === "FunctionDeclaration") {
       const id = node.id as ASTNode | undefined;
@@ -469,6 +559,7 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
       if (!binding) continue;
       const forwards = forwardedMethod(init, scope);
       if (forwards) binding.forwards = forwards;
+      if (init?.type === "Identifier") aliasInits.set(binding, init);
       if (!constant) continue;
       const methods = forwardedMethods(init, scope);
       if (methods) binding.wrapperMethods = methods;
@@ -478,6 +569,26 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
       destructure(id, init, scope, target, true);
     }
   }
+
+  const wrapperReached = (identifier: ASTNode) => {
+    const seen = new Set<Binding>();
+    for (let binding = bindingOf(identifier); binding && !seen.has(binding);) {
+      if (binding.wrapperMethods) return binding.wrapperMethods;
+      seen.add(binding);
+      const init = aliasInits.get(binding);
+      binding = init && bindingOf(init);
+    }
+    return undefined;
+  };
+  const writtenKeys = new Map<WrapperMethods, Set<string | undefined>>();
+  for (const { object, key } of memberWrites) {
+    const methods = wrapperReached(object);
+    if (methods) writtenKeys.set(methods, (writtenKeys.get(methods) ?? new Set()).add(key));
+  }
+  const written = (methods: WrapperMethods, method: RuntimeMethod) => {
+    const keys = writtenKeys.get(methods);
+    return keys !== undefined && (keys.has(undefined) || keys.has(method));
+  };
 
   const forwards = (forwarder: ASTNode | undefined, method: RuntimeMethod) => {
     if (!forwarder) return true;
@@ -494,14 +605,17 @@ export function analyzeBindings(program: ASTNode): ProgramBindings {
     memberMethod: (name, object) => {
       const method = RUNTIME_METHODS.find((m) => m === name);
       if (!method) return undefined;
-      if (isPlatformRuntime(object, METHOD_TARGETS[method].service)) return method;
+      if (isPlatformRuntime(object, METHOD_TARGETS[method].service))
+        return { method, certain: true };
       const methods = bindingOf(object)?.wrapperMethods;
-      return methods?.has(method) && forwards(methods.get(method), method) ? method : undefined;
+      return methods?.has(method) && forwards(methods.get(method), method)
+        ? { method, certain: !written(methods, method) }
+        : undefined;
     },
     functionMethod: (callee) => {
       const fn = bindingOf(callee)?.wrapperFunction;
       return fn && forwards(fn.forwarder, fn.method)
-        ? { method: fn.method, certain: fn.certain }
+        ? { method: fn.method, certain: fn.certain && !written(fn.from, fn.method) }
         : undefined;
     },
   };

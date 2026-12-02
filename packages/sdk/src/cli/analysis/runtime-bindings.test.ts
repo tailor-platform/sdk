@@ -16,7 +16,7 @@ function analyze(code: string) {
   const callee = call!.callee as ASTNode;
   const member = memberName(callee);
   return {
-    member: member && bindings.memberMethod(member.name, member.object),
+    member: member && bindings.memberMethod(member.name, member.object)?.method,
     fn: bindings.functionMethod(callee),
   };
 }
