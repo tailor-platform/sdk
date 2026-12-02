@@ -1,5 +1,6 @@
 import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
+import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { watch, type FSWatcher } from "chokidar";
 import open from "open";
 import * as path from "pathe";
@@ -107,6 +108,27 @@ export function createLatestAnalysis(
 }
 
 /**
+ * List the project source files the graph points at that lie outside the project directory,
+ * such as shared code in a sibling workspace package, which the directory watch does not see.
+ * @param graph - Analysis result
+ * @param projectDir - Directory the config file is in
+ * @returns Absolute paths, each once
+ */
+export function outsideSourceFiles(graph: AppGraph, projectDir: string): string[] {
+  const refs = [
+    ...graph.nodes.flatMap((node) => [node.source, ...(node.unresolved ?? [])]),
+    ...graph.edges.map((edge) => edge.source),
+  ];
+  const files = new Set<string>();
+  for (const ref of refs) {
+    if (!ref) continue;
+    const file = path.resolve(projectDir, ref.file);
+    if (path.relative(projectDir, file).startsWith("..")) files.add(file);
+  }
+  return [...files];
+}
+
+/**
  * Decide which paths under the project the watcher skips: dependencies, VCS data and
  * the build output, where the analysis itself writes its bundle cache.
  * @param projectDir - Directory being watched
@@ -133,20 +155,43 @@ export function watchIgnored(
   };
 }
 
+type UiHandler = ReturnType<typeof createArchitectureUiHandler>;
+
 async function respond(
-  handler: ReturnType<typeof createArchitectureUiHandler>,
+  handler: UiHandler,
   req: http.IncomingMessage,
   res: http.ServerResponse,
+  port: number,
 ): Promise<void> {
   const aborted = new AbortController();
   res.on("close", () => aborted.abort());
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+  }
   const request = new Request(new URL(req.url ?? "/", `http://${LOCAL_HOST}`), {
     method: req.method ?? "GET",
+    headers,
     signal: aborted.signal,
   });
-  const response = await handler(request, { basePath: "/" });
+  const response = guardRequest(request, { port }) ?? (await handler(request, { basePath: "/" }));
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
+}
+
+/**
+ * Create the HTTP server that serves the viewer to the local machine only: requests whose
+ * Host header or fetch site is not local are rejected before reaching the handler.
+ * @param handler - Handler that answers the viewer's requests
+ * @returns The server, not yet listening
+ */
+export function createArchitectureServer(handler: UiHandler): http.Server {
+  const server = http.createServer((req, res) => {
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    respond(handler, req, res, port).catch(() => res.destroy());
+  });
+  return server;
 }
 
 async function listen(server: http.Server, port: number): Promise<string> {
@@ -205,6 +250,8 @@ export const architectureServeCommand = defineAppCommand({
 
     const { config } = await loadConfig(args.config);
     const projectDir = path.dirname(path.resolve(config.path));
+    const outsideFiles = new Set<string>();
+    const watcher = watchProject(projectDir, () => analysis.refresh());
     const analysis = createLatestAnalysis(
       (signal) =>
         analyzeInChildProcess({
@@ -213,6 +260,11 @@ export const architectureServeCommand = defineAppCommand({
         }),
       (result) => {
         if ("graph" in result) {
+          const added = outsideSourceFiles(result.graph, projectDir).filter(
+            (file) => !outsideFiles.has(file),
+          );
+          for (const file of added) outsideFiles.add(file);
+          watcher.add(added);
           logger.success("Analyzed the architecture.", { mode: "stream" });
         } else {
           logger.error("Failed to analyze the architecture.", { mode: "stream" });
@@ -224,11 +276,8 @@ export const architectureServeCommand = defineAppCommand({
     analysis.refresh();
 
     const handler = createArchitectureUiHandler({ analyze: () => analysis.latest() });
-    const server = http.createServer((req, res) => {
-      respond(handler, req, res).catch(() => res.destroy());
-    });
+    const server = createArchitectureServer(handler);
     const url = `${await listen(server, args.port)}/?watch=1`;
-    const watcher = watchProject(projectDir, () => analysis.refresh());
 
     logger.newline();
     if (args.json) {
