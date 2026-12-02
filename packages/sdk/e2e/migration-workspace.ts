@@ -159,7 +159,6 @@ export class MigrationWorkspace {
   }
 
   private copyFixture(): void {
-    const sdkRoot = path.resolve(__dirname, "..");
     const destTailordb = path.join(this.tempDir, "tailordb");
     fs.mkdirSync(destTailordb, { recursive: true });
     fs.copyFileSync(
@@ -181,18 +180,7 @@ export class MigrationWorkspace {
       JSON.stringify({ type: "module" }, null, 2),
     );
 
-    // Module resolution for migration script bundling.
-    const nodeModulesDir = path.join(this.tempDir, "node_modules");
-    const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
     linkSdk(this.tempDir);
-
-    // In the pnpm workspace these live in the monorepo root node_modules.
-    const monorepoNodeModules = path.join(sdkRoot, "../..", "node_modules");
-    fs.symlinkSync(path.join(monorepoNodeModules, "kysely"), path.join(nodeModulesDir, "kysely"));
-    fs.symlinkSync(
-      path.join(monorepoNodeModules, "@tailor-platform", "function-kysely-tailordb"),
-      path.join(tailorPlatformDir, "function-kysely-tailordb"),
-    );
   }
 
   /**

@@ -105,7 +105,6 @@ export type user = typeof user;
     workspaceId = await createTrackedWorkspace(client, testWorkspaceName);
     process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
 
-    const sdkRoot = path.resolve(__dirname, "..");
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "nested-e2e-"));
     trackTempDir(tempDir);
     migrationsDir = path.join(tempDir, "migrations");
@@ -121,15 +120,7 @@ export type user = typeof user;
     fs.mkdirSync(path.join(tempDir, "seed", "data"), { recursive: true });
     fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }));
 
-    const nodeModulesDir = path.join(tempDir, "node_modules");
-    const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
     linkSdk(tempDir);
-    const sdkNodeModules = path.join(sdkRoot, "node_modules");
-    fs.symlinkSync(path.join(sdkNodeModules, "kysely"), path.join(nodeModulesDir, "kysely"));
-    fs.symlinkSync(
-      path.join(sdkNodeModules, "@tailor-platform", "function-kysely-tailordb"),
-      path.join(tailorPlatformDir, "function-kysely-tailordb"),
-    );
 
     await runSuite();
   }, 300000);
