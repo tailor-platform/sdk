@@ -230,6 +230,7 @@ export function startWatchWorker(
     worker.on("error", (error: Error) => push({ type: "note", text: error.message }));
     worker.on("exit", (code) => {
       clearTimeout(thread.stopTimer);
+      if (thread.role === "active") abandonSuccessor();
       thread.handoffTo?.worker.postMessage({ type: "activate" } satisfies WatchWorkerCommand);
       process.off("exit", removeBuildDir);
       removeBuildDir();

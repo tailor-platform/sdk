@@ -373,6 +373,36 @@ if (workerData.runOnStart === false) {
     expect(askedAt >= stoppedAt).toBe(true);
   });
 
+  test("asks the fresh thread to stop when the active thread exits on its own before the fresh thread is ready, so none is left waiting for an activation that never comes", async () => {
+    const marker = path.join(dir, "active-exits-first.marker");
+    const file = workerFile(
+      "active-exits-first",
+      `import * as fs from "node:fs";
+import { parentPort, workerData } from "node:worker_threads";
+if (workerData.runOnStart === false) {
+  parentPort.on("message", (message) => {
+    if (message.type === "stop") { fs.writeFileSync(${JSON.stringify(marker)}, "stopped"); process.exit(0); }
+  });
+} else {
+  parentPort.postMessage({ type: "ready", argFile: "a" });
+  parentPort.postMessage({ type: "started" });
+  parentPort.postMessage({ type: "finished", record: { success: true } });
+  setTimeout(() => process.exit(1), 100);
+}`,
+    );
+    const run = startWatchWorker(input, {
+      workerFile: file,
+      buildRoot,
+      recycleAfterRuns: 1,
+      stopTimeoutMs: 5000,
+    });
+
+    await collect(run.events);
+    await run.exited;
+
+    expect(fs.existsSync(marker)).toBe(true);
+  });
+
   test("gives up the move when the fresh thread starts a run before it is ready, even if the active thread saw nothing", async () => {
     const file = workerFile(
       "successor-runs-first",

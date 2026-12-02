@@ -1,5 +1,6 @@
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
 import { startServer } from "@tailor-platform/shared/local-server";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { createFunctionRun } from "./function-run";
@@ -40,6 +41,25 @@ describe("functionUiCommand", () => {
     const result = await runCommand(functionUiCommand, ["--port", "0"], { globalArgs });
 
     expect([result.exitCode === 0, close.mock.calls.length]).toEqual([false, 1]);
+  });
+
+  test("closes the server before waiting for the function run, so no request starts a watch the shutdown does not wait for", async () => {
+    const order: string[] = [];
+    vi.mocked(startServer).mockResolvedValue({
+      port: 1,
+      url: "http://127.0.0.1:1/",
+      close: async () => {
+        order.push("server");
+      },
+    });
+    close.mockImplementation(async () => {
+      order.push("function run");
+    });
+    vi.mocked(openBrowser).mockRejectedValue(new Error("no browser"));
+
+    await runCommand(functionUiCommand, ["--port", "0", "--open"], { globalArgs });
+
+    expect(order).toEqual(["server", "function run"]);
   });
 
   test("does not accept --workspace-id, so the profile alone picks the workspace", async () => {

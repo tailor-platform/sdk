@@ -70,8 +70,8 @@ export const functionUiCommand = defineAppCommand({
 
       await stopRequested;
     } finally {
-      await functionRun.close();
       await server?.close();
+      await functionRun.close();
     }
   },
 });

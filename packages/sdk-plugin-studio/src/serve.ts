@@ -120,8 +120,8 @@ export const uiCommand = defineAppCommand({
       await stopRequested;
     } finally {
       stopWatchingProfiles();
-      await functionRun?.close();
       await server?.close();
+      await functionRun?.close();
     }
   },
 });
