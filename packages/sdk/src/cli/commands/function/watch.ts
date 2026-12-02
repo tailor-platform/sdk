@@ -131,7 +131,7 @@ const MODULE_FILE = /\.(?:[cm]?[jt]sx?|json)$/;
 /**
  * Run the function now and again whenever its file, a project file the bundle read, or the
  * argument file changes. After loading or bundling the function failed, a JavaScript, TypeScript,
- * or JSON file added, changed, or removed anywhere in the project also runs it again. A change made
+ * or JSON file added, changed, or removed in the project also runs it again. A change made
  * while a run is in flight starts one more run after it.
  * @param options - Function to run and its argument file
  * @returns Handle that stops the watch
