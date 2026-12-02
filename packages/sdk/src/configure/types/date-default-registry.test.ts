@@ -85,7 +85,7 @@ declare const day: output<typeof field>;
 export const asString: string = day;
 `;
 
-// Each case compiles the SDK entry through ts.createProgram, which takes seconds under load.
+// Each case compiles the SDK entry through the TypeScript API, which takes seconds under load.
 describe("DateRepresentationRegistry through the public package entry", { timeout: 60_000 }, () => {
   test("one app set to temporal types t.date() as Temporal.PlainDate", () => {
     const diagnostics = diagnosticsFor(

@@ -2,6 +2,7 @@ import path from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
 import { generateUnifiedFileUtils } from "#/plugin/builtin/file-utils/generate-file-utils";
+import { consumerCompilerOptions } from "#/utils/test-helpers/type-check";
 
 test("upload deprecates only calls whose string encoding may be omitted", () => {
   const consumerPath = path.join(import.meta.dirname, "file-upload-consumer.ts");
@@ -50,11 +51,8 @@ uploadFile("Doc", "missing", "id", bytes);
     [generatedPath, generated],
   ]);
   const options: ts.CompilerOptions = {
-    strict: true,
-    noEmit: true,
+    ...consumerCompilerOptions,
     target: ts.ScriptTarget.ESNext,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
     types: [],
   };
   const host: ts.LanguageServiceHost = {

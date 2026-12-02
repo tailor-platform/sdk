@@ -46,7 +46,7 @@ async function diagnosticsFor(usage: string): Promise<string[]> {
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }
 
-// Each case compiles the generated module through ts.createProgram, which takes seconds under load.
+// Each case compiles the generated module through the TypeScript API, which takes seconds under load.
 describe("createScopedGetDB of the content-mapped Kysely types", { timeout: 60_000 }, () => {
   test("gives a getDB that reads the tables of the namespaces it names", async () => {
     expect(

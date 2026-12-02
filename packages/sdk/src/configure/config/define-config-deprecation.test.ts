@@ -37,7 +37,7 @@ function deprecatedLines(probe: string): number[] {
     getDirectories: ts.sys.getDirectories,
   };
   const service = ts.createLanguageService(host);
-  const sourceFile = ts.createSourceFile(probeFile, probe, ts.ScriptTarget.ES2022);
+  const sourceFile = ts.createSourceFile(probeFile, probe, consumerCompilerOptions.target);
   return service
     .getSuggestionDiagnostics(probeFile)
     .filter((diagnostic) => DEPRECATED_CODES.has(diagnostic.code))

@@ -74,7 +74,7 @@ import { t } from "@tailor-platform/sdk";
 export const price = t.decimal();
 `;
 
-// Each case compiles the SDK entry through ts.createProgram, which takes seconds under load.
+// Each case compiles the SDK entry through the TypeScript API, which takes seconds under load.
 describe(
   "DecimalRepresentationRegistry through the public package entry",
   { timeout: 60_000 },
