@@ -1678,7 +1678,7 @@ export type AuthConfigInput =
             scale?: number | undefined;
             /** Default value for the field on create */
             default?: unknown;
-            /** Value representation; "default" follows defaultDateRepresentation */
+            /** Value representation; "default" follows defaultDateRepresentation (defaultDecimalRepresentation for a decimal field) */
             as?: "date" | "decimal" | "default" | "string" | "temporal" | undefined;
           };
           fields: any;
@@ -3199,7 +3199,7 @@ export type AuthConfig =
             scale?: number | undefined;
             /** Default value for the field on create */
             default?: unknown;
-            /** Value representation; "default" follows defaultDateRepresentation */
+            /** Value representation; "default" follows defaultDateRepresentation (defaultDecimalRepresentation for a decimal field) */
             as?: "date" | "decimal" | "default" | "string" | "temporal" | undefined;
           };
           fields: any;

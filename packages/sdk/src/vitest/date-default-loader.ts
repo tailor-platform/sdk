@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isSyntaxDiagnostic } from "#/utils/syntax-diagnostic";
 import { installTailordbClientStub } from "#/utils/tailordb-client-stub";
-import type { EffectiveDateDefault } from "#/runtime/types";
+import type { EffectiveDateDefault, EffectiveDecimalDefault } from "#/runtime/types";
 
 /**
  * Read `defaultDateRepresentation` from an imported `tailor.config.ts` module.
@@ -31,15 +31,57 @@ export function dateDefaultFromConfig(configModule: unknown): EffectiveDateDefau
   );
 }
 
+/**
+ * Read `defaultDecimalRepresentation` from an imported `tailor.config.ts` module.
+ *
+ * Accepts exactly what the config schema accepts: absent or `"decimal"`.
+ * @param configModule - The imported module namespace
+ * @returns The representation `t.decimal()` fields without `as` follow
+ */
+export function decimalDefaultFromConfig(configModule: unknown): EffectiveDecimalDefault {
+  const appConfig =
+    configModule && typeof configModule === "object"
+      ? (configModule as { default?: unknown }).default
+      : undefined;
+  const value =
+    appConfig && typeof appConfig === "object"
+      ? (appConfig as { defaultDecimalRepresentation?: unknown }).defaultDecimalRepresentation
+      : undefined;
+  if (value === undefined) return "legacy";
+  if (value === "decimal") return value;
+  throw new Error(
+    `defaultDecimalRepresentation must be "decimal" or omitted, but tailor.config.ts sets ${JSON.stringify(value)}.`,
+  );
+}
+
 /** What the Vitest host reads from `tailor.config.ts` for the tailor-runtime environment. */
 export type ConfigDefaults = {
   /** The representation `t` date fields without `as` follow. */
   dateDefault: EffectiveDateDefault;
+  /** The representation `t.decimal()` fields without `as` follow. */
+  decimalDefault: EffectiveDecimalDefault;
   /** Whether the kyselyTypePlugin the config exports is configured with `temporal: true`. */
   kyselyTemporal: boolean;
+  /** Whether the kyselyTypePlugin the config exports is configured with `decimal: true`. */
+  kyselyDecimal: boolean;
 };
 
 const KYSELY_TYPE_PLUGIN_ID = "@tailor-platform/kysely-type";
+
+function kyselyTypePluginOptionOf(configModule: unknown, option: "temporal" | "decimal"): boolean {
+  const plugins =
+    configModule && typeof configModule === "object"
+      ? (configModule as { plugins?: unknown }).plugins
+      : undefined;
+  if (!Array.isArray(plugins)) return false;
+  const plugin = plugins.find(
+    (candidate): candidate is { pluginConfig?: Record<string, unknown> } =>
+      typeof candidate === "object" &&
+      candidate !== null &&
+      (candidate as { id?: unknown }).id === KYSELY_TYPE_PLUGIN_ID,
+  );
+  return plugin?.pluginConfig?.[option] === true;
+}
 
 /**
  * Read the `temporal` option of the kyselyTypePlugin a config module exports in `plugins`.
@@ -47,18 +89,16 @@ const KYSELY_TYPE_PLUGIN_ID = "@tailor-platform/kysely-type";
  * @returns Whether the plugin is configured with `temporal: true`
  */
 export function kyselyTemporalFromConfig(configModule: unknown): boolean {
-  const plugins =
-    configModule && typeof configModule === "object"
-      ? (configModule as { plugins?: unknown }).plugins
-      : undefined;
-  if (!Array.isArray(plugins)) return false;
-  const plugin = plugins.find(
-    (candidate): candidate is { pluginConfig?: { temporal?: unknown } } =>
-      typeof candidate === "object" &&
-      candidate !== null &&
-      (candidate as { id?: unknown }).id === KYSELY_TYPE_PLUGIN_ID,
-  );
-  return plugin?.pluginConfig?.temporal === true;
+  return kyselyTypePluginOptionOf(configModule, "temporal");
+}
+
+/**
+ * Read the `decimal` option of the kyselyTypePlugin a config module exports in `plugins`.
+ * @param configModule - The imported module namespace
+ * @returns Whether the plugin is configured with `decimal: true`
+ */
+export function kyselyDecimalFromConfig(configModule: unknown): boolean {
+  return kyselyTypePluginOptionOf(configModule, "decimal");
 }
 
 type TsHookModule = {
@@ -152,12 +192,19 @@ export async function loadConfigDefaultsFromConfig(configPath: string): Promise<
       });
     }
     console.warn(
-      `tailor-runtime could not load ${configPath} to read defaultDateRepresentation; t date fields use string values in this run. If the config sets "temporal" or "date", tests disagree with tailor.d.ts until the error is fixed: ${describeError(error)}`,
+      `tailor-runtime could not load ${configPath} to read defaultDateRepresentation and defaultDecimalRepresentation; t date fields and t.decimal() fields use string values in this run. If the config sets "temporal" or "date" for dates, or "decimal" for t.decimal(), tests disagree with tailor.d.ts until the error is fixed: ${describeError(error)}`,
     );
-    return { dateDefault: "legacy", kyselyTemporal: false };
+    return {
+      dateDefault: "legacy",
+      decimalDefault: "legacy",
+      kyselyTemporal: false,
+      kyselyDecimal: false,
+    };
   }
   return {
     dateDefault: dateDefaultFromConfig(configModule),
+    decimalDefault: decimalDefaultFromConfig(configModule),
     kyselyTemporal: kyselyTemporalFromConfig(configModule),
+    kyselyDecimal: kyselyDecimalFromConfig(configModule),
   };
 }

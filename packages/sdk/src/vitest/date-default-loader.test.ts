@@ -6,7 +6,12 @@ import { aroundAll, describe, expect, test } from "vitest";
 import { runWithTsHook } from "#/cli/shared/test-helpers/ts-hook-child";
 import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
-import { dateDefaultFromConfig, kyselyTemporalFromConfig } from "./date-default-loader";
+import {
+  dateDefaultFromConfig,
+  decimalDefaultFromConfig,
+  kyselyDecimalFromConfig,
+  kyselyTemporalFromConfig,
+} from "./date-default-loader";
 
 describe("dateDefaultFromConfig", () => {
   test("reads defaultDateRepresentation from the default export", () => {
@@ -37,6 +42,25 @@ describe("dateDefaultFromConfig", () => {
   });
 });
 
+describe("decimalDefaultFromConfig", () => {
+  test("reads defaultDecimalRepresentation from the default export", () => {
+    expect(decimalDefaultFromConfig({ default: { defaultDecimalRepresentation: "decimal" } })).toBe(
+      "decimal",
+    );
+  });
+
+  test("an absent setting keeps the legacy representation", () => {
+    expect(decimalDefaultFromConfig({ default: {} })).toBe("legacy");
+    expect(decimalDefaultFromConfig({})).toBe("legacy");
+  });
+
+  test("a value the config schema rejects fails instead of silently keeping strings", () => {
+    expect(() =>
+      decimalDefaultFromConfig({ default: { defaultDecimalRepresentation: "string" } }),
+    ).toThrow(/defaultDecimalRepresentation.*"string"/);
+  });
+});
+
 describe("kyselyTemporalFromConfig", () => {
   test("reads temporal from the config of the kysely type plugin the config exports", () => {
     expect(
@@ -55,6 +79,25 @@ describe("kyselyTemporalFromConfig", () => {
     expect(kyselyTemporalFromConfig({ plugins: [{ id: "other", pluginConfig: {} }] })).toBe(false);
     expect(kyselyTemporalFromConfig({ default: {} })).toBe(false);
     expect(kyselyTemporalFromConfig(undefined)).toBe(false);
+  });
+});
+
+describe("kyselyDecimalFromConfig", () => {
+  test("reads decimal from the config of the kysely type plugin the config exports", () => {
+    expect(
+      kyselyDecimalFromConfig({
+        plugins: definePlugins(kyselyTypePlugin({ distPath: "./db.ts", decimal: true })),
+      }),
+    ).toBe(true);
+  });
+
+  test("is false when the plugin leaves decimal off or the config does not use the plugin", () => {
+    expect(
+      kyselyDecimalFromConfig({
+        plugins: definePlugins(kyselyTypePlugin({ distPath: "./db.ts" })),
+      }),
+    ).toBe(false);
+    expect(kyselyDecimalFromConfig({ default: {} })).toBe(false);
   });
 });
 
@@ -188,6 +231,17 @@ describe("loadConfigDefaultsFromConfig: date default", { timeout: 60_000 }, () =
     expect(outcome.value).toBe("legacy");
     expect(outcome.warnings).toHaveLength(1);
     expect(outcome.warnings[0]).toMatch(/string values.*tailor\.d\.ts.*missing env/s);
+  });
+
+  test("the warning for a config that throws names defaultDecimalRepresentation and its value", () => {
+    const configPath = fixture("throws-decimal", {
+      "tailor.config.ts": `if (!process.env.TAILOR_TEST_UNSET_VARIABLE) throw new Error("missing env");\nexport default { name: "app", defaultDecimalRepresentation: "decimal" };\n`,
+    });
+    const outcome = run(configPath);
+    expect(outcome.warnings).toHaveLength(1);
+    expect(outcome.warnings[0]).toMatch(
+      /defaultDecimalRepresentation.*t\.decimal\(\).*"decimal".*tailor\.d\.ts/s,
+    );
   });
 });
 
