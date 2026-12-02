@@ -1,0 +1,152 @@
+import * as path from "pathe";
+import { beforeAll, describe, expect, test } from "vitest";
+import { analyzeApplication } from "./analyze";
+import type { AppGraph, Relation } from "./graph";
+
+const exampleConfigPath = path.resolve(
+  import.meta.dirname,
+  "../../../../../example/tailor.config.ts",
+);
+const fixture = (name: string) =>
+  path.join(import.meta.dirname, "__test_fixtures__", name, "tailor.config.ts");
+
+describe("analyzeApplication on the example app", () => {
+  let graph: AppGraph;
+
+  beforeAll(async () => {
+    graph = await analyzeApplication({ configPath: exampleConfigPath });
+  }, 300_000);
+
+  const code = (from: string, to: string, relation: Relation) =>
+    graph.edges.some(
+      (e) => e.from === from && e.to === to && e.relation === relation && e.origin === "code",
+    );
+
+  test("code edges from the example app", () => {
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.relation === "readSecret" &&
+          e.to === "secret:example-secrets/sample-token" &&
+          e.from.endsWith("/secret"),
+      ),
+    ).toBe(true);
+    expect(code("executor:user-created", "tailordbType:tailordb/UserLog", "write")).toBe(true);
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.relation === "start" &&
+          e.to === "workflow:order-processing" &&
+          e.from.endsWith("/startOrderProcessing"),
+      ),
+    ).toBe(true);
+    expect(
+      graph.edges.filter((e) => e.relation === "start" && e.from === "workflowJob:process-order"),
+    ).toHaveLength(2);
+  });
+
+  test("code edges carry a project-relative source location", () => {
+    const e = graph.edges.find((x) => x.relation === "readSecret");
+    expect(e?.source?.file).toBe("resolvers/secret.ts");
+    expect(e?.source?.line).toBeGreaterThan(0);
+  });
+
+  test("SDK and dependency code never produces unresolved references", () => {
+    const secretReader = graph.nodes.find((n) => n.kind === "resolver" && n.name === "secret");
+    expect(secretReader?.unresolved ?? []).toEqual([]);
+  });
+
+  test("every edge endpoint exists as a node", () => {
+    const ids = new Set(graph.nodes.map((n) => n.id));
+    const dangling = graph.edges.filter((e) => !ids.has(e.from) || !ids.has(e.to));
+    expect(dangling).toEqual([]);
+  });
+
+  test("jobs started from a workflow's main job belong to that workflow", () => {
+    const started = graph.edges
+      .filter((e) => e.relation === "start" && e.from === "workflowJob:process-order")
+      .map((e) => e.to);
+    expect(started).toHaveLength(2);
+    for (const id of started) {
+      expect(graph.nodes.find((n) => n.id === id)?.parent).toBe("workflow:order-processing");
+    }
+  });
+
+  test("output is stable", async () => {
+    expect(await analyzeApplication({ configPath: exampleConfigPath })).toEqual(graph);
+    expect(graph).toMatchSnapshot();
+  }, 300_000);
+});
+
+describe("analyzeApplication on fixtures", () => {
+  test("a CTE name that is not a type is dropped, not unresolved", async () => {
+    const graph = await analyzeApplication({ configPath: fixture("code-refs") });
+    const reads = graph.edges.filter(
+      (e) => e.relation === "read" && e.from === "resolver:api/recentOrders",
+    );
+    expect(reads).toEqual([
+      {
+        from: "resolver:api/recentOrders",
+        to: "tailordbType:main/Order",
+        relation: "read",
+        origin: "code",
+        source: { file: "resolvers/recent-orders.ts", line: expect.any(Number) },
+      },
+    ]);
+    const resolver = graph.nodes.find((n) => n.id === "resolver:api/recentOrders");
+    expect(resolver?.unresolved).toBeUndefined();
+  }, 120_000);
+
+  test("data access in a workspace package outside the config directory is attributed", async () => {
+    const graph = await analyzeApplication({ configPath: fixture("code-refs") });
+    const read = graph.edges.find(
+      (e) => e.relation === "read" && e.from === "resolver:api/sharedOrders",
+    );
+    expect(read).toEqual({
+      from: "resolver:api/sharedOrders",
+      to: "tailordbType:main/Order",
+      relation: "read",
+      origin: "code",
+      source: { file: expect.stringMatching(/^\.\.\/shared-lib\/queries\.ts$/), line: 7 },
+    });
+  }, 120_000);
+
+  test("reading a vault that the config does not define creates an undeclared node", async () => {
+    const graph = await analyzeApplication({ configPath: fixture("code-refs") });
+    expect(graph.nodes.find((n) => n.id === "secret:undeclared-vault/api-token")?.attrs).toEqual({
+      declared: false,
+    });
+    expect(graph.nodes.find((n) => n.id === "secretVault:undeclared-vault")?.attrs).toEqual({
+      declared: false,
+    });
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === "resolver:api/recentOrders" &&
+          e.to === "secret:undeclared-vault/api-token" &&
+          e.relation === "readSecret",
+      ),
+    ).toBe(true);
+  }, 120_000);
+
+  test("an app with no functions and no TailorDB returns just the application node", async () => {
+    expect(await analyzeApplication({ configPath: fixture("empty") })).toEqual({
+      version: 1,
+      app: { name: "empty" },
+      nodes: [{ id: "application:empty", kind: "application", name: "empty" }],
+      edges: [],
+    });
+  }, 120_000);
+
+  test("a config defined with defineWorkspace() is rejected with CONFIG_KIND_UNSUPPORTED", async () => {
+    await expect(analyzeApplication({ configPath: fixture("workspace") })).rejects.toMatchObject({
+      code: "CONFIG_KIND_UNSUPPORTED",
+    });
+  }, 120_000);
+
+  test("a function that fails to bundle rejects with the bundler error", async () => {
+    await expect(analyzeApplication({ configPath: fixture("bundle-failure") })).rejects.toThrow(
+      /Could not resolve '\.\/missing-helper'/,
+    );
+  }, 120_000);
+});

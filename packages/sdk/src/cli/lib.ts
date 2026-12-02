@@ -109,6 +109,15 @@ export {
   type ShowSubgraphInfo,
 } from "./commands/show";
 export { remove, type RemoveOptions } from "./commands/remove";
+export { analyzeApplication, type AnalyzeApplicationOptions } from "./analysis/analyze";
+export type {
+  AppGraph,
+  GraphEdge,
+  GraphNode,
+  NodeKind,
+  Relation,
+  SourceRef,
+} from "./analysis/graph";
 export { createWorkspace, type CreateWorkspaceOptions } from "./commands/workspace/create";
 export {
   listWorkspaces,

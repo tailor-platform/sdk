@@ -1,0 +1,830 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`analyzeApplication on the example app > output is stable 1`] = `
+{
+  "app": {
+    "name": "my-app",
+  },
+  "edges": [
+    {
+      "from": "aiGateway:my-aigateway",
+      "origin": "config",
+      "relation": "auth",
+      "to": "auth:my-auth",
+    },
+    {
+      "from": "aiGateway:my-aigateway",
+      "origin": "config",
+      "relation": "origin",
+      "to": "staticWebsite:my-frontend",
+    },
+    {
+      "from": "application:my-app",
+      "origin": "config",
+      "relation": "auth",
+      "to": "auth:my-auth",
+    },
+    {
+      "from": "application:my-app",
+      "origin": "config",
+      "relation": "expose",
+      "to": "auth:my-auth",
+    },
+    {
+      "from": "application:my-app",
+      "origin": "config",
+      "relation": "expose",
+      "to": "idp:my-idp",
+    },
+    {
+      "from": "application:my-app",
+      "origin": "config",
+      "relation": "expose",
+      "to": "resolverNamespace:my-resolver",
+    },
+    {
+      "from": "application:my-app",
+      "origin": "config",
+      "relation": "origin",
+      "to": "staticWebsite:my-frontend",
+    },
+    {
+      "from": "application:my-app",
+      "origin": "config",
+      "relation": "expose",
+      "to": "tailordb:analyticsdb",
+    },
+    {
+      "from": "application:my-app",
+      "origin": "config",
+      "relation": "expose",
+      "to": "tailordb:tailordb",
+    },
+    {
+      "from": "auth:my-auth",
+      "origin": "config",
+      "relation": "idProvider",
+      "to": "idp:my-idp",
+    },
+    {
+      "from": "auth:my-auth",
+      "origin": "config",
+      "relation": "userProfile",
+      "to": "tailordbType:tailordb/User",
+    },
+    {
+      "from": "authHook:my-auth/beforeLogin",
+      "origin": "config",
+      "relation": "auth",
+      "to": "machineUser:my-auth/manager-machine-user",
+    },
+    {
+      "from": "executor:audit-trail-created",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "tailordbType:tailordb/AuditTrail",
+    },
+    {
+      "from": "executor:audit-workflow-completed",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "workflow:audit-workflow",
+    },
+    {
+      "from": "executor:daily-workflow",
+      "origin": "config",
+      "relation": "invoke",
+      "to": "workflow:sample-workflow",
+    },
+    {
+      "from": "executor:idp-user-created",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "idp:my-idp",
+    },
+    {
+      "from": "executor:sales-order-created",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "tailordbType:tailordb/SalesOrder",
+    },
+    {
+      "from": "executor:step-chain-executed",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "resolver:my-resolver/stepChain",
+    },
+    {
+      "from": "executor:user-changed",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "tailordbType:tailordb/User",
+    },
+    {
+      "from": "executor:user-created",
+      "origin": "code",
+      "relation": "read",
+      "source": {
+        "file": "executors/userRecordLog.ts",
+        "line": 8,
+      },
+      "to": "tailordbType:tailordb/User",
+    },
+    {
+      "from": "executor:user-created",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "tailordbType:tailordb/User",
+    },
+    {
+      "from": "executor:user-created",
+      "origin": "code",
+      "relation": "write",
+      "source": {
+        "file": "executors/userRecordLog.ts",
+        "line": 14,
+      },
+      "to": "tailordbType:tailordb/UserLog",
+    },
+    {
+      "from": "idp:my-idp",
+      "origin": "config",
+      "relation": "origin",
+      "to": "staticWebsite:my-frontend",
+    },
+    {
+      "from": "oauth2Client:my-auth/sample",
+      "origin": "config",
+      "relation": "origin",
+      "to": "staticWebsite:my-frontend",
+    },
+    {
+      "from": "resolver:my-resolver/insertNestedProfileWithDate",
+      "origin": "code",
+      "relation": "read",
+      "source": {
+        "file": "resolvers/insertNestedProfileWithDate.ts",
+        "line": 41,
+      },
+      "to": "tailordbType:tailordb/NestedProfile",
+    },
+    {
+      "from": "resolver:my-resolver/insertNestedProfileWithDate",
+      "origin": "code",
+      "relation": "write",
+      "source": {
+        "file": "resolvers/insertNestedProfileWithDate.ts",
+        "line": 25,
+      },
+      "to": "tailordbType:tailordb/NestedProfile",
+    },
+    {
+      "from": "resolver:my-resolver/secret",
+      "origin": "code",
+      "relation": "readSecret",
+      "source": {
+        "file": "resolvers/secret.ts",
+        "line": 9,
+      },
+      "to": "secret:example-secrets/sample-token",
+    },
+    {
+      "from": "resolver:my-resolver/showUserInfo",
+      "origin": "config",
+      "relation": "auth",
+      "to": "machineUser:my-auth/manager-machine-user",
+    },
+    {
+      "from": "resolver:my-resolver/startOrderProcessing",
+      "origin": "code",
+      "relation": "start",
+      "source": {
+        "file": "resolvers/startWorkflow.ts",
+        "line": 14,
+      },
+      "to": "workflow:order-processing",
+    },
+    {
+      "from": "resolver:my-resolver/stepChain",
+      "origin": "code",
+      "relation": "read",
+      "source": {
+        "file": "resolvers/stepChain.ts",
+        "line": 47,
+      },
+      "to": "tailordbType:tailordb/Supplier",
+    },
+    {
+      "from": "resolver:my-resolver/temporalRoundTrip",
+      "origin": "code",
+      "relation": "read",
+      "source": {
+        "file": "resolvers/temporalRoundTrip.ts",
+        "line": 33,
+      },
+      "to": "tailordbType:tailordb/TemporalCheck",
+    },
+    {
+      "from": "resolver:my-resolver/temporalRoundTrip",
+      "origin": "code",
+      "relation": "write",
+      "source": {
+        "file": "resolvers/temporalRoundTrip.ts",
+        "line": 27,
+      },
+      "to": "tailordbType:tailordb/TemporalCheck",
+    },
+    {
+      "from": "workflowJob:fetch-customer",
+      "origin": "code",
+      "relation": "read",
+      "source": {
+        "file": "workflows/jobs/fetch-customer.ts",
+        "line": 9,
+      },
+      "to": "tailordbType:tailordb/Customer",
+    },
+    {
+      "from": "workflowJob:process-order",
+      "origin": "code",
+      "relation": "start",
+      "source": {
+        "file": "workflows/order-processing.ts",
+        "line": 14,
+      },
+      "to": "workflowJob:fetch-customer",
+    },
+    {
+      "from": "workflowJob:process-order",
+      "origin": "code",
+      "relation": "start",
+      "source": {
+        "file": "workflows/order-processing.ts",
+        "line": 23,
+      },
+      "to": "workflowJob:send-notification",
+    },
+    {
+      "from": "workflowJob:process-payment",
+      "origin": "code",
+      "relation": "read",
+      "source": {
+        "file": "workflows/sample.ts",
+        "line": 9,
+      },
+      "to": "tailordbType:tailordb/Invoice",
+    },
+    {
+      "from": "workflowJob:validate-order",
+      "origin": "code",
+      "relation": "start",
+      "source": {
+        "file": "workflows/sample.ts",
+        "line": 26,
+      },
+      "to": "workflowJob:check-inventory",
+    },
+    {
+      "from": "workflowJob:validate-order",
+      "origin": "code",
+      "relation": "start",
+      "source": {
+        "file": "workflows/sample.ts",
+        "line": 27,
+      },
+      "to": "workflowJob:process-payment",
+    },
+  ],
+  "nodes": [
+    {
+      "id": "aiGateway:my-aigateway",
+      "kind": "aiGateway",
+      "name": "my-aigateway",
+    },
+    {
+      "id": "application:my-app",
+      "kind": "application",
+      "name": "my-app",
+    },
+    {
+      "id": "auth:my-auth",
+      "kind": "auth",
+      "name": "my-auth",
+    },
+    {
+      "id": "authHook:my-auth/beforeLogin",
+      "kind": "authHook",
+      "name": "beforeLogin",
+      "parent": "auth:my-auth",
+    },
+    {
+      "attrs": {
+        "operation": "webhook",
+        "trigger": "record",
+        "triggerDetail": "tailordb.type_record.created",
+      },
+      "id": "executor:audit-trail-created",
+      "kind": "executor",
+      "name": "audit-trail-created",
+      "source": {
+        "file": "executors/auditTrailCreated.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "webhook",
+        "trigger": "workflow",
+        "triggerDetail": "workflow.workflow_execution.completed",
+      },
+      "id": "executor:audit-workflow-completed",
+      "kind": "executor",
+      "name": "audit-workflow-completed",
+      "source": {
+        "file": "executors/auditWorkflowCompleted.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "workflow",
+        "trigger": "schedule",
+        "triggerDetail": "0 12 * * * Asia/Tokyo",
+      },
+      "id": "executor:daily-workflow",
+      "kind": "executor",
+      "name": "daily-workflow",
+      "source": {
+        "file": "executors/dailyWorkflow.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "webhook",
+        "trigger": "idp",
+        "triggerDetail": "idp.user.created",
+      },
+      "id": "executor:idp-user-created",
+      "kind": "executor",
+      "name": "idp-user-created",
+      "source": {
+        "file": "executors/idpUserCreated.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "graphql",
+        "trigger": "record",
+        "triggerDetail": "tailordb.type_record.created",
+      },
+      "id": "executor:sales-order-created",
+      "kind": "executor",
+      "name": "sales-order-created",
+      "source": {
+        "file": "executors/salesOrderCreated.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "webhook",
+        "trigger": "resolver",
+      },
+      "id": "executor:step-chain-executed",
+      "kind": "executor",
+      "name": "step-chain-executed",
+      "source": {
+        "file": "executors/stepChainExecuted.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "function",
+        "trigger": "incomingWebhook",
+      },
+      "id": "executor:test-webhook",
+      "kind": "executor",
+      "name": "test-webhook",
+      "source": {
+        "file": "executors/testWebhook.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "function",
+        "trigger": "record",
+        "triggerDetail": "tailordb.type_record.created,tailordb.type_record.updated",
+      },
+      "id": "executor:user-changed",
+      "kind": "executor",
+      "name": "user-changed",
+      "source": {
+        "file": "executors/userChanged.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "function",
+        "trigger": "record",
+        "triggerDetail": "tailordb.type_record.created",
+      },
+      "id": "executor:user-created",
+      "kind": "executor",
+      "name": "user-created",
+      "source": {
+        "file": "executors/userCreated.ts",
+      },
+    },
+    {
+      "id": "idp:my-idp",
+      "kind": "idp",
+      "name": "my-idp",
+    },
+    {
+      "id": "machineUser:my-auth/manager-machine-user",
+      "kind": "machineUser",
+      "name": "manager-machine-user",
+      "parent": "auth:my-auth",
+    },
+    {
+      "id": "oauth2Client:my-auth/sample",
+      "kind": "oauth2Client",
+      "name": "sample",
+      "parent": "auth:my-auth",
+    },
+    {
+      "attrs": {
+        "operation": "query",
+      },
+      "id": "resolver:my-resolver/add",
+      "kind": "resolver",
+      "name": "add",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/add.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "query",
+      },
+      "id": "resolver:my-resolver/env",
+      "kind": "resolver",
+      "name": "env",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/env.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "mutation",
+      },
+      "id": "resolver:my-resolver/insertNestedProfileWithDate",
+      "kind": "resolver",
+      "name": "insertNestedProfileWithDate",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/insertNestedProfileWithDate.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "query",
+      },
+      "id": "resolver:my-resolver/passThrough",
+      "kind": "resolver",
+      "name": "passThrough",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/passThrough.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "mutation",
+      },
+      "id": "resolver:my-resolver/resolveApproval",
+      "kind": "resolver",
+      "name": "resolveApproval",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/resolveApproval.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "query",
+      },
+      "id": "resolver:my-resolver/secret",
+      "kind": "resolver",
+      "name": "secret",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/secret.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "query",
+      },
+      "id": "resolver:my-resolver/showUserInfo",
+      "kind": "resolver",
+      "name": "showUserInfo",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/userInfo.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "mutation",
+      },
+      "id": "resolver:my-resolver/startOrderProcessing",
+      "kind": "resolver",
+      "name": "startOrderProcessing",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/startWorkflow.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "query",
+      },
+      "id": "resolver:my-resolver/stepChain",
+      "kind": "resolver",
+      "name": "stepChain",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/stepChain.ts",
+      },
+    },
+    {
+      "attrs": {
+        "operation": "mutation",
+      },
+      "id": "resolver:my-resolver/temporalRoundTrip",
+      "kind": "resolver",
+      "name": "temporalRoundTrip",
+      "parent": "resolverNamespace:my-resolver",
+      "source": {
+        "file": "resolvers/temporalRoundTrip.ts",
+      },
+    },
+    {
+      "id": "resolverNamespace:my-resolver",
+      "kind": "resolverNamespace",
+      "name": "my-resolver",
+    },
+    {
+      "attrs": {
+        "declared": true,
+      },
+      "id": "secret:example-secrets/sample-token",
+      "kind": "secret",
+      "name": "sample-token",
+      "parent": "secretVault:example-secrets",
+    },
+    {
+      "id": "secretVault:example-secrets",
+      "kind": "secretVault",
+      "name": "example-secrets",
+    },
+    {
+      "id": "staticWebsite:my-erd-site",
+      "kind": "staticWebsite",
+      "name": "my-erd-site",
+    },
+    {
+      "id": "staticWebsite:my-frontend",
+      "kind": "staticWebsite",
+      "name": "my-frontend",
+    },
+    {
+      "attrs": {
+        "gqlOperations": "create,update,delete,read",
+      },
+      "id": "tailordb:analyticsdb",
+      "kind": "tailordb",
+      "name": "analyticsdb",
+    },
+    {
+      "attrs": {
+        "gqlOperations": "create,update,delete,read",
+      },
+      "id": "tailordb:tailordb",
+      "kind": "tailordb",
+      "name": "tailordb",
+    },
+    {
+      "id": "tailordbType:analyticsdb/Event",
+      "kind": "tailordbType",
+      "name": "Event",
+      "parent": "tailordb:analyticsdb",
+    },
+    {
+      "id": "tailordbType:tailordb/AuditTrail",
+      "kind": "tailordbType",
+      "name": "AuditTrail",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/Customer",
+      "kind": "tailordbType",
+      "name": "Customer",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/Invoice",
+      "kind": "tailordbType",
+      "name": "Invoice",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/NestedProfile",
+      "kind": "tailordbType",
+      "name": "NestedProfile",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/ProductBundle",
+      "kind": "tailordbType",
+      "name": "ProductBundle",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/PurchaseOrder",
+      "kind": "tailordbType",
+      "name": "PurchaseOrder",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/SalesOrder",
+      "kind": "tailordbType",
+      "name": "SalesOrder",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/SalesOrderCreated",
+      "kind": "tailordbType",
+      "name": "SalesOrderCreated",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/Selfie",
+      "kind": "tailordbType",
+      "name": "Selfie",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/Supplier",
+      "kind": "tailordbType",
+      "name": "Supplier",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/TemporalCheck",
+      "kind": "tailordbType",
+      "name": "TemporalCheck",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/User",
+      "kind": "tailordbType",
+      "name": "User",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/UserLog",
+      "kind": "tailordbType",
+      "name": "UserLog",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "tailordbType:tailordb/UserSetting",
+      "kind": "tailordbType",
+      "name": "UserSetting",
+      "parent": "tailordb:tailordb",
+    },
+    {
+      "id": "workflow:approval-workflow",
+      "kind": "workflow",
+      "name": "approval-workflow",
+      "source": {
+        "file": "workflows/approval.ts",
+      },
+    },
+    {
+      "id": "workflow:audit-workflow",
+      "kind": "workflow",
+      "name": "audit-workflow",
+      "source": {
+        "file": "workflows/audit.ts",
+      },
+    },
+    {
+      "id": "workflow:order-processing",
+      "kind": "workflow",
+      "name": "order-processing",
+      "source": {
+        "file": "workflows/order-processing.ts",
+      },
+    },
+    {
+      "id": "workflow:sample-workflow",
+      "kind": "workflow",
+      "name": "sample-workflow",
+      "source": {
+        "file": "workflows/sample.ts",
+      },
+    },
+    {
+      "id": "workflowJob:archive-data",
+      "kind": "workflowJob",
+      "name": "archive-data",
+      "source": {
+        "file": "workflows/jobs/archive-data.ts",
+      },
+    },
+    {
+      "id": "workflowJob:check-inventory",
+      "kind": "workflowJob",
+      "name": "check-inventory",
+      "parent": "workflow:sample-workflow",
+      "source": {
+        "file": "workflows/sample.ts",
+      },
+    },
+    {
+      "id": "workflowJob:fetch-customer",
+      "kind": "workflowJob",
+      "name": "fetch-customer",
+      "parent": "workflow:order-processing",
+      "source": {
+        "file": "workflows/jobs/fetch-customer.ts",
+      },
+    },
+    {
+      "id": "workflowJob:generate-report",
+      "kind": "workflowJob",
+      "name": "generate-report",
+      "source": {
+        "file": "workflows/jobs/generate-report.ts",
+      },
+    },
+    {
+      "id": "workflowJob:process-order",
+      "kind": "workflowJob",
+      "name": "process-order",
+      "parent": "workflow:order-processing",
+      "source": {
+        "file": "workflows/order-processing.ts",
+      },
+    },
+    {
+      "id": "workflowJob:process-payment",
+      "kind": "workflowJob",
+      "name": "process-payment",
+      "parent": "workflow:sample-workflow",
+      "source": {
+        "file": "workflows/sample.ts",
+      },
+    },
+    {
+      "id": "workflowJob:process-with-approval",
+      "kind": "workflowJob",
+      "name": "process-with-approval",
+      "parent": "workflow:approval-workflow",
+      "source": {
+        "file": "workflows/approval.ts",
+      },
+    },
+    {
+      "id": "workflowJob:record-audit",
+      "kind": "workflowJob",
+      "name": "record-audit",
+      "parent": "workflow:audit-workflow",
+      "source": {
+        "file": "workflows/audit.ts",
+      },
+    },
+    {
+      "id": "workflowJob:send-notification",
+      "kind": "workflowJob",
+      "name": "send-notification",
+      "parent": "workflow:order-processing",
+      "source": {
+        "file": "workflows/jobs/send-notification.ts",
+      },
+    },
+    {
+      "id": "workflowJob:validate-order",
+      "kind": "workflowJob",
+      "name": "validate-order",
+      "parent": "workflow:sample-workflow",
+      "source": {
+        "file": "workflows/sample.ts",
+      },
+    },
+  ],
+  "version": 1,
+}
+`;

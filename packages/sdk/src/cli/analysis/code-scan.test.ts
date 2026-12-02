@@ -1,0 +1,242 @@
+import * as path from "pathe";
+import { describe, expect, test } from "vitest";
+import {
+  normalizeFilePath,
+  type StartContext,
+  type StartModuleBindings,
+  type StartTarget,
+} from "#/cli/shared/start-context";
+import { transformStartCalls } from "../services/workflow/start-transformer";
+import { scanBundle } from "./code-scan";
+
+describe("scanBundle", () => {
+  test("reads, writes and joins with literal table names", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order as o").innerJoin("Customer","c.id","o.customerId"); db.insertInto("AuditLog"); db.updateTable(\`Order\`); db.deleteFrom("Draft");`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer"]);
+    expect(r.writes.map((h) => h.table)).toEqual(["AuditLog", "Order", "Draft"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("non-literal names are unresolved, with the method name", () => {
+    const r = scanBundle(
+      'db.selectFrom(name); db.insertInto(`${prefix}Log`); s.getSecret(vault, "token");',
+    );
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "insertInto", "getSecret"]);
+    expect(r.reads).toEqual([]);
+  });
+
+  test("secrets: single and multiple", () => {
+    const r = scanBundle(
+      `s.getSecret("payments","api-key"); s.getSecrets("mail",["host","token"]);`,
+    );
+    expect(r.secrets.map((h) => h.vault + "/" + h.name)).toEqual([
+      "payments/api-key",
+      "mail/host",
+      "mail/token",
+    ]);
+  });
+
+  test("array form of selectFrom", () => {
+    expect(
+      scanBundle(`db.selectFrom(["Order","Customer as c"])`).reads.map((h) => h.table),
+    ).toEqual(["Order", "Customer"]);
+  });
+
+  test("offset points at the call", () => {
+    const code = `x();db.selectFrom("Order")`;
+    expect(code.slice(scanBundle(code).reads[0]!.offset)).toMatch(/^(db\.)?selectFrom/);
+  });
+
+  test("offset is a string index when non-ASCII characters precede the call", () => {
+    const code = `const s = "日本語😀"; db.selectFrom("Order")`;
+    expect(code.slice(scanBundle(code).reads[0]!.offset)).toMatch(/^(db\.)?selectFrom/);
+  });
+
+  test("a trailing inline sourcemap comment does not break parsing", () => {
+    const code = `db.selectFrom("Order");\n//# sourceMappingURL=data:application/json;base64,e30=`;
+    expect(scanBundle(code).reads.map((h) => h.table)).toEqual(["Order"]);
+  });
+
+  test("computed member access with a literal property is scanned", () => {
+    const r = scanBundle(
+      `a["selectFrom"]("Order"); a["getSecret"]("v","n"); a[\`insertInto\`]("Log"); a[name]("Order");`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
+    expect(r.writes.map((h) => h.table)).toEqual(["Log"]);
+    expect(r.secrets.map((h) => h.vault + "/" + h.name)).toEqual(["v/n"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("throws when the bundle cannot be parsed", () => {
+    expect(() => scanBundle("db.selectFrom(")).toThrow(/could not be parsed/);
+  });
+
+  test("an identifier bound to a constant string resolves like the literal", () => {
+    const r = scanBundle(`const t="Order";db.insertInto(t);db.selectFrom(t);`);
+    expect(r.writes.map((h) => h.table)).toEqual(["Order"]);
+    expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("merged declarators, let and var without reassignment, template literal, alias", () => {
+    const r = scanBundle(
+      "let a=1,t=`Order as o`;var u='Customer';db.selectFrom(t);db.selectFrom(u);",
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("a module-level constant is visible inside nested functions", () => {
+    const r = scanBundle(`const t="Order";function f(){return ()=>db.deleteFrom(t)}`);
+    expect(r.writes.map((h) => h.table)).toEqual(["Order"]);
+  });
+
+  test("identifiers inside arrays and secret calls resolve", () => {
+    const r = scanBundle(
+      `const t="Order",v="payments",k="api-key";db.selectFrom([t,"Customer"]);s.getSecret(v,k);s.getSecrets(v,[k,"host"]);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer"]);
+    expect(r.secrets.map((h) => h.vault + "/" + h.name)).toEqual([
+      "payments/api-key",
+      "payments/api-key",
+      "payments/host",
+    ]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("parameters, shadowing and reassignment stay unresolved", () => {
+    const r = scanBundle(`
+      const t="Order";
+      function a(t){db.selectFrom(t)}
+      function b(){let t="Customer";t=other;db.selectFrom(t)}
+      function c(){var n="Invoice";n++;db.selectFrom(n)}
+      try{}catch(t){db.selectFrom(t)}
+      for(const t of xs){db.selectFrom(t)}
+    `);
+    expect(r.reads).toEqual([]);
+    expect(r.unresolved.map((h) => h.call)).toEqual([
+      "selectFrom",
+      "selectFrom",
+      "selectFrom",
+      "selectFrom",
+      "selectFrom",
+    ]);
+  });
+
+  test("an inner constant shadows an outer one", () => {
+    const r = scanBundle(
+      `const t="Order";function f(){const t="Customer";db.selectFrom(t)}db.selectFrom(t);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Customer", "Order"]);
+  });
+
+  test("indirect constants and computed strings stay unresolved", () => {
+    const r = scanBundle(
+      `const a="Order";const b=a;const c="Or"+"der";db.selectFrom(b);db.selectFrom(c);`,
+    );
+    expect(r.reads).toEqual([]);
+    expect(r.unresolved).toHaveLength(2);
+  });
+
+  test("destructuring, loop-head writes, redeclared var and direct eval stay unresolved", () => {
+    expect(
+      scanBundle(`
+        let a="Order",b="Order",c="Order";var d="Order";var d="Customer";
+        ({x:a}=o);[b=1]=xs;for(c of xs);
+        db.selectFrom(a);db.selectFrom(b);db.selectFrom(c);db.selectFrom(d);
+      `).unresolved,
+    ).toHaveLength(4);
+    const r = scanBundle(
+      `let t="Order";const k="Customer";eval(src);db.selectFrom(t);db.selectFrom(k);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Customer"]);
+    expect(r.unresolved).toHaveLength(1);
+  });
+
+  test("default parameter expressions do not see body vars", () => {
+    expect(
+      scanBundle(`const t="A"; function f(x = db.selectFrom(t)){ var t="B"; }`).reads.map(
+        (h) => h.table,
+      ),
+    ).toEqual(["A"]);
+    const r = scanBundle(`let t="A"; function f(x = (t = z)){ var t="B"; } db.selectFrom(t)`);
+    expect(r.reads).toEqual([]);
+    expect(r.unresolved).toHaveLength(1);
+  });
+
+  test("a body var named like a parameter stays unresolved", () => {
+    expect(scanBundle(`function f(t){ var t="B"; db.selectFrom(t) }`).unresolved).toHaveLength(1);
+  });
+
+  test("the switch discriminant is outside the case scope", () => {
+    expect(
+      scanBundle(`const t="A"; switch(db.selectFrom(t)){ case 1: const t="B"; }`).reads.map(
+        (h) => h.table,
+      ),
+    ).toEqual(["A"]);
+    const r = scanBundle(`let t="A"; switch(t = z){ case 1: let t="B"; } db.selectFrom(t)`);
+    expect(r.reads).toEqual([]);
+    expect(r.unresolved).toHaveLength(1);
+  });
+
+  test("a parenthesized direct eval disables let resolution", () => {
+    const r = scanBundle(`let t="A"; (eval)(src); db.selectFrom(t)`);
+    expect(r.reads).toEqual([]);
+    expect(r.unresolved).toHaveLength(1);
+  });
+
+  test.each([
+    [`{const t="A"} db.selectFrom(t)`],
+    [`const t="A"; function f({t}){ db.selectFrom(t) }`],
+    [`const t="A"; function f(t="B"){ db.selectFrom(t) }`],
+    [`const t="A"; const g=function t(){ db.selectFrom(t) }`],
+    [`import { t } from "m"; db.selectFrom(t)`],
+    [`var t="A"; var t="B"; db.selectFrom(t)`],
+  ])("stays unresolved: %s", (code) => {
+    const r = scanBundle(code);
+    expect(r.reads).toEqual([]);
+    expect(r.unresolved).toHaveLength(1);
+  });
+
+  test("member writes and object keys are not writes to the binding", () => {
+    expect(
+      scanBundle(`let t="A"; obj.t = 1; const o = { t: 1 }; db.selectFrom(t)`).reads.map(
+        (h) => h.table,
+      ),
+    ).toEqual(["A"]);
+  });
+
+  test("an undeclared identifier stays unresolved", () => {
+    expect(scanBundle(`db.selectFrom(globalName)`).unresolved).toHaveLength(1);
+  });
+
+  test("detects start calls emitted by the start transformer", () => {
+    const file = path.resolve("test.ts");
+    const localBindings = new Map<string, StartTarget>([
+      ["fetchData", { kind: "job", name: "fetch-data" }],
+      ["orderWorkflow", { kind: "workflow", name: "order-processing" }],
+    ]);
+    const modules = new Map<string, StartModuleBindings>([
+      [
+        normalizeFilePath(file),
+        { sourceFile: file, localBindings, exports: new Map(localBindings) },
+      ],
+    ]);
+    const context: StartContext = { modules, authNamespace: "main-auth" };
+    const rewritten = transformStartCalls(
+      `export async function run(input) {
+        await fetchData.start({ id: input.id });
+        return orderWorkflow.start({ id: 1 });
+      }`,
+      context,
+      file,
+    ).toString();
+
+    expect(scanBundle(rewritten).starts.map((h) => [h.kind, h.name])).toEqual([
+      ["job", "fetch-data"],
+      ["workflow", "order-processing"],
+    ]);
+  });
+});

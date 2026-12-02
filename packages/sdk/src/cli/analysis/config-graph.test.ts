@@ -1,0 +1,106 @@
+import * as path from "pathe";
+import { beforeAll, describe, expect, test } from "vitest";
+import { loadApplication, type Application } from "#/cli/services/application";
+import { loadConfig } from "#/cli/shared/config-loader";
+import { buildConfigGraph } from "./config-graph";
+import type { AppGraph, Relation } from "./graph";
+
+const exampleDir = path.resolve(import.meta.dirname, "../../../../../example");
+
+describe("buildConfigGraph", () => {
+  let application: Application;
+  let graph: Pick<AppGraph, "nodes" | "edges">;
+
+  beforeAll(async () => {
+    const { config } = await loadConfig(path.join(exampleDir, "tailor.config.ts"));
+    ({ application } = await loadApplication({ config }));
+    graph = buildConfigGraph(application, exampleDir);
+  }, 120_000);
+
+  const has = (from: string, to: string, relation: Relation) =>
+    graph.edges.some(
+      (e) => e.from === from && e.to === to && e.relation === relation && e.origin === "config",
+    );
+  const node = (id: string) => graph.nodes.find((n) => n.id === id);
+
+  test("links Auth to the user profile type and the IdP", () => {
+    expect(has("auth:my-auth", "tailordbType:tailordb/User", "userProfile")).toBe(true);
+    expect(has("auth:my-auth", "idp:my-idp", "idProvider")).toBe(true);
+  });
+
+  test("exposes each subgraph from the application", () => {
+    expect(has("application:my-app", "tailordb:tailordb", "expose")).toBe(true);
+    expect(has("application:my-app", "tailordb:analyticsdb", "expose")).toBe(true);
+    expect(has("application:my-app", "resolverNamespace:my-resolver", "expose")).toBe(true);
+    expect(has("application:my-app", "auth:my-auth", "expose")).toBe(true);
+    expect(has("application:my-app", "idp:my-idp", "expose")).toBe(true);
+  });
+
+  test("links services to the Auth they authenticate against", () => {
+    expect(has("application:my-app", "auth:my-auth", "auth")).toBe(true);
+    expect(has("aiGateway:my-aigateway", "auth:my-auth", "auth")).toBe(true);
+  });
+
+  test("draws origin edges only to defined static websites", () => {
+    expect(has("aiGateway:my-aigateway", "staticWebsite:my-frontend", "origin")).toBe(true);
+    expect(has("idp:my-idp", "staticWebsite:my-frontend", "origin")).toBe(true);
+    expect(has("application:my-app", "staticWebsite:my-frontend", "origin")).toBe(true);
+    expect(has("oauth2Client:my-auth/sample", "staticWebsite:my-frontend", "origin")).toBe(true);
+    expect(graph.edges.some((e) => e.to === "staticWebsite:my-erd-site")).toBe(false);
+  });
+
+  test("links executors to what triggers them and what they invoke", () => {
+    expect(has("executor:sales-order-created", "tailordbType:tailordb/SalesOrder", "trigger")).toBe(
+      true,
+    );
+    expect(has("executor:step-chain-executed", "resolver:my-resolver/stepChain", "trigger")).toBe(
+      true,
+    );
+    expect(has("executor:idp-user-created", "idp:my-idp", "trigger")).toBe(true);
+    expect(has("executor:audit-workflow-completed", "workflow:audit-workflow", "trigger")).toBe(
+      true,
+    );
+    expect(node("executor:daily-workflow")?.attrs).toMatchObject({
+      trigger: "schedule",
+      triggerDetail: "0 12 * * * Asia/Tokyo",
+      operation: "workflow",
+    });
+    expect(has("executor:daily-workflow", "workflow:sample-workflow", "invoke")).toBe(true);
+    expect(node("executor:sales-order-created")?.attrs).toMatchObject({
+      trigger: "record",
+      triggerDetail: "tailordb.type_record.created",
+      operation: "graphql",
+    });
+  });
+
+  test("links an invoker to its machine user", () => {
+    expect(
+      has("resolver:my-resolver/showUserInfo", "machineUser:my-auth/manager-machine-user", "auth"),
+    ).toBe(true);
+    expect(
+      has("authHook:my-auth/beforeLogin", "machineUser:my-auth/manager-machine-user", "auth"),
+    ).toBe(true);
+  });
+
+  test("describes resources with parents, attrs and relative sources", () => {
+    expect(node("authHook:my-auth/beforeLogin")?.parent).toBe("auth:my-auth");
+    expect(node("resolver:my-resolver/add")).toMatchObject({
+      parent: "resolverNamespace:my-resolver",
+      attrs: { operation: "query" },
+      source: { file: "resolvers/add.ts" },
+    });
+    expect(node("workflow:sample-workflow")?.source?.file).toBe("workflows/sample.ts");
+    expect(node("workflowJob:validate-order")).toMatchObject({
+      kind: "workflowJob",
+      source: { file: "workflows/sample.ts" },
+    });
+    expect(node("tailordb:tailordb")?.attrs).toMatchObject({
+      gqlOperations: "create,update,delete,read",
+    });
+    expect(node("tailordbType:tailordb/User")?.parent).toBe("tailordb:tailordb");
+    expect(node("secret:example-secrets/sample-token")).toMatchObject({
+      parent: "secretVault:example-secrets",
+      attrs: { declared: true },
+    });
+  });
+});
