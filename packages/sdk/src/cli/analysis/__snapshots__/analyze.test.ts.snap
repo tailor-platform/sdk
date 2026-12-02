@@ -737,6 +737,9 @@ exports[`analyzeApplication on the example app > output is stable 1`] = `
       },
     },
     {
+      "attrs": {
+        "analyzed": false,
+      },
       "id": "workflowJob:archive-data",
       "kind": "workflowJob",
       "name": "archive-data",
@@ -763,6 +766,9 @@ exports[`analyzeApplication on the example app > output is stable 1`] = `
       },
     },
     {
+      "attrs": {
+        "analyzed": false,
+      },
       "id": "workflowJob:generate-report",
       "kind": "workflowJob",
       "name": "generate-report",

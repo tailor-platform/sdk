@@ -93,6 +93,8 @@ const RELATION_NOTES: Record<GraphEdge["relation"], string> = {
   readSecret: "Reads secret",
 };
 
+const CODE_OPERATIONS = new Set(["function", "jobFunction"]);
+
 const NONE_FOUND = "None found.";
 
 function push<T>(map: Map<string, T[]>, key: string, value: T): void {
@@ -171,8 +173,12 @@ export function marksBy(edges: GraphEdge[], key: (edge: GraphEdge) => string): M
   return marks;
 }
 
+function notAnalyzed(node: GraphNode): boolean {
+  return node.attrs?.analyzed === false;
+}
+
 export function isFlagged(node: GraphNode): boolean {
-  return (node.unresolved?.length ?? 0) > 0 || node.attrs?.declared === false;
+  return (node.unresolved?.length ?? 0) > 0 || node.attrs?.declared === false || notAnalyzed(node);
 }
 
 export function readersOfSecret(g: GraphIndex, id: string): string[] {
@@ -328,30 +334,55 @@ function unresolvedTitle(functions: GraphNode[]): string {
   } references that could not be resolved`;
 }
 
+function notAnalyzedFunctions(g: GraphIndex): GraphNode[] {
+  return [...g.nodes.values()]
+    .filter((node) => FUNCTION_KINDS.has(node.kind) && notAnalyzed(node))
+    .toSorted(byName);
+}
+
+function notAnalyzedTitle(functions: GraphNode[]): string {
+  return `${count(functions.length, "function")} ${
+    functions.length === 1 ? "was" : "were"
+  } not analyzed`;
+}
+
 function unresolvedNotice(g: GraphIndex, may: string): PanelView["notices"] {
-  const functions = unresolvedFunctions(g);
-  return functions.length > 0
-    ? [
-        {
-          tone: "info",
-          title: unresolvedTitle(functions),
-          body: `They may also ${may}: ${functions.map((node) => node.name).join(", ")}`,
-        },
-      ]
-    : [];
+  const notices: PanelView["notices"] = [];
+  for (const [functions, title] of [
+    [unresolvedFunctions(g), unresolvedTitle],
+    [notAnalyzedFunctions(g), notAnalyzedTitle],
+  ] as const) {
+    if (functions.length === 0) continue;
+    notices.push({
+      tone: "info",
+      title: title(functions),
+      body: `They may also ${may}: ${functions.map((node) => node.name).join(", ")}`,
+    });
+  }
+  return notices;
 }
 
 function overviewPanel(g: GraphIndex): PanelView {
   const unresolved = unresolvedFunctions(g);
-  const notices: PanelView["notices"] = [
-    unresolved.length > 0
-      ? {
-          tone: "warn",
-          title: unresolvedTitle(unresolved),
-          body: unresolved.map((node) => node.name).join(", "),
-        }
-      : { tone: "ok", title: "All table and secret references were resolved", body: "" },
-  ];
+  const unanalyzed = notAnalyzedFunctions(g);
+  const notices: PanelView["notices"] = [];
+  if (unresolved.length > 0) {
+    notices.push({
+      tone: "warn",
+      title: unresolvedTitle(unresolved),
+      body: unresolved.map((node) => node.name).join(", "),
+    });
+  }
+  if (unanalyzed.length > 0) {
+    notices.push({
+      tone: "warn",
+      title: notAnalyzedTitle(unanalyzed),
+      body: unanalyzed.map((node) => node.name).join(", "),
+    });
+  }
+  if (notices.length === 0) {
+    notices.push({ tone: "ok", title: "All table and secret references were resolved", body: "" });
+  }
   for (const db of nodesOfKind(g, "tailordb").filter(directGraphqlAccess)) {
     notices.push({
       tone: "info",
@@ -439,33 +470,54 @@ function functionPanel(g: GraphIndex, node: GraphNode): PanelView {
   }
 
   const unresolved = node.unresolved ?? [];
+  const notices: PanelView["notices"] = [];
+  if (unresolved.length > 0) {
+    notices.push({
+      tone: "warn",
+      title: `${count(unresolved.length, "reference")} could not be resolved`,
+      body: unresolved.map((source) => sourcePath(source)).join(", "),
+    });
+  }
+  if (notAnalyzed(node)) {
+    notices.push({
+      tone: "warn",
+      title: "Not analyzed",
+      body:
+        node.kind === "workflowJob"
+          ? "No workflow reaches this job, so it is not bundled and its code was not analyzed."
+          : "This function was not bundled, so its code was not analyzed.",
+    });
+  }
+  if (node.kind === "executor" && operation === "graphql") {
+    notices.push({
+      tone: "info",
+      title: "Runs a GraphQL operation",
+      body: "Data it reads or writes through GraphQL is not shown.",
+    });
+  }
+  const runsNoCode =
+    node.kind === "executor" && typeof operation === "string" && !CODE_OPERATIONS.has(operation);
+  const scanned = !notAnalyzed(node) && !runsNoCode;
   return {
     ...basePanel(g, node),
     attributes,
-    sections: sections(
-      section(
-        "Writes",
-        marked((mark) => mark !== "R"),
-        true,
-      ),
-      section(
-        "Reads",
-        marked((mark) => mark === "R"),
-        true,
-      ),
-      section("Secrets", targets("readSecret"), false),
-      section("Starts", targets("start", "invoke"), false),
-    ),
-    notices:
-      unresolved.length > 0
-        ? [
-            {
-              tone: "warn",
-              title: `${count(unresolved.length, "reference")} could not be resolved`,
-              body: unresolved.map((source) => sourcePath(source)).join(", "),
-            },
-          ]
-        : [],
+    sections: scanned
+      ? sections(
+          section(
+            "Writes",
+            marked((mark) => mark !== "R"),
+            true,
+          ),
+          section(
+            "Reads",
+            marked((mark) => mark === "R"),
+            true,
+          ),
+          section("Secrets", targets("readSecret"), false),
+          section("Starts", targets("start", "invoke"), false),
+        )
+      : sections(runsNoCode ? section("Starts", targets("invoke"), false) : undefined),
+    notices,
   };
 }
 

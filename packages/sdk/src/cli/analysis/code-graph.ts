@@ -22,6 +22,21 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+const CODE_OPERATIONS = new Set(["function", "jobFunction"]);
+
+function expectsCode(node: GraphNode): boolean {
+  switch (node.kind) {
+    case "resolver":
+    case "authHook":
+    case "workflowJob":
+      return true;
+    case "executor":
+      return CODE_OPERATIONS.has(String(node.attrs?.operation));
+    default:
+      return false;
+  }
+}
+
 function compareSource(a: SourceRef, b: SourceRef): number {
   return compare(a.file, b.file) || (a.line ?? 0) - (b.line ?? 0);
 }
@@ -69,6 +84,7 @@ function assignJobParents(nodes: GraphNode[], edges: readonly GraphEdge[]): Grap
  * Only references in the project's own files count; those in SDK or dependency code are ignored.
  * Edges whose endpoints are not nodes are dropped, and workflow jobs get the first workflow,
  * by name, whose main job starts them without passing through another workflow's main job.
+ * Functions expected to have code but without a bundle get `attrs.analyzed = false`.
  * @param app - Application metadata
  * @param app.name - Application name
  * @param configGraph - Nodes and edges declared by the configuration
@@ -153,7 +169,11 @@ export function mergeCodeGraph(
     }
   }
 
+  const bundled = new Set(functions.map((fn) => fn.nodeId));
   const withUnresolved = nodes.map((node) => {
+    if (expectsCode(node) && !bundled.has(node.id)) {
+      return { ...node, attrs: { ...node.attrs, analyzed: false } };
+    }
     const refs = unresolvedById.get(node.id);
     if (!refs) return node;
     const unique = new Map(refs.map((ref) => [`${ref.file}:${ref.line}`, ref]));

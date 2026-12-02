@@ -41,6 +41,7 @@ export interface GraphNode {
   kind: NodeKind;
   name: string;
   parent?: string;
+  /** Kind-specific details; `analyzed: false` marks a function whose code was not bundled, so not scanned. */
   attrs?: Record<string, string | number | boolean>;
   source?: SourceRef;
   /** Functions only: locations of references that could not be resolved. */

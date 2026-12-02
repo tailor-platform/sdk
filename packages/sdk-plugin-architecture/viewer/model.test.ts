@@ -552,6 +552,176 @@ describe("buildView", () => {
     ]);
   });
 
+  describe("functions that were not analyzed", () => {
+    const notAnalyzed: GraphNode[] = [
+      { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },
+      {
+        id: "workflowJob:pack",
+        kind: "workflowJob",
+        name: "pack",
+        parent: "workflow:fulfil",
+        attrs: { analyzed: false },
+      },
+      {
+        id: "workflowJob:cleanup",
+        kind: "workflowJob",
+        name: "cleanup",
+        attrs: { analyzed: false },
+      },
+      {
+        id: "resolver:orders/getCustomer",
+        kind: "resolver",
+        name: "getCustomer",
+        parent: "resolverNamespace:orders",
+        attrs: { operation: "query", analyzed: false },
+      },
+    ];
+    const graph = fixtureGraph({ nodes: notAnalyzed });
+    const titles = (view: View) => view.panel.sections.map((s) => s.title.split(" · ")[0]);
+
+    test("flag their rows and cards", () => {
+      const view = buildView(graph, state());
+      expect(row(view, "workflow:fulfil", "workflowJob:pack").flagged).toBe(true);
+      expect(card(view, "workflow:fulfil").flagged).toBe(true);
+      expect(row(view, "workflowJobs:unassigned", "workflowJob:cleanup").flagged).toBe(true);
+      expect(card(view, "workflowJobs:unassigned").flagged).toBe(true);
+      expect(
+        card(
+          buildView(graph, state({ expanded: new Set(["resolverNamespace:orders"]) })),
+          "resolverNamespace:orders",
+        ).flagged,
+      ).toBe(true);
+    });
+
+    test("their panel says so instead of listing no dependencies", () => {
+      const job = buildView(graph, state({ selected: "workflowJob:cleanup" }));
+      expect(job.panel.notices).toEqual([
+        {
+          tone: "warn",
+          title: "Not analyzed",
+          body: "No workflow reaches this job, so it is not bundled and its code was not analyzed.",
+        },
+      ]);
+      expect(titles(job)).toEqual([]);
+
+      const resolver = buildView(graph, state({ selected: "resolver:orders/getCustomer" }));
+      expect(resolver.panel.notices).toEqual([
+        {
+          tone: "warn",
+          title: "Not analyzed",
+          body: "This function was not bundled, so its code was not analyzed.",
+        },
+      ]);
+      expect(titles(resolver)).toEqual([]);
+      expect(resolver.panel.attributes).toEqual([["Operation", "Query"]]);
+    });
+
+    test("the overview warns and names them", () => {
+      expect(buildView(graph, state()).panel.notices).toEqual([
+        {
+          tone: "warn",
+          title: "3 functions were not analyzed",
+          body: "cleanup, getCustomer, pack",
+        },
+        {
+          tone: "info",
+          title: "main allows direct GraphQL access",
+          body: "Clients can read and write its types without going through a function. That access is not shown here.",
+        },
+      ]);
+      const one = fixtureGraph({ nodes: [notAnalyzed[2]!] });
+      expect(buildView(one, state()).panel.notices[0]).toEqual({
+        tone: "warn",
+        title: "1 function was not analyzed",
+        body: "cleanup",
+      });
+    });
+
+    test("types, vaults and secrets say they may also use them", () => {
+      const withUnresolved = fixtureGraph({
+        nodes: [
+          ...notAnalyzed,
+          {
+            ...fixtureGraph().nodes.find((n) => n.id === "executor:order-audit")!,
+            unresolved: [{ file: "lib/db.ts" }],
+          },
+        ],
+      });
+      expect(
+        buildView(withUnresolved, state({ selected: "tailordbType:main/Customer" })).panel.notices,
+      ).toEqual([
+        {
+          tone: "info",
+          title: "1 function has references that could not be resolved",
+          body: "They may also read or write this type: order-audit",
+        },
+        {
+          tone: "info",
+          title: "3 functions were not analyzed",
+          body: "They may also read or write this type: cleanup, getCustomer, pack",
+        },
+      ]);
+      expect(buildView(graph, state({ selected: "secretVault:payments" })).panel.notices).toEqual([
+        {
+          tone: "info",
+          title: "3 functions were not analyzed",
+          body: "They may also read this secret vault: cleanup, getCustomer, pack",
+        },
+      ]);
+      expect(
+        buildView(graph, state({ selected: "secret:payments/api-key" })).panel.notices,
+      ).toEqual([
+        {
+          tone: "info",
+          title: "3 functions were not analyzed",
+          body: "They may also read this secret: cleanup, getCustomer, pack",
+        },
+      ]);
+    });
+  });
+
+  test("an executor that runs no code lists no code dependencies and is not flagged", () => {
+    const executor = (name: string, operation: string): GraphNode => ({
+      id: `executor:${name}`,
+      kind: "executor",
+      name,
+      attrs: { trigger: "schedule", operation },
+    });
+    const graph = fixtureGraph({
+      nodes: [
+        executor("sync", "graphql"),
+        executor("notify", "webhook"),
+        executor("kickoff", "workflow"),
+        { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },
+      ],
+      edges: [
+        { from: "executor:kickoff", to: "workflow:fulfil", relation: "invoke", origin: "config" },
+      ],
+    });
+    const overview = buildView(graph, state());
+    for (const id of ["executor:sync", "executor:notify", "executor:kickoff"]) {
+      expect(card(overview, id).flagged).toBe(false);
+    }
+    expect(overview.panel.notices[0]?.tone).toBe("ok");
+
+    const sync = buildView(graph, state({ selected: "executor:sync" }));
+    expect(sync.panel.sections).toEqual([]);
+    expect(sync.panel.notices).toEqual([
+      {
+        tone: "info",
+        title: "Runs a GraphQL operation",
+        body: "Data it reads or writes through GraphQL is not shown.",
+      },
+    ]);
+    const notify = buildView(graph, state({ selected: "executor:notify" }));
+    expect(notify.panel.sections).toEqual([]);
+    expect(notify.panel.notices).toEqual([]);
+    const kickoff = buildView(graph, state({ selected: "executor:kickoff" }));
+    expect(kickoff.panel.sections.map((s) => [s.title, s.items.map((i) => i.label)])).toEqual([
+      ["Starts · 1", ["fulfil"]],
+    ]);
+  });
+
   test("a stale selection behaves as no selection", () => {
     const view = buildView(fixtureGraph(), state({ selected: "resolver:orders/removed" }));
     expect(view.panel.crumb).toBe("Overview");

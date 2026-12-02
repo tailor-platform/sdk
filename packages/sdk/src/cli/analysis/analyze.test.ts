@@ -72,6 +72,14 @@ describe("analyzeApplication on the example app", () => {
     }
   });
 
+  test("jobs no workflow reaches are marked not analyzed; bundled functions are not", () => {
+    const notAnalyzed = graph.nodes.filter((n) => n.attrs?.analyzed === false).map((n) => n.id);
+    expect(notAnalyzed).toEqual(["workflowJob:archive-data", "workflowJob:generate-report"]);
+    for (const id of ["workflowJob:process-order", "workflowJob:fetch-customer"]) {
+      expect(graph.nodes.find((n) => n.id === id)?.attrs?.analyzed).toBeUndefined();
+    }
+  });
+
   test("output is stable", async () => {
     expect(await analyzeApplication({ configPath: exampleConfigPath })).toEqual(graph);
     expect(graph).toMatchSnapshot();

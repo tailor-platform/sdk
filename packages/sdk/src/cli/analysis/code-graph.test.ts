@@ -181,4 +181,45 @@ describe("mergeCodeGraph", () => {
     expect(parentOf("main-b")).toBe("workflow:b");
     expect(parentOf("orphan")).toBeUndefined();
   });
+
+  test("functions expected to have code but without a bundle are marked not analyzed", () => {
+    const executor = (name: string, operation: string): GraphNode => ({
+      id: `executor:${name}`,
+      kind: "executor",
+      name,
+      attrs: { trigger: "schedule", operation },
+    });
+    const graph = mergeCodeGraph(
+      { name: "app" },
+      {
+        nodes: [
+          resolver,
+          { id: "resolver:api/other", kind: "resolver", name: "other" },
+          { id: "workflowJob:orphan", kind: "workflowJob", name: "orphan" },
+          { id: "authHook:main/beforeLogin", kind: "authHook", name: "beforeLogin" },
+          executor("fn", "function"),
+          executor("job", "jobFunction"),
+          executor("gql", "graphql"),
+          executor("hook", "webhook"),
+          executor("flow", "workflow"),
+          tailordb("main"),
+        ],
+        edges: [],
+      },
+      [{ nodeId: resolver.id, code: projectBundle(`db.selectFrom("Order");`) }],
+      "/proj",
+    );
+    expect(graph.nodes.filter((n) => n.attrs?.analyzed === false).map((n) => n.id)).toEqual([
+      "authHook:main/beforeLogin",
+      "executor:fn",
+      "executor:job",
+      "resolver:api/other",
+      "workflowJob:orphan",
+    ]);
+    expect(graph.nodes.find((n) => n.id === resolver.id)?.attrs).toBeUndefined();
+    expect(graph.nodes.find((n) => n.id === "executor:gql")?.attrs).toEqual({
+      trigger: "schedule",
+      operation: "graphql",
+    });
+  });
 });
