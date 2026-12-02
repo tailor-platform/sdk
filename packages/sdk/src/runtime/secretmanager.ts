@@ -12,8 +12,8 @@
  * @example
  * import { secretmanager } from "@tailor-platform/sdk/runtime";
  *
- * const apiKey = await secretmanager.getSecret("my-vault", "API_KEY");
- * const all = await secretmanager.getSecrets("my-vault", ["A", "B"]);
+ * const apiKey = await secretmanager.getSecret("my-vault", "api-key");
+ * const all = await secretmanager.getSecrets("my-vault", ["api-key", "db-password"]);
  */
 
 // Import from the public entry (not `#/configure/types/secret-vault-name`) so this d.ts

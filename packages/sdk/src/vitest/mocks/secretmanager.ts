@@ -46,8 +46,8 @@ const SECRET_STORE = Symbol("tailorSecretStore");
  * import { mockSecretmanager } from "@tailor-platform/sdk/vitest";
  *
  * test("reads secrets from vault", async () => {
- *   using sm = mockSecretmanager({ secrets: { "my-vault": { API_KEY: "sk-123" } } });
- *   sm.setSecret("my-vault", "API_KEY", "replacement");
+ *   using sm = mockSecretmanager({ secrets: { "my-vault": { "api-key": "sk-123" } } });
+ *   sm.setSecret("my-vault", "api-key", "replacement");
  *   // …
  * });
  * ```

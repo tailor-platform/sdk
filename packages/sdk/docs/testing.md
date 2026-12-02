@@ -316,14 +316,14 @@ import { mockSecretmanager } from "@tailor-platform/sdk/vitest";
 
 test("reads secrets from vault", async () => {
   using sm = mockSecretmanager({
-    secrets: { "my-vault": { API_KEY: "sk-123" } },
+    secrets: { "my-vault": { "api-key": "sk-123" } },
   });
-  sm.setSecret("my-vault", "API_KEY", "override");
-  sm.mergeSecrets("my-vault", { DB_PASS: "secret" });
+  sm.setSecret("my-vault", "api-key", "override");
+  sm.mergeSecrets("my-vault", { "db-password": "secret" });
 
-  const key = await tailor.secretmanager.getSecret("my-vault", "API_KEY");
+  const key = await tailor.secretmanager.getSecret("my-vault", "api-key");
   expect(key).toBe("override");
-  expect(sm.calls).toEqual([{ method: "getSecret", vault: "my-vault", name: "API_KEY" }]);
+  expect(sm.calls).toEqual([{ method: "getSecret", vault: "my-vault", name: "api-key" }]);
 });
 ```
 
