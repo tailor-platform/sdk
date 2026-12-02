@@ -4,7 +4,7 @@ export type { StaticWebsiteConfig } from "#/configure/services/staticwebsite/typ
 
 /**
  * Define a static website configuration for the Tailor SDK.
- * @param name - Static website name
+ * @param name - Static website name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.
  * @param config - Static website configuration
  * @returns Defined static website
  */

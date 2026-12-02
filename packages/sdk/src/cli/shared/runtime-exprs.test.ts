@@ -6,7 +6,7 @@ import {
   buildResolverResultSerialization,
   buildResolverValidatedInputExpr,
   buildResolverPermissionGuardExpr,
-  resolverDateRepresentations,
+  resolverRepresentations,
 } from "./runtime-exprs";
 import type { TailorField } from "#/types/field.generated";
 
@@ -544,6 +544,51 @@ describe("buildResolverResultSerialization", () => {
   });
 });
 
+describe("decimal default in resolver bundles", () => {
+  const field = (
+    type: TailorField["type"],
+    metadata: TailorField["metadata"] = {},
+  ): TailorField => ({ type, metadata, fields: {} });
+
+  test("fields following a decimal default need the Decimal converter and output serialization", () => {
+    const resolver = {
+      input: { price: field("decimal", { as: "default" }) },
+      output: field("decimal", { as: "default" }),
+    };
+    expect(resolverRepresentations(resolver, "legacy", "decimal")).toEqual({
+      date: false,
+      temporal: false,
+      decimal: true,
+    });
+    expect(buildResolverResultSerialization(resolver.output, "legacy", "decimal").resultExpr).toBe(
+      "serializeDateFields(_internalResolver.output, result)",
+    );
+  });
+
+  test("fields following the legacy default need no decimal converter", () => {
+    const resolver = {
+      input: { price: field("decimal", { as: "default" }) },
+      output: field("decimal", { as: "default" }),
+    };
+    expect(resolverRepresentations(resolver, "legacy", "legacy").decimal).toBe(false);
+    expect(buildResolverResultSerialization(resolver.output, "legacy", "legacy").resultExpr).toBe(
+      "result",
+    );
+  });
+
+  test("a decimal default keeps the Decimal converter for fields parsed inside the body", () => {
+    const resolver = { input: { name: field("string") }, output: field("string") };
+    expect(resolverRepresentations(resolver, "legacy", "decimal").decimal).toBe(true);
+  });
+
+  test('an explicit `as: "string"` output is not serialized under a decimal default', () => {
+    expect(
+      buildResolverResultSerialization(field("decimal", { as: "string" }), "legacy", "decimal")
+        .resultExpr,
+    ).toBe("result");
+  });
+});
+
 describe("date default in resolver bundles", () => {
   const field = (
     type: TailorField["type"],
@@ -553,9 +598,10 @@ describe("date default in resolver bundles", () => {
 
   test("fields following a temporal default need the Temporal converter and output serialization", () => {
     const resolver = { input: { day: field("date", { as: "default" }) }, output: field("string") };
-    expect(resolverDateRepresentations(resolver, "temporal")).toEqual({
+    expect(resolverRepresentations(resolver, "temporal")).toEqual({
       date: false,
       temporal: true,
+      decimal: false,
     });
     expect(
       buildResolverResultSerialization(field("date", { as: "default" }), "temporal").resultExpr,
@@ -567,18 +613,20 @@ describe("date default in resolver bundles", () => {
       input: { day: field("date", { as: "default" }) },
       output: field("date", { as: "default" }),
     };
-    expect(resolverDateRepresentations(resolver, "legacy")).toEqual({
+    expect(resolverRepresentations(resolver, "legacy")).toEqual({
       date: false,
       temporal: false,
+      decimal: false,
     });
     expect(buildResolverResultSerialization(resolver.output, "legacy").resultExpr).toBe("result");
   });
 
   test("a temporal default keeps the Temporal converter for fields parsed inside the body", () => {
     const resolver = { input: { name: field("string") }, output: field("string") };
-    expect(resolverDateRepresentations(resolver, "temporal")).toEqual({
+    expect(resolverRepresentations(resolver, "temporal")).toEqual({
       date: false,
       temporal: true,
+      decimal: false,
     });
     expect(buildResolverResultSerialization(resolver.output, "temporal").resultExpr).toBe("result");
   });
@@ -590,14 +638,32 @@ describe("date default in resolver bundles", () => {
 
   test("a date default keeps the Date converter and serializes a date output", () => {
     const resolver = { input: { name: field("string") }, output: field("date", { as: "default" }) };
-    expect(resolverDateRepresentations(resolver, "date")).toEqual({ date: true, temporal: false });
+    expect(resolverRepresentations(resolver, "date")).toEqual({
+      date: true,
+      temporal: false,
+      decimal: false,
+    });
     expect(buildResolverResultSerialization(resolver.output, "date").resultExpr).toBe(
       "serializeDateFields(_internalResolver.output, result)",
     );
   });
 
+  test('only fields declared with `as: "decimal"` keep the Decimal converter', () => {
+    const plain = { input: { price: field("decimal") }, output: field("decimal") };
+    expect(resolverRepresentations(plain, "legacy").decimal).toBe(false);
+    const asDecimal = {
+      input: { price: field("decimal", { as: "decimal" }) },
+      output: field("string"),
+    };
+    expect(resolverRepresentations(asDecimal, "legacy").decimal).toBe(true);
+    expect(buildResolverResultSerialization(field("decimal", { as: "decimal" })).resultExpr).toBe(
+      "serializeDateFields(_internalResolver.output, result)",
+    );
+    expect(buildResolverResultSerialization(field("decimal")).resultExpr).toBe("result");
+  });
+
   test("a temporal default still leaves the Date converter out", () => {
     const resolver = { input: {}, output: field("date", { as: "default" }) };
-    expect(resolverDateRepresentations(resolver, "temporal").date).toBe(false);
+    expect(resolverRepresentations(resolver, "temporal").date).toBe(false);
   });
 });

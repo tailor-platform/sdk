@@ -17,9 +17,7 @@ import type { OperatorClient } from "#/cli/shared/client";
  *
  * The platform records executions under a script-name format that
  * differs from the registry name. The execution `type` is used as the
- * primary discriminator because workflow job names are unconstrained
- * strings (`WorkflowJobSchema.name: z.string()`) and may contain dots
- * that collide with the resolver / executor / hook filename suffixes.
+ * primary discriminator.
  *
  *   JOB:                        `<jobName>`                       -> `workflow--<jobName>`
  *   STANDARD resolver:          `<namespace>.<name>.body.js`      -> `resolver--<namespace>--<name>`
@@ -39,8 +37,7 @@ export function scriptNameToRegistryName(
   scriptName: string,
   executionType: FunctionExecution_Type,
 ): string | null {
-  // JOB: scriptName IS the workflow job name. Job names are
-  // unconstrained, so dots must be preserved.
+  // JOB: scriptName IS the workflow job name.
   if (executionType === FunctionExecution_Type.JOB) {
     // A run registers its temporary function under the name it starts, without the prefix.
     return isFunctionRunResourceName(scriptName) ? scriptName : `workflow--${scriptName}`;
@@ -70,9 +67,7 @@ export function scriptNameToRegistryName(
   }
 
   // Legacy (UNSPECIFIED) servers may not populate `type`. Fall back to
-  // the historical bare-name heuristic for simple workflow job names.
-  // Dotted job names cannot be disambiguated here and are left
-  // unmapped; callers should upgrade the server for full coverage.
+  // the historical bare-name heuristic: workflow job names contain no dots.
   if (executionType === FunctionExecution_Type.UNSPECIFIED && !scriptName.includes(".")) {
     return `workflow--${scriptName}`;
   }

@@ -717,6 +717,69 @@ describe("service config validation", () => {
       },
       path: ["aiGateways", 0, "authNamespace"],
     },
+    {
+      label: "an Auth service name",
+      serviceConfig: { auth: defineAuth("Main_Auth", { machineUserAttributes: {} }) },
+      path: ["auth", "name"],
+    },
+    ...(
+      [
+        {
+          kind: "OIDC",
+          name: "Google_OIDC",
+          clientID: "client-id",
+          clientSecret: { vaultName: "my-vault", secretKey: "client-secret" },
+          providerURL: "https://accounts.example.com",
+        },
+        { kind: "SAML", name: "Okta_SAML", metadataURL: "https://idp.example.com/metadata" },
+        {
+          kind: "IDToken",
+          name: "Firebase_Token",
+          providerURL: "https://idp.example.com",
+          clientID: "client-id",
+        },
+        { kind: "BuiltInIdP", name: "Builtin_IdP", namespace: "my-idp", clientName: "default" },
+      ] as const
+    ).map((idProvider) => ({
+      label: `an Auth ${idProvider.kind} identity provider name`,
+      serviceConfig: { auth: defineAuth("my-auth", { machineUserAttributes: {}, idProvider }) },
+      path: ["auth", "idProvider", "name"],
+    })),
+    {
+      label: "a machine user name",
+      serviceConfig: {
+        auth: defineAuth("my-auth", { machineUserAttributes: {}, machineUsers: { Admin: {} } }),
+      },
+      path: ["auth", "machineUsers", "Admin"],
+    },
+    {
+      label: "an Auth connection name",
+      serviceConfig: {
+        auth: defineAuth("my-auth", {
+          machineUserAttributes: {},
+          connections: {
+            google_oauth: {
+              type: "oauth2",
+              providerUrl: "https://accounts.example.com",
+              issuerUrl: "https://accounts.example.com",
+              clientId: "client-id",
+              clientSecret: "client-secret",
+            },
+          },
+        }),
+      },
+      path: ["auth", "connections", "google_oauth"],
+    },
+    {
+      label: "an IdP name",
+      serviceConfig: { idp: [defineIdp("Main_IdP", { clients: ["default"] })] },
+      path: ["idp", 0, "name"],
+    },
+    {
+      label: "a static website name",
+      serviceConfig: { staticWebsites: [defineStaticWebSite("My_Site", {})] },
+      path: ["staticWebsites", 0, "name"],
+    },
   ])("names $label the platform rejects", ({ serviceConfig, path }) => {
     const error = defineInvalidApplication(serviceConfig);
 
@@ -1349,6 +1412,45 @@ export default createExecutor({
     expect(withTemporal).toMatch(/temporal:\s*(?:true|!0)/);
     expect(withoutTemporal).not.toContain(GATE);
     expect(withoutTemporal).toMatch(/temporal:\s*(?:false|!1)/);
+  });
+
+  test("bundles decimal.js into getDB only when the plugin's decimal option is on", async () => {
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const executorFile = path.join(tmpDir, "executor.ts");
+    fs.writeFileSync(
+      executorFile,
+      `
+import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";
+import { getDB } from "@tailor-platform/sdk/plugin/kysely-type/db";
+
+export default createExecutor({
+  name: "webhook-executor",
+  trigger: incomingWebhookTrigger({ response: () => ({}) }),
+  operation: { kind: "function", body: () => getDB },
+});
+`,
+    );
+    const config = {
+      ...defineConfig({ name: "testApp", executor: { files: [executorFile] } }),
+      path: path.join(tmpDir, "tailor.config.ts"),
+    };
+    const bundle = async (decimal: boolean) =>
+      [
+        ...(
+          await loadApplication({
+            config,
+            pluginManager: new PluginManager(
+              definePlugins(kyselyTypePlugin({ distPath: "./db.ts", decimal })),
+            ),
+          })
+        ).bundledScripts.executors.values(),
+      ].join("\n");
+
+    const withDecimal = await bundle(true);
+    const withoutDecimal = await bundle(false);
+
+    expect(withDecimal).toContain("[DecimalError]");
+    expect(withoutDecimal).not.toContain("[DecimalError]");
   });
 
   test("folds the gate to follow the plugin's temporal option in what it bundles", async () => {

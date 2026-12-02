@@ -59,7 +59,12 @@ function applyConfig(plugin: ReturnType<typeof createEnvironmentPlugin>, userCon
 }
 
 // The real loader imports the file; these tests only exercise the wiring.
-const legacyLoader = async () => ({ dateDefault: "legacy" as const, kyselyTemporal: false });
+const legacyLoader = async () => ({
+  dateDefault: "legacy" as const,
+  kyselyTemporal: false,
+  decimalDefault: "legacy" as const,
+  kyselyDecimal: false,
+});
 
 describe("createBlockPlugin", () => {
   test("replaces a blocked import with a throwing statement", () => {
@@ -794,11 +799,54 @@ describe("createEnvironmentPlugin", () => {
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async () => ({
       dateDefault: "temporal",
       kyselyTemporal: false,
+      decimalDefault: "legacy" as const,
+      kyselyDecimal: false,
     }));
     const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
     expect(userConfig.test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
+  });
+
+  test("passes the decimal default the host read from the config to the root test env", async () => {
+    const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async () => ({
+      dateDefault: "legacy",
+      decimalDefault: "decimal",
+      kyselyTemporal: false,
+      kyselyDecimal: false,
+    }));
+    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    await applyConfig(plugin, userConfig);
+
+    expect(userConfig.test.env.__TAILOR_RUNTIME_DECIMAL_DEFAULT).toBe("decimal");
+  });
+
+  test("seeds the date and decimal gates so a user setup file sees the defaults", async () => {
+    const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async () => ({
+      dateDefault: "temporal",
+      decimalDefault: "decimal",
+      kyselyTemporal: false,
+      kyselyDecimal: false,
+    }));
+    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    await applyConfig(plugin, userConfig);
+
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("temporal");
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("decimal");
+  });
+
+  test("seeds empty gates for a config that leaves the defaults unset", async () => {
+    const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async () => ({
+      dateDefault: "legacy",
+      decimalDefault: "legacy",
+      kyselyTemporal: false,
+      kyselyDecimal: false,
+    }));
+    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    await applyConfig(plugin, userConfig);
+
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("");
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("");
   });
 
   test("reads each project's config once and seeds its own date default", async () => {
@@ -808,6 +856,8 @@ describe("createEnvironmentPlugin", () => {
       return {
         dateDefault: path.includes("/temporal/") ? "temporal" : "legacy",
         kyselyTemporal: false,
+        decimalDefault: "legacy" as const,
+        kyselyDecimal: false,
       };
     });
     const userConfig: any = {
@@ -837,17 +887,22 @@ describe("createEnvironmentPlugin", () => {
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async () => ({
       dateDefault: "legacy",
       kyselyTemporal: true,
+      decimalDefault: "legacy" as const,
+      kyselyDecimal: true,
     }));
     const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
     expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe("true");
+    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_DECIMAL).toBe("true");
   });
 
   test("seeds each project's own kysely temporal and blanks it on projects that select another environment", async () => {
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, async (path) => ({
       dateDefault: "legacy",
       kyselyTemporal: path.includes("/temporal/"),
+      decimalDefault: "legacy" as const,
+      kyselyDecimal: false,
     }));
     const userConfig: any = {
       root: "/proj",

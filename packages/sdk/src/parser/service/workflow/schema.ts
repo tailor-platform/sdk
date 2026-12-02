@@ -8,10 +8,12 @@ import {
   RETRY_POLICY_LIMITS,
 } from "@tailor-platform/shared/workflow-policy";
 import { z } from "zod";
-import { functionSchema } from "../common";
+import { functionSchema, resourceNameSchema } from "../common";
 
 export const WorkflowJobSchema = z.strictObject({
-  name: z.string().describe("Job name (must be unique across the project)"),
+  name: resourceNameSchema.describe(
+    "Job name (must be unique across the project). Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   start: functionSchema.describe("Start function that initiates the job"),
   body: functionSchema.describe("Job implementation function"),
   publishEvents: z
@@ -86,7 +88,9 @@ export const WorkflowJobFunctionExecutionPolicySchema = z.strictObject({
 });
 
 export const WorkflowSchema = z.strictObject({
-  name: z.string().describe("Workflow name"),
+  name: resourceNameSchema.describe(
+    "Workflow name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   mainJob: WorkflowJobSchema.describe("Main job that starts the workflow"),
   retryPolicy: RetryPolicySchema.optional().describe("Retry policy for the workflow"),
   concurrencyPolicy: ConcurrencyPolicySchema.optional().describe(

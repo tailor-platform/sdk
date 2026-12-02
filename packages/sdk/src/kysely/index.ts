@@ -23,6 +23,7 @@ import {
   type ReferenceExpression,
   type Updateable,
 } from "kysely";
+import { withDecimal, type DecimalClass } from "./decimal-client";
 import type {
   IsAutoFilledDBField,
   IsReadOnlyDBField,
@@ -30,6 +31,7 @@ import type {
   TailorAnyDBType,
 } from "#/configure/services/tailordb/types";
 import type { output, TypeLevelError } from "#/types/helpers";
+import type { Decimal } from "decimal.js";
 import type { Temporal } from "temporal-spec";
 
 export {
@@ -63,6 +65,9 @@ declare module "kysely" {
   }
 }
 
+/** Type of the `Decimal` values that decimal columns read back as when the decimal option is enabled. */
+export type { Decimal } from "decimal.js";
+
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 /** Column type for a `date` field read back as `Temporal.PlainDate` (`createGetDB`'s `temporal` option). */
 export type TemporalDate = ColumnType<
@@ -82,6 +87,8 @@ export type TemporalTime = ColumnType<
   Temporal.PlainTime | string,
   Temporal.PlainTime | string
 >;
+/** Column type for a `decimal` field read back as a `Decimal` (`createGetDB`'s `decimal` option). */
+export type DecimalValue = ColumnType<Decimal, Decimal | string, Decimal | string>;
 type ResolveSelect<T> = T extends ColumnType<infer S, unknown, unknown> ? S : T;
 type ResolveInsert<T> = T extends ColumnType<unknown, infer I, unknown> ? I : T;
 type ResolveUpdate<T> = T extends ColumnType<unknown, unknown, infer U> ? U : T;
@@ -129,6 +136,14 @@ export type CreateGetDBOptions = {
    * with this runtime behavior. Defaults to `false`.
    */
   temporal?: boolean;
+  /**
+   * The `Decimal` class to read TailorDB decimal fields as, such as the one exported by
+   * `@tailor-platform/sdk/runtime`. When given, decimal columns come back as `Decimal` instead of
+   * strings and `Decimal` values are accepted as query parameters. Match the `decimal` option
+   * `kyselyTypePlugin` was configured with so the generated table types agree with this runtime
+   * behavior. Defaults to strings.
+   */
+  decimal?: DecimalClass;
 };
 
 /**
@@ -137,7 +152,7 @@ export type CreateGetDBOptions = {
  * @returns A getDB function that creates Kysely instances for specific namespaces
  */
 export function createGetDB<NS>(options: CreateGetDBOptions = {}) {
-  const temporal = options.temporal;
+  const { temporal, decimal } = options;
   return function getDB<const N extends keyof NS & string>(
     namespace: N,
     config?: Omit<KyselyConfig, "dialect">,
@@ -145,7 +160,7 @@ export function createGetDB<NS>(options: CreateGetDBOptions = {}) {
     const client = new tailordb.Client({ namespace, ...(temporal ? { temporal } : {}) });
     return new Kysely<NS[N]>({
       ...config,
-      dialect: new TailordbDialect(client),
+      dialect: new TailordbDialect(decimal ? withDecimal(client, decimal) : client),
     });
   };
 }
@@ -203,29 +218,29 @@ type ElementOutput<F> =
 type NestedFieldsOf<F> = F extends TailorAnyDBField ? F["fields"] : never;
 
 // Nested props carry the same column mapping as top-level ones, so a datetime inside an
-// object also resolves to Timestamp (or its Temporal counterpart under `IsTemporal`). The
+// object also resolves to Timestamp (or its Temporal counterpart under `M`). The
 // optional marker matches what the output type gives them, which is what the generator
 // emits too.
 // `-readonly` because a field collection is inferred with `const`, and the generated
 // table interfaces declare their nested props mutable.
-type NestedProps<Fields, IsTemporal extends boolean> = {
+type NestedProps<Fields, M extends ColumnModes> = {
   -readonly [K in keyof Fields as null extends output<Fields[K]> ? never : K]: DBColumn<
     Fields[K],
-    IsTemporal,
+    M,
     true
   >;
 } & {
   -readonly [K in keyof Fields as null extends output<Fields[K]> ? K : never]?: DBColumn<
     Fields[K],
-    IsTemporal,
+    M,
     true
   >;
 };
 
-type NestedNeedsColumnType<Fields, IsTemporal extends boolean> = true extends {
+type NestedNeedsColumnType<Fields, M extends ColumnModes> = true extends {
   [K in keyof Fields]: DBFieldType<Fields[K]> extends "nested"
-    ? NestedNeedsColumnType<NestedFieldsOf<Fields[K]>, IsTemporal>
-    : ElementColumn<Fields[K], IsTemporal, true> extends ColumnType<unknown, unknown, unknown>
+    ? NestedNeedsColumnType<NestedFieldsOf<Fields[K]>, M>
+    : ElementColumn<Fields[K], M, true> extends ColumnType<unknown, unknown, unknown>
       ? true
       : Fields[K] extends TailorAnyDBField
         ? IsAutoFilledDBField<Fields[K]>
@@ -234,10 +249,10 @@ type NestedNeedsColumnType<Fields, IsTemporal extends boolean> = true extends {
   ? true
   : false;
 
-type NestedColumn<F, IsTemporal extends boolean> =
-  NestedNeedsColumnType<NestedFieldsOf<F>, IsTemporal> extends true
-    ? ObjectColumnType<FlattenColumns<NestedProps<NestedFieldsOf<F>, IsTemporal>>>
-    : FlattenColumns<NestedProps<NestedFieldsOf<F>, IsTemporal>>;
+type NestedColumn<F, M extends ColumnModes> =
+  NestedNeedsColumnType<NestedFieldsOf<F>, M> extends true
+    ? ObjectColumnType<FlattenColumns<NestedProps<NestedFieldsOf<F>, M>>>
+    : FlattenColumns<NestedProps<NestedFieldsOf<F>, M>>;
 
 type DateColumn<
   Type extends "date" | "datetime" | "time",
@@ -255,45 +270,57 @@ type DateColumn<
     ? Timestamp
     : string;
 
-type ElementColumn<F, IsTemporal extends boolean, IsNested extends boolean> =
+type DecimalColumn<F, IsDecimal extends boolean, IsNested extends boolean> = IsNested extends true
+  ? ElementOutput<F>
+  : IsDecimal extends true
+    ? DecimalValue
+    : ElementOutput<F>;
+
+type ElementColumn<F, M extends ColumnModes, IsNested extends boolean> =
   DBFieldType<F> extends "nested"
-    ? NestedColumn<F, IsTemporal>
+    ? NestedColumn<F, M>
     : DBFieldType<F> extends "date" | "datetime" | "time"
-      ? DateColumn<DBFieldType<F>, IsTemporal, IsNested>
-      : ElementOutput<F>;
+      ? DateColumn<DBFieldType<F>, M["temporal"], IsNested>
+      : DBFieldType<F> extends "decimal"
+        ? DecimalColumn<F, M["decimal"], IsNested>
+        : ElementOutput<F>;
 
 // A ColumnType cannot sit inside an array — Kysely only unwraps it at the top level of a
 // table property — so an array of them keeps the ColumnType outermost.
-type ArrayedColumn<F, IsTemporal extends boolean, IsNested extends boolean> =
-  IsArrayDBField<F> extends true
-    ? ElementColumn<F, IsTemporal, IsNested> extends ColumnType<unknown, unknown, unknown>
-      ? ArrayColumnType<ElementColumn<F, IsTemporal, IsNested>>
-      : ElementColumn<F, IsTemporal, IsNested>[]
-    : ElementColumn<F, IsTemporal, IsNested>;
+type ArrayOf<Element> = [Extract<Element, ColumnType<unknown, unknown, unknown>>] extends [never]
+  ? Element[]
+  : ArrayColumnType<Element>;
 
-type NullableColumn<F, IsTemporal extends boolean, IsNested extends boolean> =
-  null extends output<F>
-    ? ArrayedColumn<F, IsTemporal, IsNested> | null
-    : ArrayedColumn<F, IsTemporal, IsNested>;
+type ArrayedColumn<F, M extends ColumnModes, IsNested extends boolean> =
+  IsArrayDBField<F> extends true
+    ? ArrayOf<ElementColumn<F, M, IsNested>>
+    : ElementColumn<F, M, IsNested>;
+
+type NullableColumn<F, M extends ColumnModes, IsNested extends boolean> =
+  null extends output<F> ? ArrayedColumn<F, M, IsNested> | null : ArrayedColumn<F, M, IsNested>;
 
 type DBColumn<
   F,
-  IsTemporal extends boolean,
+  M extends ColumnModes,
   IsNested extends boolean = false,
 > = F extends TailorAnyDBField
   ? IsReadOnlyDBField<F> extends true
-    ? Serial<NullableColumn<F, IsTemporal, IsNested>>
+    ? Serial<NullableColumn<F, M, IsNested>>
     : IsAutoFilledDBField<F> extends true
-      ? Generated<NullableColumn<F, IsTemporal, IsNested>>
-      : NullableColumn<F, IsTemporal, IsNested>
+      ? Generated<NullableColumn<F, M, IsNested>>
+      : NullableColumn<F, M, IsNested>
   : never;
+
+// Which opt-in column representations a table's columns use; the two flags are the type
+// parameters of the derived types below.
+type ColumnModes = { temporal: boolean; decimal: boolean };
 
 // The column map the three derived types are built from. Not exported: it is how the
 // mapping is expressed, not something callers need to name.
-type TailorDBColumns<T extends TailorDBColumnsSource, IsTemporal extends boolean> = {
+type TailorDBColumns<T extends TailorDBColumnsSource, M extends ColumnModes> = {
   [K in keyof DBFieldsOf<T>]: K extends "id"
     ? Generated<output<DBFieldsOf<T>[K]>>
-    : DBColumn<DBFieldsOf<T>[K], IsTemporal>;
+    : DBColumn<DBFieldsOf<T>[K], M>;
 };
 
 /**
@@ -320,6 +347,9 @@ type TailorDBColumns<T extends TailorDBColumnsSource, IsTemporal extends boolean
  * date/datetime fields and `Temporal.PlainTime` for top-level time fields (alongside a
  * plain string), matching a `getDB` created with `createGetDB({ temporal: true })`.
  * Nested time fields remain strings. Defaults to `false`.
+ * @param IsDecimal - Pass `true` to accept `Decimal` for decimal fields (alongside a plain
+ * string), matching a `getDB` created with `createGetDB({ decimal: Decimal })`. A decimal
+ * field nested inside an object remains a string. Defaults to `false`.
  * @example
  * function createInput<const F extends Record<string, TailorAnyDBField>>(fields: F) {
  *   return (input: TailorDBInsertable<F>) => { ... };
@@ -328,7 +358,8 @@ type TailorDBColumns<T extends TailorDBColumnsSource, IsTemporal extends boolean
 export type TailorDBInsertable<
   T extends TailorDBColumnsSource,
   IsTemporal extends boolean = false,
-> = FlattenColumns<Insertable<TailorDBColumns<T, IsTemporal>>>;
+  IsDecimal extends boolean = false,
+> = FlattenColumns<Insertable<TailorDBColumns<T, { temporal: IsTemporal; decimal: IsDecimal }>>>;
 
 /**
  * Read shape of a TailorDB table or field collection. See {@link TailorDBInsertable}.
@@ -336,14 +367,19 @@ export type TailorDBInsertable<
  * `Temporal.Instant` and top-level time fields as `Temporal.PlainTime`, matching a
  * `getDB` created with `createGetDB({ temporal: true })`. Nested time fields remain
  * strings. Defaults to `false` (`Date` for date/datetime, `string` for time).
+ * @param IsDecimal - Pass `true` to read decimal fields as `Decimal`, matching a `getDB`
+ * created with `createGetDB({ decimal: Decimal })`. A decimal field nested inside an object
+ * remains a string. Defaults to `false` (`string`).
  */
 export type TailorDBSelectable<
   T extends TailorDBColumnsSource,
   IsTemporal extends boolean = false,
-> = FlattenColumns<Selectable<TailorDBColumns<T, IsTemporal>>>;
+  IsDecimal extends boolean = false,
+> = FlattenColumns<Selectable<TailorDBColumns<T, { temporal: IsTemporal; decimal: IsDecimal }>>>;
 
 /** Update input for a TailorDB table or field collection. See {@link TailorDBInsertable}. */
 export type TailorDBUpdateable<
   T extends TailorDBColumnsSource,
   IsTemporal extends boolean = false,
-> = FlattenColumns<Updateable<TailorDBColumns<T, IsTemporal>>>;
+  IsDecimal extends boolean = false,
+> = FlattenColumns<Updateable<TailorDBColumns<T, { temporal: IsTemporal; decimal: IsDecimal }>>>;

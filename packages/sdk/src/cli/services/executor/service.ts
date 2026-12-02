@@ -9,7 +9,7 @@ import {
 } from "#/cli/shared/validation-errors";
 import { ExecutorSchema } from "#/parser/service/executor/index";
 import { isSdkBranded } from "#/utils/brand";
-import { stripExecutorTriggerArgs } from "./loader";
+import { AnyNameExecutorSchema, stripExecutorTriggerArgs } from "./loader";
 import type { ExecutorServiceConfig } from "#/configure/config/types";
 import type { Executor } from "#/types/executor.generated";
 
@@ -63,7 +63,8 @@ export function createExecutorService(params: CreateExecutorServiceParams): Exec
   const loadExecutorForFile = async (executorFile: string): Promise<Executor | undefined> => {
     try {
       const executorModule = await importUserModule(executorFile);
-      const result = ExecutorSchema.safeParse(stripExecutorTriggerArgs(executorModule.default));
+      const definition = stripExecutorTriggerArgs(executorModule.default);
+      const result = ExecutorSchema.safeParse(definition);
       if (result.success) {
         const relativePath = path.relative(process.cwd(), executorFile);
         logger.debug(
@@ -72,7 +73,10 @@ export function createExecutorService(params: CreateExecutorServiceParams): Exec
         executors[executorFile] = result.data;
         return result.data;
       }
-      if (isSdkBranded(executorModule.default, "executor")) {
+      if (
+        isSdkBranded(executorModule.default, "executor") ||
+        AnyNameExecutorSchema.safeParse(definition).success
+      ) {
         throw definitionInvalidError({
           kind: "executor",
           file: executorFile,

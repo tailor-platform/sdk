@@ -3,7 +3,6 @@ import { dirname, isAbsolute, matchesGlob, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isBlockedModule, getBlockedMessage } from "./blocked-modules";
 import { loadConfigDefaultsFromConfig } from "./date-default-loader";
-import type { EffectiveDateDefault } from "#/runtime/types";
 import type { ConfigDefaults } from "./date-default-loader";
 import type { Plugin } from "vitest/config";
 
@@ -327,25 +326,39 @@ const CONFIG_ENV_VAR = "__TAILOR_RUNTIME_CONFIG";
 // the worker applies it without importing the config under the tailor-runtime
 // restrictions. Empty reads as "no config", like CONFIG_ENV_VAR.
 const DATE_DEFAULT_ENV_VAR = "__TAILOR_RUNTIME_DATE_DEFAULT";
+const DECIMAL_DEFAULT_ENV_VAR = "__TAILOR_RUNTIME_DECIMAL_DEFAULT";
+
+// The gates `t` fields read for their default representation. Set here too, so they exist before a
+// user setup file parses a field; an empty value reads as the legacy default.
+const DATE_DEFAULT_GATE_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT";
+const DECIMAL_DEFAULT_GATE_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT";
 
 // The gate `getDB` of `@tailor-platform/sdk/plugin/kysely-type/db` reads, set from the `temporal`
 // option of the kysely type plugin in that config. It is set here, rather than in setup.ts, so it
 // exists before a user setup file imports `getDB`. Empty reads as "no config".
 const KYSELY_TEMPORAL_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL";
+const KYSELY_DECIMAL_ENV_VAR = "__TAILOR_PLATFORM_BUNDLE_KYSELY_DECIMAL";
+
+function gateValue(value: string | undefined): string {
+  return value === undefined || value === "legacy" ? "" : value;
+}
 
 // An empty value reads as "no config" in setup.ts and, unlike omitting the
 // key, overrides a stale value inherited from the root `test.env`.
 function setConfigEnv(
   target: Record<string, unknown> & { env?: Record<string, string> },
   configAbsPath: string,
-  dateDefault: EffectiveDateDefault | "",
-  kyselyTemporal: boolean | "",
+  defaults: ConfigDefaults | undefined,
 ): void {
   target.env = {
     ...target.env,
     [CONFIG_ENV_VAR]: configAbsPath,
-    [DATE_DEFAULT_ENV_VAR]: dateDefault,
-    [KYSELY_TEMPORAL_ENV_VAR]: kyselyTemporal === "" ? "" : String(kyselyTemporal),
+    [DATE_DEFAULT_ENV_VAR]: defaults?.dateDefault ?? "",
+    [DECIMAL_DEFAULT_ENV_VAR]: defaults?.decimalDefault ?? "",
+    [DATE_DEFAULT_GATE_ENV_VAR]: gateValue(defaults?.dateDefault),
+    [DECIMAL_DEFAULT_GATE_ENV_VAR]: gateValue(defaults?.decimalDefault),
+    [KYSELY_TEMPORAL_ENV_VAR]: defaults ? String(defaults.kyselyTemporal) : "",
+    [KYSELY_DECIMAL_ENV_VAR]: defaults ? String(defaults.kyselyDecimal) : "",
   };
 }
 
@@ -442,7 +455,7 @@ export function createEnvironmentPlugin(
           if (!inheritsRootEnvironment && !selectsTailorRuntime(projectTest.environment)) {
             // Blank the key so a project on another environment cannot pick up
             // the root's value through Vitest's root-into-project env merge.
-            if (options?.config) setConfigEnv(projectTest, "", "", "");
+            if (options?.config) setConfigEnv(projectTest, "", undefined);
             continue;
           }
           projectTest.environment = environmentPath;
@@ -459,8 +472,7 @@ export function createEnvironmentPlugin(
               config.root ??
               process.cwd();
             const projectConfigPath = resolve(projectRoot, options.config);
-            const { dateDefault, kyselyTemporal } = await configDefaultsOf(projectConfigPath);
-            setConfigEnv(projectTest, projectConfigPath, dateDefault, kyselyTemporal);
+            setConfigEnv(projectTest, projectConfigPath, await configDefaultsOf(projectConfigPath));
           }
         }
       }
@@ -476,12 +488,7 @@ export function createEnvironmentPlugin(
         const configRoot = (testConfig.root as string | undefined) ?? config.root ?? process.cwd();
         const rootConfigPath = rootSelectsTailorRuntime ? resolve(configRoot, options.config) : "";
         const rootDefaults = rootConfigPath ? await configDefaultsOf(rootConfigPath) : undefined;
-        setConfigEnv(
-          testConfig,
-          rootConfigPath,
-          rootDefaults?.dateDefault ?? "",
-          rootDefaults?.kyselyTemporal ?? "",
-        );
+        setConfigEnv(testConfig, rootConfigPath, rootDefaults);
       }
 
       // Normalize a user-provided string `setupFiles` into an array so Vite's

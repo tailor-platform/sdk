@@ -55,9 +55,10 @@ export { context } from "./context";
 export { file } from "./file";
 export { aigateway } from "./aigateway";
 export { logger } from "./logger";
+export { Decimal } from "./decimal";
 export { Temporal } from "./temporal";
 export { serializeDateFields } from "./date";
-export { parseDateFields } from "./field-parse";
+export { parseDateFields, parseDecimalFields } from "./field-parse";
 
 /** SQL command type recorded on a {@link TailordbQueryResult}. */
 export type TailordbCommandType =
@@ -70,9 +71,19 @@ export type TailordbCommandType =
   | "COPY"
   | "CREATE";
 
+/** Name and PostgreSQL type name of a column in a {@link TailordbQueryResult}. */
+export interface TailordbQueryField {
+  /** Column name as it appears in each row, so an alias such as `select price as p` is `p` */
+  name: string;
+  /** PostgreSQL type name, such as `numeric`, `float8`, or `_numeric` for an array of numeric */
+  typeName: string;
+}
+
 /** Result of a single `queryObject` call against the TailorDB driver. */
 export interface TailordbQueryResult<T> {
   rows: T[];
+  /** Column types of the result, present even when no row matches. */
+  fields: readonly TailordbQueryField[];
   command: TailordbCommandType;
   rowCount: number;
 }

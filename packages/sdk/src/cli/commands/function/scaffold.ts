@@ -22,7 +22,7 @@ import { CLIError, formatCommandHint } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { loadTailorDBNamespaces, loadWorkspaceNamespaces } from "#/cli/shared/tailordb-namespaces";
-import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
+import { KyselyGeneratorID, resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { assertDefined } from "#/utils/assert";
 import {
@@ -209,10 +209,7 @@ Pass \`--remote\` to generate the script-scoped files from the deployed schema i
           });
         }
       }
-      const dbTypesContent = generateScriptDbTypes(
-        snapshot,
-        resolvePluginConfig(plugins, KyselyGeneratorID)?.temporal ?? false,
-      );
+      const dbTypesContent = generateScriptDbTypes(snapshot, resolveKyselyColumnTypes(plugins));
       assertGeneratedTypeScript(dbTypesPath, dbTypesContent);
       fs.mkdirSync(scriptDir, { recursive: true });
       fs.writeFileSync(dbTypesPath, dbTypesContent);

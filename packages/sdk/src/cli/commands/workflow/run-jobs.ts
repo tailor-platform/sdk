@@ -167,6 +167,7 @@ export async function bundleWorkflowRunJobs(
     startContext,
     tsconfigCache,
     kyselyTemporal: target.kyselyTemporal ?? false,
+    kyselyDecimal: target.kyselyDecimal ?? false,
   });
 
   return {

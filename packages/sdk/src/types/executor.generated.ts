@@ -344,7 +344,7 @@ export type OperationInput =
 export type Operation = FunctionOperation | GqlOperation | WebhookOperation | WorkflowOperation;
 
 export type ExecutorInput = {
-  /** Executor name */
+  /** Executor name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   /** Executor description */
   description?: string | undefined;
@@ -357,7 +357,7 @@ export type ExecutorInput = {
 };
 
 export type Executor = {
-  /** Executor name */
+  /** Executor name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. */
   name: string;
   /** Executor description */
   description?: string | undefined;

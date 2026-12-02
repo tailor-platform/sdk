@@ -191,6 +191,7 @@ snapshots:
 			"esbuild@>=0.17.0 <0.28.1": "0.28.2",
 			"glob@>=9.0.0 <=14.0.1": "14.0.6",
 			"minimatch@<11.0.1": "11.0.9",
+			"tar@<8.0.0": "8.0.2",
 		},
 		"packageExtensionsChecksum": "sha256-366VrvjFdE9dy97BTVh0uNx88UlDPie1VVU5Ft1WOd4=",
 	},
@@ -198,8 +199,8 @@ snapshots:
 	"projects": {
 		".": {
 			"devDependencies": {
-				"@changesets/changelog-github": "1.0.1",
-				"@changesets/cli": "3.0.3",
+				"@changesets/changelog-github": "2.0.0",
+				"@changesets/cli": "3.1.0",
 				"@tailor-platform/sdk": "workspace:^",
 				"@types/node": "26.6.11",
 				"eslint-plugin-zod": "5.4.0",
@@ -450,6 +451,7 @@ snapshots:
 				"amaro": "1.3.0",
 				"chokidar": "5.0.0",
 				"confbox": "0.3.2",
+				"decimal.js": "10.6.0",
 				"es-toolkit": "1.53.2",
 				"find-up-simple": "1.0.1",
 				"get-east-asian-width": "1.7.0",
@@ -980,67 +982,67 @@ snapshots:
 			},
 		},
 
-		"@changesets/apply-release-plan@8.1.1": {
-			"integrity": "sha512-nk2Hbq3M9NeHMdaIRBDvawKrQJzXB9sGyBUE5yWnIKtvdcNCPj75zBekJYr0gTT2ecJH3eFeTrc8eisPImcv0Q==",
+		"@changesets/apply-release-plan@8.2.0": {
+			"integrity": "sha512-ZtItaDXkswepcTn4U8smOs66iRvsIzqhTLAe3YmMA7rgmqr2DYsIFk83PZP8mbjGRtDQS8FQLskYwle17VLA7A==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
-				"@changesets/config": "4.0.1",
+				"@changesets/config": "4.1.0",
 				"@changesets/format": "0.1.3",
-				"@changesets/git": "4.0.1",
-				"@changesets/should-skip-package": "1.0.0",
-				"@changesets/types": "7.0.0",
+				"@changesets/git": "4.0.2",
+				"@changesets/should-skip-package": "1.0.1",
+				"@changesets/types": "7.1.0",
 				"import-meta-resolve": "4.2.0",
 				"jsonc-parser": "3.3.1",
 				"semver": "7.8.6",
 			},
 		},
 
-		"@changesets/assemble-release-plan@7.0.0": {
-			"integrity": "sha512-oEW8BxdA604kGGtDSCiHr5w9Tv4UWe9I2k61IBNZzCOE1kbYaJj4v+lFQNgcEZFkUc2pV/+hASErGDvpJOZCTg==",
+		"@changesets/assemble-release-plan@7.1.0": {
+			"integrity": "sha512-n76HJimMhHsB2ILp4yom0teNOtBBhU1qu5z/ni0+TdB52Ogkh1i1xnBfGPQv2Kd3b6TrPfvzg1M+Wg8Sdh7AgA==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
 				"@changesets/errors": "1.0.0",
-				"@changesets/get-dependents-graph": "3.0.0",
-				"@changesets/should-skip-package": "1.0.0",
-				"@changesets/types": "7.0.0",
+				"@changesets/get-dependents-graph": "3.0.1",
+				"@changesets/should-skip-package": "1.0.1",
+				"@changesets/types": "7.1.0",
 				"semver": "7.8.6",
 			},
 		},
 
-		"@changesets/changelog-git@1.0.0": {
-			"integrity": "sha512-3Dst2Ime2Op5nd4XmWJLPIgp11ZFqJqSkVug9izK6TDcIV4YlhPS4ECbEVR+eGI0bk0r1ItogD4j2Oli87bJrA==",
+		"@changesets/changelog-git@1.0.1": {
+			"integrity": "sha512-FdS99KzRb4fVUCeMcXcIyUCa6wkUHVyIqFEd1joVERZ+dOVHV77Aq4owRKnfb5LDJ1Ank1ZY+9b0qJG6jGHDIg==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 			},
 		},
 
-		"@changesets/changelog-github@1.0.1": {
-			"integrity": "sha512-QUcrV7878yHlWPXXPA6gqSxNKwtVHCd1K22L7ZAoJw2yGy8K4QvjwOStD75+1Q9KD9ZSUgGS94HuYdd7HOVtpA==",
+		"@changesets/changelog-github@2.0.0": {
+			"integrity": "sha512-i2c9rub+cYmgzYZ+xc6cFP/mOXRkd0pgcINOdsjC2rVGBWw95Kds7Nfpl9PHIB7QSmTfQdvkThVaUeYsW9tI8w==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
 				"@changesets/get-github-info": "1.0.1",
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 			},
 		},
 
-		"@changesets/cli@3.0.3": {
-			"integrity": "sha512-L1i67bMfkK6iC/kDejuNO4pFgTRcWIObsD6Qof2woP1I4M8tj17DGlcpRaTzTv1DYSP5EMwWdEtR8X0Pj5Jg3Q==",
+		"@changesets/cli@3.1.0": {
+			"integrity": "sha512-5kiOk7//PkF2M0kdSR/cAlGVSCRH7BGTLjoR3KL/AVUw5/mnT0xFsCh1atajczKbup8tKDnG4UIW2ZpFHn62fw==",
 			"engines": {"node": "^22.11 || ^24 || >=26", "npm": ">=10.9.0", "pnpm": ">=10.0.0", "yarn": ">=4.5.2"},
 			"hasBin": true,
 			"dependencies": {
-				"@changesets/apply-release-plan": "8.1.1",
-				"@changesets/assemble-release-plan": "7.0.0",
-				"@changesets/changelog-git": "1.0.0",
-				"@changesets/config": "4.0.1",
+				"@changesets/apply-release-plan": "8.2.0",
+				"@changesets/assemble-release-plan": "7.1.0",
+				"@changesets/changelog-git": "1.0.1",
+				"@changesets/config": "4.1.0",
 				"@changesets/errors": "1.0.0",
-				"@changesets/get-dependents-graph": "3.0.0",
-				"@changesets/git": "4.0.1",
-				"@changesets/pre": "3.0.0",
-				"@changesets/read": "1.0.1",
-				"@changesets/should-skip-package": "1.0.0",
-				"@changesets/types": "7.0.0",
-				"@changesets/write": "1.0.1",
+				"@changesets/get-dependents-graph": "3.0.1",
+				"@changesets/git": "4.0.2",
+				"@changesets/pre": "3.0.1",
+				"@changesets/read": "1.1.0",
+				"@changesets/should-skip-package": "1.0.1",
+				"@changesets/types": "7.1.0",
+				"@changesets/write": "1.1.0",
 				"@clack/prompts": "1.9.0",
 				"@manypkg/get-packages": "3.1.0",
 				"@pnpm/deps.graph-sequencer": "1100.0.1",
@@ -1053,13 +1055,13 @@ snapshots:
 			},
 		},
 
-		"@changesets/config@4.0.1": {
-			"integrity": "sha512-PxpxSQLQSLDjceAgRq+4FWlU+HflDIw03mmPVipxoQx9xrXFUjmqTy3SE+n/2t+DqPdpPiLWVr5NRiLZvjyLwg==",
+		"@changesets/config@4.1.0": {
+			"integrity": "sha512-uS45o0lR2ZcfTIIzFkYJbcYnftXgBuGMcqAf7oQhw+6MUvKh2BkP/Ohqjm01ewmxuCPAtaPjO1w8blyGqVPeEw==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
-				"@changesets/get-dependents-graph": "3.0.0",
-				"@changesets/should-skip-package": "1.0.0",
-				"@changesets/types": "7.0.0",
+				"@changesets/get-dependents-graph": "3.0.1",
+				"@changesets/should-skip-package": "1.0.1",
+				"@changesets/types": "7.1.0",
 				"@manypkg/get-packages": "3.1.0",
 				"picomatch": "4.0.7",
 			},
@@ -1079,11 +1081,11 @@ snapshots:
 			},
 		},
 
-		"@changesets/get-dependents-graph@3.0.0": {
-			"integrity": "sha512-ji/t5wFA1zREKXRUePE6Qi+Qu2UgxCeSSGQrphezwvQZrp49B7sJ+8+wvM0tA7zPeSxYKCojDy3WWgrl+s+awg==",
+		"@changesets/get-dependents-graph@3.0.1": {
+			"integrity": "sha512-aQRU6496Fr+oqs1YuPUvCI8IxLksbsNuPCil6D3KyObYNiDh1TH9vGde3KZw+rfseLEJcmFlx6UsOcxi4ZUx2w==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 				"semver": "7.8.6",
 			},
 		},
@@ -1096,67 +1098,68 @@ snapshots:
 			},
 		},
 
-		"@changesets/git@4.0.1": {
-			"integrity": "sha512-6vWpIAC4LkpmlqaIu37ViT5enyd9+uBwAiGqCGhASvkSHBgx4PrtTGXWTMFYpDmZbjgyonyVgMciPrW4MqtJsA==",
+		"@changesets/git@4.0.2": {
+			"integrity": "sha512-xvmmbY4+qI3VnbBKbMEUECpiIKN6DL1HSDRQgTpm/yyZIuqDrhktSAWfdFwIitPD5psTZG44tNxNUnebkqjIOw==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
 				"@changesets/errors": "1.0.0",
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 				"@manypkg/get-packages": "3.1.0",
 				"picomatch": "4.0.7",
 				"tinyexec": "1.4.0",
 			},
 		},
 
-		"@changesets/parse@1.0.0": {
-			"integrity": "sha512-P0iaMb9p9CRYZiTgAllEIF9AUMQHIy1G72tKlcIqJp61icZSsKQNiOPdxAMZG8m/DvZwt/oz5xEbTpike//dWg==",
+		"@changesets/parse@1.1.0": {
+			"integrity": "sha512-1c3Y1Xjw3z+DZrHuzV6qZjZE1GnyWswOkVWzhB0MkyY6s/WZb7HdckmMMvrFXVj0Fx7gwFsPyZDHa1Gsag+2EQ==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 				"yaml": "2.9.1",
 			},
 		},
 
-		"@changesets/pre@3.0.0": {
-			"integrity": "sha512-Zm/6YliV/a2oeWTqHJf6KxLrQwgcK1i/BRDl2m0EKZvbnxV5fG9QRhwJJGshjsZTUTS6dkfURQ2K6aAvgNw/3Q==",
+		"@changesets/pre@3.0.1": {
+			"integrity": "sha512-4LXYgB0jPeL/NRLzuDDFW+cTrPmr+9HJM0bV9baRlDvoy5Lt+dTxArg9SMfqeKkWKNMxDNg2RcZI2vw4BJAJLw==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
 				"@changesets/errors": "1.0.0",
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 				"@manypkg/get-packages": "3.1.0",
 			},
 		},
 
-		"@changesets/read@1.0.1": {
-			"integrity": "sha512-nzvSC6RcTiWf/dsuwZFXpLzGGsRHYCL68U3uHV7srsulU93aVWY7u2GEJiDZ+4GIIElfaW5EqtKC0UHroY+LTQ==",
+		"@changesets/read@1.1.0": {
+			"integrity": "sha512-kIvkNosIN/qsv63ik9nlL0tr15faYbQFY/qPG73RpOfhvXQ3E/xdqzvtRQXEtNp0G5JW8KOV+1p7M/xT8fFf1A==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
-				"@changesets/git": "4.0.1",
-				"@changesets/parse": "1.0.0",
-				"@changesets/types": "7.0.0",
+				"@changesets/git": "4.0.2",
+				"@changesets/parse": "1.1.0",
+				"@changesets/types": "7.1.0",
 			},
 		},
 
-		"@changesets/should-skip-package@1.0.0": {
-			"integrity": "sha512-pwqoJmbONn1XgXmZXPEExgAaT+HdZLjALFTDgIm+PnS5KeO2nLtzA2/Q+4aMFY14kFMuXKG30MObhvDzWgzDgg==",
+		"@changesets/should-skip-package@1.0.1": {
+			"integrity": "sha512-dWyV0BrdwMYEhUYOa/qqjiXak/G/YKNJJj9bJQXFW9mwar0edWf/IZUmNpFqjKB/lEopbepvrQkXdR6Gx0jgWw==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 			},
 		},
 
-		"@changesets/types@7.0.0": {
-			"integrity": "sha512-c5GoiQyt3pxiXjrWSNoP8/GRf4kG+VnKzovx1OQM8dYYALlSwgedmkPmJ+ZqGxqwg9D3Bkj85Uo4KLd5BN3A0w==",
+		"@changesets/types@7.1.0": {
+			"integrity": "sha512-UmpOTft7EIMCJRpLy5oy8rLNXdyhTBMMOaNi5t4B/2zEiluyys3pKc1jBXDE22SXmmwMgKtJ/m2qxgD/w1iJJA==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 		},
 
-		"@changesets/write@1.0.1": {
-			"integrity": "sha512-q/ThtP9gcnEP6xlv7LrY26C2mHqdGBti/MmOVngt/M/oIGYkssmQGxPK9WzBNt2juVcH/vml2WQ+ra8LXYOTaA==",
+		"@changesets/write@1.1.0": {
+			"integrity": "sha512-kB0RCF6bybhXpkCi9Gc9gGksYRN/txIrTt6zJwMxhlcr1lCdZvhJz7QaMVLDaLPHBn+Jnr0CPivPPHfez5kLDA==",
 			"engines": {"node": "^22.11 || ^24 || >=26"},
 			"dependencies": {
 				"@changesets/format": "0.1.3",
-				"@changesets/types": "7.0.0",
+				"@changesets/types": "7.1.0",
 				"human-id": "4.2.2",
+				"yaml": "2.9.1",
 			},
 		},
 
@@ -1704,7 +1707,7 @@ snapshots:
 				"antlr4ts": "0.5.0-alpha.4",
 				"chalk": "4.1.2",
 				"cli-progress": "3.12.0",
-				"cross-spawn": "7.0.6",
+				"cross-spawn": "7.1.1",
 				"eol": "0.9.1",
 				"immutable": "4.3.9",
 				"json-bigint": "1.0.0",
@@ -1713,7 +1716,7 @@ snapshots:
 				"lodash.clonedeep": "4.5.0",
 				"protobufjs": "7.6.6",
 				"seedrandom": "3.0.5",
-				"tar": "7.5.24",
+				"tar": "8.0.2",
 				"yargs": "17.7.3",
 			},
 		},
@@ -1973,14 +1976,6 @@ snapshots:
 			"integrity": "sha512-M1dEn4c1U1HsSlaVR8upZtSqvXrTkHDfv18H01uCSJyjVLDxnBR38v/fMxecmlwXKR4i9HeZcmgQAPE6A+aGJQ==",
 			"dependencies": {
 				"@swc/helpers": "0.5.24",
-			},
-		},
-
-		"@isaacs/fs-minipass@4.0.1": {
-			"integrity": "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==",
-			"engines": {"node": ">=18.0.0"},
-			"dependencies": {
-				"minipass": "7.1.3",
 			},
 		},
 
@@ -4517,11 +4512,6 @@ snapshots:
 			},
 		},
 
-		"chownr@3.0.0": {
-			"integrity": "sha512-+IxzY9BZOQd/XuYPRmrvEVjF/nqj5kgT4kEq7VofrDoM1MxoRjEWkrCC3EtLi59TVawxTAn+orJwFQcrqEN1+g==",
-			"engines": {"node": ">=18"},
-		},
-
 		"class-variance-authority@0.7.1": {
 			"integrity": "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==",
 			"dependencies": {
@@ -4637,12 +4627,12 @@ snapshots:
 			"hasBin": true,
 			"dependencies": {
 				"@epic-web/invariant": "1.0.0",
-				"cross-spawn": "7.0.6",
+				"cross-spawn": "7.1.1",
 			},
 		},
 
-		"cross-spawn@7.0.6": {
-			"integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+		"cross-spawn@7.1.1": {
+			"integrity": "sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==",
 			"engines": {"node": ">= 8"},
 			"dependencies": {
 				"path-key": "3.1.1",
@@ -4676,6 +4666,10 @@ snapshots:
 			"dependencies": {
 				"ms": "2.1.3",
 			},
+		},
+
+		"decimal.js@10.6.0": {
+			"integrity": "sha512-YpgQiITW3JXGntzdUmyUR1V812Hn8T1YVXhCu+wO3OpS4eU9l4YdD3qjyiKdV6mvV29zapkMeD390UVEf2lkUg==",
 		},
 
 		"deep-extend@0.6.0": {
@@ -5054,7 +5048,7 @@ snapshots:
 				"@humanwhocodes/retry": "0.4.3",
 				"@types/estree": "1.0.11",
 				"ajv": "6.15.0",
-				"cross-spawn": "7.0.6",
+				"cross-spawn": "7.1.1",
 				"debug": "4.4.3",
 				"escape-string-regexp": "4.0.0",
 				"eslint-scope": "9.1.2",
@@ -6111,14 +6105,6 @@ snapshots:
 		"minipass@7.1.3": {
 			"integrity": "sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==",
 			"engines": {"node": ">=16 || 14 >=14.17"},
-		},
-
-		"minizlib@3.1.0": {
-			"integrity": "sha512-KZxYo1BUkWD2TVFLr0MQoM8vUUigWD3LlD83a/75BqC+4qE0Hb1Vo5v1FgcfaNXvfXzr+5EhQ6ing/CaBijTlw==",
-			"engines": {"node": ">= 18"},
-			"dependencies": {
-				"minipass": "7.1.3",
-			},
 		},
 
 		"module-definition@6.0.2": {
@@ -7249,16 +7235,9 @@ snapshots:
 			"engines": {"node": ">=6"},
 		},
 
-		"tar@7.5.24": {
-			"integrity": "sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==",
-			"engines": {"node": ">=18"},
-			"dependencies": {
-				"@isaacs/fs-minipass": "4.0.1",
-				"chownr": "3.0.0",
-				"minipass": "7.1.3",
-				"minizlib": "3.1.0",
-				"yallist": "5.0.0",
-			},
+		"tar@8.0.2": {
+			"integrity": "sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==",
+			"engines": {"node": ">=22"},
 		},
 
 		"temporal-polyfill@1.0.8": {
@@ -7803,11 +7782,6 @@ snapshots:
 		"y18n@5.0.8": {
 			"integrity": "sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==",
 			"engines": {"node": ">=10"},
-		},
-
-		"yallist@5.0.0": {
-			"integrity": "sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==",
-			"engines": {"node": ">=18"},
 		},
 
 		"yaml@2.9.1": {

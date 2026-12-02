@@ -4,6 +4,7 @@
 // references, importable type-only from any layer.
 
 import type { IsUnion, TypeLevelError } from "#/types/helpers";
+import type { Decimal } from "decimal.js";
 import type { Temporal } from "temporal-spec";
 
 export interface EnumValue {
@@ -40,8 +41,11 @@ export type TailorToTs = {
 } & Record<TailorFieldType, unknown>;
 
 export interface FieldMetadata {
-  /** Date value representation. `"default"` follows the configured `defaultDateRepresentation`. */
-  as?: "string" | "date" | "temporal" | "default";
+  /**
+   * Value representation. `"default"` follows the configured `defaultDateRepresentation`
+   * (or `defaultDecimalRepresentation` for a decimal field); `"decimal"` is for decimal fields only.
+   */
+  as?: "string" | "date" | "temporal" | "decimal" | "default";
   description?: string;
   required?: boolean;
 
@@ -190,6 +194,64 @@ type TimeValueOf<R> = R extends "date"
 export type TimeFieldValueFor<As, Default> = TimeValueOf<ResolveDateRepresentation<As, Default>>;
 
 export type TimeFieldValue<As> = TimeFieldValueFor<As, DefaultDateRepresentation>;
+
+/**
+ * Registry of each application's `defaultDecimalRepresentation`. `tailor generate`
+ * writes one entry per application into `tailor.d.ts`, keyed by the app name:
+ * `declare module "@tailor-platform/sdk" { interface DecimalRepresentationRegistry { shop: "decimal" } }`.
+ * An app without the setting is recorded as `"unset"`. A workspace config is
+ * recorded under the key `workspace`, like {@link DateRepresentationRegistry}.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface DecimalRepresentationRegistry {}
+
+export type DecimalDefaultConflictMessage =
+  "defaultDecimalRepresentation differs between the tailor.config.ts files included in this TypeScript program; use the same value in each, or give each application its own tsconfig.json";
+
+// Distributes over the union of recorded settings.
+type DecimalDefaultOfValue<Value> = Value extends "decimal"
+  ? Value
+  : Value extends "unset"
+    ? undefined
+    : never;
+
+/**
+ * Resolve the default decimal representation declared by a registry: the single
+ * value every included app agrees on, or a type-level error when they differ.
+ */
+type DecimalDefaultOf<Registry> = [DecimalDefaultOfValue<Registry[keyof Registry]>] extends [never]
+  ? undefined
+  : IsUnion<DecimalDefaultOfValue<Registry[keyof Registry]>> extends true
+    ? TypeLevelError<DecimalDefaultConflictMessage>
+    : DecimalDefaultOfValue<Registry[keyof Registry]>;
+
+type DefaultDecimalRepresentation = DecimalDefaultOf<DecimalRepresentationRegistry>;
+
+export type HasDecimalDefaultConflict =
+  DefaultDecimalRepresentation extends TypeLevelError<string> ? true : false;
+
+/** Explicit `as` values a decimal field accepts. */
+export type DecimalRepresentationOption = "string" | "decimal";
+
+/** Options for a decimal field. */
+export type DecimalFieldOptions = FieldOptions & {
+  /**
+   * Choose a string, or a `Decimal` from decimal.js. Defaults to
+   * `defaultDecimalRepresentation`, or string.
+   */
+  as?: DecimalRepresentationOption;
+};
+
+type DecimalValueOf<R> = R extends "decimal"
+  ? Decimal
+  : R extends TypeLevelError<string>
+    ? R
+    : string;
+
+/** Value type of a decimal field. */
+export type DecimalFieldValue<As> = DecimalValueOf<
+  As extends DecimalRepresentationOption ? As : DefaultDecimalRepresentation
+>;
 
 // Return Output type based on FieldOptions.
 export type FieldOutput<T, O extends FieldOptions> = OptionalFieldOutput<ArrayFieldOutput<T, O>, O>;
