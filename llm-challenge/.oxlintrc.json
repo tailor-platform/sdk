@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["../oxlint.shared.json"],
+  "rules": {
+    "typescript/no-floating-promises": [
+      "error",
+      { "allowForKnownSafeCalls": [{ "from": "package", "package": "node:test", "name": "test" }] }
+    ],
+    "unicorn/no-array-reverse": "error",
+    "unicorn/no-array-sort": "error"
+  }
+}

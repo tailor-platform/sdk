@@ -244,7 +244,14 @@ snapshots:
 			},
 		},
 
-		"llm-challenge": {},
+		"llm-challenge": {
+			"devDependencies": {
+				"@types/node": "26.6.11",
+				"oxlint": "1.95.0",
+				"tsrs": "0.25.0-ts7.1.0-beta",
+				"typescript": "6.0.3",
+			},
+		},
 
 		"packages/create-sdk": {
 			"dependencies": {

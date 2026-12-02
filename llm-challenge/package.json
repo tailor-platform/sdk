@@ -7,7 +7,16 @@
   },
   "scripts": {
     "challenge": "node run.ts",
-    "test": "node --test run.test.ts"
+    "test": "node --test run.test.ts",
+    "typecheck": "tsc --noEmit --project ../tsconfig.json",
+    "lint": "oxlint --type-aware run.ts run.test.ts",
+    "lint:fix": "oxlint --type-aware run.ts run.test.ts --fix"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "oxlint": "1.95.0",
+    "tsrs": "0.25.0-ts7.1.0-beta",
+    "typescript": "6.0.3"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
