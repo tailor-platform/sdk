@@ -12,6 +12,7 @@ import {
   listPlugins,
   resolvePlugin,
 } from "./plugin";
+import type * as childProcess from "node:child_process";
 
 const contextMocks = vi.hoisted(() => ({
   loadAccessToken: vi.fn(),
@@ -26,6 +27,24 @@ vi.mock("./context", async (importOriginal) => ({
   ...(await importOriginal()),
   ...contextMocks,
 }));
+
+const spawnProbe = vi.hoisted(() => ({
+  signalListenersAtSpawn: undefined as { term: number; int: number } | undefined,
+}));
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof childProcess>();
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof childProcess.spawn>) => {
+      spawnProbe.signalListenersAtSpawn = {
+        term: process.listenerCount("SIGTERM"),
+        int: process.listenerCount("SIGINT"),
+      };
+      return actual.spawn(...args);
+    },
+  };
+});
 
 const isWindows = process.platform === "win32";
 const CLI = "tailor-sdk";
@@ -567,6 +586,24 @@ describe("dispatchPlugin", () => {
 
     const code = await dispatchPlugin({ name: "boom", args: [], cliName: CLI });
     expect(code).toBe(3);
+  });
+
+  test("handles SIGINT and SIGTERM before the plugin starts", async () => {
+    const project = path.join(tempDir, "project");
+    writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
+    process.chdir(project);
+    process.env.PATH = "";
+    const before = {
+      term: process.listenerCount("SIGTERM"),
+      int: process.listenerCount("SIGINT"),
+    };
+
+    await dispatchPlugin({ name: "hello", args: [], cliName: CLI });
+
+    expect(spawnProbe.signalListenersAtSpawn).toEqual({
+      term: before.term + 1,
+      int: before.int + 1,
+    });
   });
 
   test("returns undefined when no matching plugin exists", async () => {
