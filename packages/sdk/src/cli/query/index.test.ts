@@ -851,11 +851,14 @@ describe("query", () => {
     });
   });
 
-  test("prints the suggestion of an RPC failure in the REPL", async () => {
+  test("prints the suggestion of a failure in the REPL, when it has one", async () => {
     const { executeScript } = await import("../shared/script-executor");
-    vi.mocked(executeScript).mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable));
+    vi.mocked(executeScript)
+      .mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable))
+      .mockRejectedValueOnce(new Error("no suggestion"));
     const prompt = vi
       .fn()
+      .mockResolvedValueOnce(['select * from "User";', undefined])
       .mockResolvedValueOnce(['select * from "User";', undefined])
       .mockResolvedValueOnce(["\\q", undefined]);
     vi.mocked(createPrompt).mockReturnValueOnce(prompt as never);
@@ -863,9 +866,10 @@ describe("query", () => {
 
     await runCliCommand(queryCommand, ["--engine", "sql"]);
 
-    expect(stripAnsi(stderr.output)).toMatch(
-      /\[unavailable\] no route\n {2}Suggestion: Check network connectivity/,
-    );
+    const output = stripAnsi(stderr.output);
+    expect(output).toMatch(/\[unavailable\] no route\n {2}Suggestion: Check network connectivity/);
+    expect(output).toContain("no suggestion");
+    expect(output.match(/Suggestion:/g)).toHaveLength(1);
   });
 });
 

@@ -637,10 +637,22 @@ describe("workspace prune command", () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     client.deleteWorkspace.mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable));
 
+    loggerState.jsonMode = true;
+
     await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"]);
 
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringMatching(/: \[unavailable\] no route\n {2}Check network connectivity/),
+    );
+    expect(logger.out).toHaveBeenCalledWith(
+      expect.objectContaining({
+        failed: [
+          {
+            workspace: expect.objectContaining({ id: "id-e2e-ws-1" }),
+            error: expect.stringMatching(/^\[unavailable\] no route\nCheck network connectivity/),
+          },
+        ],
+      }),
     );
   });
 
