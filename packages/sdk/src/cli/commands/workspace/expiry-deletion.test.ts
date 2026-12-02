@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import {
   decideExpiryDeletion,
   decideExpiryDeletionImplementation,
-} from "./test-helpers/expiry-deletion.chisel";
+} from "./test-helpers/expiry-deletion";
 
 test("only an expired expiry can make a workspace a deletion candidate", () => {
   const report = c.verify(decideExpiryDeletionImplementation);
