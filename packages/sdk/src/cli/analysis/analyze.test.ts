@@ -129,6 +129,32 @@ describe("analyzeApplication on fixtures", () => {
     ).toBe(true);
   }, 120_000);
 
+  test("starts through the public runtime workflow API become start edges", async () => {
+    const graph = await analyzeApplication({ configPath: fixture("runtime-starts") });
+    const starts = graph.edges
+      .filter((e) => e.relation === "start")
+      .map(({ from, to, origin, source }) => ({ from, to, origin, file: source?.file }));
+    expect(starts).toEqual(
+      [
+        ["aliased", "workflowJob:send-receipt"],
+        ["constant", "workflow:approval"],
+        ["destructured", "workflow:approval"],
+        ["grouped", "workflow:approval"],
+        ["namespace", "workflow:approval"],
+        ["subpath", "workflow:approval"],
+      ].map(([name, to]) => ({
+        from: `resolver:api/${name}`,
+        to,
+        origin: "code",
+        file: `resolvers/${name}.ts`,
+      })),
+    );
+    const unresolved = graph.nodes.filter((n) => n.unresolved).map((n) => [n.id, n.unresolved]);
+    expect(unresolved).toEqual([
+      ["resolver:api/dynamic", [{ file: "resolvers/dynamic.ts", line: 8 }]],
+    ]);
+  }, 120_000);
+
   test("an app with no functions and no TailorDB returns just the application node", async () => {
     expect(await analyzeApplication({ configPath: fixture("empty") })).toEqual({
       version: 1,

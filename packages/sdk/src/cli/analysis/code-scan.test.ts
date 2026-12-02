@@ -239,4 +239,74 @@ describe("scanBundle", () => {
       ["workflow", "order-processing"],
     ]);
   });
+
+  describe("starts through the public runtime workflow API", () => {
+    const wrapper =
+      "api=()=>globalThis.tailor.workflow,a={startWorkflow:(...e)=>api().startWorkflow(...e),resumeWorkflowExecution:(...e)=>api().resumeWorkflowExecution(...e),execJobFunction:(...e)=>api().execJobFunction(...e)}";
+
+    test("method calls on the bundled wrapper object", () => {
+      const code = `const ${wrapper};var o={body:async()=>(await a.startWorkflow(\`approval\`,{orderId:\`1\`}),a.execJobFunction(\`send-receipt\`,{orderId:\`1\`}))};`;
+      const r = scanBundle(code);
+      expect(r.starts.map((h) => [h.kind, h.name])).toEqual([
+        ["workflow", "approval"],
+        ["job", "send-receipt"],
+      ]);
+      expect(code.slice(r.starts[0]!.offset)).toMatch(/^startWorkflow\(`approval`/);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("a function destructured from the wrapper object", () => {
+      const code = `const ${wrapper.replace("a={", "{startWorkflow:a,execJobFunction:b}={")};var o={body:async()=>(await a(\`approval\`,{orderId:\`1\`}),b(\`send-receipt\`))};`;
+      const r = scanBundle(code);
+      expect(r.starts.map((h) => [h.kind, h.name])).toEqual([
+        ["workflow", "approval"],
+        ["job", "send-receipt"],
+      ]);
+      expect(code.slice(r.starts[0]!.offset)).toMatch(/^a\(`approval`/);
+    });
+
+    test("a name held in a constant resolves; one that is not statically known is unresolved", () => {
+      const r = scanBundle(
+        `const ${wrapper},{startWorkflow:s}=a;const t=\`approval\`;var o={body:async e=>[await a.startWorkflow(t),await a.startWorkflow(e.input.name),await s(e.input.name)]};`,
+      );
+      expect(r.starts.map((h) => [h.kind, h.name])).toEqual([["workflow", "approval"]]);
+      expect(r.unresolved.map((h) => h.call)).toEqual(["startWorkflow", "startWorkflow"]);
+    });
+
+    test("a wrapper forwarding its first parameter straight to the runtime", () => {
+      const code = `const w={startWorkflow:(n,x)=>globalThis.tailor.workflow.startWorkflow(n,x)};w.startWorkflow("approval")`;
+      const r = scanBundle(code);
+      expect(r.starts.map((h) => [h.kind, h.name])).toEqual([["workflow", "approval"]]);
+      // The forwarder's own runtime call names its target by a parameter.
+      expect(r.unresolved).toHaveLength(1);
+      expect(code.slice(r.unresolved[0]!.offset)).toMatch(/^startWorkflow\(n,x\)/);
+    });
+
+    test("a start method taken off the runtime without calling it is unresolved", () => {
+      const r = scanBundle(
+        `const ${wrapper};const s=a.startWorkflow;s("approval");jobs.map(tailor.workflow.execJobFunction);const o={startWorkflow:1};f(o.startWorkflow)`,
+      );
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toEqual(["startWorkflow", "execJobFunction"]);
+    });
+
+    test.each([
+      [`const o={startWorkflow:n=>n};o.startWorkflow("approval")`],
+      [`const ${wrapper};function f(a){return a.startWorkflow("approval")}`],
+      [`let ${wrapper};a=other;a.startWorkflow("approval")`],
+      [`run("approval");a.execJobFunction("send-receipt")`],
+      [`const svc={startWorkflow:n=>stepFunctions.startWorkflow(n)};svc.startWorkflow("approval")`],
+      [`const svc={startWorkflow:()=>api().startWorkflow("fixed")};svc.startWorkflow("approval")`],
+      [
+        `const api=()=>client,svc={startWorkflow:(...e)=>api().startWorkflow(...e)};svc.startWorkflow("approval")`,
+      ],
+      [
+        `const api=()=>globalThis.tailor.workflow,svc={startWorkflow:(n,x)=>api().startWorkflow(x,n)};svc.startWorkflow("approval")`,
+      ],
+    ])("is not a runtime start: %s", (code) => {
+      const r = scanBundle(code);
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved).toEqual([]);
+    });
+  });
 });
