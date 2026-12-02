@@ -8,7 +8,7 @@ import {
   loadEnvFilesFromArgv,
   logger,
   runMain,
-  serializeError,
+  styles,
 } from "@tailor-platform/sdk/cli";
 import { reportPluginError } from "@tailor-platform/shared/plugin-error";
 import * as path from "pathe";
@@ -25,13 +25,5 @@ void runMain(functionUiCommand, {
   displayErrors: false,
   setup: () => loadEnvFilesFromArgv(process.argv.slice(2)),
   cleanup: ({ error }) =>
-    reportPluginError(error, {
-      logger,
-      serializeError,
-      annotateTerminalError,
-      locatedMessage: (e) => {
-        const { message } = errorToJson(e).error;
-        return typeof message === "string" ? message : e.message;
-      },
-    }),
+    reportPluginError(error, { logger, styles, errorToJson, annotateTerminalError }),
 });

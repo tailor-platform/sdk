@@ -98,6 +98,9 @@ jobs:
             exit 1
           }
 
+      - name: Check gh api output
+        run: node --test .github/scripts/gh-api-output.test.mjs
+
       - name: Generate code
         run: pnpm -r run generate
 
@@ -142,3 +145,7 @@ jobs:
           # `@deprecated` declaration fails here.
           - name: Check deprecations
             run: pnpm run check:deprecations
+
+      # Not in the group above: it writes a migration when example/migrations is stale.
+      - name: Check example migrations are up to date
+        run: pnpm run check:example-migrations

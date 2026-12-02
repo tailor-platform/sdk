@@ -74,6 +74,8 @@ export default defineConfig({
 
 The exported `secrets` object also carries the values you passed in, so import it only where you build your `tailor.config.ts` config (the file itself, or a helper module you import into it) — never from a resolver, executor, or workflow file. This `secrets` object's `get()`/`getAll()` methods are deprecated for the same reason and will be removed in a future major version; to read a secret at runtime, use the `secretmanager` API described below instead.
 
+If the same config defines an auth before-login hook, read `process.env` behind a `typeof process` check instead; the hook runs together with the whole config, and `tailor deploy` fails with `FORBIDDEN_RUNTIME_GLOBAL` on an unguarded read. See [Node-only globals](../configuration.md#node-only-globals).
+
 ### Skipping Secrets with Missing Values
 
 In CI environments, you may not have all secret values available (e.g., secrets are already set on the platform and you don't want to duplicate them in CI environment variables). Use the `ignoreNullishValues` option to skip secrets whose values are `undefined` or `null`:

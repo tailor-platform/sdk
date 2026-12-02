@@ -5,7 +5,7 @@ const RULE = "no-node-only-globals";
 const RESOLVER =
   'import { createResolver } from "@tailor-platform/sdk";\nexport default createResolver({ name: "r", body: () => 1 });\n';
 const PROCESS =
-  '"process" is not available in the Tailor Platform runtime. Use `defineConfig({ env })` and the `env` argument passed into the body function instead.';
+  '"process" is not available in the Tailor Platform runtime. Read it behind a `typeof process` check, and use the `env` argument passed into the body function for values set in `defineConfig({ env })`.';
 const BUFFER =
   '"Buffer" is not available in the Tailor Platform runtime. Use Uint8Array or ArrayBuffer instead.';
 

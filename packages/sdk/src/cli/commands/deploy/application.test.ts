@@ -15,14 +15,13 @@ import {
   recomposeApplication,
 } from "./application";
 import { deployApplicationOf } from "./deploy-application";
-import { applicationOwner, buildMetaRequest, withMetadataWriteBatch } from "./label";
+import { applicationOwner, resourceTrn, withMetadataWriteBatch } from "./label";
 import {
   applicationLabelRejection,
   labelCountRejection,
 } from "./test-helpers/label-count-rejection";
 import type { Application } from "#/cli/services/application";
 import type { OperatorClient } from "#/cli/shared/client";
-import type { DeployOwner } from "./label";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -30,28 +29,9 @@ import type {
   SubgraphSchema,
 } from "@tailor-platform/tailor-proto/application_resource_pb";
 
-vi.mock("./label", async (importOriginal) => {
-  const original = await importOriginal<Record<string, unknown>>();
-  return {
-    ...original,
-    buildMetaRequest: vi
-      .fn()
-      .mockImplementation(async ({ trn, owner }: { trn: string; owner: DeployOwner }) => {
-        const { name, id } = owner.kind === "application" ? owner : { name: "", id: undefined };
-        return {
-          trn,
-          labels: {
-            "sdk-name": name,
-            "sdk-version": "v1-0-0",
-            ...(id ? { "sdk-app-id": `app-${id}` } : {}),
-          },
-          // Like the real buildMetaRequest, a config with no id asks for the
-          // stale sdk-app-id to be dropped.
-          remove: id ? undefined : ["sdk-app-id"],
-        };
-      }),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 vi.mock("./change-set", async (importOriginal) => importOriginal());
 
@@ -504,25 +484,28 @@ describe("planApplication", () => {
   });
 
   test("labels each application of a workspace config with its own name", async () => {
-    await planApplication({
-      ...createContext(createMockClient([])),
-      owner: { kind: "workspace" },
-      applications: [
-        {
-          name: "shop",
-          subgraphs: [{ Type: "tailordb", Name: "tailordb-a" }],
-          authNamespace: undefined,
-          settings: {},
-        },
-      ],
+    const listing = (name: string) => ({
+      name,
+      subgraphs: [{ Type: "tailordb", Name: "tailordb-a" }],
+      authNamespace: undefined,
+      settings: {},
     });
 
-    expect(buildMetaRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        trn: expect.stringMatching(/:application:shop$/),
-        onApps: ["shop"],
-      }),
-    );
+    const result = await planApplication({
+      ...createContext(createMockClient([])),
+      owner: { kind: "workspace" },
+      applications: [listing("shop"), listing("admin")],
+    });
+
+    expect(
+      result.creates.map(({ metaRequest }) => [
+        metaRequest.trn,
+        Object.keys(metaRequest.labels ?? {}).filter((key) => key.startsWith("sdk-on-app-")),
+      ]),
+    ).toEqual([
+      [resourceTrn(workspaceId, "application", "shop"), ["sdk-on-app-shop"]],
+      [resourceTrn(workspaceId, "application", "admin"), ["sdk-on-app-admin"]],
+    ]);
   });
 
   test("plans every application of the config with its own subgraphs, Auth, and settings", async () => {

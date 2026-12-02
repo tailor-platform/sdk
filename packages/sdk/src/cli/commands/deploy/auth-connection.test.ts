@@ -51,22 +51,9 @@ vi.mock("#/cli/shared/client", async (importOriginal) => {
   };
 });
 
-vi.mock("./label", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const actual = await importOriginal<typeof import("./label")>();
-  return {
-    ...actual,
-    buildMetaRequest: vi
-      .fn()
-      .mockImplementation(async ({ trn, owner }: { trn: string; owner: DeployOwner }) => ({
-        trn,
-        labels: {
-          "sdk-name": owner.kind === "application" ? owner.name : "",
-          "sdk-version": "v1-0-0",
-        },
-      })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 const workspaceId = "ws-1";
 const appName = "my-app";

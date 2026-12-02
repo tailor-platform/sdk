@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import { PGlite } from "@electric-sql/pglite";
 import * as path from "pathe";
 import { describe, expect, test, aroundEach, aroundAll } from "vitest";
@@ -16,6 +15,7 @@ import {
 } from "./snapshot";
 import { createMockMigrationDiff } from "./test-helpers/migration-diff";
 import { getTypeScriptDiagnostics } from "./test-helpers/typescript-diagnostics";
+import { importTypeScriptFile } from "./test-helpers/typescript-module";
 
 const TEST_MIGRATIONS_BASE = path.join(__dirname, "__test_db_types__");
 
@@ -442,12 +442,8 @@ export async function rejectedWrites(trx: Transaction): Promise<void> {
         testDir,
         1,
       );
-      const { pgliteSchema } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(schemaPath, "utf8"))).toString("base64")}`
-      );
-      const { main } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(path.join(migrationDir, "writes.ts"), "utf8"))).toString("base64")}`
-      );
+      const { pgliteSchema } = await importTypeScriptFile(schemaPath);
+      const { main } = await importTypeScriptFile(path.join(migrationDir, "writes.ts"));
       const pglite = new PGlite();
       const db = createKyselyPGlite(pglite);
       try {

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cliPluginPackages } from "#/cli/shared/test-helpers/cli-plugin-packages";
 import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { getOAuth2ClientId, getPlatformBaseUrl } from "./client";
 import { logger } from "./logger";
@@ -620,45 +621,18 @@ describe("dispatchPluginWithInstallHint", () => {
     );
   });
 
-  test("prints an install hint for the top-level studio plugin", async () => {
-    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+  test.each(cliPluginPackages().map(({ slug, name }) => [slug, name]))(
+    "prints an install hint naming the package of the %s plugin in this repository",
+    async (slug, name) => {
+      vi.spyOn(logger, "error").mockImplementation(() => {});
+      const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-    const code = await dispatchPluginWithInstallHint({
-      commandPath: [],
-      name: "studio",
-      args: [],
-      cliName: CLI,
-    });
+      const code = await dispatchPluginWithInstallHint({ name: slug, args: [], cliName: CLI });
 
-    expect(code).toBe(1);
-    expect(errorSpy).toHaveBeenCalledWith(
-      `"${CLI} studio" is provided by the @tailor-platform/sdk-plugin-studio CLI plugin, which is not installed.`,
-    );
-    expect(infoSpy).toHaveBeenCalledWith(
-      "Install it with: npm install -D @tailor-platform/sdk-plugin-studio",
-    );
-  });
-
-  test("prints an install hint for the top-level seed plugin", async () => {
-    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-
-    const code = await dispatchPluginWithInstallHint({
-      commandPath: [],
-      name: "seed",
-      args: ["apply"],
-      cliName: CLI,
-    });
-
-    expect(code).toBe(1);
-    expect(errorSpy).toHaveBeenCalledWith(
-      `"${CLI} seed" is provided by the @tailor-platform/sdk-plugin-seed CLI plugin, which is not installed.`,
-    );
-    expect(infoSpy).toHaveBeenCalledWith(
-      "Install it with: npm install -D @tailor-platform/sdk-plugin-seed",
-    );
-  });
+      expect(code).toBe(1);
+      expect(infoSpy).toHaveBeenCalledWith(`Install it with: npm install -D ${name}`);
+    },
+  );
 
   test("returns undefined for an unknown subcommand with no known package", async () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});

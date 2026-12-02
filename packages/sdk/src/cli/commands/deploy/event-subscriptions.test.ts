@@ -176,6 +176,15 @@ function targetServices(spec: TargetSpec) {
   };
 }
 
+function errorOf(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (thrown) {
+    return thrown;
+  }
+  return undefined;
+}
+
 const supplierId = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
 
 describe("collectEventSubscriptions", () => {
@@ -206,14 +215,11 @@ describe("collectEventSubscriptions", () => {
       owns: { workflows: ["orders"] },
     },
   ])("throws when no config in the run declares the subscribed resource ($kind)", ({ trigger }) => {
-    let error: unknown;
-    try {
+    const error = errorOf(() =>
       collectEventSubscriptions([
         target({ configPath: "buyer/tailor.config.ts", executors: { "sync-it": trigger } }),
-      ]);
-    } catch (thrown) {
-      error = thrown;
-    }
+      ]),
+    );
 
     expect(error).toMatchObject({
       code: "EVENT_SUBSCRIPTION_OWNER_NOT_FOUND",
@@ -422,20 +428,6 @@ describe("collectEventSubscriptions", () => {
     }
   });
 
-  test("skips a name several peers declare in different namespaces", () => {
-    const subscriptions = collectEventSubscriptions([
-      target({ configPath: "supplier/tailor.config.ts", namespace: "supplier", types: ["Order"] }),
-      target({ configPath: "vendor/tailor.config.ts", namespace: "vendor", types: ["Order"] }),
-      target({
-        configPath: "shell/tailor.config.ts",
-        externalTailorDBNamespaces: ["db-supplier", "db-vendor"],
-        executors: { "sync-order": { kind: "tailordb", tableName: "Order" } },
-      }),
-    ]);
-
-    expect(subscriptions).toEqual([]);
-  });
-
   test("ignores triggers that name no publishing resource", () => {
     expect(
       collectEventSubscriptions([
@@ -613,18 +605,6 @@ describe("collectEventSubscriptions and namespace visibility", () => {
     expect(subscriptions).toHaveLength(1);
     expect(subscriptions[0]?.owner.config.path).toBe("vendor/tailor.config.ts");
   });
-
-  test("reports a resource no namespace the subscriber sees declares", () => {
-    expect(() =>
-      collectEventSubscriptions([
-        ...peersSharingATypeName,
-        target({
-          configPath: "shell/tailor.config.ts",
-          executors: { "sync-order": { kind: "tailordb", tableName: "Order" } },
-        }),
-      ]),
-    ).toThrow(/which no config in this deploy declares/);
-  });
 });
 
 describe("collectEventSubscriptions and the two values a workflow carries", () => {
@@ -799,35 +779,47 @@ describe("collectEventSubscriptions and a resolver name the subscriber also decl
   });
 });
 
-describe("collectEventSubscriptions and a trigger that names another config's namespace", () => {
-  const kinds = [
-    {
+const namespacedKinds = [
+  {
+    kind: "tailordb",
+    declares: { types: ["Order"] },
+    resourceName: "Order",
+    namespace: (name: string) => `db-${name}`,
+    sees: (names: string[]) => ({
+      externalTailorDBNamespaces: names.map((name) => `db-${name}`),
+    }),
+    trigger: (name?: string) => ({
       kind: "tailordb",
-      declares: { types: ["Order"] },
-      sees: (namespaces: string[]) => ({
-        externalTailorDBNamespaces: namespaces.map((namespace) => `db-${namespace}`),
-      }),
-      trigger: (namespace: string) => ({
-        kind: "tailordb",
-        tableName: "Order",
-        namespace: `db-${namespace}`,
-      }),
-      key: (namespace: string) => `tailordb:db-${namespace}:type:Order`,
-    },
-    {
+      tableName: "Order",
+      ...(name === undefined ? {} : { namespace: `db-${name}` }),
+    }),
+    key: (name: string) => `tailordb:db-${name}:type:Order`,
+    configKey: "db",
+    resourceType: "tailordb.service",
+    label: "TailorDB namespace",
+  },
+  {
+    kind: "resolverExecuted",
+    declares: { resolvers: ["createLead"] },
+    resourceName: "createLead",
+    namespace: (name: string) => `pipeline-${name}`,
+    sees: (names: string[]) => ({
+      externalResolverNamespaces: names.map((name) => `pipeline-${name}`),
+    }),
+    trigger: (name?: string) => ({
       kind: "resolverExecuted",
-      declares: { resolvers: ["createLead"] },
-      sees: (namespaces: string[]) => ({
-        externalResolverNamespaces: namespaces.map((namespace) => `pipeline-${namespace}`),
-      }),
-      trigger: (namespace: string) => ({
-        kind: "resolverExecuted",
-        resolverName: "createLead",
-        namespace: `pipeline-${namespace}`,
-      }),
-      key: (namespace: string) => `pipeline:pipeline-${namespace}:resolver:createLead`,
-    },
-  ];
+      resolverName: "createLead",
+      ...(name === undefined ? {} : { namespace: `pipeline-${name}` }),
+    }),
+    key: (name: string) => `pipeline:pipeline-${name}:resolver:createLead`,
+    configKey: "resolver",
+    resourceType: "pipeline.service",
+    label: "resolver namespace",
+  },
+];
+
+describe("collectEventSubscriptions and a trigger that names another config's namespace", () => {
+  const kinds = namespacedKinds;
 
   test.each(kinds)(
     "resolves it to that config over the subscriber's own same-named resource ($kind)",
@@ -889,18 +881,200 @@ describe("collectEventSubscriptions and a trigger that names another config's na
         executors: { "sync-it": trigger("typo") },
       });
 
-      let error: unknown;
-      try {
-        collectEventSubscriptions([supplier, subscriber]);
-      } catch (thrown) {
-        error = thrown;
-      }
-
-      expect(error).toMatchObject({
+      expect(errorOf(() => collectEventSubscriptions([supplier, subscriber]))).toMatchObject({
         code: "EVENT_SUBSCRIPTION_OWNER_NOT_FOUND",
         message: expect.stringMatching(
           /in namespace "(db|pipeline)-typo", which no config in this deploy declares\. This config declares nothing external that could hold it, so check the name\.$/,
         ),
+      });
+    },
+  );
+});
+
+describe("collectEventSubscriptions and a namespace the subscriber does not declare", () => {
+  const kinds = namespacedKinds;
+
+  function supplierOf(declares: Omit<TargetSpec, "configPath">): Target {
+    return target({ configPath: "supplier/tailor.config.ts", namespace: "supplier", ...declares });
+  }
+
+  test.each(kinds)(
+    "asks to declare the namespace the trigger names ($kind)",
+    ({ declares, trigger, namespace, configKey, resourceType, resourceName }) => {
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        executors: { "sync-it": trigger("supplier") },
+      });
+
+      const error = errorOf(() => collectEventSubscriptions([supplierOf(declares), buyer]));
+
+      expect(error).toMatchObject({
+        code: "DEPLOY_RESOURCE_NAMESPACE_UNDECLARED",
+        message: expect.stringMatching(
+          new RegExp(
+            `in namespace "${namespace("supplier")}", which this config does not declare\\.$`,
+          ),
+        ),
+        suggestion: `Add \`"${namespace("supplier")}": { external: true }\` under \`${configKey}\` in buyer/tailor.config.ts.`,
+        context: {
+          executor: "sync-it",
+          resource: resourceName,
+          namespaces: [namespace("supplier")],
+          configPath: "buyer/tailor.config.ts",
+          resourceType,
+          file: "/sync-it.ts",
+        },
+      });
+      expect(getErrorDiagnostics(error as Error).location).toEqual({ file: "/sync-it.ts" });
+    },
+  );
+
+  test.each(kinds)(
+    "asks to declare the namespace another config defines the resource in ($kind)",
+    ({ declares, trigger, namespace, configKey, label }) => {
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        executors: { "sync-it": trigger() },
+      });
+
+      expect(errorOf(() => collectEventSubscriptions([supplierOf(declares), buyer]))).toMatchObject(
+        {
+          code: "DEPLOY_RESOURCE_NAMESPACE_UNDECLARED",
+          message: expect.stringMatching(
+            new RegExp(
+              `, which only ${label} "${namespace("supplier")}" defines in this deploy, and this config does not declare it\\.$`,
+            ),
+          ),
+          suggestion: `Add \`"${namespace("supplier")}": { external: true }\` under \`${configKey}\` in buyer/tailor.config.ts.`,
+          context: { namespaces: [namespace("supplier")] },
+        },
+      );
+    },
+  );
+
+  test.each(kinds)(
+    "lists every namespace other configs define the resource in ($kind)",
+    ({ declares, trigger, namespace, configKey, label }) => {
+      const vendor = target({
+        configPath: "vendor/tailor.config.ts",
+        namespace: "vendor",
+        ...declares,
+      });
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        executors: { "sync-it": trigger() },
+      });
+
+      expect(
+        errorOf(() => collectEventSubscriptions([supplierOf(declares), vendor, buyer])),
+      ).toMatchObject({
+        code: "DEPLOY_RESOURCE_NAMESPACE_UNDECLARED",
+        message: expect.stringMatching(
+          new RegExp(
+            `, which only ${label}s "${namespace("supplier")}", "${namespace("vendor")}" define in this deploy, and this config does not declare them\\.$`,
+          ),
+        ),
+        suggestion: `Add the namespace to subscribe to under \`${configKey}\` in buyer/tailor.config.ts, e.g. \`"${namespace("supplier")}": { external: true }\`.`,
+        context: { namespaces: [namespace("supplier"), namespace("vendor")] },
+      });
+    },
+  );
+
+  test.each(kinds)(
+    "leaves a name the subscriber sees in several declared namespaces to the executor plan ($kind)",
+    ({ declares, trigger, sees }) => {
+      const vendor = target({
+        configPath: "vendor/tailor.config.ts",
+        namespace: "vendor",
+        ...declares,
+      });
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        ...sees(["supplier", "vendor"]),
+        executors: { "sync-it": trigger() },
+      });
+
+      expect(collectEventSubscriptions([supplierOf(declares), vendor, buyer])).toEqual([]);
+    },
+  );
+
+  test.each(kinds)(
+    "asks to declare the named namespace beside an external one no config defines ($kind)",
+    ({ declares, trigger, sees, namespace }) => {
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        ...sees(["absent"]),
+        executors: { "sync-it": trigger("supplier") },
+      });
+
+      expect(errorOf(() => collectEventSubscriptions([supplierOf(declares), buyer]))).toMatchObject(
+        {
+          code: "DEPLOY_RESOURCE_NAMESPACE_UNDECLARED",
+          context: { namespaces: [namespace("supplier")] },
+        },
+      );
+    },
+  );
+
+  test.each(kinds)(
+    "points the named external namespace at its missing owner ($kind)",
+    ({ trigger, sees, namespace, label }) => {
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        ...sees(["supplier"]),
+        executors: { "sync-it": trigger("supplier") },
+      });
+
+      expect(errorOf(() => collectEventSubscriptions([buyer]))).toMatchObject({
+        code: "EVENT_SUBSCRIPTION_OWNER_NOT_FOUND",
+        message: expect.stringContaining(
+          `declares external ${label} "${namespace("supplier")}", so add the config that owns it to --config`,
+        ),
+      });
+    },
+  );
+
+  test.each(kinds)(
+    "still points at the missing owner of a declared external namespace ($kind)",
+    ({ declares, trigger, sees }) => {
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        ...sees(["absent"]),
+        executors: { "sync-it": trigger() },
+      });
+
+      expect(errorOf(() => collectEventSubscriptions([supplierOf(declares), buyer]))).toMatchObject(
+        {
+          code: "EVENT_SUBSCRIPTION_OWNER_NOT_FOUND",
+          message: expect.stringContaining("so add the config that owns it to --config"),
+        },
+      );
+    },
+  );
+
+  test.each(kinds)(
+    "asks to declare the namespace when the declared external one lacks the resource ($kind)",
+    ({ declares, trigger, sees, namespace }) => {
+      const other = target({ configPath: "other/tailor.config.ts", namespace: "other" });
+      const buyer = target({
+        configPath: "buyer/tailor.config.ts",
+        namespace: "buyer",
+        ...sees(["other"]),
+        executors: { "sync-it": trigger() },
+      });
+
+      expect(
+        errorOf(() => collectEventSubscriptions([supplierOf(declares), other, buyer])),
+      ).toMatchObject({
+        code: "DEPLOY_RESOURCE_NAMESPACE_UNDECLARED",
+        context: { namespaces: [namespace("supplier")] },
       });
     },
   );

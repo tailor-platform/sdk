@@ -21,11 +21,7 @@ import {
 } from "#/cli/services/resolver/service";
 import { createTailorDBService, type TailorDBService } from "#/cli/services/tailordb/service";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
-import {
-  bundleWorkflowJobs,
-  type BundleWorkflowJobsOptions,
-  type BundleWorkflowJobsResult,
-} from "#/cli/services/workflow/bundler";
+import { bundleWorkflowJobs, type BundleWorkflowJobsResult } from "#/cli/services/workflow/bundler";
 import { createWorkflowService, type WorkflowService } from "#/cli/services/workflow/service";
 import { bundleSettingsOf } from "#/cli/shared/build-options";
 import {
@@ -1385,7 +1381,6 @@ function startContextMachineUsers(
 interface EnvDependentBundleSettings extends FunctionBundleSettings {
   startContext: StartContext;
   baseDir: string;
-  allowedRuntimeGlobals: BundleWorkflowJobsOptions["allowedRuntimeGlobals"];
 }
 
 interface BundleEnvDependentScriptsParams {
@@ -1410,7 +1405,6 @@ async function bundleEnvDependentScripts(
   params: BundleEnvDependentScriptsParams,
 ): Promise<EnvDependentBundles> {
   const { source, services, resolved, bundleSettings, previousUsedJobs } = params;
-  const { allowedRuntimeGlobals: _allowedRuntimeGlobals, ...hookSettings } = bundleSettings;
   const { workflowService } = services;
 
   const workflowBuildResult =
@@ -1429,7 +1423,7 @@ async function bundleEnvDependentScripts(
     if (!authService.config.hooks?.beforeLogin) continue;
     const authName = authService.config.name;
     const hooks = await bundleAuthHooks({
-      ...hookSettings,
+      ...bundleSettings,
       configPath: source.settings.path,
       authName,
       authKey: source.auths.find((auth) => auth.config.name === authName)?.key,

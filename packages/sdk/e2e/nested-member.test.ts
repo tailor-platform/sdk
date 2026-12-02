@@ -10,7 +10,6 @@
  */
 
 import * as fs from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,8 +22,10 @@ import {
   getMigrationFiles,
   loadDiff,
 } from "../src/cli/commands/tailordb/migrate/snapshot";
+import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
+import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli, tryCli } from "./cli";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
@@ -122,8 +123,7 @@ export type user = typeof user;
 
     const nodeModulesDir = path.join(tempDir, "node_modules");
     const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
-    fs.mkdirSync(tailorPlatformDir, { recursive: true });
-    fs.symlinkSync(sdkRoot, path.join(tailorPlatformDir, "sdk"));
+    linkSdk(tempDir);
     const sdkNodeModules = path.join(sdkRoot, "node_modules");
     fs.symlinkSync(path.join(sdkNodeModules, "kysely"), path.join(nodeModulesDir, "kysely"));
     fs.symlinkSync(
@@ -214,12 +214,8 @@ export async function main(trx: Transaction): Promise<void> {
 `,
       );
       const schemaPath = getMigrationFilePath(migrationsDir, migrationNumber, "pgliteSchema");
-      const { pgliteSchema } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(schemaPath, "utf8"))).toString("base64")}`
-      );
-      const { main } = await import(
-        `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(fs.readFileSync(scriptPath, "utf8"))).toString("base64")}`
-      );
+      const { pgliteSchema } = await importTypeScriptFile(schemaPath);
+      const { main } = await importTypeScriptFile(scriptPath);
       const pglite = new PGlite();
       const db = createKyselyPGlite(pglite);
       try {

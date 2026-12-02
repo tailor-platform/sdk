@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { relationKindByType } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
 import type { TailorDbErdSchema } from "./types";
 
@@ -29,6 +30,15 @@ function escapeHtml(value: string): string {
 function assetDirCandidates(): string[] {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   return [path.join(currentDir, "viewer-assets")];
+}
+
+// Embed data as JSON (not executable JS) so it is both consumed by the viewer
+// and trivially extractable by external tooling. Escape "<" so a value like
+// "</script>" cannot terminate the data <script> element early; JSON.parse
+// restores the original characters.
+function jsonDataBlock(id: string, value: unknown): string {
+  const json = JSON.stringify(value).replaceAll("<", "\\u003c");
+  return `<script type="application/json" id="${id}">${json}</script>`;
 }
 
 /**
@@ -65,24 +75,14 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
     throw new Error("ERD viewer index.html is missing expected asset references for inlining.");
   }
 
-  // Embed schemas as JSON data (not executable JS) so they are both consumed by
-  // the viewer and trivially extractable by external tooling. Escape "<" so a
-  // value like "</script>" cannot terminate the data
-  // <script> element early; JSON.parse restores the original characters.
-  const schemaJson = JSON.stringify(options.schema).replaceAll("<", "\\u003c");
-  const embedScript = `<script type="application/json" id="erd-schema">${schemaJson}</script>`;
-  const currentSchemaScript =
-    options.currentSchema === undefined
-      ? ""
-      : `\n    <script type="application/json" id="erd-current-schema">${JSON.stringify(
-          options.currentSchema,
-        ).replaceAll("<", "\\u003c")}</script>`;
-  const diffScript =
-    options.diff === undefined
-      ? ""
-      : `\n    <script type="application/json" id="erd-diff">${JSON.stringify(
-          options.diff,
-        ).replaceAll("<", "\\u003c")}</script>`;
+  const dataBlocks = [
+    jsonDataBlock("erd-schema", options.schema),
+    jsonDataBlock("erd-relation-kinds", relationKindByType),
+    ...(options.currentSchema === undefined
+      ? []
+      : [jsonDataBlock("erd-current-schema", options.currentSchema)]),
+    ...(options.diff === undefined ? [] : [jsonDataBlock("erd-diff", options.diff)]),
+  ].join("\n    ");
   // Escape any "</script" in the inlined module so it cannot terminate the
   // <script> element early. "<\/script" is equivalent JS (\/ === /).
   const safeAppJs = appJs.replace(/<\/script/gi, "<\\/script");
@@ -94,10 +94,7 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
       () => `<title>${escapeHtml(options.title ?? "TailorDB ERD")}</title>`,
     )
     .replace(STYLES_LINK, () => `<style>\n${css}\n</style>`)
-    .replace(
-      APP_SCRIPT,
-      () => `${embedScript}${currentSchemaScript}${diffScript}\n    ${inlineScript}`,
-    );
+    .replace(APP_SCRIPT, () => `${dataBlocks}\n    ${inlineScript}`);
 }
 
 /**

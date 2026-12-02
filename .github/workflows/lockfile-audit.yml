@@ -42,13 +42,13 @@ jobs:
       - name: Install pnpm + Node.js
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          runtime: node@26.13.1
+          runtime: node@26.14.0
           install: false
 
       - name: Audit lockfile for newly introduced vulnerabilities
         id: audit_regression
         continue-on-error: true
-        uses: tailor-platform/actions/lockfile-audit@1c1a451a463770897b3e1987c45df57b27369c8f # v2.9.0
+        uses: tailor-platform/actions/lockfile-audit@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
 
       - name: Require a clean full audit when the regression check fails
         if: steps.audit_regression.outcome == 'failure'

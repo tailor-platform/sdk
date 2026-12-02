@@ -33,7 +33,11 @@ import {
   type NamespaceWithMigrations,
 } from "./config";
 import { parseMigrationNumberArg } from "./migration-number";
-import { tryWritePgliteSchemaFile, writeMigrationTypeFiles } from "./pglite-schema-generator";
+import {
+  generateMigrationPgliteSchema,
+  tryWritePgliteSchemaFile,
+  writeMigrationTypeFiles,
+} from "./pglite-schema-generator";
 import { analyzeMigrationScript } from "./script-form";
 import {
   formatMigrationNumber,
@@ -178,9 +182,10 @@ export function clearMigrationScriptSkipped(diffPath: string): void {
 /**
  * Create migration script files (migrate.ts, db.ts, db.pglite.ts, and optionally
  * migrate.test.ts plus migrate.pglite.test.ts) in an existing migration
- * directory. When migrate.ts already exists and withTest is set, only the test
- * files are added, and a missing db.pglite.ts is written for them. An existing
- * migrate.ts clears a stale --no-script acknowledgment instead of failing.
+ * directory. With withTest, existing tests are kept and only the missing ones
+ * are added; an existing migrate.ts is kept as well, with only a missing
+ * db.pglite.ts written beside it. An existing migrate.ts clears a stale
+ * --no-script acknowledgment instead of failing.
  * @param {AddMigrationScriptFilesOptions} options - Target migration and file selection
  * @returns {Promise<AddMigrationScriptFilesResult>} Paths of the created files
  */
@@ -228,8 +233,11 @@ export async function addMigrationScriptFiles(
   const pgliteSchemaPath = getMigrationFilePath(migrationsDir, migrationNumber, "pgliteSchema");
   // Existing tests are kept; only the requested ones that are missing are added.
   const writeUnitTest = withTest && !fs.existsSync(testPath);
-  const pgliteTestRequested = withTest && pgliteAvailable && !fs.existsSync(pgliteTestPath);
-  if (withTest && !writeUnitTest && !pgliteTestRequested) {
+  const pgliteTestExists = fs.existsSync(pgliteTestPath);
+  const pgliteTestRequested = withTest && pgliteAvailable && !pgliteTestExists;
+  const pgliteSchemaMissing = withTest && !fs.existsSync(pgliteSchemaPath);
+  const addsOnlyPgliteFiles = migrateExists && !result.clearedScriptSkip && !writeUnitTest;
+  if (addsOnlyPgliteFiles && !pgliteTestRequested && !pgliteSchemaMissing) {
     throw CLIError({
       code: "MIGRATION_TEST_EXISTS",
       message: pgliteAvailable
@@ -244,8 +252,7 @@ export async function addMigrationScriptFiles(
       throw CLIError({
         code: "GENERATED_TYPES_NOT_FOUND",
         message: `Generated types not found at ${dbTypesPath}.`,
-        suggestion:
-          "The test scaffold imports Database from ./db; restore db.ts before adding a test.",
+        suggestion: "The migration tests import Database from ./db; restore db.ts first.",
       });
     }
   }
@@ -253,7 +260,7 @@ export async function addMigrationScriptFiles(
   // db.ts and db.pglite.ts are built from the schema state immediately before
   // this migration. Resolved before anything is written so a broken history
   // leaves no half-created migration behind.
-  const needsPreviousSnapshot = !migrateExists || (withTest && !fs.existsSync(pgliteSchemaPath));
+  const needsPreviousSnapshot = !migrateExists || pgliteSchemaMissing;
   const previousSnapshot = needsPreviousSnapshot
     ? reconstructSnapshotFromMigrations(migrationsDir, migrationNumber - 1)
     : null;
@@ -263,6 +270,22 @@ export async function addMigrationScriptFiles(
       message: `Could not reconstruct previous schema for migration ${label}.`,
       suggestion: `Make sure migration ${INITIAL_SCHEMA_NUMBER} exists.`,
     });
+  }
+
+  const pgliteSchemaRequired = pgliteSchemaMissing && (pgliteTestExists || addsOnlyPgliteFiles);
+  if (pgliteSchemaRequired && previousSnapshot) {
+    try {
+      generateMigrationPgliteSchema(previousSnapshot, diff);
+    } catch (error) {
+      throw CLIError({
+        code: "MIGRATION_PGLITE_SCHEMA_UNSUPPORTED",
+        message: `Could not generate ${pgliteSchemaPath}: ${error instanceof Error ? error.message : String(error)}`,
+        suggestion: pgliteTestExists
+          ? "migrate.pglite.test.ts imports ./db.pglite; write db.pglite.ts by hand or delete migrate.pglite.test.ts."
+          : undefined,
+        cause: error,
+      });
+    }
   }
 
   const scriptKind = migrateExists ? analyzeMigrationScript(migratePath).kind : "steps";
@@ -284,7 +307,7 @@ export async function addMigrationScriptFiles(
     clearMigrationScriptSkipped(diffPath);
     if (diff.scriptSkipped) result.clearedScriptSkip = true;
   } else if (withTest && previousSnapshot) {
-    // A script created before db.pglite.ts existed gets the schema its tests need.
+    // Restores the db.pglite.ts that an existing script's tests import.
     Object.assign(
       result,
       await tryWritePgliteSchemaFile(previousSnapshot, diff, migrationsDir, migrationNumber),
@@ -440,7 +463,12 @@ async function script(options: ScriptOptions): Promise<void> {
     logger.success(
       `Cleared the stale script skip record for migration ${styles.bold(options.number)} in namespace ${styles.bold(targetNamespace)}`,
     );
-    if (!result.testPath && !result.pgliteTestRequested) {
+    if (
+      !result.testPath &&
+      !result.pgliteTestRequested &&
+      !result.pgliteSchemaPath &&
+      !result.pgliteSchemaError
+    ) {
       logger.info(
         `  Migration script: ${getMigrationFilePath(migrationsDir, migrationNumber, "migrate")}`,
       );
@@ -452,14 +480,14 @@ async function script(options: ScriptOptions): Promise<void> {
   const added = [
     result.migratePath && "migration script",
     testCount > 0 && (testCount > 1 ? "migration tests" : "migration test"),
+    !result.migratePath && result.pgliteSchemaPath && "PGlite schema",
   ]
     .filter(Boolean)
     .join(" and ");
-  const target = `for migration ${styles.bold(options.number)} in namespace ${styles.bold(targetNamespace)}`;
   if (added) {
-    logger.success(`Added ${added} ${target}`);
-  } else {
-    logger.warn(`Added no files ${target}`);
+    logger.success(
+      `Added ${added} for migration ${styles.bold(options.number)} in namespace ${styles.bold(targetNamespace)}`,
+    );
   }
   if (result.migratePath) {
     logger.info(`  Migration script: ${result.migratePath}`);

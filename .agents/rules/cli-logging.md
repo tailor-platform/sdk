@@ -8,7 +8,7 @@ The CLI module uses a unified logging system. Always use `logger` and `styles` f
 import { logger, styles } from "../shared/logger";
 ```
 
-In plugin packages (`packages/sdk-plugin-*`), import these helpers from `@tailor-platform/sdk/cli`; anything named below applies there only once that entry point exports it.
+In plugin packages (`packages/sdk-plugin-*`), import these helpers from `@tailor-platform/sdk/cli`; anything named below applies there only once that entry point exports it. `packages/shared/src/plugin-error.ts` cannot import the SDK: it takes the plugin's `logger` and the SDK functions it needs as arguments.
 
 **Logger Methods:**
 
@@ -167,5 +167,6 @@ you raise, which also puts the file in `context.file`; the `cli/shared/validatio
 factories, `atUserModule()`, `withSourceLocation()`), and its `message` leaves the file out: the
 printers put `<file>[:<line>]: ` before the message through `locatedMessage()`.
 
-The terminal error printer is the `cleanup` in `cli/main.ts`, and the `cleanup` of each CLI plugin
-(`packages/sdk-plugin-{seed,setup,tailordb-erd,studio,function-ui}`) mirrors it; change them together.
+The terminal error printer is the `cleanup` in `cli/main.ts`, and `reportPluginError()`
+(`packages/shared/src/plugin-error.ts`), which every CLI plugin's `cleanup` calls, mirrors it; change
+them together.

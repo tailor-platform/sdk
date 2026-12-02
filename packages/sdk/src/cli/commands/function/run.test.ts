@@ -3,6 +3,7 @@ import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { bundleSettingsOf } from "#/cli/shared/build-options";
 import { initOperatorClient } from "#/cli/shared/client";
 import { loadConfigFile } from "#/cli/shared/config-loader";
 import { loadMachineUserName } from "#/cli/shared/context";
@@ -692,6 +693,30 @@ describe("function run --json", () => {
     await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
 
     expect(bundleForRun).toHaveBeenCalledWith(expect.objectContaining({ kyselyTemporal: true }));
+  });
+
+  test("bundles the script with the bundle settings that deploy resolves from the config", async () => {
+    const loaded = await loadConfigFile();
+    if (loaded.kind !== "config") throw new Error("expected an app config");
+    const config = {
+      ...loaded.config,
+      buildOptions: {
+        inlineSourcemap: false,
+        inlineSourcemapDependencySources: ["some-lib"],
+        inlineSourcemapProjectSources: { exclude: ["generated/**"] },
+        logLevel: "warn" as const,
+        treeshake: { propertyReadSideEffects: false as const },
+      },
+      defaultDateRepresentation: "temporal" as const,
+    };
+    vi.mocked(loadConfigFile).mockResolvedValueOnce({ ...loaded, config });
+    using _stdout = captureStdout();
+    using _stderr = captureStderr();
+    using _json = jsonMode();
+
+    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
+
+    expect(bundleForRun).toHaveBeenCalledWith(expect.objectContaining(bundleSettingsOf(config)));
   });
 
   test("verifies the schema snapshot of a scaffolded script before executing", async () => {

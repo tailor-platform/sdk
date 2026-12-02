@@ -4,7 +4,7 @@ import { symbols } from "#/cli/shared/logger";
 import { namespacedNames } from "#/cli/shared/publish-events";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { deployApplicationOf } from "./deploy-application";
-import { applicationOwner, buildMetaRequest, sdkNameLabelKey } from "./label";
+import { applicationOwner, resourceTrn, sdkNameLabelKey } from "./label";
 import { applyPipeline, formatResolverChangeEntries, planPipeline } from "./resolver";
 import type { Application } from "#/cli/services/application";
 import type { ExecutorService } from "#/cli/services/executor/service";
@@ -22,20 +22,9 @@ import type {
 
 const mockConfig = { path: "/test/tailor.config.ts" } as LoadedConfig;
 
-vi.mock("./label", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./label")>();
-  return {
-    ...original,
-    buildMetaRequest: vi.fn().mockImplementation(async () => ({
-      trn: "trn:v1:workspace:test-workspace:pipeline:test",
-      labels: {
-        "sdk-name": "test-app",
-        "sdk-version": "v1-0-0",
-      },
-    })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 // Mock createChangeSet to suppress output in tests
 vi.mock("./change-set", async (importOriginal) => {
@@ -609,12 +598,10 @@ describe("planPipeline (resolver service level)", () => {
       const client = createMockClient([{ name: "resolver-a", label: appName }]);
       const application = createMockApplication([createMockResolverService("resolver-a")]);
       const desiredLabels = { "sdk-name": appName, "sdk-version": "v1-0-0", "sdk-app-id": "app-1" };
-      vi.mocked(buildMetaRequest).mockImplementationOnce(async ({ trn }) => ({
-        trn,
-        labels: desiredLabels,
-      }));
 
-      const result = await planPipeline(buildCtx({ client, application }));
+      const result = await planPipeline(
+        buildCtx({ client, application, owner: applicationOwner({ name: appName, id: "1" }) }),
+      );
 
       expect(result.changeSet.service.updates).toHaveLength(0);
       expect(result.changeSet.service.unchanged).toEqual([
@@ -625,7 +612,7 @@ describe("planPipeline (resolver service level)", () => {
     test("labels a workspace namespace with the applications that list it", async () => {
       const application = createMockApplication([createMockResolverService("resolver-a")]);
 
-      await planPipeline({
+      const result = await planPipeline({
         ...buildCtx({ client: createMockClient([]), application }),
         owner: { kind: "workspace" },
         applications: [
@@ -645,12 +632,12 @@ describe("planPipeline (resolver service level)", () => {
         ],
       });
 
-      expect(buildMetaRequest).toHaveBeenCalledWith(
-        expect.objectContaining({
-          trn: expect.stringMatching(/:pipeline:resolver-a$/),
-          onApps: ["shop", "admin"],
-        }),
-      );
+      const [create] = result.changeSet.service.creates;
+      expect(create!.metaRequest).toMatchObject({
+        trn: resourceTrn(workspaceId, "pipeline", "resolver-a"),
+        labels: { "sdk-on-app-shop": "", "sdk-on-app-admin": "" },
+      });
+      expect(create!.metaRequest.labels).not.toHaveProperty("sdk-on-app-landing");
     });
 
     test("service update taking over ownership is not forced by the SDK version", async () => {

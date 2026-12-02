@@ -11,7 +11,6 @@ import { hashValue } from "./secrets-state";
 import type { PlanContext } from "#/cli/commands/deploy/types";
 import type { Application } from "#/cli/services/application";
 import type { OperatorClient } from "#/cli/shared/client";
-import type { DeployOwner } from "./label";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { SecretManagerSecretSchema } from "@tailor-platform/tailor-proto/secret_manager_resource_pb";
 
@@ -49,22 +48,9 @@ vi.mock("#/cli/shared/client", async (importOriginal) => {
   };
 });
 
-vi.mock("./label", async (importOriginal) => {
-  const original = await importOriginal<Record<string, unknown>>();
-  return {
-    ...original,
-    buildMetaRequest: vi
-      .fn()
-      .mockImplementation(async ({ trn, owner }: { trn: string; owner: DeployOwner }) => ({
-        trn,
-        labels: {
-          "sdk-name": owner.kind === "application" ? owner.name : "",
-          "sdk-version": "v1-0-0",
-          ...(owner.kind === "application" && owner.id ? { "sdk-app-id": `app-${owner.id}` } : {}),
-        },
-      })),
-  };
-});
+vi.mock(import("#/cli/shared/package-json"), () => ({
+  readPackageJson: async () => ({ version: "1.0.0" }),
+}));
 
 type ApplyMethod =
   | "createSecretManagerVault"

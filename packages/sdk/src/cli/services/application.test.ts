@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import { pathToFileURL } from "node:url";
 import { Code, ConnectError } from "@connectrpc/connect";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
@@ -7,6 +6,7 @@ import { loadConfig, loadConfigFile } from "#/cli/shared/config-loader";
 import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
 import { errorToJson } from "#/cli/shared/error-json";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
+import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { brandedDefault, loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
 import { defineConfig, definePlugins } from "#/configure/config/index";
@@ -31,6 +31,15 @@ import type { BundleCache } from "#/cli/cache/bundle-cache";
 import type { OperatorClient } from "#/cli/shared/client";
 
 describe("defineWorkspaceServices", () => {
+  let tmpDir: string | undefined;
+
+  afterEach(() => {
+    if (tmpDir) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      tmpDir = undefined;
+    }
+  });
+
   test("defines every namespace the workspace declares, including one no application lists", () => {
     const corpAuth = defineAuth("corp-auth", { machineUserAttributes: {}, machineUsers: {} });
     const workspace = loadedWorkspace(
@@ -73,6 +82,20 @@ describe("defineWorkspaceServices", () => {
   });
 
   test("defines one Auth service per auth, each resolving its user profile, and every IdP", async () => {
+    // Inside the package, so the table files can resolve `@tailor-platform/sdk`.
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    fs.mkdirSync(path.join(tmpDir, "people"));
+    for (const name of ["Employee", "Partner"]) {
+      fs.writeFileSync(
+        path.join(tmpDir, "people", `${name}.ts`),
+        `import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
+export const table = db
+  .table(${JSON.stringify(name)}, { email: db.string().unique() })
+  .permission(unsafeAllowAllTypePermission)
+  .gqlPermission(unsafeAllowAllGqlPermission);
+`,
+      );
+    }
     const employee = db.table("Employee", { email: db.string().unique() });
     const partner = db.table("Partner", { email: db.string().unique() });
     const corpAuth = defineAuth("corp-auth", {
@@ -85,7 +108,7 @@ describe("defineWorkspaceServices", () => {
     });
     const workspace = loadedWorkspace(
       defineWorkspace({
-        db: { "people-db": { files: [] } },
+        db: { "people-db": { files: ["./people/*.ts"] } },
         auth: { "corp-auth": corpAuth, "partner-auth": partnerAuth },
         idp: {
           "corp-idp": defineIdp("corp-idp", { clients: ["default"] }),
@@ -93,6 +116,7 @@ describe("defineWorkspaceServices", () => {
         },
         apps: {},
       }),
+      path.join(tmpDir, "tailor.config.ts"),
     );
 
     const services = defineWorkspaceServices({ workspace });
@@ -253,7 +277,7 @@ describe("defineAuth parse wiring", () => {
       ...defineConfig({
         name: "testApp",
         // A single TailorDB namespace ("main"). Without the fix the explicit
-        // namespace is stripped by parse and auto-resolution falls back to "main".
+        // namespace is stripped by parse and auto-resolution rejects "User", which "main" lacks.
         db: { main: { files: [] } },
         auth: defineAuth("my-auth", {
           userProfile: {
@@ -1515,9 +1539,7 @@ export default createWorkflow({ name: "caller-workflow", mainJob: callerJob });
 });
 
 async function runHook(dir: string, code: string | undefined): Promise<unknown> {
-  const bundleFile = path.join(dir, `hook-${Math.random().toString(36).slice(2)}.mjs`);
-  fs.writeFileSync(bundleFile, assertDefined(code, "hook bundle missing"));
-  const { main } = await import(pathToFileURL(bundleFile).href);
+  const main = await importBundleMain({ dir, code: assertDefined(code, "hook bundle missing") });
   return main({ claims: {}, idpConfigName: "idp" });
 }
 
