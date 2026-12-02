@@ -213,7 +213,6 @@ const rule = {
           const resolver = optionalInputs(context, imports, call);
           if (resolver !== null) resolvers.set(resolver.body, resolver.fields);
         }
-        if (resolvers.size === 0) return;
         const inputField = (node: AstNode): { fn: AstNode; field: string } | null => {
           const read = parameterPath(context, node);
           const [root, field, ...nested] = read?.path ?? [];

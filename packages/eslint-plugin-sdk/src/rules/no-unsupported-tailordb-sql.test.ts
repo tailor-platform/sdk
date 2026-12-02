@@ -148,8 +148,9 @@ describe("accepts queries that TailorDB runs", () => {
       'db.transaction().execute(async (trx) => { const q = trx.selectFrom("User"); return q.execute(); })',
       `${SELECT}.select((eb) => [eb.fn.countAll().as("n"), helper.coalesce("a", "b")])`,
       'clients.with(tenant).selectFrom("User")',
-      `${SELECT}.intersect(${SELECT})`,
-      `${SELECT}.except((eb) => eb.selectFrom("User").select("id"))`,
+      ...["intersect", "intersectAll", "except", "exceptAll"].map(
+        (method) => `${SELECT}.${method}((eb) => eb.selectFrom("User").select("id"))`,
+      ),
       `${SELECT}.execute().then(() => { const q = ${SELECT}; return q.execute(); })`,
       `db.insertInto("Log").values({ text: ${SELECT}.compile().sql })`,
       "values.distinct()",
@@ -159,6 +160,7 @@ describe("accepts queries that TailorDB runs", () => {
     ]
       .map((code) => query(`async () => ${code};`))
       .concat([
+        query(`const other = ${SELECT};\nawait ${SELECT}.intersect(other).execute();`),
         query(
           `const rows = await ${SELECT}.execute();\nawait ${SELECT}.where("id", "in", rows).execute();`,
         ),
@@ -187,7 +189,7 @@ describe("reports raw sql that TailorDB rejects", () => {
         errors: [fn("lower")],
       },
       { code: raw("NOW()"), errors: [fn("now")] },
-      { code: raw("SELECT DISTINCT/**/name FROM t"), errors: [DISTINCT] },
+      { code: raw("SELECT/**/DISTINCT name FROM t"), errors: [DISTINCT] },
       { code: raw(String.raw`SELECT\nDISTINCT name FROM t`), errors: [DISTINCT] },
       {
         code: 'import { sql } from "@tailor-platform/sdk/kysely";\nsql<string>`lower(${name})`;',
@@ -213,7 +215,8 @@ describe("accepts raw sql that TailorDB runs", () => {
       raw('SELECT "lower(name)" FROM t ORDER BY vector_similarity(body, ${1}) DESC'),
       raw("SELECT id FROM t\nWHERE name = 'a--b'\nAND note = 'lower(x)'"),
       raw("SELECT id FROM t WHERE name LIKE '%/*%' AND note LIKE '%*/%'"),
-      raw("SELECT id FROM t JOIN u USING (id)"),
+      raw("SELECT id FROM t JOIN u USING (id) LIMIT (1) OFFSET (2)"),
+      raw("SELECT COUNT(DISTINCT (name)) FROM t"),
       raw("UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END"),
       raw('"revisionNumber" + 1'),
       raw("(${a} is null or ${b} = ${false})"),

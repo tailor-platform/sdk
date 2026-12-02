@@ -220,6 +220,17 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
     invalid: [
       { code: table(OPEN, entry('"all"')), errors: [loggedInWrite("create, update, and delete")] },
       {
+        code: table(
+          `{ create: [${LOGGED_IN}, shared], read: [], update: [], delete: [] }`,
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("create")],
+      },
+      {
+        code: table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, shared]`),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
         code: table(OPEN, entry('"all"'), ".features({ aggregation: true })"),
         errors: [loggedInWrite("create, update, and delete")],
       },
@@ -320,6 +331,7 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
         entry('"all"'),
       ),
       table("imported", entry('"all"')),
+      table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all", permit: enabled }]`),
       table(OPEN, entry('"all"', '[[{ user: "_loggedIn" }, "=", true], imported]')),
       table(OPEN, entry('"all"', '[[{ user: "isAdmin" }, "=", true]]')),
       table("{ create: [[...shared]], read: [], update: [], delete: [] }", entry('"all"')),

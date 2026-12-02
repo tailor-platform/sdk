@@ -44,10 +44,8 @@ const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
 // Words that precede a parenthesis without calling a function.
 const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "and",
-  "as",
   "between",
   "by",
-  "case",
   "conflict",
   "distinct",
   "else",
@@ -99,9 +97,7 @@ function rawSqlConstruct(template: AstTaggedTemplate): string | null {
   const text = template.quasi.quasis
     .map((quasi) => quasi.value.cooked ?? quasi.value.raw)
     .join("$1")
-    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, (token) =>
-      /^["']/.test(token) ? "''" : " ",
-    )
+    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, " ")
     .replaceAll(/\binto\s+\w+/gi, "into");
   const construct = RAW_CONSTRUCTS.find(([pattern]) => pattern.test(text));
   if (construct !== undefined) return construct[1];
