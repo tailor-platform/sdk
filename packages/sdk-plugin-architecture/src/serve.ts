@@ -251,7 +251,7 @@ export const architectureServeCommand = defineAppCommand({
     const { config } = await loadConfig(args.config);
     const projectDir = path.dirname(path.resolve(config.path));
     const outsideFiles = new Set<string>();
-    const watcher = watchProject(projectDir, () => analysis.refresh());
+    const watching: { watcher?: FSWatcher } = {};
     const analysis = createLatestAnalysis(
       (signal) =>
         analyzeInChildProcess({
@@ -260,11 +260,9 @@ export const architectureServeCommand = defineAppCommand({
         }),
       (result) => {
         if ("graph" in result) {
-          const added = outsideSourceFiles(result.graph, projectDir).filter(
-            (file) => !outsideFiles.has(file),
-          );
-          for (const file of added) outsideFiles.add(file);
-          watcher.add(added);
+          const files = outsideSourceFiles(result.graph, projectDir);
+          for (const file of files) outsideFiles.add(file);
+          watching.watcher?.add(files);
           logger.success("Analyzed the architecture.", { mode: "stream" });
         } else {
           logger.error("Failed to analyze the architecture.", { mode: "stream" });
@@ -278,6 +276,12 @@ export const architectureServeCommand = defineAppCommand({
     const handler = createArchitectureUiHandler({ analyze: () => analysis.latest() });
     const server = createArchitectureServer(handler);
     const url = `${await listen(server, args.port)}/?watch=1`;
+    const watcher = watchProject(projectDir, () => analysis.refresh());
+    watching.watcher = watcher;
+    watcher.add([...outsideFiles]);
+    watcher.on("unlink", (file) => {
+      if (outsideFiles.has(path.resolve(file))) watcher.add(file);
+    });
 
     logger.newline();
     if (args.json) {
