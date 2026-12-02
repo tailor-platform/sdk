@@ -113,7 +113,7 @@ function permissionEntries(context: Rule.RuleContext, node: AstNode): AstNode[] 
   );
 }
 
-/** Whether every condition only requires the user to be logged in. */
+/** Whether the conditions, if any, only require the user to be logged in. */
 function isLoggedInOnly(
   context: Rule.RuleContext,
   node: AstNode,
@@ -122,7 +122,6 @@ function isLoggedInOnly(
   const { tuples, complete } = conditionTuples(context, node, elements);
   return (
     complete &&
-    tuples.length > 0 &&
     tuples.every(({ elements: [left, operator, right] }) => {
       if (left === undefined || operator === undefined || right === undefined) return false;
       const expected = staticString(resolveValue(context, operator)) === "=";
@@ -175,12 +174,10 @@ function isOpenToLoggedIn(
   action: WriteAction,
 ): boolean {
   const list = objectProperty(resolveValue(context, permission), action);
-  return listEntries(context, list?.value).some(
-    (entry) =>
-      isUnconditionalEntry(context, entry) ||
-      (entry.type === "ArrayExpression"
-        ? isLoggedInOnlyShorthandEntry(context, entry)
-        : isLoggedInOnlyObjectEntry(context, entry)),
+  return listEntries(context, list?.value).some((entry) =>
+    entry.type === "ArrayExpression"
+      ? isLoggedInOnlyShorthandEntry(context, entry)
+      : isLoggedInOnlyObjectEntry(context, entry),
   );
 }
 

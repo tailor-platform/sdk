@@ -99,6 +99,31 @@ describe("reports functions other than the aggregates", () => {
         code: query(`${SELECT}.select((eb) => eb.fn.coalesce("name", "email").as("n"));`),
         errors: [fn("coalesce")],
       },
+      {
+        code: query(`${SELECT}.select(({ fn }) => fn.coalesce("name", "email").as("n"));`),
+        errors: [fn("coalesce")],
+      },
+    ],
+  });
+});
+
+describe("reports each construct once, on its method name", () => {
+  runRuleTests(RULE, {
+    invalid: [
+      {
+        code: query(`const other = ${SELECT};\nawait ${SELECT}.union(other).execute();`),
+        errors: [UNION],
+      },
+      {
+        code: query(
+          'save(db.with("x", (c) => c.selectFrom("User")).selectFrom("x").compile().sql);',
+        ),
+        errors: [WITH],
+      },
+      {
+        code: query('db\n  .selectFrom("User")\n  .select("id")\n  .distinct();'),
+        errors: [{ message: DISTINCT, line: 6 }],
+      },
     ],
   });
 });
@@ -117,6 +142,8 @@ describe("accepts queries that TailorDB runs", () => {
       `${SELECT}.orderBy("name", "desc")`,
       'db.insertInto("User").values(await Promise.all(ids.map(async (id) => { const q = db.selectFrom("User"); return q.execute(); })))',
       'db.transaction().execute(async (trx) => { const q = trx.selectFrom("User"); return q.execute(); })',
+      `${SELECT}.select((eb) => [eb.fn.countAll().as("n"), helper.coalesce("a", "b")])`,
+      'clients.with(tenant).selectFrom("User")',
       "values.distinct()",
       "values.union(other)",
       'logger.with("x", () => 1)',
@@ -173,7 +200,7 @@ describe("accepts raw sql that TailorDB runs", () => {
       raw("SELECT id FROM t WHERE id IN (${1}, ${2}) AND (a = 1 OR (b = 2)) AND NOT (c = 3)"),
       raw("SELECT id FROM t WHERE name = 'SELECT DISTINCT lower(x) UNION it''s'"),
       raw("SELECT id FROM t -- lower(x)\nWHERE a /* now() */ = 1"),
-      raw('SELECT "lower" FROM t ORDER BY vector_similarity(body, ${1}) DESC'),
+      raw('SELECT "lower(name)" FROM t ORDER BY vector_similarity(body, ${1}) DESC'),
       raw('"revisionNumber" + 1'),
       raw("(${a} is null or ${b} = ${false})"),
       'import { sql } from "another-library";\nsql`SELECT DISTINCT name FROM t`;',

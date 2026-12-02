@@ -59,11 +59,7 @@ function patternPath(pattern: AstNode, name: string): string[] | null {
   if (pattern.type === "Identifier") return pattern.name === name ? [] : null;
   if (pattern.type !== "ObjectPattern") return null;
   for (const property of pattern.properties) {
-    if (property.type === "RestElement") {
-      const rest = patternPath(property.argument, name);
-      if (rest !== null) return rest;
-      continue;
-    }
+    if (property.type === "RestElement") return patternPath(property.argument, name);
     const key = propertyName(property);
     const path = key === null ? null : patternPath(property.value, name);
     if (key !== null && path !== null) return [key, ...path];
@@ -85,7 +81,7 @@ function parameterPath(
   if (value?.type === "Identifier") return bindingPath(context, value);
   if (value?.type !== "MemberExpression" && value?.type !== "OptionalMemberExpression") return null;
   const name = memberName(value);
-  const object = name === null ? null : parameterPath(context, value.object);
+  const object = parameterPath(context, value.object);
   return name === null || object === null ? null : { fn: object.fn, path: [...object.path, name] };
 }
 
@@ -117,7 +113,7 @@ function isUndefined(node: AstNode): boolean {
 }
 
 function isNull(node: AstNode): boolean {
-  return node.type === "Literal" && node.value === null && !("regex" in node);
+  return node.type === "Literal" && node.value === null;
 }
 
 function otherOperand(
@@ -128,13 +124,11 @@ function otherOperand(
   return matches(comparison.left) ? comparison.right : null;
 }
 
-/** The statement, or the arrow function's expression body, that contains a node. */
+/** The innermost statement or function that contains a node. */
 function enclosingStatement(node: AstNode): AstNode {
   let current = node;
   for (let parent = parentOf(current); parent !== null; parent = parentOf(current)) {
-    if (/(Statement|Declaration|Function(Expression)?|Program)$/.test(parent.type)) {
-      return parent.type === "ArrowFunctionExpression" ? current : parent;
-    }
+    if (/(Statement|Declaration|FunctionExpression)$/.test(parent.type)) return parent;
     current = parent;
   }
   return current;

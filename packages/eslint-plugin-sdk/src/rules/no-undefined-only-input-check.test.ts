@@ -22,6 +22,8 @@ describe("reports an optional input compared with undefined only", () => {
       invalid("({ input }) => { if (undefined === input.note) return 1; }", "note"),
       invalid("(context) => ({ ...(context.input.kind !== undefined && { k: 1 }) })", "kind"),
       invalid("({ input }) => input.tags === undefined ? 0 : 1", "tags"),
+      invalid('({ input }) => input.note !== undefined && input.note !== "x"', "note"),
+      invalid("({ input }) => input.note !== undefined && input.note > null", "note"),
       invalid(
         "({ input }) => { if (input.note !== undefined) set.note = input.note ?? null; }",
         "note",
@@ -75,6 +77,9 @@ describe("accepts a statement that also tests the input for null", () => {
       valid("({ input }) => { if (input.note !== undefined && input.note) save(); }"),
       valid("({ input }) => { if (input.note !== undefined && !input.note) clear(); }"),
       valid("({ input: { note } }) => { if (note !== undefined && note != null) save(); }"),
+      valid("({ input: { note } }) => { if (note !== undefined && note) save(); }"),
+      valid("({ input }) => { if (input.note !== undefined) { if (input.note) save(); } }"),
+      valid("({ input }) => save({ sent: input.note !== undefined, clear: input.note === null })"),
     ],
     invalid: [
       invalid(
@@ -95,6 +100,12 @@ describe("accepts comparisons that do not read an optional input", () => {
       valid("({ input }) => input.note != null"),
       valid("({ input }) => input.note == undefined"),
       valid("({ input }) => input.id !== undefined"),
+      valid("({ input }) => input.note !== other"),
+      valid("({ input }) => input.tags.optional !== undefined"),
+      valid("({ input }) => input[key] !== undefined"),
+      valid("imported"),
+      `${resolverSource({ input: INPUT, body: "({ input }) => input.note" })}\nresolve({ input: { note: t.string({ optional: true }) }, body: ({ input }) => input.note !== undefined });`,
+      'import { createResolver, t } from "@tailor-platform/sdk";\nexport default createResolver({ input: { note: t.string({ optional: true }) } });',
       valid("({ input }) => { const row = find(input.id); return row !== undefined; }"),
       valid(
         "({ input }) => { const update = { note: input.note }; return update.note !== undefined; }",

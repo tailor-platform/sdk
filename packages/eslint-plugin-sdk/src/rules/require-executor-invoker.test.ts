@@ -87,6 +87,9 @@ describe("accepts operations that take no invoker and values it cannot read", ()
       executor(SCHEDULE, "{ kind }"),
       executor("importedTrigger", '{ kind: "function", body: () => {} }'),
       executor(SCHEDULE, '{ kind: "function", invoker }'),
+      `${IMPORT}\nexport default createExecutor({ name: "e", trigger: ${SCHEDULE} });`,
+      `${IMPORT}\nexport default createExecutor({ name: "e", operation: { kind: "function" } });`,
+      `import { scheduleTrigger } from "@tailor-platform/sdk";\nexport default createJob({ trigger: ${SCHEDULE}, operation: { kind: "function" } });`,
       'import { createExecutor, scheduleTrigger } from "another-sdk";\nexport default createExecutor({ trigger: scheduleTrigger({}), operation: { kind: "function" } });',
     ],
   });

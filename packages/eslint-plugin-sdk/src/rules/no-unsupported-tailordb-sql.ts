@@ -203,8 +203,6 @@ function builderConstruct(context: Rule.RuleContext, call: AstCallExpression): s
 
 /** The arguments of a query's call that name a `const` holding a query never executed. */
 function subqueryArguments(context: Rule.RuleContext, call: AstCallExpression): AstNode[] {
-  const method = methodName(call);
-  if (method === null || UNION_METHODS.has(method)) return [];
   const candidates = call.arguments.filter(
     (argument) =>
       unwrapExpression(argument)?.type === "Identifier" &&

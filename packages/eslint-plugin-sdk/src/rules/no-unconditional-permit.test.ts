@@ -221,6 +221,24 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
       { code: table(OPEN, entry('"all"')), errors: [loggedInWrite("create, update, and delete")] },
       { code: table(OPEN, entry('["read", "update"]')), errors: [loggedInWrite("update")] },
       {
+        code: table(
+          '{ create: [[{ user: "_loggedIn" }, "=", true]], read: [], update: [], delete: [] }',
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("create")],
+      },
+      {
+        code: table(
+          "{ create: [{ conditions: [], permit: true }], read: [], update: [[]], delete: [] }",
+          entry('"all"'),
+        ),
+        errors: [UNCONDITIONAL_ENTRY, UNCONDITIONAL_ENTRY, loggedInWrite("create and update")],
+      },
+      {
+        code: `import { db } from "@tailor-platform/sdk";\nexport const gql = ${entry('"all"')};\nexport const user = db.table("User", {}).permission(${OPEN}).gqlPermission(gql);`,
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
         code: table(OPEN, entry('["bulkUpsert"]')),
         errors: [loggedInWrite("create and update")],
       },
@@ -269,6 +287,9 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
         entry('"all"'),
       ),
       table("imported", entry('"all"')),
+      table(OPEN, entry('"all"', '[[{ user: "_loggedIn" }, "=", true], imported]')),
+      table(OPEN, entry('"all"', '[[{ user: "isAdmin" }, "=", true]]')),
+      table("{ create: [[...shared]], read: [], update: [], delete: [] }", entry('"all"')),
     ],
   });
 });
