@@ -220,8 +220,8 @@ export type user = typeof user;
   }
 
   /**
-   * Run the generate CLI command, returning the result instead of throwing so callers
-   * can assert on an expected failure.
+   * Run the generate CLI command, returning the result instead of throwing when it exits
+   * with an error, so callers can assert on an expected failure.
    * @param signal - The calling test's signal
    * @returns Whether generate succeeded and its combined output
    */
@@ -263,7 +263,7 @@ export type user = typeof user;
 
   /**
    * Run statements against this file's namespace with `tailor function run`.
-   * @param body - Statements run with `db`; a returned value must be JSON
+   * @param body - Statements run with `db`, a Kysely instance on the namespace; a returned value must be JSON
    * @param signal - The calling test's signal
    * @returns The value the statements return
    */
