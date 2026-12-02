@@ -281,11 +281,11 @@ export const architectureServeCommand = defineAppCommand({
       },
       args.$signal,
     );
-    analysis.refresh();
 
     const handler = createArchitectureUiHandler({ analyze: () => analysis.latest() });
     const server = createArchitectureServer(handler);
     const url = `${await listen(server, args.port)}/?watch=1`;
+    analysis.refresh();
     const watcher = watchProject(projectDir, () => analysis.refresh());
     watching.watcher = watcher;
     watcher.add([...outsideFiles]);
