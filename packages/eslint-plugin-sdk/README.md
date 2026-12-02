@@ -568,9 +568,9 @@ input: {
 ### `require-executor-invoker` (warning)
 
 An executor without an `invoker` runs as whoever raised the trigger event. A `scheduleTrigger()` or
-`incomingWebhookTrigger()` event has no such principal, so the operation runs anonymously: tables that
-do not permit anonymous access return no rows or reject the write. The rule reports a `function`,
-`jobFunction`, `graphql`, or `workflow` operation of these triggers that sets no `invoker`.
+`incomingWebhookTrigger()` event has no such principal, so the operation runs anonymously and can use
+only what permissions grant to anonymous requests. The rule reports a `function`, `jobFunction`,
+`graphql`, or `workflow` operation of these triggers that sets no `invoker`.
 
 Incorrect:
 
