@@ -776,6 +776,29 @@ describe("template-generator", () => {
         expect(order(script)).toEqual(["updateUserAddress"]);
         expect(script).not.toContain("Overwrites existing values");
       });
+
+      test("is written before a nested member rename that makes the member unique", () => {
+        const script = generateMigrationScript(
+          stepsDiff({
+            kind: "field_modified",
+            tableName: "User",
+            fieldName: "address",
+            before: {
+              type: "nested",
+              required: false,
+              fields: { zip: { type: "string", required: false } },
+            },
+            after: {
+              type: "nested",
+              required: false,
+              fields: { zipCode: { type: "string", required: false, unique: true } },
+            },
+            memberRenames: [{ previousPath: ["zip"], path: ["zipCode"] }],
+          }),
+        );
+
+        expect(noteBefore(script, "updateUserAddress")).toBe(true);
+      });
     });
 
     test("names a step change<N> when its descriptive name cannot be a step name", () => {
@@ -1196,10 +1219,78 @@ describe("template-generator", () => {
         }),
       );
       expect(countUnresolvedTodos(script, "migrate.ts")).toBe(3);
-      expect(script).toContain("User.address.geo.lat");
-      expect(script).toContain("User.address.geo.lng");
-      expect(script).toContain("User.address.geo.status");
-      expect(script).toContain('renameNestedMember(value, ["zip"], "zipCode")');
+      const copyPosition = script.indexOf('renameNestedMember(value, ["zip"], "zipCode")');
+      expect(copyPosition).toBeGreaterThan(-1);
+      for (const member of ["geo.lat", "geo.lng", "geo.status"]) {
+        expect(script.indexOf(`TODO("migrate User.address.${member}:`)).toBeGreaterThan(
+          copyPosition,
+        );
+      }
+    });
+
+    test("adds a duplicate-resolution TODO after the copy when a renamed member becomes unique", () => {
+      const script = generateMigrationScript(
+        createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_modified",
+              tableName: "User",
+              fieldName: "address",
+              before: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false } },
+              },
+              after: {
+                type: "nested",
+                required: false,
+                fields: { zipCode: { type: "string", required: false, unique: true } },
+              },
+              memberRenames: [{ previousPath: ["zip"], path: ["zipCode"] }],
+            },
+          ],
+          requiresMigrationScript: true,
+        }),
+      );
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      const copyPosition = script.indexOf('renameNestedMember(value, ["zip"], "zipCode")');
+      const todoPosition = script.indexOf(
+        'void TODO("migrate User.address.zipCode: Unique constraint added to field")',
+      );
+      expect(copyPosition).toBeGreaterThan(-1);
+      expect(todoPosition).toBeGreaterThan(copyPosition);
+    });
+
+    test("adds the same TODO without a copy when a member becomes unique in place", () => {
+      const script = generateMigrationScript(
+        createMockMigrationDiff({
+          changes: [
+            {
+              kind: "field_modified",
+              tableName: "User",
+              fieldName: "address",
+              before: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false } },
+              },
+              after: {
+                type: "nested",
+                required: false,
+                fields: { zip: { type: "string", required: false, unique: true } },
+              },
+            },
+          ],
+          requiresMigrationScript: true,
+        }),
+      );
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      expect(script).toContain(
+        'void TODO("migrate User.address.zip: Unique constraint added to field")',
+      );
+      expect(script).not.toContain("Copy renamed members");
     });
 
     test("should generate a batched copy script for nested member renames", async () => {
@@ -1330,6 +1421,38 @@ describe("template-generator", () => {
       );
       expect(copyPosition).toBeGreaterThan(-1);
       expect(dedupePosition).toBeGreaterThan(copyPosition);
+    });
+
+    test("adds a duplicate-resolution TODO after the copy when a member of a renamed field gains unique", async () => {
+      const { script } = await generateRenameFiles({
+        tableName: "User",
+        previousFieldName: "address",
+        fieldName: "place",
+        before: {
+          type: "nested",
+          required: false,
+          fields: {
+            zip: { type: "string", required: false },
+            price: { type: "decimal", required: false, scale: 3, unique: true },
+          },
+        },
+        after: {
+          type: "nested",
+          required: false,
+          fields: {
+            zip: { type: "string", required: false, unique: true },
+            price: { type: "decimal", required: false, scale: 2, unique: true },
+          },
+        },
+      });
+
+      expect(countUnresolvedTodos(script, "migrate.ts")).toBe(1);
+      const copyPosition = script.indexOf('eb.ref("address")');
+      const todoPosition = script.indexOf(
+        'void TODO("migrate User.place.zip: Unique constraint added to field")',
+      );
+      expect(copyPosition).toBeGreaterThan(-1);
+      expect(todoPosition).toBeGreaterThan(copyPosition);
     });
 
     test.each([

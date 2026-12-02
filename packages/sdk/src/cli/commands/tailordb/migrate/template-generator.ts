@@ -25,12 +25,14 @@ import {
   changesForeignKeyTarget,
   generateUniqueDedupeScript,
   scaffoldFieldChange,
+  UNIQUE_ADDED_REASON,
 } from "./field-change-rules";
 import {
   formatFieldShape,
   isSingleValueToArrayChange,
   narrowsDecimalScale,
 } from "./field-type-change";
+import { collectNestedMemberChanges } from "./nested-members";
 import { writeMigrationTypeFiles } from "./pglite-schema-generator";
 import {
   getMigrationDirPath,
@@ -42,6 +44,7 @@ import { collectBreakingNestedMemberChanges } from "./snapshot-comparison";
 import type { EffectiveDateDefault } from "#/runtime/types";
 import type {
   MigrationDiff,
+  BreakingChangeInfo,
   DiffChange,
   FieldModifiedChange,
   FieldRenamedChange,
@@ -887,6 +890,18 @@ function generateChangeStatements(
     ) {
       scripts.push(generateUniqueDedupeScript(change.tableName, change.fieldName, "suffix"));
     }
+    // Only the unique rule: a field rename may change a member's decimal scale, which the other rules reject.
+    for (const member of collectNestedMemberChanges(change.before, change.after)) {
+      if (member.kind === "modified" && becomesUnique(member.before, member.after)) {
+        scripts.push(
+          generateNestedMemberTodo({
+            tableName: change.tableName,
+            fieldName: [change.fieldName, ...member.path].join("."),
+            reason: UNIQUE_ADDED_REASON,
+          }),
+        );
+      }
+    }
     return scripts;
   }
 
@@ -902,17 +917,22 @@ function generateChangeStatements(
   const scripts: string[] = [];
 
   if (change.kind === "field_modified") {
-    for (const memberChange of collectBreakingNestedMemberChanges(change, typeRenameTargets)) {
-      const message = `migrate ${memberChange.tableName}.${memberChange.fieldName}: ${memberChange.reason}`;
-      scripts.push(`  void TODO(${JSON.stringify(message)});`);
-    }
+    // Copy first: TODOs for a renamed member act on the copied values.
     if (change.memberRenames?.length) {
       scripts.push(generateNestedMemberRenameCopyScript(change));
+    }
+    for (const memberChange of collectBreakingNestedMemberChanges(change, typeRenameTargets)) {
+      scripts.push(generateNestedMemberTodo(memberChange));
     }
   }
 
   scripts.push(...scaffoldFieldChange(change, typeRenameTargets));
   return scripts;
+}
+
+function generateNestedMemberTodo(memberChange: BreakingChangeInfo): string {
+  const message = `migrate ${memberChange.tableName}.${memberChange.fieldName}: ${memberChange.reason}`;
+  return `  void TODO(${JSON.stringify(message)});`;
 }
 
 function generateFieldRenameCopyScript(

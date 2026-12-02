@@ -12,7 +12,11 @@ import {
   SCHEMA_SNAPSHOT_VERSION,
 } from "./diff-calculator";
 import { collectBreakingFieldChanges } from "./field-change-rules";
-import { areOwnFieldConfigsDifferent, collectNestedMemberChanges } from "./nested-members";
+import {
+  areOwnFieldConfigsDifferent,
+  collectNestedMemberChanges,
+  getNestedMember,
+} from "./nested-members";
 import {
   assertValidFieldRenames,
   assertValidNestedMemberRenames,
@@ -72,25 +76,49 @@ export function collectBreakingNestedMemberChanges(
 ): BreakingChangeInfo[] {
   return collectNestedMemberChanges(change.before, change.after).flatMap((member) => {
     if (member.kind === "removed") return [];
-    if (
-      member.kind === "added" &&
-      change.memberRenames?.some(
-        (rename) =>
-          rename.path.length === member.path.length &&
-          rename.path.every((segment, index) => segment === member.path[index]),
-      )
-    )
-      return [];
-    return collectBreakingFieldChanges(
-      { tableName: change.tableName, fieldName: [change.fieldName, ...member.path].join(".") },
-      {
-        before: member.kind === "modified" ? member.before : undefined,
-        after: member.after,
-        nestedMember: true,
-        typeRenameTargets,
-      },
-    );
+    const fieldName = [change.fieldName, ...member.path].join(".");
+    const renamedFrom =
+      member.kind === "added" ? renamedMemberBefore(change, member.path) : undefined;
+    return [
+      ...collectBreakingFieldChanges(
+        { tableName: change.tableName, fieldName },
+        {
+          before: member.kind === "modified" ? member.before : renamedFrom,
+          after: member.after,
+          nestedMember: true,
+          typeRenameTargets,
+        },
+      ),
+      ...(renamedFrom
+        ? collectBreakingNestedMemberChanges(
+            {
+              ...change,
+              fieldName,
+              before: renamedFrom,
+              after: member.after,
+              memberRenames: undefined,
+            },
+            typeRenameTargets,
+          )
+        : []),
+    ];
   });
+}
+
+function renamedMemberBefore(
+  change: FieldModifiedChange,
+  path: readonly string[],
+): SnapshotFieldConfig | undefined {
+  const rename = change.memberRenames?.find(
+    (candidate) =>
+      candidate.path.length === path.length &&
+      candidate.path.every((segment, index) => segment === path[index]),
+  );
+  if (!rename) return undefined;
+  return assertDefined(
+    getNestedMember(change.before, rename.previousPath),
+    `${change.tableName}.${change.fieldName}.${rename.previousPath.join(".")} is missing before its rename`,
+  );
 }
 
 /**
