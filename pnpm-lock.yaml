@@ -486,7 +486,7 @@ snapshots:
 				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
-				"@toiroakr/chisel": "https://pkg.pr.new/@toiroakr/chisel@55d6c02",
+				"@toiroakr/chisel": "https://pkg.pr.new/@toiroakr/chisel@96beeb0",
 				"@types/mime-types": "3.0.1",
 				"@types/node": "26.6.11",
 				"@types/semver": "7.8.0",
@@ -3844,10 +3844,10 @@ snapshots:
 			"integrity": "sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==",
 		},
 
-		"@toiroakr/chisel@https://pkg.pr.new/@toiroakr/chisel@55d6c02": {
-			"resolution": {"tarball": "https://pkg.pr.new/@toiroakr/chisel@55d6c02"},
-			"integrity": "sha512-QVbERmXIR5X+l/u5aR2VBZ5AS4zccEpVQXZMgU2ep1JnJjZGrAg9z/JG/90ybr80C89JcA7VhLT0Issvoa3FaQ==",
-			"version": "0.0.0-preview-55d6c02",
+		"@toiroakr/chisel@https://pkg.pr.new/@toiroakr/chisel@96beeb0": {
+			"resolution": {"tarball": "https://pkg.pr.new/@toiroakr/chisel@96beeb0"},
+			"integrity": "sha512-sj9bXchnmXjl8BtMFOFnD5JohM1T0URPnsDETwGkEZ/hKDObXYmTfs4QPOD4FgPqid9tAztn9XJ2ud5oShCpjg==",
+			"version": "0.0.0-preview-96beeb0",
 			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
 			"hasBin": true,
 			"peerDependencies": {
