@@ -1,4 +1,5 @@
-import { dateRepresentationOf, formatDate } from "./date";
+import { valueRepresentationOf, formatDate } from "./date";
+import { parseDecimal } from "./decimal";
 import { getTemporal } from "./temporal";
 import type { FieldMetadata, TailorFieldType } from "#/configure/types/field.types";
 import type { TailorPrincipal } from "#/runtime/types";
@@ -274,14 +275,14 @@ function validateCustomField<T extends TailorFieldType>(args: FieldValidationArg
 
 export function parseInternal<T extends TailorFieldType, Output>(
   args: FieldParseRuntimeArgs<T>,
-  dateParsers: DateParsers = bundledDateParsers,
+  valueParsers: ValueParsers = bundledValueParsers,
 ): StandardSchemaV1.Result<Output> {
   let { value } = args;
   const issues: StandardSchemaV1.Issue[] = [];
   const validationArgs = { ...args, issues };
   const baseValid = validateBaseField(validationArgs);
   if (baseValid) {
-    value = deserializeDates(validationArgs, dateParsers);
+    value = deserializeDates(validationArgs, valueParsers);
     if (issues.length === 0) {
       validateCustomField({ ...validationArgs, value });
     }
@@ -295,9 +296,10 @@ export function parseInternal<T extends TailorFieldType, Output>(
 
 type DateParser = (type: TailorFieldType, text: string) => unknown;
 
-type DateParsers = {
+type ValueParsers = {
   readonly date: DateParser | undefined;
   readonly temporal: DateParser | undefined;
+  readonly decimal: DateParser | undefined;
 };
 
 function rejectLeapSecond(type: TailorFieldType, text: string): void {
@@ -333,11 +335,27 @@ function parseAsTemporal(type: TailorFieldType, text: string): unknown {
   return Temporal.PlainTime.from(text);
 }
 
-const allDateParsers: DateParsers = { date: parseAsDate, temporal: parseAsTemporal };
+function parseAsDecimal(_type: TailorFieldType, text: string): unknown {
+  return parseDecimal(text);
+}
+
+// parseDateFields keeps decimal.js out of bundles that only parse dates, so a decimal
+// field reaching it fails loudly instead of staying a string.
+function rejectDecimal(): never {
+  throw new Error(
+    'Parsing fields declared with as: "decimal" needs parseDecimalFields, exported by "@tailor-platform/sdk/runtime".',
+  );
+}
+
+const allValueParsers: ValueParsers = {
+  date: parseAsDate,
+  temporal: parseAsTemporal,
+  decimal: rejectDecimal,
+};
 
 type MaybeProcessGlobal = { process?: { env: Record<string, string | undefined> } };
 
-const bundledDateParsers: DateParsers = {
+const bundledValueParsers: ValueParsers = {
   date: (globalThis as MaybeProcessGlobal).process?.env.__TAILOR_PLATFORM_BUNDLE_WITHOUT_DATE
     ? undefined
     : parseAsDate,
@@ -345,22 +363,25 @@ const bundledDateParsers: DateParsers = {
     .__TAILOR_PLATFORM_BUNDLE_WITHOUT_TEMPORAL
     ? undefined
     : parseAsTemporal,
+  decimal: (globalThis as MaybeProcessGlobal).process?.env.__TAILOR_PLATFORM_BUNDLE_WITHOUT_DECIMAL
+    ? undefined
+    : parseAsDecimal,
 };
 
 function deserializeDates(
   args: FieldValidationArgs<TailorFieldType>,
-  dateParsers: DateParsers,
+  valueParsers: ValueParsers,
 ): unknown {
   const { field, value, issues, pathArray } = args;
   if (value === null || value === undefined) return value;
   const convert = (item: unknown, itemPath: string[]): unknown => {
     const { type } = field;
-    const as = dateRepresentationOf(type, field._metadata.as);
+    const as = valueRepresentationOf(type, field._metadata.as);
     if (as) {
-      const parse = dateParsers[as];
+      const parse = valueParsers[as];
       if (!parse) {
         throw new Error(
-          `Parsing fields declared with as: "${as}" is not included in this bundle. Parse them with parseDateFields, exported by "@tailor-platform/sdk/runtime".`,
+          `Parsing fields declared with as: "${as}" is not included in this bundle. Parse them with ${as === "decimal" ? "parseDecimalFields" : "parseDateFields"}, exported by "@tailor-platform/sdk/runtime".`,
         );
       }
       try {
@@ -385,7 +406,7 @@ function deserializeDates(
           value: record[key],
           pathArray: itemPath.concat(key),
         },
-        dateParsers,
+        valueParsers,
       );
       if (converted !== record[key]) {
         if (result === record) result = { ...record };
@@ -440,5 +461,22 @@ export function parseDateFields<Output>(
   field: ParsableField<Output>,
   args: FieldParseArgs,
 ): StandardSchemaV1.Result<Output> {
-  return parseInternal({ ...args, field, pathArray: [] }, allDateParsers);
+  return parseInternal({ ...args, field, pathArray: [] }, allValueParsers);
+}
+
+/**
+ * Parse a value like `field.parse`, converting fields declared with `as: "decimal"`, `as: "date"`,
+ * or `as: "temporal"` even in bundles that leave that conversion out of `field.parse`.
+ * @param field - Field defining the value's shape
+ * @param args - Value to parse, with the context data and invoker passed to validators
+ * @returns Validation result with Decimal, Date, and Temporal fields converted
+ */
+export function parseDecimalFields<Output>(
+  field: ParsableField<Output>,
+  args: FieldParseArgs,
+): StandardSchemaV1.Result<Output> {
+  return parseInternal(
+    { ...args, field, pathArray: [] },
+    { ...allValueParsers, decimal: parseAsDecimal },
+  );
 }
