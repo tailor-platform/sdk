@@ -14,7 +14,7 @@ module migrationDeploy {
   type Schema = Table -> Shape
   // The values a table's schema exposes: none, or values valid under a shape whose missing fields
   // expose none. Stored values of a removed field are assumed cleared before its name is reused, as
-  // packages/sdk/docs/services/tailordb/migration.md tells users.
+  // packages/sdk/docs/services/tailordb/migration-operations.md tells users.
   type Records =
     | Empty
     | Holds(Shape)
@@ -279,8 +279,8 @@ module migrationDeploy {
   }
 
   // Post-migration enforces the constraints after the script has written values that meet them
-  // (packages/sdk/docs/services/tailordb/migration.md), so no step gives a table a shape its records
-  // violate.
+  // (packages/sdk/docs/services/tailordb/migration-operations.md), so no step gives a table a shape
+  // its records violate.
   invariant tablesKeepRecords = tables.keys().forall(t => match records.get(t) {
     | Empty => true
     | Holds(r) => keepsRecords(tables.get(t), r)

@@ -128,6 +128,7 @@ describe("generateScriptSkeleton", () => {
     expect(content).toContain("export default async function main()");
     expect(content).toContain("db.transaction().execute(async (trx)");
     expect(content).toContain("Performance and Large Tables");
+    expect(content).toContain("docs/services/tailordb/migration-operations.md");
   });
 
   test("escapes literals so unusual names still produce parseable TypeScript", () => {

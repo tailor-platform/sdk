@@ -137,8 +137,8 @@ excluded from that list.
 files, the migration state of a namespace, or a migration run stops them. Each entry says what
 happened; the next step, where one exists, is in `error.suggestion` and `error.next`. `tailor
 tailordb migration test` deploys the pending migrations to a test workspace, so it can also report
-the `tailor deploy` codes. See [TailorDB Migrations](./services/tailordb/migration.md) for the terms
-used here.
+the `tailor deploy` codes. See [TailorDB Migrations](./services/tailordb/migration.md) and
+[Operating TailorDB Migrations](./services/tailordb/migration-operations.md) for the terms used here.
 
 Migration files, reported by `tailor deploy` and by the `tailor tailordb migration` commands that
 read them:

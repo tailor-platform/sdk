@@ -90,7 +90,7 @@ tailor tailordb truncate User Post --yes
 
 Manage TailorDB schema migrations (beta).
 
-Note: Migration scripts are automatically executed during `tailor deploy`. See [Automatic Migration Execution](../services/tailordb/migration.md#automatic-migration-execution) for details.
+Note: Migration scripts are automatically executed during `tailor deploy`. See [Automatic Migration Execution](../services/tailordb/migration-operations.md#automatic-migration-execution) for details.
 
 **Usage**
 
@@ -357,7 +357,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 Migration scripts are checked across the full migration history, not only the pending migrations that `deploy` checks. Like `deploy`, the command bundles only the pending scripts and checks the machine user that runs them.
 
-**See also:** For migration concepts, configuration, workflow, and troubleshooting, see the [TailorDB Migrations guide](../services/tailordb/migration.md).
+**See also:** For migration concepts, configuration, and workflow, see [TailorDB Migrations](../services/tailordb/migration.md); for testing, [Testing TailorDB Migrations](../services/tailordb/migration-testing.md); and for deployment and troubleshooting, [Operating TailorDB Migrations](../services/tailordb/migration-operations.md).
 
 ### tailordb replication
 
