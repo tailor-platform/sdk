@@ -48,7 +48,6 @@ tailor.d.ts
 !.claude/rules/
 !.claude/skills/
 .claude/skills/*
-!.claude/skills/llm-challenge
 !.claude/skills/docs-check
 !.claude/skills/tailor
 !.claude/skills/e2e-test
@@ -61,4 +60,3 @@ CLAUDE.local.md
 # llm-challenge artifacts
 llm-challenge/results/
 llm-challenge/.cache/
-llm-challenge/.tmp/

@@ -2,21 +2,12 @@
   "name": "llm-challenge",
   "private": true,
   "type": "module",
-  "scripts": {
-    "challenge": "tsx src/cli.ts",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint --type-aware .",
-    "lint:fix": "oxlint --type-aware . --fix"
+  "imports": {
+    "#run": "./run.ts"
   },
-  "devDependencies": {
-    "@types/node": "26.6.11",
-    "eslint-plugin-zod": "5.4.0",
-    "oxlint": "1.95.0",
-    "tsrs": "0.25.0-ts7.1.0-beta",
-    "tsx": "4.23.15",
-    "typescript": "6.0.3",
-    "vitest": "5.1.2"
+  "scripts": {
+    "challenge": "node run.ts",
+    "test": "node --test run.test.ts"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"

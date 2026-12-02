@@ -21,8 +21,7 @@
     "dist",
     "packages",
     "example",
-    "llm-challenge/problems/**/scaffold",
-    "llm-challenge/results",
-    "llm-challenge/.tmp"
+    "llm-challenge/problems",
+    "llm-challenge/results"
   ]
 }
