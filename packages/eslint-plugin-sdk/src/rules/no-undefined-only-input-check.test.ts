@@ -22,6 +22,7 @@ describe("reports an optional input compared with undefined only", () => {
       invalid("({ input }) => { if (undefined === input.note) return 1; }", "note"),
       invalid("(context) => ({ ...(context.input.kind !== undefined && { k: 1 }) })", "kind"),
       invalid("({ input }) => input.tags === undefined ? 0 : 1", "tags"),
+      invalid("({ input }) => input.note !== undefined ? input.note : 'x'", "note"),
       invalid('({ input }) => input.note !== undefined && input.note !== "x"', "note"),
       invalid("({ input }) => input.note !== undefined && input.note > null", "note"),
       invalid(
