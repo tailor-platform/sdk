@@ -1,18 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { afterAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
 const SDK_SRC = join(import.meta.dirname, "..", "..");
-
-const tempDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of tempDirs) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 type App = { name: string; defaultDateRepresentation?: "temporal" | "date" };
 
@@ -33,8 +26,8 @@ export default createResolver({
 `;
 
 function diagnosticsFor(apps: App[], probe: string): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "tailor-date-default-registry-"));
-  tempDirs.push(dir);
+  using project = tempDir("tailor-date-default-registry-");
+  const { dir } = project;
   const rootNames: string[] = [];
   for (const [index, app] of apps.entries()) {
     const appDir = join(dir, "apps", `${index}-${app.name}`);
@@ -49,24 +42,12 @@ function diagnosticsFor(apps: App[], probe: string): string[] {
   writeFileSync(probeFile, probe);
   rootNames.push(resolverFile, probeFile);
 
-  const program = ts.createProgram({
-    rootNames,
-    options: {
-      strict: true,
-      skipLibCheck: true,
-      noEmit: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      paths: {
-        "@tailor-platform/sdk": [join(SDK_SRC, "configure", "index.ts")],
-        "@tailor-platform/sdk/runtime": [join(SDK_SRC, "runtime", "index.ts")],
-      },
+  return typeCheckDiagnostics(rootNames, {
+    paths: {
+      "@tailor-platform/sdk": [join(SDK_SRC, "configure", "index.ts")],
+      "@tailor-platform/sdk/runtime": [join(SDK_SRC, "runtime", "index.ts")],
     },
-  });
-
-  return ts
-    .getPreEmitDiagnostics(program)
+  })
     .filter((diagnostic) => diagnostic.file && diagnostic.file.fileName.startsWith(dir))
     .map(
       (diagnostic) =>

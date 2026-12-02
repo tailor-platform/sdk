@@ -1,23 +1,16 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { afterAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { db } from "#/configure/services/tailordb/schema";
 import { parseTypes } from "#/parser/service/tailordb/index";
+import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 import { toSchemaOutput } from "#/utils/test/internal";
 import { generateContentMappedKyselyTypes } from "./type-processor";
 import type { TailorAnyDBType } from "#/configure/services/tailordb/types";
 
 const SDK_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
-
-const tempDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of tempDirs) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 function tablesOf(namespace: string, type: TailorAnyDBType) {
   const schema = toSchemaOutput(type);
@@ -25,8 +18,8 @@ function tablesOf(namespace: string, type: TailorAnyDBType) {
 }
 
 async function diagnosticsFor(usage: string): Promise<string[]> {
-  const dir = mkdtempSync(join(tmpdir(), "tailor-create-scoped-get-db-"));
-  tempDirs.push(dir);
+  using project = tempDir("tailor-create-scoped-get-db-");
+  const { dir } = project;
   writeFileSync(
     join(dir, "db.ts"),
     await generateContentMappedKyselyTypes(
@@ -46,21 +39,9 @@ async function diagnosticsFor(usage: string): Promise<string[]> {
   const fileName = join(dir, "case.ts");
   writeFileSync(fileName, `import { createScopedGetDB } from "./db";\n${usage}`);
 
-  const program = ts.createProgram({
-    rootNames: [fileName],
-    options: {
-      strict: true,
-      skipLibCheck: true,
-      noEmit: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      paths: { "@tailor-platform/sdk/kysely": [join(SDK_ROOT, "src", "kysely", "index.ts")] },
-    },
-  });
-
-  return ts
-    .getPreEmitDiagnostics(program)
+  return typeCheckDiagnostics([fileName], {
+    paths: { "@tailor-platform/sdk/kysely": [join(SDK_ROOT, "src", "kysely", "index.ts")] },
+  })
     .filter((diagnostic) => diagnostic.file?.fileName === fileName)
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }
