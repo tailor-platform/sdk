@@ -776,7 +776,7 @@ db.table("User", {
 
 #### Sharing a Permission Between Tables
 
-To use one permission for several tables, annotate it with `TailorTypePermission`. The second type argument lists the record fields its conditions read; without it, `record`, `oldRecord`, and `newRecord` operands accept only `id`. Pass `Attributes` as the first type argument, so that `{ user: ... }` operands can use the attributes of your Auth service:
+To use one permission for several tables, annotate it with `TailorTypePermission`. The second type argument lists the record fields its conditions read; without it, `record`, `oldRecord`, and `newRecord` operands accept only `id`. The first type argument is `Attributes`, the attributes of your Auth service that `{ user: ... }` operands can name:
 
 ```typescript
 import { db, type Attributes, type TailorTypePermission } from "@tailor-platform/sdk";

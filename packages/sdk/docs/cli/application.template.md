@@ -63,13 +63,14 @@ a workspace:
 TAILOR_DEPLOY_BUILD_ONLY=true tailor deploy
 ```
 
-`deploy` then loads the configuration and the definition files it names, writes `tailor.d.ts`,
-bundles the functions, and exits without contacting Tailor Platform. It exits non-zero when a
-function cannot be bundled. It does not plan or validate the deploy, does not bundle or check
-migration scripts, and does not run deploy plugins, and references to static website URLs stay
-unresolved in the bundles.
+`deploy` then loads the configuration and the definition files it names, writes `tailor.d.ts` and
+the files that plugins generate, bundles the functions, and exits without changing a workspace. It
+exits non-zero when a definition is invalid or a function cannot be bundled. It does not plan or
+validate the deploy, does not bundle or check migration scripts, and does not run deploy plugins,
+and references to static website URLs stay unresolved in the bundles.
 
-`true`, `t`, `yes`, `y`, `on`, and `1` turn it on. With any other value, `deploy` deploys.
+`true`, `t`, `yes`, `y`, `on`, and `1` turn it on, in any letter case. With any other value,
+`deploy` deploys.
 
 **Workspace Selection:**
 
