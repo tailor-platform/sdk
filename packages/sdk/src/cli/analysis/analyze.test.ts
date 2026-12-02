@@ -163,6 +163,49 @@ describe("analyzeApplication on fixtures", () => {
     ]);
   }, 120_000);
 
+  test("secret reads through the public runtime secretmanager API become edges", async () => {
+    const graph = await analyzeApplication({ configPath: fixture("runtime-secrets") });
+    const reads = graph.edges
+      .filter((e) => e.relation === "readSecret")
+      .map(({ from, to, origin, source }) => ({ from, to, origin, file: source?.file }));
+    expect(reads).toEqual(
+      [
+        ["aliased", "payments/aliased-key"],
+        ["destructured", "payments/destructured-key"],
+        ["named", "payments/api-key"],
+        ["namespace", "payments/namespace-key"],
+        ["renamed", "mail/host"],
+        ["renamed", "mail/token"],
+        ["subpath", "payments/subpath-key"],
+      ].map(([name, secret]) => ({
+        from: `resolver:api/${name}`,
+        to: `secret:${secret}`,
+        origin: "code",
+        file: `resolvers/${name}.ts`,
+      })),
+    );
+    const unresolved = graph.nodes.filter((n) => n.unresolved).map((n) => [n.id, n.unresolved]);
+    expect(unresolved).toEqual([
+      ["resolver:api/dynamic", [{ file: "resolvers/dynamic.ts", line: 9 }]],
+      ["resolver:api/nested", [{ file: "resolvers/nested.ts", line: 11 }]],
+    ]);
+  }, 120_000);
+
+  test("external services stay in the graph with their expose edges", async () => {
+    const graph = await analyzeApplication({ configPath: fixture("external-services") });
+    const ids = new Set(graph.nodes.map((n) => n.id));
+    const exposed = graph.edges.filter((e) => e.relation === "expose").map((e) => e.to);
+    expect(exposed).toEqual(
+      expect.arrayContaining([
+        "auth:corp-auth",
+        "idp:corp-idp",
+        "resolverNamespace:shared-api",
+        "tailordb:shared-db",
+      ]),
+    );
+    expect(exposed.every((id) => ids.has(id))).toBe(true);
+  }, 120_000);
+
   test("an app with no functions and no TailorDB returns just the application node", async () => {
     expect(await analyzeApplication({ configPath: fixture("empty") })).toEqual({
       version: 1,

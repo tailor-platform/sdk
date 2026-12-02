@@ -119,11 +119,25 @@ export function buildConfigGraph(
       : undefined;
   };
 
+  const localServiceIds = new Set([
+    ...application.tailorDBServices.map((service) => nodeId("tailordb", service.namespace)),
+    ...application.resolverServices.map((service) =>
+      nodeId("resolverNamespace", service.namespace),
+    ),
+    ...application.authServices.map((service) => nodeId("auth", service.config.name)),
+    ...application.idpServices.map((idp) => nodeId("idp", idp.name)),
+  ]);
   for (const { Type, Name } of application.subgraphs) {
     const kind = { tailordb: "tailordb", pipeline: "resolverNamespace", idp: "idp", auth: "auth" }[
       Type
     ] as NodeKind | undefined;
-    if (kind !== undefined) addEdge(appId, nodeId(kind, Name), "expose");
+    if (kind === undefined) continue;
+    const id = nodeId(kind, Name);
+    addEdge(appId, id, "expose");
+    if (!localServiceIds.has(id)) {
+      addNode(kind, [Name], { attrs: { external: true } });
+      localServiceIds.add(id);
+    }
   }
   if (auth) addEdge(appId, nodeId("auth", auth.config.name), "auth");
 
@@ -143,9 +157,6 @@ export function buildConfigGraph(
     application.tailorDBServices
       .filter((service) => typeName in service.types)
       .map((service) => service.namespace);
-  for (const namespace of application.externalTailorDBNamespaces) {
-    addNode("tailordb", [namespace], { attrs: { external: true } });
-  }
   for (const service of application.tailorDBServices) {
     const id = addNode("tailordb", [service.namespace], {
       attrs: { gqlOperations: enabledGqlOperations(service.config.gqlOperations) },

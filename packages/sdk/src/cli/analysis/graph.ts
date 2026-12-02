@@ -41,7 +41,11 @@ export interface GraphNode {
   kind: NodeKind;
   name: string;
   parent?: string;
-  /** Kind-specific details; `analyzed: false` marks a function whose code was not bundled, so not scanned. */
+  /**
+   * Kind-specific details; `analyzed: false` marks a function whose code was not bundled, so not
+   * scanned, and `external: true` a TailorDB, resolver namespace, Auth or IdP the application
+   * declares but another application defines.
+   */
   attrs?: Record<string, string | number | boolean>;
   source?: SourceRef;
   /** Functions only: locations of references that could not be resolved. */

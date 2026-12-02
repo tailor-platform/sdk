@@ -238,6 +238,7 @@ function triggerFact(g: GraphIndex, node: GraphNode): string | undefined {
  * @returns The fact, or undefined when the resource has none
  */
 export function cardFact(g: GraphIndex, node: GraphNode): string | undefined {
+  if (node.attrs?.external === true) return "external";
   switch (node.kind) {
     case "application":
       return count(edgesOut(g, node.id, "expose").length, "subgraph");
@@ -259,7 +260,6 @@ export function cardFact(g: GraphIndex, node: GraphNode): string | undefined {
     case "workflow":
       return count(childrenOf(g, node.id, "workflowJob").length, "job");
     case "tailordb":
-      if (node.attrs?.external === true) return "external";
       return `${count(childrenOf(g, node.id, "tailordbType").length, "type")} · direct GraphQL access ${
         directGraphqlAccess(node) ? "on" : "off"
       }`;
@@ -600,6 +600,16 @@ function resourcePanel(g: GraphIndex, node: GraphNode): PanelView {
       section("Used by", neighbours(g, g.incoming.get(node.id) ?? [], "from"), true),
       section("Uses", neighbours(g, g.outgoing.get(node.id) ?? [], "to"), true),
     ),
+    notices:
+      node.attrs?.external === true
+        ? [
+            {
+              tone: "info",
+              title: "Defined outside this project",
+              body: "Its contents are not analyzed.",
+            },
+          ]
+        : [],
   };
 }
 

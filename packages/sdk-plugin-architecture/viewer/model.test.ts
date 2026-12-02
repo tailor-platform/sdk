@@ -552,6 +552,56 @@ describe("buildView", () => {
     ]);
   });
 
+  describe("services defined outside this project", () => {
+    const expose = (to: string): GraphEdge => ({
+      from: "application:shop",
+      to,
+      relation: "expose",
+      origin: "config",
+    });
+    const externals: GraphNode[] = [
+      { id: "resolverNamespace:shared", kind: "resolverNamespace", name: "shared" },
+      { id: "auth:corp-auth", kind: "auth", name: "corp-auth" },
+      { id: "idp:corp-idp", kind: "idp", name: "corp-idp" },
+      { id: "tailordb:shared-db", kind: "tailordb", name: "shared-db" },
+    ].map((node) => ({ ...node, attrs: { external: true } }) as GraphNode);
+    const graph = fixtureGraph({
+      nodes: externals,
+      edges: externals.map((node) => expose(node.id)),
+    });
+
+    test("an external card shows the fact external and is not flagged", () => {
+      const view = buildView(graph, state());
+      for (const { id } of externals) {
+        expect(card(view, id)).toMatchObject({ fact: "external", flagged: false });
+      }
+      expect(view.panel.notices.filter((notice) => notice.tone !== "info")).toEqual([
+        { tone: "ok", title: "All table and secret references were resolved", body: "" },
+      ]);
+    });
+
+    test.each(externals.map((node) => [node.id]))(
+      "the panel of %s says it is defined outside this project",
+      (id) => {
+        const { panel } = buildView(graph, state({ selected: id }));
+        expect(panel.sections).toEqual([
+          {
+            title: "Used by · 1",
+            items: [{ id: "application:shop", label: "shop", note: "Exposes" }],
+          },
+          { title: "Uses · 0", items: [], empty: "None found." },
+        ]);
+        expect(panel.notices).toEqual([
+          {
+            tone: "info",
+            title: "Defined outside this project",
+            body: "Its contents are not analyzed.",
+          },
+        ]);
+      },
+    );
+  });
+
   describe("functions that were not analyzed", () => {
     const notAnalyzed: GraphNode[] = [
       { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },

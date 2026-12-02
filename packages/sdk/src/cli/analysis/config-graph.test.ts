@@ -179,3 +179,36 @@ describe("buildConfigGraph with two Auth services", () => {
     ]);
   });
 });
+
+describe("buildConfigGraph with external services", () => {
+  test("each declared subgraph not defined locally gets an external node and keeps its expose edge", async () => {
+    const dir = path.join(import.meta.dirname, "__test_fixtures__", "external-services");
+    const { config } = await loadConfig(path.join(dir, "tailor.config.ts"));
+    const { application } = await loadApplication({ config });
+    const graph = buildConfigGraph(application, dir);
+
+    const exposed = graph.edges
+      .filter((e) => e.relation === "expose")
+      .map((e) => e.to)
+      .toSorted();
+    expect(exposed).toEqual([
+      "auth:corp-auth",
+      "idp:corp-idp",
+      "resolverNamespace:api",
+      "resolverNamespace:shared-api",
+      "tailordb:shared-db",
+    ]);
+    const external = graph.nodes
+      .filter((n) => n.attrs?.external === true)
+      .map(({ id, kind, name }) => ({ id, kind, name }))
+      .toSorted((a, b) => a.id.localeCompare(b.id));
+    expect(external).toEqual([
+      { id: "auth:corp-auth", kind: "auth", name: "corp-auth" },
+      { id: "idp:corp-idp", kind: "idp", name: "corp-idp" },
+      { id: "resolverNamespace:shared-api", kind: "resolverNamespace", name: "shared-api" },
+      { id: "tailordb:shared-db", kind: "tailordb", name: "shared-db" },
+    ]);
+    expect(graph.nodes.filter((n) => n.id === "tailordb:shared-db")).toHaveLength(1);
+    expect(graph.nodes.find((n) => n.id === "resolverNamespace:api")?.attrs).toBeUndefined();
+  }, 120_000);
+});
