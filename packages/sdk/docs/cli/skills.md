@@ -16,16 +16,16 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 **Commands**
 
-| Command                           | Description                                   |
-| --------------------------------- | --------------------------------------------- |
-| [`skills sync`](#skills-sync)     | Remove and reinstall Tailor SDK agent skills. |
-| [`skills add`](#skills-add)       | Install Tailor SDK agent skills.              |
-| [`skills remove`](#skills-remove) | Remove installed Tailor SDK agent skills.     |
-| [`skills list`](#skills-list)     | List Tailor SDK agent skills.                 |
+| Command                           | Description                                                                                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [`skills sync`](#skills-sync)     | Remove and reinstall Tailor SDK agent skills and update their block in AGENTS.md and an existing CLAUDE.md. |
+| [`skills add`](#skills-add)       | Install Tailor SDK agent skills and point AGENTS.md and an existing CLAUDE.md at the SDK docs.              |
+| [`skills remove`](#skills-remove) | Remove installed Tailor SDK agent skills and their block in AGENTS.md and CLAUDE.md.                        |
+| [`skills list`](#skills-list)     | List Tailor SDK agent skills.                                                                               |
 
 ### skills add
 
-Install Tailor SDK agent skills.
+Install Tailor SDK agent skills and point AGENTS.md and an existing CLAUDE.md at the SDK docs.
 
 **Usage**
 
@@ -55,7 +55,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 ### skills remove
 
-Remove installed Tailor SDK agent skills.
+Remove installed Tailor SDK agent skills and their block in AGENTS.md and CLAUDE.md.
 
 **Usage**
 
@@ -73,7 +73,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 ### skills sync
 
-Remove and reinstall Tailor SDK agent skills.
+Remove and reinstall Tailor SDK agent skills and update their block in AGENTS.md and an existing CLAUDE.md.
 
 **Usage**
 

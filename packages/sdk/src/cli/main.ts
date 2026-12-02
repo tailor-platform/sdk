@@ -37,6 +37,7 @@ import { workspaceCommand } from "./commands/workspace";
 import { initCrashReporting } from "./crashreport";
 import { printNotificationBanner, startNotificationLookup } from "./notification-banner/index";
 import { queryCommand } from "./query";
+import { findSkillsRoot, withAgentsMdBlock } from "./shared/agents-md";
 import {
   commonArgs,
   globalArgsApplied,
@@ -74,6 +75,8 @@ function defaultSkillsRunToAdd(command: AnyCommand): AnyCommand {
   const { run: _run, gracefulShutdown: _gracefulShutdown, ...rest } = command;
   return { ...rest, defaultSubCommand: "add" };
 }
+
+const skillsRoot = findSkillsRoot(process.cwd());
 
 const commandWithSkills = withSkillCommand(
   defineCommand({
@@ -118,6 +121,7 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
   {
     sourceDir: bundledSkillsDir,
     package: packageName,
+    cwd: skillsRoot,
     mode: "copy",
     descriptionAppend: false,
     globalArgs: z.strictObject(commonArgs),
@@ -125,10 +129,11 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
     unknownKeys: "strict",
     descriptions: {
       skills: "Manage Tailor SDK agent skills.",
-      add: "Install Tailor SDK agent skills.",
+      add: "Install Tailor SDK agent skills and point AGENTS.md and an existing CLAUDE.md at the SDK docs.",
       list: "List Tailor SDK agent skills.",
-      remove: "Remove installed Tailor SDK agent skills.",
-      sync: "Remove and reinstall Tailor SDK agent skills.",
+      remove:
+        "Remove installed Tailor SDK agent skills and their block in AGENTS.md and CLAUDE.md.",
+      sync: "Remove and reinstall Tailor SDK agent skills and update their block in AGENTS.md and an existing CLAUDE.md.",
     },
   },
 );
@@ -137,7 +142,11 @@ export const mainCommand = withCompletionCommand({
   ...commandWithSkills,
   subCommands: {
     ...commandWithSkills.subCommands,
-    skills: defaultSkillsRunToAdd(commandWithSkills.subCommands.skills),
+    skills: withAgentsMdBlock(
+      defaultSkillsRunToAdd(commandWithSkills.subCommands.skills),
+      skillsRoot,
+      `${packageName}:${cliName}`,
+    ),
   },
 });
 

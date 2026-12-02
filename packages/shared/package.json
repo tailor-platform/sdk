@@ -6,6 +6,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./agents-md": "./src/agents-md.ts",
     "./color": "./src/color.ts",
     "./global-options": "./src/global-options.ts",
     "./node-builtins": "./src/node-builtins.ts",

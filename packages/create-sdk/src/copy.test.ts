@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { upsertAgentsMdBlock } from "@tailor-platform/shared/agents-md";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { copyProject } from "./copy";
 
@@ -31,12 +32,8 @@ describe("copyProject", () => {
     });
 
     const agents = readFileSync(join(projectDir, "AGENTS.md"), "utf-8");
-    const sdkDir = join(import.meta.dirname, "..", "..", "sdk");
-    const sdkPaths = [...agents.matchAll(/node_modules\/@tailor-platform\/sdk\/([^\s`]+)/g)].map(
-      ([, path]) => path,
-    );
-    expect(sdkPaths).toContain("agent-skills/tailor/SKILL.md");
-    expect(sdkPaths).toContain("docs/");
-    expect(sdkPaths.filter((path) => !existsSync(join(sdkDir, path)))).toEqual([]);
+    expect(agents).toContain("- Check your changes with the scripts in `package.json`.");
+    expect(agents).toContain("node_modules/@tailor-platform/sdk/docs/");
+    expect(upsertAgentsMdBlock(agents), "tailor skills sync leaves it as it is").toBe(agents);
   });
 });
