@@ -82,11 +82,14 @@ describe("analyzeApplication on the example app", () => {
 
   test("output is stable", async () => {
     expect(await analyzeApplication({ configPath: exampleConfigPath })).toEqual(graph);
-    expect(graph).toMatchSnapshot();
   }, 300_000);
 });
 
 describe("analyzeApplication on fixtures", () => {
+  test("the full graph of an app with one resource of each kind", async () => {
+    expect(await analyzeApplication({ configPath: fixture("snapshot") })).toMatchSnapshot();
+  }, 120_000);
+
   test("a CTE name that is not a type is dropped, not unresolved", async () => {
     const graph = await analyzeApplication({ configPath: fixture("code-refs") });
     const reads = graph.edges.filter(
@@ -204,6 +207,14 @@ describe("analyzeApplication on fixtures", () => {
       ]),
     );
     expect(exposed.every((id) => ids.has(id))).toBe(true);
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.from === "application:external-services" &&
+          e.to === "auth:corp-auth" &&
+          e.relation === "auth",
+      ),
+    ).toBe(true);
   }, 120_000);
 
   test("an app with no functions and no TailorDB returns just the application node", async () => {
