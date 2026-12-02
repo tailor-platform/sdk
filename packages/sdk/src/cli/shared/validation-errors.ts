@@ -88,7 +88,7 @@ const DEFINITION_LABELS = {
 } as const satisfies Partial<Record<SdkBrandKind, string>>;
 
 export interface DefinitionErrorParams {
-  /** Brand kind of the exported definition. */
+  /** Kind of definition the loader expected. */
   kind: keyof typeof DEFINITION_LABELS;
   /** Absolute path of the file that exports the definition. */
   file: string;

@@ -717,6 +717,69 @@ describe("service config validation", () => {
       },
       path: ["aiGateways", 0, "authNamespace"],
     },
+    {
+      label: "an Auth service name",
+      serviceConfig: { auth: defineAuth("Main_Auth", { machineUserAttributes: {} }) },
+      path: ["auth", "name"],
+    },
+    ...(
+      [
+        {
+          kind: "OIDC",
+          name: "Google_OIDC",
+          clientID: "client-id",
+          clientSecret: { vaultName: "my-vault", secretKey: "client-secret" },
+          providerURL: "https://accounts.example.com",
+        },
+        { kind: "SAML", name: "Okta_SAML", metadataURL: "https://idp.example.com/metadata" },
+        {
+          kind: "IDToken",
+          name: "Firebase_Token",
+          providerURL: "https://idp.example.com",
+          clientID: "client-id",
+        },
+        { kind: "BuiltInIdP", name: "Builtin_IdP", namespace: "my-idp", clientName: "default" },
+      ] as const
+    ).map((idProvider) => ({
+      label: `an Auth ${idProvider.kind} identity provider name`,
+      serviceConfig: { auth: defineAuth("my-auth", { machineUserAttributes: {}, idProvider }) },
+      path: ["auth", "idProvider", "name"],
+    })),
+    {
+      label: "a machine user name",
+      serviceConfig: {
+        auth: defineAuth("my-auth", { machineUserAttributes: {}, machineUsers: { Admin: {} } }),
+      },
+      path: ["auth", "machineUsers", "Admin"],
+    },
+    {
+      label: "an Auth connection name",
+      serviceConfig: {
+        auth: defineAuth("my-auth", {
+          machineUserAttributes: {},
+          connections: {
+            google_oauth: {
+              type: "oauth2",
+              providerUrl: "https://accounts.example.com",
+              issuerUrl: "https://accounts.example.com",
+              clientId: "client-id",
+              clientSecret: "client-secret",
+            },
+          },
+        }),
+      },
+      path: ["auth", "connections", "google_oauth"],
+    },
+    {
+      label: "an IdP name",
+      serviceConfig: { idp: [defineIdp("Main_IdP", { clients: ["default"] })] },
+      path: ["idp", 0, "name"],
+    },
+    {
+      label: "a static website name",
+      serviceConfig: { staticWebsites: [defineStaticWebSite("My_Site", {})] },
+      path: ["staticWebsites", 0, "name"],
+    },
   ])("names $label the platform rejects", ({ serviceConfig, path }) => {
     const error = defineInvalidApplication(serviceConfig);
 

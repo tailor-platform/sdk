@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { resourceNameSchema } from "#/parser/service/common";
 
 const CustomDomainTransferSchema = z.strictObject({
   domain: z.string().describe("Custom domain to move to another workspace"),
@@ -13,7 +14,9 @@ const CustomDomainEntrySchema = z.union([z.string(), CustomDomainTransferSchema]
 
 // strip unknown keys
 export const StaticWebsiteSchema = z.strictObject({
-  name: z.string().describe("Static website name"),
+  name: resourceNameSchema.describe(
+    "Static website name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   description: z.string().optional().describe("Static website description"),
   allowedIpAddresses: z
     .array(z.string())

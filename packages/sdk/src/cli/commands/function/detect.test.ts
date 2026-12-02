@@ -202,6 +202,22 @@ export default {
       // Should fall through to plain function check, which will also fail
       await expect(detectFunctionType({ filePath })).rejects.toThrow("Could not detect");
     });
+
+    test("detects a function executor whose name the deploy rejects", async () => {
+      const filePath = writeFile(
+        "executor-camel.mjs",
+        `
+export default {
+  name: "userCreated",
+  trigger: { kind: "incomingWebhook" },
+  operation: { kind: "function", body: (args) => {} },
+};
+`,
+      );
+
+      const result = await detectFunctionType({ filePath });
+      expect(result).toEqual({ type: "executor", name: "userCreated" });
+    });
   });
 
   describe("workflow job detection", () => {
@@ -304,6 +320,27 @@ export default {
         });
 
         expect(result.name).toBe("job-a");
+      });
+
+      test("is selected when its name is one the deploy rejects", async () => {
+        const filePath = writeFile(
+          "workflow-main-camel.mjs",
+          `export const processOrder = { name: "processOrder", start: () => {}, body: () => {} };
+export default {
+  name: "my-workflow",
+  mainJob: { name: "processOrder", start: () => {}, body: () => {} },
+  start: () => {},
+};
+`,
+        );
+
+        const result = await detectFunctionType({ filePath, useWorkflowMainJob: true });
+
+        expect(result).toEqual({
+          type: "workflow-job",
+          name: "processOrder",
+          exportName: "processOrder",
+        });
       });
     });
 

@@ -23,7 +23,9 @@ const secretValueSchema = z.strictObject({
 });
 
 export const OIDCSchema = z.strictObject({
-  name: z.string().describe("Identity provider name"),
+  name: resourceNameSchema.describe(
+    "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   kind: z.literal("OIDC"),
   clientID: z.string().describe("OAuth2 client ID"),
   clientSecret: secretValueSchema.describe("OAuth2 client secret"),
@@ -34,7 +36,9 @@ export const OIDCSchema = z.strictObject({
 
 export const SAMLSchema = z
   .strictObject({
-    name: z.string().describe("Identity provider name"),
+    name: resourceNameSchema.describe(
+      "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+    ),
     kind: z.literal("SAML"),
     enableSignRequest: z
       .boolean()
@@ -61,7 +65,9 @@ export const SAMLSchema = z
   }, "Provide either metadataURL or rawMetadata");
 
 export const IDTokenSchema = z.strictObject({
-  name: z.string().describe("Identity provider name"),
+  name: resourceNameSchema.describe(
+    "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   kind: z.literal("IDToken"),
   providerURL: z.string().describe("ID token provider URL"),
   issuerURL: z.string().optional().describe("ID token issuer URL"),
@@ -70,7 +76,9 @@ export const IDTokenSchema = z.strictObject({
 });
 
 export const BuiltinIdPSchema = z.strictObject({
-  name: z.string().describe("Identity provider name"),
+  name: resourceNameSchema.describe(
+    "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   kind: z.literal("BuiltInIdP"),
   namespace: z.string().describe("IdP namespace"),
   clientName: resourceNameSchema.describe("OAuth2 client name in the IdP"),
@@ -293,7 +301,9 @@ const BeforeLoginHookSchema = z.strictObject({
 });
 
 const AuthConfigBaseSchema = z.strictObject({
-  name: z.string().describe("Auth service name"),
+  name: resourceNameSchema.describe(
+    "Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
+  ),
   hooks: z
     .strictObject({
       beforeLogin: BeforeLoginHookSchema.optional().describe("Before login auth hook"),
@@ -301,7 +311,7 @@ const AuthConfigBaseSchema = z.strictObject({
     .optional()
     .describe("Auth hooks"),
   machineUsers: z
-    .record(z.string(), MachineUserSchema)
+    .record(resourceNameSchema, MachineUserSchema)
     .optional()
     .describe("Machine user definitions"),
   oauth2Clients: z
@@ -312,7 +322,7 @@ const AuthConfigBaseSchema = z.strictObject({
   scim: SCIMSchema.optional().describe("SCIM provisioning configuration"),
   tenantProvider: TenantProviderSchema.optional().describe("Multi-tenant provider configuration"),
   connections: z
-    .record(z.string(), AuthConnectionConfigSchema)
+    .record(resourceNameSchema, AuthConnectionConfigSchema)
     .optional()
     .describe("Auth connection definitions for external OAuth2 providers"),
   publishSessionEvents: z.boolean().optional().describe("Enable publishing session events"),

@@ -96,6 +96,26 @@ export default executor;
     ]);
   });
 
+  test("reports an unbranded executor whose name the deploy rejects as DEFINITION_INVALID", async () => {
+    const file = writeExecutor(
+      "unbranded.ts",
+      `
+export default {
+  name: "userCreated",
+  trigger: { kind: "incomingWebhook" },
+  operation: { kind: "function", body: () => {} },
+};
+`,
+    );
+
+    const service = createExecutorService({ config: { files: [file] }, baseDir: process.cwd() });
+    using _logger = silenceLogger("error");
+    await expect(service.loadExecutors()).rejects.toMatchObject({
+      code: "DEFINITION_INVALID",
+      context: { kind: "executor", file, exportName: "default", issues: [{ path: ["name"] }] },
+    });
+  });
+
   test("rejects two files declaring the same executor name", async () => {
     const fileA = writeExecutor("a.ts", executorSource("duplicate"));
     const fileB = writeExecutor("b.ts", executorSource("duplicate"));

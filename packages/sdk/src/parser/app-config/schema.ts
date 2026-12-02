@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { resourceNameSchema } from "#/parser/service/common";
 import { isForbiddenGlobal } from "#/utils/node-builtins";
 import { LOG_LEVELS } from "./log-level";
 
@@ -136,6 +137,8 @@ const appConfigObjectSchema = z.strictObject({
  * configs only need to carry a UUID.
  */
 export const AppConfigSchema = appConfigObjectSchema.superRefine((config, ctx) => {
+  checkNamespaceNames(config, ctx);
+  checkExternalServiceNames(config, ctx);
   for (const field of MOVED_TO_BUILD_OPTIONS) {
     if (config[field] !== undefined && config.buildOptions?.[field] !== undefined) {
       ctx.addIssue({
@@ -156,6 +159,41 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function entriesOf(value: unknown): [string, unknown][] {
   return isRecord(value) ? Object.entries(value) : [];
+}
+
+function checkResourceName(name: unknown, path: PropertyKey[], ctx: z.RefinementCtx): void {
+  for (const issue of resourceNameSchema.safeParse(name).error?.issues ?? []) {
+    ctx.addIssue({ code: "custom", path, message: issue.message });
+  }
+}
+
+interface ServiceEntries {
+  db?: unknown;
+  resolver?: unknown;
+  auth?: unknown;
+  idp?: unknown;
+}
+
+function checkNamespaceNames(config: ServiceEntries, ctx: z.RefinementCtx): void {
+  for (const service of ["db", "resolver"] as const) {
+    for (const [namespace] of entriesOf(config[service])) {
+      checkResourceName(namespace, [service, namespace], ctx);
+    }
+  }
+}
+
+function checkExternalServiceNames(config: ServiceEntries, ctx: z.RefinementCtx): void {
+  const checkExternal = (entry: unknown, path: PropertyKey[]) => {
+    if (isRecord(entry) && entry.external === true) {
+      checkResourceName(entry.name, [...path, "name"], ctx);
+    }
+  };
+  checkExternal(config.auth, ["auth"]);
+  if (Array.isArray(config.idp)) {
+    config.idp.forEach((entry, index) => checkExternal(entry, ["idp", index]));
+  } else {
+    checkExternal(config.idp, ["idp"]);
+  }
 }
 
 function rejectExternal(entry: unknown, path: PropertyKey[], ctx: z.RefinementCtx): void {
@@ -193,6 +231,7 @@ export const AppDefinitionSchema = appConfigObjectSchema
   .omit({ id: true, inlineSourcemap: true, logLevel: true })
   .extend({ db: serviceRecordSchema.optional(), resolver: serviceRecordSchema.optional() })
   .superRefine((config, ctx) => {
+    checkNamespaceNames(config, ctx);
     for (const [namespace, entry] of entriesOf(config.db)) {
       rejectExternal(entry, ["db", namespace], ctx);
     }
@@ -294,6 +333,7 @@ export const WorkspaceConfigSchema = appConfigObjectSchema
     apps: z.record(z.string(), workspaceApplicationSchema),
   })
   .superRefine((config, ctx) => {
+    checkNamespaceNames(config, ctx);
     const rootEnv = config.env ?? {};
     for (const service of ["db", "resolver", "auth", "idp"] as const) {
       for (const [name, entry] of entriesOf(config[service])) {

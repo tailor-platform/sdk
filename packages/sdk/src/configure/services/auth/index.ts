@@ -96,7 +96,7 @@ export type {
  * @template Attributes
  * @template AttributeList
  * @template MachineUserNames
- * @param name - Auth service name
+ * @param name - Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.
  * @param config - Auth service configuration
  * @returns Defined auth service
  */

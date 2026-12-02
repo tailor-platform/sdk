@@ -1,4 +1,5 @@
 import * as path from "pathe";
+import { z } from "zod";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
 import { logger, styles } from "#/cli/shared/logger";
 import { importUserModule } from "#/cli/shared/user-modules";
@@ -20,6 +21,13 @@ export interface CollectedJob {
   /** Explicit `publishEvents` from `createWorkflowJob`, when the job set one. */
   publishEvents?: boolean | undefined;
 }
+
+// Accepts any name, so a definition whose name a deploy rejects is still recognized as one.
+export const AnyNameWorkflowJobSchema = WorkflowJobSchema.extend({ name: z.string() });
+const AnyNameWorkflowSchema = WorkflowSchema.extend({
+  name: z.string(),
+  mainJob: AnyNameWorkflowJobSchema,
+});
 
 function stripRuntimeStart(workflow: unknown): unknown {
   if (
@@ -193,10 +201,14 @@ async function loadFileContent(filePath: string): Promise<{
     for (const [exportName, exportValue] of Object.entries(module)) {
       // Check if it's a workflow (default export)
       if (exportName === "default") {
-        const workflowResult = WorkflowSchema.safeParse(stripRuntimeStart(exportValue));
+        const definition = stripRuntimeStart(exportValue);
+        const workflowResult = WorkflowSchema.safeParse(definition);
         if (workflowResult.success) {
           workflow = workflowResult.data;
-        } else if (isSdkBranded(exportValue, "workflow")) {
+        } else if (
+          isSdkBranded(exportValue, "workflow") ||
+          AnyNameWorkflowSchema.safeParse(definition).success
+        ) {
           throw definitionInvalidError({
             kind: "workflow",
             file: filePath,
@@ -219,7 +231,10 @@ async function loadFileContent(filePath: string): Promise<{
             ? { publishEvents: jobResult.data.publishEvents }
             : {}),
         });
-      } else if (isSdkBranded(exportValue, "workflow-job")) {
+      } else if (
+        isSdkBranded(exportValue, "workflow-job") ||
+        AnyNameWorkflowJobSchema.safeParse(exportValue).success
+      ) {
         throw definitionInvalidError({
           kind: "workflow-job",
           file: filePath,

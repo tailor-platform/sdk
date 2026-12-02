@@ -26,6 +26,7 @@ Configure static website hosting using `defineStaticWebSite()`:
 - **Multiple websites allowed**: You can define multiple static websites in your config file
 - **Configuration location**: Define in `tailor.config.ts` and add to the `staticWebsites` array
 - **Uniqueness**: Website names must be unique across all static websites
+- **Name pattern**: Website names must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit (see [Names](../configuration.md#service-configuration))
 
 ```typescript
 import { defineStaticWebSite, defineConfig } from "@tailor-platform/sdk";
