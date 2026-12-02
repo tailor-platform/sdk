@@ -8,61 +8,39 @@
  */
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, test, expect, aroundAll } from "vitest";
-import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
+import { describe, test, expect, beforeAll } from "vitest";
 import {
   formatMigrationNumber,
   getMigrationFilePath,
-  getMigrationFiles,
 } from "../src/cli/commands/tailordb/migrate/snapshot";
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
-import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli, type CliResult } from "./cli";
-import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
+import { MigrationWorkspace } from "./migration-workspace";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const FIXTURE_DIR = path.join(__dirname, "fixtures", "migration");
-
-const testRunId = Date.now().toString(36);
-const testAppName = `nestedrel-e2e-${testRunId}`;
-const testWorkspaceName = e2eWorkspaceName(testRunId);
-const tailordbName = `nestedreldb-${testRunId}`;
+const SEED_CLI = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../sdk-plugin-seed/bin/cli.mjs",
+);
 
 const PARENT_ID = "60000000-0000-4000-8000-000000000001";
 const SECOND_PARENT_ID = "60000000-0000-4000-8000-000000000002";
 const MISSING_ID = "60000000-0000-4000-8000-0000000000ff";
 
 describe("E2E: relation inside a nested field", { concurrent: false }, () => {
-  let workspaceId: string;
-  let client: OperatorClient;
-  let tempDir: string;
-  let migrationsDir: string;
+  const ws = new MigrationWorkspace("nrel");
+  ws.register();
 
-  function runInTempDir(args: string[], timeoutMs: number, signal: AbortSignal) {
-    return runCli(args, { cwd: tempDir, timeoutMs, signal });
-  }
-
-  function createConfig(): string {
-    const template = fs.readFileSync(path.join(FIXTURE_DIR, "config.template.ts"), "utf-8");
-    const configPath = path.join(tempDir, "tailor.config.ts");
-    fs.writeFileSync(
-      configPath,
-      template
-        .replace(/\{\{APP_NAME\}\}/g, testAppName)
-        .replace(/\{\{TAILORDB_NAME\}\}/g, tailordbName),
-    );
-    return configPath;
-  }
+  beforeAll(() => {
+    fs.mkdirSync(path.join(ws.tempDir, "seed", "data"), { recursive: true });
+    const binDir = path.join(ws.tempDir, "node_modules", ".bin");
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.symlinkSync(SEED_CLI, path.join(binDir, "tailor-seed"));
+  });
 
   function writeOrderType(extraFields = ""): void {
     fs.writeFileSync(
-      path.join(tempDir, "tailordb", "order.ts"),
+      path.join(ws.tempDir, "tailordb", "order.ts"),
       `import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
 import { user } from "./user";
 
@@ -85,7 +63,7 @@ export type order = typeof order;
   function writeLegacyType(withRelation: boolean): void {
     const relation = withRelation ? '.relation({ type: "keyOnly", toward: { table: user } })' : "";
     fs.writeFileSync(
-      path.join(tempDir, "tailordb", "legacy.ts"),
+      path.join(ws.tempDir, "tailordb", "legacy.ts"),
       `import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
 ${withRelation ? 'import { user } from "./user";\n' : ""}
 export const legacy = db.table("Legacy", {
@@ -97,67 +75,16 @@ export type legacy = typeof legacy;
     );
   }
 
-  function latestMigrationNumber(): number {
-    return Math.max(...getMigrationFiles(migrationsDir).map((f) => f.number));
-  }
-
-  aroundAll(async (runSuite) => {
-    const accessToken = await loadAccessToken();
-    client = await initOperatorClient(accessToken);
-    workspaceId = await createTrackedWorkspace(client, testWorkspaceName);
-    process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
-
-    const sdkRoot = path.resolve(__dirname, "..");
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "nestedrel-e2e-"));
-    trackTempDir(tempDir);
-    migrationsDir = path.join(tempDir, "migrations");
-
-    fs.mkdirSync(path.join(tempDir, "tailordb"), { recursive: true });
-    fs.mkdirSync(migrationsDir, { recursive: true });
-    fs.copyFileSync(
-      path.join(FIXTURE_DIR, "tailordb", "user.ts"),
-      path.join(tempDir, "tailordb", "user.ts"),
-    );
-    const generatedDir = path.join(tempDir, "generated");
-    fs.mkdirSync(generatedDir, { recursive: true });
-    fs.copyFileSync(
-      path.join(FIXTURE_DIR, "generated", "tailordb.ts"),
-      path.join(generatedDir, "tailordb.ts"),
-    );
-    fs.mkdirSync(path.join(tempDir, "seed", "data"), { recursive: true });
-    fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }));
-
-    const nodeModulesDir = path.join(tempDir, "node_modules");
-    linkSdk(tempDir);
-    fs.mkdirSync(path.join(nodeModulesDir, ".bin"), { recursive: true });
-    fs.symlinkSync(
-      path.resolve(sdkRoot, "..", "sdk-plugin-seed", "bin", "cli.mjs"),
-      path.join(nodeModulesDir, ".bin", "tailor-seed"),
-    );
-
-    await runSuite();
-  }, 300000);
-
   test(
     "stores the foreign key on the inner fields of a nested field",
     async ({ signal }) => {
       writeOrderType();
-      const configPath = createConfig();
+      await ws.runGenerate(signal);
+      await ws.runDeploy(signal);
 
-      await runInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
-      await runInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.deploy,
-        signal,
-      );
-
-      const resp = await client.getTailorDBType({
-        workspaceId,
-        namespaceName: tailordbName,
+      const resp = await ws.client.getTailorDBType({
+        workspaceId: ws.workspaceId,
+        namespaceName: ws.tailordbName,
         tailordbTypeName: "Order",
       });
       const fields = resp.tailordbType?.schema?.fields;
@@ -181,31 +108,21 @@ export type legacy = typeof legacy;
     signal: AbortSignal,
   ): Promise<CliResult> {
     writeOrderType(extraFields);
-    const configPath = createConfig();
-    await runInTempDir(
-      ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-      CLI_BUDGET_MS.local,
-      signal,
-    );
-    const migrationNumber = latestMigrationNumber();
-    await runInTempDir(
+    await ws.runGenerate(signal);
+    const migrationNumber = ws.latestMigrationNumber();
+    await runCli(
       [
         "tailordb",
         "migration",
         "script",
         formatMigrationNumber(migrationNumber),
         "--config",
-        configPath,
+        ws.createConfig(),
       ],
-      CLI_BUDGET_MS.local,
-      signal,
+      { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
     );
-    fs.writeFileSync(getMigrationFilePath(migrationsDir, migrationNumber, "migrate"), script);
-    return runInTempDir(
-      ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-      CLI_BUDGET_MS.migratingDeploy,
-      signal,
-    );
+    ws.overwriteMigrationScript(migrationNumber, script);
+    return ws.runDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
   }
 
   // A rejected write aborts the transaction, so each rejection runs in a migration of its own,
@@ -314,9 +231,9 @@ export async function main(trx: Transaction): Promise<void> {
       );
 
       expect(deploy.exitCode).toBe(0);
-      const resp = await client.getTailorDBType({
-        workspaceId,
-        namespaceName: tailordbName,
+      const resp = await ws.client.getTailorDBType({
+        workspaceId: ws.workspaceId,
+        namespaceName: ws.tailordbName,
         tailordbTypeName: "Legacy",
       });
       expect(resp.tailordbType?.schema?.fields.info?.fields.ownerID?.foreignKey).toBe(true);
@@ -399,10 +316,10 @@ export async function main(trx: Transaction): Promise<void> {
 
   function writeNodeType(tableName: "Node" | "Vertex"): void {
     const other = tableName === "Node" ? "vertex" : "node";
-    fs.rmSync(path.join(tempDir, "tailordb", `${other}.ts`), { force: true });
+    fs.rmSync(path.join(ws.tempDir, "tailordb", `${other}.ts`), { force: true });
     const exportName = tableName.toLowerCase();
     fs.writeFileSync(
-      path.join(tempDir, "tailordb", `${exportName}.ts`),
+      path.join(ws.tempDir, "tailordb", `${exportName}.ts`),
       `import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
 
 export const ${exportName} = db.table("${tableName}", {
@@ -460,9 +377,9 @@ export async function main(trx: Transaction): Promise<void> {
       );
 
       expect(deploy.exitCode).toBe(0);
-      const resp = await client.getTailorDBType({
-        workspaceId,
-        namespaceName: tailordbName,
+      const resp = await ws.client.getTailorDBType({
+        workspaceId: ws.workspaceId,
+        namespaceName: ws.tailordbName,
         tailordbTypeName: "Node",
       });
       const fields = resp.tailordbType?.schema?.fields;
@@ -510,32 +427,14 @@ export async function main(trx: Transaction): Promise<void> {
     "copies rows whose nested values point at their own table when the table is renamed",
     async ({ signal }) => {
       writeNodeType("Vertex");
-      const configPath = createConfig();
-      await runInTempDir(
-        [
-          "tailordb",
-          "migration",
-          "generate",
-          "--config",
-          configPath,
-          "--yes",
-          "--rename",
-          "Node:Vertex",
-        ],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
+      await ws.runGenerate(signal, ["--rename", "Node:Vertex"]);
       const script = fs.readFileSync(
-        getMigrationFilePath(migrationsDir, latestMigrationNumber(), "migrate"),
+        getMigrationFilePath(ws.migrationsDir, ws.latestMigrationNumber(), "migrate"),
         "utf-8",
       );
       expect(script).toContain("clearNestedReferences");
 
-      const deploy = await runInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.migratingDeploy,
-        signal,
-      );
+      const deploy = await ws.runDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
       expect(deploy.exitCode).toBe(0);
 
       const readBack = await migrateWithScript(
@@ -601,15 +500,21 @@ export async function main(trx: Transaction): Promise<void> {
         { id: SEED_ROOT_ID, parentID: null, info: null, links: [] },
       ];
       fs.writeFileSync(
-        path.join(tempDir, "seed", "data", "Vertex.jsonl"),
+        path.join(ws.tempDir, "seed", "data", "Vertex.jsonl"),
         rows.map((row) => JSON.stringify(row)).join("\n") + "\n",
       );
-      const configPath = createConfig();
 
-      await runInTempDir(
-        ["seed", "apply", "Vertex", "--config", configPath, "--workspace-id", workspaceId],
-        CLI_BUDGET_MS.deploy,
-        signal,
+      await runCli(
+        [
+          "seed",
+          "apply",
+          "Vertex",
+          "--config",
+          ws.createConfig(),
+          "--workspace-id",
+          ws.workspaceId,
+        ],
+        { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.deploy, signal },
       );
 
       const readBack = await migrateWithScript(

@@ -41,8 +41,6 @@ const BASE_USER_FIELDS = ["name: db.string()", "email: db.string().unique()"];
 
 const MACHINE_USER = "migration-executor";
 
-let scriptCount = 0;
-
 /**
  * Merge the steps of a generated migrate.ts into one step running the same functions in order.
  * Each step of a migration runs as its own Platform job.
@@ -63,57 +61,6 @@ export function mergeStepsIntoOne(script: string): string {
   );
 }
 
-/** Where and how {@link runTailorDBScript} runs its script. */
-export interface TailorDBScriptOptions {
-  /** Fixture directory holding the config and the `@tailor-platform/sdk` link */
-  cwd: string;
-  configPath: string;
-  workspaceId: string;
-  namespace: string;
-  /** Statements run with `db`, a Kysely instance on the namespace; a returned value must be JSON */
-  body: string;
-  signal: AbortSignal | undefined;
-}
-
-/**
- * Run statements against a TailorDB namespace with `tailor function run`.
- * @param options - Fixture directory, target namespace, statements, and the calling test's signal
- * @returns The value the statements return
- */
-export async function runTailorDBScript(options: TailorDBScriptOptions): Promise<unknown> {
-  const scriptPath = path.join(options.cwd, "scripts", `script-${++scriptCount}.ts`);
-  fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
-  fs.writeFileSync(
-    scriptPath,
-    `import { Kysely, TailordbDialect } from "@tailor-platform/sdk/kysely";
-
-export default async function main() {
-  const db = new Kysely<any>({
-    dialect: new TailordbDialect(new tailordb.Client({ namespace: ${JSON.stringify(options.namespace)} })),
-  });
-${options.body}
-}
-`,
-  );
-  const result = await runCli(
-    [
-      "function",
-      "run",
-      scriptPath,
-      "--config",
-      options.configPath,
-      "--workspace-id",
-      options.workspaceId,
-      "--machine-user",
-      MACHINE_USER,
-      "--json",
-    ],
-    { cwd: options.cwd, timeoutMs: CLI_BUDGET_MS.script, signal: options.signal },
-  );
-  const { result: returned } = JSON.parse(result.stdout) as { result?: string };
-  return returned ? JSON.parse(returned) : undefined;
-}
-
 /**
  * A workspace, fixture directory and TailorDB namespace owned by one migration test file.
  * Each file creates its own so files can run in parallel.
@@ -125,6 +72,7 @@ export class MigrationWorkspace {
   readonly tailordbName: string;
   readonly workspaceName: string;
   private readonly appName: string;
+  private scriptCount = 0;
 
   /**
    * @param suffix - Distinguishes this file's workspace and namespace from the other migration files
@@ -164,13 +112,6 @@ export class MigrationWorkspace {
     fs.copyFileSync(
       path.join(FIXTURE_DIR, "tailordb", "user.ts"),
       path.join(destTailordb, "user.ts"),
-    );
-
-    const destGenerated = path.join(this.tempDir, "generated");
-    fs.mkdirSync(destGenerated, { recursive: true });
-    fs.copyFileSync(
-      path.join(FIXTURE_DIR, "generated", "tailordb.ts"),
-      path.join(destGenerated, "tailordb.ts"),
     );
 
     fs.mkdirSync(this.migrationsDir, { recursive: true });
@@ -259,11 +200,33 @@ export type user = typeof user;
   }
 
   /**
+   * @returns The highest migration number in the migrations directory
+   */
+  latestMigrationNumber(): number {
+    return Math.max(...getMigrationFiles(this.migrationsDir).map((file) => file.number));
+  }
+
+  /**
    * Run the generate CLI command via subprocess
    * @param signal - The calling test's signal
+   * @param extraArgs - Arguments appended to the command, e.g. `--rename`
    */
-  async runGenerate(signal: AbortSignal | undefined): Promise<void> {
-    await runCli(["tailordb", "migration", "generate", "--config", this.createConfig(), "--yes"], {
+  async runGenerate(signal: AbortSignal | undefined, extraArgs: string[] = []): Promise<void> {
+    await runCli([...this.generateArgs(), ...extraArgs], {
+      cwd: this.tempDir,
+      timeoutMs: CLI_BUDGET_MS.local,
+      signal,
+    });
+  }
+
+  /**
+   * Run the generate CLI command, returning the result instead of throwing so callers
+   * can assert on an expected failure.
+   * @param signal - The calling test's signal
+   * @returns Whether generate succeeded and its combined output
+   */
+  tryGenerate(signal: AbortSignal | undefined): Promise<CliResult> {
+    return tryCli(this.generateArgs(), {
       cwd: this.tempDir,
       timeoutMs: CLI_BUDGET_MS.local,
       signal,
@@ -273,13 +236,14 @@ export type user = typeof user;
   /**
    * Run the deploy CLI command via subprocess
    * @param signal - The calling test's signal
+   * @param timeoutMs - Budget for the deploy
+   * @returns The finished deploy's result
    */
-  async runDeploy(signal: AbortSignal | undefined): Promise<void> {
-    await runCli(this.deployArgs(), {
-      cwd: this.tempDir,
-      timeoutMs: CLI_BUDGET_MS.deploy,
-      signal,
-    });
+  runDeploy(
+    signal: AbortSignal | undefined,
+    timeoutMs: number = CLI_BUDGET_MS.deploy,
+  ): Promise<CliResult> {
+    return runCli(this.deployArgs(), { cwd: this.tempDir, timeoutMs, signal });
   }
 
   /**
@@ -287,31 +251,58 @@ export type user = typeof user;
    * can assert on an expected failure. A deploy killed for exceeding its budget still
    * rejects: it did not fail, it was interrupted.
    * @param signal - The calling test's signal
+   * @param timeoutMs - Budget for the deploy
    * @returns Whether deploy succeeded and its combined output
    */
-  tryDeploy(signal: AbortSignal | undefined): Promise<CliResult> {
-    return tryCli(this.deployArgs(), {
-      cwd: this.tempDir,
-      timeoutMs: CLI_BUDGET_MS.deploy,
-      signal,
-    });
+  tryDeploy(
+    signal: AbortSignal | undefined,
+    timeoutMs: number = CLI_BUDGET_MS.deploy,
+  ): Promise<CliResult> {
+    return tryCli(this.deployArgs(), { cwd: this.tempDir, timeoutMs, signal });
   }
 
   /**
-   * Run statements against this file's namespace; see {@link runTailorDBScript}.
+   * Run statements against this file's namespace with `tailor function run`.
    * @param body - Statements run with `db`; a returned value must be JSON
    * @param signal - The calling test's signal
    * @returns The value the statements return
    */
-  runTailorDBScript(body: string, signal: AbortSignal | undefined): Promise<unknown> {
-    return runTailorDBScript({
-      cwd: this.tempDir,
-      configPath: this.createConfig(),
-      workspaceId: this.workspaceId,
-      namespace: this.tailordbName,
-      body,
-      signal,
-    });
+  async runTailorDBScript(body: string, signal: AbortSignal | undefined): Promise<unknown> {
+    const scriptPath = path.join(this.tempDir, "scripts", `script-${++this.scriptCount}.ts`);
+    fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
+    fs.writeFileSync(
+      scriptPath,
+      `import { Kysely, TailordbDialect } from "@tailor-platform/sdk/kysely";
+
+export default async function main() {
+  const db = new Kysely<any>({
+    dialect: new TailordbDialect(new tailordb.Client({ namespace: ${JSON.stringify(this.tailordbName)} })),
+  });
+${body}
+}
+`,
+    );
+    const result = await runCli(
+      [
+        "function",
+        "run",
+        scriptPath,
+        "--config",
+        this.createConfig(),
+        "--workspace-id",
+        this.workspaceId,
+        "--machine-user",
+        MACHINE_USER,
+        "--json",
+      ],
+      { cwd: this.tempDir, timeoutMs: CLI_BUDGET_MS.script, signal },
+    );
+    const { result: returned } = JSON.parse(result.stdout) as { result?: string };
+    return returned ? JSON.parse(returned) : undefined;
+  }
+
+  private generateArgs(): string[] {
+    return ["tailordb", "migration", "generate", "--config", this.createConfig(), "--yes"];
   }
 
   private deployArgs(): string[] {

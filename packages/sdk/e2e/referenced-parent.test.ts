@@ -15,7 +15,6 @@ import { describe, test, expect } from "vitest";
 import {
   formatMigrationNumber,
   getMigrationFilePath,
-  getMigrationFiles,
 } from "../src/cli/commands/tailordb/migrate/snapshot";
 import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
@@ -59,10 +58,6 @@ ${markerFields}}).permission(unsafeAllowAllTypePermission).gqlPermission(unsafeA
 export type order = typeof order;
 `,
     );
-  }
-
-  function latestMigrationNumber(): number {
-    return Math.max(...getMigrationFiles(ws.migrationsDir).map((f) => f.number));
   }
 
   function parentAndOrder(order: string, email: string): string {
@@ -120,7 +115,7 @@ ${setup}
     markerCount += 1;
     writeOrderType(markerCount);
     await ws.runGenerate(signal);
-    const migrationNumber = latestMigrationNumber();
+    const migrationNumber = ws.latestMigrationNumber();
     await runCli(
       [
         "tailordb",

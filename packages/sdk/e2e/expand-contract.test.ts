@@ -8,61 +8,22 @@
  */
 
 import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { describe, test, expect, aroundAll } from "vitest";
-import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
+import { describe, test, expect } from "vitest";
 import {
   getMigrationFilePath,
   getMigrationFiles,
   loadDiff,
   reconstructSnapshotFromMigrations,
 } from "../src/cli/commands/tailordb/migrate/snapshot";
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
-import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
-import { CLI_BUDGET_MS, cliTestTimeout, runCli, tryCli } from "./cli";
-import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
-import { mergeStepsIntoOne, runTailorDBScript } from "./migration-workspace";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const FIXTURE_DIR = path.join(__dirname, "fixtures", "migration");
-
-const testRunId = Date.now().toString(36);
-const testAppName = `expand-e2e-${testRunId}`;
-const testWorkspaceName = e2eWorkspaceName(testRunId);
-const tailordbName = `expanddb-${testRunId}`;
+import { CLI_BUDGET_MS, cliTestTimeout, tryCli } from "./cli";
+import { mergeStepsIntoOne, MigrationWorkspace } from "./migration-workspace";
 
 const FIRST_ID = "40000000-0000-4000-8000-000000000001";
 const SECOND_ID = "40000000-0000-4000-8000-000000000002";
 
 describe("E2E: TailorDB expand-contract field type change", { concurrent: false }, () => {
-  let workspaceId: string;
-  let client: OperatorClient;
-  let tempDir: string;
-  let migrationsDir: string;
-
-  function runInTempDir(args: string[], timeoutMs: number, signal: AbortSignal) {
-    return runCli(args, { cwd: tempDir, timeoutMs, signal });
-  }
-
-  function tryInTempDir(args: string[], timeoutMs: number, signal: AbortSignal) {
-    return tryCli(args, { cwd: tempDir, timeoutMs, signal });
-  }
-
-  function runTailorDBScriptInTempDir(body: string, signal: AbortSignal) {
-    return runTailorDBScript({
-      cwd: tempDir,
-      configPath: createConfig(),
-      workspaceId,
-      namespace: tailordbName,
-      body,
-      signal,
-    });
-  }
+  const ws = new MigrationWorkspace("expand");
+  ws.register();
 
   /**
    * Locate the generated conversion script by its contents, so the assertions
@@ -70,88 +31,27 @@ describe("E2E: TailorDB expand-contract field type change", { concurrent: false 
    * @returns Path to the migration script holding the conversion
    */
   function conversionScriptPath(): string {
-    for (const file of getMigrationFiles(migrationsDir)) {
+    for (const file of getMigrationFiles(ws.migrationsDir)) {
       if (file.type !== "diff") continue;
-      const migratePath = getMigrationFilePath(migrationsDir, file.number, "migrate");
+      const migratePath = getMigrationFilePath(ws.migrationsDir, file.number, "migrate");
       if (!fs.existsSync(migratePath)) continue;
       if (fs.readFileSync(migratePath, "utf8").includes("convertedValue")) return migratePath;
     }
     throw new Error("No generated conversion script found");
   }
 
-  function createConfig(): string {
-    const template = fs.readFileSync(path.join(FIXTURE_DIR, "config.template.ts"), "utf-8");
-    const configPath = path.join(tempDir, "tailor.config.ts");
-    fs.writeFileSync(
-      configPath,
-      template
-        .replace(/\{\{APP_NAME\}\}/g, testAppName)
-        .replace(/\{\{TAILORDB_NAME\}\}/g, tailordbName),
-    );
-    return configPath;
+  function updateTypeFile(priceType: string, tagsType: string, extraFields: string[] = []): void {
+    ws.writeUserTable([`price: ${priceType}`, `tags: ${tagsType}`, ...extraFields]);
   }
-
-  function updateTypeFile(priceType: string, tagsType: string, extraFields = ""): void {
-    fs.writeFileSync(
-      path.join(tempDir, "tailordb", "user.ts"),
-      `import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
-
-export const user = db.table("User", {
-  name: db.string(),
-  email: db.string().unique(),
-  price: ${priceType},
-  tags: ${tagsType},
-${extraFields}}).permission(unsafeAllowAllTypePermission).gqlPermission(unsafeAllowAllGqlPermission);
-
-export type user = typeof user;
-`,
-    );
-  }
-
-  aroundAll(async (runSuite) => {
-    const accessToken = await loadAccessToken();
-    client = await initOperatorClient(accessToken);
-    workspaceId = await createTrackedWorkspace(client, testWorkspaceName);
-    process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
-
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "expand-e2e-"));
-    trackTempDir(tempDir);
-    migrationsDir = path.join(tempDir, "migrations");
-
-    fs.mkdirSync(path.join(tempDir, "tailordb"), { recursive: true });
-    fs.mkdirSync(migrationsDir, { recursive: true });
-    const generatedDir = path.join(tempDir, "generated");
-    fs.mkdirSync(generatedDir, { recursive: true });
-    fs.copyFileSync(
-      path.join(FIXTURE_DIR, "generated", "tailordb.ts"),
-      path.join(generatedDir, "tailordb.ts"),
-    );
-    fs.mkdirSync(path.join(tempDir, "seed", "data"), { recursive: true });
-    fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }));
-
-    linkSdk(tempDir);
-
-    await runSuite();
-  }, 300000);
 
   test(
     "seeds integer values under the original type",
     async ({ signal }) => {
       updateTypeFile("db.int()", "db.string()");
-      const configPath = createConfig();
+      await ws.runGenerate(signal);
+      await ws.runDeploy(signal);
 
-      await runInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
-      await runInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.deploy,
-        signal,
-      );
-
-      await runTailorDBScriptInTempDir(
+      await ws.runTailorDBScript(
         `  await db
     .insertInto("User")
     .values([
@@ -163,7 +63,7 @@ export type user = typeof user;
       );
 
       expect(
-        reconstructSnapshotFromMigrations(migrationsDir)?.tables.User?.fields.price?.type,
+        reconstructSnapshotFromMigrations(ws.migrationsDir)?.tables.User?.fields.price?.type,
       ).toBe("integer");
     },
     cliTestTimeout(CLI_BUDGET_MS.local, CLI_BUDGET_MS.deploy, CLI_BUDGET_MS.script),
@@ -173,13 +73,7 @@ export type user = typeof user;
     "rejects the type change until the conversion is requested",
     async ({ signal }) => {
       updateTypeFile("db.bool()", "db.string({ array: true })");
-      const configPath = createConfig();
-
-      const result = await tryInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
+      const result = await ws.tryGenerate(signal);
 
       expect(result.ok).toBe(false);
       expect(result.output).toContain("Unsupported schema changes detected");
@@ -190,24 +84,12 @@ export type user = typeof user;
   test(
     "marks the generated conversion as needing review",
     async ({ signal }) => {
-      const configPath = createConfig();
-
-      await runInTempDir(
-        [
-          "tailordb",
-          "migration",
-          "generate",
-          "--config",
-          configPath,
-          "--yes",
-          "--expand-contract",
-          "User.price",
-          "--expand-contract",
-          "User.tags",
-        ],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
+      await ws.runGenerate(signal, [
+        "--expand-contract",
+        "User.price",
+        "--expand-contract",
+        "User.tags",
+      ]);
 
       const script = fs.readFileSync(conversionScriptPath(), "utf8");
       // The array conversion is mechanical, so only the price conversion asks for review.
@@ -220,12 +102,9 @@ export type user = typeof user;
   test(
     "reports the unreviewed conversion through migration validate",
     async ({ signal }) => {
-      const configPath = createConfig();
-
-      const result = await tryInTempDir(
-        ["tailordb", "migration", "validate", "--config", configPath],
-        CLI_BUDGET_MS.local,
-        signal,
+      const result = await tryCli(
+        ["tailordb", "migration", "validate", "--config", ws.createConfig()],
+        { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
       );
 
       expect(result.ok).toBe(false);
@@ -237,7 +116,6 @@ export type user = typeof user;
   test(
     "carries the values across when the conversion is filled in",
     async ({ signal }) => {
-      const configPath = createConfig();
       const migratePath = conversionScriptPath();
       const reviewed = fs
         .readFileSync(migratePath, "utf8")
@@ -248,11 +126,7 @@ export type user = typeof user;
       expect(reviewed).not.toMatch(/\bTODO\(/);
       fs.writeFileSync(migratePath, mergeStepsIntoOne(reviewed));
 
-      await runInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.migratingDeploy,
-        signal,
-      );
+      await ws.runDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
     },
     cliTestTimeout(CLI_BUDGET_MS.migratingDeploy),
   );
@@ -260,7 +134,7 @@ export type user = typeof user;
   test(
     "reads every row back through the new type",
     async ({ signal }) => {
-      const rows = (await runTailorDBScriptInTempDir(
+      const rows = (await ws.runTailorDBScript(
         `  return await db.selectFrom("User").selectAll().orderBy("id", "asc").execute();`,
         signal,
       )) as Record<string, unknown>[];
@@ -278,7 +152,7 @@ export type user = typeof user;
   );
 
   test("replays local history to the declared schema", () => {
-    const replayed = reconstructSnapshotFromMigrations(migrationsDir);
+    const replayed = reconstructSnapshotFromMigrations(ws.migrationsDir);
 
     expect(replayed?.tables.User?.fields.price?.type).toBe("boolean");
     expect(replayed?.tables.User?.fields.priceMigrate).toBeUndefined();
@@ -291,21 +165,13 @@ export type user = typeof user;
   test(
     "generates the next migration on top of the finished conversion",
     async ({ signal }) => {
-      updateTypeFile(
-        "db.bool()",
-        "db.string({ array: true })",
-        "  note: db.string({ optional: true }),\n",
-      );
-      const configPath = createConfig();
+      updateTypeFile("db.bool()", "db.string({ array: true })", [
+        "note: db.string({ optional: true })",
+      ]);
+      await ws.runGenerate(signal);
 
-      await runInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
-
-      const latest = Math.max(...getMigrationFiles(migrationsDir).map((f) => f.number));
-      expect(loadDiff(getMigrationFilePath(migrationsDir, latest, "diff")).changes).toEqual([
+      const latest = ws.latestMigrationNumber();
+      expect(loadDiff(getMigrationFilePath(ws.migrationsDir, latest, "diff")).changes).toEqual([
         expect.objectContaining({ kind: "field_added", fieldName: "note" }),
       ]);
     },
