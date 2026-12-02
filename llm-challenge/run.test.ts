@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import {
   CLAUDE_CODE_VERSION,
   collectOutput,
@@ -241,41 +242,66 @@ const options = parse("tool-library", "--overlay", "/overlay", "--max-seconds", 
 
 async function challenge(
   t: TestContext,
-  { fail = () => false, session = true }: { fail?: (line: string) => boolean; session?: boolean },
+  {
+    fail = () => false,
+    session = true,
+    with: runOptions = options,
+    solverExitCode = 0,
+    solverMs = 0,
+  }: {
+    fail?: (line: string) => boolean;
+    session?: boolean;
+    with?: typeof options;
+    solverExitCode?: number;
+    solverMs?: number;
+  },
 ) {
   const results = path.join(await temporaryDirectory(t), "results");
-  const steps: { line: string; tokenSent: boolean; input: string }[] = [];
-  const record = await runChallenge(options, {
+  const steps: {
+    line: string;
+    tokenSent: boolean;
+    input: string;
+    uninterruptible: boolean;
+  }[] = [];
+  const record = await runChallenge(runOptions, {
     token: secret,
     results,
     pack: async () => ({ commit: "abc", tarball: "/sdk.tgz" }),
-    run: async (command, args, { env, input, allowFailure } = {}) => {
+    run: async (command, args, { env, input, allowFailure, uninterruptible = false } = {}) => {
       const line = [command, ...args]
         .join(" ")
-        .replaceAll(/llm-challenge-tool-library-\S+?(?=[: ]|$)/g, "C");
+        .replaceAll(/llm-challenge-tool-library-\S+?(?=[: ]|$)/g, "C")
+        .replaceAll(import.meta.dirname, "ROOT")
+        .replaceAll(/\S+\/\.staging-[^/]+/g, "STAGING");
       steps.push({
         line,
         tokenSent: JSON.stringify(env ?? {}).includes(secret),
         input: String(input ?? ""),
+        uninterruptible,
       });
       if (fail(line)) {
         if (allowFailure) return { exitCode: 1, stdout: "", stderr: "" };
         throw new Error(`failed with ${secret}`);
       }
-      const from = /^docker cp C:(\S+) (.+)$/.exec(line);
-      if (from?.[1] === "/home/node/.claude/projects") {
+      const from = /^docker cp C:(\S+) /.exec(line)?.[1];
+      const to = args.at(-1)!;
+      if (from === "/home/node/.claude/projects") {
         if (!session) throw new Error("no session");
-        await mkdir(from[2]!);
-        await writeFile(path.join(from[2]!, "s.jsonl"), secret);
+        await mkdir(to);
+        await writeFile(path.join(to, "s.jsonl"), secret);
       }
-      if (from?.[1] === "/home/node/out") {
-        await mkdir(from[2]!);
+      if (from === "/home/node/out") {
+        await mkdir(to);
         await writeFile(
-          path.join(from[2]!, "stream.jsonl"),
+          path.join(to, "stream.jsonl"),
           JSON.stringify({ type: "result", num_turns: 3 }),
         );
       }
-      if (from?.[1] === "/workspace") await mkdir(from[2]!);
+      if (from === "/workspace") await mkdir(to);
+      if (line.includes(" claude -p ")) {
+        await setTimeout(solverMs);
+        return { exitCode: solverExitCode, stdout: "", stderr: "" };
+      }
       return { exitCode: 0, stdout: "", stderr: "" };
     },
   });
@@ -289,25 +315,31 @@ async function challenge(
 test("runs the problem, sends the token to the solver alone, and removes the container", async (t) => {
   const { record, steps, lines, directory } = await challenge(t, {});
 
-  const step = (pattern: RegExp) => lines.findIndex((line) => pattern.test(line));
-  const order = [
-    step(/^docker build /),
-    step(/^docker run --detach --init --name C llm-challenge sleep infinity$/),
-    step(/^docker cp \S+\/problems\/tool-library\/workspace\/\. C:\/workspace\/$/),
-    step(/git clean/),
-    step(/^docker cp \/overlay\/\. C:\/workspace\/$/),
-    step(/^docker cp \/sdk\.tgz C:\/workspace\/tailor-platform-sdk\.tgz$/),
-    step(/pnpm install/),
-    step(/ claude -p /),
-    step(/^docker cp \S+\/check\.sh C:\/tmp\/check\.sh$/),
-    step(/ timeout --kill-after=30 900 sh -c sh \/tmp\/check\.sh /),
-    step(/rm -rf \/workspace\/node_modules$/),
-    step(/^docker cp C:\/home\/node\/\.claude\/projects /),
-  ];
-  assert.ok(!order.includes(-1), `missing step: ${order.join(" ")}`);
+  const chown = "docker exec --user root C chown -R node:node /workspace";
+  assert.deepEqual(lines, [
+    `docker build --build-arg CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION} --tag llm-challenge -`,
+    "docker run --detach --init --name C llm-challenge sleep infinity",
+    "docker cp ROOT/problems/tool-library/workspace/. C:/workspace/",
+    chown,
+    "docker exec --interactive C sh -ec git init -q && git clean -ffdXq",
+    "docker cp /overlay/. C:/workspace/",
+    "docker cp /sdk.tgz C:/workspace/tailor-platform-sdk.tgz",
+    chown,
+    `docker exec --interactive C ${setupCommand().join(" ")}`,
+    'docker exec --interactive --env CLAUDE_CODE_OAUTH_TOKEN C sh -c exec "$@" > /home/node/out/stream.jsonl 2> /home/node/out/stderr.log solver ' +
+      solverCommand(options).join(" "),
+    "docker cp ROOT/problems/tool-library/check.sh C:/tmp/check.sh",
+    "docker exec --interactive C timeout --kill-after=30 900 sh -c sh /tmp/check.sh > /home/node/out/check.log 2>&1",
+    "docker exec C rm -rf /workspace/node_modules",
+    "docker cp C:/home/node/.claude/projects STAGING/session",
+    "docker cp C:/home/node/out STAGING/out",
+    "docker cp C:/workspace STAGING/workspace",
+    "docker rm --force C",
+  ]);
+  assert.match(steps[0]!.input, /^FROM node:/);
   assert.deepEqual(
-    order,
-    order.toSorted((a, b) => a - b),
+    steps.map(({ uninterruptible }) => uninterruptible),
+    lines.map((_, index) => index >= lines.length - 5),
   );
 
   const withToken = steps.filter(({ tokenSent }) => tokenSent);
@@ -320,6 +352,13 @@ test("runs the problem, sends the token to the solver alone, and removes the con
   assert.equal(record.sdkCommit, "abc");
   assert.equal(record.turns, 3);
   assert.deepEqual([record.exitCode, record.checkExitCode, record.timedOut], [0, 0, false]);
+  assert.ok(record.durationMs! >= 0 && record.totalMs! >= record.durationMs!);
+  assert.deepEqual((await readdir(directory)).toSorted(), [
+    "out",
+    "run.json",
+    "session",
+    "workspace",
+  ]);
   assert.equal(await readFile(path.join(directory, "session", "s.jsonl"), "utf8"), "[REDACTED]");
 });
 
@@ -329,6 +368,20 @@ test("keeps a paid run's log when the solver, the check, or the cleanup fails", 
     assert.equal(record.failure, undefined);
     assert.deepEqual(await readdir(path.join(directory, "session")), ["s.jsonl"]);
   }
+});
+
+test("copies no overlay when none is given", async (t) => {
+  const { lines } = await challenge(t, { with: { ...options, overlay: undefined } });
+  assert.ok(lines.every((line) => !line.includes("undefined") && !line.includes("/overlay")));
+});
+
+test("records a kill at the time limit as a timeout", async (t) => {
+  const { record } = await challenge(t, {
+    with: { ...options, maxSeconds: 1 },
+    solverExitCode: 137,
+    solverMs: 1100,
+  });
+  assert.equal(record.timedOut, true);
 });
 
 test("records a failed setup without starting the solver", async (t) => {
