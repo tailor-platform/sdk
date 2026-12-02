@@ -187,17 +187,31 @@ export function locatedMessage(error: Error): string {
 }
 
 /**
+ * Read the recovery guidance shown with a failure.
+ * @param error - Failure being rendered
+ * @returns The suggestion of a CLI error, or the one known for any other error
+ */
+export function errorSuggestion(error: Error): string | undefined {
+  if (isCLIError(error)) return error.suggestion;
+  return getErrorDiagnostics(error).suggestion ?? typeOnlyImportHint(error);
+}
+
+/**
  * Summarize a failure as plain text for reports that carry a single error string.
- * CLI errors contribute their details and suggestion so the remediation survives.
+ * Details and suggestion are kept so the remediation survives.
  * @param error - Failure to summarize
  * @returns Message, after the source location the failure points at, followed by
  * any details and suggestion, one per line
  */
 export function errorSummary(error: unknown): string {
-  if (isCLIError(error)) {
-    return [locatedMessage(error), error.details, error.suggestion].filter(Boolean).join("\n");
-  }
-  return error instanceof Error ? locatedMessage(error) : String(error);
+  if (!(error instanceof Error)) return String(error);
+  return [
+    locatedMessage(error),
+    isCLIError(error) ? error.details : undefined,
+    errorSuggestion(error),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**

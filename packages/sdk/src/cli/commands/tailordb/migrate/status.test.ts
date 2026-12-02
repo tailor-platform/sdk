@@ -10,6 +10,7 @@ import { loadAccessToken } from "#/cli/shared/context";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "./diff-calculator";
 import { statusCommand } from "./status";
 import { migrationDbConfig } from "./test-helpers/migration-config";
@@ -478,6 +479,34 @@ describe("tailordb migration status --json", () => {
         error: expect.stringContaining("unavailable"),
       },
     ]);
+  });
+
+  test("reports a remote failure with its suggestion", async () => {
+    client.getMetadata.mockRejectedValue(new ConnectError("no route", Code.Unavailable));
+    using stdout = captureStdout();
+    using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    using _json = jsonMode();
+
+    await runCommand(statusCommand, []);
+
+    expect(JSON.parse(stdout.output)).toEqual([
+      {
+        status: "error",
+        namespace: "tailordb",
+        error: expect.stringMatching(/^\[unavailable\] no route\nCheck network connectivity/),
+      },
+    ]);
+  });
+
+  test("indents the suggestion under a remote failure", async () => {
+    client.getMetadata.mockRejectedValue(new ConnectError("no route", Code.Unavailable));
+    using stderr = captureStderr();
+
+    await runCommand(statusCommand, []);
+
+    expect(stripAnsi(stderr.output)).toMatch(
+      /Migration status error: \[unavailable\] no route\n {4}Check network connectivity/,
+    );
   });
 
   test("reports unsupported pending migration file versions", async () => {

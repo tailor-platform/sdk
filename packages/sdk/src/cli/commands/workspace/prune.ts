@@ -6,7 +6,7 @@ import { confirmationArgs } from "#/cli/shared/args";
 import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
 import { defineAppCommand } from "#/cli/shared/command";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError, errorSummary } from "#/cli/shared/errors";
 import { formatTimestamp } from "#/cli/shared/format";
 import { logger } from "#/cli/shared/logger";
 import { profileNameSchema } from "#/cli/shared/profile-name";
@@ -561,9 +561,11 @@ export const pruneCommand = defineAppCommand({
           logger.info(`${displayName} (${workspace.id}) was already deleted.`);
           continue;
         }
-        const message = error instanceof Error ? error.message : String(error);
-        result.failed.push({ workspace, error: message });
-        logger.error(`Failed to delete ${displayName} (${workspace.id}): ${message}`);
+        const summary = errorSummary(error);
+        result.failed.push({ workspace, error: summary });
+        logger.error(
+          `Failed to delete ${displayName} (${workspace.id}): ${summary.replaceAll("\n", "\n  ")}`,
+        );
       }
     }
 

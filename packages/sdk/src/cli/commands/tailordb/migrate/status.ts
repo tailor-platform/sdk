@@ -237,7 +237,7 @@ async function collectMigrationStatuses(options: StatusOptions): Promise<Migrati
       rows.push({
         status: "error",
         namespace,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorSummary(error),
       });
       continue;
     }
@@ -351,7 +351,7 @@ function printMigrationStatuses(rows: MigrationStatusRow[]): void {
     logger.newline();
     logger.info(`Namespace: ${styles.bold(row.namespace)}`);
     if (isStatusFailure(row)) {
-      logger.error(`  Migration status error: ${row.error}`);
+      logger.error(`  Migration status error: ${row.error.replaceAll("\n", "\n    ")}`);
       continue;
     }
     logger.log(`  Current migration: ${styles.bold(row.currentMigrationLabel)}`);

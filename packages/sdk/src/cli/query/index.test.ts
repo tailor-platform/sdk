@@ -1,10 +1,14 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { CLIError } from "../shared/errors";
 import { logger } from "../shared/logger";
+import { captureStderr } from "../shared/test-helpers/capture-output";
 import { jsonMode } from "../shared/test-helpers/json-mode";
 import { mockOperatorClient } from "../shared/test-helpers/operator-client";
 import { runCliCommand } from "../shared/test-helpers/run-cli-command";
+import { stripAnsi } from "../shared/test-helpers/strip-ansi";
 import {
   getReplHistoryPath,
   query,
@@ -25,6 +29,11 @@ vi.mock("node:fs/promises", () => ({
   mkdtemp: vi.fn(),
   writeFile: vi.fn(),
   rm: vi.fn(),
+}));
+
+vi.mock("@toiroakr/read-multiline", async (importOriginal) => ({
+  ...(await importOriginal()),
+  createPrompt: vi.fn(),
 }));
 
 vi.mock("../shared/editor", () => ({
@@ -840,6 +849,23 @@ describe("query", () => {
         info: [["rows: 2"]],
       });
     });
+  });
+
+  test("prints the suggestion of an RPC failure in the REPL", async () => {
+    const { executeScript } = await import("../shared/script-executor");
+    vi.mocked(executeScript).mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable));
+    const prompt = vi
+      .fn()
+      .mockResolvedValueOnce(['select * from "User";', undefined])
+      .mockResolvedValueOnce(["\\q", undefined]);
+    vi.mocked(createPrompt).mockReturnValueOnce(prompt as never);
+    using stderr = captureStderr();
+
+    await runCliCommand(queryCommand, ["--engine", "sql"]);
+
+    expect(stripAnsi(stderr.output)).toMatch(
+      /\[unavailable\] no route\n {2}Suggestion: Check network connectivity/,
+    );
   });
 });
 

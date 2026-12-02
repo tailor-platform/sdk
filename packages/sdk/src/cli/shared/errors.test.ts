@@ -516,4 +516,27 @@ describe("errorSummary", () => {
 
     expect(errorSummary(error)).toBe("tailordb/item.ts: item table is broken");
   });
+
+  test("keeps the suggestion of an RPC failure", () => {
+    expect(errorSummary(new ConnectError("no route", Code.Unavailable))).toBe(
+      "[unavailable] no route\nCheck network connectivity and platform availability. A write may already have completed; inspect the current resource state before retrying.",
+    );
+  });
+
+  test("keeps the suggestion attached to a plain error", () => {
+    const error = withErrorDiagnostics(new Error("item table is broken"), {
+      location: { file: path.join(process.cwd(), "tailordb/item.ts") },
+      suggestion: "Fix the table.",
+    });
+
+    expect(errorSummary(error)).toBe("tailordb/item.ts: item table is broken\nFix the table.");
+  });
+
+  test("suggests import type for a missing named export", () => {
+    const error = new SyntaxError(
+      "The requested module './types.ts' does not provide an export named 'Row'",
+    );
+
+    expect(errorSummary(error)).toBe(`${error.message}\n${typeOnlyImportHint(error)}`);
+  });
 });
