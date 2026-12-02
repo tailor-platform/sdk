@@ -10,8 +10,6 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeExclude:
   - "@tailor-platform/*"
-  # Published by the maintainer inside the age window.
-  - "@toiroakr/chisel@0.3.0"
 
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
