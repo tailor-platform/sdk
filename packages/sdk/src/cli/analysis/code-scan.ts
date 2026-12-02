@@ -48,10 +48,15 @@ interface Binding {
   value: string | undefined;
   constant: boolean;
   mutated: boolean;
-  /** Start methods of a constant object that forwards them to the workflow runtime. */
-  startMethods?: Set<StartMethod>;
+  /**
+   * Start methods of a constant object that forwards them to the workflow runtime, each
+   * with the identifier naming its forwarding function when the object does not hold it inline.
+   */
+  startMethods?: Map<StartMethod, ASTNode | undefined>;
   /** Start method a constant function was destructured from such an object. */
-  startFunction?: StartMethod;
+  startFunction?: { method: StartMethod; forwarder: ASTNode | undefined };
+  /** Start method a function bound here forwards its own arguments to on the workflow runtime. */
+  forwards?: StartMethod;
   /** A constant arrow function returning the workflow runtime, e.g. `() => globalThis.tailor.workflow`. */
   runtimeAccessor?: boolean;
 }
@@ -119,23 +124,40 @@ function isRuntimeAccessor(node: ASTNode | null | undefined): boolean {
   );
 }
 
+function returnedExpression(fn: ASTNode | null | undefined): ASTNode | undefined {
+  if (!fn || !FUNCTION_TYPES.has(fn.type as string) || fn.generator) return undefined;
+  const body = fn.body as ASTNode;
+  if (fn.type === "ArrowFunctionExpression" && fn.expression) return body;
+  const statements = body.body as ASTNode[];
+  const [statement] = statements;
+  return statements.length === 1 && statement?.type === "ReturnStatement"
+    ? ((statement.argument as ASTNode | null) ?? undefined)
+    : undefined;
+}
+
 /**
  * Whether a function passes its own arguments to the workflow runtime's same-named method:
  * `(...e) => api().startWorkflow(...e)` with `api` a runtime accessor, or
- * `(name, args) => globalThis.tailor.workflow.startWorkflow(name, args)`.
- * @param value - Property value of an object literal
- * @param method - Start method the property is named after
- * @param scope - Scope the object literal is evaluated in
- * @returns Whether a call of the property starts what its first argument names
+ * `(name, args) => globalThis.tailor.workflow.startWorkflow(name, args)`, also written as a
+ * function whose body is that single `return`.
+ * @param value - Function to check
+ * @param method - Start method the function must forward to
+ * @param scope - Scope the function is evaluated in
+ * @returns Whether a call of the function starts what its first argument names
  */
-function forwardsToRuntime(value: ASTNode | undefined, method: StartMethod, scope: Scope): boolean {
-  if (value?.type !== "ArrowFunctionExpression" || !value.expression) return false;
-  const body = value.body as ASTNode;
-  const member = body.type === "CallExpression" ? memberName(body.callee as ASTNode) : undefined;
-  if (member?.name !== method) return false;
+function forwardsToRuntime(
+  value: ASTNode | null | undefined,
+  method: StartMethod,
+  scope: Scope,
+): boolean {
+  const body = returnedExpression(value);
+  const member = body?.type === "CallExpression" ? memberName(body.callee as ASTNode) : undefined;
+  if (!value || !body || member?.name !== method) return false;
 
   const params = value.params as ASTNode[];
   const paramNames = params.flatMap((param) => patternNames(param).map((id) => id.name));
+  const ownName = (value.id as ASTNode | null | undefined)?.name;
+  if (ownName !== undefined) paramNames.push(ownName);
   const receiver = member.object;
   const accessor = receiver.callee as ASTNode | undefined;
   const isRuntime =
@@ -164,9 +186,17 @@ function forwardsToRuntime(value: ASTNode | undefined, method: StartMethod, scop
   return param?.type === "Identifier" && arg?.type === "Identifier" && arg.name === param.name;
 }
 
+function forwardedMethod(fn: ASTNode | null | undefined, scope: Scope): StartMethod | undefined {
+  const body = returnedExpression(fn);
+  const member = body?.type === "CallExpression" ? memberName(body.callee as ASTNode) : undefined;
+  return START_METHODS.find((m) => m === member?.name && forwardsToRuntime(fn, m, scope));
+}
+
 /**
  * Start methods an object literal forwards to the workflow runtime, as the public runtime
- * `workflow` wrapper does: `{ startWorkflow: (...args) => api().startWorkflow(...args) }`.
+ * `workflow` wrapper does: `{ startWorkflow: (...args) => api().startWorkflow(...args) }`,
+ * or `{ startWorkflow }` naming such a function. A named function is only a candidate
+ * here; whether its binding forwards is checked once every binding is known.
  * @param node - Initializer of a declaration
  * @param scope - Scope the initializer is evaluated in
  * @returns The forwarded start methods; undefined when the value is not such an object
@@ -174,18 +204,19 @@ function forwardsToRuntime(value: ASTNode | undefined, method: StartMethod, scop
 function forwardedStartMethods(
   node: ASTNode | null | undefined,
   scope: Scope,
-): Set<StartMethod> | undefined {
+): Map<StartMethod, ASTNode | undefined> | undefined {
   if (node?.type === "Identifier") {
     const binding = lookup(scope, node.name as string);
     return binding?.constant ? binding.startMethods : undefined;
   }
   if (node?.type !== "ObjectExpression") return undefined;
-  const methods = new Set<StartMethod>();
+  const methods = new Map<StartMethod, ASTNode | undefined>();
   for (const property of node.properties as ASTNode[]) {
     const method = START_METHODS.find((m) => m === propertyKey(property));
-    if (method && forwardsToRuntime(property.value as ASTNode | undefined, method, scope)) {
-      methods.add(method);
-    }
+    const value = property.value as ASTNode | undefined;
+    if (!method) continue;
+    if (value?.type === "Identifier") methods.set(method, value);
+    else if (forwardsToRuntime(value, method, scope)) methods.set(method, undefined);
   }
   return methods.size > 0 ? methods : undefined;
 }
@@ -195,11 +226,13 @@ function forwardedStartMethods(
  * initialized with a string literal and never written again, and to the runtime start
  * methods they forward when their binding is a constant runtime `workflow` wrapper.
  * @param program - Parsed module
- * @returns Resolvers for an Identifier node; undefined when the value is not statically known
+ * @returns Resolvers for an Identifier node; undefined when the value is not statically known,
+ * and whether an identifier names a function written once that forwards a start method
  */
 function staticBindings(program: ASTNode): {
   stringOf: (identifier: ASTNode) => string | undefined;
   bindingOf: (identifier: ASTNode) => Binding | undefined;
+  forwards: (forwarder: ASTNode | undefined, method: StartMethod) => boolean;
 } {
   const scopeOf = new Map<ASTNode, Scope>();
   const writes: { identifier: ASTNode; scope: Scope }[] = [];
@@ -222,9 +255,11 @@ function staticBindings(program: ASTNode): {
     for (const identifier of patternNames(id)) {
       const name = identifier.name as string;
       const existing = scope.bindings.get(name);
-      if (existing) existing.value = undefined;
-      else if (scope.params?.bindings.has(name))
-        scope.bindings.set(name, { value: undefined, constant, mutated: false });
+      if (existing) {
+        existing.value = undefined;
+        existing.mutated = true;
+      } else if (scope.params?.bindings.has(name))
+        scope.bindings.set(name, { value: undefined, constant, mutated: true });
       else scope.bindings.set(name, { value, constant, mutated: false });
     }
   };
@@ -256,6 +291,14 @@ function staticBindings(program: ASTNode): {
             kind === "const"
               ? forwardedStartMethods(declarator.init as ASTNode | undefined, scope)
               : undefined;
+          const forwards =
+            id.type === "Identifier" && !loopHeads.has(node)
+              ? forwardedMethod(declarator.init as ASTNode | undefined, scope)
+              : undefined;
+          if (forwards) {
+            const binding = target.bindings.get(id.name as string);
+            if (binding) binding.forwards = forwards;
+          }
           if (id.type === "Identifier" && kind === "const") {
             const binding = target.bindings.get(id.name as string);
             if (binding && methods) binding.startMethods = methods;
@@ -270,13 +313,22 @@ function staticBindings(program: ASTNode): {
                 local?.type === "Identifier"
                   ? target.bindings.get(local.name as string)
                   : undefined;
-              if (method && methods.has(method) && binding) binding.startFunction = method;
+              if (method && methods.has(method) && binding) {
+                binding.startFunction = { method, forwarder: methods.get(method) };
+              }
             }
           }
         }
         break;
       }
-      case "FunctionDeclaration":
+      case "FunctionDeclaration": {
+        const id = node.id as ASTNode | undefined;
+        declare(scope, id);
+        const binding = id ? scope.bindings.get(id.name as string) : undefined;
+        const forwards = forwardedMethod(node, scope);
+        if (binding && forwards) binding.forwards = forwards;
+        break;
+      }
       case "ClassDeclaration":
         declare(scope, node.id as ASTNode | undefined);
         break;
@@ -345,6 +397,13 @@ function staticBindings(program: ASTNode): {
       : undefined;
   return {
     bindingOf,
+    forwards: (forwarder, method) => {
+      if (!forwarder) return true;
+      const binding = bindingOf(forwarder);
+      return (
+        binding?.forwards === method && (binding.constant || (!binding.mutated && !directEval))
+      );
+    },
     stringOf: (identifier) => {
       const binding = bindingOf(identifier);
       if (!binding || (!binding.constant && (binding.mutated || directEval))) return undefined;
@@ -386,7 +445,7 @@ export function scanBundle(code: string): ScanResult {
   }
 
   const result: ScanResult = { reads: [], writes: [], secrets: [], starts: [], unresolved: [] };
-  const { stringOf, bindingOf } = staticBindings(program as unknown as ASTNode);
+  const { stringOf, bindingOf, forwards } = staticBindings(program as unknown as ASTNode);
   const stringArg = (node: ASTNode | undefined): string | undefined =>
     literalString(node) ?? (node ? stringOf(node) : undefined);
   const addStart = (method: StartMethod, offset: number, args: ASTNode[]) => {
@@ -404,7 +463,9 @@ export function scanBundle(code: string): ScanResult {
 
   const runtimeStartMethod = (name: string, object: ASTNode) => {
     const method = START_METHODS.find((m) => m === name);
-    return method && (isWorkflowRuntime(object) || bindingOf(object)?.startMethods?.has(method))
+    const methods = bindingOf(object)?.startMethods;
+    return method &&
+      (isWorkflowRuntime(object) || (methods?.has(method) && forwards(methods.get(method), method)))
       ? method
       : undefined;
   };
@@ -431,8 +492,8 @@ export function scanBundle(code: string): ScanResult {
     const callee = node.callee as ASTNode;
     const args = node.arguments as ASTNode[];
     const startFunction = bindingOf(callee)?.startFunction;
-    if (startFunction) {
-      addStart(startFunction, callee.start as number, args);
+    if (startFunction && forwards(startFunction.forwarder, startFunction.method)) {
+      addStart(startFunction.method, callee.start as number, args);
       return;
     }
     const member = memberName(callee);

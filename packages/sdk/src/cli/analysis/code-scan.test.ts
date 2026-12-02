@@ -309,4 +309,134 @@ describe("scanBundle", () => {
       expect(r.unresolved).toEqual([]);
     });
   });
+
+  describe("starts through the runtime wrapper with named forwarding functions", () => {
+    const runtime = `
+      const api = () => globalThis.tailor.workflow;
+      const startWorkflow = (...args) => api().startWorkflow(...args);
+      const resumeWorkflowExecution = (...args) => api().resumeWorkflowExecution(...args);
+      const execJobFunction = (...args) => api().execJobFunction(...args);
+      const wait = (...args) => api().wait(...args);
+      const resolve = (...args) => api().resolve(...args);
+      const workflow = { startWorkflow, resumeWorkflowExecution, execJobFunction, wait, resolve };
+    `;
+
+    test("calls through the object, an alias and destructuring", () => {
+      const r = scanBundle(`${runtime}
+        const flows = workflow;
+        const { startWorkflow: start, execJobFunction: exec } = workflow;
+        async function body() {
+          await workflow.startWorkflow("approval", { orderId: "1" });
+          await flows.execJobFunction("send-receipt");
+          await start("shipping");
+          await exec("notify");
+        }`);
+      expect(r.starts.map((h) => [h.kind, h.name])).toEqual([
+        ["workflow", "approval"],
+        ["job", "send-receipt"],
+        ["workflow", "shipping"],
+        ["job", "notify"],
+      ]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("a dynamic first argument is unresolved", () => {
+      const r = scanBundle(
+        `${runtime} async function body(e) { await workflow.startWorkflow(e.name); }`,
+      );
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved.map((h) => h.call)).toEqual(["startWorkflow"]);
+    });
+
+    test.each([
+      ["a function expression", "function (...args) { return api().startWorkflow(...args); }"],
+      ["a block-bodied arrow", "(...args) => { return api().startWorkflow(...args); }"],
+      ["named parameters", "(name, args) => api().startWorkflow(name, args)"],
+    ])("accepts a forwarder written as %s", (_, forwarder) => {
+      const code = `const api = () => globalThis.tailor.workflow;
+        let startWorkflow = ${forwarder};
+        const workflow = { startWorkflow };
+        workflow.startWorkflow("approval");`;
+      expect(scanBundle(code).starts.map((h) => h.name)).toEqual(["approval"]);
+    });
+
+    test("accepts a function declaration, also when declared after the wrapper", () => {
+      const code = `const api = () => globalThis.tailor.workflow;
+        const workflow = { startWorkflow };
+        function startWorkflow(...args) { return api().startWorkflow(...args); }
+        workflow.startWorkflow("approval");`;
+      expect(scanBundle(code).starts.map((h) => h.name)).toEqual(["approval"]);
+    });
+
+    test.each([
+      [
+        "a reassigned forwarder",
+        `let startWorkflow = (...args) => api().startWorkflow(...args);
+         startWorkflow = other;
+         const workflow = { startWorkflow };`,
+      ],
+      [
+        "a redeclared forwarder",
+        `var startWorkflow = (...args) => api().startWorkflow(...args);
+         var startWorkflow = other;
+         const workflow = { startWorkflow };`,
+      ],
+      [
+        "a forwarder to another receiver",
+        `const startWorkflow = (...args) => stepFunctions.startWorkflow(...args);
+         const workflow = { startWorkflow };`,
+      ],
+      [
+        "a forwarder that does not pass its arguments through",
+        `const startWorkflow = (...args) => api().startWorkflow("fixed");
+         const workflow = { startWorkflow };`,
+      ],
+      [
+        "a forwarder of another method",
+        `const execJobFunction = (...args) => api().execJobFunction(...args);
+         const workflow = { startWorkflow: execJobFunction };`,
+      ],
+      [
+        "a generator forwarder",
+        `function* startWorkflow(...args) { return api().startWorkflow(...args); }
+         const workflow = { startWorkflow };`,
+      ],
+      [
+        "a forwarder with more than a return",
+        `function startWorkflow(...args) { log(args); return api().startWorkflow(...args); }
+         const workflow = { startWorkflow };`,
+      ],
+      [
+        "a forwarder shadowed by a parameter",
+        `const startWorkflow = (...args) => api().startWorkflow(...args);
+         function make(startWorkflow) {
+           const inner = { startWorkflow };
+           return inner.startWorkflow("inner");
+         }
+         const workflow = {};`,
+      ],
+      [
+        "a forwarder shadowed by a later var",
+        `const startWorkflow = (...args) => api().startWorkflow(...args);
+         function body() {
+           const workflow = { startWorkflow };
+           workflow.startWorkflow("inner");
+           var startWorkflow = other;
+         }
+         const workflow = {};`,
+      ],
+    ])("is not a runtime start: %s", (_, declarations) => {
+      const r = scanBundle(`const api = () => globalThis.tailor.workflow;
+        ${declarations}
+        workflow.startWorkflow("approval");`);
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("calling a named forwarder directly is not detected", () => {
+      const r = scanBundle(`${runtime} startWorkflow("approval");`);
+      expect(r.starts).toEqual([]);
+      expect(r.unresolved).toEqual([]);
+    });
+  });
 });
