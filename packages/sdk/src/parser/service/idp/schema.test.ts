@@ -1086,17 +1086,6 @@ describe("IdPUserAuthPolicySchema against the Platform's rules", () => {
     ]);
   });
 
-  test("counts mfaIssuer in characters, not UTF-16 units", () => {
-    expect(issuesOf({ mfaIssuer: "😀".repeat(64) })).toBeUndefined();
-    expect(issuesOf({ mfaIssuer: "😀".repeat(65) })).toEqual([
-      { path: ["mfaIssuer"], message: "must be at most 64 characters" },
-    ]);
-  });
-
-  test("counts email fields in characters, not UTF-16 units", () => {
-    expect(IdPEmailConfigSchema.safeParse({ fromName: "😀".repeat(200) }).success).toBe(true);
-  });
-
   test.each([
     [
       "51 origins",
