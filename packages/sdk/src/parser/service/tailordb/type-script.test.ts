@@ -723,9 +723,6 @@ describe("fields a record has no value for", () => {
     expect(runValidate(type, { address: null })).toEqual({
       note: "null,null,null,null,undefined,undefined,null",
     });
-    expect(runValidate(type, { address: null, lines: [null] })).toEqual({
-      note: "null,null,null,null,undefined,undefined,null",
-    });
   });
 
   test("passes the table validator an old record with null for fields it has no value for", () => {

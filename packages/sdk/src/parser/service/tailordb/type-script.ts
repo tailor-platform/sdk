@@ -59,7 +59,7 @@ const isNestedType = (
 const HAS = "__has";
 const HAS_DECL = ` const ${HAS} = (o, k) => Object.prototype.hasOwnProperty.call(o, k);`;
 const FILL = "__fill";
-const FILL_FN = `function ${FILL}(r, s) { const o = Object.assign({}, r); for (const [k, f, a] of s) { let v = Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; if (v === undefined) v = null; else if (f && v !== null) v = a ? v.map((e) => (e == null ? e : ${FILL}(e, f))) : ${FILL}(v, f); o[k] = v; } return o; }`;
+const FILL_FN = `function ${FILL}(r, s) { const o = Object.assign({}, r); for (const [k, f, a] of s) { let v = Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; if (v === undefined) v = null; else if (f && v !== null) v = a ? v.map((e) => ${FILL}(e, f)) : ${FILL}(v, f); o[k] = v; } return o; }`;
 const SHAPE = "__shape";
 
 type RecordShape = [name: string, fields?: RecordShape, array?: boolean][];
