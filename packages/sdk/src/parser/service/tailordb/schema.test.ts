@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { GQL_PERMISSION_INVALID_OPERAND_MESSAGE, TailorDBTypeSchema } from "./schema";
+import {
+  DBFieldMetadataSchema,
+  GQL_PERMISSION_INVALID_OPERAND_MESSAGE,
+  TailorDBTypeSchema,
+} from "./schema";
 
 const makeType = (gql: unknown) => ({
   name: "Test",
@@ -83,5 +87,16 @@ describe("TailorDBTypeSchema gqlPermission validation", () => {
     ]);
     const result = TailorDBTypeSchema.safeParse(input);
     expect(result.success).toBe(true);
+  });
+});
+
+describe("DBFieldMetadataSchema scale", () => {
+  test.each([
+    [0, true],
+    [12, true],
+    [13, false],
+    [-1, false],
+  ])("%d → %s", (scale, expected) => {
+    expect(DBFieldMetadataSchema.safeParse({ scale }).success).toBe(expected);
   });
 });
