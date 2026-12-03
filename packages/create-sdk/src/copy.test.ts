@@ -33,6 +33,6 @@ describe("copyProject", () => {
 
     const agents = readFileSync(join(projectDir, "AGENTS.md"), "utf-8");
     expect(agents).toContain("- Check your changes with the scripts in `package.json`.");
-    expect(upsertAgentsMdBlock(agents), "tailor skills sync leaves it as it is").toBe(agents);
+    expect(upsertAgentsMdBlock(agents), "tailor skills agents leaves it as it is").toBe(agents);
   });
 });

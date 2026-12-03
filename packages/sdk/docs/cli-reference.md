@@ -812,10 +812,11 @@ Commands for managing Tailor SDK agent skills.
 | Command                                        | Description                                                                                                 |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | [skills](./cli/skills.md#skills)               | Manage Tailor SDK agent skills.                                                                             |
-| [skills add](./cli/skills.md#skills-add)       | Install Tailor SDK agent skills and point AGENTS.md and an existing CLAUDE.md at the SDK docs.              |
+| [skills add](./cli/skills.md#skills-add)       | Install Tailor SDK agent skills.                                                                            |
+| [skills agents](./cli/skills.md#skills-agents) | Write or remove the block that points AGENTS.md and an existing CLAUDE.md at the docs of the installed SDK. |
 | [skills list](./cli/skills.md#skills-list)     | List Tailor SDK agent skills.                                                                               |
-| [skills remove](./cli/skills.md#skills-remove) | Remove installed Tailor SDK agent skills and their block in AGENTS.md and CLAUDE.md.                        |
-| [skills sync](./cli/skills.md#skills-sync)     | Remove and reinstall Tailor SDK agent skills and update their block in AGENTS.md and an existing CLAUDE.md. |
+| [skills remove](./cli/skills.md#skills-remove) | Remove installed Tailor SDK agent skills.                                                                   |
+| [skills sync](./cli/skills.md#skills-sync)     | Remove and reinstall Tailor SDK agent skills.                                                               |
 
 ### [Plugin Commands](./cli/plugin.md)
 

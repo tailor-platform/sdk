@@ -56,11 +56,18 @@ so the skill version always matches the installed SDK version. Files are copied
 into the current project under `.agents/skills` and `.claude/skills`, so rerun
 `skills sync` after upgrading the SDK.
 
-`skills add` and `skills sync` also write a block that points coding agents at
-the docs of the installed SDK to `AGENTS.md`, and to an existing `CLAUDE.md` (or
-`.claude/CLAUDE.md`) that does not import `AGENTS.md`. The text outside the
-block's markers is kept. When `skills remove` removes the skill, it also removes
-the block, and a file that held nothing else.
+`skills agents` keeps a block that points coding agents at the docs of the
+installed SDK in `AGENTS.md`, and in an existing `CLAUDE.md` (or
+`.claude/CLAUDE.md` when there is no `CLAUDE.md`) that does not import
+`AGENTS.md`. It removes the block from the other `CLAUDE.md` files. The text
+outside the block's markers is kept, and a file left empty is removed.
+`skills add` and `skills sync` print a reminder when `skills agents` would
+change one of these files. `skills agents --remove` removes the block from all
+of them.
+
+```bash
+npx @tailor-platform/sdk skills agents
+```
 
 By default, Claude Code reads an `AGENTS.md` only when no `CLAUDE.md`,
 `.claude/CLAUDE.md`, or `CLAUDE.local.md` is in the working directory or above

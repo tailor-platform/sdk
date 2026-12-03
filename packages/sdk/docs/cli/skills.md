@@ -18,14 +18,15 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 | Command                           | Description                                                                                                 |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`skills sync`](#skills-sync)     | Remove and reinstall Tailor SDK agent skills and update their block in AGENTS.md and an existing CLAUDE.md. |
-| [`skills add`](#skills-add)       | Install Tailor SDK agent skills and point AGENTS.md and an existing CLAUDE.md at the SDK docs.              |
-| [`skills remove`](#skills-remove) | Remove installed Tailor SDK agent skills and their block in AGENTS.md and CLAUDE.md.                        |
+| [`skills sync`](#skills-sync)     | Remove and reinstall Tailor SDK agent skills.                                                               |
+| [`skills add`](#skills-add)       | Install Tailor SDK agent skills.                                                                            |
+| [`skills remove`](#skills-remove) | Remove installed Tailor SDK agent skills.                                                                   |
 | [`skills list`](#skills-list)     | List Tailor SDK agent skills.                                                                               |
+| [`skills agents`](#skills-agents) | Write or remove the block that points AGENTS.md and an existing CLAUDE.md at the docs of the installed SDK. |
 
 ### skills add
 
-Install Tailor SDK agent skills and point AGENTS.md and an existing CLAUDE.md at the SDK docs.
+Install Tailor SDK agent skills.
 
 **Usage**
 
@@ -38,6 +39,24 @@ tailor skills add [name]
 | Argument | Description                             | Required |
 | -------- | --------------------------------------- | -------- |
 | `name`   | Skill name(s) to install (default: all) | No       |
+
+See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+### skills agents
+
+Write or remove the block that points AGENTS.md and an existing CLAUDE.md at the docs of the installed SDK.
+
+**Usage**
+
+```
+tailor skills agents [options]
+```
+
+**Options**
+
+| Option     | Alias | Description                                           | Required | Default |
+| ---------- | ----- | ----------------------------------------------------- | -------- | ------- |
+| `--remove` | -     | Remove the block from AGENTS.md and CLAUDE.md instead | No       | `false` |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
@@ -55,7 +74,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 ### skills remove
 
-Remove installed Tailor SDK agent skills and their block in AGENTS.md and CLAUDE.md.
+Remove installed Tailor SDK agent skills.
 
 **Usage**
 
@@ -73,7 +92,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 ### skills sync
 
-Remove and reinstall Tailor SDK agent skills and update their block in AGENTS.md and an existing CLAUDE.md.
+Remove and reinstall Tailor SDK agent skills.
 
 **Usage**
 

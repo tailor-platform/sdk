@@ -37,7 +37,7 @@ import { workspaceCommand } from "./commands/workspace";
 import { initCrashReporting } from "./crashreport";
 import { printNotificationBanner, startNotificationLookup } from "./notification-banner/index";
 import { queryCommand } from "./query";
-import { findSkillsRoot, withAgentsMdBlock } from "./shared/agents-md";
+import { findSkillsRoot, withAgentsCommand } from "./shared/agents-md";
 import {
   commonArgs,
   globalArgsApplied,
@@ -129,11 +129,10 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
     unknownKeys: "strict",
     descriptions: {
       skills: "Manage Tailor SDK agent skills.",
-      add: "Install Tailor SDK agent skills and point AGENTS.md and an existing CLAUDE.md at the SDK docs.",
+      add: "Install Tailor SDK agent skills.",
       list: "List Tailor SDK agent skills.",
-      remove:
-        "Remove installed Tailor SDK agent skills and their block in AGENTS.md and CLAUDE.md.",
-      sync: "Remove and reinstall Tailor SDK agent skills and update their block in AGENTS.md and an existing CLAUDE.md.",
+      remove: "Remove installed Tailor SDK agent skills.",
+      sync: "Remove and reinstall Tailor SDK agent skills.",
     },
   },
 );
@@ -142,7 +141,7 @@ export const mainCommand = withCompletionCommand({
   ...commandWithSkills,
   subCommands: {
     ...commandWithSkills.subCommands,
-    skills: withAgentsMdBlock(
+    skills: withAgentsCommand(
       defaultSkillsRunToAdd(commandWithSkills.subCommands.skills),
       skillsRoot,
       `${packageName}:${cliName}`,
