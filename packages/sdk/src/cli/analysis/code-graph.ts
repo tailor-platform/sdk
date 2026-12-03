@@ -1,6 +1,7 @@
 import * as path from "pathe";
 import { scanBundle } from "./code-scan";
 import {
+  compare,
   finalizeGraph,
   nodeId,
   type AppGraph,
@@ -16,10 +17,6 @@ export interface FunctionBundle {
   nodeId: string;
   /** Bundled code, with an inline sourcemap for its references to be attributed. */
   code: string;
-}
-
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 const CODE_OPERATIONS = new Set(["function", "jobFunction"]);

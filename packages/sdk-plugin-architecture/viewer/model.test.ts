@@ -779,6 +779,47 @@ describe("buildView", () => {
   });
 });
 
+describe("edges between the same endpoints", () => {
+  test("a config edge and a code edge of different families are drawn as separate edges", () => {
+    const graph = fixtureGraph({
+      edges: [
+        {
+          from: "executor:order-audit",
+          to: "tailordbType:main/Order",
+          relation: "read",
+          origin: "code",
+        },
+      ],
+    });
+    const view = buildView(graph, state({ selected: "tailordbType:main/Order" }));
+    const fromExecutor = view.edges.filter(
+      (edge) => edge.from === "executor:order-audit" && edge.toRow === "tailordbType:main/Order",
+    );
+    expect(fromExecutor.map((edge) => edge.style).toSorted()).toEqual(["dashed", "solid"]);
+  });
+});
+
+describe("search results", () => {
+  test("carry the parent so same-named resources in different namespaces can be told apart", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        { id: "resolverNamespace:billing", kind: "resolverNamespace", name: "billing" },
+        {
+          id: "resolver:billing/createOrder",
+          kind: "resolver",
+          name: "createOrder",
+          parent: "resolverNamespace:billing",
+        },
+      ],
+    });
+    const results = buildView(graph, state({ query: "createOrder" })).results;
+    expect(results.map((result) => [result.id, result.crumb]).toSorted(byText)).toEqual([
+      ["resolver:billing/createOrder", "Resolver › billing"],
+      ["resolver:orders/createOrder", "Resolver › orders"],
+    ]);
+  });
+});
+
 describe("direct GraphQL access", () => {
   function withAccess(namespace: string, types: Record<string, string>): AppGraph {
     const base = fixtureGraph();

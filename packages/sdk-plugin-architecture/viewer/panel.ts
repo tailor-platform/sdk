@@ -185,7 +185,7 @@ export function readersOfSecret(g: GraphIndex, id: string): string[] {
   return [...new Set(edgesIn(g, id, "readSecret").map((edge) => edge.from))];
 }
 
-function crumbOf(g: GraphIndex, node: GraphNode): string {
+export function crumbOf(g: GraphIndex, node: GraphNode): string {
   const parent = node.parent === undefined ? undefined : g.nodes.get(node.parent);
   if (CRUMB_UNDER_PARENT.has(node.kind) && parent) {
     return `${kindLabel(parent.kind)} › ${parent.name}`;

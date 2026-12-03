@@ -49,6 +49,7 @@ The graph is the **local definition**, read from your `tailor.config.ts` and fun
 
 - Lines declared in the config (which resolvers an application exposes, what triggers an executor, which IdP an auth service uses, and so on) are drawn solid.
 - Lines found in function code are dashed: TailorDB tables read or written through Kysely, secrets read through `secretmanager`, and workflows or jobs started. Only references with a literal table or secret name, or a name held in a constant string variable, are found; a name passed as a parameter or built at run time is listed on the function as unresolved instead.
+- Table access is recognized by the method name (`selectFrom`, `insertInto`, `updateTable`, ...) and a static table name; the receiver is not checked to be a Kysely client. A method with the same name on another object (`queue.selectFrom("Order")`) is drawn as a table access too.
 - The extra table of `updateTable(...).from(...)` and `deleteFrom(...).using(...)` is found only when the call is chained directly onto `updateTable(...)` / `deleteFrom(...)`. If you keep the query builder in a variable first (`let q = db.updateTable("Order"); q = q.from("Customer")`), the `Customer` read is not drawn and is not listed as unresolved.
 - Code in installed dependencies (`node_modules`) is not analyzed; code in the project and in the workspace packages it imports is.
 - Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the viewer marks them as not analyzed.

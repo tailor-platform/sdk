@@ -1,4 +1,3 @@
-import * as fs from "node:fs";
 import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
 import { hashFile } from "#/cli/cache/hasher";
@@ -13,6 +12,7 @@ import {
 import { getDistDir } from "#/cli/shared/dist-dir";
 import { readPackageJson } from "#/cli/shared/package-json";
 import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
+import { safeRealpath } from "#/cli/shared/start-context";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
 import { PluginManager } from "#/plugin/manager";
 import { mergeCodeGraph, type FunctionBundle } from "./code-graph";
@@ -62,14 +62,6 @@ function functionBundlesOf(application: Application, scripts: BundledScripts): F
   return bundles;
 }
 
-function realpathOrSelf(dir: string): string {
-  try {
-    return path.normalize(fs.realpathSync(dir));
-  } catch {
-    return dir;
-  }
-}
-
 /**
  * Analyze an application into a graph of its resources and how they use each other,
  * combining what the configuration declares with the references found in function code.
@@ -109,6 +101,6 @@ export async function analyzeApplication(
     { name: application.name },
     buildConfigGraph(application, configDir),
     functionBundlesOf(application, bundledScripts),
-    realpathOrSelf(configDir),
+    path.normalize(safeRealpath(configDir)),
   );
 }
