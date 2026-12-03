@@ -1,11 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import ts from "typescript";
 import { describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
-import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
-
-const SDK_SRC = join(import.meta.dirname, "..", "..");
+import { builtSdkDiagnostics } from "#/cli/shared/test-helpers/consumer-project";
 
 type App = { name: string; defaultDecimalRepresentation?: "decimal" };
 
@@ -14,31 +8,12 @@ function registryFile(app: App): string {
 }
 
 function diagnosticsFor(apps: App[], probe: string): string[] {
-  using project = tempDir("tailor-decimal-default-registry-");
-  const { dir } = project;
-  const rootNames: string[] = [];
-  for (const [index, app] of apps.entries()) {
-    const appDir = join(dir, "apps", `${index}-${app.name}`);
-    mkdirSync(appDir, { recursive: true });
-    const registry = join(appDir, "tailor.d.ts");
-    writeFileSync(registry, registryFile(app));
-    rootNames.push(registry);
-  }
-  const probeFile = join(dir, "probe.ts");
-  writeFileSync(probeFile, probe);
-  rootNames.push(probeFile);
-
-  return typeCheckDiagnostics(rootNames, {
-    paths: {
-      "@tailor-platform/sdk": [join(SDK_SRC, "configure", "index.ts")],
-      "@tailor-platform/sdk/runtime": [join(SDK_SRC, "runtime", "index.ts")],
-    },
-  })
-    .filter((diagnostic) => diagnostic.file && diagnostic.file.fileName.startsWith(dir))
-    .map(
-      (diagnostic) =>
-        `${diagnostic.file?.fileName.slice(dir.length + 1)}: TS${diagnostic.code} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
-    );
+  return builtSdkDiagnostics({
+    ...Object.fromEntries(
+      apps.map((app, index) => [`apps/${index}-${app.name}/tailor.d.ts`, registryFile(app)]),
+    ),
+    "probe.ts": probe,
+  });
 }
 
 const decimalProbe = `
