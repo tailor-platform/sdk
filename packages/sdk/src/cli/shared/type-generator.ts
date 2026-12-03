@@ -12,7 +12,7 @@ interface AttributeTypeInfo {
   optional?: boolean | undefined;
 }
 
-export interface AttributesConfig {
+interface AttributesConfig {
   [key: string]: AttributeTypeInfo;
 }
 
@@ -26,8 +26,6 @@ interface RepresentationEntry {
 interface ExtractedAttributes {
   /** Attribute configuration */
   attributes?: AttributesConfig | undefined;
-  /** Environment configuration */
-  env?: Record<string, string | number | boolean> | undefined;
   /** Registered machine user names (used to narrow `invoker` strings) */
   machineUserNames?: string[] | undefined;
   /** Registered IdP names (used to narrow `idpUser*Trigger({ idp })` strings) */
@@ -43,6 +41,8 @@ interface ExtractedAttributes {
 }
 
 interface TypeDefinitionInput extends ExtractedAttributes {
+  /** Environment configuration */
+  env?: Record<string, string | number | boolean> | undefined;
   /** The app's `defaultDateRepresentation`, `defaultDecimalRepresentation`, and name, recorded as one registry key (used to type `t.date()`/`t.datetime()`/`t.time()`/`t.decimal()` fields that omit `as`) */
   representations?: RepresentationEntry | undefined;
 }

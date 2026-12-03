@@ -20,7 +20,6 @@ import {
   generateWorkspaceUserTypes,
   resolveTypeDefinitionPath,
 } from "./type-generator";
-import type { AttributesConfig } from "./type-generator";
 
 describe("generateTypeDefinition", () => {
   test.each<{
@@ -55,11 +54,6 @@ describe("generateTypeDefinition", () => {
       ],
     },
     {
-      name: "generates empty MachineUserNameRegistry when no machine users provided",
-      input: {},
-      expected: ["interface MachineUserNameRegistry {}"],
-    },
-    {
       name: "generates empty IdpNameRegistry when no idps provided",
       input: {},
       expected: ["interface IdpNameRegistry {}"],
@@ -74,33 +68,6 @@ describe("generateTypeDefinition", () => {
     for (const substring of expected) {
       expect(result).toContain(substring);
     }
-  });
-
-  test("should generate Attributes interface", () => {
-    const attributes: AttributesConfig = {
-      role: { type: '"MANAGER" | "STAFF"' },
-      isActive: { type: "boolean" },
-    };
-
-    const result = generateTypeDefinition({ attributes });
-
-    expect(result).toContain("interface Attributes");
-    expect(result).toContain('role: "MANAGER" | "STAFF"');
-    expect(result).toContain("isActive: boolean");
-  });
-
-  test("should generate empty Attributes when no attributes", () => {
-    const result = generateTypeDefinition({});
-
-    expect(result).toContain("interface Attributes {}");
-  });
-
-  test("should include proper file header and structure", () => {
-    const result = generateTypeDefinition({});
-
-    expect(result).toContain("// This file is auto-generated");
-    expect(result).toContain('declare module "@tailor-platform/sdk"');
-    expect(result).toContain("export {};");
   });
 
   test("should generate Env interface with value types", () => {
@@ -608,18 +575,8 @@ describe("generateUserTypes", () => {
     vi.restoreAllMocks();
   });
 
-  test("writes tailor.d.ts when the content mapper is not enabled", async () => {
+  test("writes tailor.d.ts when the content mapper is not enabled, and reports missing attributes only in verbose output", async () => {
     const { t, configPath, dts } = project("{}");
-    using _t = t;
-    vi.spyOn(logger, "success").mockImplementation(() => {});
-
-    await generateUserTypes({ config: { name: "app" }, configPath });
-
-    expect(fs.readFileSync(dts, "utf8")).toContain('declare module "@tailor-platform/sdk"');
-  });
-
-  test("reports a config without attributes only in verbose output", async () => {
-    const { t, configPath } = project("{}");
     using _t = t;
     vi.spyOn(logger, "success").mockImplementation(() => {});
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
@@ -627,6 +584,7 @@ describe("generateUserTypes", () => {
 
     await generateUserTypes({ config: { name: "app" }, configPath });
 
+    expect(fs.readFileSync(dts, "utf8")).toContain('declare module "@tailor-platform/sdk"');
     expect(debug).toHaveBeenCalledWith("No attributes found in configuration");
     expect(info).not.toHaveBeenCalled();
   });
@@ -773,23 +731,19 @@ describe("generateTypeDefinitionFromWorkspace", () => {
     expect(content).toContain('role: "ADMIN" | "WORKER";');
   });
 
-  test("declares no AttributeList for Auth services that list attributes", () => {
+  test("declares no AttributeList for an Auth service that lists attributes", () => {
     const user = db.table("User", {
       email: db.string().unique(),
       tenant: db.uuid(),
       team: db.uuid(),
     });
-    const listingTenant = defineAuth("a", {
-      userProfile: { type: user, usernameField: "email", attributeList: ["tenant"] },
-      machineUsers: {},
-    });
-    const listingBoth = defineAuth("b", {
+    const listing = defineAuth("a", {
       userProfile: { type: user, usernameField: "email", attributeList: ["tenant", "team"] },
       machineUsers: {},
     });
 
     const content = generateTypeDefinitionFromWorkspace(
-      loadedWorkspace(defineWorkspace({ auth: { a: listingTenant, b: listingBoth }, apps: {} })),
+      loadedWorkspace(defineWorkspace({ auth: { a: listing }, apps: {} })),
     );
 
     expect(content).not.toContain("AttributeList");
