@@ -287,7 +287,7 @@ describe("startFunctionRunWatch", () => {
     expect(output).toMatch(/^ {2}Available jobs:$/m);
   });
 
-  test("watches the function file, the argument file, and the files the bundle read", async () => {
+  test("watches the function file, the argument file, and the files any bundle read", async () => {
     using stderr = captureStderr();
     const helper = path.join(cwd, "helper.ts");
     vi.mocked(bundleForRun).mockResolvedValueOnce({
@@ -306,10 +306,10 @@ describe("startFunctionRunWatch", () => {
     vi.mocked(bundleForRun).mockRejectedValueOnce(new Error("bundle boom"));
     watcher.emit("change", helper);
     await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("bundle boom"));
-    expect(watcher.unwatch).not.toHaveBeenCalled();
 
     watcher.emit("change", fnPath);
-    await vi.waitFor(() => expect(watcher.unwatch).toHaveBeenCalledWith([helper]));
+    await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
+    expect(watcher.unwatch).not.toHaveBeenCalled();
   });
 
   test("runs once more after a run in flight, however many changes arrived meanwhile", async () => {
@@ -338,24 +338,60 @@ describe("startFunctionRunWatch", () => {
     expect(executeScriptReportingStart).toHaveBeenCalledTimes(2);
   });
 
-  test("runs again when a file is added to the project after preparing the function failed", async () => {
+  test.each([
+    ["add", "lib.ts"],
+    ["change", "lib.ts"],
+    ["unlink", "lib.ts"],
+    ["add", "data.json"],
+    ["change", "lib.mjs"],
+    ["change", "view.tsx"],
+  ] as const)("runs again on %s of %s after loading the function failed", async (event, file) => {
     using stderr = captureStderr();
-    vi.mocked(detectFunctionType).mockRejectedValueOnce(new Error("detect boom"));
+    vi.mocked(detectFunctionType).mockRejectedValueOnce(
+      syntaxInvalidError({
+        code: "InvalidSyntax",
+        message: "Expression expected",
+        filename: path.join(cwd, "lib.ts"),
+        startLine: 1,
+      }),
+    );
 
     await start();
-    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("detect boom"));
-    watcher.emit("add", path.join(cwd, "lib", "sum.ts"));
+    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("Invalid syntax"));
+    watcher.emit(event, path.join(cwd, file));
 
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
   });
 
-  test("does not run again for a file added to the project after the function was prepared", async () => {
+  test.each([
+    [["add", "change", "unlink"], "watch.log"],
+    [["add", "change", "unlink"], "public/style.css"],
+    [["add", "change", "unlink"], "lib.js.map"],
+    [["add", "change", "unlink"], "mail.ejs"],
+    [["change", "unlink"], "errors.json"],
+  ] as const)(
+    "does not run again on %s of %s after loading the function failed",
+    async (events, file) => {
+      using stderr = captureStderr();
+      vi.mocked(detectFunctionType).mockRejectedValueOnce(new Error("detect boom"));
+
+      await start();
+      await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("detect boom"));
+      for (const event of events) watcher.emit(event, path.join(cwd, file));
+      await settle();
+
+      expect(detectFunctionType).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("does not run again for a project file added, changed, or removed after the function was prepared", async () => {
     using _stderr = captureStderr();
     await start();
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
 
     watcher.emit("add", path.join(cwd, "lib", "other.ts"));
     watcher.emit("change", path.join(cwd, "lib", "other.ts"));
+    watcher.emit("unlink", path.join(cwd, "lib", "other.ts"));
     await settle();
 
     expect(executeScriptReportingStart).toHaveBeenCalledTimes(1);
