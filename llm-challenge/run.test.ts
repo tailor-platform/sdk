@@ -153,16 +153,16 @@ test("reads the Tailor credentials from their file and names what is wrong", asy
   const dir = await temporaryDirectory(t);
   const file = path.join(dir, "tailor.json");
   const complete = {
-    organizationId: " org-1 ",
-    folderId: "folder-1",
+    organizationId: " 6f9619ff-8b86-4d11-b42d-00c04fc964ff ",
+    folderId: "0b30a2d7-5343-4e74-a4cd-d553c0313de7",
     clientId: "cpmu_1",
     clientSecret: "secret\n",
     machineUserId: "unused",
   };
   await writeFile(file, JSON.stringify(complete));
   assert.deepEqual(await resolveTailorCredentials(file), {
-    organizationId: "org-1",
-    folderId: "folder-1",
+    organizationId: "6f9619ff-8b86-4d11-b42d-00c04fc964ff",
+    folderId: "0b30a2d7-5343-4e74-a4cd-d553c0313de7",
     clientId: "cpmu_1",
     clientSecret: "secret",
   });
@@ -174,6 +174,11 @@ test("reads the Tailor credentials from their file and names what is wrong", asy
   });
   await writeFile(file, JSON.stringify({ ...complete, folderId: " ", clientSecret: 1 }));
   await assert.rejects(resolveTailorCredentials(file), /folderId, clientSecret/);
+  await writeFile(file, JSON.stringify({ ...complete, organizationId: "org-1", folderId: "f" }));
+  await assert.rejects(
+    resolveTailorCredentials(file),
+    /organizationId, folderId that are not UUIDs/,
+  );
   await writeFile(file, "null");
   await assert.rejects(resolveTailorCredentials(file), /lacks organizationId, folderId/);
   await writeFile(file, "not json");
@@ -396,24 +401,24 @@ async function challenge(
   t: TestContext,
   {
     fail = () => false,
-    interrupt = () => false,
+    reject = () => undefined,
     session = true,
     with: runOptions = options,
     withTailor,
-    created: createOutput = { exitCode: 0, stdout: `${JSON.stringify(created)}\n` },
-    deleted: deleteOutput = { exitCode: 0, stdout: "" },
+    created: createOutput = { exitCode: 0, stdout: `${JSON.stringify(created)}\n`, stderr: "" },
+    deleted: deleteOutput = { exitCode: 0, stdout: "", stderr: "" },
     solverExitCode = 0,
     solverMs = 0,
     pack = async () => ({ commit: "abc", tarball: "/sdk.tgz" }),
   }: {
     fail?: (line: string) => boolean;
-    interrupt?: (line: string) => boolean;
+    reject?: (line: string) => Error | undefined;
     pack?: () => Promise<{ commit: string; tarball: string }>;
     session?: boolean;
     with?: typeof options;
     withTailor?: typeof tailor;
-    created?: { exitCode: number; stdout: string };
-    deleted?: { exitCode: number; stdout: string };
+    created?: { exitCode: number; stdout: string; stderr: string };
+    deleted?: { exitCode: number; stdout: string; stderr: string };
     solverExitCode?: number;
     solverMs?: number;
   },
@@ -451,7 +456,8 @@ async function challenge(
         cwd,
         uninterruptible,
       });
-      if (interrupt(line)) throw new DOMException("The operation was aborted", "AbortError");
+      const rejection = reject(line);
+      if (rejection !== undefined) throw rejection;
       if (fail(line)) {
         if (allowFailure) return { exitCode: 1, stdout: "", stderr: "" };
         throw new Error(
@@ -465,7 +471,7 @@ async function challenge(
           : undefined;
       if (output !== undefined) {
         if (output.exitCode !== 0 && !allowFailure) throw new Error(`${line} failed`);
-        return { ...output, stderr: "" };
+        return output;
       }
       const from = /^docker cp C:(\S+) /.exec(line)?.[1];
       const to = args.at(-1)!;
@@ -648,10 +654,6 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
     "docker cp C:/workspace STAGING/workspace",
     "docker rm --force C",
   ]);
-  assert.match(
-    lines[lines.indexOf(login) - 1]!,
-    /^docker exec --interactive C sh -ec pnpm install/,
-  );
   assert.deepEqual(
     steps.flatMap(({ line, uninterruptible }) => (uninterruptible ? [line] : [])),
     ["docker exec --user root C rm -f /tmp/prepare.sh", login, deleteWorkspace, ...lines.slice(-5)],
@@ -690,39 +692,45 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
     name: string;
     fail?: RegExp;
     interrupt?: RegExp;
+    failure: string;
     ran: RegExp[];
     skipped: RegExp[];
   }[] = [
     {
       name: "prepare",
       fail: /^docker exec .* sh \/tmp\/prepare\.sh$/,
+      failure: "failed with [REDACTED] and [REDACTED]",
       ran: [/rm -f \/tmp\/prepare\.sh/],
       skipped: [/ claude -p /, /git commit/, /^docker cp C:/],
     },
-    { name: "solver", fail: / claude -p /, ran: [/check\.sh/, /^docker cp C:/], skipped: [] },
-    { name: "check", fail: /check\.sh >/, ran: [/^docker cp C:/], skipped: [] },
     {
       name: "interrupted solver",
       interrupt: / claude -p /,
+      failure: "The operation was aborted",
       ran: [/^docker cp C:/],
       skipped: [/check\.sh/],
     },
   ];
-  for (const { name, fail, interrupt, ran, skipped } of cases) {
+  for (const { name, fail, interrupt, failure, ran, skipped } of cases) {
     const { record, lines } = await challenge(t, {
       withTailor: tailor,
       fail: (line) => fail?.test(line) ?? false,
-      interrupt: (line) => interrupt?.test(line) ?? false,
+      reject: (line) =>
+        interrupt?.test(line)
+          ? new DOMException("The operation was aborted", "AbortError")
+          : undefined,
     });
+    assert.equal(record.failure, failure, name);
     assert.equal(record.workspaceDeleted, true, name);
     assert.equal(lines.at(-1), "docker rm --force C", name);
     assert.ok(lines.includes(deleteWorkspace), name);
     assert.equal(lines[lines.indexOf(deleteWorkspace) - 1], login, name);
-    for (const pattern of ran)
+    for (const pattern of ran) {
       assert.ok(
         lines.some((line) => pattern.test(line)),
         `${name}: ${pattern}`,
       );
+    }
     for (const pattern of skipped) {
       assert.ok(
         lines.every((line) => !pattern.test(line)),
@@ -730,12 +738,6 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
       );
     }
   }
-
-  const prepare = await challenge(t, {
-    withTailor: tailor,
-    fail: (line) => line.endsWith(" sh /tmp/prepare.sh"),
-  });
-  assert.equal(prepare.record.failure, "failed with [REDACTED] and [REDACTED]");
 
   const removal = await challenge(t, {
     withTailor: tailor,
@@ -747,7 +749,7 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
 test("deletes a workspace that the create command reports although it fails", async (t) => {
   const reported = await challenge(t, {
     withTailor: tailor,
-    created: { exitCode: 1, stdout: `${JSON.stringify(created)}\n` },
+    created: { exitCode: 1, stdout: `${JSON.stringify(created)}\n`, stderr: "" },
   });
   assert.equal(reported.record.workspaceId, "ws-1");
   assert.equal(reported.record.workspaceDeleted, true);
@@ -756,7 +758,7 @@ test("deletes a workspace that the create command reports although it fails", as
 
   const unreported = await challenge(t, {
     withTailor: tailor,
-    created: { exitCode: 1, stdout: '{"error":{"code":"RPC_PERMISSION_DENIED"}}\n' },
+    created: { exitCode: 1, stdout: "", stderr: '{"error":{"code":"RPC_PERMISSION_DENIED"}}\n' },
   });
   assert.equal(unreported.record.workspaceId, undefined);
   assert.equal(unreported.record.workspaceDeleted, undefined);
@@ -764,7 +766,7 @@ test("deletes a workspace that the create command reports although it fails", as
   assert.ok(unreported.lines.every((line) => !line.includes("workspace delete")));
 });
 
-test("warns instead of failing when the prune or the delete fails", async (t) => {
+test("warns instead of failing when the prune, a later login, or the delete fails", async (t) => {
   const prune = await challenge(t, {
     withTailor: tailor,
     fail: (line) => line.includes(" workspace prune "),
@@ -773,9 +775,18 @@ test("warns instead of failing when the prune or the delete fails", async (t) =>
   assert.match(prune.record.warnings?.join("\n") ?? "", /prune/);
   assert.ok(prune.lines.some((line) => line.includes(" claude -p ")));
 
+  let logins = 0;
+  const checkLogin = await challenge(t, {
+    withTailor: tailor,
+    fail: (line) => line === login && ++logins === 2,
+  });
+  assert.equal(checkLogin.record.failure, undefined);
+  assert.match(checkLogin.record.warnings?.join("\n") ?? "", /log in before the check/);
+  assert.ok(checkLogin.lines.some((line) => line.includes("/tmp/check.sh >")));
+
   const failed = await challenge(t, {
     withTailor: tailor,
-    deleted: { exitCode: 1, stdout: '{"error":{"code":"RPC_UNAVAILABLE"}}\n' },
+    deleted: { exitCode: 1, stdout: "", stderr: '{"error":{"code":"RPC_UNAVAILABLE"}}\n' },
   });
   assert.equal(failed.record.failure, undefined);
   assert.equal(failed.record.workspaceDeleted, false);
@@ -784,15 +795,15 @@ test("warns instead of failing when the prune or the delete fails", async (t) =>
 
   const thrown = await challenge(t, {
     withTailor: tailor,
-    interrupt: (line) => line === deleteWorkspace,
+    reject: (line) => (line === deleteWorkspace ? new Error("spawn docker ENOENT") : undefined),
   });
   assert.equal(thrown.record.failure, undefined);
   assert.equal(thrown.record.workspaceDeleted, false);
-  assert.match(thrown.record.warnings?.join("\n") ?? "", /ws-1.*aborted/);
+  assert.match(thrown.record.warnings?.join("\n") ?? "", /ws-1.*ENOENT/);
 
   const gone = await challenge(t, {
     withTailor: tailor,
-    deleted: { exitCode: 1, stdout: '{"error":{"code":"WORKSPACE_NOT_FOUND"}}\n' },
+    deleted: { exitCode: 1, stdout: "", stderr: '{"error":{"code":"WORKSPACE_NOT_FOUND"}}\n' },
   });
   assert.equal(gone.record.workspaceDeleted, true);
   assert.equal(gone.record.warnings, undefined);

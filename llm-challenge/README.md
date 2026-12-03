@@ -26,7 +26,7 @@ The SDK is packed from the ref and cached in `.cache/`. The container gets the w
 
 A problem with `prepare.sh` runs against a Tailor workspace of its own. The run creates the workspace in a folder of yours, runs `prepare.sh` in the container to deploy the problem's starting state, gives the solver and `check.sh` a platform machine user, and deletes the workspace at the end. Each run also deletes every workspace in the folder older than a day, so the ones a run could not delete, or that a solver created, do not pile up: keep nothing else in that folder.
 
-The machine user has the editor role on that folder only. It can create, deploy to, and delete workspaces there, and reaches nothing outside it. The solver receives its client secret, so runs that share the folder can see each other's workspaces.
+The machine user has the editor role on that folder only. It can create, deploy to, and delete workspaces there, and reaches nothing outside it. The solver receives its client secret, so runs that share the folder can see, deploy to, and delete each other's workspaces.
 
 Set it up once, logged in as yourself and with the SDK built, from the repository root. The client secret appears only in the response that creates the machine user, so it goes straight to the file:
 
@@ -35,14 +35,19 @@ tailor() { pnpm -s -C packages/sdk exec tailor "$@"; }
 org=<organization ID>   # tailor organization list
 parent=<your folder ID> # tailor organization tree -o "$org"
 file=~/.config/llm-challenge/tailor-machine-user.json
-mkdir -p -m 700 "$(dirname "$file")"
-folder=$(tailor api CreateOrganizationFolder -f organizationId="$org" -f parentFolderId="$parent" \
-  -f folderName=llm-challenge --json | jq -r .folder.id)
-(umask 077 && tailor api CreateControlplaneMachineUser -f organizationId="$org" -f folderId="$folder" \
-  -f name=llm-challenge --json |
-  jq '.machineUser | {organizationId, folderId, machineUserId: .id, clientId, clientSecret}' >"$file")
-tailor api GrantOrganizationFolderAccess -f organizationId="$org" -f folderId="$folder" \
-  -f role=FOLDER_ROLE_EDITOR -f machineUserId="$(jq -r .machineUserId "$file")"
+(
+  set -euo pipefail
+  test ! -e "$file" || { echo "$file exists" >&2; exit 1; }
+  mkdir -p -m 700 "$(dirname "$file")"
+  folder=$(tailor api CreateOrganizationFolder -f organizationId="$org" -f parentFolderId="$parent" \
+    -f folderName=llm-challenge --json | jq -er .folder.id)
+  umask 077
+  tailor api CreateControlplaneMachineUser -f organizationId="$org" -f folderId="$folder" \
+    -f name=llm-challenge --json |
+    jq '.machineUser | {organizationId, folderId, machineUserId: .id, clientId, clientSecret}' >"$file"
+  tailor api GrantOrganizationFolderAccess -f organizationId="$org" -f folderId="$folder" \
+    -f role=FOLDER_ROLE_EDITOR -f machineUserId="$(jq -er .machineUserId "$file")"
+)
 ```
 
 ## Results

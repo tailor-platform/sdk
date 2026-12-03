@@ -29,16 +29,12 @@ const TAILOR_CREDENTIALS_FILE = path.join(
   "llm-challenge",
   "tailor-machine-user.json",
 );
-const TAILOR_LOGIN_ENV = [
-  "TAILOR_PLATFORM_MACHINE_USER_CLIENT_ID",
-  "TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET",
-] as const;
 const WORKSPACE_ENV = "TAILOR_PLATFORM_WORKSPACE_ID";
-const TAILOR_ENV = [...TAILOR_LOGIN_ENV, WORKSPACE_ENV];
 const TAILOR_SECONDS = 300;
 const PREPARE_SECONDS = 1800;
 const WORKSPACE_REGION = "asia-northeast";
 const WORKSPACE_NAME_MAX = 63;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STALE_WORKSPACE_AGE = "1d";
 const OUT_DIR = "/home/node/out";
 const REDACTED = "[REDACTED]";
@@ -267,6 +263,12 @@ export async function resolveTailorCredentials(file: string): Promise<TailorCred
   if (missing.length > 0) {
     throw new Error(`${file} lacks ${missing.join(", ")}.`);
   }
+  const malformed = (["organizationId", "folderId"] as const).filter(
+    (field) => !UUID.test(read(field)),
+  );
+  if (malformed.length > 0) {
+    throw new Error(`${file} has ${malformed.join(", ")} that are not UUIDs.`);
+  }
   return {
     organizationId: read("organizationId"),
     folderId: read("folderId"),
@@ -424,8 +426,9 @@ export function runCommand(
       if (exitCode === 0 || allowFailure) {
         resolve(output);
       } else {
-        const detail = `${output.stdout}\n${output.stderr}`.trim().slice(-2000);
-        reject(new Error(`${command} ${args.join(" ")} exited with ${exitCode}\n${detail}`));
+        reject(
+          new Error(`${command} ${args.join(" ")} exited with ${exitCode}\n${outputTail(output)}`),
+        );
       }
     });
     // A command may exit without reading its input; its exit code says what happened.
@@ -521,21 +524,21 @@ export async function runChallenge(
     (record.warnings ??= []).push(redact(message, secrets));
   };
   const docker = (...args: string[]) => run("docker", args);
-  const loginEnv = tailor && {
-    [TAILOR_LOGIN_ENV[0]]: tailor.clientId,
-    [TAILOR_LOGIN_ENV[1]]: tailor.clientSecret,
-  };
+  const exec = (
+    command: string[],
+    env: Record<string, string> = {},
+    execOptions: RunCommandOptions = {},
+  ) => run("docker", execArgs(container, command, Object.keys(env)), { ...execOptions, env });
+  const loginEnv: Record<string, string> =
+    tailor === undefined
+      ? {}
+      : {
+          TAILOR_PLATFORM_MACHINE_USER_CLIENT_ID: tailor.clientId,
+          TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET: tailor.clientSecret,
+        };
   let workspaceEnv: Record<string, string> = {};
-  const tailorCli = (args: string[], options: RunCommandOptions = {}) =>
-    run(
-      "docker",
-      execArgs(
-        container,
-        withTimeout(TAILOR_SECONDS, ["pnpm", "exec", "tailor", ...args]),
-        TAILOR_LOGIN_ENV,
-      ),
-      { ...options, env: loginEnv },
-    );
+  const tailorCli = (args: string[], execOptions: RunCommandOptions = {}) =>
+    exec(withTimeout(TAILOR_SECONDS, ["pnpm", "exec", "tailor", ...args]), loginEnv, execOptions);
 
   try {
     await mkdir(results, { recursive: true });
@@ -552,16 +555,16 @@ export async function runChallenge(
     const own = () =>
       docker("exec", "--user", "root", container, "chown", "-R", "node:node", "/workspace");
     await own();
-    await run("docker", execArgs(container, ["sh", "-ec", "git init -q && git clean -ffdXq"]));
+    await exec(["sh", "-ec", "git init -q && git clean -ffdXq"]);
     if (options.overlay !== undefined) {
       await docker("cp", `${options.overlay}/.`, `${container}:/workspace/`);
     }
     await docker("cp", sdk.tarball, `${container}:/workspace/tailor-platform-sdk.tgz`);
     await own();
     if (tailor === undefined) {
-      await run("docker", execArgs(container, setupCommand()));
+      await exec(setupCommand());
     } else {
-      await run("docker", execArgs(container, shellSteps(INSTALL_STEPS)));
+      await exec(shellSteps(INSTALL_STEPS));
       await tailorCli(["login", "--machine-user"]);
       const prune = await tailorCli(
         [
@@ -608,40 +611,28 @@ export async function runChallenge(
       workspaceEnv = { ...loginEnv, [WORKSPACE_ENV]: record.workspaceId };
       await docker("cp", path.join(problem, "prepare.sh"), `${container}:/tmp/prepare.sh`);
       try {
-        await run(
-          "docker",
-          execArgs(container, withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), TAILOR_ENV),
-          { env: workspaceEnv },
-        );
+        await exec(withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), workspaceEnv);
       } finally {
         await run("docker", ["exec", "--user", "root", container, "rm", "-f", "/tmp/prepare.sh"], {
           allowFailure: true,
           uninterruptible: true,
         });
       }
-      await run("docker", execArgs(container, shellSteps(COMMIT_STEPS)));
+      await exec(shellSteps(COMMIT_STEPS));
     }
 
     console.error(`${runId}: solving (up to ${options.maxSeconds}s)`);
     solverStartedAt = Date.now();
-    const solver = await run(
-      "docker",
-      execArgs(
-        container,
-        [
-          "sh",
-          "-c",
-          `exec "$@" > ${OUT_DIR}/stream.jsonl 2> ${OUT_DIR}/stderr.log`,
-          "solver",
-          ...solverCommand(options),
-        ],
-        tailor === undefined ? [TOKEN_ENV] : [TOKEN_ENV, ...TAILOR_ENV],
-      ),
-      {
-        input: await readFile(path.join(problem, "prompt.md")),
-        env: { [TOKEN_ENV]: token, ...workspaceEnv },
-        allowFailure: true,
-      },
+    const solver = await exec(
+      [
+        "sh",
+        "-c",
+        `exec "$@" > ${OUT_DIR}/stream.jsonl 2> ${OUT_DIR}/stderr.log`,
+        "solver",
+        ...solverCommand(options),
+      ],
+      { [TOKEN_ENV]: token, ...workspaceEnv },
+      { input: await readFile(path.join(problem, "prompt.md")), allowFailure: true },
     );
     record.exitCode = solver.exitCode;
     record.durationMs = Date.now() - solverStartedAt;
@@ -655,16 +646,15 @@ export async function runChallenge(
       allowFailure: true,
     });
     if (tailor !== undefined) {
-      await tailorCli(["login", "--machine-user"], { allowFailure: true });
+      const login = await tailorCli(["login", "--machine-user"], { allowFailure: true });
+      if (login.exitCode !== 0) {
+        warn(`could not log in before the check: ${outputTail(login)}`);
+      }
     }
-    const check = await run(
-      "docker",
-      execArgs(
-        container,
-        withTimeout(CHECK_SECONDS, ["sh", "-c", `sh /tmp/check.sh > ${OUT_DIR}/check.log 2>&1`]),
-        tailor === undefined ? [] : TAILOR_ENV,
-      ),
-      { allowFailure: true, env: workspaceEnv },
+    const check = await exec(
+      withTimeout(CHECK_SECONDS, ["sh", "-c", `sh /tmp/check.sh > ${OUT_DIR}/check.log 2>&1`]),
+      workspaceEnv,
+      { allowFailure: true },
     );
     record.checkExitCode = check.exitCode;
   } catch (error) {
