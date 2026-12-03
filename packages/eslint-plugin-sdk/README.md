@@ -112,10 +112,19 @@ Incorrect:
 ```ts
 export default db.table("User", fields).permission({
   create: [{ conditions: [], permit: true }],
-  // ...
+  read: [],
+  update: [],
+  delete: [],
 });
 
 export const defaultPermission = unsafeAllowAllTypePermission;
+
+export const openPermission = {
+  create: [{ conditions: [], permit: true }],
+  read: [],
+  update: [],
+  delete: [],
+};
 ```
 
 Correct:
@@ -123,7 +132,9 @@ Correct:
 ```ts
 export default db.table("User", fields).permission({
   create: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
-  // ...
+  read: [[{ user: "_loggedIn" }, "=", true]],
+  update: [],
+  delete: [],
 });
 ```
 
@@ -140,23 +151,49 @@ Incorrect:
 
 ```ts
 const loggedIn = [{ user: "_loggedIn" }, "=", true] as const;
+const open = { create: [loggedIn], read: [loggedIn], update: [loggedIn], delete: [loggedIn] };
 
-export default db
+export const user = db
   .table("User", fields)
-  .permission({ create: [loggedIn], read: [loggedIn], update: [loggedIn], delete: [loggedIn] })
+  .permission(open)
   .gqlPermission([{ conditions: [loggedIn], actions: "all", permit: true }]);
+
+export const note = db
+  .table("Note", fields)
+  .permission(open)
+  .gqlPermission([
+    { conditions: [[{ user: "_loggedIn" }, "in", [true]]], actions: ["create"], permit: true },
+  ]);
+
+export const loggedInGqlPermission = [{ conditions: [loggedIn], actions: "all", permit: true }];
 ```
 
 Correct:
 
 ```ts
-export default db
+export const user = db
   .table("User", fields)
-  .permission({ create: [loggedIn], read: [loggedIn], update: [loggedIn], delete: [loggedIn] })
+  .permission(open)
   .gqlPermission([
     { conditions: [[{ user: "role" }, "=", "ADMIN"]], actions: "all", permit: true },
     { conditions: [loggedIn], actions: ["read"], permit: true },
   ]);
+
+export const note = db
+  .table("Note", fields)
+  .permission({
+    create: [[{ user: "role" }, "=", "ADMIN"]],
+    read: [loggedIn],
+    update: [],
+    delete: [],
+  })
+  .gqlPermission([{ conditions: [loggedIn], actions: ["create"], permit: true }]);
+
+export const auditLog = db
+  .table("AuditLog", fields)
+  .permission(open)
+  .gqlPermission([{ conditions: [loggedIn], actions: "all", permit: true }])
+  .features({ gqlOperations: "query" });
 ```
 
 An action that the chain's `.features({ gqlOperations })` turns off, or that an entry of the same list
@@ -577,20 +614,32 @@ only what permissions grant to anonymous requests. The rule reports a `function`
 Incorrect:
 
 ```ts
-export default createExecutor({
+export const nightlyCleanup = createExecutor({
   name: "nightly-cleanup",
   trigger: scheduleTrigger({ cron: "0 0 * * *" }),
   operation: { kind: "function", body: async () => cleanUp() },
+});
+
+export const paymentWebhook = createExecutor({
+  name: "payment-webhook",
+  trigger: incomingWebhookTrigger<{ body: { orderId: string } }>(),
+  operation: { kind: "workflow", workflow: settlePayment, args: ({ body }) => body },
 });
 ```
 
 Correct:
 
 ```ts
-export default createExecutor({
+export const nightlyCleanup = createExecutor({
   name: "nightly-cleanup",
   trigger: scheduleTrigger({ cron: "0 0 * * *" }),
   operation: { kind: "function", body: async () => cleanUp(), invoker: "batch-processor" },
+});
+
+export const orderCreated = createExecutor({
+  name: "order-created",
+  trigger: recordCreatedTrigger({ type: order }),
+  operation: { kind: "function", body: async ({ newRecord }) => notify(newRecord.id) },
 });
 ```
 
@@ -612,9 +661,15 @@ Incorrect:
 export default createResolver({
   name: "updateNote",
   operation: "mutation",
-  input: { noteId: t.uuid(), note: t.string({ optional: true }) },
+  input: {
+    noteId: t.uuid(),
+    note: t.string({ optional: true }),
+    tags: t.string({ optional: true, array: true }),
+  },
   body: async ({ input }) => {
     if (input.note !== undefined) await saveNote(input.noteId, input.note);
+    const { tags } = input;
+    if (tags !== undefined) await saveTags(input.noteId, tags);
     return true;
   },
   output: t.bool(),
@@ -624,7 +679,12 @@ export default createResolver({
 Correct:
 
 ```ts
-if (input.note != null) await saveNote(input.noteId, input.note);
+  body: async ({ input }) => {
+    if (input.note != null) await saveNote(input.noteId, input.note);
+    const { tags } = input;
+    if (tags !== undefined && tags !== null) await saveTags(input.noteId, tags);
+    return true;
+  },
 ```
 
 The rule reports `===` and `!==` comparisons with `undefined` of an input that the resolver declares
@@ -658,23 +718,70 @@ or `@tailor-platform/sdk/kysely`, and reports the first one it finds.
 Incorrect:
 
 ```ts
-const rows = await db
+await db.selectFrom("Item").select("note").distinct().execute();
+await db.selectFrom("Item").selectAll().distinctOn("note").execute();
+await db
+  .insertInto("Item")
+  .values(item)
+  .onConflict((oc) => oc.columns(["title", "slug"]).doNothing())
+  .execute();
+await db
+  .with("recent", (qb) => qb.selectFrom("Item").select("id"))
+  .selectFrom("recent")
+  .selectAll()
+  .execute();
+await db.selectFrom("Item").select("id").union(db.selectFrom("Archive").select("id")).execute();
+await db
   .selectFrom("User")
   .select("id")
   .where("id", "in", (eb) => eb.selectFrom("Membership").select("userId"))
   .execute();
+await db
+  .selectFrom("Item")
+  .selectAll()
+  .orderBy("note", (ob) => ob.desc().nullsLast())
+  .execute();
+await db
+  .selectFrom("Item")
+  .select((eb) => eb.fn("lower", ["note"]).as("note"))
+  .execute();
+await db
+  .selectFrom("Item")
+  .select((eb) => eb.fn.coalesce("note", eb.val("")).as("note"))
+  .execute();
+await sql`SELECT DISTINCT note FROM "Item"`.execute(db);
 ```
 
 Correct:
 
 ```ts
-const rows = await db
+await db.selectFrom("Item").select("note").groupBy("note").execute();
+await db
+  .selectFrom("Item")
+  .select((eb) => eb.fn.count("note").distinct().as("notes"))
+  .execute();
+await db
+  .insertInto("Item")
+  .values(item)
+  .onConflict((oc) => oc.column("title").doNothing())
+  .execute();
+await db
   .selectFrom("User")
   .innerJoin("Membership", "Membership.userId", "User.id")
   .select("User.id")
   .groupBy("User.id")
   .execute();
+await db
+  .selectFrom("Item")
+  .selectAll()
+  .orderBy("note", (ob) => ob.desc())
+  .execute();
+await db.selectFrom("Item").select("id").where("note", "ilike", "draft%").execute();
+await sql`SELECT COUNT(DISTINCT note) FROM "Item"`.execute(db);
 ```
+
+To combine rows as `UNION` or `WITH` would, run each query on its own and merge the results in the
+function.
 
 Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()` or `.union()`
 called on a callback's parameter, such as inside `.$if()`. Turn the rule off in an override for files
