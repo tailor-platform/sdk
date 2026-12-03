@@ -1934,7 +1934,7 @@ describe("runCodemods", () => {
       expect(result.llmReviews).toEqual([]);
     });
 
-    test("ignores source comments and strings for LLM review patterns", async () => {
+    test("ignores source comments, strings, and the string type keyword for LLM review patterns", async () => {
       const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-source-test-"));
       tmpDir = dir;
       await fs.promises.writeFile(
@@ -1943,6 +1943,7 @@ describe("runCodemods", () => {
           "// executeScript({ arg: payload });",
           'const name = "executeScript";',
           "const template = `executeScript`;",
+          "const key = ctx.secrets as string;",
         ].join("\n"),
       );
 
@@ -1950,7 +1951,7 @@ describe("runCodemods", () => {
         [
           {
             codemod: makeCodemod("test/llm", partialTransformPath, ["**/*.ts"], undefined, {
-              suspiciousPatterns: ["executeScript"],
+              suspiciousPatterns: ["executeScript", /\bsecrets\s+as\s+\w+/],
               prompt: "Rewrite remaining executeScript usages by hand.",
             }),
             scriptPath: partialTransformPath,
