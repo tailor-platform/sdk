@@ -159,8 +159,8 @@ export function hasMatchingSdkVersion(
 
 /**
  * Marks an unchanged resource whose SDK labels differ from the ones deploy writes. The
- * application, IdP service, and workflow applies write every unchanged item's labels anyway, so
- * for them it is only counted.
+ * application, IdP service, Auth service, and workflow applies write every unchanged item's labels
+ * anyway, so for them it is only counted.
  */
 export type UnchangedAnnotation = { labelRefresh?: MetadataLabelWrite | undefined };
 
@@ -361,6 +361,7 @@ export const eventSourceKey = {
   resolver: (namespace: string, resolverName: string) =>
     `pipeline:${namespace}:resolver:${resolverName}`,
   idp: (name: string) => `idp:${name}`,
+  auth: (name: string) => `auth:${name}`,
   workflow: (name: string) => `workflow:${name}`,
   // A workflowJobExecution trigger names a workflow, but drives the jobs' value
   // rather than the workflow's own, so it aggregates separately.
@@ -385,7 +386,8 @@ export type DependencyLabelParams = {
   /** Stable ids of every application taking part in the run. */
   runAppIds: ReadonlySet<string> | undefined;
   /**
-   * Whether the resource declares `publishEvents`. A declared value is not
+   * Whether the resource declares its publishing option (`publishEvents`, or
+   * `publishSessionEvents` on an Auth service). A declared value is not
    * recomputed, so no absent config can change it.
    */
   pinned: boolean;
@@ -403,7 +405,7 @@ export type DependencyLabelParams = {
  * part is rewritten or dropped, so a dependency that no longer exists disappears
  * on the next deploy including both.
  *
- * A resource that declares `publishEvents` drops every record instead. Nothing
+ * A resource that declares its publishing option drops every record instead. Nothing
  * about it depends on which configs the run covers, so a record could only
  * produce a prompt about a change that cannot happen — and one the owner could
  * never clear on its own, since clearing needs the dependent to take part.
@@ -647,7 +649,7 @@ export type ResourceDependencyParams = {
   dependentApps: DependentAppsByResource | undefined;
   /** Stable ids of every application taking part in the run. */
   runAppIds: ReadonlySet<string> | undefined;
-  /** Whether the resource declares `publishEvents`. */
+  /** Whether the resource declares its publishing option. */
   pinned: boolean;
   /** Which of the resource's values these records concern. */
   scope?: DependencyScope | undefined;

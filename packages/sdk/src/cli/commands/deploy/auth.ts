@@ -64,6 +64,7 @@ import {
 } from "#/cli/shared/client";
 import { CLIError, internalError, locatedCLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
+import { publishEventsConflict, resolvePublishEvents } from "#/cli/shared/publish-events";
 import {
   DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS,
   DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS,
@@ -83,11 +84,12 @@ import {
 import { idpClientSecretName, idpClientVaultName } from "./idp";
 import { diffKeyed, labeledResourceChecks } from "./keyed-diff";
 import {
+  addDependencyRecords,
   buildMetaRequest,
   type DeployOwner,
+  eventSourceKey,
   type MetadataLabelWrite,
   resourceTrn,
-  writeLabelRefreshes,
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "./owned-resource";
@@ -134,7 +136,7 @@ export async function applyAuth(
         await client.updateAuthService(update.request);
         await writeMetadataLabels(client, update.metaRequest);
       }),
-      ...writeLabelRefreshes(client, changeSet.service.unchanged),
+      ...changeSet.service.unchanged.map((entry) => writeMetadataLabels(client, entry.metaRequest)),
     ]);
   };
 
@@ -409,7 +411,15 @@ export async function planAuth(context: PlanContext) {
     takeovers,
     resourceOwners,
     existingServices,
-  } = await planServices(client, workspaceId, owner, context.applications, auths, forceApplyAll);
+  } = await planServices(
+    client,
+    workspaceId,
+    owner,
+    context.applications,
+    auths,
+    context,
+    forceApplyAll,
+  );
   const namespaces: AuthNamespace[] = [
     ...auths.map((auth) => ({ namespaceName: auth.config.name, auth })),
     ...serviceChangeSet.deletes.map((del) => ({ namespaceName: del.name, auth: undefined })),
@@ -475,6 +485,15 @@ type DeleteService = {
   request: MessageInitShape<typeof DeleteAuthServiceRequestSchema>;
 };
 
+/**
+ * An Auth service whose definition is unchanged. Apply still writes its labels,
+ * because its dependency records can change while its definition does not.
+ */
+type UnchangedService = {
+  name: string;
+  metaRequest: MetadataLabelWrite;
+};
+
 type DesiredService = {
   name: string;
   request: MessageInitShape<typeof CreateAuthServiceRequestSchema> &
@@ -487,15 +506,28 @@ const authServiceComparison = defineRequestComparison({
   excluded: ["workspaceId", "namespaceName"],
 });
 
+/** What decides each Auth service's `publishSessionEvents` and its dependency records. */
+type AuthServicePublishing = Pick<
+  PlanContext,
+  "authAccessTokenTriggerTargets" | "dependentApps" | "runAppIds"
+>;
+
 async function planServices(
   client: OperatorClient,
   workspaceId: string,
   owner: DeployOwner,
   applications: ReadonlyArray<ListingApplication>,
   auths: ReadonlyArray<Readonly<AuthService>>,
+  publishing: AuthServicePublishing,
   forceApplyAll = false,
 ) {
-  const changeSet = createChangeSet<CreateService, UpdateService, DeleteService>("Auth services");
+  const changeSet = createChangeSet<
+    CreateService,
+    UpdateService,
+    DeleteService,
+    never,
+    UnchangedService
+  >("Auth services");
   const ownership = createOwnershipTracker(owner);
 
   const fetchedServices = await fetchExistingResourcesWithLabels({
@@ -516,16 +548,29 @@ async function planServices(
   for (const { config } of auths) {
     desired.push({
       name: config.name,
-      request: omitUndefined({
+      request: {
         workspaceId,
         namespaceName: config.name,
-        publishSessionEvents: config.publishSessionEvents,
-      }),
-      metaRequest: await buildMetaRequest({
-        trn: resourceTrn(workspaceId, "auth", config.name),
-        owner,
-        onApps: applicationsListing(applications, "auth", config.name),
-      }),
+        publishSessionEvents: resolvePublishEvents({
+          explicit: config.publishSessionEvents,
+          subscribed: publishing.authAccessTokenTriggerTargets?.has(config.name) ?? false,
+          conflict: publishEventsConflict.authService(config.name),
+        }),
+      },
+      metaRequest: addDependencyRecords(
+        await buildMetaRequest({
+          trn: resourceTrn(workspaceId, "auth", config.name),
+          owner,
+          onApps: applicationsListing(applications, "auth", config.name),
+        }),
+        {
+          owner,
+          key: eventSourceKey.auth(config.name),
+          dependentApps: publishing.dependentApps,
+          runAppIds: publishing.runAppIds,
+          pinned: config.publishSessionEvents !== undefined,
+        },
+      ),
     });
   }
   await diffKeyed({
@@ -539,7 +584,7 @@ async function planServices(
       isRequestUnchanged(authServiceComparison, service.request, existing.resource),
     create: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
     update: ({ name, request, metaRequest }) => ({ name, request, metaRequest }),
-    unchanged: ({ name }) => ({ name }),
+    unchanged: ({ name, metaRequest }) => ({ name, metaRequest }),
     delete: (namespaceName) => ({ name: namespaceName, request: { workspaceId, namespaceName } }),
   });
 

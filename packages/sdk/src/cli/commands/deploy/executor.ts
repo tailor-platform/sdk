@@ -615,12 +615,29 @@ function defaultGraphQLAppName(context: PlanContext, executor: DefinitionRef): s
   );
 }
 
+/**
+ * Pick the Auth service an authAccessToken trigger subscribes to.
+ * @param available - Auth namespaces the executor's config uses
+ * @param auth - The trigger's `auth` option
+ * @returns The trigger's `auth` when the config uses it, else the config's only Auth service; undefined when neither applies
+ */
+export function authAccessTokenNamespace(
+  available: ReadonlyArray<string>,
+  auth: string | undefined,
+): string | undefined {
+  if (auth !== undefined) return available.includes(auth) ? auth : undefined;
+  const [only, ...others] = available;
+  return others.length === 0 ? only : undefined;
+}
+
 function resolveAuthAccessTokenNamespace(
   context: PlanContext,
   executor: DefinitionRef,
   auth: string | undefined,
 ): string {
   const available = configAuthNamespaces(context);
+  const resolved = authAccessTokenNamespace(available, auth);
+  if (resolved !== undefined) return resolved;
   const [only, ...others] = available;
   if (only === undefined) {
     throw locatedCLIError(
@@ -636,7 +653,6 @@ function resolveAuthAccessTokenNamespace(
   }
   const uses = others.length === 0 ? `Auth "${only}"` : `the Auth services ${available.join(", ")}`;
   if (auth !== undefined) {
-    if (available.includes(auth)) return auth;
     throw locatedCLIError(
       { file: executor.file },
       {
@@ -650,18 +666,15 @@ function resolveAuthAccessTokenNamespace(
       },
     );
   }
-  if (others.length > 0) {
-    throw locatedCLIError(
-      { file: executor.file },
-      {
-        code: "EXECUTOR_AUTH_AMBIGUOUS",
-        message: `Executor "${executor.name}" uses an authAccessToken trigger, but its config uses ${uses}.`,
-        suggestion: `Set the trigger's "auth" to the Auth service it subscribes to.`,
-        context: { executor: executor.name, available },
-      },
-    );
-  }
-  return only;
+  throw locatedCLIError(
+    { file: executor.file },
+    {
+      code: "EXECUTOR_AUTH_AMBIGUOUS",
+      message: `Executor "${executor.name}" uses an authAccessToken trigger, but its config uses ${uses}.`,
+      suggestion: `Set the trigger's "auth" to the Auth service it subscribes to.`,
+      context: { executor: executor.name, available },
+    },
+  );
 }
 
 function protoExecutor(

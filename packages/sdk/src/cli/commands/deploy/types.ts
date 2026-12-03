@@ -44,6 +44,11 @@ export interface PlanContext {
    * no idpUser triggers are defined.
    */
   idpUserTriggerTargets?: ReadonlySet<string> | undefined;
+  /**
+   * Auth service names that have at least one executor with an authAccessToken
+   * trigger. Controls how `publishSessionEvents` defaults on the Auth service.
+   */
+  authAccessTokenTriggerTargets?: ReadonlySet<string> | undefined;
   /** Tables that have at least one executor with a TailorDB record trigger. */
   executorUsedTailorDBTables?: NamespacedNames | undefined;
   /** Resolvers that have at least one executor with a resolverExecuted trigger. */
@@ -67,7 +72,7 @@ export interface PlanContext {
    * resources to be applied the same way, keyed by resource.
    *
    * A planner looks up the resource it is applying and folds the result into that
-   * resource's own labels, so a record lives on the thing whose `publishEvents`
+   * resource's own labels, so a record lives on the thing whose publishing option
    * is at stake rather than on the application.
    */
   dependentApps?: DependentAppsByResource | undefined;
