@@ -1,4 +1,7 @@
+import { CreateApplicationRequestSchema } from "@tailor-platform/tailor-proto/application_pb";
+import { SetMetadataRequestSchema } from "@tailor-platform/tailor-proto/metadata_pb";
 import { z } from "zod";
+import { requestFieldViolations } from "#/parser/proto-rules";
 import { resourceNameSchema } from "#/parser/service/common";
 import { isForbiddenGlobal } from "#/utils/node-builtins";
 import { LOG_LEVELS } from "./log-level";
@@ -20,25 +23,26 @@ const envEntrySchema = z.union([
 
 export const LogLevelSchema = z.enum(LOG_LEVELS);
 
-const METADATA_KEY_PATTERN = /^[a-z][a-z0-9_-]{0,62}$/;
-const METADATA_VALUE_PATTERN = /^$|^[a-z][a-z0-9_-]{0,62}$/;
 const RESERVED_METADATA_KEY_PREFIX = "sdk-";
 
-const metadataValueSchema = z.string().regex(METADATA_VALUE_PATTERN, {
-  message: `'metadata' values must match ${METADATA_VALUE_PATTERN.source}.`,
-});
+// Each entry is checked alone: the label count limit is left to the Platform.
+function labelViolations(key: string, value: string) {
+  return requestFieldViolations([SetMetadataRequestSchema.field.labels], { [key]: value });
+}
 
 // A key schema on `z.record` reports a generic "Invalid key in record", so the
 // keys are checked here to name the offending key and the constraint.
-const metadataSchema = z.record(z.string(), metadataValueSchema).superRefine((metadata, ctx) => {
-  for (const key of Object.keys(metadata)) {
-    if (!METADATA_KEY_PATTERN.test(key)) {
+const metadataSchema = z.record(z.string(), z.string()).superRefine((metadata, ctx) => {
+  for (const [key, value] of Object.entries(metadata)) {
+    const violations = labelViolations(key, value);
+    for (const { forKey, message } of violations) {
       ctx.addIssue({
         code: "custom",
         path: [key],
-        message: `'metadata' keys must match ${METADATA_KEY_PATTERN.source}.`,
+        message: `'metadata' ${forKey ? "key" : "value"} ${message}`,
       });
-    } else if (key.startsWith(RESERVED_METADATA_KEY_PREFIX)) {
+    }
+    if (!violations.some(({ forKey }) => forKey) && key.startsWith(RESERVED_METADATA_KEY_PREFIX)) {
       ctx.addIssue({
         code: "custom",
         path: [key],
@@ -91,9 +95,31 @@ const envSchema = z.record(z.string(), envEntrySchema);
 
 const serviceRecordSchema = z.record(z.string(), z.unknown());
 
+function applicationNameViolations(name: string) {
+  return requestFieldViolations([CreateApplicationRequestSchema.field.applicationName], name);
+}
+
+const applicationNameSchema = z.string().superRefine((name, ctx) => {
+  for (const { message } of applicationNameViolations(name)) {
+    ctx.addIssue({ code: "custom", message });
+  }
+});
+
+// A defineConfig() application owns its resources, and deploy labels them with its name.
+const labelledApplicationNameSchema = applicationNameSchema.superRefine((name, ctx) => {
+  for (const { forKey, message } of labelViolations("name", name)) {
+    if (!forKey) {
+      ctx.addIssue({
+        code: "custom",
+        message: `${message} of the label defineConfig() records the name in`,
+      });
+    }
+  }
+});
+
 const appConfigObjectSchema = z.strictObject({
   id: z.uuid({ message: "'id' must be a UUID." }).optional(),
-  name: z.string().min(1, { message: "'name' must be a non-empty string." }),
+  name: applicationNameSchema,
   env: envSchema.optional(),
   cors: z.array(z.string()).optional(),
   allowedIpAddresses: z.array(z.string()).optional(),
@@ -141,19 +167,21 @@ const appConfigObjectSchema = z.strictObject({
  * label-compatible prefix is added at the metadata boundary, so user-facing
  * configs only need to carry a UUID.
  */
-export const AppConfigSchema = appConfigObjectSchema.superRefine((config, ctx) => {
-  checkNamespaceNames(config, ctx);
-  checkExternalServiceNames(config, ctx);
-  for (const field of MOVED_TO_BUILD_OPTIONS) {
-    if (config[field] !== undefined && config.buildOptions?.[field] !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: [field],
-        message: `'${field}' is set both at the top level and in 'buildOptions.${field}'. Keep only 'buildOptions.${field}'.`,
-      });
+export const AppConfigSchema = appConfigObjectSchema
+  .extend({ name: labelledApplicationNameSchema })
+  .superRefine((config, ctx) => {
+    checkNamespaceNames(config, ctx);
+    checkExternalServiceNames(config, ctx);
+    for (const field of MOVED_TO_BUILD_OPTIONS) {
+      if (config[field] !== undefined && config.buildOptions?.[field] !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [field],
+          message: `'${field}' is set both at the top level and in 'buildOptions.${field}'. Keep only 'buildOptions.${field}'.`,
+        });
+      }
     }
-  }
-});
+  });
 
 const EXTERNAL_MESSAGE =
   "'external' is only accepted by defineConfig(). Declare the service in this config instead.";
@@ -364,6 +392,9 @@ export const WorkspaceConfigSchema = appConfigObjectSchema
       idp: new Set(Object.keys(config.idp ?? {})),
     };
     for (const [appName, app] of Object.entries(config.apps)) {
+      for (const { message } of applicationNameViolations(appName)) {
+        ctx.addIssue({ code: "custom", path: ["apps", appName], message });
+      }
       const checkListed = (service: "db" | "resolver" | "idp") => {
         for (const [index, name] of (app[service] ?? []).entries()) {
           if (!declared[service].has(name)) {

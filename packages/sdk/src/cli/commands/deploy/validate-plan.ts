@@ -1,11 +1,5 @@
-import {
-  create,
-  createRegistry,
-  type DescMessage,
-  type MessageInitShape,
-} from "@bufbuild/protobuf";
-import { pathToString, usedTypes } from "@bufbuild/protobuf/reflect";
-import { createValidator, type Validator } from "@bufbuild/protovalidate";
+import { create, type DescMessage, type MessageInitShape } from "@bufbuild/protobuf";
+import { pathToString } from "@bufbuild/protobuf/reflect";
 import {
   CreateAIGatewayRequestSchema,
   UpdateAIGatewayRequestSchema,
@@ -85,6 +79,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_pb";
 import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
+import { validatorFor } from "#/parser/proto-rules";
 import { STATIC_WEBSITE_ORIGIN_PLACEHOLDER_PATTERN } from "#/parser/service/common";
 import { ALL_EMAIL_DOMAINS, hasImplicitAllEmailDomains } from "#/parser/service/idp/email-domains";
 import { functionUploadInfoMessage } from "./function-registry";
@@ -392,22 +387,6 @@ export const REQUEST_CHECKS = {
 function violationLabel(resourceType: ManagedResourceType): string {
   const label = MANAGED_RESOURCE_LABELS[resourceType];
   return resourceType === "idp.client" ? `${label} secret` : label;
-}
-
-const validators = new Map<string, Validator>();
-
-// A validator's CEL environment snapshots its registry at construction, leaving types the
-// validator discovers later unresolvable in CEL. Message-level rules that name a
-// fully-qualified enum — AuthOAuth2Client's `browser_client_cannot_require_dpop` — then fail
-// with "unresolved attribute", so seed each schema's registry with its transitive types.
-function validatorFor(schema: DescMessage): Validator {
-  const cached = validators.get(schema.typeName);
-  if (cached) {
-    return cached;
-  }
-  const validator = createValidator({ registry: createRegistry(schema, ...usedTypes(schema)) });
-  validators.set(schema.typeName, validator);
-  return validator;
 }
 
 // Reported by idpEmailDomainViolations, which also covers a request without userAuthPolicy.
