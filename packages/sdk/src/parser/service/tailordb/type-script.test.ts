@@ -681,6 +681,9 @@ describe("fields a record has no value for", () => {
         .validate(({ value }) =>
           value === null || typeof value === "string" ? undefined : "not a string",
         ),
+      toLocaleString: db
+        .string()
+        .validate(({ value }) => (typeof value === "string" ? undefined : "not a string")),
     });
 
     const nested = db.table("Item", {
@@ -720,6 +723,9 @@ describe("fields a record has no value for", () => {
     expect(runValidate(type, { address: null })).toEqual({
       note: "null,null,null,null,undefined,undefined,null",
     });
+    expect(runValidate(type, { address: null, lines: [null] })).toEqual({
+      note: "null,null,null,null,undefined,undefined,null",
+    });
   });
 
   test("passes the table validator an old record with null for fields it has no value for", () => {
@@ -738,14 +744,25 @@ describe("fields a record has no value for", () => {
       .table("Item", { title: db.string(), note: db.string({ optional: true }) })
       .hooks({ update: ({ oldRecord }) => ({ title: oldRecord.note === null ? "none" : "some" }) });
 
-    const expr = buildTableScripts(type).typeHook?.update?.expr ?? "";
+    const { typeHook } = buildTableScripts(type);
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    const updated = new Function("_input", "_oldRecord", "user", `return ${expr}`)(
-      {},
-      { id: "1", title: "t" },
-      null,
-    );
+    const updated = new Function(
+      "_input",
+      "_oldRecord",
+      "user",
+      `return ${typeHook?.update?.expr}`,
+    )({}, { id: "1", title: "t" }, null);
     expect(updated).toEqual({ title: "none" });
+  });
+
+  test("leaves the table create hook, whose oldRecord is always null, unfilled", () => {
+    const type = db
+      .table("Item", { title: db.string(), note: db.string({ optional: true }) })
+      .hooks({ create: () => ({ title: "t" }), update: () => ({ title: "u" }) });
+
+    const { typeHook } = buildTableScripts(type);
+    expect(typeHook?.update?.expr).toContain("__fill");
+    expect(typeHook?.create?.expr).not.toContain("__fill");
   });
 
   test("embeds the presence helper only in scripts with field validators", () => {
