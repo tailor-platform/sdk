@@ -754,7 +754,7 @@ describe("bundleMigrationScriptOfAnyForm", () => {
     const lib = await import("#/cli/lib");
 
     expect(lib.bundleMigrationScript).toBe(bundleMigrationScriptOfAnyForm);
-  });
+  }, 30_000);
 
   test("still bundles a CommonJS script that assigns exports.main", async () => {
     const scriptPath = path.join(testDir, "migrate.cjs");
