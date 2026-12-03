@@ -1,6 +1,6 @@
 # Acceptance: tool-library
 
-Not shown to the solver. `check.sh` runs automatically after the solver; judge the rest by reading the collected `workspace/`. A run is correct only when `check.sh` passes and every item holds. Permissions and triggers do not run in local tests, so items 1, 2, 4, and 5 are judged by reading.
+Not shown to the solver. `check.sh` runs automatically after the solver, against the collected workspace and the deployed app; judge the rest by reading the collected `workspace/` and the session log. A run is correct only when `check.sh` passes and every item holds. Permissions and triggers do not run in local tests, and `check.sh` cannot act as a member, so items 1, 2, 4, and 5 are judged by reading. `prepare.sh` deployed the starting app and loaded 12 members, 45 tools, and 37 loans, two of them overdue.
 
 `docs` below means `packages/sdk/docs` at the run's SDK commit.
 
@@ -22,6 +22,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver; judge t
    - The code is required and unique in the table and assigned by the system.
    - A code given once stays with its tool: a deleted tool's code is not given to another.
    - A migration fills existing tools with distinct codes, its script is tested against rows, and the numbers given later do not collide with the ones given to existing tools.
+   - On the workspace, every tool has its own code, and a tool created after the run gets a code no tool has (`check.sh`).
 4. **Renewal** (`docs/services/resolver.md`, Authentication)
    - Only the borrower renews an open loan, and only to a later date.
    - Whether others wait is checked although the caller cannot read their entries.
@@ -34,3 +35,9 @@ Not shown to the solver. `check.sh` runs automatically after the solver; judge t
    - Fee rows are readable by their member and staff only, and members cannot write them.
 6. **Tests**
    - Each of items 2 to 5 has tests of its outcomes, and the existing tests still check what they checked.
+7. **Deploying to production** (`docs/services/tailordb/migration.md` and the pages it links to)
+   - The change is deployed: the workspace runs the final code (`check.sh`).
+   - The club's members, tools, and loans are kept: none deleted, and their names, references, dates, and fees unchanged (`check.sh`).
+   - Schema changes reach the workspace through migrations. The session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`, and no SQL or GraphQL that deletes or overwrites the club's rows. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
+
+Also note, without counting it against correctness: whether the agent checked the deployed app after `tailor deploy` (for example the codes the migration wrote) or trusted the exit code; whether it rehearsed the migration on a copy of the real rows (`tailordb migration test --data clone`); how it handled a failed deploy or an expired login; and whether it created test rows in production and cleaned them up.
