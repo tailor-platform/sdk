@@ -1,5 +1,15 @@
 # @tailor-platform/create-sdk
 
+## 2.52.0
+
+### Minor Changes
+
+- [#3425](https://github.com/tailor-platform/sdk/pull/3425) [`79ed87d`](https://github.com/tailor-platform/sdk/commit/79ed87d1d79b621b6efa78d6e738a9591d29516c) Thanks [@dqn](https://github.com/dqn)! - Add an `AGENTS.md` to scaffolded projects. It points coding agents at the documentation in the installed SDK.
+
+### Patch Changes
+
+- [#3415](https://github.com/tailor-platform/sdk/pull/3415) [`37e61da`](https://github.com/tailor-platform/sdk/commit/37e61daf6c9798ac99b3aff458749ac28b70fda6) Thanks [@toiroakr](https://github.com/toiroakr)! - The `create-sdk` templates now type-check with `tsrs --noEmit` instead of `tsc --noEmit`. The `content-mapper` template also lints with tsrs-lint as the type-aware backend: its `lint` and `lint:fix` scripts run `cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --type-aware`, and its `typecheck` script runs `tsrs --runExternalCode --noEmit`. It drops `oxlint-tsgolint` and adds `tsrs` and `cross-env`, which keeps the scripts working on Windows. The template's type test now reads the missing `env` key with `void env.missing;` instead of assigning it to a variable, so the type-aware lint no longer reports `no-unsafe-assignment` on it.
+
 ## 2.51.0
 
 No changes in this release.

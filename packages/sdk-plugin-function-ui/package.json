@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/sdk-plugin-function-ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Tailor CLI plugin providing the `tailor function-ui` command (run a function from the browser, on its own)",
   "license": "MIT",
   "repository": {
