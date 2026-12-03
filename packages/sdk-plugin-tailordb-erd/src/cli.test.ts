@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -189,7 +190,35 @@ async function startServe(): Promise<ServeProcess> {
   return { child, url, closed, stderr: () => stderr };
 }
 
+function getWithHost(url: URL, host: string): Promise<{ status?: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    get(url, { headers: { host } }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (body += chunk));
+      response.on("end", () => resolve({ status: response.statusCode, body }));
+    }).on("error", reject);
+  });
+}
+
 describe("tailordb-erd serve", () => {
+  test(
+    "serves the viewer to its own URL and rejects a request for another host",
+    async () => {
+      const serve = await startServe();
+
+      const local = await fetch(serve.url);
+      expect(local.status).toBe(200);
+      expect(local.headers.get("content-type")).toContain("text/html");
+      expect(await local.text()).toContain("<title>TailorDB ERD</title>");
+
+      const rebound = await getWithHost(serve.url, `attacker.example:${serve.url.port}`);
+      expect(rebound.status).toBe(403);
+      expect(rebound.body).not.toContain("TailorDB ERD");
+    },
+    CLI_TEST_TIMEOUT_MS,
+  );
+
   test.each(["SIGINT", "SIGTERM"] as const)(
     "stops the server and exits 0 on %s",
     async (signal) => {
