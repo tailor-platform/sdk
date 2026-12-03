@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { TAILOR_BINARY, tailorCommandPrefix } from "./command-line-pattern";
+import { TAILOR_BINARY, TAILOR_SDK_BINARY, tailorCommandPrefix } from "./command-line-pattern";
 
 function matches(
   commandLine: string,
@@ -71,6 +71,11 @@ describe("tailorCommandPrefix", () => {
     ["tailor -e function test-run", "a value that swallows the subcommand name"],
     ["tailor function\ntest-run", "a line break that is not a continuation"],
     ["tailor function && tailor --json test-run", "a second command"],
+    ["tailor -e ${{x function test-run", "an Actions expression that does not close"],
+    [
+      "tailor -e ${{ inputs.env }} extra }} function test-run",
+      "a word after an Actions expression",
+    ],
   ])("does not reach the subcommand of %j: %s", (commandLine) => {
     expect(matches(commandLine, ["function"], "test-run")).toBe(false);
   });
@@ -85,6 +90,31 @@ describe("tailorCommandPrefix", () => {
     expect(matches(commandLine, ["function"], "test-run")).toBe(true);
   });
 
+  test.each([
+    ["tailor -e ${{ inputs.env }} function test-run"],
+    ["tailor --env-file ${{ inputs.env }} function test-run"],
+    ["tailor --env-file=${{ inputs.env }} function test-run"],
+    ["tailor -e=${{ inputs.env }} function test-run"],
+    ["tailor -e${{ inputs.env }} function test-run"],
+    ["tailor -je ${{ inputs.env }} function test-run"],
+    ["tailor function -e ${{ inputs.env }} test-run"],
+    ["tailor -e ${{ inputs.dir }}/.env function test-run"],
+    ["tailor -e ${{ format('{0}}}', inputs.env) }} function test-run"],
+    ["tailor --json=${{ inputs.json }} function test-run"],
+    ["tailor -j=${{ inputs.json }} function test-run"],
+    ["tailor -e ${{ inputs.env }} \\\n  function test-run"],
+    ["tailor -e ${{ inputs.env }} \\\r\n  function test-run"],
+  ])("reads the Actions expression in %j as one value", (commandLine) => {
+    expect(matches(commandLine, ["function"], "test-run")).toBe(true);
+  });
+
+  test("reads an Actions expression in the version pin of the binary", () => {
+    const pattern = new RegExp(`^${tailorCommandPrefix(TAILOR_SDK_BINARY, [])}apply$`);
+
+    expect(pattern.test("tailor-sdk@${{ inputs.sdk-version }} apply")).toBe(true);
+    expect(pattern.test("tailor-sdk@${{x apply")).toBe(false);
+  });
+
   describe("with crossLines", () => {
     test.each([
       ["tailor\nfunction\ntest-run"],
@@ -92,6 +122,8 @@ describe("tailorCommandPrefix", () => {
       ["tailor -e .env\n  function test-run"],
       ["tailor --env-file\n  .env function test-run"],
       ["tailor \\\n  function test-run"],
+      ["tailor -e ${{ inputs.env }}\n  function test-run"],
+      ["tailor --env-file\n  ${{ inputs.env }} function test-run"],
     ])("reaches the subcommand across the line breaks of %j", (commandLine) => {
       expect(matches(commandLine, ["function"], "test-run", { crossLines: true })).toBe(true);
     });
@@ -134,6 +166,7 @@ describe("tailorCommandPrefix", () => {
       );
 
       expect(pattern.test("function -e .env test-run")).toBe(true);
+      expect(pattern.test("function -e ${{ inputs.env }} test-run")).toBe(true);
     });
 
     test("does not skip an option that is not global", () => {
@@ -246,5 +279,14 @@ describe("tailorCommandPrefix", () => {
     test("stays quick for an option followed by a long run of fragments that has no space", () => {
       expect(elapsedMs(`function -e ${'"a"b\\c'.repeat(3000)}x`)).toBeLessThan(50);
     });
+  });
+
+  test("stays quick on a line of many commands whose Actions expression does not close", () => {
+    const pattern = new RegExp(`${tailorCommandPrefix("\\bfunction", [])}test-run`);
+    const line = "function -e ${{ x ".repeat(5000);
+    const start = performance.now();
+    pattern.test(line);
+
+    expect(performance.now() - start).toBeLessThan(50);
   });
 });

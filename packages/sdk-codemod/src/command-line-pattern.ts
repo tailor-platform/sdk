@@ -5,10 +5,12 @@ import {
   GLOBAL_VALUE_OPTIONS,
 } from "@tailor-platform/shared/global-options";
 
-const UNQUOTED_CHARACTER = `\\\\[^"'\\n\\r]|[^\\s'"\`;&|\\\\]`;
+const NOT_ACTIONS_EXPRESSION = "(?!\\$\\{\\{)";
+const ACTIONS_EXPRESSION = `\\$\\{\\{(?:'[^'\\n]*'|[^'$}\\n])*\\}\\}`;
+const UNQUOTED_CHARACTER = `\\\\[^"'\\n\\r]|${NOT_ACTIONS_EXPRESSION}[^\\s'"\`;&|\\\\]`;
 const ESCAPED_DOUBLE_QUOTED = `\\\\"(?:[^\\\\\\n]|\\\\(?!"))*?\\\\"`;
 const ESCAPED_SINGLE_QUOTED = `\\\\'(?:[^\\\\\\n]|\\\\(?!'))*?\\\\'`;
-const ARG_VALUE = `(?:${ESCAPED_DOUBLE_QUOTED}|${ESCAPED_SINGLE_QUOTED}|'[^']*'|"(?:\\\\.|[^"\\\\])*"|${UNQUOTED_CHARACTER})+`;
+const ARG_VALUE = `(?:${ESCAPED_DOUBLE_QUOTED}|${ESCAPED_SINGLE_QUOTED}|'[^']*'|"(?:\\\\.|[^"\\\\])*"|${ACTIONS_EXPRESSION}|${UNQUOTED_CHARACTER})+`;
 
 const SAME_LINE_SEPARATOR = "(?:[ \\t]|\\\\\\r?\\n)+";
 const ANY_LINE_SEPARATOR = "(?:\\s|\\\\\\r?\\n)+";
@@ -56,8 +58,11 @@ function globalOptions(separator: string, valuesMayBeOmitted: boolean): string {
   return `(?:${separator}(?:${option}))*`;
 }
 
+/** A version pin after a package or binary name, such as `@latest` or `@${{ inputs.version }}`. */
+export const VERSION_PIN = `@(?:${ACTIONS_EXPRESSION}|${NOT_ACTIONS_EXPRESSION}[^\\s'"\`])+`;
+
 /** The `tailor-sdk` binary, with an optional version pin such as `@latest`. */
-export const TAILOR_SDK_BINARY = `(?<![\\w-])tailor-sdk(?:@[^\\s'"\`]+)?(?![\\w-])`;
+export const TAILOR_SDK_BINARY = `(?<![\\w-])tailor-sdk(?:${VERSION_PIN})?(?![\\w-])`;
 
 /** The `tailor` binary, the v1 `tailor-sdk` binary, and the Windows launcher forms of both. */
 export const TAILOR_BINARY = `(?<![\\w.-])tailor(?:-sdk)?(?:\\.(?:cmd|ps1|exe))?`;

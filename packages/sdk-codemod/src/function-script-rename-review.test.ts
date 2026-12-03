@@ -52,6 +52,16 @@ describe("function script rename", () => {
       "run: >\n  tailor --json function\n  script a.ts\n",
     ],
     [
+      "a package runner with an Actions expression as an option value",
+      "ci.yml",
+      "run: npx @tailor-platform/sdk -e ${{ inputs.env }} function script a.ts\n",
+    ],
+    [
+      "a package runner pinned to an Actions expression",
+      "ci.yml",
+      "run: npx @tailor-platform/sdk@${{ inputs.sdk-version }} function script a.ts\n",
+    ],
+    [
       "an argv array with a spaced option value",
       "run.ts",
       "spawn('tailor', ['function', '--envFile', '.env local', 'script', 'a.ts']);\n",

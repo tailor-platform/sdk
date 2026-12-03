@@ -1,7 +1,7 @@
 import * as url from "node:url";
 import * as path from "pathe";
 import { gte, lt, parse, valid } from "semver";
-import { TAILOR_BINARY, tailorCommandPrefix } from "./command-line-pattern";
+import { TAILOR_BINARY, VERSION_PIN, tailorCommandPrefix } from "./command-line-pattern";
 import { TAILOR_CLI_COMMANDS, TAILOR_CLI_VALUE_FLAGS } from "./tailor-cli-tokens";
 import type { CodemodPackage } from "./types";
 
@@ -70,7 +70,7 @@ const GENERATE_WATCH_FLAG_DECODED_STRING_PATTERN =
   /\bgenerate\b(?:[\\^\x60]\r?\n|[^\n])*?(?:--watch\b|\s-W\b)/;
 const GENERATE_WATCH_OPTION_PATTERNS = [/\bgenerate\s*\(/, /\bwatch\s*:/];
 
-const TAILOR_PACKAGE_RUNNER_TARGET = `(?:${TAILOR_BINARY}|@tailor-platform\\/sdk(?:@[^\\s'"\`]+)?)`;
+const TAILOR_PACKAGE_RUNNER_TARGET = `(?:${TAILOR_BINARY}|@tailor-platform\\/sdk(?:${VERSION_PIN})?)`;
 const FUNCTION_SCRIPT_COMMAND_PATTERN = new RegExp(
   `${tailorCommandPrefix(TAILOR_PACKAGE_RUNNER_TARGET, ["function"], { crossLines: true })}script(?![\\w.-])`,
 );
