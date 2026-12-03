@@ -51,7 +51,9 @@ export interface TypeScripts {
 
 const key = (name: string) => JSON.stringify(name);
 
-const isNestedType = (config: ScriptFieldConfig): boolean =>
+const isNestedType = (
+  config: ScriptFieldConfig,
+): config is ScriptFieldConfig & { fields: Record<string, ScriptFieldConfig> } =>
   config.type === "nested" && config.fields !== undefined;
 
 const HAS = "__has";
@@ -63,9 +65,7 @@ type RecordShape = [name: string, fields?: RecordShape, array?: boolean][];
 
 function recordShape(fields: Record<string, ScriptFieldConfig>): RecordShape {
   return Object.entries(fields).map(([name, config]): RecordShape[number] =>
-    isNestedType(config) && config.fields
-      ? [name, recordShape(config.fields), !!config.array]
-      : [name],
+    isNestedType(config) ? [name, recordShape(config.fields), !!config.array] : [name],
   );
 }
 
@@ -175,7 +175,7 @@ function buildHookObject(
   for (const [name, config] of Object.entries(fields)) {
     const access = `${accessExpr}[${key(name)}]`;
     const oldAccess = `${oldAccessExpr}?.[${key(name)}]`;
-    if (isNestedType(config) && config.fields) {
+    if (isNestedType(config)) {
       const recordAccess = `${recordAccessExpr}[${key(name)}]`;
       if (config.array) {
         const inner = buildHookObject(
@@ -271,7 +271,7 @@ function buildValidateStatements(
       statements.push(`if (${runs}) { const _value = ${access};\n${checks}\n}`);
     }
 
-    if (isNestedType(config) && config.fields) {
+    if (isNestedType(config)) {
       if (config.array) {
         const indexVar = arrayDepth === 0 ? "__idx" : `__idx${arrayDepth}`;
         const elementPath = `${fieldPath} + "[" + ${indexVar} + "]"`;
