@@ -12,13 +12,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, test, expect } from "vitest";
-import {
-  formatMigrationNumber,
-  getMigrationFilePath,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
+import { getMigrationFilePath } from "../src/cli/commands/tailordb/migrate/snapshot";
 import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
-import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
+import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
 import { GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS, MigrationWorkspace } from "./migration-workspace";
 
 const PARENT_ID = "70000000-0000-4000-8000-000000000001";
@@ -116,17 +113,7 @@ ${setup}
     writeOrderType(markerCount);
     await ws.runGenerate(signal);
     const migrationNumber = ws.latestMigrationNumber();
-    await runCli(
-      [
-        "tailordb",
-        "migration",
-        "script",
-        formatMigrationNumber(migrationNumber),
-        "--config",
-        ws.createConfig(),
-      ],
-      { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
-    );
+    await ws.runScript(migrationNumber, signal);
     ws.overwriteMigrationScript(migrationNumber, script);
     await runOnPglite(migrationNumber);
     return ws.tryDeploy(signal);

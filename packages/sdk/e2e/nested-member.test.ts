@@ -12,14 +12,10 @@
 import * as fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, test, expect } from "vitest";
-import {
-  formatMigrationNumber,
-  getMigrationFilePath,
-  loadDiff,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
+import { getMigrationFilePath, loadDiff } from "../src/cli/commands/tailordb/migrate/snapshot";
 import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
-import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
+import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
 import { MigrationWorkspace } from "./migration-workspace";
 
 const FIRST_ID = "50000000-0000-4000-8000-000000000001";
@@ -57,17 +53,7 @@ describe("E2E: TailorDB nested member rename", { concurrent: false }, () => {
       updateTypeFile("zip", ["seedMarker: db.string({ optional: true })"]);
       await ws.runGenerate(signal);
       const migrationNumber = ws.latestMigrationNumber();
-      await runCli(
-        [
-          "tailordb",
-          "migration",
-          "script",
-          formatMigrationNumber(migrationNumber),
-          "--config",
-          ws.createConfig(),
-        ],
-        { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
-      );
+      await ws.runScript(migrationNumber, signal);
       ws.overwriteMigrationScript(
         migrationNumber,
         `import type { Transaction } from "./db";

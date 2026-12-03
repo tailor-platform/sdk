@@ -9,8 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, test, expect } from "vitest";
-import { formatMigrationNumber } from "../src/cli/commands/tailordb/migrate/snapshot";
-import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
+import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
 import { GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS, MigrationWorkspace } from "./migration-workspace";
 
 describe("E2E: unique field inside a nested field", { concurrent: false }, () => {
@@ -62,17 +61,7 @@ export type order = typeof order;
       writeOrderType("  marker: db.string({ optional: true }),\n");
       await ws.runGenerate(signal);
       const migrationNumber = ws.latestMigrationNumber();
-      await runCli(
-        [
-          "tailordb",
-          "migration",
-          "script",
-          formatMigrationNumber(migrationNumber),
-          "--config",
-          ws.createConfig(),
-        ],
-        { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
-      );
+      await ws.runScript(migrationNumber, signal);
       ws.overwriteMigrationScript(
         migrationNumber,
         `import type { Transaction } from "./db";

@@ -7,6 +7,7 @@ import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { resourceTrn } from "../src/cli/commands/deploy/label";
 import { migrationWorkflowResourceName } from "../src/cli/commands/deploy/tailordb/migration-workflow";
 import {
+  formatMigrationNumber,
   getMigrationFilePath,
   getMigrationFiles,
 } from "../src/cli/commands/tailordb/migrate/snapshot";
@@ -231,6 +232,25 @@ export type user = typeof user;
       timeoutMs: CLI_BUDGET_MS.local,
       signal,
     });
+  }
+
+  /**
+   * Run `tailordb migration script` to write migrate.ts, db.ts and db.pglite.ts into a generated migration
+   * @param migrationNumber - Migration number
+   * @param signal - The calling test's signal
+   */
+  async runScript(migrationNumber: number, signal: AbortSignal | undefined): Promise<void> {
+    await runCli(
+      [
+        "tailordb",
+        "migration",
+        "script",
+        formatMigrationNumber(migrationNumber),
+        "--config",
+        this.createConfig(),
+      ],
+      { cwd: this.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
+    );
   }
 
   /**

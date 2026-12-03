@@ -11,10 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test, expect, beforeAll } from "vitest";
-import {
-  formatMigrationNumber,
-  getMigrationFilePath,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
+import { getMigrationFilePath } from "../src/cli/commands/tailordb/migrate/snapshot";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli, type CliResult } from "./cli";
 import { MigrationWorkspace } from "./migration-workspace";
 
@@ -110,17 +107,7 @@ export type legacy = typeof legacy;
     writeOrderType(extraFields);
     await ws.runGenerate(signal);
     const migrationNumber = ws.latestMigrationNumber();
-    await runCli(
-      [
-        "tailordb",
-        "migration",
-        "script",
-        formatMigrationNumber(migrationNumber),
-        "--config",
-        ws.createConfig(),
-      ],
-      { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
-    );
+    await ws.runScript(migrationNumber, signal);
     ws.overwriteMigrationScript(migrationNumber, script);
     return ws.runDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
   }
