@@ -21,7 +21,7 @@ import type {
   ProjectTransformFn,
   ReviewFindingsFn,
 } from "./types";
-import type { SgNode } from "@ast-grep/napi";
+import type { NapiConfig, SgNode } from "@ast-grep/napi";
 
 /**
  * A transform function that receives source text, its absolute file path, and
@@ -70,13 +70,21 @@ export interface CodemodRunResult {
 const DEFAULT_FILE_PATTERNS = ["**/*.{ts,tsx,mts,cts}"];
 
 const SOURCE_STRING_FRAGMENT_SEPARATOR = "\0";
-const MASKED_SOURCE_NODE_KINDS: ReadonlySet<ReturnType<SgNode["kind"]>> = new Set([
-  "comment",
-  "string",
-  "regex",
-  "string_fragment",
-  "jsx_text",
-]);
+
+function nodeKindsRule(kinds: string[], extra: NapiConfig["rule"][] = []): NapiConfig {
+  return { rule: { any: [...kinds.map((kind) => ({ kind })), ...extra] } };
+}
+
+const MASKED_SOURCE_NODES = nodeKindsRule(
+  ["comment", "string", "regex", "jsx_text"],
+  [
+    { kind: "string_fragment", not: { inside: { kind: "string" } } },
+    // A kind rule matches named nodes only, and the `string` type keyword is an unnamed "string".
+    { kind: "predefined_type", regex: "^string$" },
+  ],
+);
+const SOURCE_STRING_NODES = nodeKindsRule(["arguments", "array", "string", "template_string"]);
+const SOURCE_TEXT_NODES = nodeKindsRule(["comment", "jsx_text"]);
 const SOURCE_CLI_BINARY_RE =
   /^(?:(?:.*[\\/])?tailor(?:\.(?:cmd|ps1|exe))?|(?:.*[\\/])?tailor-sdk(?:@[^\s'"`;|&)]+)?(?:\.(?:cmd|ps1|exe))?|@tailor-platform\/sdk(?:@[^\s'"`;|&)]+)?)$/;
 
@@ -185,16 +193,21 @@ interface LoadedTransform {
   reviewSupersededBy: string[];
 }
 
-function contentForResidualMatching(relative: string, content: string): string {
-  const ext = path.extname(relative).toLowerCase();
-  return SOURCE_EXTENSIONS.has(ext) ? maskSourceNonCode(relative, content) : content;
-}
-
 type ResidualEntry = {
   residual: string;
   sourceString: string | null;
+  sourceText: string | null;
   jsonStrings: string[] | null;
 };
+
+function parseSourceForResidualMatching(relative: string, content: string): SgNode | null {
+  if (!SOURCE_EXTENSIONS.has(path.extname(relative).toLowerCase())) return null;
+  try {
+    return parse(sourceLang(relative), content).root();
+  } catch {
+    return null;
+  }
+}
 
 const SOURCE_STRING_OPAQUE_VALUE = "\u0001";
 
@@ -254,46 +267,27 @@ function sourceStringNodeContentForResidualMatching(node: SgNode, content: strin
   return hasFragment ? parts.join("") : null;
 }
 
-function sourceStringContentForResidualMatching(relative: string, content: string): string | null {
-  const ext = path.extname(relative).toLowerCase();
-  if (!SOURCE_EXTENSIONS.has(ext)) return null;
-
-  let root: SgNode;
-  try {
-    root = parse(sourceLang(relative), content).root();
-  } catch {
-    return null;
-  }
-
+function sourceStringContentForResidualMatching(root: SgNode, content: string): string {
   const sourceStrings: string[] = [];
   const valueArgumentIds = new Set<number>();
-  const visit = (node: SgNode): void => {
-    if (node.kind() === "arguments") {
+  // findAll returns preorder, so an array's value arguments are recorded before its strings.
+  for (const node of root.findAll(SOURCE_STRING_NODES)) {
+    const kind = node.kind();
+    if (kind === "arguments") {
       const value = sourceArgumentsCommandContent(node, content);
       if (value != null) sourceStrings.push(value);
-    }
-    if (node.kind() === "array") {
+    } else if (kind === "array") {
       const command = sourceArrayCommand(node, content);
       for (const id of command.valueArgumentIds) valueArgumentIds.add(id);
       if (command.values.length >= 2) sourceStrings.push(command.values.join(" "));
-    }
-    const kind = node.kind();
-    if (kind === "string" || kind === "template_string") {
-      if (
-        valueArgumentIds.has(node.id()) &&
-        sourceStaticStringContent(node, content)?.includes("tailor-sdk")
-      ) {
-        return;
-      }
+    } else if (
+      !valueArgumentIds.has(node.id()) ||
+      !sourceStaticStringContent(node, content)?.includes("tailor-sdk")
+    ) {
       const sourceString = sourceStringNodeContentForResidualMatching(node, content);
       if (sourceString != null) sourceStrings.push(sourceString);
     }
-    for (const child of node.children()) {
-      if (child.kind() === "string_fragment") continue;
-      visit(child);
-    }
-  };
-  visit(root);
+  }
   return sourceStrings.join(SOURCE_STRING_FRAGMENT_SEPARATOR);
 }
 
@@ -321,36 +315,19 @@ function jsonStringValuesForResidualMatching(relative: string, content: string):
   return strings;
 }
 
-function sourceTextContentForResidualMatching(relative: string, content: string): string | null {
-  const ext = path.extname(relative).toLowerCase();
-  if (!SOURCE_EXTENSIONS.has(ext)) return null;
-
-  let root: SgNode;
-  try {
-    root = parse(sourceLang(relative), content).root();
-  } catch {
-    return null;
-  }
-
-  const fragments: string[] = [];
-  const visit = (node: SgNode): void => {
-    if (node.kind() === "comment" || node.kind() === "jsx_text") {
-      fragments.push(node.text());
-      return;
-    }
-    for (const child of node.children()) {
-      visit(child);
-    }
-  };
-  visit(root);
-  return fragments.join(SOURCE_STRING_FRAGMENT_SEPARATOR);
+function sourceTextContentForResidualMatching(root: SgNode): string {
+  return root
+    .findAll(SOURCE_TEXT_NODES)
+    .map((node) => node.text())
+    .join(SOURCE_STRING_FRAGMENT_SEPARATOR);
 }
 
 function sourceArgumentsCommandContent(node: SgNode, source: string): string | null {
   const args = sourceArrayElements(node);
-  const executable = args[0] == null ? null : sourceStaticStringContent(args[0]!, source);
   const argv = args[1];
-  if (executable == null || argv?.kind() !== "array") return null;
+  if (argv?.kind() !== "array") return null;
+  const executable = sourceStaticStringContent(args[0]!, source);
+  if (executable == null) return null;
 
   const { values } = sourceArrayCommand(argv, source);
   return values.length === 0 ? null : [executable, ...values].join(" ");
@@ -410,33 +387,17 @@ function isProcessEnvSubscriptKey(node: SgNode): boolean {
 
 function collectMaskedRanges(root: SgNode): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
-  const visit = (node: SgNode): void => {
-    if (MASKED_SOURCE_NODE_KINDS.has(node.kind())) {
-      if (isProcessEnvSubscriptKey(node)) return;
-      const range = node.range();
-      ranges.push([range.start.index, range.end.index]);
-      return;
-    }
-    for (const child of node.children()) {
-      visit(child);
-    }
-  };
-  visit(root);
+  for (const node of root.findAll(MASKED_SOURCE_NODES)) {
+    if (isProcessEnvSubscriptKey(node)) continue;
+    const { start, end } = node.range();
+    ranges.push([start.index, end.index]);
+  }
   return ranges;
 }
 
-function maskSourceNonCode(relative: string, content: string): string {
-  let ranges: Array<[number, number]>;
-  try {
-    const root = parse(sourceLang(relative), content).root();
-    ranges = collectMaskedRanges(root);
-  } catch {
-    return content;
-  }
-
-  ranges = ranges.toSorted(([a], [b]) => a - b);
+function maskSourceNonCode(root: SgNode, content: string): string {
   const chars = content.split("");
-  for (const [start, end] of ranges) {
+  for (const [start, end] of collectMaskedRanges(root)) {
     for (let i = start; i < end && i < chars.length; i++) {
       if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = " ";
     }
@@ -730,6 +691,7 @@ export async function runCodemods(
   }
 
   const needsJsonStrings = loaded.some((lt) => lt.jsonStringSuspiciousPatterns.length > 0);
+  const needsSourceText = loaded.some((lt) => lt.sourceTextLegacyPatterns.length > 0);
 
   const absoluteTargetPath = path.resolve(targetPath);
   const overlay = new ProjectOverlay(absoluteTargetPath);
@@ -776,9 +738,11 @@ export async function runCodemods(
     const residualFor = (content: string): ResidualEntry => {
       let entry = residualBySnapshot.get(content);
       if (!entry) {
+        const root = parseSourceForResidualMatching(relative, content);
         entry = {
-          residual: contentForResidualMatching(relative, content),
-          sourceString: sourceStringContentForResidualMatching(relative, content),
+          residual: root ? maskSourceNonCode(root, content) : content,
+          sourceString: root ? sourceStringContentForResidualMatching(root, content) : null,
+          sourceText: root && needsSourceText ? sourceTextContentForResidualMatching(root) : null,
           jsonStrings: needsJsonStrings
             ? jsonStringValuesForResidualMatching(relative, content)
             : null,
@@ -788,8 +752,11 @@ export async function runCodemods(
       return entry;
     };
 
-    const { residual: residualContent, sourceString: sourceStringContent } = residualFor(current);
-    const sourceTextContent = sourceTextContentForResidualMatching(relative, current);
+    const {
+      residual: residualContent,
+      sourceString: sourceStringContent,
+      sourceText: sourceTextContent,
+    } = residualFor(current);
     warningsByFile.set(
       relative,
       legacyPatternWarnings(
