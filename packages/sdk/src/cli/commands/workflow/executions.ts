@@ -29,7 +29,7 @@ import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
 import { styles, logger } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/shared/proto-enum";
-import { nameSchema } from "#/parser/service/common";
+import { requestStringSchema } from "#/parser/service/common";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { waitArgs } from "./args";
 import { type WorkflowWaitUntil } from "./status";
@@ -393,7 +393,7 @@ export const executionsCommand = defineAppCommand({
       description: "Execution ID (if provided, shows details)",
     }),
     "workflow-name": arg(
-      nameSchema(ListWorkflowExecutionsRequestSchema.field.workflowName).optional(),
+      requestStringSchema(ListWorkflowExecutionsRequestSchema.field.workflowName).optional(),
       {
         alias: "n",
         description: "Filter by workflow name (list mode only)",

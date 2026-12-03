@@ -4,7 +4,7 @@ import {
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { z } from "zod";
 import { withRequestFieldRules } from "#/parser/proto-rules";
-import { functionSchema, nameSchema } from "../common";
+import { functionSchema, requestStringSchema } from "../common";
 import { TailorFieldTypeSchema } from "../field-types";
 import {
   TailorDBReplicationsSchema,
@@ -247,7 +247,7 @@ export const RawPermissionsSchema = z.strictObject({
   gql: z.array(GqlPermissionPolicySchema).readonly().optional(),
 });
 
-const TailorDBTypeNameSchema = nameSchema(TailorDBTypeProtoSchema.field.name);
+const TailorDBTypeNameSchema = requestStringSchema(TailorDBTypeProtoSchema.field.name);
 
 export const TailorDBTypeSchema = z.strictObject({
   name: TailorDBTypeNameSchema,

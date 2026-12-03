@@ -4,10 +4,9 @@ import {
   IdPEmailConfigSchema as IdPEmailConfigProtoSchema,
 } from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { z } from "zod";
-import { addRequestFieldIssues, withRequestFieldRules } from "#/parser/proto-rules";
-import { nameSchema, withPlaceholderOriginsStandIn } from "#/parser/service/common";
+import { addRequestFieldIssues } from "#/parser/proto-rules";
+import { requestStringSchema, withPlaceholderOriginsStandIn } from "#/parser/service/common";
 import { ALL_EMAIL_DOMAINS, DEPLOY_REPORTED_RULE_IDS } from "#/parser/service/idp/email-domains";
-import type { DescField } from "@bufbuild/protobuf";
 
 /**
  * Normalize IdPGqlOperationsConfig (alias or object) to IdPGqlOperations object.
@@ -186,14 +185,12 @@ export const IdPUserAuthPolicySchema = z
     });
   });
 
-const emailFieldSchema = (field: DescField) => withRequestFieldRules(z.string(), [field]);
-
 export const IdPEmailConfigSchema = z
   .strictObject({
-    fromName: emailFieldSchema(IdPEmailConfigProtoSchema.field.fromName)
+    fromName: requestStringSchema(IdPEmailConfigProtoSchema.field.fromName)
       .optional()
       .describe("Default sender display name for emails"),
-    passwordResetSubject: emailFieldSchema(IdPEmailConfigProtoSchema.field.passwordResetSubject)
+    passwordResetSubject: requestStringSchema(IdPEmailConfigProtoSchema.field.passwordResetSubject)
       .optional()
       .describe("Default subject for password reset emails"),
   })
@@ -267,7 +264,7 @@ export const IdPPermissionSchema = z
 
 export const IdPSchema = z
   .strictObject({
-    name: nameSchema(CreateIdPServiceRequestSchema.field.namespaceName).describe(
+    name: requestStringSchema(CreateIdPServiceRequestSchema.field.namespaceName).describe(
       "IdP service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
     ),
     authorization: z
@@ -275,7 +272,7 @@ export const IdPSchema = z
       .optional()
       .describe("Authorization mode for IdP API access"),
     clients: z
-      .array(nameSchema(IdPClientSchema.field.name))
+      .array(requestStringSchema(IdPClientSchema.field.name))
       .describe("OAuth2 client names that can use this IdP"),
     lang: IdPLangSchema.optional().describe("UI language for IdP pages"),
     userAuthPolicy: IdPUserAuthPolicySchema.transform((input) =>

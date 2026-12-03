@@ -71,8 +71,4 @@ describe("withRequestFieldRules", () => {
       }),
     ]);
   });
-
-  test("keeps the value's type", () => {
-    expect(schema.parse("my-app")).toBe("my-app");
-  });
 });

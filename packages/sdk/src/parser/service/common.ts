@@ -23,11 +23,11 @@ export function omitNullishValues<V>(
 }
 
 /**
- * Schema of a name the Platform takes in a request field.
- * @param field - The request field the name is sent in
+ * Schema of a string the Platform takes in a request field.
+ * @param field - The request field the string is sent in
  * @returns A string schema with the field's rules
  */
-export function nameSchema(field: DescField): z.ZodString {
+export function requestStringSchema(field: DescField): z.ZodString {
   return withRequestFieldRules(z.string(), [field]);
 }
 

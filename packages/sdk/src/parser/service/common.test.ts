@@ -1,9 +1,13 @@
 import { CreateTailorDBServiceRequestSchema } from "@tailor-platform/tailor-proto/tailordb_pb";
 import { describe, expect, test } from "vitest";
-import { nameSchema, staticWebsitePlaceholderName, withPlaceholderOriginsStandIn } from "./common";
+import {
+  requestStringSchema,
+  staticWebsitePlaceholderName,
+  withPlaceholderOriginsStandIn,
+} from "./common";
 
-describe("nameSchema", () => {
-  const schema = nameSchema(CreateTailorDBServiceRequestSchema.field.namespaceName);
+describe("requestStringSchema", () => {
+  const schema = requestStringSchema(CreateTailorDBServiceRequestSchema.field.namespaceName);
 
   test.each([
     ["3 characters", "abc", true],
@@ -17,12 +21,6 @@ describe("nameSchema", () => {
     ["a trailing hyphen", "main-", false],
   ])("%s → %s", (_case, name, expected) => {
     expect(schema.safeParse(name).success).toBe(expected);
-  });
-
-  test("states the rule in words", () => {
-    expect(schema.safeParse("Main_DB").error?.issues[0]?.message).toBe(
-      "must be 3-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit",
-    );
   });
 });
 

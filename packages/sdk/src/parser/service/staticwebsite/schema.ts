@@ -1,6 +1,6 @@
 import { StaticWebsiteSchema as StaticWebsiteResourceSchema } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 import { z } from "zod";
-import { nameSchema } from "#/parser/service/common";
+import { requestStringSchema } from "#/parser/service/common";
 
 const CustomDomainTransferSchema = z.strictObject({
   domain: z.string().describe("Custom domain to move to another workspace"),
@@ -15,7 +15,7 @@ const CustomDomainEntrySchema = z.union([z.string(), CustomDomainTransferSchema]
 
 // strip unknown keys
 export const StaticWebsiteSchema = z.strictObject({
-  name: nameSchema(StaticWebsiteResourceSchema.field.name).describe(
+  name: requestStringSchema(StaticWebsiteResourceSchema.field.name).describe(
     "Static website name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   description: z.string().optional().describe("Static website description"),

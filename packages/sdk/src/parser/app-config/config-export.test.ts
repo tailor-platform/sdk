@@ -14,7 +14,7 @@ const RESOURCE_NAME_MESSAGE =
 const APPLICATION_NAME_MESSAGE =
   "must be 3-30 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
 const LABELLED_APPLICATION_NAME_MESSAGE =
-  "does not match regex pattern `^$|^[a-z][a-z0-9_-]{0,62}$`, as deploy labels the application's resources with the name";
+  "must start with a letter, as deploy labels the application's resources with the name";
 
 function issuesOf(value: unknown) {
   const result = parseConfigExport(value);
@@ -429,10 +429,7 @@ describe("parseConfigExport", () => {
     {
       name: "a camelCase application name in defineConfig",
       value: { name: "myApp" },
-      issues: [
-        { path: ["name"], message: APPLICATION_NAME_MESSAGE },
-        { path: ["name"], message: LABELLED_APPLICATION_NAME_MESSAGE },
-      ],
+      issues: [{ path: ["name"], message: APPLICATION_NAME_MESSAGE }],
     },
     {
       name: "an application name over 30 characters in defineConfig",

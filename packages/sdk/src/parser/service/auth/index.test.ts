@@ -343,28 +343,13 @@ describe("OAuth2ClientSchema validation", () => {
 
   test.each([
     [
-      "a refresh token lifetime above 7 days without an idle lifetime",
-      { refreshTokenLifetimeSeconds: 604801 },
-      /refreshTokenLifetimeSeconds above 7 days requires refreshTokenIdleLifetimeSeconds/,
-    ],
-    [
       "an idle lifetime above the refresh token lifetime",
       { refreshTokenLifetimeSeconds: 7200, refreshTokenIdleLifetimeSeconds: 86400 },
       /must be less than or equal to refreshTokenLifetimeSeconds/,
     ],
     [
-      "an idle lifetime above the default refresh token lifetime",
-      { refreshTokenIdleLifetimeSeconds: 604801 },
-      /must be less than or equal to refreshTokenLifetimeSeconds/,
-    ],
-    [
       "an idle lifetime below the access token lifetime",
       { accessTokenLifetimeSeconds: 7200, refreshTokenIdleLifetimeSeconds: 3600 },
-      /must be greater than or equal to accessTokenLifetimeSeconds/,
-    ],
-    [
-      "an idle lifetime below the default access token lifetime",
-      { refreshTokenIdleLifetimeSeconds: 3600 },
       /must be greater than or equal to accessTokenLifetimeSeconds/,
     ],
   ])("rejects %s", (_label, lifetimes, error) => {

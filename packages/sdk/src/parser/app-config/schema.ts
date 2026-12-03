@@ -12,7 +12,7 @@ import {
   type RequestFieldPath,
   withRequestFieldRules,
 } from "#/parser/proto-rules";
-import { nameSchema } from "#/parser/service/common";
+import { requestStringSchema } from "#/parser/service/common";
 import { isForbiddenGlobal } from "#/utils/node-builtins";
 import { LOG_LEVELS } from "./log-level";
 
@@ -109,10 +109,15 @@ const applicationNameSchema = withRequestFieldRules(z.string(), APPLICATION_NAME
 
 // A defineConfig() application owns its resources, and deploy looks them up and labels them by its name.
 const labelledApplicationNameSchema = applicationNameSchema.superRefine((name, ctx) => {
-  for (const violation of requestFieldViolations(LABELS, { name })) {
+  if (requestFieldViolations(APPLICATION_NAME, name).length > 0) {
+    return;
+  }
+  // Past the application name rule, a label value only adds that the name starts with a letter.
+  if (requestFieldViolations(LABELS, { name }).length > 0) {
     ctx.addIssue({
       code: "custom",
-      message: `${describeViolation(violation)}, as deploy labels the application's resources with the name`,
+      message:
+        "must start with a letter, as deploy labels the application's resources with the name",
     });
   }
 });
@@ -195,11 +200,11 @@ function entriesOf(value: unknown): [string, unknown][] {
 }
 
 const NAMESPACE_NAME_SCHEMAS = {
-  db: nameSchema(CreateTailorDBServiceRequestSchema.field.namespaceName),
-  resolver: nameSchema(CreatePipelineServiceRequestSchema.field.namespaceName),
+  db: requestStringSchema(CreateTailorDBServiceRequestSchema.field.namespaceName),
+  resolver: requestStringSchema(CreatePipelineServiceRequestSchema.field.namespaceName),
   // An external service is only read and exposed: its name reaches no create request.
-  externalAuth: nameSchema(ListAuthIDPConfigsRequestSchema.field.namespaceName),
-  externalIdp: nameSchema(SubgraphSchema.field.serviceNamespace),
+  externalAuth: requestStringSchema(ListAuthIDPConfigsRequestSchema.field.namespaceName),
+  externalIdp: requestStringSchema(SubgraphSchema.field.serviceNamespace),
 };
 
 function checkName(

@@ -13,7 +13,7 @@ import { GetIdPClientRequestSchema } from "@tailor-platform/tailor-proto/idp_pb"
 import { z } from "zod";
 import { addRequestFieldIssues, withRequestFieldRules } from "#/parser/proto-rules";
 import { AuthConnectionConfigSchema } from "#/parser/service/auth-connection/index";
-import { nameSchema, omitNullishValues } from "#/parser/service/common";
+import { requestStringSchema, omitNullishValues } from "#/parser/service/common";
 import { TailorFieldSchema } from "#/parser/service/field/schema";
 import { stripTailorDBTypeBuilderHelpers } from "#/parser/service/tailordb/builder-helpers";
 import { TailorDBTypeSchema } from "#/parser/service/tailordb/index";
@@ -21,13 +21,13 @@ import { oauth2ClientMessage } from "./oauth2-client";
 import type { ValueOperand } from "#/configure/services/auth/types";
 import type { TailorDBInstance } from "#/configure/services/tailordb/types";
 
-const idProviderNameSchema = nameSchema(AuthIDPConfigSchema.field.name);
+const idProviderNameSchema = requestStringSchema(AuthIDPConfigSchema.field.name);
 
 // Creating a client checks no name rule, but reading it back does.
-const oauth2ClientNameSchema = nameSchema(GetAuthOAuth2ClientRequestSchema.field.name);
+const oauth2ClientNameSchema = requestStringSchema(GetAuthOAuth2ClientRequestSchema.field.name);
 
 export const AuthInvokerObjectSchema = z.strictObject({
-  namespace: nameSchema(ListAuthMachineUsersRequestSchema.field.authNamespace).describe(
+  namespace: requestStringSchema(ListAuthMachineUsersRequestSchema.field.authNamespace).describe(
     "Auth namespace",
   ),
   machineUserName: z.string().min(1).describe("Machine user name for authentication"),
@@ -102,7 +102,7 @@ export const BuiltinIdPSchema = z.strictObject({
   ),
   kind: z.literal("BuiltInIdP"),
   namespace: z.string().describe("IdP namespace"),
-  clientName: nameSchema(GetIdPClientRequestSchema.field.name).describe(
+  clientName: requestStringSchema(GetIdPClientRequestSchema.field.name).describe(
     "OAuth2 client name in the IdP",
   ),
 });
@@ -208,7 +208,7 @@ export const OAuth2ClientSchema = z
       hints: OAUTH2_CLIENT_RULE_HINTS,
     });
   })
-  // Not per field: a field failing its own bounds skips its transform, yet the refinements still run.
+  // Not per field: the object-level check reads the lifetimes in seconds.
   .transform((data) => ({
     ...data,
     accessTokenLifetimeSeconds: toDuration(data.accessTokenLifetimeSeconds),
@@ -321,7 +321,7 @@ const BeforeLoginHookSchema = z.strictObject({
 });
 
 const AuthConfigBaseSchema = z.strictObject({
-  name: nameSchema(CreateAuthServiceRequestSchema.field.namespaceName).describe(
+  name: requestStringSchema(CreateAuthServiceRequestSchema.field.namespaceName).describe(
     "Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   hooks: z
@@ -331,7 +331,7 @@ const AuthConfigBaseSchema = z.strictObject({
     .optional()
     .describe("Auth hooks"),
   machineUsers: z
-    .record(nameSchema(CreateAuthMachineUserRequestSchema.field.name), MachineUserSchema)
+    .record(requestStringSchema(CreateAuthMachineUserRequestSchema.field.name), MachineUserSchema)
     .optional()
     .describe("Machine user definitions"),
   oauth2Clients: z
@@ -342,7 +342,7 @@ const AuthConfigBaseSchema = z.strictObject({
   scim: SCIMSchema.optional().describe("SCIM provisioning configuration"),
   tenantProvider: TenantProviderSchema.optional().describe("Multi-tenant provider configuration"),
   connections: z
-    .record(nameSchema(AuthConnectionSchema.field.name), AuthConnectionConfigSchema)
+    .record(requestStringSchema(AuthConnectionSchema.field.name), AuthConnectionConfigSchema)
     .optional()
     .describe("Auth connection definitions for external OAuth2 providers"),
   publishSessionEvents: z.boolean().optional().describe("Enable publishing session events"),

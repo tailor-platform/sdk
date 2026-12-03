@@ -9,6 +9,6 @@ Check `tailor.config.ts` against the Platform's own rules when loading it, so th
 
 A machine user's `attributeList` now takes any UUID the Platform accepts, such as `00000000-0000-0000-0000-000000000001`.
 
-`tailor deploy` no longer fails pre-flight validation for an IdP whose `allowedReturnOrigins` lists two static-website placeholders, such as `["site-a:url", "site-b:url"]`.
+`tailor deploy` and `tailor tailordb migration test` no longer fail pre-flight validation for an IdP whose `allowedReturnOrigins` lists two static-website placeholders, such as `["site-a:url", "site-b:url"]`.
 
-Some validation messages now follow the Platform's wording, such as `must be at most 64 characters` and `allowedEmailDomains must be set when allowGoogleOauth is true`.
+Some validation messages now follow the Platform's wording, such as `must be at most 64 characters` and `allowedEmailDomains must be set when allowGoogleOauth is true`, and the AI gateway and execution policy names and keys share the wording of the other names.

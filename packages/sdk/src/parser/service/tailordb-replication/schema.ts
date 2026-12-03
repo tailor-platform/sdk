@@ -6,26 +6,28 @@ import {
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { z } from "zod";
 import { withRequestFieldRules } from "#/parser/proto-rules";
-import { nameSchema } from "#/parser/service/common";
+import { requestStringSchema } from "#/parser/service/common";
 
-const replicationNameSchema = nameSchema(TailorDBReplicationSchema.field.name);
+const replicationNameSchema = requestStringSchema(TailorDBReplicationSchema.field.name);
 
 const fieldListSchema = withRequestFieldRules(z.array(z.string()), [
   TailorDBReplication_FieldListSchema.field.names,
 ]);
 
 export const TailorDBReplicationDestinationSchema = z.strictObject({
-  name: nameSchema(ReplicationDestinationResourceSchema.field.name).describe(
+  name: requestStringSchema(ReplicationDestinationResourceSchema.field.name).describe(
     "Replication destination name",
   ),
   bigquery: z
     .strictObject({
-      project: nameSchema(TailorDBReplicationDestination_BigQuerySchema.field.project).describe(
+      project: requestStringSchema(
+        TailorDBReplicationDestination_BigQuerySchema.field.project,
+      ).describe(
         "Google Cloud project ID hosting the dataset. Cannot be changed after the destination is created.",
       ),
-      dataset: nameSchema(TailorDBReplicationDestination_BigQuerySchema.field.dataset).describe(
-        "BigQuery dataset ID. Cannot be changed after the destination is created.",
-      ),
+      dataset: requestStringSchema(
+        TailorDBReplicationDestination_BigQuerySchema.field.dataset,
+      ).describe("BigQuery dataset ID. Cannot be changed after the destination is created."),
     })
     .describe("BigQuery dataset to replicate into"),
 });
@@ -49,7 +51,7 @@ export const TailorDBReplicationSettingsSchema = z.strictObject({
   destination: TailorDBReplicationDestinationSchema.describe(
     "Destination to write into, as returned by `defineTailorDBReplicationDestination()`",
   ),
-  tablePrefix: nameSchema(TailorDBReplicationSchema.field.tablePrefix)
+  tablePrefix: requestStringSchema(TailorDBReplicationSchema.field.tablePrefix)
     .optional()
     .describe("Prefix prepended to each destination table name"),
   enabled: z.boolean().default(true).describe("Whether the replication runs"),

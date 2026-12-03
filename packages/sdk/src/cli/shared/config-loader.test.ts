@@ -324,21 +324,16 @@ describe("loadConfig", () => {
     const configPath = writeConfig(`export default { name: "myApp" };`);
     const applicationName =
       "must be 3-30 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
-    const labelValue =
-      "does not match regex pattern `^$|^[a-z][a-z0-9_-]{0,62}$`, as deploy labels the application's resources with the name";
 
     const error = await rejectionOf(loadConfig(configPath));
 
     expect(error).toMatchObject({
       code: "CONFIG_INVALID",
-      message: `Invalid Tailor config:\n  - name: ${applicationName}\n  - name: ${labelValue}`,
+      message: `Invalid Tailor config:\n  - name: ${applicationName}`,
       context: {
         file: configPath,
         exportName: "default",
-        issues: [
-          { path: ["name"], message: applicationName },
-          { path: ["name"], message: labelValue },
-        ],
+        issues: [{ path: ["name"], message: applicationName }],
       },
     });
   });

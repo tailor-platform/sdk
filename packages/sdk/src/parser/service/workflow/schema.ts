@@ -7,11 +7,11 @@ import {
 import { ConcurrencyPolicySchema as ConcurrencyPolicyProtoSchema } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { z } from "zod";
 import { addRequestFieldIssues, withRequestFieldRules } from "#/parser/proto-rules";
-import { functionSchema, nameSchema } from "../common";
+import { functionSchema, requestStringSchema } from "../common";
 import { retryPolicyMessage } from "./retry-policy";
 
 export const WorkflowJobSchema = z.strictObject({
-  name: nameSchema(CreateWorkflowJobFunctionRequestSchema.field.jobFunctionName).describe(
+  name: requestStringSchema(CreateWorkflowJobFunctionRequestSchema.field.jobFunctionName).describe(
     "Job name (must be unique across the project). Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   start: functionSchema.describe("Start function that initiates the job"),
@@ -64,11 +64,11 @@ export const ConcurrencyPolicySchema = z.strictObject({
   ]).describe("Maximum number of concurrent executions (1-1000)"),
 });
 
-export const ExecutionPolicyNameSchema = nameSchema(
+export const ExecutionPolicyNameSchema = requestStringSchema(
   CreateWorkflowJobFunctionExecutionPolicyRequestSchema.field.executionPolicyName,
 ).describe("Workspace-unique execution policy name embedded in the resource TRN");
 
-export const ExecutionPolicyKeySchema = nameSchema(
+export const ExecutionPolicyKeySchema = requestStringSchema(
   CreateWorkflowJobFunctionExecutionPolicyRequestSchema.field.executionPolicyKey,
 ).describe("Execution policy key passed to execJobFunction's executionPolicyKey option");
 
@@ -81,7 +81,7 @@ export const WorkflowJobFunctionExecutionPolicySchema = z.strictObject({
 });
 
 export const WorkflowSchema = z.strictObject({
-  name: nameSchema(CreateWorkflowRequestSchema.field.workflowName).describe(
+  name: requestStringSchema(CreateWorkflowRequestSchema.field.workflowName).describe(
     "Workflow name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   mainJob: WorkflowJobSchema.describe("Main job that starts the workflow"),

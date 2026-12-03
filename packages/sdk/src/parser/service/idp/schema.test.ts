@@ -116,11 +116,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
 
   test.each([
     [
-      "the all-domains entry alongside a hostname",
-      ["*", "example.com"],
-      "allowedEmailDomains cannot contain other entries when * is set",
-    ],
-    [
       "a padded all-domains entry alongside a hostname",
       [" *", "example.com"],
       "must be a hostname without a trailing dot, or * to allow all email domains",
@@ -203,17 +198,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
     );
   });
 
-  test("rejects allowedEmailDomains when useNonEmailIdentifier is true", () => {
-    const policy = {
-      useNonEmailIdentifier: true,
-      allowedEmailDomains: ["example.com"],
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "allowedEmailDomains cannot be set when useNonEmailIdentifier is true",
-    );
-  });
-
   test("accepts empty allowedEmailDomains when useNonEmailIdentifier is true", () => {
     const policy = {
       useNonEmailIdentifier: true,
@@ -240,17 +224,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
 
     const result = IdPUserAuthPolicySchema.parse(policy);
     expect(result.allowGoogleOauth).toBe(false);
-  });
-
-  test("rejects allowGoogleOauth when useNonEmailIdentifier is true", () => {
-    const policy = {
-      useNonEmailIdentifier: true,
-      allowGoogleOauth: true,
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "allowGoogleOauth cannot be enabled when useNonEmailIdentifier is true",
-    );
   });
 
   test("accepts allowGoogleOauth false when useNonEmailIdentifier is true", () => {
@@ -294,17 +267,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
 
     const result = IdPUserAuthPolicySchema.parse(policy);
     expect(result.allowMicrosoftOauth).toBe(false);
-  });
-
-  test("rejects allowMicrosoftOauth when useNonEmailIdentifier is true", () => {
-    const policy = {
-      useNonEmailIdentifier: true,
-      allowMicrosoftOauth: true,
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "allowMicrosoftOauth cannot be enabled when useNonEmailIdentifier is true",
-    );
   });
 
   test("accepts allowMicrosoftOauth false when useNonEmailIdentifier is true", () => {
@@ -394,19 +356,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
   ])("rejects disablePasswordAuth when %s", (_name, policy) => {
     expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
       "disablePasswordAuth requires allowGoogleOauth or allowMicrosoftOauth to be enabled",
-    );
-  });
-
-  test("rejects disablePasswordAuth when allowSelfPasswordReset is true", () => {
-    const policy = {
-      disablePasswordAuth: true,
-      allowGoogleOauth: true,
-      allowedEmailDomains: ["example.com"],
-      allowSelfPasswordReset: true,
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "allowSelfPasswordReset cannot be enabled when disablePasswordAuth is true",
     );
   });
 
@@ -1123,42 +1072,111 @@ describe("IdPUserAuthPolicySchema against the Platform's rules", () => {
 });
 
 describe("IdPUserAuthPolicySchema reports each policy rule at the setting it is about", () => {
+  const issue = (key: string, message: string) => ({ path: [key], message });
+  const allDomains = (flag: string) =>
+    `allowedEmailDomains must be set when ${flag} is true (["*"] to allow every domain)`;
+
   test.each([
     [
       { allowedEmailDomains: ["*"], passwordMinLength: 20, passwordMaxLength: 10 },
-      ["passwordMinLength"],
+      [
+        issue(
+          "passwordMinLength",
+          "passwordMinLength must be less than or equal to passwordMaxLength",
+        ),
+      ],
     ],
     [
       { useNonEmailIdentifier: true, allowedEmailDomains: ["example.com"] },
-      ["allowedEmailDomains"],
+      [
+        issue(
+          "allowedEmailDomains",
+          "allowedEmailDomains cannot be set when useNonEmailIdentifier is true",
+        ),
+      ],
     ],
-    [{ allowedEmailDomains: ["*", "example.com"] }, ["allowedEmailDomains"]],
+    [
+      { allowedEmailDomains: ["*", "example.com"] },
+      [
+        issue(
+          "allowedEmailDomains",
+          "allowedEmailDomains cannot contain other entries when * is set",
+        ),
+      ],
+    ],
     [
       { useNonEmailIdentifier: true, allowGoogleOauth: true },
-      ["allowGoogleOauth", "allowGoogleOauth"],
+      [
+        issue(
+          "allowGoogleOauth",
+          "allowGoogleOauth cannot be enabled when useNonEmailIdentifier is true",
+        ),
+        issue("allowGoogleOauth", allDomains("allowGoogleOauth")),
+      ],
     ],
-    [{ allowGoogleOauth: true }, ["allowGoogleOauth"]],
+    [{ allowGoogleOauth: true }, [issue("allowGoogleOauth", allDomains("allowGoogleOauth"))]],
     [
-      { useNonEmailIdentifier: true, allowMicrosoftOauth: true, disablePasswordAuth: true },
-      ["allowMicrosoftOauth", "allowMicrosoftOauth"],
+      { useNonEmailIdentifier: true, allowMicrosoftOauth: true },
+      [
+        issue(
+          "allowMicrosoftOauth",
+          "allowMicrosoftOauth cannot be enabled when useNonEmailIdentifier is true",
+        ),
+        issue(
+          "allowMicrosoftOauth",
+          "allowMicrosoftOauth requires disablePasswordAuth to be enabled",
+        ),
+        issue("allowMicrosoftOauth", allDomains("allowMicrosoftOauth")),
+      ],
     ],
-    [{ allowedEmailDomains: ["*"], allowMicrosoftOauth: true }, ["allowMicrosoftOauth"]],
-    [{ allowedEmailDomains: ["*"], disablePasswordAuth: true }, ["disablePasswordAuth"]],
+    [
+      { allowedEmailDomains: ["*"], disablePasswordAuth: true },
+      [
+        issue(
+          "disablePasswordAuth",
+          "disablePasswordAuth requires allowGoogleOauth or allowMicrosoftOauth to be enabled",
+        ),
+      ],
+    ],
     [
       {
-        allowedEmailDomains: ["*"],
         disablePasswordAuth: true,
         allowGoogleOauth: true,
+        allowedEmailDomains: ["example.com"],
         allowSelfPasswordReset: true,
       },
-      ["disablePasswordAuth"],
+      [
+        issue(
+          "disablePasswordAuth",
+          "allowSelfPasswordReset cannot be enabled when disablePasswordAuth is true",
+        ),
+      ],
     ],
-    [{ allowedEmailDomains: ["*"], requireMfa: true }, ["requireMfa"]],
-    [{ allowedEmailDomains: ["*"], enableMfa: true }, ["enableMfa"]],
-    [{ allowedEmailDomains: ["*"], passwordMinLength: -1 }, ["passwordMinLength"]],
-  ])("%o → %o", (policy, keys) => {
-    const issues = IdPUserAuthPolicySchema.safeParse(policy).error?.issues ?? [];
+    [
+      { allowedEmailDomains: ["*"], requireMfa: true },
+      [issue("requireMfa", "requireMfa requires enableMfa to be enabled")],
+    ],
+    [
+      { allowedEmailDomains: ["*"], enableMfa: true },
+      [
+        issue(
+          "enableMfa",
+          "enableMfa requires allowedReturnOrigins to list at least one origin so /mfa/settings has a valid return target",
+        ),
+      ],
+    ],
+    [
+      { allowedEmailDomains: ["*"], passwordMinLength: -1 },
+      [
+        issue(
+          "passwordMinLength",
+          "passwordMinLength must be 0 (default) or between 6 and 30 (write 0 by omitting passwordMinLength)",
+        ),
+      ],
+    ],
+  ])("%o", (policy, issues) => {
+    const result = IdPUserAuthPolicySchema.safeParse(policy);
 
-    expect(issues.map(({ path }) => path)).toEqual(keys.map((key) => [key]));
+    expect(result.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual(issues);
   });
 });
