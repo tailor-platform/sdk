@@ -9,7 +9,7 @@ const TYPES_DIR = "src/types";
  * @param regenerate - Rewrites the files
  */
 export function preserveUnchangedMtimes(files: string[], regenerate: () => void): void {
-  const before = files.map((file) => ({ file, bytes: readFileSync(file), stats: statSync(file) }));
+  const before = files.map((file) => ({ file, stats: statSync(file), bytes: readFileSync(file) }));
   regenerate();
   for (const { file, bytes, stats } of before) {
     if (readFileSync(file).equals(bytes)) {
