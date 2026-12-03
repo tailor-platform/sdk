@@ -129,7 +129,10 @@ describe("generatePGliteSchemaModule", () => {
     expect(content).toContain("DO NOT EDIT");
     expect(content).toContain("export const pgliteSchema = {");
     expect(content).toContain(
-      '  "tailordb": `CREATE SEQUENCE IF NOT EXISTS "Invoice_invoiceNumber_3240f76b_seq" START WITH 1000 MINVALUE 1000;',
+      '  "tailordb": `CREATE OR REPLACE FUNCTION tailor_int_avg(bigint[]) RETURNS double precision',
+    );
+    expect(content).toContain(
+      'CREATE SEQUENCE IF NOT EXISTS "Invoice_invoiceNumber_3240f76b_seq" START WITH 1000 MINVALUE 1000;',
     );
     expect(content).toContain('CREATE TABLE IF NOT EXISTS "Invoice" (');
     expect(content).toContain('CREATE TABLE IF NOT EXISTS "EveryType" (');

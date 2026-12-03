@@ -606,7 +606,10 @@ describe("generateMigrationPgliteSchema", () => {
     const content = generateMigrationPgliteSchema(snapshot(user), diff([]));
     expect(content).toContain("DO NOT EDIT");
     expect(content).toContain("export const pgliteSchema = {");
-    expect(content).toContain('  "tailordb": `CREATE TABLE IF NOT EXISTS "User" (');
+    expect(content).toContain(
+      '  "tailordb": `CREATE OR REPLACE FUNCTION tailor_int_avg(bigint[]) RETURNS double precision',
+    );
+    expect(content).toContain('CREATE TABLE IF NOT EXISTS "User" (');
     expect(content).toContain('"nickname" text NOT NULL UNIQUE');
     expect(content).toContain(
       'CREATE UNIQUE INDEX IF NOT EXISTS "User_idx_name_email_034aa1eb_idx" ON "User" ("name", "email");',

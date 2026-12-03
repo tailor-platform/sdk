@@ -6,7 +6,13 @@
  */
 
 export const pgliteSchema = {
-  "tailordb": `CREATE TABLE IF NOT EXISTS "AuditTrail" (
+  "tailordb": `CREATE OR REPLACE FUNCTION tailor_int_avg(bigint[]) RETURNS double precision LANGUAGE sql IMMUTABLE AS $fk$
+SELECT pg_catalog.int8_avg($1)::double precision
+$fk$;
+CREATE OR REPLACE AGGREGATE avg(integer) (SFUNC = pg_catalog.int4_avg_accum, STYPE = bigint[], FINALFUNC = tailor_int_avg, COMBINEFUNC = pg_catalog.int4_avg_combine, INITCOND = '{0,0}');
+SELECT set_config('search_path', current_setting('search_path') || ', pg_catalog', false) WHERE NOT 'pg_catalog' = ANY (current_schemas(false));
+
+CREATE TABLE IF NOT EXISTS "AuditTrail" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "action" text NOT NULL,
   "detail" text NOT NULL,

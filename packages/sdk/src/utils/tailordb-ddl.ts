@@ -174,6 +174,15 @@ const OCTAL_FUNCTION_DDL = `CREATE OR REPLACE FUNCTION ${OCTAL_FUNCTION_NAME}(n 
   ].join("\n"),
 )}`;
 
+// Postgres searches pg_catalog first unless the path names it, so this avg(integer) wins only once pg_catalog is appended.
+const INTEGER_AVERAGE_DDL = [
+  `CREATE OR REPLACE FUNCTION tailor_int_avg(bigint[]) RETURNS double precision LANGUAGE sql IMMUTABLE AS ${dollarQuoted(
+    "SELECT pg_catalog.int8_avg($1)::double precision",
+  )}`,
+  "CREATE OR REPLACE AGGREGATE avg(integer) (SFUNC = pg_catalog.int4_avg_accum, STYPE = bigint[], FINALFUNC = tailor_int_avg, COMBINEFUNC = pg_catalog.int4_avg_combine, INITCOND = '{0,0}')",
+  "SELECT set_config('search_path', current_setting('search_path') || ', pg_catalog', false) WHERE NOT 'pg_catalog' = ANY (current_schemas(false))",
+];
+
 interface SerialConversion {
   /** Expression rendering the sequence's next value in this conversion's base */
   render: (nextval: string) => string;
@@ -770,7 +779,9 @@ function planCreation(tables: readonly DDLTableConfig[]): {
 /**
  * A single SQL script creating every given table, for `pglite.exec()`. The
  * functions that serial formats call are created first, once, and tables are
- * created after the tables they reference.
+ * created after the tables they reference. When a table has an integer
+ * column, the script also makes `avg()` over an integer return
+ * `double precision` on the whole instance, as the platform does.
  * @param tables - Tables to create
  * @returns The script, empty when there are no tables
  * @throws If a field references a table or field that is not among the tables
@@ -784,10 +795,18 @@ export function generateSchemaDDL(tables: readonly DDLTableConfig[]): string {
     }),
   );
   const functions = [...new Set(tableDDLs.flatMap((ddl) => ddl.functions))];
+  const hasIntegerColumn = tables.some((table) =>
+    Object.values(table.fields).some((field) => columnType(field) === "integer"),
+  );
   const constraints = ordered.flatMap((table) =>
     (deferred.get(table) ?? []).map((reference) => addForeignKey(table, reference)),
   );
-  return [functions, ...tableDDLs.map((ddl) => ddl.statements), constraints]
+  return [
+    functions,
+    hasIntegerColumn ? INTEGER_AVERAGE_DDL : [],
+    ...tableDDLs.map((ddl) => ddl.statements),
+    constraints,
+  ]
     .filter((group) => group.length > 0)
     .map((group) => group.map((statement) => `${statement};`).join("\n"))
     .join("\n\n");

@@ -529,6 +529,68 @@ describe("serials on PGlite", { timeout: 30_000 }, () => {
   });
 });
 
+describe("integer averages on PGlite", { timeout: 30_000 }, () => {
+  const line = table(
+    {
+      qty: { type: "integer" },
+      ratio: { type: "float" },
+      price: { type: "decimal", scale: 2 },
+      grp: { type: "string" },
+    },
+    { name: "Line" },
+  );
+
+  async function averages(script: string) {
+    const db = newPglite();
+    await db.exec(script);
+    await db.exec(script);
+    await db.query(
+      `INSERT INTO "Line" ("qty", "ratio", "price", "grp") VALUES (1, 1.5, 1.10, 'a'), (2, 2.25, 2.25, 'a')`,
+    );
+    const value = async (select: string) => {
+      const { rows } = await db.query<{ v: unknown }>(`SELECT ${select} AS "v" FROM "Line"`);
+      return rows[0]?.v;
+    };
+    return { db, value };
+  }
+
+  test("read back as numbers like the platform, decimal averages stay numeric, and re-applying appends pg_catalog once", async () => {
+    const { db, value } = await averages(generateSchemaDDL([line]));
+
+    expect(await value(`avg("qty")`)).toBe(1.5);
+    expect(await value(`avg("qty" + 1)`)).toBe(2.5);
+    expect(await value(`avg(DISTINCT "qty")`)).toBe(1.5);
+    expect(await value(`avg("qty") FILTER (WHERE "qty" < 0)`)).toBeNull();
+    const { rows } = await db.query<{ v: unknown }>(
+      `SELECT avg("qty") AS "v" FROM "Line" GROUP BY "grp"`,
+    );
+    expect(rows).toEqual([{ v: 1.5 }]);
+    expect(await value(`avg("ratio")`)).toBe(1.875);
+    expect(await value(`avg("price")`)).toBe("1.6750000000000000");
+    const { rows: path } = await db.query<{ search_path: string }>("SHOW search_path");
+    expect(path[0]?.search_path).toBe("public, pg_catalog");
+  });
+
+  test("covers a schema whose only integer column is a serial", async () => {
+    const { value } = await averages(
+      generateSchemaDDL([
+        {
+          name: "Line",
+          fields: {
+            id: { type: "uuid" },
+            qty: { type: "integer", serial: { start: 1 } },
+            ratio: { type: "float" },
+            price: { type: "decimal", scale: 2 },
+            grp: { type: "string" },
+          },
+        },
+      ]),
+    );
+
+    expect(await value(`avg("qty")`)).toBe(1.5);
+  });
+});
+
 describe("foreign keys", { timeout: 30_000 }, () => {
   const parent: DDLTableConfig = { name: "Parent", fields: { id: { type: "uuid" } } };
   const ref = (foreignKeyType: string, extra: Partial<DDLFieldConfig> = {}): DDLFieldConfig => ({
