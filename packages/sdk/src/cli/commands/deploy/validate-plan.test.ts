@@ -220,6 +220,25 @@ const validCases: Case<undefined>[] = [
     expected: undefined,
   },
   {
+    name: "(l3) IdP service with two allowedReturnOrigins :url placeholders passes",
+    mutate: (input) => {
+      input.idp.changeSet.service.creates.push({
+        name: "my-idp",
+        request: {
+          workspaceId: WS_ID,
+          namespaceName: "my-idp",
+          userAuthPolicy: {
+            allowedEmailDomains: ["*"],
+            enableMfa: true,
+            allowedReturnOrigins: ["site-a:url", "site-b:url"],
+          },
+        },
+        metaRequest: METADATA,
+      });
+    },
+    expected: undefined,
+  },
+  {
     name: "(l5) IdP service with a non-email identifier and no allowedEmailDomains passes",
     mutate: (input) => {
       input.idp.changeSet.service.creates.push({

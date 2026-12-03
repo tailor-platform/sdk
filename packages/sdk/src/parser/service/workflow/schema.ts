@@ -1,17 +1,17 @@
+import { DURATION_UNITS } from "@tailor-platform/shared/workflow-policy";
 import {
-  DURATION_UNITS,
-  durationToSeconds,
-  EXECUTION_POLICY_KEY_MESSAGE,
-  EXECUTION_POLICY_KEY_PATTERN,
-  EXECUTION_POLICY_NAME_MESSAGE,
-  EXECUTION_POLICY_NAME_PATTERN,
-  RETRY_POLICY_LIMITS,
-} from "@tailor-platform/shared/workflow-policy";
+  CreateWorkflowJobFunctionExecutionPolicyRequestSchema,
+  CreateWorkflowJobFunctionRequestSchema,
+  CreateWorkflowRequestSchema,
+} from "@tailor-platform/tailor-proto/workflow_pb";
+import { ConcurrencyPolicySchema as ConcurrencyPolicyProtoSchema } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { z } from "zod";
-import { functionSchema, resourceNameSchema } from "../common";
+import { addRequestFieldIssues, withRequestFieldRules } from "#/parser/proto-rules";
+import { functionSchema, nameSchema } from "../common";
+import { retryPolicyMessage } from "./retry-policy";
 
 export const WorkflowJobSchema = z.strictObject({
-  name: resourceNameSchema.describe(
+  name: nameSchema(CreateWorkflowJobFunctionRequestSchema.field.jobFunctionName).describe(
     "Job name (must be unique across the project). Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   start: functionSchema.describe("Start function that initiates the job"),
@@ -22,62 +22,50 @@ export const WorkflowJobSchema = z.strictObject({
     .describe("Enable publishing job execution events for this job"),
 });
 
-const seconds = (duration: string): number => durationToSeconds(duration) ?? 0;
+const durationSchema = z.templateLiteral([z.number().int().positive(), z.enum(DURATION_UNITS)]);
 
-const baseDurationSchema = z.templateLiteral([z.number().int().positive(), z.enum(DURATION_UNITS)]);
-
-const durationSchema = (maxSeconds: number) =>
-  baseDurationSchema.refine((val) => seconds(val) <= maxSeconds, {
-    message: `Duration must be at most ${maxSeconds} seconds`,
-  });
+const RETRY_POLICY_RULE_KEYS: Readonly<Record<string, string>> = {
+  backoff_consistency: "initialBackoff",
+  initial_backoff_required: "initialBackoff",
+};
 
 export const RetryPolicySchema = z
   .strictObject({
     maxRetries: z
       .number()
       .int()
-      .min(RETRY_POLICY_LIMITS.maxRetries.min)
-      .max(RETRY_POLICY_LIMITS.maxRetries.max)
+      // The Platform stores 0 retries as no retry policy at all.
+      .refine((retries) => retries !== 0, {
+        message: "maxRetries must not be 0; omit retryPolicy to disable retries",
+      })
       .describe("Maximum number of retries (1-10)"),
-    initialBackoff: durationSchema(RETRY_POLICY_LIMITS.initialBackoffMaxSeconds).describe(
+    initialBackoff: durationSchema.describe(
       "Initial backoff duration (e.g., '1s', '500ms', '1m', max 1h)",
     ),
-    maxBackoff: durationSchema(RETRY_POLICY_LIMITS.maxBackoffMaxSeconds).describe(
-      "Maximum backoff duration (e.g., '30s', '5m', max 24h)",
-    ),
-    backoffMultiplier: z
-      .number()
-      .min(RETRY_POLICY_LIMITS.backoffMultiplierMin)
-      .describe("Backoff multiplier (>= 1)"),
+    maxBackoff: durationSchema.describe("Maximum backoff duration (e.g., '30s', '5m', max 24h)"),
+    backoffMultiplier: z.number().describe("Backoff multiplier (>= 1)"),
   })
-
-  .refine((data) => seconds(data.initialBackoff) <= seconds(data.maxBackoff), {
-    message: "initialBackoff must be less than or equal to maxBackoff",
-    path: ["initialBackoff"],
-  })
-  .refine((data) => seconds(data.initialBackoff) > 0, {
-    message: "initialBackoff must be greater than 0",
-    path: ["initialBackoff"],
+  .superRefine((policy, ctx) => {
+    addRequestFieldIssues(ctx, policy, {
+      field: [CreateWorkflowRequestSchema.field.retryPolicy],
+      toFieldValue: retryPolicyMessage,
+      ruleKeys: RETRY_POLICY_RULE_KEYS,
+    });
   });
 
 export const ConcurrencyPolicySchema = z.strictObject({
-  maxConcurrentExecutions: z
-    .number()
-    .int()
-    .min(1)
-    .max(1000)
-    .describe("Maximum number of concurrent executions (1-1000)"),
+  maxConcurrentExecutions: withRequestFieldRules(z.number().int(), [
+    ConcurrencyPolicyProtoSchema.field.maxConcurrentExecutions,
+  ]).describe("Maximum number of concurrent executions (1-1000)"),
 });
 
-export const ExecutionPolicyNameSchema = z
-  .string()
-  .regex(EXECUTION_POLICY_NAME_PATTERN, EXECUTION_POLICY_NAME_MESSAGE)
-  .describe("Workspace-unique execution policy name embedded in the resource TRN");
+export const ExecutionPolicyNameSchema = nameSchema(
+  CreateWorkflowJobFunctionExecutionPolicyRequestSchema.field.executionPolicyName,
+).describe("Workspace-unique execution policy name embedded in the resource TRN");
 
-export const ExecutionPolicyKeySchema = z
-  .string()
-  .regex(EXECUTION_POLICY_KEY_PATTERN, EXECUTION_POLICY_KEY_MESSAGE)
-  .describe("Execution policy key passed to execJobFunction's executionPolicyKey option");
+export const ExecutionPolicyKeySchema = nameSchema(
+  CreateWorkflowJobFunctionExecutionPolicyRequestSchema.field.executionPolicyKey,
+).describe("Execution policy key passed to execJobFunction's executionPolicyKey option");
 
 export const WorkflowJobFunctionExecutionPolicySchema = z.strictObject({
   name: ExecutionPolicyNameSchema,
@@ -88,7 +76,7 @@ export const WorkflowJobFunctionExecutionPolicySchema = z.strictObject({
 });
 
 export const WorkflowSchema = z.strictObject({
-  name: resourceNameSchema.describe(
+  name: nameSchema(CreateWorkflowRequestSchema.field.workflowName).describe(
     "Workflow name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   mainJob: WorkflowJobSchema.describe("Main job that starts the workflow"),

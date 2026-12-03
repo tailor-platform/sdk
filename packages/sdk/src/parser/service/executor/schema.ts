@@ -1,7 +1,11 @@
 import { print, type DocumentNode } from "@0no-co/graphql.web";
+import {
+  ExecutorAuthEventConfigSchema,
+  ExecutorExecutorSchema,
+} from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { z } from "zod";
 import { AuthInvokerSchema } from "../auth";
-import { functionSchema, omitNullishValues, resourceNameSchema } from "../common";
+import { functionSchema, nameSchema, omitNullishValues } from "../common";
 import type { JsonValue } from "#/types/helpers";
 
 export const TailorDBTriggerSchema = z.strictObject({
@@ -83,7 +87,7 @@ export const AuthAccessTokenTriggerSchema = z.strictObject({
     .min(1)
     .transform((arr) => [...new Set(arr)])
     .describe("Auth access token event types to trigger on"),
-  auth: resourceNameSchema
+  auth: nameSchema(ExecutorAuthEventConfigSchema.field.namespaceName)
     .optional()
     .describe(
       "Auth namespace name to subscribe to. Must be the config's Auth service; defaults to it.",
@@ -241,7 +245,7 @@ export const OperationSchema = z.union([
 ]);
 
 export const ExecutorSchema = z.strictObject({
-  name: resourceNameSchema.describe(
+  name: nameSchema(ExecutorExecutorSchema.field.name).describe(
     "Executor name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   description: z.string().optional().describe("Executor description"),

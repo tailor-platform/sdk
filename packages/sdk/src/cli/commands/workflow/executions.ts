@@ -6,6 +6,7 @@ import {
   ConditionSchema,
   FilterSchema,
 } from "@tailor-platform/tailor-proto/resource_pb";
+import { ListWorkflowExecutionsRequestSchema } from "@tailor-platform/tailor-proto/workflow_pb";
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { z } from "zod";
 import {
@@ -28,7 +29,7 @@ import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
 import { styles, logger } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/shared/proto-enum";
-import { resourceNameSchema } from "#/parser/service/common";
+import { nameSchema } from "#/parser/service/common";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { waitArgs } from "./args";
 import { type WorkflowWaitUntil } from "./status";
@@ -391,10 +392,13 @@ export const executionsCommand = defineAppCommand({
       positional: true,
       description: "Execution ID (if provided, shows details)",
     }),
-    "workflow-name": arg(resourceNameSchema.optional(), {
-      alias: "n",
-      description: "Filter by workflow name (list mode only)",
-    }),
+    "workflow-name": arg(
+      nameSchema(ListWorkflowExecutionsRequestSchema.field.workflowName).optional(),
+      {
+        alias: "n",
+        description: "Filter by workflow name (list mode only)",
+      },
+    ),
     status: arg(z.string().optional(), {
       alias: "s",
       description: "Filter by status (list mode only)",

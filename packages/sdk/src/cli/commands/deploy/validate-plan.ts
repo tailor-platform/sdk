@@ -80,8 +80,12 @@ import {
 import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { validatorFor } from "#/parser/proto-rules";
-import { STATIC_WEBSITE_ORIGIN_PLACEHOLDER_PATTERN } from "#/parser/service/common";
-import { ALL_EMAIL_DOMAINS, hasImplicitAllEmailDomains } from "#/parser/service/idp/email-domains";
+import { withPlaceholderOriginsStandIn } from "#/parser/service/common";
+import {
+  ALL_EMAIL_DOMAINS,
+  DEPLOY_REPORTED_RULE_IDS,
+  hasImplicitAllEmailDomains,
+} from "#/parser/service/idp/email-domains";
 import { functionUploadInfoMessage } from "./function-registry";
 import { idpClientSecretName, idpClientVaultName } from "./idp";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
@@ -150,15 +154,11 @@ function withoutCors<Request extends { cors?: string[] | undefined }>(request: R
   return { ...request, cors: undefined };
 }
 
-const PLACEHOLDER_ORIGIN = "https://placeholder.invalid";
-
 type IdPServiceRequestInit = Pick<
   MessageInitShape<typeof CreateIdPServiceRequestSchema>,
   "userAuthPolicy"
 >;
 
-// `<name>:url` placeholders resolve at apply time; a dummy origin keeps the origin pattern and the
-// `enable_mfa` rule checking the rest of the request.
 function withPlaceholderOrigins<Request extends IdPServiceRequestInit>(request: Request): Request {
   const origins = request.userAuthPolicy?.allowedReturnOrigins;
   if (!origins?.length) {
@@ -168,9 +168,7 @@ function withPlaceholderOrigins<Request extends IdPServiceRequestInit>(request: 
     ...request,
     userAuthPolicy: {
       ...request.userAuthPolicy,
-      allowedReturnOrigins: origins.map((origin) =>
-        STATIC_WEBSITE_ORIGIN_PLACEHOLDER_PATTERN.test(origin) ? PLACEHOLDER_ORIGIN : origin,
-      ),
+      allowedReturnOrigins: withPlaceholderOriginsStandIn(origins),
     },
   };
 }
@@ -389,9 +387,6 @@ function violationLabel(resourceType: ManagedResourceType): string {
   return resourceType === "idp.client" ? `${label} secret` : label;
 }
 
-// Reported by idpEmailDomainViolations, which also covers a request without userAuthPolicy.
-const SDK_REPORTED_RULE_IDS: ReadonlySet<string> = new Set(["allowed_email_domains_required"]);
-
 type ValidateItemsParams = {
   application: string | undefined;
   results: PlanResults;
@@ -415,7 +410,8 @@ function validateItems(params: ValidateItemsParams): void {
     );
     if (result.kind === "invalid") {
       for (const v of result.violations) {
-        if (SDK_REPORTED_RULE_IDS.has(v.ruleId)) {
+        // Reported by idpEmailDomainViolations, which also covers a request without userAuthPolicy.
+        if (DEPLOY_REPORTED_RULE_IDS.has(v.ruleId)) {
           continue;
         }
         violations.push({

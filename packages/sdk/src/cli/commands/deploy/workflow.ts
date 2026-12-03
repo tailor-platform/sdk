@@ -8,14 +8,13 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_pb";
 import {
   ConcurrencyPolicySchema,
-  type RetryPolicySchema,
   type WorkflowJobFunctionSummary,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { parseDuration } from "#/cli/shared/args";
 import { type OperatorClient, fetchAll } from "#/cli/shared/client";
 import { CLIError, toError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/shared/publish-events";
+import { retryPolicyMessage } from "#/parser/service/workflow/retry-policy";
 import { assertDefined } from "#/utils/assert";
 import { createChangeSet, type ChangeSet, type HasName } from "./change-set";
 import { defineRequestComparison, unsetEmptyMessage, isRequestUnchanged } from "./compare";
@@ -44,7 +43,7 @@ import {
   fetchExistingResourcesWithLabels,
   type OwnershipTracker,
 } from "./owned-resource";
-import type { ConcurrencyPolicy, Workflow, RetryPolicy } from "#/types/workflow.generated";
+import type { ConcurrencyPolicy, Workflow } from "#/types/workflow.generated";
 import type { ApplyPhase } from "./phase";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
@@ -257,22 +256,6 @@ type DeleteWorkflowJobFunction = {
   jobFunctionName: string;
 };
 
-function parseDurationToProto(duration: string): { seconds: bigint; nanos: number } {
-  const ms = parseDuration(duration);
-  const seconds = Math.floor(ms / 1000);
-  const nanos = (ms % 1000) * 1_000_000;
-  return { seconds: BigInt(seconds), nanos };
-}
-
-function toRetryPolicy(policy: RetryPolicy): MessageInitShape<typeof RetryPolicySchema> {
-  return {
-    maxRetries: policy.maxRetries,
-    initialBackoff: parseDurationToProto(policy.initialBackoff),
-    maxBackoff: parseDurationToProto(policy.maxBackoff),
-    backoffMultiplier: policy.backoffMultiplier,
-  };
-}
-
 function toConcurrencyPolicy(
   policy: ConcurrencyPolicy,
 ): MessageInitShape<typeof ConcurrencyPolicySchema> {
@@ -301,7 +284,7 @@ export function buildWorkflowValidationShape(
     workspaceId,
     workflowName: workflow.name,
     mainJobFunctionName: workflow.mainJob.name,
-    ...(workflow.retryPolicy && { retryPolicy: toRetryPolicy(workflow.retryPolicy) }),
+    ...(workflow.retryPolicy && { retryPolicy: retryPolicyMessage(workflow.retryPolicy) }),
     ...(workflow.concurrencyPolicy && {
       concurrencyPolicy: toConcurrencyPolicy(workflow.concurrencyPolicy),
     }),

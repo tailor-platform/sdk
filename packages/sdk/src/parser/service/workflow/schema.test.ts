@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
+  ConcurrencyPolicySchema,
   ExecutionPolicyKeySchema,
   ExecutionPolicyNameSchema,
+  RetryPolicySchema,
   WorkflowJobFunctionExecutionPolicySchema,
   WorkflowJobSchema,
   WorkflowSchema,
@@ -115,5 +117,75 @@ describe("workflow and job names", () => {
       expect.objectContaining({ path: ["name"], message: RESOURCE_NAME_MESSAGE }),
       expect.objectContaining({ path: ["mainJob", "name"], message: RESOURCE_NAME_MESSAGE }),
     ]);
+  });
+});
+
+describe("RetryPolicySchema", () => {
+  const validPolicy = {
+    maxRetries: 3,
+    initialBackoff: "1s",
+    maxBackoff: "30s",
+    backoffMultiplier: 2,
+  };
+  const issuesOf = (policy: object) =>
+    RetryPolicySchema.safeParse({ ...validPolicy, ...policy }).error?.issues.map(
+      ({ path, message }) => ({ path, message }),
+    );
+
+  test("accepts a policy within the Platform's limits", () => {
+    expect(issuesOf({ initialBackoff: "500ms", maxBackoff: "60m" })).toBeUndefined();
+  });
+
+  test.each([
+    [
+      "more than 10 retries",
+      { maxRetries: 11 },
+      {
+        path: ["maxRetries"],
+        message: "must be greater than or equal to 0 and less than or equal to 10",
+      },
+    ],
+    [
+      "an initial backoff above 1 hour",
+      { initialBackoff: "61m", maxBackoff: "120m" },
+      {
+        path: ["initialBackoff"],
+        message: "must be greater than or equal to 0s and less than or equal to 3600s",
+      },
+    ],
+    [
+      "an initial backoff above the max backoff",
+      { initialBackoff: "1m", maxBackoff: "30s" },
+      {
+        path: ["initialBackoff"],
+        message: "initialBackoff must be less than or equal to maxBackoff",
+      },
+    ],
+    [
+      "a backoff multiplier below 1",
+      { backoffMultiplier: 0.5 },
+      { path: ["backoffMultiplier"], message: "must be greater than or equal to 1" },
+    ],
+    [
+      "0 retries, which the Platform stores as no retry policy",
+      { maxRetries: 0 },
+      {
+        path: ["maxRetries"],
+        message: "maxRetries must not be 0; omit retryPolicy to disable retries",
+      },
+    ],
+  ])("rejects %s", (_name, policy, issue) => {
+    expect(issuesOf(policy)).toEqual([issue]);
+  });
+});
+
+describe("ConcurrencyPolicySchema", () => {
+  test.each([
+    [1, true],
+    [1000, true],
+    [0, false],
+    [1001, false],
+  ])("maxConcurrentExecutions %d → %s", (maxConcurrentExecutions, expected) => {
+    expect(ConcurrencyPolicySchema.safeParse({ maxConcurrentExecutions }).success).toBe(expected);
   });
 });

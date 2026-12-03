@@ -322,9 +322,10 @@ describe("loadConfig", () => {
 
   test("reports an invalid default export as CONFIG_INVALID", async () => {
     const configPath = writeConfig(`export default { name: "myApp" };`);
-    const applicationName = "does not match regex pattern `^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$`";
+    const applicationName =
+      "must be 3-30 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
     const labelValue =
-      "does not match regex pattern `^$|^[a-z][a-z0-9_-]{0,62}$` of the label defineConfig() records the name in";
+      "does not match regex pattern `^$|^[a-z][a-z0-9_-]{0,62}$`, as deploy labels the application's resources with the name";
 
     const error = await rejectionOf(loadConfig(configPath));
 

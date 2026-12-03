@@ -240,7 +240,10 @@ export interface AppConfig<
   AIGateways extends AIGatewayConfig[] = AIGatewayConfig[],
   Env extends Record<string, EnvEntry> = Record<string, EnvEntry>,
 > {
-  /** Application name (required). */
+  /**
+   * Application name (required): 3 to 30 lowercase letters, digits, or hyphens, starting and
+   * ending with a letter or digit. A `defineConfig()` name starts with a letter.
+   */
   name: string;
   /**
    * Stable identifier used to track the application across renames.
@@ -460,7 +463,10 @@ export interface WorkspaceConfig<
   auth?: { [Name in Auth]: AuthOwnConfig & { name: Name } };
   /** IdPs, each keyed by its name. */
   idp?: { [Name in Idp]: IdPOwnConfig };
-  /** Applications, keyed by name. */
+  /**
+   * Applications, keyed by name: 3 to 30 lowercase letters, digits, or hyphens, starting and ending
+   * with a letter or digit.
+   */
   apps: {
     [name: string]: WorkspaceApplicationConfig<
       NoInfer<Db>,

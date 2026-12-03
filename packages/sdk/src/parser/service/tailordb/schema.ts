@@ -1,5 +1,10 @@
+import {
+  TailorDBType_FieldConfigSchema,
+  TailorDBTypeSchema as TailorDBTypeProtoSchema,
+} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { z } from "zod";
-import { functionSchema } from "../common";
+import { withRequestFieldRules } from "#/parser/proto-rules";
+import { functionSchema, nameSchema } from "../common";
 import { TailorFieldTypeSchema } from "../field-types";
 import {
   TailorDBReplicationsSchema,
@@ -89,11 +94,7 @@ export const DBFieldMetadataSchema = z.strictObject({
     })
     .optional()
     .describe("Serial (auto-increment) configuration"),
-  scale: z
-    .number()
-    .int()
-    .min(0)
-    .max(12)
+  scale: withRequestFieldRules(z.number().int(), [TailorDBType_FieldConfigSchema.field.scale])
     .optional()
     .describe("Decimal scale (number of digits after decimal point, 0-12)"),
   default: z.unknown().optional().describe("Default value for the field on create"),
@@ -246,12 +247,7 @@ export const RawPermissionsSchema = z.strictObject({
   gql: z.array(GqlPermissionPolicySchema).readonly().optional(),
 });
 
-const TailorDBTypeNameSchema = z
-  .string()
-  .regex(
-    /^[A-Z][a-zA-Z0-9]{0,62}$/,
-    "must be 1-63 ASCII letters or digits, starting with an uppercase letter",
-  );
+const TailorDBTypeNameSchema = nameSchema(TailorDBTypeProtoSchema.field.name);
 
 export const TailorDBTypeSchema = z.strictObject({
   name: TailorDBTypeNameSchema,

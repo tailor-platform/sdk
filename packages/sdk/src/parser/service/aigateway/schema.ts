@@ -1,15 +1,11 @@
+import { CreateAIGatewayRequestSchema } from "@tailor-platform/tailor-proto/aigateway_pb";
 import { z } from "zod";
-import { resourceNameSchema } from "#/parser/service/common";
-
-const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+import { nameSchema } from "#/parser/service/common";
 
 // strip unknown keys
 export const AIGatewaySchema = z.strictObject({
-  name: z
-    .string()
-    .regex(NAME_PATTERN, "Must be 3-30 lowercase alphanumeric characters or hyphens")
-    .describe("AI Gateway name"),
-  authNamespace: resourceNameSchema
+  name: nameSchema(CreateAIGatewayRequestSchema.field.aigatewayName).describe("AI Gateway name"),
+  authNamespace: nameSchema(CreateAIGatewayRequestSchema.field.authNamespace)
     .optional()
     .describe(
       "Auth namespace used to resolve request tokens against the workspace's auth. Defaults to the application's own auth service when omitted; omitting it without an Auth service configured is rejected.",

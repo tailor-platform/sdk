@@ -1,22 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { containsAllEmailDomains, hasImplicitAllEmailDomains } from "./email-domains";
-
-describe("containsAllEmailDomains", () => {
-  test.each([
-    ["the all-domains entry", ["*"]],
-    ["the all-domains entry alongside a hostname", ["example.com", "*"]],
-    ["a padded all-domains entry", [" * "]],
-  ])("reports %s", (_name, domains) => {
-    expect(containsAllEmailDomains(domains)).toBe(true);
-  });
-
-  test.each([
-    ["an empty list", []],
-    ["a wildcard subdomain", ["*.example.com"]],
-  ])("does not report %s", (_name, domains) => {
-    expect(containsAllEmailDomains(domains)).toBe(false);
-  });
-});
+import { hasImplicitAllEmailDomains } from "./email-domains";
 
 describe("hasImplicitAllEmailDomains", () => {
   test.each([

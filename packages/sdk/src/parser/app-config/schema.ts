@@ -1,8 +1,18 @@
 import { CreateApplicationRequestSchema } from "@tailor-platform/tailor-proto/application_pb";
+import { SubgraphSchema } from "@tailor-platform/tailor-proto/application_resource_pb";
+import { ListAuthIDPConfigsRequestSchema } from "@tailor-platform/tailor-proto/auth_pb";
 import { SetMetadataRequestSchema } from "@tailor-platform/tailor-proto/metadata_pb";
+import { CreatePipelineServiceRequestSchema } from "@tailor-platform/tailor-proto/pipeline_pb";
+import { CreateTailorDBServiceRequestSchema } from "@tailor-platform/tailor-proto/tailordb_pb";
 import { z } from "zod";
-import { requestFieldViolations } from "#/parser/proto-rules";
-import { resourceNameSchema } from "#/parser/service/common";
+import {
+  addRequestFieldIssues,
+  describeViolation,
+  requestFieldViolations,
+  type RequestFieldPath,
+  withRequestFieldRules,
+} from "#/parser/proto-rules";
+import { nameSchema } from "#/parser/service/common";
 import { isForbiddenGlobal } from "#/utils/node-builtins";
 import { LOG_LEVELS } from "./log-level";
 
@@ -25,21 +35,19 @@ export const LogLevelSchema = z.enum(LOG_LEVELS);
 
 const RESERVED_METADATA_KEY_PREFIX = "sdk-";
 
-// Each entry is checked alone: the label count limit is left to the Platform.
-function labelViolations(key: string, value: string) {
-  return requestFieldViolations([SetMetadataRequestSchema.field.labels], { [key]: value });
-}
+const LABELS: RequestFieldPath = [SetMetadataRequestSchema.field.labels];
 
 // A key schema on `z.record` reports a generic "Invalid key in record", so the
-// keys are checked here to name the offending key and the constraint.
+// keys are checked here to name the offending key and the constraint. Each entry
+// is checked alone: the label count limit is left to the Platform.
 const metadataSchema = z.record(z.string(), z.string()).superRefine((metadata, ctx) => {
   for (const [key, value] of Object.entries(metadata)) {
-    const violations = labelViolations(key, value);
-    for (const { forKey, message } of violations) {
+    const violations = requestFieldViolations(LABELS, { [key]: value });
+    for (const violation of violations) {
       ctx.addIssue({
         code: "custom",
         path: [key],
-        message: `'metadata' ${forKey ? "key" : "value"} ${message}`,
+        message: `'metadata' ${violation.forKey ? "key" : "value"} ${describeViolation(violation)}`,
       });
     }
     if (!violations.some(({ forKey }) => forKey) && key.startsWith(RESERVED_METADATA_KEY_PREFIX)) {
@@ -95,23 +103,17 @@ const envSchema = z.record(z.string(), envEntrySchema);
 
 const serviceRecordSchema = z.record(z.string(), z.unknown());
 
-function applicationNameViolations(name: string) {
-  return requestFieldViolations([CreateApplicationRequestSchema.field.applicationName], name);
-}
+const APPLICATION_NAME: RequestFieldPath = [CreateApplicationRequestSchema.field.applicationName];
 
-const applicationNameSchema = z.string().superRefine((name, ctx) => {
-  for (const { message } of applicationNameViolations(name)) {
-    ctx.addIssue({ code: "custom", message });
-  }
-});
+const applicationNameSchema = withRequestFieldRules(z.string(), APPLICATION_NAME);
 
-// A defineConfig() application owns its resources, and deploy labels them with its name.
+// A defineConfig() application owns its resources, and deploy looks them up and labels them by its name.
 const labelledApplicationNameSchema = applicationNameSchema.superRefine((name, ctx) => {
-  for (const { forKey, message } of labelViolations("name", name)) {
-    if (!forKey) {
+  for (const violation of requestFieldViolations(LABELS, { name })) {
+    if (!violation.forKey) {
       ctx.addIssue({
         code: "custom",
-        message: `${message} of the label defineConfig() records the name in`,
+        message: `${describeViolation(violation)}, as deploy labels the application's resources with the name`,
       });
     }
   }
@@ -194,8 +196,21 @@ function entriesOf(value: unknown): [string, unknown][] {
   return isRecord(value) ? Object.entries(value) : [];
 }
 
-function checkResourceName(name: unknown, path: PropertyKey[], ctx: z.RefinementCtx): void {
-  for (const issue of resourceNameSchema.safeParse(name).error?.issues ?? []) {
+const NAMESPACE_NAME_SCHEMAS = {
+  db: nameSchema(CreateTailorDBServiceRequestSchema.field.namespaceName),
+  resolver: nameSchema(CreatePipelineServiceRequestSchema.field.namespaceName),
+  // An external service is only read and exposed: its name reaches no create request.
+  externalAuth: nameSchema(ListAuthIDPConfigsRequestSchema.field.namespaceName),
+  externalIdp: nameSchema(SubgraphSchema.field.serviceNamespace),
+};
+
+function checkName(
+  name: unknown,
+  schema: z.ZodString,
+  path: PropertyKey[],
+  ctx: z.RefinementCtx,
+): void {
+  for (const issue of schema.safeParse(name).error?.issues ?? []) {
     ctx.addIssue({ code: "custom", path, message: issue.message });
   }
 }
@@ -210,22 +225,24 @@ interface ServiceEntries {
 function checkNamespaceNames(config: ServiceEntries, ctx: z.RefinementCtx): void {
   for (const service of ["db", "resolver"] as const) {
     for (const [namespace] of entriesOf(config[service])) {
-      checkResourceName(namespace, [service, namespace], ctx);
+      checkName(namespace, NAMESPACE_NAME_SCHEMAS[service], [service, namespace], ctx);
     }
   }
 }
 
 function checkExternalServiceNames(config: ServiceEntries, ctx: z.RefinementCtx): void {
-  const checkExternal = (entry: unknown, path: PropertyKey[]) => {
+  const checkExternal = (entry: unknown, schema: z.ZodString, path: PropertyKey[]) => {
     if (isRecord(entry) && entry.external === true) {
-      checkResourceName(entry.name, [...path, "name"], ctx);
+      checkName(entry.name, schema, [...path, "name"], ctx);
     }
   };
-  checkExternal(config.auth, ["auth"]);
+  checkExternal(config.auth, NAMESPACE_NAME_SCHEMAS.externalAuth, ["auth"]);
   if (Array.isArray(config.idp)) {
-    config.idp.forEach((entry, index) => checkExternal(entry, ["idp", index]));
+    config.idp.forEach((entry, index) =>
+      checkExternal(entry, NAMESPACE_NAME_SCHEMAS.externalIdp, ["idp", index]),
+    );
   } else {
-    checkExternal(config.idp, ["idp"]);
+    checkExternal(config.idp, NAMESPACE_NAME_SCHEMAS.externalIdp, ["idp"]);
   }
 }
 
@@ -392,9 +409,7 @@ export const WorkspaceConfigSchema = appConfigObjectSchema
       idp: new Set(Object.keys(config.idp ?? {})),
     };
     for (const [appName, app] of Object.entries(config.apps)) {
-      for (const { message } of applicationNameViolations(appName)) {
-        ctx.addIssue({ code: "custom", path: ["apps", appName], message });
-      }
+      addRequestFieldIssues(ctx, appName, { field: APPLICATION_NAME, at: ["apps", appName] });
       const checkListed = (service: "db" | "resolver" | "idp") => {
         for (const [index, name] of (app[service] ?? []).entries()) {
           if (!declared[service].has(name)) {

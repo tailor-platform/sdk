@@ -5,7 +5,9 @@
 import { randomUUID } from "node:crypto";
 import { BinaryReader, WireType } from "@bufbuild/protobuf/wire";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { SetMetadataRequestSchema } from "@tailor-platform/tailor-proto/metadata_pb";
 import { withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
+import { requestFieldViolations } from "#/parser/proto-rules";
 import { formatMigrationNumber } from "./migration-number";
 import type { MigrationDiff } from "./diff-calculator";
 import type { MigrationScriptForm } from "./script-form";
@@ -66,8 +68,19 @@ export const MAINTENANCE_MODE_LABEL_KEY = "sdk-maintenance-mode";
  */
 export const MIGRATION_CLEANUP_LABEL_KEY = "sdk-migration-cleanup";
 
-/** Valid migration history ID syntax for metadata label values. */
-export const MIGRATION_HISTORY_ID_PATTERN = /^[a-z][a-z0-9_-]{0,62}$/;
+/**
+ * Whether a value can be a migration history ID, which is stored as a metadata label value.
+ * @param value - Candidate history ID
+ * @returns Whether the value is a non-empty label value the Platform accepts
+ */
+export function isMigrationHistoryId(value: string): boolean {
+  return (
+    value !== "" &&
+    requestFieldViolations([SetMetadataRequestSchema.field.labels], {
+      [MIGRATION_HISTORY_LABEL_KEY]: value,
+    }).length === 0
+  );
+}
 
 // ============================================================================
 // Types
@@ -175,7 +188,7 @@ export function parseInProgressLabel(
  * @returns Valid history ID, or null for malformed input
  */
 export function parseMigrationHistoryId(label: string): string | null {
-  return MIGRATION_HISTORY_ID_PATTERN.test(label) ? label : null;
+  return isMigrationHistoryId(label) ? label : null;
 }
 
 /**

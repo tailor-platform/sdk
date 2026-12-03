@@ -1,14 +1,35 @@
+import {
+  CreateAuthOAuth2ClientRequestSchema,
+  CreateAuthMachineUserRequestSchema,
+  CreateAuthServiceRequestSchema,
+  GetAuthOAuth2ClientRequestSchema,
+  ListAuthMachineUsersRequestSchema,
+} from "@tailor-platform/tailor-proto/auth_pb";
+import {
+  AuthConnectionSchema,
+  AuthIDPConfigSchema,
+} from "@tailor-platform/tailor-proto/auth_resource_pb";
+import { GetIdPClientRequestSchema } from "@tailor-platform/tailor-proto/idp_pb";
 import { z } from "zod";
+import { addRequestFieldIssues, withRequestFieldRules } from "#/parser/proto-rules";
 import { AuthConnectionConfigSchema } from "#/parser/service/auth-connection/index";
-import { omitNullishValues, resourceNameSchema } from "#/parser/service/common";
+import { nameSchema, omitNullishValues } from "#/parser/service/common";
 import { TailorFieldSchema } from "#/parser/service/field/schema";
 import { stripTailorDBTypeBuilderHelpers } from "#/parser/service/tailordb/builder-helpers";
 import { TailorDBTypeSchema } from "#/parser/service/tailordb/index";
+import { oauth2ClientMessage } from "./oauth2-client";
 import type { ValueOperand } from "#/configure/services/auth/types";
 import type { TailorDBInstance } from "#/configure/services/tailordb/types";
 
+const idProviderNameSchema = nameSchema(AuthIDPConfigSchema.field.name);
+
+// Creating a client checks no name rule, but reading it back does.
+const oauth2ClientNameSchema = nameSchema(GetAuthOAuth2ClientRequestSchema.field.name);
+
 export const AuthInvokerObjectSchema = z.strictObject({
-  namespace: resourceNameSchema.describe("Auth namespace"),
+  namespace: nameSchema(ListAuthMachineUsersRequestSchema.field.authNamespace).describe(
+    "Auth namespace",
+  ),
   machineUserName: z.string().min(1).describe("Machine user name for authentication"),
 });
 
@@ -23,7 +44,7 @@ const secretValueSchema = z.strictObject({
 });
 
 export const OIDCSchema = z.strictObject({
-  name: resourceNameSchema.describe(
+  name: idProviderNameSchema.describe(
     "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   kind: z.literal("OIDC"),
@@ -36,7 +57,7 @@ export const OIDCSchema = z.strictObject({
 
 export const SAMLSchema = z
   .strictObject({
-    name: resourceNameSchema.describe(
+    name: idProviderNameSchema.describe(
       "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
     ),
     kind: z.literal("SAML"),
@@ -65,7 +86,7 @@ export const SAMLSchema = z
   }, "Provide either metadataURL or rawMetadata");
 
 export const IDTokenSchema = z.strictObject({
-  name: resourceNameSchema.describe(
+  name: idProviderNameSchema.describe(
     "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   kind: z.literal("IDToken"),
@@ -76,12 +97,14 @@ export const IDTokenSchema = z.strictObject({
 });
 
 export const BuiltinIdPSchema = z.strictObject({
-  name: resourceNameSchema.describe(
+  name: idProviderNameSchema.describe(
     "Identity provider name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   kind: z.literal("BuiltInIdP"),
   namespace: z.string().describe("IdP namespace"),
-  clientName: resourceNameSchema.describe("OAuth2 client name in the IdP"),
+  clientName: nameSchema(GetIdPClientRequestSchema.field.name).describe(
+    "OAuth2 client name in the IdP",
+  ),
 });
 
 export const IdProviderSchema = z.discriminatedUnion("kind", [
@@ -101,6 +124,30 @@ function toDuration(seconds: number | undefined) {
 
 export const DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS = 86400;
 export const DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS = 604800;
+
+// Unlike toDuration, keeps 0 so the Platform's lower bound rejects it.
+function lifetime(seconds: number | undefined) {
+  return seconds === undefined ? undefined : { seconds: BigInt(seconds), nanos: 0 };
+}
+
+const OAUTH2_CLIENT_CONFIG_KEYS: Readonly<Record<string, string>> = {
+  redirectUris: "redirectURIs",
+  accessTokenLifetime: "accessTokenLifetimeSeconds",
+  refreshTokenLifetime: "refreshTokenLifetimeSeconds",
+  refreshTokenIdleLifetime: "refreshTokenIdleLifetimeSeconds",
+};
+
+const OAUTH2_CLIENT_RULE_KEYS: Readonly<Record<string, string>> = {
+  browser_client_cannot_require_dpop: "requireDpop",
+  long_refresh_token_lifetime_requires_idle_lifetime: "refreshTokenIdleLifetimeSeconds",
+  refresh_token_idle_lifetime_lte_refresh_token_lifetime: "refreshTokenIdleLifetimeSeconds",
+  refresh_token_idle_lifetime_gte_access_token_lifetime: "refreshTokenIdleLifetimeSeconds",
+};
+
+const OAUTH2_CLIENT_RULE_HINTS: Readonly<Record<string, string>> = {
+  refresh_token_idle_lifetime_lte_refresh_token_lifetime: `${DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS} seconds when not set`,
+  refresh_token_idle_lifetime_gte_access_token_lifetime: `${DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS} seconds when not set`,
+};
 
 export const OAuth2ClientSchema = z
   .strictObject({
@@ -126,15 +173,11 @@ export const OAuth2ClientSchema = z
     accessTokenLifetimeSeconds: z
       .number()
       .int()
-      .min(60, "Minimum access token lifetime is 60 seconds")
-      .max(86400, "Maximum access token lifetime is 1 day (86400 seconds)")
       .optional()
       .describe("Access token lifetime in seconds (60-86400)"),
     refreshTokenLifetimeSeconds: z
       .number()
       .int()
-      .min(60, "Minimum refresh token lifetime is 60 seconds")
-      .max(7776000, "Maximum refresh token lifetime is 90 days (7776000 seconds)")
       .optional()
       .describe(
         "Refresh token lifetime in seconds (60-7776000), counted from the first authorization. A value above 604800 requires refreshTokenIdleLifetimeSeconds",
@@ -142,8 +185,6 @@ export const OAuth2ClientSchema = z
     refreshTokenIdleLifetimeSeconds: z
       .number()
       .int()
-      .min(60, "Minimum refresh token idle lifetime is 60 seconds")
-      .max(2592000, "Maximum refresh token idle lifetime is 30 days (2592000 seconds)")
       .optional()
       .describe(
         "Refresh token idle lifetime in seconds (60-2592000). A refresh token also expires once it has not been used for this long",
@@ -153,43 +194,21 @@ export const OAuth2ClientSchema = z
       .optional()
       .describe("Require DPoP (Demonstrating Proof-of-Possession) for token requests"),
   })
-
-  .refine((data) => !(data.clientType === "browser" && data.requireDpop === true), {
-    message: "requireDpop cannot be set to true for browser clients as they don't support DPoP",
-    path: ["requireDpop"],
+  .superRefine((client, ctx) => {
+    addRequestFieldIssues(ctx, client, {
+      field: [CreateAuthOAuth2ClientRequestSchema.field.oauth2Client],
+      toFieldValue: (value) =>
+        oauth2ClientMessage("", {
+          ...value,
+          accessTokenLifetimeSeconds: lifetime(value.accessTokenLifetimeSeconds),
+          refreshTokenLifetimeSeconds: lifetime(value.refreshTokenLifetimeSeconds),
+          refreshTokenIdleLifetimeSeconds: lifetime(value.refreshTokenIdleLifetimeSeconds),
+        }),
+      configKeys: OAUTH2_CLIENT_CONFIG_KEYS,
+      ruleKeys: OAUTH2_CLIENT_RULE_KEYS,
+      hints: OAUTH2_CLIENT_RULE_HINTS,
+    });
   })
-  .refine(
-    (data) =>
-      (data.refreshTokenLifetimeSeconds ?? DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS) <=
-        DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS || data.refreshTokenIdleLifetimeSeconds != null,
-    {
-      message:
-        "refreshTokenLifetimeSeconds above 7 days (604800 seconds) requires refreshTokenIdleLifetimeSeconds",
-      path: ["refreshTokenIdleLifetimeSeconds"],
-    },
-  )
-  .refine(
-    (data) =>
-      data.refreshTokenIdleLifetimeSeconds == null ||
-      data.refreshTokenIdleLifetimeSeconds <=
-        (data.refreshTokenLifetimeSeconds ?? DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS),
-    {
-      message:
-        "refreshTokenIdleLifetimeSeconds must be less than or equal to refreshTokenLifetimeSeconds (604800 seconds when not set)",
-      path: ["refreshTokenIdleLifetimeSeconds"],
-    },
-  )
-  .refine(
-    (data) =>
-      data.refreshTokenIdleLifetimeSeconds == null ||
-      data.refreshTokenIdleLifetimeSeconds >=
-        (data.accessTokenLifetimeSeconds ?? DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS),
-    {
-      message:
-        "refreshTokenIdleLifetimeSeconds must be greater than or equal to accessTokenLifetimeSeconds (86400 seconds when not set)",
-      path: ["refreshTokenIdleLifetimeSeconds"],
-    },
-  )
   // Not per field: a field failing its own bounds skips its transform, yet the refinements still run.
   .transform((data) => ({
     ...data,
@@ -292,7 +311,9 @@ const MachineUserSchema = z.strictObject({
     .record(z.string(), ValueOperandSchema.nullish())
     .transform((attributes) => omitNullishValues(attributes))
     .optional(),
-  attributeList: z.array(z.uuid()).optional(),
+  attributeList: withRequestFieldRules(z.array(z.string()), [
+    CreateAuthMachineUserRequestSchema.field.attributes,
+  ]).optional(),
 });
 
 const BeforeLoginHookSchema = z.strictObject({
@@ -301,7 +322,7 @@ const BeforeLoginHookSchema = z.strictObject({
 });
 
 const AuthConfigBaseSchema = z.strictObject({
-  name: resourceNameSchema.describe(
+  name: nameSchema(CreateAuthServiceRequestSchema.field.namespaceName).describe(
     "Auth service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
   ),
   hooks: z
@@ -311,18 +332,18 @@ const AuthConfigBaseSchema = z.strictObject({
     .optional()
     .describe("Auth hooks"),
   machineUsers: z
-    .record(resourceNameSchema, MachineUserSchema)
+    .record(nameSchema(CreateAuthMachineUserRequestSchema.field.name), MachineUserSchema)
     .optional()
     .describe("Machine user definitions"),
   oauth2Clients: z
-    .record(resourceNameSchema, OAuth2ClientSchema)
+    .record(oauth2ClientNameSchema, OAuth2ClientSchema)
     .optional()
     .describe("OAuth2 client definitions"),
   idProvider: IdProviderSchema.optional().describe("Identity provider configuration"),
   scim: SCIMSchema.optional().describe("SCIM provisioning configuration"),
   tenantProvider: TenantProviderSchema.optional().describe("Multi-tenant provider configuration"),
   connections: z
-    .record(resourceNameSchema, AuthConnectionConfigSchema)
+    .record(nameSchema(AuthConnectionSchema.field.name), AuthConnectionConfigSchema)
     .optional()
     .describe("Auth connection definitions for external OAuth2 providers"),
   publishSessionEvents: z.boolean().optional().describe("Enable publishing session events"),

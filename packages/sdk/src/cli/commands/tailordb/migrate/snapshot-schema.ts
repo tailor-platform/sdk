@@ -10,7 +10,7 @@
  */
 
 import { z } from "zod";
-import { MIGRATION_HISTORY_ID_PATTERN } from "./types";
+import { isMigrationHistoryId } from "./types";
 import type {
   TypeSettingsPatch,
   SnapshotPermissionState,
@@ -272,8 +272,8 @@ const tailorDBSnapshotTypeSchema: z.ZodType<TailorDBSnapshotType> = z.looseObjec
 // ============================================================================
 
 const rebaselineMarkerSchema: z.ZodType<RebaselineMarker> = z.looseObject({
-  historyId: z.string().regex(MIGRATION_HISTORY_ID_PATTERN),
-  replacedHistoryId: z.string().regex(MIGRATION_HISTORY_ID_PATTERN).nullable(),
+  historyId: z.string().refine(isMigrationHistoryId),
+  replacedHistoryId: z.string().refine(isMigrationHistoryId).nullable(),
   replacedLatestMigration: z.number().int().min(0).max(9999),
 });
 
