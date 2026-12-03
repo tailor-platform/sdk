@@ -94,9 +94,6 @@ const SESSION_RECORDS = [
         ),
       ],
     },
-    toolUseResult: {
-      persistedOutputPath: `/home/node/.claude/projects/-workspace/${SESSION}/tool-results/big.txt`,
-    },
   }),
   record({
     type: "assistant",
@@ -167,6 +164,44 @@ test("falls back to the preview when a persisted output is missing", async (t) =
   const dir = await results(t, SESSION_RECORDS);
   const { calls } = await listCalls(dir);
   assert.match(calls[2]?.output ?? "", /^<persisted-output> Output too large.*# Migrations$/);
+});
+
+test("reads a persisted output from its result text when the record holds several results", async (t) => {
+  const saved = `/home/node/.claude/projects/-workspace/${SESSION}/tool-results/deploy.txt`;
+  const dir = await results(
+    t,
+    [
+      record({
+        type: "assistant",
+        timestamp: at(0),
+        message: {
+          content: [
+            toolUse("a", "Bash", { command: "tailor deploy" }),
+            toolUse("b", "Bash", { command: "tailor workspace list" }),
+          ],
+        },
+      }),
+      record({
+        type: "user",
+        timestamp: at(30),
+        message: {
+          content: [
+            toolResult(
+              "a",
+              `<persisted-output>\nOutput too large (40KB). Full output saved to: ${saved}\n\nPreview (first 2KB):\nPlanning`,
+            ),
+            toolResult("b", "ws-1"),
+          ],
+        },
+      }),
+    ],
+    { "deploy.txt": "Planning\n...\nDEPLOY FAILED" },
+  );
+  const { calls } = await listCalls(dir);
+  assert.deepEqual(
+    calls.map((call) => call.output),
+    ["Planning ... DEPLOY FAILED", "ws-1"],
+  );
 });
 
 test("reports an unreadable session or saved output instead of hiding it", async (t) => {

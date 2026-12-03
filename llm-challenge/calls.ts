@@ -38,7 +38,6 @@ type ContentBlock = {
 type SessionRecord = {
   timestamp?: string;
   message?: { content?: unknown };
-  toolUseResult?: { persistedOutputPath?: unknown };
 };
 
 export function parseCallsArgs(argv: string[]): CallsOptions {
@@ -132,9 +131,9 @@ function resultText(content: unknown): string {
   return (content as ContentBlock[]).map((block) => block.text ?? `[${block.type}]`).join("\n");
 }
 
-async function persistedOutput(record: SessionRecord, log: string): Promise<string | undefined> {
-  const saved = record.toolUseResult?.persistedOutputPath;
-  if (typeof saved !== "string") return undefined;
+async function persistedOutput(block: ContentBlock, log: string): Promise<string | undefined> {
+  const saved = /Full output saved to: (\S+)/.exec(resultText(block.content))?.[1];
+  if (saved === undefined) return undefined;
   const file = path.join(log.slice(0, -".jsonl".length), "tool-results", path.basename(saved));
   return readFile(file, "utf8").catch(whenMissing(undefined));
 }
@@ -166,7 +165,7 @@ export async function listCalls(results: string): Promise<{ start: number; calls
       } else {
         const call = byId.get(block.tool_use_id ?? "");
         if (call === undefined) continue;
-        const saved = await persistedOutput(record, log);
+        const saved = await persistedOutput(block, log);
         call.output = collapse(saved ?? resultText(block.content));
         call.error = block.is_error === true;
         call.endedAt = time;
