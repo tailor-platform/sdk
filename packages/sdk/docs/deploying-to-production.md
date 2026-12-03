@@ -27,7 +27,7 @@ Done when `migration validate --strict` passes and the tests of each `migrate.ts
 
 ## 3. Rehearse on a copy of the records (Beta)
 
-When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy to query yourself, but the copy runs the app's executors on the copied records, schedules and webhooks included, so prefer `--assert` and delete a kept copy as soon as you are done.
+When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy to query yourself. Loading the copied records triggers no executors, but a kept copy runs them afterwards: schedules fire on time, and writes to the copy fire event executors. So prefer `--assert`, and delete a kept copy as soon as you are done.
 
 Create test records only on such a copy.
 
