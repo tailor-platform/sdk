@@ -148,6 +148,62 @@ function guards(node: AstNode): AstNode[] {
   return regions;
 }
 
+/** The value an `if` test tells apart from `null`, and whether `null` makes the test true. */
+function nullCheck(test: AstNode): { operand: AstNode; trueForNull: boolean } | null {
+  const node = unwrapExpression(test);
+  if (node === null || node === undefined) return null;
+  if (node.type === "UnaryExpression" && node.operator === "!") {
+    return { operand: node.argument, trueForNull: true };
+  }
+  if (node.type !== "BinaryExpression") return { operand: node, trueForNull: false };
+  const operand =
+    otherOperand(node, isNull) ??
+    (node.operator.length === 2 ? otherOperand(node, isUndefined) : null);
+  return operand === null ? null : { operand, trueForNull: node.operator.startsWith("=") };
+}
+
+/** The values whose being `null` makes an `if` test `whenTrue`. */
+function nullOperands(test: AstNode, whenTrue: boolean): AstNode[] {
+  const node = unwrapExpression(test);
+  if (node?.type === "LogicalExpression" && node.operator === (whenTrue ? "||" : "&&")) {
+    return [...nullOperands(node.left, whenTrue), ...nullOperands(node.right, whenTrue)];
+  }
+  const check = nullCheck(test);
+  return check !== null && check.trueForNull === whenTrue ? [check.operand] : [];
+}
+
+function returnsOrThrows(statement: AstNode | null | undefined): boolean {
+  if (statement?.type === "BlockStatement") return returnsOrThrows(statement.body.at(-1));
+  return statement?.type === "ReturnStatement" || statement?.type === "ThrowStatement";
+}
+
+/**
+ * The values that the `if` statements before a node, in its block or a block around it in the same
+ * function, return or throw on when they are `null`.
+ */
+function nullExits(node: AstNode): AstNode[] {
+  const operands: AstNode[] = [];
+  for (
+    let current = parentOf(node);
+    current !== null && !/Function/.test(current.type);
+    current = parentOf(current)
+  ) {
+    const block = parentOf(current);
+    if (block?.type !== "BlockStatement") continue;
+    const index = block.body.findIndex((statement) => statement === current);
+    for (const statement of block.body.slice(0, index)) {
+      if (statement.type !== "IfStatement") continue;
+      if (returnsOrThrows(statement.consequent)) {
+        operands.push(...nullOperands(statement.test, true));
+      }
+      if (returnsOrThrows(statement.alternate)) {
+        operands.push(...nullOperands(statement.test, false));
+      }
+    }
+  }
+  return operands;
+}
+
 function isInside(node: AstNode, ancestor: AstNode): boolean {
   for (let current: AstNode | null = node; current !== null; current = parentOf(current)) {
     if (current === ancestor) return true;
@@ -225,13 +281,15 @@ const rule = {
         for (const { node, operand } of comparisons) {
           const input = inputField(operand);
           if (input === null) continue;
-          const regions = guards(node);
-          const testsNull = nullTests.some((test) => {
-            if (!regions.some((region) => isInside(test, region))) return false;
+          const isSameInput = (test: AstNode) => {
             const tested = inputField(test);
             return tested?.fn === input.fn && tested.field === input.field;
-          });
-          if (testsNull) continue;
+          };
+          const regions = guards(node);
+          const testsNull = nullTests.some(
+            (test) => regions.some((region) => isInside(test, region)) && isSameInput(test),
+          );
+          if (testsNull || nullExits(node).some(isSameInput)) continue;
           context.report({ node, messageId: "undefinedOnly", data: { field: input.field } });
         }
       },

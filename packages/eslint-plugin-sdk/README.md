@@ -690,9 +690,10 @@ Correct:
 The rule reports `===` and `!==` comparisons with `undefined` of an input that the resolver declares
 with `optional: true`, also through aliases and destructuring of `body`'s argument. It does not report a
 comparison when the same statement, or the condition of an `if` around it in the same function, also
-compares the input with `null` or tests whether it is truthy. Inputs spread into `input`, declared
-before a spread in it, or built by a function of your own, fields nested in an input, `typeof` checks,
-and a `body` imported from another file are not checked.
+compares the input with `null` or tests whether it is truthy, or when an `if` before it, in the same block
+or a block around it in the same function, returns or throws when the input is `null`. Inputs spread into
+`input`, declared before a spread in it, or built by a function of your own, fields nested in an input,
+`typeof` checks, and a `body` imported from another file are not checked.
 
 When `null` clears the stored value on purpose, and every client either omits the argument or sends a
 value for it, suppress the report with

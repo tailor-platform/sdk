@@ -94,10 +94,6 @@ describe("accepts a statement that also tests the input for null", () => {
     ],
     invalid: [
       invalid(
-        "({ input }) => { if (input.note === null) log(); if (input.note !== undefined) save(); }",
-        "note",
-      ),
-      invalid(
         "({ input }) => { if (input.note !== undefined && input.kind !== null) save(); }",
         "note",
       ),
@@ -107,6 +103,71 @@ describe("accepts a statement that also tests the input for null", () => {
       ),
       invalid(
         "({ input }) => { if (input.kind === null) clear(); else if (input.note !== undefined) save(); }",
+        "note",
+      ),
+    ],
+  });
+});
+
+describe("accepts a comparison after an if that returns or throws on null", () => {
+  runRuleTests(RULE, {
+    valid: [
+      valid(
+        '({ input }) => { if (input.note === null) throw new Error("x"); return input.note !== undefined ? input.note : "d"; }',
+      ),
+      valid(
+        '({ input }) => { if (input.note == null) return "none"; return input.note !== undefined; }',
+      ),
+      valid(
+        "({ input }) => { if (input.note == undefined) return; return input.note !== undefined; }",
+      ),
+      valid(
+        "({ input }) => { if (!input.note) { log(); return; } if (input.note !== undefined) save(); }",
+      ),
+      valid(
+        "({ input }) => { if (input.note != null) save(); else return; return input.note !== undefined; }",
+      ),
+      valid(
+        '({ input }) => { if (input.note) save(); else throw new Error("x"); return input.note !== undefined; }',
+      ),
+      valid(
+        "({ input }) => { if (input.note == null) return; for (const r of rows) { if (input.note !== undefined) save(r); } }",
+      ),
+      valid(
+        '({ input }) => { if (input.note === null || input.note === "") throw new Error("x"); if (input.note !== undefined) save(input.note); }',
+      ),
+      valid(
+        "({ input }) => { if (input.note != null && ok) save(); else return; return input.note !== undefined; }",
+      ),
+    ],
+    invalid: [
+      invalid(
+        "({ input }) => { if (input.note === null) log(); if (input.note !== undefined) save(); }",
+        "note",
+      ),
+      invalid(
+        "({ input }) => { if (input.note != null) return; if (input.note !== undefined) clear(); }",
+        "note",
+      ),
+      invalid(
+        "({ input }) => { if (input.note) return; if (input.note !== undefined) save(input.note); }",
+        "note",
+      ),
+      invalid(
+        "({ input }) => { if (input.note === undefined) return; if (input.note !== undefined) save(); }",
+        "note",
+        "note",
+      ),
+      invalid(
+        "({ input }) => { if (input.note == null && ok) return; if (input.note !== undefined) save(); }",
+        "note",
+      ),
+      invalid(
+        "({ input }) => { if (input.note !== undefined) save(input.note); if (input.note == null) return; }",
+        "note",
+      ),
+      invalid(
+        "({ input }) => { check(); if (input.note == null) return; function check() { if (input.note !== undefined) save(input.note); } }",
         "note",
       ),
     ],
