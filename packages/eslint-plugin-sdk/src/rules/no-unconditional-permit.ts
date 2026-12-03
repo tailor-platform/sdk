@@ -1,3 +1,4 @@
+import { loggedInValue, TAILORDB_PERMISSION_OPERATORS } from "@tailor-platform/shared/permission";
 import {
   type AstArrayExpression,
   type AstCallExpression,
@@ -42,6 +43,10 @@ const RECORD_ACTIONS = ["create", "read", "update", "delete"] as const;
 const WRITE_ACTIONS = ["create", "update", "delete"] as const;
 const GQL_WRITE_ACTIONS = [...WRITE_ACTIONS, "bulkUpsert"];
 type WriteAction = (typeof WRITE_ACTIONS)[number];
+const TAILORDB_OPERATOR_NAMES: ReadonlyMap<string, string> = new Map(
+  Object.entries(TAILORDB_PERMISSION_OPERATORS),
+);
+const TAILORDB_OPERATORS: ReadonlySet<string> = new Set(TAILORDB_OPERATOR_NAMES.keys());
 
 function isDbTableReceiver(
   context: Rule.RuleContext,
@@ -117,18 +122,22 @@ function permissionEntries(context: Rule.RuleContext, node: AstNode): AstNode[] 
   );
 }
 
-/** The value of `_loggedIn` that a condition tuple requires; null for any other condition. */
-function requiredLoggedIn(context: Rule.RuleContext, tuple: ConditionTuple): boolean | null {
+/** A condition tuple as the SDK normalizes it, with each operand read statically. */
+function normalizedCondition(context: Rule.RuleContext, tuple: ConditionTuple): unknown[] {
   const [left, operator, right] = tuple.elements;
-  if (left === undefined || operator === undefined || right === undefined) return null;
-  const isUser = (node: AstNode) => {
+  const value = (node: AstNode | undefined): unknown => {
+    if (node === undefined) return null;
     const side = operand(context, node);
-    return side.kind === "user" && side.key === "_loggedIn";
+    if (side.kind === "user") return { user: side.key };
+    const resolved = resolveValue(context, node);
+    const elements = literalElements(resolved)?.map((element) =>
+      staticBoolean(resolveValue(context, element)),
+    );
+    if (elements === undefined) return staticBoolean(resolved);
+    return elements.includes(null) ? null : elements;
   };
-  const other = isUser(left) ? right : isUser(right) ? left : null;
-  const value = staticBoolean(resolveValue(context, other));
-  if (value === null) return null;
-  return staticString(resolveValue(context, operator)) === "=" ? value : !value;
+  const name = staticString(resolveValue(context, operator)) ?? "";
+  return [value(left), TAILORDB_OPERATOR_NAMES.get(name), value(right)];
 }
 
 /** The condition tuples and the `permit` of an entry; null when the entry cannot be read. */
@@ -144,7 +153,7 @@ function readEntry(
     const permit = namedProperty(properties, "permit");
     return {
       ...(conditions && elements !== null
-        ? conditionTuples(context, conditions, elements)
+        ? conditionTuples(context, conditions, elements, TAILORDB_OPERATORS)
         : { tuples: [], complete: false }),
       permit: permit === null ? false : policyPermit(context, entry),
     };
@@ -155,7 +164,10 @@ function readEntry(
   const last = isSingle ? elements[3] : elements.at(-1);
   const permit = staticBoolean(resolveValue(context, last));
   const conditions = permit === null ? elements : elements.slice(0, -1);
-  return { ...conditionTuples(context, entry, conditions), permit: permit ?? true };
+  return {
+    ...conditionTuples(context, entry, conditions, TAILORDB_OPERATORS),
+    permit: permit ?? true,
+  };
 }
 
 /** Whether an entry permits every logged-in user, with no other condition. */
@@ -165,7 +177,7 @@ function permitsLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
     read !== null &&
     read.complete &&
     read.permit === true &&
-    read.tuples.every((tuple) => requiredLoggedIn(context, tuple) === true)
+    read.tuples.every((tuple) => loggedInValue(normalizedCondition(context, tuple)) === true)
   );
 }
 
@@ -175,7 +187,7 @@ function deniesLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
   return (
     read !== null &&
     read.permit === false &&
-    !read.tuples.some((tuple) => requiredLoggedIn(context, tuple) === false)
+    !read.tuples.some((tuple) => loggedInValue(normalizedCondition(context, tuple)) === false)
   );
 }
 

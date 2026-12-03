@@ -33,12 +33,16 @@ export function operand(context: Rule.RuleContext, node: AstNode): Operand {
   return { kind: "user", key: staticString(resolveValue(context, user.value)) };
 }
 
-function isConditionTuple(context: Rule.RuleContext, elements: readonly AstNode[]): boolean {
+function isConditionTuple(
+  context: Rule.RuleContext,
+  elements: readonly AstNode[],
+  operators: ReadonlySet<string>,
+): boolean {
   const operator = elements[1];
   return (
     elements.length === 3 &&
     operator !== undefined &&
-    OPERATORS.has(staticString(resolveValue(context, operator)) ?? "")
+    operators.has(staticString(resolveValue(context, operator)) ?? "")
   );
 }
 
@@ -49,14 +53,15 @@ export function conditionTuples(
   context: Rule.RuleContext,
   value: AstNode,
   elements: readonly AstNode[],
+  operators: ReadonlySet<string> = OPERATORS,
 ): { tuples: ConditionTuple[]; complete: boolean } {
-  if (isConditionTuple(context, elements)) {
+  if (isConditionTuple(context, elements, operators)) {
     return { tuples: [{ node: value, elements }], complete: true };
   }
   const tuples = elements.flatMap((element) => {
     const tuple = resolveValue(context, element);
     const tupleElements = literalElements(tuple);
-    return tuple && tupleElements !== null && isConditionTuple(context, tupleElements)
+    return tuple && tupleElements !== null && isConditionTuple(context, tupleElements, operators)
       ? [{ node: tuple, elements: tupleElements }]
       : [];
   });

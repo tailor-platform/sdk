@@ -1,3 +1,8 @@
+import {
+  createPermissionNormalizer,
+  loggedInValue,
+  TAILORDB_PERMISSION_OPERATORS,
+} from "@tailor-platform/shared/permission";
 import { Linter } from "eslint";
 import { describe, expect, test } from "vitest";
 import plugin from "../index.js";
@@ -386,5 +391,101 @@ describe("rejects logged-in-only GraphQL writes in exported permissions", () => 
       `export const gql = [{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: "all", permit: false }];`,
       `export const record = { create: [${LOGGED_IN}], read: [], update: [], delete: [] };`,
     ],
+  });
+});
+
+describe("reads permissions as the SDK does", () => {
+  const { normalizeActionPermission } = createPermissionNormalizer<
+    keyof typeof TAILORDB_PERMISSION_OPERATORS,
+    readonly unknown[]
+  >(TAILORDB_PERMISSION_OPERATORS);
+  type Normalized = ReturnType<typeof normalizeActionPermission>;
+  const admitsLoggedIn = (entry: Normalized) =>
+    entry.permit === "allow" && entry.conditions.every((c) => loggedInValue(c) === true);
+  const deniesLoggedIn = (entry: Normalized) =>
+    entry.permit === "deny" && !entry.conditions.some((c) => loggedInValue(c) === false);
+  const isOpen = (entries: Normalized[]) =>
+    !entries.some(deniesLoggedIn) && entries.some(admitsLoggedIn);
+  const isUnconditional = (entry: Normalized) =>
+    entry.permit === "allow" && entry.conditions.length === 0;
+
+  const allowLoggedIn = [{ user: "_loggedIn" }, "=", true];
+  const conditions: unknown[][] = [
+    allowLoggedIn,
+    [true, "=", { user: "_loggedIn" }],
+    [{ user: "_loggedIn" }, "!=", false],
+    [{ user: "_loggedIn" }, "in", [true]],
+    [{ user: "_loggedIn" }, "in", [true, false]],
+    [{ user: "_loggedIn" }, "not in", [false]],
+    [{ user: "_loggedIn" }, "=", false],
+    [false, "=", { user: "_loggedIn" }],
+    [{ user: "_loggedIn" }, "in", [false]],
+    [{ user: "_loggedIn" }, "not in", [true]],
+    [{ user: "role" }, "=", "ADMIN"],
+    [{ record: "locked" }, "=", false],
+  ];
+  const recordEntries: unknown[] = [
+    ...conditions.flatMap((c) => [
+      c,
+      [...c, true],
+      [...c, false],
+      [c],
+      [c, false],
+      { conditions: [c], permit: true },
+      { conditions: c, permit: true },
+      { conditions: [c], permit: false },
+      { conditions: [c] },
+    ]),
+    [],
+    [true],
+    [false],
+    { conditions: [], permit: true },
+    { conditions: [], permit: false },
+    { conditions: [] },
+  ];
+  const source = (create: unknown[], gql: unknown[]) => {
+    const record = { create, read: [], update: [], delete: [] };
+    return `import { db } from "@tailor-platform/sdk";\nexport const user = db.table("User", {}).permission(${JSON.stringify(record)}).gqlPermission(${JSON.stringify(gql)});`;
+  };
+  const gqlAll = [{ conditions: [allowLoggedIn], actions: "all", permit: true }];
+  const recordCase = (create: unknown[]) => {
+    const normalized = create.map((entry) => normalizeActionPermission(entry));
+    const errors = [
+      ...normalized.filter(isUnconditional).map(() => UNCONDITIONAL_ENTRY),
+      ...(isOpen(normalized) ? [loggedInWrite("create")] : []),
+    ];
+    return { code: source(create, gqlAll), errors };
+  };
+  const gqlPolicies = conditions.flatMap((c) =>
+    [true, false, undefined].map((permit) => ({ conditions: [c], actions: "all", permit })),
+  );
+  const gqlCase = (gql: { conditions: unknown[][]; permit?: boolean }[]) => {
+    const normalized = gql.map(({ conditions: c, permit }) =>
+      normalizeActionPermission({ conditions: c, permit }),
+    );
+    const denied = normalized.some(deniesLoggedIn);
+    const allOpen = {
+      create: [[allowLoggedIn]],
+      read: [],
+      update: [[allowLoggedIn]],
+      delete: [[allowLoggedIn]],
+    };
+    const code = `import { db } from "@tailor-platform/sdk";\nexport const user = db.table("User", {}).permission(${JSON.stringify(allOpen)}).gqlPermission(${JSON.stringify(gql)});`;
+    const errors = denied
+      ? []
+      : normalized.filter(admitsLoggedIn).map(() => loggedInWrite("create, update, and delete"));
+    return { code, errors };
+  };
+  const cases = [
+    ...recordEntries.flatMap((entry) => [
+      recordCase([entry]),
+      recordCase([[allowLoggedIn], entry]),
+    ]),
+    ...gqlPolicies.flatMap((policy) => [gqlCase([policy]), gqlCase([gqlAll[0]!, policy])]),
+  ];
+
+  runRuleTests(RULE, {
+    valid: cases.filter(({ errors }) => errors.length === 0).map(({ code }) => code),
+    invalid: cases.filter(({ errors }) => errors.length > 0),
   });
 });
