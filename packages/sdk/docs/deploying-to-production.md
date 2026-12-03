@@ -21,13 +21,13 @@ With `migration` configured on a namespace, a table change reaches the workspace
 
 In `migrate.ts`, make the existing records satisfy the new schema: a value for each new required field, and no duplicates under a new unique constraint. When the script writes a serial field, set the field's `start` above the highest number the field holds once the script has run, and make the script throw before it writes a number at or above `start` (see [Generated Files](./services/tailordb/migration.md#generated-files)). A deploy that already shipped a lower `start` is fixed by a migration that raises it.
 
-Test each script locally (see [Testing Migrations Locally](./services/tailordb/migration.md#testing-migrations-locally)), then run `tailor tailordb migration validate -w <workspace> --strict`.
+Test each script locally (see [Testing Migrations Locally](./services/tailordb/migration-testing.md#testing-migrations-locally)), then run `tailor tailordb migration validate -w <workspace> --strict`.
 
 Done when `migration validate --strict` passes and the tests of each `migrate.ts` pass.
 
 ## 3. Rehearse on a copy of the records (Beta)
 
-When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy to query yourself, but the copy runs the app's executors on the copied records, schedules and webhooks included, so prefer `--assert` and delete a kept copy as soon as you are done.
+When a pending migration has a `migrate.ts`, or adds a required or unique constraint to a table with records, run `tailor tailordb migration test -w <workspace> --data clone`. It copies the workspace's records into a temporary workspace, runs the pending migrations there, and deletes it; the source workspace is not modified (see [Clone mode](./services/tailordb/migration-testing.md#clone-mode)). Pass `--assert <file>` to check the migrated records. `--keep --keep-ttl 24h` keeps the copy to query yourself, but the copy runs the app's executors on the copied records, schedules and webhooks included, so prefer `--assert` and delete a kept copy as soon as you are done.
 
 Create test records only on such a copy.
 
@@ -45,8 +45,8 @@ A request to deploy a change covers the steps on this page: read-only commands, 
 ## 5. Deploy
 
 1. Run `tailor deploy -w <workspace> --dry-run --json`. Check that `changes` lists only what you meant to change. Secret Manager secrets and Auth connections appear as `update` whenever this checkout did not make the last deploy. When the plan needs a confirmation, `--dry-run` lists it without asking; bring it to the owner (step 4).
-2. Run `tailor deploy -w <workspace>`. With `--json` or without a terminal, a deploy that needs a confirmation stops instead of applying. Pending migrations run first. With the default [maintenance mode](./services/tailordb/migration.md#maintenance-mode), the tables of each namespace with pending migrations refuse GraphQL writes until the migrations finish.
-3. When it fails, read the error's `suggestion` and follow [Failure Recovery](./services/tailordb/migration.md#failure-recovery).
+2. Run `tailor deploy -w <workspace>`. With `--json` or without a terminal, a deploy that needs a confirmation stops instead of applying. Pending migrations run first. With the default [maintenance mode](./services/tailordb/migration-operations.md#maintenance-mode), the tables of each namespace with pending migrations refuse GraphQL writes until the migrations finish.
+3. When it fails, read the error's `suggestion` and follow [Failure Recovery](./services/tailordb/migration-operations.md#failure-recovery).
 
 ## 6. Confirm the deploy landed
 
@@ -59,9 +59,9 @@ Done when the dry-run plans no other change, no migration is pending, and the re
 
 ## Schema check failures (Beta)
 
-| Error                           | Cause                                              | Next step                                                                                                                                                                                         |
-| ------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MIGRATION_SCHEMA_CHECK_FAILED` | The local tables differ from the latest migration. | Run `tailor tailordb migration generate`. When the latest migration is deployed to no workspace, you can instead delete its directory, generate it again, and carry your `migrate.ts` edits over. |
-| `MIGRATION_REMOTE_DRIFT`        | The deployed tables differ from their checkpoint.  | See [Remote schema drift detected](./services/tailordb/migration.md#remote-schema-drift-detected). A fix that rewrites the deployed tables, such as `migration sync`, needs approval (step 4).    |
+| Error                           | Cause                                              | Next step                                                                                                                                                                                                 |
+| ------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MIGRATION_SCHEMA_CHECK_FAILED` | The local tables differ from the latest migration. | Run `tailor tailordb migration generate`. When the latest migration is deployed to no workspace, you can instead delete its directory, generate it again, and carry your `migrate.ts` edits over.         |
+| `MIGRATION_REMOTE_DRIFT`        | The deployed tables differ from their checkpoint.  | See [Remote schema drift detected](./services/tailordb/migration-operations.md#remote-schema-drift-detected). A fix that rewrites the deployed tables, such as `migration sync`, needs approval (step 4). |
 
 `--no-schema-check` skips both checks. It is for recovery and needs approval (step 4).

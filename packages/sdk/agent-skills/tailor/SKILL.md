@@ -57,6 +57,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `cli/workspace.md`: Create, inspect, and delete workspaces, manage workspace users, apps, and expiry, and manage CLI profiles that pair a user with a workspace.
 - `configuration.md`: Configure your application in tailor.config.ts, including application settings, services, bundling, auth, static websites, secrets, environment variables, workflows, plugins, and type definitions.
 - `data-clone.md`: Copy the TailorDB records, files, and IdP users of an application from one workspace to another with tailor data clone, and rehearse migrations against cloned data.
+- `deploying-to-production.md`: Deploy a change to production or any workspace whose records must be kept: generate the migration and its backfill, rehearse it on a copy of the records, get approval before destructive commands, deploy, and confirm the deploy landed.
 - `github-actions.md`: Generate GitHub Actions deploy workflows, a workflow that commits generated files to pull requests, and Renovate configuration for your app with tailor setup, including approval gates, secrets, monorepos, and rollback.
 - `migration/v2.md`: Upgrade your project to Tailor Platform SDK v2 by running the codemods and finishing the changes they report as not migrated automatically.
 - `multi-environment.md`: Deploy one tailor.config.ts to development, staging, and production workspaces, and vary configuration values, secrets, and seed data per environment.
