@@ -1,11 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import ts from "typescript";
 import { describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
-import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
-
-const SDK_SRC = join(import.meta.dirname, "..", "..");
+import { builtSdkDiagnostics } from "#/cli/shared/test-helpers/consumer-project";
 
 type App = { name: string; defaultDateRepresentation?: "temporal" | "date" };
 
@@ -26,33 +20,13 @@ export default createResolver({
 `;
 
 function diagnosticsFor(apps: App[], probe: string): string[] {
-  using project = tempDir("tailor-date-default-registry-");
-  const { dir } = project;
-  const rootNames: string[] = [];
-  for (const [index, app] of apps.entries()) {
-    const appDir = join(dir, "apps", `${index}-${app.name}`);
-    mkdirSync(appDir, { recursive: true });
-    const registry = join(appDir, "tailor.d.ts");
-    writeFileSync(registry, registryFile(app));
-    rootNames.push(registry);
-  }
-  const resolverFile = join(dir, "passthrough.ts");
-  writeFileSync(resolverFile, passthroughResolver);
-  const probeFile = join(dir, "probe.ts");
-  writeFileSync(probeFile, probe);
-  rootNames.push(resolverFile, probeFile);
-
-  return typeCheckDiagnostics(rootNames, {
-    paths: {
-      "@tailor-platform/sdk": [join(SDK_SRC, "configure", "index.ts")],
-      "@tailor-platform/sdk/runtime": [join(SDK_SRC, "runtime", "index.ts")],
-    },
-  })
-    .filter((diagnostic) => diagnostic.file && diagnostic.file.fileName.startsWith(dir))
-    .map(
-      (diagnostic) =>
-        `${diagnostic.file?.fileName.slice(dir.length + 1)}: TS${diagnostic.code} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
-    );
+  return builtSdkDiagnostics({
+    ...Object.fromEntries(
+      apps.map((app, index) => [`apps/${index}-${app.name}/tailor.d.ts`, registryFile(app)]),
+    ),
+    "passthrough.ts": passthroughResolver,
+    "probe.ts": probe,
+  });
 }
 
 const temporalProbe = `
@@ -76,6 +50,12 @@ export const day = t.date({ as: "date" });
 export const at = t.datetime({ as: "temporal" });
 export const time = t.time({ as: "string" });
 export const optionalDay = t.date({ as: "temporal", optional: true });
+`;
+
+const bareDateTimeProbe = `
+import { t } from "@tailor-platform/sdk";
+export const at = t.datetime();
+export const time = t.time();
 `;
 
 const stringProbe = `
@@ -108,14 +88,15 @@ describe("DateRepresentationRegistry through the public package entry", { timeou
     expect(mismatch[0]).toContain("probe.ts: TS2322");
   });
 
-  test("two apps with different settings in one program reject t.date() without `as`", () => {
+  test("two apps with different settings in one program reject date builders without `as`", () => {
     const diagnostics = diagnosticsFor(
       [{ name: "admin", defaultDateRepresentation: "temporal" }, { name: "user" }],
-      "export {};",
+      bareDateTimeProbe,
     );
     const resolverErrors = diagnostics.filter((d) => d.startsWith("passthrough.ts: TS2554"));
     expect(resolverErrors).toHaveLength(2);
     expect(resolverErrors[0]).toContain("Expected 2 arguments, but got 0");
+    expect(diagnostics.filter((d) => d.startsWith("probe.ts: TS2554"))).toHaveLength(2);
   });
 
   test("an explicit `as` still compiles when the included apps disagree", () => {
