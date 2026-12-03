@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { db } from "#/configure/services/tailordb/schema";
 import { t } from "#/configure/types/index";
-import { createStandardSchema, createTailorDBHook } from "./index";
+import { createSeedSchemaType, createStandardSchema, createTailorDBHook } from "./index";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -624,4 +624,39 @@ describe("createStandardSchema unknown fields", () => {
       user["~standard"].validate({ name: "alice", password: "pw", attributes: { role: "x" } }),
     ).toHaveProperty("value");
   });
+});
+
+describe("createSeedSchemaType", () => {
+  const type = db.table("Order", {
+    title: db.string(),
+    note: db.string(),
+    seq: db.int().serial({ start: 1 }),
+  });
+  const schemaType = createSeedSchemaType(type, {
+    optionalFields: ["id", "note"],
+    omitFields: ["seq"],
+  });
+  const parse = (value: Record<string, unknown>) =>
+    schemaType.parse({ value, data: value, invoker: null });
+
+  test("accepts a row that leaves out a field it makes optional", () => {
+    expect(parse({ title: "a" })).toHaveProperty("value");
+  });
+
+  test("reports a required field the row leaves out", () => {
+    expect(parse({ note: "n" })).toMatchObject({ issues: [{ path: ["title"] }] });
+  });
+
+  test("puts the optional fields first and leaves out the omitted ones", () => {
+    expect(Object.keys(schemaType.fields)).toEqual(["id", "note", "title"]);
+  });
+
+  test.each(["missing", "toString"])(
+    "throws for an optional field %s the table does not declare",
+    (name) => {
+      expect(() => createSeedSchemaType(type, { optionalFields: [name], omitFields: [] })).toThrow(
+        `Field "${name}" is not declared by table "Order"`,
+      );
+    },
+  );
 });

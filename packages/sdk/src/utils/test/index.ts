@@ -1,7 +1,9 @@
+import { t } from "#/configure/types/type";
 import { formatDate, formatTime } from "#/runtime/date";
 import { isNestedObject } from "#/runtime/field-parse";
 import type { output } from "#/configure/index";
-import type { TailorDBType } from "#/configure/services/tailordb/schema";
+import type { TailorAnyDBField } from "#/configure/services/tailordb/schema";
+import type { TailorAnyDBType } from "#/configure/services/tailordb/types";
 import type { TailorField } from "#/configure/types/type";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
@@ -57,8 +59,7 @@ function fixedDefault(value: unknown): unknown {
  * @param type - TailorDB table definition
  * @returns A function that transforms input data according to field hooks
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function createTailorDBHook<T extends TailorDBType<any, any>>(type: T) {
+export function createTailorDBHook<T extends TailorAnyDBType>(type: T) {
   return (data: unknown, now: Date = new Date()) => {
     const obj = data && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
     const typeHookInput: Record<string, unknown> = {};
@@ -134,8 +135,7 @@ export function createTailorDBHook<T extends TailorDBType<any, any>>(type: T) {
 
 // Collect the issues the table's own `validate` reports for a record, so they
 // surface the same way a field's do instead of ending the run.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function typeLevelIssues(type: TailorDBType<any, any> | undefined, hooked: unknown) {
+function typeLevelIssues(type: TailorAnyDBType | undefined, hooked: unknown) {
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- absent on a nested type
   const typeValidate = type?.metadata?.typeValidate;
   if (!typeValidate) {
@@ -197,6 +197,43 @@ function collectUndeclaredFieldIssues(
   }
 }
 
+/** The fields {@link createSeedSchemaType} makes optional and the fields it leaves out. */
+export interface SeedSchemaTypeOptions {
+  /** Fields a seed row may leave out, such as `id` and the fields a create hook or default fills */
+  optionalFields: readonly string[];
+  /** Fields left out of the seed schema, such as serial fields */
+  omitFields: readonly string[];
+}
+
+/**
+ * Creates the field schema a seed row of the table is validated against: the fields named in
+ * `optionalFields`, made optional, followed by the table's other fields except those named in
+ * `omitFields`.
+ * @param type - TailorDB table definition
+ * @param options - Fields to make optional and fields to leave out
+ * @returns Object field schema to pass to {@link createStandardSchema}
+ */
+export function createSeedSchemaType(type: TailorAnyDBType, options: SeedSchemaTypeOptions) {
+  const fields: Record<string, TailorAnyDBField> = type.fields;
+  const seedFields: Record<string, TailorAnyDBField> = {};
+  for (const name of options.optionalFields) {
+    const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    if (!field) {
+      throw new Error(
+        `Field "${name}" is not declared by table "${type.name}". Run \`tailor generate\` to regenerate the seed schema.`,
+      );
+    }
+    setField(seedFields, name, field.clone({ optional: true }));
+  }
+  const excluded = new Set([...options.optionalFields, ...options.omitFields]);
+  for (const [name, field] of Object.entries(fields)) {
+    if (!excluded.has(name)) {
+      setField(seedFields, name, field);
+    }
+  }
+  return t.object(seedFields);
+}
+
 /**
  * Creates the standard schema definition used to validate seed rows.
  * Runs the hook, then the table's own `validate`, and the field schema only when
@@ -216,8 +253,7 @@ export function createStandardSchema<T = Record<string, unknown>>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   schemaType: TailorField<any, T>,
   hook: (data: unknown) => Partial<T>,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  type?: TailorDBType<any, any>,
+  type?: TailorAnyDBType,
 ) {
   const validateHooked = (hooked: Partial<T>): StandardSchemaV1.Result<T> => {
     const issues = typeLevelIssues(type, hooked);
