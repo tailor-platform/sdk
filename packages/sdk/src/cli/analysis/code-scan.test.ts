@@ -62,6 +62,14 @@ describe("scanBundle", () => {
     expect(r.unresolved).toEqual([]);
   });
 
+  test("a subquery whose inner table cannot be read keeps the outer call unresolved", () => {
+    const r = scanBundle(
+      `db.selectFrom(sql.table(tableName).as("t")); db.selectFrom("Order").leftJoin((eb) => buildQuery(eb), (j) => j.onTrue());`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "leftJoin"]);
+  });
+
   test("a call that returns a name is still unresolved", () => {
     const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);

@@ -111,10 +111,16 @@ export function scanBundle(code: string): ScanResult {
     return false;
   };
 
-  const isSubquery = (arg: ASTNode | undefined): boolean =>
-    arg?.type === "ArrowFunctionExpression" ||
-    arg?.type === "FunctionExpression" ||
-    (arg?.type === "CallExpression" && memberName(arg.callee as ASTNode)?.name === "as");
+  const readsInnerTable = (arg: ASTNode | undefined): boolean => {
+    let found = false;
+    walkAst(arg, (node) => {
+      if (node.type !== "CallExpression") return;
+      const inner = memberName(node.callee as ASTNode);
+      const first = (node.arguments as ASTNode[])[0];
+      if (inner && READ_METHODS.has(inner.name) && stringArg(first) !== undefined) found = true;
+    });
+    return found;
+  };
 
   walkAst(program, (node, parents) => {
     if (node.type === "MemberExpression" && !isCallee(node, parents)) {
@@ -143,7 +149,7 @@ export function scanBundle(code: string): ScanResult {
     if (isChainedRead || READ_METHODS.has(name) || WRITE_METHODS.has(name)) {
       const target = result[isChainedRead || READ_METHODS.has(name) ? "reads" : "writes"];
       const first = args[0];
-      if (READ_METHODS.has(name) && isSubquery(first)) return;
+      if (READ_METHODS.has(name) && readsInnerTable(first)) return;
       const candidates =
         first?.type === "ArrayExpression" ? (first.elements as ASTNode[]) : [first];
       const tables = candidates.map((c) =>
