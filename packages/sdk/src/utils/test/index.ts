@@ -138,7 +138,7 @@ function withNulls(
 ): Record<string, unknown> {
   const filled = { ...record };
   for (const [key, field] of Object.entries(fields)) {
-    const value = Object.hasOwn(record, key) ? record[key] : undefined;
+    const value = record[key];
     const nestedFields = field.fields as DeclaredFields;
     let filledValue = value ?? null;
     if (Array.isArray(value)) {
