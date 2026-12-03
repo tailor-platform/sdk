@@ -309,9 +309,9 @@ export function generateLinesDbSchemaFileWithPluginAPI(
   const namespaceArg = namespace === undefined ? "" : `, ${JSON.stringify(namespace)}`;
 
   const schemaTypeCode = ml /* ts */ `
-    const schemaType = t.object({
-      ...${exportName}.pickFields(${JSON.stringify(optionalFields)}, { optional: true }),
-      ...${exportName}.omitFields(${JSON.stringify([...optionalFields, ...omitFields])}),
+    const schemaType = createSeedSchemaType(${exportName}, {
+      optionalFields: ${JSON.stringify(optionalFields)},
+      omitFields: ${JSON.stringify(omitFields)},
     });
     `;
 
@@ -323,10 +323,13 @@ export function generateLinesDbSchemaFileWithPluginAPI(
   if (pluginSource.originalExportName && originalImportPath && pluginSource.generatedTableKind) {
     return ml /* ts */ `
     import { join } from "node:path";
-    import { t } from "@tailor-platform/sdk";
     import { getGeneratedTable } from "@tailor-platform/sdk/plugin";
     import { defineSchema } from "${SEED_SCHEMA_MODULE}";
-    import { createTailorDBHook, createStandardSchema } from "@tailor-platform/sdk/test";
+    import {
+      createSeedSchemaType,
+      createStandardSchema,
+      createTailorDBHook,
+    } from "@tailor-platform/sdk/test";
     import { ${pluginSource.originalExportName} } from "${originalImportPath}";
 
     const configPath = join(import.meta.dirname, "${configImportPath}");
@@ -354,10 +357,13 @@ export function generateLinesDbSchemaFileWithPluginAPI(
 
   return ml /* ts */ `
     import { join } from "node:path";
-    import { t } from "@tailor-platform/sdk";
     import { getGeneratedTable } from "@tailor-platform/sdk/plugin";
     import { defineSchema } from "${SEED_SCHEMA_MODULE}";
-    import { createTailorDBHook, createStandardSchema } from "@tailor-platform/sdk/test";
+    import {
+      createSeedSchemaType,
+      createStandardSchema,
+      createTailorDBHook,
+    } from "@tailor-platform/sdk/test";
 
     const configPath = join(import.meta.dirname, "${configImportPath}");
     const ${exportName} = await getGeneratedTable(configPath, "${pluginSource.pluginId}", null, "${pluginSource.generatedTableKind}"${namespaceArg});
