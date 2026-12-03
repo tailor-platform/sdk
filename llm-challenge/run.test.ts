@@ -19,7 +19,6 @@ import { setTimeout } from "node:timers/promises";
 import {
   CLAUDE_CODE_VERSION,
   collectOutput,
-  execArgs,
   isTimeout,
   parseRunArgs,
   problemTree,
@@ -108,20 +107,6 @@ test("the solver keeps its session log and has no web or account tools", () => {
     "WebSearch,WebFetch,RemoteTrigger,CronCreate,CronDelete,CronList,ScheduleWakeup,SendMessage,ListAgents,Workflow",
     "--strict-mcp-config",
   ]);
-});
-
-test("passes secrets to a command only by name", () => {
-  assert.deepEqual(execArgs("c", ["x"], ["CLAUDE_CODE_OAUTH_TOKEN", "OTHER"]), [
-    "exec",
-    "--interactive",
-    "--env",
-    "CLAUDE_CODE_OAUTH_TOKEN",
-    "--env",
-    "OTHER",
-    "c",
-    "x",
-  ]);
-  assert.deepEqual(execArgs("c", ["x"]), ["exec", "--interactive", "c", "x"]);
 });
 
 test("the setup installs, generates, and commits a baseline", () => {
@@ -617,7 +602,8 @@ const tailorCli = `docker exec --interactive --env ${ID} --env ${SECRET} C timeo
 const login = `${tailorCli} login --machine-user`;
 const deleteWorkspace = `${tailorCli} workspace delete --workspace-id ws-1 --yes --json`;
 const hidePrepare =
-  "docker exec --user root C sh -c rm -f /tmp/prepare.sh; chown -R root:root /var/lib/llm-challenge";
+  "docker exec --user root C sh -c rm -f /tmp/prepare.sh && chown -R root:root /var/lib/llm-challenge";
+const giveBack = "docker exec --user root C chown -R node:node /var/lib/llm-challenge";
 
 test("deploys a problem with prepare.sh to a workspace of its own, and deletes it", async (t) => {
   const { record, steps, lines } = await challenge(t, { withTailor: tailor });
@@ -647,7 +633,7 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
     `docker exec --interactive --env CLAUDE_CODE_OAUTH_TOKEN ${withWorkspace} C sh -c exec "$@" > /home/node/out/stream.jsonl 2> /home/node/out/stderr.log solver ` +
       solverCommand(options).join(" "),
     "docker cp ROOT/problems/tool-library/check.sh C:/tmp/check.sh",
-    "docker exec --user root C chown -R node:node /var/lib/llm-challenge",
+    giveBack,
     login,
     `docker exec --interactive ${withWorkspace} C timeout --kill-after=30 900 sh -c sh /tmp/check.sh > /home/node/out/check.log 2>&1`,
     login,
@@ -691,26 +677,33 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
   assert.equal(record.warnings, undefined);
 });
 
-test("deletes the workspace whatever fails after it is created", async (t) => {
+test("deletes the workspace when prepare.sh fails, when hiding it fails, or when interrupted", async (t) => {
   const cases: {
     name: string;
     fail?: RegExp;
     interrupt?: RegExp;
-    failure: string;
+    failure: RegExp;
     ran: RegExp[];
     skipped: RegExp[];
   }[] = [
     {
       name: "prepare",
       fail: /^docker exec .* sh \/tmp\/prepare\.sh$/,
-      failure: "failed with [REDACTED] and [REDACTED]",
-      ran: [/rm -f \/tmp\/prepare\.sh; chown -R root:root /],
+      failure: /^failed with \[REDACTED\] and \[REDACTED\]$/,
+      ran: [/rm -f \/tmp\/prepare\.sh && chown -R root:root /],
+      skipped: [/ claude -p /, /git commit/, /^docker cp C:/],
+    },
+    {
+      name: "hiding prepare.sh",
+      fail: /rm -f \/tmp\/prepare\.sh && chown/,
+      failure: /^could not hide \/tmp\/prepare\.sh and \/var\/lib\/llm-challenge from the solver/,
+      ran: [],
       skipped: [/ claude -p /, /git commit/, /^docker cp C:/],
     },
     {
       name: "interrupted solver",
       interrupt: / claude -p /,
-      failure: "The operation was aborted",
+      failure: /^The operation was aborted$/,
       ran: [/^docker cp C:/],
       skipped: [/check\.sh/],
     },
@@ -724,7 +717,7 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
           ? new DOMException("The operation was aborted", "AbortError")
           : undefined,
     });
-    assert.equal(record.failure, failure, name);
+    assert.match(record.failure ?? "", failure, name);
     assert.equal(record.workspaceDeleted, true, name);
     assert.equal(lines.at(-1), "docker rm --force C", name);
     assert.ok(lines.includes(deleteWorkspace), name);
@@ -742,12 +735,6 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
       );
     }
   }
-
-  const removal = await challenge(t, {
-    withTailor: tailor,
-    fail: (line) => line === hidePrepare,
-  });
-  assert.equal(removal.record.failure, undefined);
 });
 
 test("deletes a workspace that the create command reports although it fails", async (t) => {
@@ -770,7 +757,7 @@ test("deletes a workspace that the create command reports although it fails", as
   assert.ok(unreported.lines.every((line) => !line.includes("workspace delete")));
 });
 
-test("warns instead of failing when the prune, a later login, or the delete fails", async (t) => {
+test("warns instead of failing when the prune, a later login, the hand-back, or the delete fails", async (t) => {
   const prune = await challenge(t, {
     withTailor: tailor,
     fail: (line) => line.includes(" workspace prune "),
@@ -787,6 +774,14 @@ test("warns instead of failing when the prune, a later login, or the delete fail
   assert.equal(checkLogin.record.failure, undefined);
   assert.match(checkLogin.record.warnings?.join("\n") ?? "", /log in before the check/);
   assert.ok(checkLogin.lines.some((line) => line.includes("/tmp/check.sh >")));
+
+  const handBack = await challenge(t, { withTailor: tailor, fail: (line) => line === giveBack });
+  assert.equal(handBack.record.failure, undefined);
+  assert.match(
+    handBack.record.warnings?.join("\n") ?? "",
+    /could not give \/var\/lib\/llm-challenge back/,
+  );
+  assert.ok(handBack.lines.some((line) => line.includes("/tmp/check.sh >")));
 
   const failed = await challenge(t, {
     withTailor: tailor,

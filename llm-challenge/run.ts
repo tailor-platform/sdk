@@ -181,7 +181,7 @@ export function setupCommand(): string[] {
   return shellSteps([...INSTALL_STEPS, ...COMMIT_STEPS]);
 }
 
-export function execArgs(
+function execArgs(
   container: string,
   command: string[],
   envNames: readonly string[] = [],
@@ -613,13 +613,22 @@ export async function runChallenge(
       workspaceEnv = { ...loginEnv, [WORKSPACE_ENV]: record.workspaceId };
       await asRoot(["install", "-d", "-o", "node", "-g", "node", "-m", "700", HANDOFF_DIR]);
       await docker("cp", path.join(problem, "prepare.sh"), `${container}:/tmp/prepare.sh`);
-      try {
-        await exec(withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), workspaceEnv);
-      } finally {
-        await asRoot(["sh", "-c", `rm -f /tmp/prepare.sh; chown -R root:root ${HANDOFF_DIR}`], {
+      const hide = () =>
+        asRoot(["sh", "-c", `rm -f /tmp/prepare.sh && chown -R root:root ${HANDOFF_DIR}`], {
           allowFailure: true,
           uninterruptible: true,
         });
+      try {
+        await exec(withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), workspaceEnv);
+      } catch (error) {
+        await hide();
+        throw error;
+      }
+      const hidden = await hide();
+      if (hidden.exitCode !== 0) {
+        throw new Error(
+          `could not hide /tmp/prepare.sh and ${HANDOFF_DIR} from the solver\n${outputTail(hidden)}`,
+        );
       }
       await exec(shellSteps(COMMIT_STEPS));
     }
@@ -649,7 +658,12 @@ export async function runChallenge(
       allowFailure: true,
     });
     if (tailor !== undefined) {
-      await asRoot(["chown", "-R", "node:node", HANDOFF_DIR], { allowFailure: true });
+      const handedBack = await asRoot(["chown", "-R", "node:node", HANDOFF_DIR], {
+        allowFailure: true,
+      });
+      if (handedBack.exitCode !== 0) {
+        warn(`could not give ${HANDOFF_DIR} back for the check: ${outputTail(handedBack)}`);
+      }
       const login = await tailorCli(["login", "--machine-user"], { allowFailure: true });
       if (login.exitCode !== 0) {
         warn(`could not log in before the check: ${outputTail(login)}`);

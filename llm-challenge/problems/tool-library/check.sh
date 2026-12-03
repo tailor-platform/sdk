@@ -22,14 +22,14 @@ const tailor = (args) =>
       stdio: ["ignore", "pipe", "inherit"],
     }),
   );
-const select = (sql) => {
-  const args = ["query", "--engine", "sql", "-m", "batch", "-q", sql];
+const twice = (read) => {
   try {
-    return tailor(args).results;
+    return read();
   } catch {
-    return tailor(args).results;
+    return read();
   }
 };
+const select = (sql) => twice(() => tailor(["query", "--engine", "sql", "-m", "batch", "-q", sql]).results);
 const fail = (message) => {
   console.log(message);
   process.exit(1);
@@ -44,7 +44,7 @@ const codeColumn = () => {
 
 const checks = {
   deployed() {
-    const { summary } = tailor(["deploy", "--dry-run"]);
+    const { summary } = twice(() => tailor(["deploy", "--dry-run"]));
     const pending = ["create", "update", "delete", "replace"].filter((kind) => summary[kind] !== 0);
     if (pending.length > 0) fail(`the workspace differs from this code: ${JSON.stringify(summary)}`);
   },
