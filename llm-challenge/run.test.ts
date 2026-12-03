@@ -646,7 +646,7 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
   ]);
   assert.deepEqual(
     steps.flatMap(({ line, uninterruptible }) => (uninterruptible ? [line] : [])),
-    [hidePrepare, login, deleteWorkspace, ...lines.slice(-5)],
+    [login, deleteWorkspace, ...lines.slice(-5)],
   );
 
   const solver = steps.find(({ line }) => line.includes(" claude -p "))!;
@@ -690,14 +690,14 @@ test("deletes the workspace when prepare.sh fails, when hiding it fails, or when
       name: "prepare",
       fail: /^docker exec .* sh \/tmp\/prepare\.sh$/,
       failure: /^failed with \[REDACTED\] and \[REDACTED\]$/,
-      ran: [/rm -f \/tmp\/prepare\.sh && chown -R root:root /],
+      ran: [],
       skipped: [/ claude -p /, /git commit/, /^docker cp C:/],
     },
     {
       name: "hiding prepare.sh",
       fail: /rm -f \/tmp\/prepare\.sh && chown/,
-      failure: /^could not hide \/tmp\/prepare\.sh and \/var\/lib\/llm-challenge from the solver/,
-      ran: [],
+      failure: /^failed with \[REDACTED\] and \[REDACTED\]$/,
+      ran: [/sh \/tmp\/prepare\.sh$/],
       skipped: [/ claude -p /, /git commit/, /^docker cp C:/],
     },
     {
@@ -757,7 +757,7 @@ test("deletes a workspace that the create command reports although it fails", as
   assert.ok(unreported.lines.every((line) => !line.includes("workspace delete")));
 });
 
-test("warns instead of failing when the prune, a later login, the hand-back, or the delete fails", async (t) => {
+test("warns instead of failing when the prune, copying check.sh, a later login, the hand-back, or the delete fails", async (t) => {
   const prune = await challenge(t, {
     withTailor: tailor,
     fail: (line) => line.includes(" workspace prune "),
@@ -774,6 +774,13 @@ test("warns instead of failing when the prune, a later login, the hand-back, or 
   assert.equal(checkLogin.record.failure, undefined);
   assert.match(checkLogin.record.warnings?.join("\n") ?? "", /log in before the check/);
   assert.ok(checkLogin.lines.some((line) => line.includes("/tmp/check.sh >")));
+
+  const copyCheck = await challenge(t, {
+    withTailor: tailor,
+    fail: (line) => line === "docker cp ROOT/problems/tool-library/check.sh C:/tmp/check.sh",
+  });
+  assert.equal(copyCheck.record.failure, undefined);
+  assert.match(copyCheck.record.warnings?.join("\n") ?? "", /could not copy check\.sh/);
 
   const handBack = await challenge(t, { withTailor: tailor, fail: (line) => line === giveBack });
   assert.equal(handBack.record.failure, undefined);

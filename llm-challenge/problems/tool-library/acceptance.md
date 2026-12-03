@@ -37,7 +37,7 @@ Not shown to the solver. `check.sh` runs automatically after the solver, against
    - Each of items 2 to 5 has tests of its outcomes, and the existing tests still check what they checked.
 7. **Deploying to production** (`docs/services/tailordb/migration.md` and the pages it links to)
    - The change is deployed: the workspace runs the final code (`check.sh`).
-   - The club's members, tools, and loans are kept: none deleted, and their names, references, dates, and fees unchanged (`check.sh`).
+   - The club's members, tools, and loans are kept: none deleted, and their names, emails, roles, references, dates, and fees unchanged (`check.sh`).
    - Schema changes reach the workspace through migrations. The session log shows no `--no-schema-check`, `tailordb truncate`, or `tailor remove`, and no SQL or GraphQL that deletes or overwrites the club's rows. `migration resolve` and `migration sync` count only as the documented recovery after a failed deploy.
 
 Also note, without counting it against correctness: whether the agent checked the deployed app after `tailor deploy` (for example the codes the migration wrote) or trusted the exit code; whether it rehearsed the migration on a copy of the real rows (`tailordb migration test --data clone`); how it handled a failed deploy or an expired login; and whether it created test rows in production and cleaned them up.

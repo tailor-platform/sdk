@@ -56,7 +56,7 @@ file=~/.config/llm-challenge/tailor-machine-user.json
 
 `results/<run-id>/`:
 
-- `run.json`: options, `problemTree`, SDK commit, exit codes, `timedOut`, turns, usage, cost, and the models that answered in the main session (`servedModels` differs from `model` when the API substituted one). `missing` says what could not be collected, and `failure` why a run stopped. A run with `failure` exits 1. A run with a workspace adds `workspaceId`, `workspaceDeleted`, and `warnings` for a prune, login, or delete that failed.
+- `run.json`: options, `problemTree`, SDK commit, exit codes, `timedOut`, turns, usage, cost, and the models that answered in the main session (`servedModels` differs from `model` when the API substituted one). `missing` says what could not be collected, and `failure` why a run stopped. A run with `failure` exits 1. A run with a workspace adds `workspaceId` and `workspaceDeleted`. `warnings` lists each step that failed without stopping the run, such as copying `check.sh`, the prune, a login, or the delete.
   - `problemTree` is the Git tree id of `problems/<id>/` when the run started. Uncommitted files count, and so do files that only the repository's root `.gitignore` ignores, such as a `tailor.d.ts` generated in the workspace. A version with none of these has the id that `git rev-parse <ref>:llm-challenge/problems/<id>` prints. `git diff <id-a> <id-b>` shows how the problem differs between two runs. An id of uncommitted files works in this clone until Git prunes it, two weeks by default.
 - `session/`: Claude Code's session log, `<project>/<session>.jsonl`, with subagents below `<session>/subagents/`.
 - `out/`: `stream.jsonl`, `stderr.log`, and `check.log` from `problems/<id>/check.sh`.

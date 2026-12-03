@@ -524,6 +524,9 @@ export async function runChallenge(
   const warn = (message: string) => {
     (record.warnings ??= []).push(redact(message, secrets));
   };
+  const warnOnFailure = (what: string, output: Output) => {
+    if (output.exitCode !== 0) warn(`could not ${what}: ${outputTail(output)}`);
+  };
   const docker = (...args: string[]) => run("docker", args);
   const asRoot = (command: string[], options: RunCommandOptions = {}) =>
     run("docker", ["exec", "--user", "root", container, ...command], options);
@@ -585,9 +588,7 @@ export async function runChallenge(
         ],
         { allowFailure: true },
       );
-      if (prune.exitCode !== 0) {
-        warn(`could not prune old workspaces: ${outputTail(prune)}`);
-      }
+      warnOnFailure("prune old workspaces", prune);
       const created = await tailorCli(
         [
           "workspace",
@@ -613,23 +614,8 @@ export async function runChallenge(
       workspaceEnv = { ...loginEnv, [WORKSPACE_ENV]: record.workspaceId };
       await asRoot(["install", "-d", "-o", "node", "-g", "node", "-m", "700", HANDOFF_DIR]);
       await docker("cp", path.join(problem, "prepare.sh"), `${container}:/tmp/prepare.sh`);
-      const hide = () =>
-        asRoot(["sh", "-c", `rm -f /tmp/prepare.sh && chown -R root:root ${HANDOFF_DIR}`], {
-          allowFailure: true,
-          uninterruptible: true,
-        });
-      try {
-        await exec(withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), workspaceEnv);
-      } catch (error) {
-        await hide();
-        throw error;
-      }
-      const hidden = await hide();
-      if (hidden.exitCode !== 0) {
-        throw new Error(
-          `could not hide /tmp/prepare.sh and ${HANDOFF_DIR} from the solver\n${outputTail(hidden)}`,
-        );
-      }
+      await exec(withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), workspaceEnv);
+      await asRoot(["sh", "-c", `rm -f /tmp/prepare.sh && chown -R root:root ${HANDOFF_DIR}`]);
       await exec(shellSteps(COMMIT_STEPS));
     }
 
@@ -654,20 +640,21 @@ export async function runChallenge(
       maxSeconds: options.maxSeconds,
     });
 
-    await run("docker", ["cp", path.join(problem, "check.sh"), `${container}:/tmp/check.sh`], {
-      allowFailure: true,
-    });
-    if (tailor !== undefined) {
-      const handedBack = await asRoot(["chown", "-R", "node:node", HANDOFF_DIR], {
+    warnOnFailure(
+      "copy check.sh",
+      await run("docker", ["cp", path.join(problem, "check.sh"), `${container}:/tmp/check.sh`], {
         allowFailure: true,
-      });
-      if (handedBack.exitCode !== 0) {
-        warn(`could not give ${HANDOFF_DIR} back for the check: ${outputTail(handedBack)}`);
-      }
-      const login = await tailorCli(["login", "--machine-user"], { allowFailure: true });
-      if (login.exitCode !== 0) {
-        warn(`could not log in before the check: ${outputTail(login)}`);
-      }
+      }),
+    );
+    if (tailor !== undefined) {
+      warnOnFailure(
+        `give ${HANDOFF_DIR} back for the check`,
+        await asRoot(["chown", "-R", "node:node", HANDOFF_DIR], { allowFailure: true }),
+      );
+      warnOnFailure(
+        "log in before the check",
+        await tailorCli(["login", "--machine-user"], { allowFailure: true }),
+      );
     }
     const check = await exec(
       withTimeout(CHECK_SECONDS, ["sh", "-c", `sh /tmp/check.sh > ${OUT_DIR}/check.log 2>&1`]),
