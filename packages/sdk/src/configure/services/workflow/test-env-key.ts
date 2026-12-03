@@ -80,8 +80,7 @@ function readRuntimeInvoker(): TailorPrincipal | null {
     type: raw.type,
     workspaceId: raw.workspaceId,
     attributes: raw.attributeMap ?? (Array.isArray(raw.attributes) ? {} : (raw.attributes ?? {})),
-    attributeList: (raw.attributeList ??
-      (Array.isArray(raw.attributes) ? raw.attributes : [])) as TailorPrincipal["attributeList"],
+    attributeList: raw.attributeList ?? (Array.isArray(raw.attributes) ? raw.attributes : []),
   };
 }
 

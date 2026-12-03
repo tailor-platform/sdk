@@ -73,7 +73,7 @@ function getInvoker(): Invoker | null {
     type: raw.type,
     workspaceId: raw.workspaceId,
     attributes: raw.attributeMap as Invoker["attributes"],
-    attributeList: raw.attributes as Invoker["attributeList"],
+    attributeList: raw.attributes,
   };
 }
 

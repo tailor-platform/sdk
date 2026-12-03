@@ -151,7 +151,7 @@ export const user = db.table("User", {
 });
 ```
 
-The `attributeList` values are accessible via the runtime principal's `attributeList` as a tuple:
+The `attributeList` values are accessible via the runtime principal's `attributeList`, typed as `string[]`:
 
 ```typescript
 // In a resolver
