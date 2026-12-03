@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { preserveUnchangedMtimes } from "./generate-types";
 
-const PAST_SECONDS = 1_000_000_000;
+const PAST_ATIME_SECONDS = 1_000_000_001;
+const PAST_MTIME_SECONDS = 1_000_000_000;
 
 describe("preserveUnchangedMtimes", () => {
   let dir: string;
@@ -17,7 +18,7 @@ describe("preserveUnchangedMtimes", () => {
     changed = join(dir, "changed.generated.ts");
     for (const file of [same, changed]) {
       writeFileSync(file, "export type A = string;\n");
-      utimesSync(file, PAST_SECONDS, PAST_SECONDS);
+      utimesSync(file, PAST_ATIME_SECONDS, PAST_MTIME_SECONDS);
     }
   });
 
@@ -33,13 +34,13 @@ describe("preserveUnchangedMtimes", () => {
   test("keeps the mtime of a file regenerated with the same bytes", () => {
     preserveUnchangedMtimes([same, changed], regenerate);
 
-    expect(statSync(same).mtimeMs).toBe(PAST_SECONDS * 1000);
+    expect(statSync(same).mtimeMs).toBe(PAST_MTIME_SECONDS * 1000);
   });
 
   test("leaves a file regenerated with new bytes as written", () => {
     preserveUnchangedMtimes([same, changed], regenerate);
 
     expect(readFileSync(changed, "utf8")).toBe("export type A = number;\n");
-    expect(statSync(changed).mtimeMs).toBeGreaterThan(PAST_SECONDS * 1000);
+    expect(statSync(changed).mtimeMs).toBeGreaterThan(PAST_MTIME_SECONDS * 1000);
   });
 });
