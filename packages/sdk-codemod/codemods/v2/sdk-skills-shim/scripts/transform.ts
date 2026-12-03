@@ -1,4 +1,5 @@
 import * as path from "pathe";
+import { VERSION_PIN } from "../../../../src/command-line-pattern";
 import { transformPackageScripts } from "../../../../src/package-json-scripts";
 
 // Match the deprecated binary plus the optional `@version` suffix that
@@ -14,7 +15,7 @@ import { transformPackageScripts } from "../../../../src/package-json-scripts";
 // on the `npm exec` its own name contains.
 const PACKAGE_RUNNER = "(?<![\\w.-])(?:npx|bunx|(?:pnpm|yarn)[ \\t]+dlx|npm[ \\t]+exec)";
 const SHIM_PATTERN = new RegExp(
-  `(${PACKAGE_RUNNER}(?:[ \\t]+-{1,2}[\\w-]*)*[ \\t]+)?\\btailor-sdk-skills(?:@[^\\s'"\`]+)?(?:[ \\t]+install)?\\b(?!-)`,
+  `(${PACKAGE_RUNNER}(?:[ \\t]+-{1,2}[\\w-]*)*[ \\t]+)?\\btailor-sdk-skills(?:${VERSION_PIN})?(?:[ \\t]+install)?(?![\\w-])`,
   "g",
 );
 const CLI_BINARY = "tailor";

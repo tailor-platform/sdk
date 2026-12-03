@@ -1,7 +1,13 @@
 import * as url from "node:url";
 import * as path from "pathe";
 import { gte, lt, parse, valid } from "semver";
-import { TAILOR_BINARY, tailorCommandPrefix } from "./command-line-pattern";
+import {
+  ACTIONS_EXPRESSION,
+  NOT_ACTIONS_EXPRESSION,
+  TAILOR_BINARY,
+  VERSION_PIN,
+  tailorCommandPrefix,
+} from "./command-line-pattern";
 import { TAILOR_CLI_COMMANDS, TAILOR_CLI_VALUE_FLAGS } from "./tailor-cli-tokens";
 import type { CodemodPackage } from "./types";
 
@@ -53,7 +59,7 @@ const FUNCTION_TEST_RUN_SOURCE_STRING_PATTERN = new RegExp(
 
 function shellArgumentUnit(quotedNewline: boolean): string {
   const newline = quotedNewline ? "" : String.raw`\n`;
-  return String.raw`(?:"(?:[^"\\${newline}\0]|\\[^\0])*"|'[^'${newline}\0]*'|\\"(?:[^\\\n\0]|\\(?!"))*?\\"|[\x60^]\r?\n|\\(?!")[^\0]|[^\n\0&|;"'\\])`;
+  return String.raw`(?:"(?:[^"\\${newline}\0]|\\[^\0])*"|'[^'${newline}\0]*'|\\"(?:[^\\\n\0]|\\(?!"))*?\\"|[\x60^]\r?\n|\\(?!")[^\0]|${ACTIONS_EXPRESSION}|${NOT_ACTIONS_EXPRESSION}[^\n\0&|;"'\\])`;
 }
 const FUNCTION_RUN_NAME_FLAG = String.raw`(?:\r?\n[^\S\r\n]*|\s)(?:\\?["'])?(?:--name|-n)(?:\\?["'])?(?:[\s=\0\x01]|$)`;
 function functionRunNamePattern(quotedNewline: boolean): RegExp {
@@ -70,7 +76,7 @@ const GENERATE_WATCH_FLAG_DECODED_STRING_PATTERN =
   /\bgenerate\b(?:[\\^\x60]\r?\n|[^\n])*?(?:--watch\b|\s-W\b)/;
 const GENERATE_WATCH_OPTION_PATTERNS = [/\bgenerate\s*\(/, /\bwatch\s*:/];
 
-const TAILOR_PACKAGE_RUNNER_TARGET = `(?:${TAILOR_BINARY}|@tailor-platform\\/sdk(?:@[^\\s'"\`]+)?)`;
+const TAILOR_PACKAGE_RUNNER_TARGET = `(?:${TAILOR_BINARY}|@tailor-platform\\/sdk(?:${VERSION_PIN})?)`;
 const FUNCTION_SCRIPT_COMMAND_PATTERN = new RegExp(
   `${tailorCommandPrefix(TAILOR_PACKAGE_RUNNER_TARGET, ["function"], { crossLines: true })}script(?![\\w.-])`,
 );

@@ -1,0 +1,5 @@
+jobs:
+  skills:
+    steps:
+      - run: npx @tailor-platform/sdk skills add
+      - run: npx @tailor-platform/sdk skills add
