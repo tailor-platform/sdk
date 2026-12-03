@@ -618,6 +618,19 @@ describe("generateUserTypes", () => {
     expect(fs.readFileSync(dts, "utf8")).toContain('declare module "@tailor-platform/sdk"');
   });
 
+  test("reports a config without attributes only in verbose output", async () => {
+    const { t, configPath } = project("{}");
+    using _t = t;
+    vi.spyOn(logger, "success").mockImplementation(() => {});
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
+
+    await generateUserTypes({ config: { name: "app" }, configPath });
+
+    expect(debug).toHaveBeenCalledWith("No attributes found in configuration");
+    expect(info).not.toHaveBeenCalled();
+  });
+
   test("writes tailor.d.ts next to a workspace config with the workspace's registries", async () => {
     const { t, configPath, dts } = project("{}");
     using _t = t;
