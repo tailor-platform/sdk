@@ -437,6 +437,11 @@ describe("parseConfigExport", () => {
       issues: [{ path: ["name"], message: APPLICATION_NAME_MESSAGE }],
     },
     {
+      name: "an application name breaking both rules in defineConfig, reported by the first",
+      value: { name: "1App" },
+      issues: [{ path: ["name"], message: APPLICATION_NAME_MESSAGE }],
+    },
+    {
       name: "an application name starting with a digit in defineConfig",
       value: { name: "1app" },
       issues: [{ path: ["name"], message: LABELLED_APPLICATION_NAME_MESSAGE }],
