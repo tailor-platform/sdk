@@ -14,4 +14,4 @@ Some code changes behavior or fails type checking:
 
 - A field validator on an optional field that rejected a missing value, such as `({ value }) => (value ? undefined : "required")`, no longer runs when a create leaves the field out, so the create succeeds. To keep rejecting it, check the field in the table's `.validate()`: `if (newRecord.note === null) issues("note", "required")`.
 - A table `.validate()` that reads `newRecord.id` or a `.serial()` field as a string or number. Check `oldRecord !== null` first, or handle `null`.
-- A table `.validate()` or update hook that compared a field with `undefined`. Compare with `null`.
+- A table `.validate()` or update hook that compared a field with `undefined`, or checked whether the record has the field's key (`in`, `Object.keys`). Compare with `null`.
