@@ -31,9 +31,10 @@ describe("preserveUnchangedMtimes", () => {
     writeFileSync(changed, "export type A = number;\n");
   };
 
-  test("keeps the mtime of a file regenerated with the same bytes", () => {
+  test("keeps the atime and mtime of a file regenerated with the same bytes", () => {
     preserveUnchangedMtimes([same, changed], regenerate);
 
+    expect(statSync(same).atimeMs).toBe(PAST_ATIME_SECONDS * 1000);
     expect(statSync(same).mtimeMs).toBe(PAST_MTIME_SECONDS * 1000);
   });
 
