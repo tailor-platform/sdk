@@ -2,18 +2,25 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import { pathToFileURL } from "node:url";
 import * as path from "pathe";
+import ts from "typescript";
 import { aroundEach, beforeEach, describe, expect, test } from "vitest";
 import { _clearCacheForTesting } from "#/plugin/get-generated-table";
+import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 import {
   generateLinesDbSchemaFile,
   generateLinesDbSchemaFileWithPluginAPI,
 } from "./lines-db-processor";
 import { SEED_SCHEMA_MODULE } from "./schema-module";
+import type { LinesDbMetadata } from "./types";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
+
+const SDK_ROOT = path.join(import.meta.dirname, "..", "..", "..", "..");
 
 // The seed plugin depends on the SDK, so the SDK cannot depend on it back: the schema file takes
 // defineSchema from lines-db, which the plugin entry re-exports.
 const linesDbUrl = import.meta.resolve("lines-db");
+
+type Validate = StandardSchemaV1["~standard"]["validate"];
 
 let tempDir: string;
 
@@ -27,17 +34,44 @@ aroundEach(async (runTest) => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-async function loadSchema(tableName: string, source: string): Promise<StandardSchemaV1> {
+function writeSchema(tableName: string, source: string): string {
   const schemaPath = path.join(tempDir, "seed", "data", `${tableName}.schema.ts`);
-  fs.writeFileSync(schemaPath, source.replace(SEED_SCHEMA_MODULE, linesDbUrl));
-  const loaded = (await import(pathToFileURL(schemaPath).href)) as { schema: StandardSchemaV1 };
-  return loaded.schema;
+  fs.writeFileSync(schemaPath, source);
+  return schemaPath;
 }
+
+async function loadSchema(tableName: string, source: string): Promise<Validate> {
+  const schemaPath = writeSchema(tableName, source.replace(SEED_SCHEMA_MODULE, linesDbUrl));
+  const { schema } = (await import(pathToFileURL(schemaPath).href)) as {
+    schema: StandardSchemaV1;
+  };
+  return (row) => schema["~standard"].validate(row);
+}
+
+const auditLogSource = {
+  exportName: "AuditLog",
+  pluginId: "@test/audit-log",
+  pluginImportPath: "@test/audit-log",
+  originalFilePath: "",
+  originalExportName: "",
+  generatedTableKind: "auditLog",
+};
+const auditLog: LinesDbMetadata = {
+  tableName: "AuditLog",
+  exportName: "AuditLog",
+  importPath: "",
+  optionalFields: ["id"],
+  omitFields: ["seq"],
+  foreignKeys: [],
+  indexes: [],
+  rowType: "{\n  id?: string;\n  action: string;\n}",
+  pluginSource: auditLogSource,
+};
 
 // Generates the seed schema file for a table a plugin extends, the way
 // `tailor generate` does, and validates rows through it.
 describe("seed schema of a plugin-extended table", () => {
-  let schema: StandardSchemaV1;
+  let validate: Validate;
 
   beforeEach(async () => {
     fs.writeFileSync(
@@ -65,7 +99,7 @@ export default {
 };
 `,
     );
-    schema = await loadSchema(
+    validate = await loadSchema(
       "Order",
       generateLinesDbSchemaFile(
         {
@@ -81,8 +115,6 @@ export default {
       ),
     );
   });
-
-  const validate = (row: unknown) => schema["~standard"].validate(row);
 
   test("accepts a row that gives the plugin-added field a value of its type", async () => {
     const result = await validate({ name: "a", rank: 1 });
@@ -110,7 +142,7 @@ export default {
 // Generates the seed schema file for a table a namespace plugin generates, the way
 // `tailor generate` does, and validates rows through it.
 describe("seed schema of a table a namespace plugin generates", () => {
-  let schema: StandardSchemaV1;
+  let validate: Validate;
 
   beforeEach(async () => {
     fs.writeFileSync(
@@ -131,33 +163,14 @@ export const plugins = [{
 export default { db: { main: { files: [] } } };
 `,
     );
-    schema = await loadSchema(
+    validate = await loadSchema(
       "AuditLog",
-      generateLinesDbSchemaFileWithPluginAPI(
-        {
-          tableName: "AuditLog",
-          exportName: "AuditLog",
-          importPath: "",
-          optionalFields: ["id"],
-          omitFields: ["seq"],
-          foreignKeys: [],
-          indexes: [],
-          rowType: "{\n  id?: string;\n  action: string;\n}",
-          pluginSource: {
-            exportName: "AuditLog",
-            pluginId: "@test/audit-log",
-            pluginImportPath: "@test/audit-log",
-            originalFilePath: "",
-            originalExportName: "",
-            generatedTableKind: "auditLog",
-          },
-        },
-        { configImportPath: "../../tailor.config.mjs", namespace: "main" },
-      ),
+      generateLinesDbSchemaFileWithPluginAPI(auditLog, {
+        configImportPath: "../../tailor.config.mjs",
+        namespace: "main",
+      }),
     );
   });
-
-  const validate = (row: unknown) => schema["~standard"].validate(row);
 
   test("accepts a row without the id and the serial field", async () => {
     expect(await validate({ action: "created" })).toHaveProperty("value");
@@ -165,5 +178,55 @@ export default { db: { main: { files: [] } } };
 
   test("reports a required field the row omits", async () => {
     expect(await validate({})).toMatchObject({ issues: [{ path: ["action"] }] });
+  });
+});
+
+function diagnosticsOf(schemaSource: string): string[] {
+  fs.writeFileSync(
+    path.join(tempDir, "tailordb", "user.ts"),
+    `import { db } from "@tailor-platform/sdk";\nexport const user = db.table("User", { name: db.string() });\n`,
+  );
+  const schemaPath = writeSchema("AuditLog", schemaSource);
+
+  return typeCheckDiagnostics([schemaPath], {
+    types: ["node"],
+    typeRoots: [path.join(SDK_ROOT, "node_modules", "@types")],
+    paths: {
+      "@tailor-platform/sdk": [path.join(SDK_ROOT, "src", "configure", "index.ts")],
+      "@tailor-platform/sdk/plugin": [path.join(SDK_ROOT, "src", "plugin", "index.ts")],
+      "@tailor-platform/sdk/test": [path.join(SDK_ROOT, "src", "utils", "test", "index.ts")],
+      [SEED_SCHEMA_MODULE]: [
+        path.join(SDK_ROOT, "node_modules", "lines-db", "dist", "index.d.mts"),
+      ],
+    },
+  })
+    .filter((diagnostic) => diagnostic.file?.fileName.startsWith(tempDir))
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
+}
+
+// Each case compiles the generated module through the TypeScript API, which takes seconds under load.
+describe("types of the seed schema of a plugin-generated table", { timeout: 60_000 }, () => {
+  test("type-check for a table a namespace plugin generates", () => {
+    const source = generateLinesDbSchemaFileWithPluginAPI(auditLog, {
+      configImportPath: "../../tailor.config.ts",
+    });
+
+    expect(diagnosticsOf(source)).toEqual([]);
+  });
+
+  test("type-check for a table a table-attached plugin generates", () => {
+    const source = generateLinesDbSchemaFileWithPluginAPI(
+      {
+        ...auditLog,
+        pluginSource: {
+          ...auditLogSource,
+          originalExportName: "user",
+          generatedTableKind: "archive",
+        },
+      },
+      { configImportPath: "../../tailor.config.ts", originalImportPath: "../../tailordb/user" },
+    );
+
+    expect(diagnosticsOf(source)).toEqual([]);
   });
 });

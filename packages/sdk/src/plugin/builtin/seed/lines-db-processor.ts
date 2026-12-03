@@ -319,41 +319,19 @@ export function generateLinesDbSchemaFileWithPluginAPI(
   const rowTypeCode = `type SeedRow = ${rowType};\n`;
   const standardSchemaCode = `createStandardSchema<SeedRow>(schemaType as never, hook as never, ${exportName})`;
 
-  // Table-attached plugin (e.g., changeset): import the original table and use getGeneratedTable(configPath, pluginId, table, kind)
-  if (pluginSource.originalExportName && originalImportPath && pluginSource.generatedTableKind) {
-    return ml /* ts */ `
-    import { join } from "node:path";
-    import { getGeneratedTable } from "@tailor-platform/sdk/plugin";
-    import { defineSchema } from "${SEED_SCHEMA_MODULE}";
-    import {
-      createSeedSchemaType,
-      createStandardSchema,
-      createTailorDBHook,
-    } from "@tailor-platform/sdk/test";
-    import { ${pluginSource.originalExportName} } from "${originalImportPath}";
-
-    const configPath = join(import.meta.dirname, "${configImportPath}");
-    const ${exportName} = await getGeneratedTable(configPath, "${pluginSource.pluginId}", ${pluginSource.originalExportName}, "${pluginSource.generatedTableKind}"${namespaceArg});
-
-    ${rowTypeCode}
-    ${schemaTypeCode}
-
-    export const hook = createTailorDBHook(${exportName});
-
-    export const schema = defineSchema(
-      ${standardSchemaCode},${schemaOptionsCode}
-    );
-
-    `;
-  }
-
-  // Namespace plugin (e.g., audit-log): use getGeneratedTable(configPath, pluginId, null, kind)
-  // For namespace plugins, generatedTableKind is required
   if (!pluginSource.generatedTableKind) {
     throw new Error(
       `Namespace plugin "${pluginSource.pluginId}" must provide generatedTableKind for table "${tableName}"`,
     );
   }
+
+  // A table-attached plugin (e.g., changeset) generates the table from the table it is attached
+  // to; a namespace plugin (e.g., audit-log) from none.
+  const sourceTable =
+    pluginSource.originalExportName && originalImportPath ? pluginSource.originalExportName : null;
+  const sourceTableImport =
+    sourceTable === null ? "" : `import { ${sourceTable} } from "${originalImportPath}";\n`;
+  const sourceTableArg = sourceTable ?? "null";
 
   return ml /* ts */ `
     import { join } from "node:path";
@@ -364,9 +342,9 @@ export function generateLinesDbSchemaFileWithPluginAPI(
       createStandardSchema,
       createTailorDBHook,
     } from "@tailor-platform/sdk/test";
-
+    ${sourceTableImport}
     const configPath = join(import.meta.dirname, "${configImportPath}");
-    const ${exportName} = await getGeneratedTable(configPath, "${pluginSource.pluginId}", null, "${pluginSource.generatedTableKind}"${namespaceArg});
+    const ${exportName} = await getGeneratedTable(configPath, "${pluginSource.pluginId}", ${sourceTableArg}, "${pluginSource.generatedTableKind}"${namespaceArg});
 
     ${rowTypeCode}
     ${schemaTypeCode}
