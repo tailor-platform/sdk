@@ -60,11 +60,11 @@ const auditLog: LinesDbMetadata = {
   tableName: "AuditLog",
   exportName: "AuditLog",
   importPath: "",
-  optionalFields: ["id"],
+  optionalFields: ["id", "note"],
   omitFields: ["seq"],
   foreignKeys: [],
   indexes: [],
-  rowType: "{\n  id?: string;\n  action: string;\n}",
+  rowType: "{\n  id?: string;\n  action: string;\n  note?: string;\n}",
   pluginSource: auditLogSource,
 };
 
@@ -155,7 +155,11 @@ export const plugins = [{
   onTailorDBNamespaceLoaded() {
     return {
       tables: {
-        auditLog: db.table("AuditLog", { action: db.string(), seq: db.int().serial({ start: 1 }) }),
+        auditLog: db.table("AuditLog", {
+          action: db.string(),
+          note: db.string().hooks({ create: ({ input }) => input }),
+          seq: db.int().serial({ start: 1 }),
+        }),
       },
     };
   },
@@ -172,8 +176,14 @@ export default { db: { main: { files: [] } } };
     );
   });
 
-  test("accepts a row without the id and the serial field", async () => {
+  test("accepts a row without the id, a field a create hook fills, and the serial field", async () => {
     expect(await validate({ action: "created" })).toHaveProperty("value");
+  });
+
+  test("reports an id that is not a UUID", async () => {
+    expect(await validate({ id: "not-a-uuid", action: "created" })).toMatchObject({
+      issues: [{ path: ["id"] }],
+    });
   });
 
   test("reports a required field the row omits", async () => {
@@ -206,16 +216,10 @@ function diagnosticsOf(schemaSource: string): string[] {
 
 // Each case compiles the generated module through the TypeScript API, which takes seconds under load.
 describe("types of the seed schema of a plugin-generated table", { timeout: 60_000 }, () => {
-  test("type-check for a table a namespace plugin generates", () => {
-    const source = generateLinesDbSchemaFileWithPluginAPI(auditLog, {
-      configImportPath: "../../tailor.config.ts",
-    });
-
-    expect(diagnosticsOf(source)).toEqual([]);
-  });
-
-  test("type-check for a table a table-attached plugin generates", () => {
-    const source = generateLinesDbSchemaFileWithPluginAPI(
+  test.each<[string, LinesDbMetadata, string | undefined]>([
+    ["a namespace plugin", auditLog, undefined],
+    [
+      "a table-attached plugin",
       {
         ...auditLog,
         pluginSource: {
@@ -224,8 +228,14 @@ describe("types of the seed schema of a plugin-generated table", { timeout: 60_0
           generatedTableKind: "archive",
         },
       },
-      { configImportPath: "../../tailor.config.ts", originalImportPath: "../../tailordb/user" },
-    );
+      "../../tailordb/user",
+    ],
+  ])("type-check for a table %s generates", (_name, metadata, originalImportPath) => {
+    const source = generateLinesDbSchemaFileWithPluginAPI(metadata, {
+      configImportPath: "../../tailor.config.ts",
+      originalImportPath,
+      namespace: "main",
+    });
 
     expect(diagnosticsOf(source)).toEqual([]);
   });
