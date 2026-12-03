@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { normalizeArg } from "./arg";
+import { writeAtomic } from "./write-atomic";
 
 export interface FileChange {
   code?: string;
@@ -37,12 +38,6 @@ function readIfExists(file: string): string | undefined {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
-}
-
-function writeAtomic(file: string, content: string): void {
-  const temporary = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, content);
-  fs.renameSync(temporary, file);
 }
 
 /**

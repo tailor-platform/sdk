@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { parseArgumentErrors, type TailorErrorItem } from "./tailor-errors";
+import { writeAtomic } from "./write-atomic";
 import type { createRunSession, SessionSnapshot } from "./session";
 import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
 
@@ -75,12 +76,6 @@ export function buildResult(options: BuildOptions): RunResult {
     latestRun,
     entries,
   };
-}
-
-function writeAtomic(file: string, content: string): void {
-  const temporary = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, content);
-  fs.renameSync(temporary, file);
 }
 
 /**
