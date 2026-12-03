@@ -72,9 +72,16 @@ function parseGrep(value: string | undefined): RegExp | undefined {
   }
 }
 
+function whenMissing<T>(value: T): (error: NodeJS.ErrnoException) => T {
+  return (error) => {
+    if (error.code === "ENOENT") return value;
+    throw error;
+  };
+}
+
 async function sessionLog(results: string): Promise<string> {
   const session = path.join(results, "session");
-  const projects = await readdir(session, { withFileTypes: true }).catch(() => []);
+  const projects = await readdir(session, { withFileTypes: true }).catch(whenMissing([]));
   const logs: string[] = [];
   for (const project of projects) {
     if (!project.isDirectory()) continue;
@@ -129,7 +136,7 @@ async function persistedOutput(record: SessionRecord, log: string): Promise<stri
   const saved = record.toolUseResult?.persistedOutputPath;
   if (typeof saved !== "string") return undefined;
   const file = path.join(log.slice(0, -".jsonl".length), "tool-results", path.basename(saved));
-  return readFile(file, "utf8").catch(() => undefined);
+  return readFile(file, "utf8").catch(whenMissing(undefined));
 }
 
 export async function listCalls(results: string): Promise<{ start: number; calls: Call[] }> {

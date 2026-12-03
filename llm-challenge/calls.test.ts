@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -167,6 +167,18 @@ test("falls back to the preview when a persisted output is missing", async (t) =
   const dir = await results(t, SESSION_RECORDS);
   const { calls } = await listCalls(dir);
   assert.match(calls[2]?.output ?? "", /^<persisted-output> Output too large.*# Migrations$/);
+});
+
+test("reports an unreadable session or saved output instead of hiding it", async (t) => {
+  const dir = await results(t, SESSION_RECORDS, { "big.txt": "the end of the page" });
+  const saved = path.join(dir, "session", "-workspace", SESSION, "tool-results", "big.txt");
+  await chmod(saved, 0);
+  await assert.rejects(listCalls(dir), { code: "EACCES" });
+  await chmod(saved, 0o644);
+  const session = path.join(dir, "session");
+  await chmod(session, 0);
+  await assert.rejects(listCalls(dir), { code: "EACCES" });
+  await chmod(session, 0o755);
 });
 
 test("renders one line per call and totals the selection", async (t) => {
