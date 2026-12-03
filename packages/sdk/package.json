@@ -259,7 +259,7 @@
     "date-fns": "4.4.0",
     "eslint-plugin-zod": "5.4.0",
     "graphql": "17.1.0",
-    "mootant": "0.2.0",
+    "mootant": "0.3.0",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
     "sonda": "0.14.0",
