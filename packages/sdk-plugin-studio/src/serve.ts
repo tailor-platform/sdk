@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { createFunctionRun } from "@tailor-platform/sdk-plugin-function-ui";
 import {
   arg,
   defineAppCommand,
@@ -6,17 +7,19 @@ import {
   platformConfigFromEnv,
   workspaceArgs,
 } from "@tailor-platform/sdk/cli";
+import { startServer } from "@tailor-platform/shared/local-server";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
+import { projectDirectory } from "@tailor-platform/shared/project-directory";
 import * as path from "pathe";
 import { z } from "zod";
 import { createAccounts } from "./accounts";
 import { discoverTab, type TabSpec } from "./discover-tab";
-import { openBrowser } from "./open-browser";
-import { createSelectionStore, projectDirectory } from "./selection-store";
-import { startServer } from "./server";
+import { createSelectionStore } from "./selection-store";
 import { createShellHandler } from "./shell-handler";
-import { createWorkspaceContext, listProfiles } from "./workspace-context";
+import { createWorkspaceContext, listProfiles, watchProfileChanges } from "./workspace-context";
 
 const DEFAULT_PORT = 7777;
+const PROFILE_REFRESH_MS = 5000;
 
 const DEFAULT_TABS: readonly TabSpec[] = [
   { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
@@ -36,6 +39,14 @@ export const uiCommand = defineAppCommand({
     open: arg(z.boolean().default(false), {
       description: "Open the UI in the default browser",
     }),
+    "function-file": arg(z.string().optional(), {
+      description:
+        "Existing file the Function run tab edits (default: a scratch function at .tailor/studio/function.ts)",
+    }),
+    "function-watch": arg(z.boolean().default(false), {
+      description:
+        "Start the Function run tab's watch as soon as the server is up, against the selected workspace",
+    }),
   }),
   gracefulShutdown: true,
   run: async (args) => {
@@ -45,9 +56,8 @@ export const uiCommand = defineAppCommand({
     logger.warn(
       "The 'studio' command is a beta feature and may introduce breaking changes in future releases.",
     );
-    const platform = platformConfigFromEnv();
     const projectDir = projectDirectory(process.env, process.cwd());
-    const tabs = await Promise.all(DEFAULT_TABS.map((spec) => discoverTab(spec, projectDir)));
+    const platform = platformConfigFromEnv();
     const workspace = createWorkspaceContext({
       ...(args.profile ? { initialProfile: args.profile } : {}),
       listProfiles: listProfiles,
@@ -58,26 +68,60 @@ export const uiCommand = defineAppCommand({
         ),
     });
     await workspace.restore();
-    const server = await startServer({
-      port: args.port,
-      createHandler: (port) =>
-        createShellHandler({
-          tabs,
-          port,
-          workspace,
-          accounts: createAccounts(platform),
-          ...(platform === undefined ? {} : { platform }),
-          clientDir,
-          onError: (error, pluginId) =>
-            logger.error(
-              `Plugin "${pluginId}" failed: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-        }),
+    const stopWatchingProfiles = watchProfileChanges(workspace, {
+      intervalMs: PROFILE_REFRESH_MS,
+      onError: (error) =>
+        logger.debug(
+          `Could not refresh the profile list: ${error instanceof Error ? error.message : String(error)}`,
+        ),
     });
-    logger.success(`Tailor Studio is running at ${server.url}`);
-    if (args.open) await openBrowser(server.url);
+    let functionRun: Awaited<ReturnType<typeof createFunctionRun>> | undefined;
+    let server: Awaited<ReturnType<typeof startServer>> | undefined;
+    try {
+      functionRun = await createFunctionRun({
+        projectDir,
+        file: args["function-file"],
+        watch: args["function-watch"],
+        getSelection: () => workspace.selection(),
+        onSelectionChange: (listener) => workspace.subscribe(listener),
+        noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
+      });
+      const tabs = [
+        ...(await Promise.all(DEFAULT_TABS.map((spec) => discoverTab(spec, projectDir)))),
+        {
+          id: "function-run",
+          title: "Function run",
+          state: "mounted" as const,
+          handler: functionRun.handler,
+        },
+      ];
+      server = await startServer({
+        port: args.port,
+        createHandler: (port) =>
+          createShellHandler({
+            tabs,
+            port,
+            workspace,
+            accounts: createAccounts(platform),
+            ...(platform === undefined ? {} : { platform }),
+            clientDir,
+            onError: (error, pluginId) =>
+              logger.error(
+                `Plugin "${pluginId}" failed: ${error instanceof Error ? error.message : String(error)}`,
+              ),
+          }),
+      });
+      logger.success(`Tailor Studio is running at ${server.url}`);
+      logger.info(
+        `Function run edits ${functionRun.paths.file} (argument: ${functionRun.paths.argFile}, result: ${functionRun.paths.resultFile})`,
+      );
+      if (args.open) await openBrowser(server.url, (message) => logger.warn(message));
 
-    await stopRequested;
-    await server.close();
+      await stopRequested;
+    } finally {
+      stopWatchingProfiles();
+      await server?.close();
+      await functionRun?.close();
+    }
   },
 });

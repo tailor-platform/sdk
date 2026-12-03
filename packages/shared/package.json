@@ -12,7 +12,12 @@
     "./resource-name": "./src/resource-name.ts",
     "./workflow-policy": "./src/workflow-policy.ts",
     "./plugin-error": "./src/plugin-error.ts",
-    "./seed-order": "./src/seed-order.ts"
+    "./seed-order": "./src/seed-order.ts",
+    "./local-server": "./src/local-server.ts",
+    "./request-guard": "./src/request-guard.ts",
+    "./workspace-selection": "./src/workspace-selection.ts",
+    "./project-directory": "./src/project-directory.ts",
+    "./open-browser": "./src/open-browser.ts"
   },
   "scripts": {
     "lint": "oxlint --type-aware .",
@@ -22,6 +27,7 @@
     "test": "vitest"
   },
   "devDependencies": {
+    "open": "11.0.4",
     "oxlint": "1.95.0",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "vitest": "5.1.2"

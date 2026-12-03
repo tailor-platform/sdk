@@ -27,9 +27,13 @@ The server listens on `127.0.0.1` only. It is meant for a machine you use alone:
 
 The header at the top of the page shows the profile (and the workspace it points to) that every tab works against, and switches it. The profiles are the ones of `tailor profile list`. `--profile` (or `TAILOR_PLATFORM_PROFILE`) gives the first selection; a profile that does not exist stops the start. The "New profile" button next to the selector creates a profile (name, a user logged in with `tailor login`, a workspace that user can see, and read/write permission) and selects it. The platform is the one the environment names when `tailor studio` starts (`TAILOR_PLATFORM_URL`, `TAILOR_PLATFORM_OAUTH2_CLIENT_ID`, `TAILOR_PLATFORM_CONSOLE_URL`): only users logged in on it are offered, their workspaces are read from it, and the new profile stores it. When the environment changes any of them, the header shows a `platform: <URL>` badge (hover for all the values) and the New profile dialog lists them. The choice is remembered per project in `node_modules/.cache/tailor-studio/`, so the next `tailor studio` in the same project starts with it (`--profile` wins when given). The header turns gray while no profile is selected.
 
+## Function run tab
+
+The Function run tab runs a function the way `tailor function run --watch` does and shows each run as a card. It is provided by [`@tailor-platform/sdk-plugin-function-ui`](../sdk-plugin-function-ui/README.md), which `tailor studio` depends on; the same page also runs on its own with `tailor function ui`. The tab runs against the workspace selected in the bar at the top, and is restarted on the new workspace when that selection changes, or stopped when the selection is cleared. `--function-file <path>` picks the function to edit, and `--function-watch` starts the watch as soon as the server is up, against the workspace of the profile given by `--profile` (or the one remembered from the last session). Everything else about the tab, including the files it keeps and how an AI agent reads its result, is described in that package's README.
+
 ## Mounting a plugin's UI
 
-A plugin that provides a tab declares its UI in `package.json`. The shell currently has one built-in tab, the ERD viewer; discovering the tabs of other plugins is not implemented yet, so this is the contract a plugin's UI has to follow:
+A plugin that provides a tab declares its UI in `package.json`. The shell currently has two built-in tabs, the ERD viewer and Function run; discovering the tabs of other plugins is not implemented yet, so this is the contract a plugin's UI has to follow:
 
 ```json
 {

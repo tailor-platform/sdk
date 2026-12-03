@@ -2,7 +2,7 @@ import { defineConfig } from "tsdown";
 
 export default defineConfig({
   entry: ["src/cli.ts", "src/index.ts"],
-  dts: true,
+  dts: { tsc: { eager: true } },
   format: ["esm"],
   target: "node22",
   platform: "node",

@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { createWorkspaceContext, selectionArgs, selectionEnv } from "./workspace-context";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { createWorkspaceContext, watchProfileChanges } from "./workspace-context";
 
 const PROFILES = [
   { name: "test", workspaceId: "7390c4cc-914f-4791-89ee-f4a4ab4699fc" },
@@ -211,51 +211,133 @@ describe("remembering the selection", () => {
   });
 });
 
-describe("selectionArgs", () => {
-  test("passes only the profile, so the workspace is read from the profile each time it runs", () => {
-    expect(selectionArgs({ profile: "test", workspaceId: "w" })).toEqual(["--profile=test"]);
+describe("overlapping profile reads", () => {
+  function controlled() {
+    const resolvers: Array<(profiles: typeof PROFILES) => void> = [];
+    const ctx = createWorkspaceContext({
+      initialProfile: "test",
+      listProfiles: () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        }),
+    });
+    return { ctx, resolvers };
+  }
+
+  async function started() {
+    const { ctx, resolvers } = controlled();
+    const restoring = ctx.restore();
+    resolvers[0]!(PROFILES);
+    await restoring;
+    return { ctx, resolvers: resolvers.slice(1), all: resolvers };
+  }
+
+  const moved = (name: string, workspaceId: string) =>
+    PROFILES.map((profile) => (profile.name === name ? { ...profile, workspaceId } : profile));
+
+  test("an older read that finishes last does not put the previous workspace back", async () => {
+    const { ctx, all } = await started();
+    const older = ctx.describe();
+    const newer = ctx.describe();
+
+    all[2]!(moved("test", "workspace-b"));
+    await newer;
+    all[1]!(moved("test", "workspace-a"));
+    await older;
+
+    expect(ctx.selection().workspaceId).toBe("workspace-b");
   });
 
-  test("passes only the workspace ID when no profile is selected", () => {
-    expect(selectionArgs({ workspaceId: "w" })).toEqual(["--workspace-id=w"]);
-  });
+  test("a read that an explicit selection overtook does not overwrite that selection", async () => {
+    const { ctx, all } = await started();
+    const reading = ctx.describe();
+    const selecting = ctx.select("dev-example");
 
-  test("binds a profile name that starts with a hyphen to its option", () => {
-    expect(selectionArgs({ profile: "-x" })).toEqual(["--profile=-x"]);
-  });
+    all[2]!(PROFILES);
+    await selecting;
+    all[1]!(moved("dev-example", "stale-workspace"));
+    await reading;
 
-  test("is empty when nothing is selected", () => {
-    expect(selectionArgs({})).toEqual([]);
+    expect(ctx.selection()).toEqual({
+      profile: "dev-example",
+      workspaceId: PROFILES[1]!.workspaceId,
+    });
   });
 });
 
-describe("selectionEnv", () => {
-  const env = { TAILOR_PLATFORM_TOKEN: "startup-user-token", PATH: "/bin" };
+describe("watchProfileChanges", () => {
+  afterEach(() => vi.useRealTimers());
 
-  test("leaves out the inherited token while a profile is selected", () => {
-    expect(selectionEnv({ profile: "test", workspaceId: "w" }, env)).toEqual({ PATH: "/bin" });
-  });
-
-  test("leaves out the platform the startup profile injected, so a profile without its own falls back to the default", () => {
-    const injected = {
-      TAILOR_PLATFORM_URL: "https://custom.example.com",
-      TAILOR_PLATFORM_OAUTH2_CLIENT_ID: "custom-client",
-      PATH: "/bin",
+  async function watched() {
+    vi.useFakeTimers();
+    let profiles = PROFILES.map((profile) => ({ ...profile }));
+    const ctx = createWorkspaceContext({
+      initialProfile: "test",
+      listProfiles: async () => profiles,
+    });
+    await ctx.restore();
+    const listener = vi.fn();
+    ctx.subscribe(listener);
+    return {
+      ctx,
+      listener,
+      moveTestTo: (workspaceId: string) => {
+        profiles = profiles.map((p) => (p.name === "test" ? { ...p, workspaceId } : p));
+      },
     };
-    expect(selectionEnv({ profile: "test" }, injected)).toEqual({ PATH: "/bin" });
+  }
+
+  test("notifies the listeners when the selected profile now points at another workspace, without any request", async () => {
+    const { ctx, listener, moveTestTo } = await watched();
+    const stop = watchProfileChanges(ctx, { intervalMs: 1000 });
+
+    moveTestTo("00000000-0000-4000-8000-000000000000");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(ctx.selection().workspaceId).toBe("00000000-0000-4000-8000-000000000000");
+    stop();
   });
 
-  test("leaves out the startup workspace ID, which beats the workspace the selected profile points to", () => {
-    const injected = { TAILOR_PLATFORM_WORKSPACE_ID: "startup-workspace", PATH: "/bin" };
-    expect(selectionEnv({ profile: "test" }, injected)).toEqual({ PATH: "/bin" });
+  test("stays quiet while the profile does not change", async () => {
+    const { ctx, listener } = await watched();
+    const stop = watchProfileChanges(ctx, { intervalMs: 1000 });
+
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(listener).not.toHaveBeenCalled();
+    stop();
   });
 
-  test("keeps the token when no profile is selected, so a token-only setup still works", () => {
-    expect(selectionEnv({}, env)).toEqual(env);
+  test("stops looking once stopped", async () => {
+    const { ctx, listener, moveTestTo } = await watched();
+    const stop = watchProfileChanges(ctx, { intervalMs: 1000 });
+    stop();
+
+    moveTestTo("00000000-0000-4000-8000-000000000000");
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(listener).not.toHaveBeenCalled();
   });
 
-  test("does not change the environment it was given", () => {
-    selectionEnv({ profile: "test" }, env);
-    expect(env.TAILOR_PLATFORM_TOKEN).toBe("startup-user-token");
+  test("reports a failed look and keeps looking", async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    const ctx = createWorkspaceContext({
+      listProfiles: async () => {
+        if (fail) throw new Error("config unreadable");
+        return PROFILES;
+      },
+    });
+    const onError = vi.fn();
+    const stop = watchProfileChanges(ctx, { intervalMs: 1000, onError });
+
+    await vi.advanceTimersByTimeAsync(1000);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]![0]).toEqual(new Error("config unreadable"));
+    stop();
   });
 });

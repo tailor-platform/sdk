@@ -20,7 +20,7 @@ import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import { bundleForRun } from "./bundle";
 import { detectFunctionType } from "./detect";
-import { runFunctionCommand } from "./run";
+import { resolveFunctionRunTarget, runFunctionCommand } from "./run";
 import { loadScriptSchemaSnapshot, verifyScriptSchemaSnapshot } from "./script-scaffold";
 import { startFunctionRunWatch } from "./watch";
 import { functionCommand } from "./index";
@@ -968,5 +968,17 @@ describe("function run --json", () => {
       expect(result.error).toMatchObject({ code: "FUNCTION_ARG_INVALID" });
       expect(startFunctionRunWatch).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("resolveFunctionRunTarget", () => {
+  test("rejects a function file that does not exist before loading the config, naming it", async () => {
+    await expect(
+      resolveFunctionRunTarget({ file: "/nonexistent/fn.ts", allowSchemaDrift: false }),
+    ).rejects.toMatchObject({
+      code: "FILE_NOT_FOUND",
+      message: "File not found: /nonexistent/fn.ts",
+    });
+    expect(loadConfigFile).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ import {
   loadAuthStatus,
   loadConsoleBaseUrl,
   loadAccessToken,
+  settleCredentialRefreshes,
   loadConfigPath,
   loadMachineUserName,
   loadPlatformClientConfig,
@@ -892,6 +893,63 @@ describe("loadAccessToken", () => {
       await expect(loadAccessToken({ profile: "dev" })).rejects.toThrow(
         'User "testuser" not found',
       );
+    });
+
+    test("lets a caller wait until a refresh has stored its new token", async () => {
+      vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");
+      const pastDate = new Date(Date.now() - 3600 * 1000).toISOString();
+      let release: (response: unknown) => void = () => {};
+      clientMocks.refreshToken.mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: {
+          testuser: {
+            access_token: "old-token",
+            refresh_token: "old-refresh",
+            token_expires_at: pastDate,
+            storage: "file",
+          },
+        },
+        profiles: {},
+        current_user: "testuser",
+      });
+      const loading = loadAccessToken();
+      await vi.waitFor(() =>
+        expect(clientMocks.refreshToken).toHaveBeenCalledWith(
+          expect.objectContaining({ refreshToken: "old-refresh" }),
+        ),
+      );
+      let settled = false;
+      const waiting = settleCredentialRefreshes().then(() => {
+        settled = true;
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const settledWhileRefreshing = settled;
+      release({
+        accessToken: "refreshed-token",
+        refreshToken: "refreshed-refresh",
+        expiresAt: Date.now() + 3600 * 1000,
+      });
+      await waiting;
+
+      expect([settledWhileRefreshing, settled, await loading]).toEqual([
+        false,
+        true,
+        "refreshed-token",
+      ]);
+      expect(keyringPasswords.get("tailor-platform-cli:https://api.dev.tailor.tech|testuser")).toBe(
+        JSON.stringify({ accessToken: "refreshed-token", refreshToken: "refreshed-refresh" }),
+      );
+    });
+
+    test("has nothing to wait for when no refresh is running", async () => {
+      await expect(settleCredentialRefreshes()).resolves.toBeUndefined();
     });
 
     test("removes a legacy unscoped token after refreshing it into a scoped platform key", async () => {
