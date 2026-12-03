@@ -769,4 +769,63 @@ describe("bundleMigrationScriptOfAnyForm", () => {
     await main({});
     expect(record.sql).toEqual(["begin", 'select * from "User"', "commit"]);
   });
+
+  const CYCLE = `import type { Transaction } from "./db";
+export const steps = {
+  first: { dependsOn: ["second"], run: async (trx: Transaction) => {} },
+  second: { dependsOn: ["first"], run: async (trx: Transaction) => {} },
+};
+`;
+
+  test.each([
+    {
+      problem: "steps that cannot be ordered",
+      files: { "migrate.ts": CYCLE, "db.ts": DB_TS },
+      message: /Invalid migration script .*migrate\.ts: Steps first, second cannot be ordered/,
+    },
+    {
+      problem: "steps that cannot be ordered and import a missing name",
+      files: {
+        "migrate.ts": `import { missing } from "./db";\n${CYCLE.replace("{} }", "{ missing; } }")}`,
+        "db.ts": DB_TS,
+      },
+      message: /Invalid migration script .*migrate\.ts: Steps first, second cannot be ordered/,
+    },
+    {
+      problem: "steps that cannot be ordered, reached through a symlink",
+      files: { "migrate.ts": CYCLE, "db.ts": DB_TS },
+      throughSymlink: true,
+      message: /Invalid migration script .*migrate\.ts: Steps first, second cannot be ordered/,
+    },
+    {
+      problem: "an unresolved require",
+      files: {
+        "migrate.cjs": 'const x = require("./missing");\nexports.main = async () => x();\n',
+      },
+      message: /Could not resolve '\.\/missing'/,
+    },
+    {
+      problem: "a missing export of an imported module",
+      files: {
+        "migrate.cjs": 'const { x } = require("./helper.mjs");\nexports.main = async () => x();\n',
+        "helper.mjs": 'import { missing } from "./values.mjs";\nexport const x = () => missing;\n',
+        "values.mjs": "export const other = 1;\n",
+      },
+      message: /"missing" is not exported by/,
+    },
+  ])("reports why a script with $problem cannot be bundled", async (row) => {
+    for (const [name, source] of Object.entries(row.files)) {
+      fs.writeFileSync(path.join(testDir, name), source);
+    }
+    let dir = testDir;
+    if ("throughSymlink" in row) {
+      dir = `${testDir}-link`;
+      fs.symlinkSync(testDir, dir);
+    }
+    const [script = ""] = Object.keys(row.files);
+
+    await expect(
+      bundleMigrationScriptOfAnyForm(path.join(dir, script), "main-db", 3),
+    ).rejects.toThrow(row.message);
+  });
 });
