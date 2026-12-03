@@ -35,11 +35,12 @@ pnpm format:check
 # Run all checks (build, generate, format, and every check:* script in package.json)
 pnpm check
 
-# Check CLI documentation matches command definitions
+# Check the CLI documentation and the tailor skill's docs page list
 pnpm -C packages/sdk docs:check
 
-# Update CLI documentation from command definitions
+# Update the CLI documentation and the tailor skill's docs page list, and copy the skill to skills/
 pnpm -C packages/sdk docs:update
+bash .github/scripts/sync-skills.sh
 ```
 
 ## Structure

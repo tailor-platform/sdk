@@ -17,10 +17,18 @@ import type { InferredAttributes } from "#/runtime/types";
  *
  * For update operations, use `newRecord`/`oldRecord` operands instead of `record`.
  * @example
- * const permission: TailorTypePermission = {
- *   create: [{ conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true }],
+ * const permission: TailorTypePermission<Attributes, { ownerId: string; isPublic: boolean }> = {
+ *   create: [{ conditions: [[{ record: "ownerId" }, "=", { user: "id" }]], permit: true }],
  *   read: [{ conditions: [[{ record: "isPublic" }, "=", true]], permit: true }],
- *   update: [{ conditions: [[{ newRecord: "ownerId" }, "=", { user: "id" }]], permit: true }],
+ *   update: [
+ *     {
+ *       conditions: [
+ *         [{ oldRecord: "ownerId" }, "=", { user: "id" }],
+ *         [{ newRecord: "ownerId" }, "=", { user: "id" }],
+ *       ],
+ *       permit: true,
+ *     },
+ *   ],
  *   delete: [{ conditions: [[{ record: "ownerId" }, "=", { user: "id" }]], permit: true }],
  * };
  */

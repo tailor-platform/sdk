@@ -127,6 +127,8 @@ pnpm docs:check
 pnpm docs:update
 ```
 
+The same commands check and regenerate the docs page list in `packages/sdk/agent-skills/tailor/SKILL.md`, which is built from each page's frontmatter `description`. After `pnpm docs:update` changes it, run `bash .github/scripts/sync-skills.sh` at the repository root to copy it to `skills/`.
+
 `packages/sdk/src/cli/command-mentions.test.ts` fails when a message, doc, README, or script in `packages/` names a `tailor` command that neither the CLI nor its plugins define. After renaming or removing a command, update the places it lists.
 
 ## Example App Tests

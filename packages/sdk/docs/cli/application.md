@@ -106,7 +106,7 @@ long their tables were in maintenance mode, equal to the sum of `phases`), `phas
 (`restrict`, `preMigration`, `jobSetup`, `waitingToStart`, `running`, `waitingOrRunning`,
 `jobCleanup`, `postMigration`, `remainingDeploy`, `restore`), and `migrations` with each script's `namespace`,
 `migrationNumber`, `startObserved`, `waitingToStartMs`, `runningMs`, and `waitingOrRunningMs`. See
-[Time spent in maintenance mode](../services/tailordb/migration.md#time-spent-in-maintenance-mode).
+[Time spent in maintenance mode](../services/tailordb/migration-operations.md#time-spent-in-maintenance-mode).
 
 ```sh
 tailor deploy --json > deploy-result.json
@@ -123,6 +123,25 @@ the output unparseable; plugins report through `ctx.logger` and run commands thr
 Dry-run and build-only deployments do not return deployed application information.
 If resources were applied but loading the JSON result fails, the command reports
 `DEPLOY_RESULT_LOAD_FAILED`; fix the error and run `tailor deploy` again.
+
+**Build Only:**
+
+Set `TAILOR_DEPLOY_BUILD_ONLY=true` to check that the functions bundle, without logging in or selecting
+a workspace:
+
+```bash
+TAILOR_DEPLOY_BUILD_ONLY=true tailor deploy
+```
+
+`deploy` then loads the configuration and the definition files it names, writes `tailor.d.ts` and
+the tables, resolvers, and executors that plugins generate, bundles the functions, and exits without
+changing a workspace. Run `tailor generate` first when the functions import other generated files,
+such as Kysely types. The command exits non-zero when a definition is invalid or a function cannot
+be bundled. It does not plan or validate the deploy, does not bundle or check migration scripts, and
+does not run deploy plugins, and references to static website URLs stay unresolved in the bundles.
+
+`true`, `t`, `yes`, `y`, `on`, and `1` turn it on, in any letter case. With any other value,
+`deploy` deploys.
 
 **Workspace Selection:**
 
@@ -212,11 +231,11 @@ When migrations are configured (`db.<namespace>.migration` in config), the `depl
 3. Applies the changes of namespaces without pending migrations, except deletions. This also takes their tables out of a maintenance mode that an interrupted deploy left.
 4. Puts every namespace with pending migrations into maintenance mode, unless `maintenanceMode` is `false`.
 5. Runs the pending migrations one namespace at a time, in alphabetical order of the namespace names, and in number order within a namespace. Each migration applies its pre-migration schema, runs its `migrate.ts`, applies its post-migration schema, advances the checkpoint, and then deletes the tables and GraphQL permissions it removed.
-6. With `--no-schema-check`, applies the local table definitions that the pending migrations do not include (see [Schema verification](../services/tailordb/migration.md#schema-verification)).
+6. With `--no-schema-check`, applies the local table definitions that the pending migrations do not include (see [Schema verification](../services/tailordb/migration-operations.md#schema-verification)).
 7. Takes the tables out of maintenance mode, or with `maintenanceMode: "deploy"`, leaves that to the end of the deploy.
 8. Deletes the remaining tables and GraphQL permissions that are no longer in the config.
 
-See [Automatic Migration Execution](../services/tailordb/migration.md#automatic-migration-execution) for details on automatic migration execution, and [Several configs in one deploy](../services/tailordb/migration.md#several-configs-in-one-deploy) for the state a failed migration leaves the other configs in.
+See [Automatic Migration Execution](../services/tailordb/migration-operations.md#automatic-migration-execution) for details on automatic migration execution, and [Several configs in one deploy](../services/tailordb/migration-operations.md#several-configs-in-one-deploy) for the state a failed migration leaves the other configs in.
 
 **Concurrent Deploys:**
 

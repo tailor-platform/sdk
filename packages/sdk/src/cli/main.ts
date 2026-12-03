@@ -37,6 +37,7 @@ import { workspaceCommand } from "./commands/workspace";
 import { initCrashReporting } from "./crashreport";
 import { printNotificationBanner, startNotificationLookup } from "./notification-banner/index";
 import { queryCommand } from "./query";
+import { findSkillsRoot, withAgentsCommand } from "./shared/agents-md";
 import {
   commonArgs,
   globalArgsApplied,
@@ -74,6 +75,8 @@ function defaultSkillsRunToAdd(command: AnyCommand): AnyCommand {
   const { run: _run, gracefulShutdown: _gracefulShutdown, ...rest } = command;
   return { ...rest, defaultSubCommand: "add" };
 }
+
+const skillsRoot = findSkillsRoot(process.cwd());
 
 const commandWithSkills = withSkillCommand(
   defineCommand({
@@ -118,6 +121,7 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
   {
     sourceDir: bundledSkillsDir,
     package: packageName,
+    cwd: skillsRoot,
     mode: "copy",
     descriptionAppend: false,
     globalArgs: z.strictObject(commonArgs),
@@ -137,7 +141,11 @@ export const mainCommand = withCompletionCommand({
   ...commandWithSkills,
   subCommands: {
     ...commandWithSkills.subCommands,
-    skills: defaultSkillsRunToAdd(commandWithSkills.subCommands.skills),
+    skills: withAgentsCommand(
+      defaultSkillsRunToAdd(commandWithSkills.subCommands.skills),
+      skillsRoot,
+      `${packageName}:${cliName}`,
+    ),
   },
 });
 

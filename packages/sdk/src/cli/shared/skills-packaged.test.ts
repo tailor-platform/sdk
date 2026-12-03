@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { parseYAML } from "confbox";
 import { resolve } from "pathe";
 import { describe, expect, test } from "vitest";
+import { extractFrontmatter } from "./test-helpers/frontmatter";
 
 const sdkRoot = resolve(import.meta.dirname, "..", "..", "..");
 const skillsRoot = resolve(sdkRoot, "agent-skills");
@@ -12,13 +12,6 @@ function listSkillDirs(): string[] {
   return readdirSync(skillsRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
-}
-
-function extractFrontmatter(content: string): Record<string, unknown> | null {
-  const match = /^---\n([\s\S]+?)\n---/.exec(content);
-  if (!match) return null;
-  const parsed = parseYAML(match[1]!);
-  return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
 }
 
 function stripTrailingGlob(relPath: string): string {

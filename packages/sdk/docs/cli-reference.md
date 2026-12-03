@@ -137,8 +137,8 @@ excluded from that list.
 files, the migration state of a namespace, or a migration run stops them. Each entry says what
 happened; the next step, where one exists, is in `error.suggestion` and `error.next`. `tailor
 tailordb migration test` deploys the pending migrations to a test workspace, so it can also report
-the `tailor deploy` codes. See [TailorDB Migrations](./services/tailordb/migration.md) for the terms
-used here.
+the `tailor deploy` codes. See [TailorDB Migrations](./services/tailordb/migration.md) and
+[Operating TailorDB Migrations](./services/tailordb/migration-operations.md) for the terms used here.
 
 Migration files, reported by `tailor deploy` and by the `tailor tailordb migration` commands that
 read them:
@@ -440,6 +440,7 @@ You can use environment variables to configure workspace and authentication:
 | `TAILOR_PLATFORM_CONSOLE_URL`                | Console base URL. Saved into profiles created with `profile create --console-url`                                                                        |
 | `TAILOR_BUNDLE_CONCURRENCY`                  | Max concurrent bundle workers for `deploy` (resolvers/executors/workflows). Defaults to CPU count                                                        |
 | `TAILOR_APPLY_CONCURRENCY`                   | Max concurrent platform RPCs during `apply`/`deploy`. Defaults to 16                                                                                     |
+| `TAILOR_DEPLOY_BUILD_ONLY`                   | Set to `true` to make `deploy` bundle the functions and exit, without login or a workspace (see [`deploy`](./cli/application.md#deploy))                 |
 | `VISUAL` / `EDITOR`                          | Preferred editor for commands that open files (e.g., `vim`, `code`, `nano`)                                                                              |
 | `TAILOR_GITHUB_ACTIONS_ANNOTATIONS`          | GitHub Actions failure annotations: `on` (default) or `off`                                                                                              |
 | `TAILOR_CRASH_REPORTS_LOCAL`                 | Local crash log writing: `on` (default) or `off`                                                                                                         |
@@ -808,13 +809,14 @@ Commands for upgrading SDK versions with automated code migration.
 
 Commands for managing Tailor SDK agent skills.
 
-| Command                                        | Description                                   |
-| ---------------------------------------------- | --------------------------------------------- |
-| [skills](./cli/skills.md#skills)               | Manage Tailor SDK agent skills.               |
-| [skills add](./cli/skills.md#skills-add)       | Install Tailor SDK agent skills.              |
-| [skills list](./cli/skills.md#skills-list)     | List Tailor SDK agent skills.                 |
-| [skills remove](./cli/skills.md#skills-remove) | Remove installed Tailor SDK agent skills.     |
-| [skills sync](./cli/skills.md#skills-sync)     | Remove and reinstall Tailor SDK agent skills. |
+| Command                                        | Description                                                                                                 |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [skills](./cli/skills.md#skills)               | Manage Tailor SDK agent skills.                                                                             |
+| [skills add](./cli/skills.md#skills-add)       | Install Tailor SDK agent skills.                                                                            |
+| [skills agents](./cli/skills.md#skills-agents) | Write or remove the block that points AGENTS.md and an existing CLAUDE.md at the docs of the installed SDK. |
+| [skills list](./cli/skills.md#skills-list)     | List Tailor SDK agent skills.                                                                               |
+| [skills remove](./cli/skills.md#skills-remove) | Remove installed Tailor SDK agent skills.                                                                   |
+| [skills sync](./cli/skills.md#skills-sync)     | Remove and reinstall Tailor SDK agent skills.                                                               |
 
 ### [Plugin Commands](./cli/plugin.md)
 
