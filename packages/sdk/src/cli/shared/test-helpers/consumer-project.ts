@@ -21,7 +21,9 @@ export function linkSdk(dir: string): void {
   fs.symlinkSync(sdkDir, path.join(scopeDir, "sdk"), "dir");
 }
 
-const testOnlySource = /\.test(-d)?\.ts$|(^|\/)(test-helpers|__test_fixtures__)\//;
+// `generate` rewrites zinfer's output after every build; the schemas it reads stay in the scan.
+const notBuildInput =
+  /\.test(-d)?\.ts$|(^|\/)(test-helpers|__test_fixtures__)\/|^src\/types\/[^/]+\.generated\.ts$/;
 
 function expectSdkBuildCurrent(): void {
   const builtEntry = path.join(sdkDir, "dist/configure/index.d.mts");
@@ -36,7 +38,7 @@ function expectSdkBuildCurrent(): void {
     { cwd: sdkDir, encoding: "utf8" },
   )
     .split("\0")
-    .filter((file) => file.endsWith(".ts") && !testOnlySource.test(file))
+    .filter((file) => file.endsWith(".ts") && !notBuildInput.test(file))
     .find(
       (file) =>
         (fs.statSync(path.join(sdkDir, file), { throwIfNoEntry: false })?.mtimeMs ?? 0) > builtAt,
