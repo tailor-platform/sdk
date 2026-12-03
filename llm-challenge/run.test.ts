@@ -616,6 +616,8 @@ const WORKSPACE = "TAILOR_PLATFORM_WORKSPACE_ID";
 const tailorCli = `docker exec --interactive --env ${ID} --env ${SECRET} C timeout --kill-after=30 300 pnpm exec tailor`;
 const login = `${tailorCli} login --machine-user`;
 const deleteWorkspace = `${tailorCli} workspace delete --workspace-id ws-1 --yes --json`;
+const hidePrepare =
+  "docker exec --user root C sh -c rm -f /tmp/prepare.sh; chown -R root:root /var/lib/llm-challenge";
 
 test("deploys a problem with prepare.sh to a workspace of its own, and deletes it", async (t) => {
   const { record, steps, lines } = await challenge(t, { withTailor: tailor });
@@ -637,13 +639,15 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
     login,
     `${tailorCli} workspace prune --folder-id folder-1 --name .* --older-than 1d --limit 0 --yes --json`,
     `${tailorCli} workspace create --name llmc-XXXX-tool-library --region asia-northeast --organization-id org-1 --folder-id folder-1 --json`,
+    "docker exec --user root C install -d -o node -g node -m 700 /var/lib/llm-challenge",
     "docker cp ROOT/problems/tool-library/prepare.sh C:/tmp/prepare.sh",
     `docker exec --interactive ${withWorkspace} C timeout --kill-after=30 1800 sh /tmp/prepare.sh`,
-    "docker exec --user root C rm -f /tmp/prepare.sh",
+    hidePrepare,
     "docker exec --interactive C sh -ec git add -A && git commit -qm 'Initial workspace'",
     `docker exec --interactive --env CLAUDE_CODE_OAUTH_TOKEN ${withWorkspace} C sh -c exec "$@" > /home/node/out/stream.jsonl 2> /home/node/out/stderr.log solver ` +
       solverCommand(options).join(" "),
     "docker cp ROOT/problems/tool-library/check.sh C:/tmp/check.sh",
+    "docker exec --user root C chown -R node:node /var/lib/llm-challenge",
     login,
     `docker exec --interactive ${withWorkspace} C timeout --kill-after=30 900 sh -c sh /tmp/check.sh > /home/node/out/check.log 2>&1`,
     login,
@@ -656,7 +660,7 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
   ]);
   assert.deepEqual(
     steps.flatMap(({ line, uninterruptible }) => (uninterruptible ? [line] : [])),
-    ["docker exec --user root C rm -f /tmp/prepare.sh", login, deleteWorkspace, ...lines.slice(-5)],
+    [hidePrepare, login, deleteWorkspace, ...lines.slice(-5)],
   );
 
   const solver = steps.find(({ line }) => line.includes(" claude -p "))!;
@@ -700,7 +704,7 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
       name: "prepare",
       fail: /^docker exec .* sh \/tmp\/prepare\.sh$/,
       failure: "failed with [REDACTED] and [REDACTED]",
-      ran: [/rm -f \/tmp\/prepare\.sh/],
+      ran: [/rm -f \/tmp\/prepare\.sh; chown -R root:root /],
       skipped: [/ claude -p /, /git commit/, /^docker cp C:/],
     },
     {
@@ -741,7 +745,7 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
 
   const removal = await challenge(t, {
     withTailor: tailor,
-    fail: (line) => line.endsWith(" rm -f /tmp/prepare.sh"),
+    fail: (line) => line === hidePrepare,
   });
   assert.equal(removal.record.failure, undefined);
 });

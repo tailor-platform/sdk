@@ -40,6 +40,7 @@ const OUT_DIR = "/home/node/out";
 const REDACTED = "[REDACTED]";
 const CHECK_SECONDS = 900;
 const SESSION_DIR = "/home/node/.claude/projects";
+const HANDOFF_DIR = "/var/lib/llm-challenge";
 const SOLVER_DISALLOWED_TOOLS = [
   "WebSearch",
   "WebFetch",
@@ -524,6 +525,8 @@ export async function runChallenge(
     (record.warnings ??= []).push(redact(message, secrets));
   };
   const docker = (...args: string[]) => run("docker", args);
+  const asRoot = (command: string[], options: RunCommandOptions = {}) =>
+    run("docker", ["exec", "--user", "root", container, ...command], options);
   const exec = (
     command: string[],
     env: Record<string, string> = {},
@@ -552,8 +555,7 @@ export async function runChallenge(
     );
     await docker("run", "--detach", "--init", "--name", container, IMAGE, "sleep", "infinity");
     await docker("cp", `${path.join(problem, "workspace")}/.`, `${container}:/workspace/`);
-    const own = () =>
-      docker("exec", "--user", "root", container, "chown", "-R", "node:node", "/workspace");
+    const own = () => asRoot(["chown", "-R", "node:node", "/workspace"]);
     await own();
     await exec(["sh", "-ec", "git init -q && git clean -ffdXq"]);
     if (options.overlay !== undefined) {
@@ -609,11 +611,12 @@ export async function runChallenge(
         );
       }
       workspaceEnv = { ...loginEnv, [WORKSPACE_ENV]: record.workspaceId };
+      await asRoot(["install", "-d", "-o", "node", "-g", "node", "-m", "700", HANDOFF_DIR]);
       await docker("cp", path.join(problem, "prepare.sh"), `${container}:/tmp/prepare.sh`);
       try {
         await exec(withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), workspaceEnv);
       } finally {
-        await run("docker", ["exec", "--user", "root", container, "rm", "-f", "/tmp/prepare.sh"], {
+        await asRoot(["sh", "-c", `rm -f /tmp/prepare.sh; chown -R root:root ${HANDOFF_DIR}`], {
           allowFailure: true,
           uninterruptible: true,
         });
@@ -646,6 +649,7 @@ export async function runChallenge(
       allowFailure: true,
     });
     if (tailor !== undefined) {
+      await asRoot(["chown", "-R", "node:node", HANDOFF_DIR], { allowFailure: true });
       const login = await tailorCli(["login", "--machine-user"], { allowFailure: true });
       if (login.exitCode !== 0) {
         warn(`could not log in before the check: ${outputTail(login)}`);
