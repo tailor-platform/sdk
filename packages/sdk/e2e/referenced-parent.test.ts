@@ -12,14 +12,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, test, expect } from "vitest";
-import {
-  formatMigrationNumber,
-  getMigrationFilePath,
-  getMigrationFiles,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
+import { getMigrationFilePath } from "../src/cli/commands/tailordb/migrate/snapshot";
 import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
-import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
+import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
 import { GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS, MigrationWorkspace } from "./migration-workspace";
 
 const PARENT_ID = "70000000-0000-4000-8000-000000000001";
@@ -59,10 +55,6 @@ ${markerFields}}).permission(unsafeAllowAllTypePermission).gqlPermission(unsafeA
 export type order = typeof order;
 `,
     );
-  }
-
-  function latestMigrationNumber(): number {
-    return Math.max(...getMigrationFiles(ws.migrationsDir).map((f) => f.number));
   }
 
   function parentAndOrder(order: string, email: string): string {
@@ -120,18 +112,8 @@ ${setup}
     markerCount += 1;
     writeOrderType(markerCount);
     await ws.runGenerate(signal);
-    const migrationNumber = latestMigrationNumber();
-    await runCli(
-      [
-        "tailordb",
-        "migration",
-        "script",
-        formatMigrationNumber(migrationNumber),
-        "--config",
-        ws.createConfig(),
-      ],
-      { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
-    );
+    const migrationNumber = ws.latestMigrationNumber();
+    await ws.runScript(migrationNumber, signal);
     ws.overwriteMigrationScript(migrationNumber, script);
     await runOnPglite(migrationNumber);
     return ws.tryDeploy(signal);

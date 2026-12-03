@@ -9,11 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, test, expect } from "vitest";
-import {
-  formatMigrationNumber,
-  getMigrationFiles,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
-import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
+import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
 import { GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS, MigrationWorkspace } from "./migration-workspace";
 
 describe("E2E: unique field inside a nested field", { concurrent: false }, () => {
@@ -40,10 +36,6 @@ export type order = typeof order;
     );
   }
 
-  function latestMigrationNumber(): number {
-    return Math.max(...getMigrationFiles(ws.migrationsDir).map((f) => f.number));
-  }
-
   test(
     "stores the unique and index settings on the inner fields of a nested field",
     async ({ signal }) => {
@@ -68,18 +60,8 @@ export type order = typeof order;
     async ({ signal }) => {
       writeOrderType("  marker: db.string({ optional: true }),\n");
       await ws.runGenerate(signal);
-      const migrationNumber = latestMigrationNumber();
-      await runCli(
-        [
-          "tailordb",
-          "migration",
-          "script",
-          formatMigrationNumber(migrationNumber),
-          "--config",
-          ws.createConfig(),
-        ],
-        { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.local, signal },
-      );
+      const migrationNumber = ws.latestMigrationNumber();
+      await ws.runScript(migrationNumber, signal);
       ws.overwriteMigrationScript(
         migrationNumber,
         `import type { Transaction } from "./db";
@@ -104,10 +86,7 @@ export async function main(trx: Transaction): Promise<void> {
 `,
       );
 
-      const deploy = await runCli(
-        ["deploy", "--config", ws.createConfig(), "--workspace-id", ws.workspaceId, "--yes"],
-        { cwd: ws.tempDir, timeoutMs: CLI_BUDGET_MS.migratingDeploy, signal },
-      );
+      const deploy = await ws.runDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
 
       expect(deploy.exitCode).toBe(0);
       expect(deploy.output).toContain("Executing 1 data migration(s)");

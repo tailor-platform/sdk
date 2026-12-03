@@ -10,161 +10,52 @@
  */
 
 import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
-import { describe, test, expect, aroundAll } from "vitest";
-import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
-import {
-  formatMigrationNumber,
-  getMigrationFilePath,
-  getMigrationFiles,
-  loadDiff,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
+import { describe, test, expect } from "vitest";
+import { getMigrationFilePath, loadDiff } from "../src/cli/commands/tailordb/migrate/snapshot";
 import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
-import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
-import { CLI_BUDGET_MS, cliTestTimeout, runCli, tryCli } from "./cli";
-import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const FIXTURE_DIR = path.join(__dirname, "fixtures", "migration");
-
-const testRunId = Date.now().toString(36);
-const testAppName = `nested-e2e-${testRunId}`;
-const testWorkspaceName = e2eWorkspaceName(testRunId);
-const tailordbName = `nesteddb-${testRunId}`;
+import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
+import { MigrationWorkspace } from "./migration-workspace";
 
 const FIRST_ID = "50000000-0000-4000-8000-000000000001";
 const SECOND_ID = "50000000-0000-4000-8000-000000000002";
 
 describe("E2E: TailorDB nested member rename", { concurrent: false }, () => {
-  let workspaceId: string;
-  let client: OperatorClient;
-  let tempDir: string;
-  let migrationsDir: string;
+  const ws = new MigrationWorkspace("member");
+  ws.register();
 
-  function runInTempDir(args: string[], timeoutMs: number, signal: AbortSignal) {
-    return runCli(args, { cwd: tempDir, timeoutMs, signal });
-  }
-
-  function tryInTempDir(args: string[], timeoutMs: number, signal: AbortSignal) {
-    return tryCli(args, { cwd: tempDir, timeoutMs, signal });
-  }
-
-  function createConfig(): string {
-    const template = fs.readFileSync(path.join(FIXTURE_DIR, "config.template.ts"), "utf-8");
-    const configPath = path.join(tempDir, "tailor.config.ts");
-    fs.writeFileSync(
-      configPath,
-      template
-        .replace(/\{\{APP_NAME\}\}/g, testAppName)
-        .replace(/\{\{TAILORDB_NAME\}\}/g, tailordbName),
-    );
-    return configPath;
-  }
-
-  function updateTypeFile(zipMember: string, extraFields = ""): void {
-    fs.writeFileSync(
-      path.join(tempDir, "tailordb", "user.ts"),
-      `import { db, unsafeAllowAllGqlPermission, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
-
-export const user = db.table("User", {
-  name: db.string(),
-  email: db.string().unique(),
-  address: db.object({ city: db.string(), ${zipMember}: db.string() }, { optional: true }),
-  addressHistory: db.object({ city: db.string(), zip: db.string() }, { array: true, optional: true }),
-${extraFields}}).permission(unsafeAllowAllTypePermission).gqlPermission(unsafeAllowAllGqlPermission);
-
-export type user = typeof user;
-`,
-    );
-  }
-
-  function latestMigrationNumber(): number {
-    return Math.max(...getMigrationFiles(migrationsDir).map((f) => f.number));
+  function updateTypeFile(zipMember: string, extraFields: string[] = []): void {
+    ws.writeUserTable([
+      `address: db.object({ city: db.string(), ${zipMember}: db.string() }, { optional: true })`,
+      "addressHistory: db.object({ city: db.string(), zip: db.string() }, { array: true, optional: true })",
+      ...extraFields,
+    ]);
   }
 
   async function nestedMemberNames(): Promise<string[]> {
-    const resp = await client.getTailorDBType({
-      workspaceId,
-      namespaceName: tailordbName,
+    const resp = await ws.client.getTailorDBType({
+      workspaceId: ws.workspaceId,
+      namespaceName: ws.tailordbName,
       tailordbTypeName: "User",
     });
     return Object.keys(resp.tailordbType?.schema?.fields.address?.fields ?? {}).toSorted();
   }
 
-  aroundAll(async (runSuite) => {
-    const accessToken = await loadAccessToken();
-    client = await initOperatorClient(accessToken);
-    workspaceId = await createTrackedWorkspace(client, testWorkspaceName);
-    process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
-
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "nested-e2e-"));
-    trackTempDir(tempDir);
-    migrationsDir = path.join(tempDir, "migrations");
-
-    fs.mkdirSync(path.join(tempDir, "tailordb"), { recursive: true });
-    fs.mkdirSync(migrationsDir, { recursive: true });
-    const generatedDir = path.join(tempDir, "generated");
-    fs.mkdirSync(generatedDir, { recursive: true });
-    fs.copyFileSync(
-      path.join(FIXTURE_DIR, "generated", "tailordb.ts"),
-      path.join(generatedDir, "tailordb.ts"),
-    );
-    fs.mkdirSync(path.join(tempDir, "seed", "data"), { recursive: true });
-    fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }));
-
-    linkSdk(tempDir);
-
-    await runSuite();
-  }, 300000);
-
   test(
     "writes nested objects and arrays through the same migration on PGlite and TailorDB",
     async ({ signal }) => {
       updateTypeFile("zip");
-      const configPath = createConfig();
-
-      await runInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
-      await runInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.deploy,
-        signal,
-      );
+      await ws.runGenerate(signal);
+      await ws.runDeploy(signal);
 
       // A schema change is what earns a migration to hang the seed script on.
-      updateTypeFile("zip", "  seedMarker: db.string({ optional: true }),\n");
-      await runInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
-      const migrationNumber = latestMigrationNumber();
-      await runInTempDir(
-        [
-          "tailordb",
-          "migration",
-          "script",
-          formatMigrationNumber(migrationNumber),
-          "--config",
-          configPath,
-        ],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
-      const scriptPath = getMigrationFilePath(migrationsDir, migrationNumber, "migrate");
-      fs.writeFileSync(
-        scriptPath,
+      updateTypeFile("zip", ["seedMarker: db.string({ optional: true })"]);
+      await ws.runGenerate(signal);
+      const migrationNumber = ws.latestMigrationNumber();
+      await ws.runScript(migrationNumber, signal);
+      ws.overwriteMigrationScript(
+        migrationNumber,
         `import type { Transaction } from "./db";
 
 export async function main(trx: Transaction): Promise<void> {
@@ -204,22 +95,19 @@ export async function main(trx: Transaction): Promise<void> {
 }
 `,
       );
-      const schemaPath = getMigrationFilePath(migrationsDir, migrationNumber, "pgliteSchema");
+      const scriptPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "migrate");
+      const schemaPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "pgliteSchema");
       const { pgliteSchema } = await importTypeScriptFile(schemaPath);
       const { main } = await importTypeScriptFile(scriptPath);
       const pglite = new PGlite();
       const db = createKyselyPGlite(pglite);
       try {
-        await pglite.exec(pgliteSchema[tailordbName]);
+        await pglite.exec(pgliteSchema[ws.tailordbName]);
         await db.transaction().execute(main);
       } finally {
         await db.destroy();
       }
-      await runInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.deploy,
-        signal,
-      );
+      await ws.runDeploy(signal);
 
       expect(await nestedMemberNames()).toEqual(["city", "zip"]);
     },
@@ -235,14 +123,8 @@ export async function main(trx: Transaction): Promise<void> {
   test(
     "fails on the unresolved rename candidate without --rename",
     async ({ signal }) => {
-      updateTypeFile("zipCode", "  seedMarker: db.string({ optional: true }),\n");
-      const configPath = createConfig();
-
-      const result = await tryInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
+      updateTypeFile("zipCode", ["seedMarker: db.string({ optional: true })"]);
+      const result = await ws.tryGenerate(signal);
 
       expect(result.ok).toBe(false);
       expect(result.output).toContain("Possible rename(s) detected");
@@ -254,25 +136,10 @@ export async function main(trx: Transaction): Promise<void> {
   test(
     "records the rename and scaffolds a copy script with --rename",
     async ({ signal }) => {
-      const configPath = createConfig();
+      await ws.runGenerate(signal, ["--rename", "User.address.zip:zipCode"]);
 
-      await runInTempDir(
-        [
-          "tailordb",
-          "migration",
-          "generate",
-          "--config",
-          configPath,
-          "--yes",
-          "--rename",
-          "User.address.zip:zipCode",
-        ],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
-
-      const migrationNumber = latestMigrationNumber();
-      const diff = loadDiff(getMigrationFilePath(migrationsDir, migrationNumber, "diff"));
+      const migrationNumber = ws.latestMigrationNumber();
+      const diff = loadDiff(getMigrationFilePath(ws.migrationsDir, migrationNumber, "diff"));
       expect(diff.changes).toEqual([
         expect.objectContaining({
           kind: "field_modified",
@@ -283,7 +150,7 @@ export async function main(trx: Transaction): Promise<void> {
       expect(diff.requiresMigrationScript).toBe(true);
       expect(diff.warnings).toEqual([]);
       const script = fs.readFileSync(
-        getMigrationFilePath(migrationsDir, migrationNumber, "migrate"),
+        getMigrationFilePath(ws.migrationsDir, migrationNumber, "migrate"),
         "utf-8",
       );
       expect(script).toContain('renameNestedMember(value, ["zip"], "zipCode")');
@@ -294,17 +161,11 @@ export async function main(trx: Transaction): Promise<void> {
   test(
     "copies the renamed member with the generated script",
     async ({ signal }) => {
-      const configPath = createConfig();
+      await ws.runDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
 
-      await runInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.migratingDeploy,
-        signal,
-      );
-
-      const resp = await client.getTailorDBType({
-        workspaceId,
-        namespaceName: tailordbName,
+      const resp = await ws.client.getTailorDBType({
+        workspaceId: ws.workspaceId,
+        namespaceName: ws.tailordbName,
         tailordbTypeName: "User",
       });
       const members = resp.tailordbType?.schema?.fields.address?.fields ?? {};
@@ -317,19 +178,14 @@ export async function main(trx: Transaction): Promise<void> {
   test(
     "reads the copied member back under its new name",
     async ({ signal }) => {
-      const configPath = createConfig();
-      updateTypeFile(
-        "zipCode",
-        "  seedMarker: db.string({ optional: true }),\n  readbackMarker: db.string({ optional: true }),\n",
-      );
-      await runInTempDir(
-        ["tailordb", "migration", "generate", "--config", configPath, "--yes"],
-        CLI_BUDGET_MS.local,
-        signal,
-      );
+      updateTypeFile("zipCode", [
+        "seedMarker: db.string({ optional: true })",
+        "readbackMarker: db.string({ optional: true })",
+      ]);
+      await ws.runGenerate(signal);
 
-      fs.writeFileSync(
-        getMigrationFilePath(migrationsDir, latestMigrationNumber(), "migrate"),
+      ws.overwriteMigrationScript(
+        ws.latestMigrationNumber(),
         `import type { Transaction } from "./db";
 
 export async function main(trx: Transaction): Promise<void> {
@@ -354,11 +210,7 @@ export async function main(trx: Transaction): Promise<void> {
 `,
       );
 
-      const result = await tryInTempDir(
-        ["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"],
-        CLI_BUDGET_MS.migratingDeploy,
-        signal,
-      );
+      const result = await ws.tryDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
       expect(result.output).not.toContain("PROBE_MISMATCH");
       expect(result.ok).toBe(true);
     },
