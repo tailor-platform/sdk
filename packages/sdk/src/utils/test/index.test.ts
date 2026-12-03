@@ -651,9 +651,12 @@ describe("createSeedSchemaType", () => {
     expect(Object.keys(schemaType.fields)).toEqual(["id", "note", "title"]);
   });
 
-  test("throws for an optional field the table does not declare", () => {
-    expect(() =>
-      createSeedSchemaType(type, { optionalFields: ["missing"], omitFields: [] }),
-    ).toThrow('"missing"');
-  });
+  test.each(["missing", "toString"])(
+    "throws for an optional field %s the table does not declare",
+    (name) => {
+      expect(() => createSeedSchemaType(type, { optionalFields: [name], omitFields: [] })).toThrow(
+        `Field "${name}" is not declared by table "Order"`,
+      );
+    },
+  );
 });
