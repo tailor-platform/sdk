@@ -495,7 +495,7 @@ db.string().serial({
 
 A serial field cannot be used inside a `db.object()` field.
 
-Changing `start` on a deployed serial field restarts its numbering at the new `start`. Keep it above the highest number the field holds: a create that gets a number already in use fails with `key already exists`.
+Changing `start` on a deployed serial field restarts its numbering at the new `start`. Keep it above the highest number the field holds, or later records get numbers already in use: on a unique field, their creates fail with `key already exists`.
 
 > **Preview:** The `gapless` option is a preview feature. Its behavior and configuration may change before general availability.
 
