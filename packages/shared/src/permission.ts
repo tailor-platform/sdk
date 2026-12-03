@@ -116,7 +116,23 @@ export function createPermissionNormalizer<Operator extends string, Condition>(
     };
   }
 
-  return { normalizeConditions, normalizeActionPermission };
+  /**
+   * Normalize a GraphQL policy's conditions and permit. Its `conditions` is always a list, and an
+   * omitted `permit` denies.
+   * @param policy - A raw GraphQL permission policy
+   * @returns The policy's normalized conditions and permit
+   */
+  function normalizeGqlPolicy(policy: {
+    conditions: readonly RawCondition[];
+    permit?: boolean | undefined;
+  }): Pick<NormalizedActionPermission<Condition>, "conditions" | "permit"> {
+    return {
+      conditions: normalizeConditions(policy.conditions),
+      permit: policy.permit ? "allow" : "deny",
+    };
+  }
+
+  return { normalizeConditions, normalizeActionPermission, normalizeGqlPolicy };
 }
 
 /**

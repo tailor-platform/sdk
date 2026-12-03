@@ -10,7 +10,8 @@ import {
 import { resolveValue } from "./sdk-bindings.js";
 import type { Rule } from "eslint";
 
-const OPERATORS = new Set(["=", "!="]);
+/** The operators a resolver permission accepts. */
+export const RESOLVER_PERMISSION_OPERATORS: ReadonlySet<string> = new Set(["=", "!="]);
 
 type Operand =
   | { kind: "user"; key: string | null }
@@ -53,7 +54,7 @@ export function conditionTuples(
   context: Rule.RuleContext,
   value: AstNode,
   elements: readonly AstNode[],
-  operators: ReadonlySet<string> = OPERATORS,
+  operators: ReadonlySet<string>,
 ): { tuples: ConditionTuple[]; complete: boolean } {
   if (isConditionTuple(context, elements, operators)) {
     return { tuples: [{ node: value, elements }], complete: true };
@@ -96,7 +97,12 @@ export function permissionInputFields(
     const conditions = resolveValue(context, property.value);
     const elements = literalElements(conditions);
     if (conditions === null || conditions === undefined || elements === null) return null;
-    const { tuples, complete } = conditionTuples(context, conditions, elements);
+    const { tuples, complete } = conditionTuples(
+      context,
+      conditions,
+      elements,
+      RESOLVER_PERMISSION_OPERATORS,
+    );
     if (!complete) return null;
     for (const tuple of tuples) {
       for (const side of [tuple.elements[0], tuple.elements[2]]) {

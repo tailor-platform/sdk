@@ -14,14 +14,19 @@ import type {
 import type { GqlOperations, RawPermissions } from "#/types/tailordb.generated";
 
 // Raw permission types for normalize function parameters
-type PermissionOperator = keyof typeof TAILORDB_PERMISSION_OPERATORS;
+type PermissionOperator = NonNullable<RawPermissions["gql"]>[number]["conditions"][number][1];
 
 type PermissionCondition = readonly [unknown, PermissionOperator, unknown];
 
-const { normalizeConditions, normalizeActionPermission: normalizeRawActionPermission } =
-  createPermissionNormalizer<PermissionOperator, StandardPermissionCondition>(
-    TAILORDB_PERMISSION_OPERATORS,
-  );
+const {
+  normalizeActionPermission: normalizeRawActionPermission,
+  normalizeGqlPolicy: normalizeGqlConditions,
+} = createPermissionNormalizer<PermissionOperator, StandardPermissionCondition>(
+  TAILORDB_PERMISSION_OPERATORS satisfies Record<
+    PermissionOperator,
+    StandardPermissionCondition[1]
+  >,
+);
 
 type GqlPermissionPolicy = {
   conditions: readonly PermissionCondition[];
@@ -61,9 +66,8 @@ export function normalizeGqlPermission(
 
 function normalizeGqlPolicy(policy: GqlPermissionPolicy): StandardGqlPermissionPolicy {
   return {
-    conditions: normalizeConditions(policy.conditions),
+    ...normalizeGqlConditions(policy),
     actions: policy.actions === "all" ? ["all"] : policy.actions,
-    permit: policy.permit ? "allow" : "deny",
     description: policy.description,
   } as StandardGqlPermissionPolicy;
 }

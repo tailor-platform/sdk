@@ -399,7 +399,7 @@ describe("rejects logged-in-only GraphQL writes in exported permissions", () => 
 });
 
 describe("reads permissions as the SDK does", () => {
-  const { normalizeActionPermission } = createPermissionNormalizer<
+  const { normalizeActionPermission, normalizeGqlPolicy } = createPermissionNormalizer<
     keyof typeof TAILORDB_PERMISSION_OPERATORS,
     readonly unknown[]
   >(TAILORDB_PERMISSION_OPERATORS);
@@ -413,8 +413,9 @@ describe("reads permissions as the SDK does", () => {
   const isUnconditional = (entry: Normalized) =>
     entry.permit === "allow" && entry.conditions.length === 0;
 
-  const allowLoggedIn = [{ user: "_loggedIn" }, "=", true];
-  const conditions: unknown[][] = [
+  type Condition = readonly [unknown, keyof typeof TAILORDB_PERMISSION_OPERATORS, unknown];
+  const allowLoggedIn: Condition = [{ user: "_loggedIn" }, "=", true];
+  const conditions: Condition[] = [
     allowLoggedIn,
     [true, "=", { user: "_loggedIn" }],
     [{ user: "_loggedIn" }, "!=", false],
@@ -447,10 +448,8 @@ describe("reads permissions as the SDK does", () => {
     { conditions: [], permit: false },
     { conditions: [] },
   ];
-  const source = (create: unknown[], gql: unknown[]) => {
-    const record = { create, read: [], update: [], delete: [] };
-    return `import { db } from "@tailor-platform/sdk";\nexport const user = db.table("User", {}).permission(${JSON.stringify(record)}).gqlPermission(${JSON.stringify(gql)});`;
-  };
+  const source = (record: object, gql: unknown[]) =>
+    `import { db } from "@tailor-platform/sdk";\nexport const user = db.table("User", {}).permission(${JSON.stringify(record)}).gqlPermission(${JSON.stringify(gql)});`;
   const gqlAll = [{ conditions: [allowLoggedIn], actions: "all", permit: true }];
   const recordCase = (create: unknown[]) => {
     const normalized = create.map((entry) => normalizeActionPermission(entry));
@@ -458,15 +457,13 @@ describe("reads permissions as the SDK does", () => {
       ...normalized.filter(isUnconditional).map(() => UNCONDITIONAL_ENTRY),
       ...(isOpen(normalized) ? [loggedInWrite("create")] : []),
     ];
-    return { code: source(create, gqlAll), errors };
+    return { code: source({ create, read: [], update: [], delete: [] }, gqlAll), errors };
   };
   const gqlPolicies = conditions.flatMap((c) =>
     [true, false, undefined].map((permit) => ({ conditions: [c], actions: "all", permit })),
   );
-  const gqlCase = (gql: { conditions: unknown[][]; permit?: boolean }[]) => {
-    const normalized = gql.map(({ conditions: c, permit }) =>
-      normalizeActionPermission({ conditions: c, permit }),
-    );
+  const gqlCase = (gql: { conditions: Condition[]; permit?: boolean }[]) => {
+    const normalized = gql.map((policy) => normalizeGqlPolicy(policy));
     const denied = normalized.some(deniesLoggedIn);
     const allOpen = {
       create: [[allowLoggedIn]],
@@ -474,7 +471,7 @@ describe("reads permissions as the SDK does", () => {
       update: [[allowLoggedIn]],
       delete: [[allowLoggedIn]],
     };
-    const code = `import { db } from "@tailor-platform/sdk";\nexport const user = db.table("User", {}).permission(${JSON.stringify(allOpen)}).gqlPermission(${JSON.stringify(gql)});`;
+    const code = source(allOpen, gql);
     const errors = denied
       ? []
       : normalized.filter(admitsLoggedIn).map(() => loggedInWrite("create, update, and delete"));

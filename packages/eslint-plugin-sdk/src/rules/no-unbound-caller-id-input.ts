@@ -14,6 +14,7 @@ import {
 import {
   type ConditionTuple,
   conditionTuples,
+  RESOLVER_PERMISSION_OPERATORS,
   operand,
   policyPermit,
 } from "../lib/resolver-permission.js";
@@ -74,7 +75,12 @@ function policyBinding(
   const conditions = resolveValue(context, literalProperty(policy, "conditions")?.value);
   const elements = literalElements(conditions);
   if (conditions === null || conditions === undefined || elements === null) return "unknown";
-  const { tuples, complete } = conditionTuples(context, conditions, elements);
+  const { tuples, complete } = conditionTuples(
+    context,
+    conditions,
+    elements,
+    RESOLVER_PERMISSION_OPERATORS,
+  );
   const bindings = tuples.map((tuple) => tupleBinding(context, tuple, field));
   if (bindings.includes("bound")) return "bound";
   return complete && !bindings.includes("unknown") ? "unbound" : "unknown";

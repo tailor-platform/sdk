@@ -5,12 +5,18 @@ const loggedIn = { user: "_loggedIn" };
 
 describe("loggedInValue", () => {
   test.each([
-    [[loggedIn, "eq", true], true],
-    [[false, "eq", loggedIn], false],
-    [[loggedIn, "ne", false], true],
-    [[loggedIn, "in", [true, false]], true],
-    [[loggedIn, "nin", [true]], false],
-  ])("reads %j as %s for a logged-in user", (condition, expected) => {
+    ["= true", [loggedIn, "eq", true], true],
+    ["operands reversed", [true, "eq", loggedIn], true],
+    ["inequality with false", [loggedIn, "ne", false], true],
+    ["reversed inequality with false", [false, "ne", loggedIn], true],
+    ["membership in [true]", [loggedIn, "in", [true]], true],
+    ["membership in [true, false]", [loggedIn, "in", [true, false]], true],
+    ["exclusion from [false]", [loggedIn, "nin", [false]], true],
+    ["equality with false", [loggedIn, "eq", false], false],
+    ["inequality with true", [loggedIn, "ne", true], false],
+    ["membership in [false]", [loggedIn, "in", [false]], false],
+    ["exclusion from [true]", [loggedIn, "nin", [true]], false],
+  ])("reads %s as its value for a logged-in user", (_name, condition, expected) => {
     expect(loggedInValue(condition)).toBe(expected);
   });
 

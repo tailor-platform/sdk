@@ -122,8 +122,8 @@ function permissionEntries(context: Rule.RuleContext, node: AstNode): AstNode[] 
   );
 }
 
-/** A condition tuple as the SDK normalizes it, with each operand read statically. */
-function normalizedCondition(context: Rule.RuleContext, tuple: ConditionTuple): unknown[] {
+/** The value a condition tuple takes for a logged-in user; null when that is unknown. */
+function requiredLoggedIn(context: Rule.RuleContext, tuple: ConditionTuple): boolean | null {
   const [left, operator, right] = tuple.elements;
   const value = (node: AstNode | undefined): unknown => {
     if (node === undefined) return null;
@@ -137,7 +137,7 @@ function normalizedCondition(context: Rule.RuleContext, tuple: ConditionTuple): 
     return elements.includes(null) ? null : elements;
   };
   const name = staticString(resolveValue(context, operator)) ?? "";
-  return [value(left), TAILORDB_OPERATOR_NAMES.get(name), value(right)];
+  return loggedInValue([value(left), TAILORDB_OPERATOR_NAMES.get(name), value(right)]);
 }
 
 /** The condition tuples and the `permit` of an entry; null when the entry cannot be read. */
@@ -177,7 +177,7 @@ function permitsLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
     read !== null &&
     read.complete &&
     read.permit === true &&
-    read.tuples.every((tuple) => loggedInValue(normalizedCondition(context, tuple)) === true)
+    read.tuples.every((tuple) => requiredLoggedIn(context, tuple) === true)
   );
 }
 
@@ -187,7 +187,7 @@ function deniesLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
   return (
     read !== null &&
     read.permit === false &&
-    !read.tuples.some((tuple) => loggedInValue(normalizedCondition(context, tuple)) === false)
+    !read.tuples.some((tuple) => requiredLoggedIn(context, tuple) === false)
   );
 }
 
