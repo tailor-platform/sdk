@@ -246,7 +246,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   ],
   "warnings": [
     { "type": "unmanaged", "resourceType": "staticwebsite", "name": "legacy-site" },
-    { "type": "skippedSecret", "resourceType": "secret.secret", "name": "my-vault/DB_PASSWORD" }
+    { "type": "skippedSecret", "resourceType": "secret.secret", "name": "my-vault/db-password" }
   ],
   "conflicts": [
     { "resourceType": "tailordb.service", "name": "tailordb", "currentOwner": "other-app" }

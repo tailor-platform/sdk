@@ -10,7 +10,7 @@
  * import { iconv, secretmanager, idp, workflow, file, aigateway } from "@tailor-platform/sdk/runtime";
  *
  * const utf8 = iconv.convert(sjisBuffer, "Shift_JIS", "UTF-8");
- * const secret = await secretmanager.getSecret("my-vault", "API_KEY");
+ * const secret = await secretmanager.getSecret("my-vault", "api-key");
  * const client = new idp.Client({ namespace: "my-namespace" });
  * const { url } = await aigateway.get("my-aigateway");
  */

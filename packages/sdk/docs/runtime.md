@@ -29,7 +29,7 @@ import {
 
 const utf8 = iconv.convert(sjisBuffer, "Shift_JIS", "UTF-8");
 
-const apiKey = await secretmanager.getSecret("my-vault", "API_KEY");
+const apiKey = await secretmanager.getSecret("my-vault", "api-key");
 
 const token = await authconnection.getConnectionToken("google");
 
@@ -154,9 +154,9 @@ test("encodes via iconv", () => {
 }); // iconvM disposed here — the iconv mock is removed (previous state restored)
 
 test("reads from a vault", async () => {
-  using sm = mockSecretmanager({ secrets: { "my-vault": { API_KEY: "sk-123" } } });
+  using sm = mockSecretmanager({ secrets: { "my-vault": { "api-key": "sk-123" } } });
 
-  await expect(secretmanager.getSecret("my-vault", "API_KEY")).resolves.toBe("sk-123");
+  await expect(secretmanager.getSecret("my-vault", "api-key")).resolves.toBe("sk-123");
 });
 ```
 
