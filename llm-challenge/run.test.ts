@@ -174,8 +174,10 @@ test("reads the Tailor credentials from their file and names what is wrong", asy
   });
   await writeFile(file, JSON.stringify({ ...complete, folderId: " ", clientSecret: 1 }));
   await assert.rejects(resolveTailorCredentials(file), /folderId, clientSecret/);
+  await writeFile(file, "null");
+  await assert.rejects(resolveTailorCredentials(file), /lacks organizationId, folderId/);
   await writeFile(file, "not json");
-  await assert.rejects(resolveTailorCredentials(file), /tailor\.json/);
+  await assert.rejects(resolveTailorCredentials(file), /tailor\.json is not JSON/);
   await assert.rejects(resolveTailorCredentials(dir), { code: "EISDIR" });
 });
 
@@ -419,6 +421,7 @@ async function challenge(
   const results = path.join(await temporaryDirectory(t), "results");
   const steps: {
     line: string;
+    env: NodeJS.ProcessEnv | undefined;
     envNames: string[];
     secretsSent: string[];
     input: string;
@@ -439,6 +442,7 @@ async function challenge(
         .replaceAll(/\S+\/\.staging-[^/]+/g, "STAGING");
       steps.push({
         line,
+        env,
         envNames: Object.keys(env ?? {}),
         secretsSent: [secret, tailor.clientSecret].filter((value) =>
           JSON.stringify(env ?? {}).includes(value),
@@ -454,8 +458,15 @@ async function challenge(
           `failed with ${secret}${withTailor ? ` and ${withTailor.clientSecret}` : ""}`,
         );
       }
-      if (line.includes(" tailor workspace create ")) return { ...createOutput, stderr: "" };
-      if (line.includes(" tailor workspace delete ")) return { ...deleteOutput, stderr: "" };
+      const output = line.includes(" tailor workspace create ")
+        ? createOutput
+        : line.includes(" tailor workspace delete ")
+          ? deleteOutput
+          : undefined;
+      if (output !== undefined) {
+        if (output.exitCode !== 0 && !allowFailure) throw new Error(`${line} failed`);
+        return { ...output, stderr: "" };
+      }
       const from = /^docker cp C:(\S+) /.exec(line)?.[1];
       const to = args.at(-1)!;
       if (from === "/home/node/.claude/projects") {
@@ -648,6 +659,16 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
 
   const solver = steps.find(({ line }) => line.includes(" claude -p "))!;
   assert.deepEqual(solver.secretsSent, [secret, tailor.clientSecret]);
+  assert.deepEqual(solver.env, {
+    CLAUDE_CODE_OAUTH_TOKEN: secret,
+    [ID]: "cpmu_1",
+    [SECRET]: "cpmu-secret",
+    [WORKSPACE]: "ws-1",
+  });
+  assert.deepEqual(steps.find(({ line }) => line === login)!.env, {
+    [ID]: "cpmu_1",
+    [SECRET]: "cpmu-secret",
+  });
   for (const step of steps.filter(({ line }) => !line.includes(" claude -p "))) {
     assert.ok(!step.secretsSent.includes(secret), step.line);
     assert.equal(
@@ -715,6 +736,12 @@ test("deletes the workspace whatever fails after it is created", async (t) => {
     fail: (line) => line.endsWith(" sh /tmp/prepare.sh"),
   });
   assert.equal(prepare.record.failure, "failed with [REDACTED] and [REDACTED]");
+
+  const removal = await challenge(t, {
+    withTailor: tailor,
+    fail: (line) => line.endsWith(" rm -f /tmp/prepare.sh"),
+  });
+  assert.equal(removal.record.failure, undefined);
 });
 
 test("deletes a workspace that the create command reports although it fails", async (t) => {
@@ -752,7 +779,16 @@ test("warns instead of failing when the prune or the delete fails", async (t) =>
   });
   assert.equal(failed.record.failure, undefined);
   assert.equal(failed.record.workspaceDeleted, false);
-  assert.match(failed.record.warnings?.join("\n") ?? "", /ws-1/);
+  assert.equal(failed.record.warnings?.length, 1);
+  assert.match(failed.record.warnings?.[0] ?? "", /ws-1.*RPC_UNAVAILABLE/s);
+
+  const thrown = await challenge(t, {
+    withTailor: tailor,
+    interrupt: (line) => line === deleteWorkspace,
+  });
+  assert.equal(thrown.record.failure, undefined);
+  assert.equal(thrown.record.workspaceDeleted, false);
+  assert.match(thrown.record.warnings?.join("\n") ?? "", /ws-1.*aborted/);
 
   const gone = await challenge(t, {
     withTailor: tailor,

@@ -387,15 +387,11 @@ function describeError(error: unknown, secrets: readonly string[] = []): string 
 }
 
 function workspaceIdIn(output: string): string | undefined {
-  for (const text of [output, ...output.split("\n").toReversed()]) {
-    try {
-      const { id } = JSON.parse(text) as { id?: unknown };
-      if (typeof id === "string") return id;
-    } catch {
-      continue;
-    }
+  try {
+    return (JSON.parse(output) as { id?: string } | null)?.id;
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 const outputTail = ({ stdout, stderr }: Output) => `${stdout}\n${stderr}`.trim().slice(-2000);
