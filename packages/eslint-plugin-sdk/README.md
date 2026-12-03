@@ -165,6 +165,14 @@ export const note = db
     { conditions: [[{ user: "_loggedIn" }, "in", [true]]], actions: ["create"], permit: true },
   ]);
 
+export const task = db
+  .table("Task", fields)
+  .permission(open)
+  .gqlPermission([
+    { conditions: [loggedIn], actions: "all", permit: true },
+    { conditions: [[{ user: "role" }, "=", "GUEST"]], actions: "all", permit: false },
+  ]);
+
 export const loggedInGqlPermission = [{ conditions: [loggedIn], actions: "all", permit: true }];
 ```
 
@@ -189,6 +197,13 @@ export const note = db
   })
   .gqlPermission([{ conditions: [loggedIn], actions: ["create"], permit: true }]);
 
+export const task = db
+  .table("Task", fields)
+  .permission(open)
+  .gqlPermission([
+    { conditions: [loggedIn, [{ user: "role" }, "!=", "GUEST"]], actions: "all", permit: true },
+  ]);
+
 export const auditLog = db
   .table("AuditLog", fields)
   .permission(open)
@@ -196,13 +211,17 @@ export const auditLog = db
   .features({ gqlOperations: "query" });
 ```
 
-An action that the chain's `.features({ gqlOperations })` turns off, or that an entry of the same list
-denies for logged-in users, is not reported. A `.permission()` or `.features()` argument that is
-imported from another file or is an object built with a spread cannot be read, so its table is not
-reported. Entries spread or imported into a list are not read either. An exported GraphQL permission is
-reported for its own entries, since the tables that use it are in other files. When each of those tables
-limits the rows in `.permission()` or turns the operations off, including through the namespace's
-`gqlOperations` in `tailor.config.ts`, suppress the report with
+An action is not reported when the chain's `.features({ gqlOperations })` turns it off, or when a deny
+entry of the same list or of `.permission()` applies to every logged-in user, or limits each of them to
+the records that match them, with `!=` between `record` or `oldRecord` and the user, as an owner check
+does. Any other deny entry stops only the users or records it matches, so the action is still reported;
+put the opposite condition on the allow entry instead. Conditions on the record in an allow entry are
+not checked; an owner check on `update` needs `oldRecord`. A `.permission()` or `.features()` argument
+that is imported from another file or is an object built with a spread cannot be read, so its table is
+not reported. Entries spread or imported into a list are not read either. An exported GraphQL
+permission is reported for its own entries, since the tables that use it are in other files. When each
+of those tables limits the rows in `.permission()` or turns the operations off, including through the
+namespace's `gqlOperations` in `tailor.config.ts`, suppress the report with
 `// oxlint-disable-next-line tailor-sdk/no-unconditional-permit` (or `eslint-disable-next-line`).
 
 ### `valid-workflow-job-definition` (warning)

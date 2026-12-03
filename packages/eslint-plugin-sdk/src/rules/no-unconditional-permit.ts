@@ -40,6 +40,7 @@ const UNSAFE_CONSTANTS: ReadonlySet<string> = new Set([
 ]);
 
 const RECORD_ACTIONS = ["create", "read", "update", "delete"] as const;
+const TARGET_RECORD_OPERANDS = ["record", "oldRecord"];
 const WRITE_ACTIONS = ["create", "update", "delete"] as const;
 const GQL_WRITE_ACTIONS = [...WRITE_ACTIONS, "bulkUpsert"];
 type WriteAction = (typeof WRITE_ACTIONS)[number];
@@ -122,9 +123,13 @@ function permissionEntries(context: Rule.RuleContext, node: AstNode): AstNode[] 
   );
 }
 
-/** The value a condition tuple takes for a logged-in user; null when that is unknown. */
-function requiredLoggedIn(context: Rule.RuleContext, tuple: ConditionTuple): boolean | null {
-  const [left, operator, right] = tuple.elements;
+function operatorName(context: Rule.RuleContext, tuple: ConditionTuple): string | undefined {
+  return TAILORDB_OPERATOR_NAMES.get(staticString(resolveValue(context, tuple.elements[1])) ?? "");
+}
+
+/** Whether a condition tuple holds for every logged-in user. */
+function holdsForEveryLoggedIn(context: Rule.RuleContext, tuple: ConditionTuple): boolean {
+  const [left, , right] = tuple.elements;
   const value = (node: AstNode | undefined): unknown => {
     if (node === undefined) return null;
     const side = operand(context, node);
@@ -136,8 +141,16 @@ function requiredLoggedIn(context: Rule.RuleContext, tuple: ConditionTuple): boo
     if (elements === undefined) return staticBoolean(resolved);
     return elements.includes(null) ? null : elements;
   };
-  const name = staticString(resolveValue(context, operator)) ?? "";
-  return loggedInValue([value(left), TAILORDB_OPERATOR_NAMES.get(name), value(right)]);
+  const name = operatorName(context, tuple);
+  const [leftValue, rightValue] = [value(left), value(right)];
+  if (
+    typeof leftValue === "boolean" &&
+    typeof rightValue === "boolean" &&
+    (name === "eq" || name === "ne")
+  ) {
+    return (leftValue === rightValue) === (name === "eq");
+  }
+  return loggedInValue([leftValue, name, rightValue]) === true;
 }
 
 /** The condition tuples and the `permit` of an entry; null when the entry cannot be read. */
@@ -170,28 +183,36 @@ function readEntry(
   };
 }
 
-/** Whether an entry permits every logged-in user, with no other condition. */
-function permitsLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
-  const read = readEntry(context, entry);
+/** Whether a condition tuple is an owner check: the targeted record `!=` the user. */
+function isOwnerCheck(context: Rule.RuleContext, tuple: ConditionTuple): boolean {
+  const readsRecord = (side: AstNode) => {
+    const value = resolveValue(context, side);
+    return TARGET_RECORD_OPERANDS.some((key) => literalProperty(value, key) !== null);
+  };
   return (
-    read !== null &&
-    read.complete &&
-    read.permit === true &&
-    read.tuples.every((tuple) => requiredLoggedIn(context, tuple) === true)
+    operatorName(context, tuple) === "ne" &&
+    tuple.elements.some((side) => operand(context, side).kind === "user") &&
+    tuple.elements.some(readsRecord)
   );
 }
 
-/** Whether an entry denies, and can apply to a logged-in user. */
-function deniesLoggedIn(context: Rule.RuleContext, entry: AstNode): boolean {
+/** The `permit` of an entry whose conditions each pass `applies`; null for any other entry. */
+function entryPermit(
+  context: Rule.RuleContext,
+  entry: AstNode,
+  applies: (tuple: ConditionTuple) => boolean,
+): boolean | null {
   const read = readEntry(context, entry);
-  return (
-    read !== null &&
-    read.permit === false &&
-    !read.tuples.some((tuple) => requiredLoggedIn(context, tuple) === false)
-  );
+  if (read === null || !read.complete) return null;
+  return read.tuples.every(applies) ? read.permit : null;
 }
 
-/** Whether a record permission lets every logged-in user take an action. */
+/** The `permit` of an entry that applies to every logged-in user; null for any other entry. */
+function loggedInPermit(context: Rule.RuleContext, entry: AstNode): boolean | null {
+  return entryPermit(context, entry, (tuple) => holdsForEveryLoggedIn(context, tuple));
+}
+
+/** Whether a record permission lets every logged-in user take an action on any record. */
 function isOpenToLoggedIn(
   context: Rule.RuleContext,
   permission: AstNode | null | undefined,
@@ -199,9 +220,15 @@ function isOpenToLoggedIn(
 ): boolean {
   const list = literalProperty(resolveValue(context, permission), action);
   const entries = listEntries(context, list?.value);
+  const limitsEveryLoggedIn = (entry: AstNode) =>
+    entryPermit(
+      context,
+      entry,
+      (tuple) => holdsForEveryLoggedIn(context, tuple) || isOwnerCheck(context, tuple),
+    ) === false;
   return (
-    !entries.some((entry) => deniesLoggedIn(context, entry)) &&
-    entries.some((entry) => permitsLoggedIn(context, entry))
+    !entries.some(limitsEveryLoggedIn) &&
+    entries.some((entry) => loggedInPermit(context, entry) === true)
   );
 }
 
@@ -294,9 +321,9 @@ const rule = {
       unconditionalEntry:
         "This permission entry permits access without any conditions; add conditions or remove it.",
       loggedInWrite:
-        "This GraphQL permission entry and the record permission let every logged-in user {{actions}} any record; limit one of them to the users who may.",
+        "This GraphQL permission entry and the record permission let every logged-in user {{actions}} any record; limit this entry, or the record permission's allow entry, to the users who may, since a deny entry stops only what its conditions match.",
       sharedLoggedInWrite:
-        "This GraphQL permission entry lets every logged-in user {{actions}} any record of a table that uses it, unless the table's `.permission()` limits them; add a condition on the users who may.",
+        "This GraphQL permission entry lets every logged-in user {{actions}} any record of a table that uses it, unless the table's `.permission()` limits them; limit this entry to the users who may, since a deny entry stops only what its conditions match.",
     },
     schema: [],
   },
@@ -330,11 +357,11 @@ const rule = {
           const entries = listEntries(context, node);
           const denied = new Set(
             entries
-              .filter((entry) => deniesLoggedIn(context, entry))
+              .filter((entry) => loggedInPermit(context, entry) === false)
               .flatMap((entry) => gqlWriteActions(context, entry)),
           );
           for (const entry of entries) {
-            if (reported.has(entry) || !permitsLoggedIn(context, entry)) continue;
+            if (reported.has(entry) || loggedInPermit(context, entry) !== true) continue;
             const permitted = gqlWriteActions(context, entry).filter((name) => !denied.has(name));
             const writes = openWrites(
               WRITE_ACTIONS.filter(

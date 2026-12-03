@@ -15,11 +15,11 @@ const UNCONDITIONAL_ENTRY =
 const LOGGED_IN = '[[{ user: "_loggedIn" }, "=", true]]';
 
 function loggedInWrite(actions: string): string {
-  return `This GraphQL permission entry and the record permission let every logged-in user ${actions} any record; limit one of them to the users who may.`;
+  return `This GraphQL permission entry and the record permission let every logged-in user ${actions} any record; limit this entry, or the record permission's allow entry, to the users who may, since a deny entry stops only what its conditions match.`;
 }
 
 function sharedLoggedInWrite(actions: string): string {
-  return `This GraphQL permission entry lets every logged-in user ${actions} any record of a table that uses it, unless the table's \`.permission()\` limits them; add a condition on the users who may.`;
+  return `This GraphQL permission entry lets every logged-in user ${actions} any record of a table that uses it, unless the table's \`.permission()\` limits them; limit this entry to the users who may, since a deny entry stops only what its conditions match.`;
 }
 
 function unsafeConstant(name: string): string {
@@ -241,14 +241,14 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
       {
         code: table(
           OPEN,
-          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: ["bulkUpsert"], permit: false }]`,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: ${LOGGED_IN}, actions: ["bulkUpsert"], permit: false }]`,
         ),
         errors: [loggedInWrite("create, update, and delete")],
       },
       {
         code: table(
           OPEN,
-          `[{ conditions: ${LOGGED_IN}, actions: ["bulkUpsert"], permit: true }, { conditions: [role], actions: ["create", "update"], permit: false }]`,
+          `[{ conditions: ${LOGGED_IN}, actions: ["bulkUpsert"], permit: true }, { conditions: ${LOGGED_IN}, actions: ["create", "update"], permit: false }]`,
         ),
         errors: [loggedInWrite("create and update")],
       },
@@ -273,7 +273,7 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
       {
         code: table(
           OPEN,
-          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: ["delete"], permit: false }]`,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: ${LOGGED_IN}, actions: ["delete"], permit: false }]`,
         ),
         errors: [loggedInWrite("create and update")],
       },
@@ -330,6 +330,52 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
         code: `import { db } from "@tailor-platform/sdk";\nconst base = db.table("User", {}).permission(${OPEN});\nexport const user = base.gqlPermission(${entry('"all"')});`,
         errors: [loggedInWrite("create, update, and delete")],
       },
+      {
+        code: table(
+          OPEN,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: "all", permit: false }]`,
+        ),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
+        code: table(
+          `{ create: [${LOGGED_IN}, { conditions: [role], permit: false }], read: [], update: [${LOGGED_IN}, [[{ user: "role" }, "=", "guest"], false]], delete: [] }`,
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("create and update")],
+      },
+      {
+        code: table(
+          OPEN,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [[true, "=", true]], actions: ["delete"], permit: false }]`,
+        ),
+        errors: [loggedInWrite("create and update")],
+      },
+      {
+        code: table(
+          OPEN,
+          `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [[true, "=", false]], actions: ["delete"], permit: false }]`,
+        ),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
+      {
+        code: table(
+          `{ create: [], read: [], update: [${LOGGED_IN}, { conditions: [role, [{ oldRecord: "locked" }, "=", true]], permit: false }], delete: [] }`,
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("update")],
+      },
+      {
+        code: table(
+          `{ create: [], read: [], update: [${LOGGED_IN}, [[{ newRecord: "ownerId" }, "!=", { user: "id" }], false]], delete: [] }`,
+          entry('"all"'),
+        ),
+        errors: [loggedInWrite("update")],
+      },
+      {
+        code: table(OPEN, entry('"all"', '[[false, "!=", true]]')),
+        errors: [loggedInWrite("create, update, and delete")],
+      },
     ],
     valid: [
       table(OPEN, entry('["read", "aggregate"]')),
@@ -359,18 +405,18 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
       table(OPEN.replace(/ \}$/, ", ...shared }"), entry('"all"')),
       table(
         OPEN,
-        `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: "all", permit: false }]`,
+        `[{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [[true, "=", true]], actions: "all", permit: false }]`,
       ),
       table(
-        OPEN,
-        `[{ conditions: ${LOGGED_IN}, actions: ["create"], permit: true }, { conditions: [role], actions: ["create"] }]`,
-      ),
-      table(
-        `{ create: [${LOGGED_IN}, { conditions: [role], permit: false }], read: [], update: [${LOGGED_IN}, [[{ user: "role" }, "=", "guest"], false]], delete: [] }`,
+        `{ create: [${LOGGED_IN}, { conditions: [[true, "=", true]], permit: false }], read: [], update: [], delete: [] }`,
         entry('"all"'),
       ),
       table(
         '{ create: [[role]], read: [], update: [[{ oldRecord: "id" }, "=", { user: "id" }]], delete: [] }',
+        entry('"all"'),
+      ),
+      table(
+        `{ create: [], read: [], update: [${LOGGED_IN}, [[{ user: "id" }, "!=", { oldRecord: "ownerId" }], false]], delete: [] }`,
         entry('"all"'),
       ),
       table("imported", entry('"all"')),
@@ -389,10 +435,13 @@ describe("rejects logged-in-only GraphQL writes in exported permissions", () => 
         code: `const loggedIn = [{ user: "_loggedIn" }, "=", true] as const;\nexport const gql: TailorTypeGqlPermission = [{ conditions: [loggedIn], actions: "all", permit: true }, { conditions: [loggedIn], actions: ["read"], permit: true }];`,
         errors: [sharedLoggedInWrite("create, update, and delete")],
       },
+      {
+        code: `export const gql = [{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [shared], actions: "all", permit: false }];`,
+        errors: [sharedLoggedInWrite("create, update, and delete")],
+      },
     ],
     valid: [
       `export const gql = [{ conditions: ${LOGGED_IN}, actions: ["read"], permit: true }];`,
-      `export const gql = [{ conditions: ${LOGGED_IN}, actions: "all", permit: true }, { conditions: [role], actions: "all", permit: false }];`,
       `export const record = { create: [${LOGGED_IN}], read: [], update: [], delete: [] };`,
     ],
   });
@@ -406,10 +455,19 @@ describe("reads permissions as the SDK does", () => {
   type Normalized = ReturnType<typeof normalizeActionPermission>;
   const admitsLoggedIn = (entry: Normalized) =>
     entry.permit === "allow" && entry.conditions.every((c) => loggedInValue(c) === true);
-  const deniesLoggedIn = (entry: Normalized) =>
-    entry.permit === "deny" && !entry.conditions.some((c) => loggedInValue(c) === false);
+  const deniesEveryLoggedIn = (entry: Normalized) =>
+    entry.permit === "deny" && entry.conditions.every((c) => loggedInValue(c) === true);
+  const isOperand = (side: unknown, keys: string[]) =>
+    typeof side === "object" && side !== null && keys.some((key) => key in side);
+  const isOwnerCheck = (condition: readonly unknown[]) =>
+    condition[1] === "ne" &&
+    [condition[0], condition[2]].some((side) => isOperand(side, ["user"])) &&
+    [condition[0], condition[2]].some((side) => isOperand(side, ["record", "oldRecord"]));
+  const limitsEveryLoggedIn = (entry: Normalized) =>
+    entry.permit === "deny" &&
+    entry.conditions.every((c) => loggedInValue(c) === true || isOwnerCheck(c));
   const isOpen = (entries: Normalized[]) =>
-    !entries.some(deniesLoggedIn) && entries.some(admitsLoggedIn);
+    !entries.some(limitsEveryLoggedIn) && entries.some(admitsLoggedIn);
   const isUnconditional = (entry: Normalized) =>
     entry.permit === "allow" && entry.conditions.length === 0;
 
@@ -427,7 +485,11 @@ describe("reads permissions as the SDK does", () => {
     [{ user: "_loggedIn" }, "in", [false]],
     [{ user: "_loggedIn" }, "not in", [true]],
     [{ user: "role" }, "=", "ADMIN"],
+    [{ user: "role" }, "!=", "ADMIN"],
     [{ record: "locked" }, "=", false],
+    [{ record: "status" }, "!=", "draft"],
+    [{ record: "ownerId" }, "!=", { user: "id" }],
+    [{ record: "ownerId" }, "=", { user: "id" }],
   ];
   const recordEntries: unknown[] = [
     ...conditions.flatMap((c) => [
@@ -464,7 +526,7 @@ describe("reads permissions as the SDK does", () => {
   );
   const gqlCase = (gql: { conditions: Condition[]; permit?: boolean }[]) => {
     const normalized = gql.map((policy) => normalizeGqlPolicy(policy));
-    const denied = normalized.some(deniesLoggedIn);
+    const denied = normalized.some(deniesEveryLoggedIn);
     const allOpen = {
       create: [[allowLoggedIn]],
       read: [],
