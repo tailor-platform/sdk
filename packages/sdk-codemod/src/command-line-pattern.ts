@@ -5,8 +5,10 @@ import {
   GLOBAL_VALUE_OPTIONS,
 } from "@tailor-platform/shared/global-options";
 
-const NOT_ACTIONS_EXPRESSION = "(?!\\$\\{\\{)";
-const ACTIONS_EXPRESSION = `\\$\\{\\{(?:'[^'\\n]*'|[^'$}\\n])*\\}\\}`;
+/** Put before a pattern that reads one character, so that it does not start a GitHub Actions expression. */
+export const NOT_ACTIONS_EXPRESSION = "(?!\\$\\{\\{)";
+/** A GitHub Actions expression such as `${{ inputs.env || '.env' }}`, read as one shell word fragment. */
+export const ACTIONS_EXPRESSION = `\\$\\{\\{(?:'[^'\\n]*'|[^'$}\\n])*\\}\\}`;
 const UNQUOTED_CHARACTER = `\\\\[^"'\\n\\r]|${NOT_ACTIONS_EXPRESSION}[^\\s'"\`;&|\\\\]`;
 const ESCAPED_DOUBLE_QUOTED = `\\\\"(?:[^\\\\\\n]|\\\\(?!"))*?\\\\"`;
 const ESCAPED_SINGLE_QUOTED = `\\\\'(?:[^\\\\\\n]|\\\\(?!'))*?\\\\'`;

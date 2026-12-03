@@ -34,6 +34,16 @@ describe("function run --name review", () => {
       "run.sh",
       "tailor function --verbose run a.ts --name validate-order\n",
     ],
+    [
+      "an Actions expression holding && and || before --name",
+      ".github/workflows/job.yml",
+      "steps:\n  - run: tailor function run a.ts -w ${{ github.ref == 'refs/heads/main' && vars.PROD_WS || vars.DEV_WS }} --name x\n",
+    ],
+    [
+      "an Actions expression holding || as a global option value",
+      ".github/workflows/job.yml",
+      "steps:\n  - run: tailor function -e ${{ inputs.env || '.env' }} run a.ts --name x\n",
+    ],
     ["a Windows path before --name", "run.cmd", "tailor function run C:\\proj\\a.ts --name x\r\n"],
     ["a quoted argument holding a separator", "run.sh", 'tailor function run "a;b.ts" --name x\n'],
     [
@@ -145,6 +155,11 @@ describe("function run --name review", () => {
   test.each([
     ["a function run without --name", "run.sh", "tailor function run a.ts --arg '{}'\n"],
     ["--name of another command", "run.sh", "tailor workspace create --name my-app\n"],
+    [
+      "--name after an Actions expression that does not close",
+      ".github/workflows/job.yml",
+      "steps:\n  - run: tailor function run a.ts -w ${{x --name y\n",
+    ],
     [
       "--name of another command chained after function run with &&",
       "run.sh",

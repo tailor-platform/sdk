@@ -76,6 +76,8 @@ describe("tailorCommandPrefix", () => {
       "tailor -e ${{ inputs.env }} extra }} function test-run",
       "a word after an Actions expression",
     ],
+    ["tailor -e ${{ a\n}} function test-run", "an Actions expression across a line break"],
+    ["tailor -e ${{ 'a\n' }} function test-run", "an Actions string across a line break"],
   ])("does not reach the subcommand of %j: %s", (commandLine) => {
     expect(matches(commandLine, ["function"], "test-run")).toBe(false);
   });

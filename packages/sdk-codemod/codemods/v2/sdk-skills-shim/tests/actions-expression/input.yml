@@ -1,0 +1,5 @@
+jobs:
+  skills:
+    steps:
+      - run: npx tailor-sdk-skills@${{ inputs.sdk-version }} install
+      - run: npx tailor-sdk-skills@${{ inputs.sdk-version }}
