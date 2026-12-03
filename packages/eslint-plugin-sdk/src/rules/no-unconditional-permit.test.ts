@@ -339,6 +339,10 @@ describe("rejects logged-in-only GraphQL writes on open tables", () => {
       table(OPEN, entry('"all"', '[[{ user: "role" }, "!=", "guest"]]')),
       table(OPEN, entry('"all"', '[[true, "=", { user: "isStaff" }]]')),
       table(OPEN, entry('"all"', "shared")),
+      table(
+        '{ create: [[[{ user: "_loggedIn" }, "not in", [shared]]]], read: [], update: [], delete: [] }',
+        entry('"all"'),
+      ),
       table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all", permit: false }]`),
       table(OPEN, `[{ conditions: ${LOGGED_IN}, actions: "all" }]`),
       table(OPEN, entry('"all"'), '.features({ gqlOperations: "query" })'),
