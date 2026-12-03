@@ -1,12 +1,11 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as path from "pathe";
+import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "../viewer/embedded-ids";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
 const STYLES_LINK = '<link rel="stylesheet" href="./styles.css" />';
 const VIEWER_SCRIPT = '<script src="./viewer.js" type="module"></script>';
-const GRAPH_ELEMENT_ID = "architecture-graph";
-const OPTIONS_ELEMENT_ID = "architecture-options";
 
 function blockPattern(id: string): RegExp {
   return new RegExp(`<script type="application/json" id="${id}">([\\s\\S]*?)</script>`);

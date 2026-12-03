@@ -1,6 +1,7 @@
-import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
+import { originalPositionFor } from "@jridgewell/trace-mapping";
 import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
+import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
 import { safeRealpath } from "#/cli/shared/start-context";
 
 export interface Origin {
@@ -10,9 +11,6 @@ export interface Origin {
   /** Whether the file is the project's own code: outside `node_modules` and outside the SDK package. */
   project: boolean;
 }
-
-const INLINE_SOURCEMAP =
-  /\/\/[#@]\s*sourceMappingURL=data:application\/json(?:;[^;,]*)*;base64,([A-Za-z0-9+/=]+)\s*$/;
 
 function lineStartsOf(code: string): number[] {
   const starts = [0];
@@ -53,10 +51,9 @@ function isProjectFile(file: string): boolean {
  * @returns Lookup returning the origin of an offset, or `undefined` when it cannot be mapped
  */
 export function createOriginLookup(code: string): (offset: number) => Origin | undefined {
-  const encoded = INLINE_SOURCEMAP.exec(code)?.[1];
-  if (encoded === undefined) return () => undefined;
+  const map = extractInlineSourcemap(code);
+  if (map === null) return () => undefined;
 
-  const map = new TraceMap(Buffer.from(encoded, "base64").toString("utf8"));
   const lineStarts = lineStartsOf(code);
   const sourcesDir = path.join(process.cwd(), "dist");
 

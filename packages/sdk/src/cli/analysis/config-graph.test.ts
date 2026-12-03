@@ -66,6 +66,12 @@ describe("buildConfigGraph", () => {
       operation: "workflow",
     });
     expect(has("executor:daily-workflow", "workflow:sample-workflow", "invoke")).toBe(true);
+    expect(node("executor:daily-workflow")?.attrs).toMatchObject({ runsCode: false });
+    expect(node("executor:sales-order-created")?.attrs).toMatchObject({ runsCode: false });
+    expect(node("executor:user-created")?.attrs).toMatchObject({
+      operation: "function",
+      runsCode: true,
+    });
     expect(node("executor:sales-order-created")?.attrs).toMatchObject({
       trigger: "record",
       triggerDetail: "tailordb.type_record.created",

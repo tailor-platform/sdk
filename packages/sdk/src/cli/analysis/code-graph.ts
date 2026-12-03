@@ -19,8 +19,6 @@ export interface FunctionBundle {
   code: string;
 }
 
-const CODE_OPERATIONS = new Set(["function", "jobFunction"]);
-
 function expectsCode(node: GraphNode): boolean {
   switch (node.kind) {
     case "resolver":
@@ -28,7 +26,7 @@ function expectsCode(node: GraphNode): boolean {
     case "workflowJob":
       return true;
     case "executor":
-      return CODE_OPERATIONS.has(String(node.attrs?.operation));
+      return node.attrs?.runsCode === true;
     default:
       return false;
   }

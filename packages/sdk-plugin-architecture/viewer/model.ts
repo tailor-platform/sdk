@@ -45,7 +45,7 @@ export interface RowView {
   id: string;
   label: string;
   summary?: string;
-  mark?: "R" | "W" | "RW";
+  mark?: Mark;
   selected: boolean;
   dimmed: boolean;
   flagged: boolean;
@@ -76,7 +76,7 @@ export interface PanelItem {
   id?: string;
   label: string;
   note?: string;
-  mark?: "R" | "W" | "RW";
+  mark?: Mark;
 }
 export interface PanelView {
   crumb: string;

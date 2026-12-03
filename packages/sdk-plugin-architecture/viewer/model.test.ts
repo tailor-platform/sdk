@@ -731,14 +731,15 @@ describe("buildView", () => {
   });
 
   test("an executor that runs no code lists no code dependencies and is not flagged", () => {
-    const executor = (name: string, operation: string): GraphNode => ({
+    const executor = (name: string, operation: string, runsCode = false): GraphNode => ({
       id: `executor:${name}`,
       kind: "executor",
       name,
-      attrs: { trigger: "schedule", operation },
+      attrs: { trigger: "schedule", operation, runsCode },
     });
     const graph = fixtureGraph({
       nodes: [
+        executor("script", "script", true),
         executor("sync", "graphql"),
         executor("notify", "webhook"),
         executor("kickoff", "workflow"),
@@ -766,6 +767,8 @@ describe("buildView", () => {
     const notify = buildView(graph, state({ selected: "executor:notify" }));
     expect(notify.panel.sections).toEqual([]);
     expect(notify.panel.notices).toEqual([]);
+    const script = buildView(graph, state({ selected: "executor:script" }));
+    expect(script.panel.sections.map((s) => s.title.split(" · ")[0])).toContain("Reads");
     const kickoff = buildView(graph, state({ selected: "executor:kickoff" }));
     expect(kickoff.panel.sections.map((s) => [s.title, s.items.map((i) => i.label)])).toEqual([
       ["Starts · 1", ["fulfil"]],

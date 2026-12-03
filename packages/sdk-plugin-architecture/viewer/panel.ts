@@ -21,7 +21,7 @@ export interface Selection {
   marks: Map<string, Mark>;
 }
 
-const KIND_LABELS: Record<NodeKind, string> = {
+export const KIND_LABELS: Record<NodeKind, string> = {
   staticWebsite: "Static Website",
   application: "Application",
   aiGateway: "AI Gateway",
@@ -92,8 +92,6 @@ const RELATION_NOTES: Record<GraphEdge["relation"], string> = {
   write: "Writes",
   readSecret: "Reads secret",
 };
-
-const CODE_OPERATIONS = new Set(["function", "jobFunction"]);
 
 const NONE_FOUND = "None found.";
 
@@ -499,8 +497,7 @@ function functionPanel(g: GraphIndex, node: GraphNode): PanelView {
       body: "Data it reads or writes through GraphQL is not shown.",
     });
   }
-  const runsNoCode =
-    node.kind === "executor" && typeof operation === "string" && !CODE_OPERATIONS.has(operation);
+  const runsNoCode = node.kind === "executor" && node.attrs?.runsCode === false;
   const scanned = !notAnalyzed(node) && !runsNoCode;
   return {
     ...basePanel(g, node),

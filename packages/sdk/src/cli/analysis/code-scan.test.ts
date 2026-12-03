@@ -54,6 +54,19 @@ describe("scanBundle", () => {
     expect(r.unresolved).toEqual([]);
   });
 
+  test("a subquery as the table leaves its inner table to its own call and is not unresolved", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").leftJoin((eb) => eb.selectFrom("Item").select("id").as("recent"), (j) => j.onTrue()).innerJoin(db.selectFrom("Tag").select("id").as("t"), "t.id", "o.id");`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item", "Tag"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("a call that returns a name is still unresolved", () => {
+    const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);
+  });
+
   test("non-literal names are unresolved, with the method name", () => {
     const r = scanBundle(
       'db.selectFrom(name); db.insertInto(`${prefix}Log`); tailor.secretmanager.getSecret(vault, "token");',

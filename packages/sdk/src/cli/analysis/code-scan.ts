@@ -111,6 +111,11 @@ export function scanBundle(code: string): ScanResult {
     return false;
   };
 
+  const isSubquery = (arg: ASTNode | undefined): boolean =>
+    arg?.type === "ArrowFunctionExpression" ||
+    arg?.type === "FunctionExpression" ||
+    (arg?.type === "CallExpression" && memberName(arg.callee as ASTNode)?.name === "as");
+
   walkAst(program, (node, parents) => {
     if (node.type === "MemberExpression" && !isCallee(node, parents)) {
       const member = memberName(node);
@@ -138,6 +143,7 @@ export function scanBundle(code: string): ScanResult {
     if (isChainedRead || READ_METHODS.has(name) || WRITE_METHODS.has(name)) {
       const target = result[isChainedRead || READ_METHODS.has(name) ? "reads" : "writes"];
       const first = args[0];
+      if (READ_METHODS.has(name) && isSubquery(first)) return;
       const candidates =
         first?.type === "ArrayExpression" ? (first.elements as ASTNode[]) : [first];
       const tables = candidates.map((c) =>

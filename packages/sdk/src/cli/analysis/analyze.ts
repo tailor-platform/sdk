@@ -1,7 +1,5 @@
-import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
-import { hashFile } from "#/cli/cache/hasher";
-import { createCacheManager } from "#/cli/cache/manager";
+import { createCacheManager, lockfileHashFor } from "#/cli/cache/manager";
 import { authHookFunctionName } from "#/cli/commands/deploy/function-registry";
 import { loadApplication, type Application } from "#/cli/services/application";
 import {
@@ -9,7 +7,6 @@ import {
   loadConfigFile,
   type LoadedConfig,
 } from "#/cli/shared/config-loader";
-import { getDistDir } from "#/cli/shared/dist-dir";
 import { readPackageJson } from "#/cli/shared/package-json";
 import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
 import { safeRealpath } from "#/cli/shared/start-context";
@@ -20,21 +17,20 @@ import { buildConfigGraph } from "./config-graph";
 import { nodeId, type AppGraph } from "./graph";
 import type { BundledScripts } from "#/cli/commands/deploy/function-registry-types";
 
+/**
+ * Options of `analyzeApplication`.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface AnalyzeApplicationOptions {
   /** Path to the config file. Defaults to searching from the current directory. */
   configPath?: string;
 }
 
-const LOCKFILES = ["pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock"];
-
 async function createBundleCacheManager(configDir: string) {
-  const lockfilePath = LOCKFILES.map((name) => findUpSync(name, { cwd: configDir })).find(
-    (found) => found !== undefined,
-  );
   return createCacheManager({
-    cacheDir: path.resolve(getDistDir(), "cache"),
     sdkVersion: (await readPackageJson()).version ?? "unknown",
-    lockfileHash: lockfilePath ? hashFile(lockfilePath) : undefined,
+    lockfileHash: lockfileHashFor(configDir),
   });
 }
 

@@ -36,6 +36,6 @@ export const architectureExportCommand = defineAppCommand({
       logger.success(`Exported architecture to ${path.relative(process.cwd(), outputPath)}`);
       return;
     }
-    process.stdout.write(content);
+    logger.out(content);
   },
 });
