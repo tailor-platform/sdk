@@ -36,7 +36,6 @@ type ContentBlock = {
 };
 
 type SessionRecord = {
-  type?: string;
   timestamp?: string;
   message?: { content?: unknown };
   toolUseResult?: { persistedOutputPath?: unknown };
@@ -114,10 +113,9 @@ function collapse(text: string): string {
 }
 
 function inputText(input: Record<string, unknown> = {}): string {
-  for (const key of ["command", "file_path", "pattern", "skill", "description"]) {
-    const value = input[key];
-    if (typeof value === "string" && value !== "") return value;
-  }
+  const { command, file_path: file } = input;
+  if (typeof command === "string") return command;
+  if (typeof file === "string") return file;
   return JSON.stringify(input);
 }
 
@@ -146,7 +144,7 @@ export async function listCalls(results: string): Promise<{ start: number; calls
   for (const record of records) {
     const time = record.timestamp === undefined ? undefined : Date.parse(record.timestamp);
     for (const block of blocks(record)) {
-      if (record.type === "assistant" && block.type === "tool_use") {
+      if (block.type === "tool_use") {
         const call: Call = {
           number: calls.length + 1,
           name: block.name ?? "?",
@@ -158,14 +156,11 @@ export async function listCalls(results: string): Promise<{ start: number; calls
         };
         calls.push(call);
         if (block.id !== undefined) byId.set(block.id, call);
-      } else if (record.type === "user" && block.type === "tool_result") {
-        const call = block.tool_use_id === undefined ? undefined : byId.get(block.tool_use_id);
+      } else {
+        const call = byId.get(block.tool_use_id ?? "");
         if (call === undefined) continue;
-        const text = resultText(block.content);
-        const saved = text.startsWith("<persisted-output>")
-          ? await persistedOutput(record, log)
-          : undefined;
-        call.output = collapse(saved ?? text);
+        const saved = await persistedOutput(record, log);
+        call.output = collapse(saved ?? resultText(block.content));
         call.error = block.is_error === true;
         call.endedAt = time;
       }

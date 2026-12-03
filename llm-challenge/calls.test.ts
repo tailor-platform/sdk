@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -232,6 +233,9 @@ test("reads only the main session log, and refuses zero or several", async (t) =
     calls.some((call) => call.input === "subagent"),
     false,
   );
+  await writeFile(path.join(dir, "session", "run.json"), "{}");
+  await writeFile(path.join(dir, "session", "-workspace", "notes.txt"), "");
+  assert.equal((await listCalls(dir)).calls.length, calls.length);
   await writeFile(path.join(dir, "session", "-workspace", "other.jsonl"), "");
   await assert.rejects(listCalls(dir), /one session log/);
   await assert.rejects(listCalls(path.join(dir, "missing")), /one session log/);
@@ -253,4 +257,36 @@ test("rejects bad arguments", () => {
     assert.throws(() => parseCallsArgs(["results/run", "--range", range]), /--range/);
   }
   assert.throws(() => parseCallsArgs(["results/run", "--grep", "("]), /--grep/);
+});
+
+test("reads a result without content as empty, and refuses a broken line before the last", async (t) => {
+  const call = record({
+    type: "assistant",
+    timestamp: at(0),
+    message: { content: [toolUse("a", "Agent", { prompt: "go" })] },
+  });
+  const empty = record({
+    type: "user",
+    timestamp: at(6),
+    message: { content: [{ type: "tool_result", tool_use_id: "a" }] },
+  });
+  const { calls } = await listCalls(await results(t, [call, empty]));
+  assert.deepEqual(
+    calls.map(({ input, output }) => ({ input, output })),
+    [{ input: '{"prompt":"go"}', output: "" }],
+  );
+  await assert.rejects(listCalls(await results(t, [call, "{broken", empty])), SyntaxError);
+});
+
+test("prints the calls of a results directory given relative to INIT_CWD", async (t) => {
+  const dir = await results(t, SESSION_RECORDS, { "big.txt": "the end of the page" });
+  const output = execFileSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "calls.ts"), path.basename(dir), "--range", "4-4"],
+    { encoding: "utf8", env: { ...process.env, INIT_CWD: path.dirname(dir) } },
+  );
+  assert.equal(
+    output,
+    "#4    5.0m      Bash  npx tailor deploy  →  (no result)\n1 call; #4 to #4 span 0.0m; the calls themselves take 0.0m\n",
+  );
 });
