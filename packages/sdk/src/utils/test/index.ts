@@ -139,11 +139,11 @@ function withNulls(
   const filled = { ...record };
   for (const [key, field] of Object.entries(fields)) {
     const value = Object.hasOwn(record, key) ? record[key] : undefined;
-    const nestedFields = field.type === "nested" ? (field.fields as DeclaredFields) : undefined;
+    const nestedFields = field.fields as DeclaredFields;
     let filledValue = value ?? null;
-    if (nestedFields && Array.isArray(value)) {
+    if (Array.isArray(value)) {
       filledValue = value.map((item) => (isRecord(item) ? withNulls(item, nestedFields) : item));
-    } else if (nestedFields && isRecord(value)) {
+    } else if (isRecord(value)) {
       filledValue = withNulls(value, nestedFields);
     }
     setField(filled, key, filledValue);

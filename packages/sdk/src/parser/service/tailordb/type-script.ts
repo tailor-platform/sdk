@@ -70,9 +70,8 @@ function recordShape(fields: Record<string, ScriptFieldConfig>): RecordShape {
 }
 
 function filledRecordExpr(recordExpr: string, fields: Record<string, ScriptFieldConfig>): string {
-  const shape = recordShape(fields);
-  if (!Object.hasOwn(fields, "id")) shape.unshift(["id"]);
-  return `(${recordExpr} == null ? null : ${FILL}(${recordExpr}, ${JSON.stringify(shape)}))`;
+  const shape = JSON.stringify(recordShape(fields));
+  return `(${recordExpr} == null ? null : ${FILL}(${recordExpr}, ${shape}))`;
 }
 
 function collectFieldScriptSources(fields: Record<string, ScriptFieldConfig>): [string, unknown][] {

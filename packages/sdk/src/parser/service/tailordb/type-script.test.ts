@@ -758,6 +758,16 @@ describe("fields a record has no value for", () => {
     expect(updated).toEqual({ title: "none" });
   });
 
+  test("embeds the presence and fill helpers only in scripts that use them", () => {
+    const fieldOnly = buildTableScripts(db.table("Item", { note: shortNote }));
+    const tableOnly = buildTableScripts(
+      db.table("Item", { note: db.string({ optional: true }) }).validate(() => {}),
+    );
+
+    expect(fieldOnly.typeValidate?.create?.expr).not.toContain("__fill");
+    expect(tableOnly.typeValidate?.create?.expr).not.toContain("__has");
+  });
+
   test("leaves the record that field validators read unfilled", () => {
     const type = db
       .table("Item", { title: db.string(), note: shortNote })
