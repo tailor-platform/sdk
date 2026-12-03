@@ -222,6 +222,18 @@ export class PluginManager {
       };
     }
 
+    if (output.tables) {
+      output = {
+        ...output,
+        tables: Object.fromEntries(
+          Object.entries(output.tables).map(([kind, table]) => [
+            kind,
+            dropSourceReplication(table, context.table),
+          ]),
+        ),
+      };
+    }
+
     for (const resolver of output.resolvers ?? []) {
       this.generatedResolvers.push({
         resolver,
@@ -623,8 +635,28 @@ export interface ExtendTableParams {
 }
 
 /**
+ * Drop the replication entries a generated table shares with its source table, as a spread of the
+ * source table's metadata does. Entries the plugin sets with `.replication()` are kept.
+ * @param table - The table a plugin generated
+ * @param source - The table the plugin ran on
+ * @returns The generated table without the source table's replication entries
+ */
+function dropSourceReplication(
+  table: PluginGeneratedTable,
+  source: TailorAnyDBType,
+): PluginGeneratedTable {
+  const metadata = (table as Partial<Pick<TailorAnyDBType, "metadata">> | null)?.metadata;
+  if (!metadata?.replication || metadata.replication !== source.metadata.replication) {
+    return table;
+  }
+  const { replication: _replication, ...rest } = metadata;
+  const withoutReplication = { ...table, metadata: rest };
+  return withoutReplication;
+}
+
+/**
  * Copy metadata from original table to extended table.
- * Preserves files, settings, permissions, indexes, and plugins.
+ * Preserves the description, every table metadata setting, and plugin attachments.
  * @param original - The original TailorDB table with metadata
  * @param extended - The newly created extended table
  * @returns The extended table with copied metadata
@@ -683,6 +715,12 @@ function copyMetadataToExtendedTable(
   if (metadata.typeValidate) {
     result = result.validate(
       metadata.typeValidate as TypeValidateFn<Record<string, TailorAnyDBField>>,
+    );
+  }
+  if (metadata.replication) {
+    // Stored entries type both field lists as optional; .replication() types them as exclusive.
+    result = result.replication(
+      ...(metadata.replication as Parameters<TailorAnyDBType["replication"]>),
     );
   }
 

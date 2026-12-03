@@ -46,6 +46,12 @@ jobs:
               --filter "./packages/create-sdk/templates/*"
               run typecheck
 
+          - name: Typecheck content-mapper template with tsc
+            run: >-
+              pnpm
+              --filter "./packages/create-sdk/templates/content-mapper"
+              exec tsc --noEmit --runExternalCode
+
           - name: Run template unit tests
             run: >-
               pnpm -r

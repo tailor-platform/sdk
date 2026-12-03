@@ -15,7 +15,7 @@
     "format:check": "oxfmt --check .",
     "lint": "oxlint --type-aware .",
     "lint:fix": "oxlint --type-aware --fix .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "devDependencies": {
     "@tailor-platform/eslint-plugin-sdk": "workspace:^",

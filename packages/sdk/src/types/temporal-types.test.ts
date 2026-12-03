@@ -1,44 +1,22 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { afterAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
 const SDK_ROOT = join(import.meta.dirname, "..", "..");
 
-const tempDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of tempDirs) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 function diagnosticsFor(source: string, lib: string[]): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "tailor-temporal-types-"));
-  tempDirs.push(dir);
+  using project = tempDir("tailor-temporal-types-");
+  const { dir } = project;
   const fileName = join(dir, "case.ts");
   writeFileSync(fileName, source);
 
-  const program = ts.createProgram({
-    rootNames: [fileName],
-    options: {
-      strict: true,
-      skipLibCheck: false,
-      noEmit: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      lib,
-    },
-  });
-
-  return ts
-    .getPreEmitDiagnostics(program)
-    .map(
-      (diagnostic) =>
-        `${diagnostic.file?.fileName ?? "<unknown>"}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
-    );
+  return typeCheckDiagnostics([fileName], { skipLibCheck: false, lib }).map(
+    (diagnostic) =>
+      `${diagnostic.file?.fileName ?? "<unknown>"}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
+  );
 }
 
 const NO_TEMPORAL_LIB = ["lib.es2022.d.ts"];

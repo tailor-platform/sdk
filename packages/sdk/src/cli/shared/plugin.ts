@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { accessSync, constants, readdirSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
@@ -459,21 +459,23 @@ export async function dispatchPlugin(params: DispatchPluginParams): Promise<numb
   };
   const { command, args, shell } = buildSpawnTarget(plugin.path, params.args);
 
-  const child = spawn(command, args, { stdio: "inherit", env, shell });
+  let child: ChildProcess | undefined;
   // Ctrl+C already reaches the plugin in the same process group; a second SIGINT would interrupt it.
   const ignoreInterrupt = () => {};
   const forwardTerminate = () => {
-    child.kill("SIGTERM");
+    child?.kill("SIGTERM");
   };
   process.on("SIGINT", ignoreInterrupt);
   process.on("SIGTERM", forwardTerminate);
   try {
+    const running = spawn(command, args, { stdio: "inherit", env, shell });
+    child = running;
     return await new Promise<number>((resolve) => {
-      child.on("error", (error) => {
+      running.on("error", (error) => {
         logger.error(`Failed to run plugin "${params.cliName}-${slug}": ${error.message}`);
         resolve(1);
       });
-      child.on("close", (code, signal) => {
+      running.on("close", (code, signal) => {
         if (signal) {
           resolve(signalToExitCode(signal));
         } else {

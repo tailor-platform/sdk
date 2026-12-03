@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { afterAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
 // A wide DB type makes tsc truncate the `values()`/`set()` parameter type, which
 // elides `TypeLevelError`'s message argument. Only the rendered diagnostic shows
@@ -10,34 +11,13 @@ import { afterAll, describe, expect, test } from "vitest";
 
 const SDK_ROOT = join(import.meta.dirname, "..", "..");
 
-const tempDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of tempDirs) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 function diagnosticsFor(source: string): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "tailor-serial-diagnostic-"));
-  tempDirs.push(dir);
+  using project = tempDir("tailor-serial-diagnostic-");
+  const { dir } = project;
   const fileName = join(dir, "case.ts");
   writeFileSync(fileName, source);
 
-  const program = ts.createProgram({
-    rootNames: [fileName],
-    options: {
-      strict: true,
-      skipLibCheck: true,
-      noEmit: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-    },
-  });
-
-  return ts
-    .getPreEmitDiagnostics(program)
+  return typeCheckDiagnostics([fileName])
     .filter((diagnostic) => diagnostic.file?.fileName === fileName)
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }

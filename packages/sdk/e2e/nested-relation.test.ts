@@ -128,14 +128,7 @@ export type legacy = typeof legacy;
     fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }));
 
     const nodeModulesDir = path.join(tempDir, "node_modules");
-    const tailorPlatformDir = path.join(nodeModulesDir, "@tailor-platform");
     linkSdk(tempDir);
-    const sdkNodeModules = path.join(sdkRoot, "node_modules");
-    fs.symlinkSync(path.join(sdkNodeModules, "kysely"), path.join(nodeModulesDir, "kysely"));
-    fs.symlinkSync(
-      path.join(sdkNodeModules, "@tailor-platform", "function-kysely-tailordb"),
-      path.join(tailorPlatformDir, "function-kysely-tailordb"),
-    );
     fs.mkdirSync(path.join(nodeModulesDir, ".bin"), { recursive: true });
     fs.symlinkSync(
       path.resolve(sdkRoot, "..", "sdk-plugin-seed", "bin", "cli.mjs"),

@@ -1,35 +1,23 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { afterAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { consumerCompilerOptions } from "#/utils/test-helpers/type-check";
 
 const SDK_SRC = join(import.meta.dirname, "..", "..");
-
-const tempDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of tempDirs) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 const DEPRECATED_CODES = new Set([6385, 6386, 6387]);
 
 function deprecatedLines(probe: string): number[] {
-  const dir = mkdtempSync(join(tmpdir(), "tailor-define-config-deprecation-"));
-  tempDirs.push(dir);
+  using project = tempDir("tailor-define-config-deprecation-");
+  const { dir } = project;
   const probeFile = join(dir, "probe.ts");
   writeFileSync(probeFile, probe);
 
   const options: ts.CompilerOptions = {
-    strict: true,
-    skipLibCheck: true,
-    noEmit: true,
-    target: ts.ScriptTarget.ES2022,
+    ...consumerCompilerOptions,
     lib: ["lib.es2022.d.ts"],
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
     paths: { "@tailor-platform/sdk": [join(SDK_SRC, "configure", "index.ts")] },
   };
   const host: ts.LanguageServiceHost = {
@@ -49,7 +37,7 @@ function deprecatedLines(probe: string): number[] {
     getDirectories: ts.sys.getDirectories,
   };
   const service = ts.createLanguageService(host);
-  const sourceFile = ts.createSourceFile(probeFile, probe, ts.ScriptTarget.ES2022);
+  const sourceFile = ts.createSourceFile(probeFile, probe, consumerCompilerOptions.target);
   return service
     .getSuggestionDiagnostics(probeFile)
     .filter((diagnostic) => DEPRECATED_CODES.has(diagnostic.code))
