@@ -191,6 +191,17 @@ function matches(call: Call, grep: RegExp): boolean {
   return [call.name, call.input, call.output ?? ""].some((text) => grep.test(text));
 }
 
+function timeInside(calls: Call[]): number {
+  let total = 0;
+  let covered = -Infinity;
+  for (const { startedAt: from, endedAt } of calls) {
+    const to = endedAt ?? from;
+    total += Math.max(0, to - Math.max(from, covered));
+    covered = Math.max(covered, to);
+  }
+  return total;
+}
+
 export function renderCalls(start: number, calls: Call[], options: CallsOptions): string {
   const { range, grep } = options;
   const selected = calls.filter(
@@ -209,10 +220,7 @@ export function renderCalls(start: number, calls: Call[], options: CallsOptions)
   const last = selected.at(-1);
   if (first === undefined || last === undefined) return [...lines, "0 calls"].join("\n");
   const end = Math.max(...selected.map((call) => call.endedAt ?? call.startedAt));
-  const inside = selected.reduce(
-    (sum, call) => sum + ((call.endedAt ?? call.startedAt) - call.startedAt),
-    0,
-  );
+  const inside = timeInside(selected);
   const count = `${selected.length} call${selected.length === 1 ? "" : "s"}`;
   lines.push(
     `${count}; #${first.number} to #${last.number} span ${minutes(end - first.startedAt)}; the calls themselves take ${minutes(inside)}`,

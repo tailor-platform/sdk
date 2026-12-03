@@ -225,8 +225,34 @@ test("renders one line per call and totals the selection", async (t) => {
     "#2    2.0m  ERR Read  /workspace/missing.ts  →  File does not exist.",
     "#3    2.0m      Bash  cat node_modules/@tailor-platform/sdk/docs/migration.md  →  the end of the page",
     "#4    5.0m      Bash  npx tailor deploy  →  (no result)",
-    "4 calls; #1 to #4 span 4.0m; the calls themselves take 2.7m",
+    "4 calls; #1 to #4 span 4.0m; the calls themselves take 2.5m",
   ]);
+});
+
+test("counts the time of parallel calls once", async (t) => {
+  const dir = await results(t, [
+    record({
+      type: "assistant",
+      timestamp: at(0),
+      message: {
+        content: [
+          toolUse("a", "Bash", { command: "sleep 60" }),
+          toolUse("b", "Bash", { command: "sleep 30" }),
+          toolUse("c", "Bash", { command: "sleep 50" }),
+        ],
+      },
+    }),
+    record({ type: "user", timestamp: at(30), message: { content: [toolResult("b", "")] } }),
+    record({ type: "user", timestamp: at(50), message: { content: [toolResult("c", "")] } }),
+    record({ type: "user", timestamp: at(60), message: { content: [toolResult("a", "")] } }),
+  ]);
+  const { start, calls } = await listCalls(dir);
+  assert.equal(
+    renderCalls(start, calls, parseCallsArgs([dir]))
+      .split("\n")
+      .at(-1),
+    "3 calls; #1 to #3 span 1.0m; the calls themselves take 1.0m",
+  );
 });
 
 test("keeps the head of a long input and the tail of a long output", async (t) => {
@@ -260,7 +286,7 @@ test("selects calls by --range and --grep", async (t) => {
   );
   assert.equal(
     render("--range", "2-3").at(-1),
-    "2 calls; #2 to #3 span 2.0m; the calls themselves take 2.2m",
+    "2 calls; #2 to #3 span 2.0m; the calls themselves take 2.0m",
   );
   assert.deepEqual(
     render("--grep", "deploy|exist").map((line) => line.split(" ")[0]),
