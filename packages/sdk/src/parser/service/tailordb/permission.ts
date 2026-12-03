@@ -1,4 +1,8 @@
-import { createPermissionNormalizer, hasOmittedPermit } from "#/parser/service/permission";
+import {
+  createPermissionNormalizer,
+  hasOmittedPermit,
+  TAILORDB_PERMISSION_OPERATORS,
+} from "@tailor-platform/shared/permission";
 import type {
   StandardTailorTypePermission,
   StandardTailorTypeGqlPermission,
@@ -10,19 +14,14 @@ import type {
 import type { GqlOperations, RawPermissions } from "#/types/tailordb.generated";
 
 // Raw permission types for normalize function parameters
-type PermissionOperator = "=" | "!=" | "in" | "not in" | "hasAny" | "not hasAny";
+type PermissionOperator = keyof typeof TAILORDB_PERMISSION_OPERATORS;
 
 type PermissionCondition = readonly [unknown, PermissionOperator, unknown];
 
 const { normalizeConditions, normalizeActionPermission: normalizeRawActionPermission } =
-  createPermissionNormalizer<PermissionOperator, StandardPermissionCondition>({
-    "=": "eq",
-    "!=": "ne",
-    in: "in",
-    "not in": "nin",
-    hasAny: "hasAny",
-    "not hasAny": "nhasAny",
-  });
+  createPermissionNormalizer<PermissionOperator, StandardPermissionCondition>(
+    TAILORDB_PERMISSION_OPERATORS,
+  );
 
 type GqlPermissionPolicy = {
   conditions: readonly PermissionCondition[];
