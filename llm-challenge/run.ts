@@ -23,6 +23,23 @@ const RESULTS = path.join(ROOT, "results");
 const IMAGE = "llm-challenge";
 const TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN";
 const TOKEN_FILE = path.join(os.homedir(), ".config", "llm-challenge", "claude-oauth-token");
+const TAILOR_CREDENTIALS_FILE = path.join(
+  os.homedir(),
+  ".config",
+  "llm-challenge",
+  "tailor-machine-user.json",
+);
+const TAILOR_LOGIN_ENV = [
+  "TAILOR_PLATFORM_MACHINE_USER_CLIENT_ID",
+  "TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET",
+] as const;
+const WORKSPACE_ENV = "TAILOR_PLATFORM_WORKSPACE_ID";
+const TAILOR_ENV = [...TAILOR_LOGIN_ENV, WORKSPACE_ENV];
+const TAILOR_SECONDS = 300;
+const PREPARE_SECONDS = 1800;
+const WORKSPACE_REGION = "asia-northeast";
+const WORKSPACE_NAME_MAX = 63;
+const STALE_WORKSPACE_AGE = "1d";
 const OUT_DIR = "/home/node/out";
 const REDACTED = "[REDACTED]";
 const CHECK_SECONDS = 900;
@@ -68,6 +85,12 @@ type Summary = {
   usage?: unknown;
   servedModels: string[];
 };
+export type TailorCredentials = {
+  organizationId: string;
+  folderId: string;
+  clientId: string;
+  clientSecret: string;
+};
 type RunRecord = RunOptions & {
   runId: string;
   claudeCodeVersion: string;
@@ -77,6 +100,9 @@ type RunRecord = RunOptions & {
   timedOut?: boolean;
   durationMs?: number;
   checkExitCode?: number | null;
+  workspaceId?: string;
+  workspaceDeleted?: boolean;
+  warnings?: string[];
   missing?: Record<string, string>;
   failure?: string;
   totalMs?: number;
@@ -123,15 +149,16 @@ export function parseRunArgs(
   };
 }
 
+function withTimeout(seconds: number, command: string[]): string[] {
+  return ["timeout", "--kill-after=30", String(seconds), ...command];
+}
+
 export function solverCommand({
   model,
   effort,
   maxSeconds,
 }: Pick<RunOptions, "model" | "effort" | "maxSeconds">): string[] {
-  return [
-    "timeout",
-    "--kill-after=30",
-    String(maxSeconds),
+  return withTimeout(maxSeconds, [
     "claude",
     "-p",
     "--output-format",
@@ -146,31 +173,38 @@ export function solverCommand({
     "--disallowedTools",
     SOLVER_DISALLOWED_TOOLS.join(","),
     "--strict-mcp-config",
-  ];
+  ]);
 }
 
+const INSTALL_STEPS = ["pnpm install", "pnpm generate"];
+const COMMIT_STEPS = ["git add -A", "git commit -qm 'Initial workspace'"];
+const shellSteps = (steps: string[]) => ["sh", "-ec", steps.join(" && ")];
+
 export function setupCommand(): string[] {
-  return [
-    "sh",
-    "-ec",
-    ["pnpm install", "pnpm generate", "git add -A", "git commit -qm 'Initial workspace'"].join(
-      " && ",
-    ),
-  ];
+  return shellSteps([...INSTALL_STEPS, ...COMMIT_STEPS]);
 }
 
 export function execArgs(
   container: string,
   command: string[],
-  { withToken = false }: { withToken?: boolean } = {},
+  envNames: readonly string[] = [],
 ): string[] {
   return [
     "exec",
     "--interactive",
-    ...(withToken ? ["--env", TOKEN_ENV] : []),
+    ...envNames.flatMap((name) => ["--env", name]),
     container,
     ...command,
   ];
+}
+
+export function workspaceName(suffix: string, problem: string): string {
+  const prefix = `llmc-${suffix}-`;
+  const slug = problem
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9-]+/g, "-")
+    .slice(0, WORKSPACE_NAME_MAX - prefix.length);
+  return `${prefix}${slug}`.replaceAll(/-+$/g, "");
 }
 
 export function isTimeout({
@@ -205,15 +239,56 @@ export async function resolveToken(env: NodeJS.ProcessEnv, tokenFile: string): P
   return fromFile;
 }
 
-export async function redactTree(directory: string, secret: string): Promise<void> {
+export async function resolveTailorCredentials(file: string): Promise<TailorCredentials> {
+  const contents = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") {
+      throw new Error(
+        `A problem with prepare.sh deploys to a workspace and needs Tailor credentials in ${file}. See "Workspaces" in llm-challenge/README.md.`,
+      );
+    }
+    throw error;
+  });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch {
+    throw new Error(`${file} is not JSON.`);
+  }
+  const fields = ["organizationId", "folderId", "clientId", "clientSecret"] as const;
+  const values = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<
+    string,
+    unknown
+  >;
+  const read = (field: string) => {
+    const value = values[field];
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const missing = fields.filter((field) => read(field) === "");
+  if (missing.length > 0) {
+    throw new Error(`${file} lacks ${missing.join(", ")}.`);
+  }
+  return {
+    organizationId: read("organizationId"),
+    folderId: read("folderId"),
+    clientId: read("clientId"),
+    clientSecret: read("clientSecret"),
+  };
+}
+
+function redact(text: string, secrets: readonly string[]): string {
+  return secrets.reduce((redacted, secret) => redacted.replaceAll(secret, REDACTED), text);
+}
+
+export async function redactTree(directory: string, secrets: readonly string[]): Promise<void> {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const entryPath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      await redactTree(entryPath, secret);
+      await redactTree(entryPath, secrets);
     } else if (entry.isFile()) {
       const contents = await readFile(entryPath, "latin1");
-      if (contents.includes(secret)) {
-        await writeFile(entryPath, contents.replaceAll(secret, REDACTED), "latin1");
+      const redacted = redact(contents, secrets);
+      if (redacted !== contents) {
+        await writeFile(entryPath, redacted, "latin1");
       }
     }
   }
@@ -267,13 +342,13 @@ export async function collectOutput({
   sources,
   stagingRoot,
   target,
-  secret,
+  secrets,
   copyOut,
 }: {
   sources: { from: string; to: string }[];
   stagingRoot: string;
   target: string;
-  secret: string;
+  secrets: readonly string[];
   copyOut: (from: string, to: string) => Promise<unknown>;
 }): Promise<Record<string, string>> {
   const staging = await mkdtemp(path.join(stagingRoot, ".staging-"));
@@ -283,10 +358,10 @@ export async function collectOutput({
       try {
         await copyOut(from, path.join(staging, to));
       } catch (error) {
-        missing[from] = describeError(error, secret);
+        missing[from] = describeError(error, secrets);
       }
     }
-    await redactTree(staging, secret);
+    await redactTree(staging, secrets);
     await mkdir(path.dirname(target), { recursive: true });
     await rename(staging, target);
   } catch (error) {
@@ -307,10 +382,23 @@ export async function removeContainer(
   }
 }
 
-function describeError(error: unknown, secret?: string): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return secret === undefined ? message : message.replaceAll(secret, REDACTED);
+function describeError(error: unknown, secrets: readonly string[] = []): string {
+  return redact(error instanceof Error ? error.message : String(error), secrets);
 }
+
+function workspaceIdIn(output: string): string | undefined {
+  for (const text of [output, ...output.split("\n").toReversed()]) {
+    try {
+      const { id } = JSON.parse(text) as { id?: unknown };
+      if (typeof id === "string") return id;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+const outputTail = ({ stdout, stderr }: Output) => `${stdout}\n${stderr}`.trim().slice(-2000);
 
 const interrupted = new AbortController();
 
@@ -412,19 +500,46 @@ export async function runChallenge(
   options: RunOptions,
   {
     token,
+    tailor,
     results,
     run = runCommand,
     pack = packSdk,
-  }: { token: string; results: string; run?: RunCommand; pack?: typeof packSdk },
+  }: {
+    token: string;
+    tailor?: TailorCredentials | undefined;
+    results: string;
+    run?: RunCommand;
+    pack?: typeof packSdk;
+  },
 ): Promise<RunRecord> {
   const problem = path.join(ROOT, "problems", options.problem);
-  const runId = `${options.problem}-${new Date().toISOString().replaceAll(/[:.]/g, "-")}-${randomBytes(2).toString("hex")}`;
+  const suffix = randomBytes(2).toString("hex");
+  const runId = `${options.problem}-${new Date().toISOString().replaceAll(/[:.]/g, "-")}-${suffix}`;
   const container = `llm-challenge-${runId.toLowerCase()}`;
   const target = path.join(results, runId);
   const startedAt = Date.now();
   let solverStartedAt: number | undefined;
   const record: RunRecord = { runId, ...options, claudeCodeVersion: CLAUDE_CODE_VERSION };
+  const secrets = tailor === undefined ? [token] : [token, tailor.clientSecret];
+  const warn = (message: string) => {
+    (record.warnings ??= []).push(redact(message, secrets));
+  };
   const docker = (...args: string[]) => run("docker", args);
+  const loginEnv = tailor && {
+    [TAILOR_LOGIN_ENV[0]]: tailor.clientId,
+    [TAILOR_LOGIN_ENV[1]]: tailor.clientSecret,
+  };
+  let workspaceEnv: Record<string, string> = {};
+  const tailorCli = (args: string[], options: RunCommandOptions = {}) =>
+    run(
+      "docker",
+      execArgs(
+        container,
+        withTimeout(TAILOR_SECONDS, ["pnpm", "exec", "tailor", ...args]),
+        TAILOR_LOGIN_ENV,
+      ),
+      { ...options, env: loginEnv },
+    );
 
   try {
     await mkdir(results, { recursive: true });
@@ -447,7 +562,69 @@ export async function runChallenge(
     }
     await docker("cp", sdk.tarball, `${container}:/workspace/tailor-platform-sdk.tgz`);
     await own();
-    await run("docker", execArgs(container, setupCommand()));
+    if (tailor === undefined) {
+      await run("docker", execArgs(container, setupCommand()));
+    } else {
+      await run("docker", execArgs(container, shellSteps(INSTALL_STEPS)));
+      await tailorCli(["login", "--machine-user"]);
+      const prune = await tailorCli(
+        [
+          "workspace",
+          "prune",
+          "--folder-id",
+          tailor.folderId,
+          "--name",
+          ".*",
+          "--older-than",
+          STALE_WORKSPACE_AGE,
+          "--limit",
+          "0",
+          "--yes",
+          "--json",
+        ],
+        { allowFailure: true },
+      );
+      if (prune.exitCode !== 0) {
+        warn(`could not prune old workspaces: ${outputTail(prune)}`);
+      }
+      const created = await tailorCli(
+        [
+          "workspace",
+          "create",
+          "--name",
+          workspaceName(suffix, options.problem),
+          "--region",
+          WORKSPACE_REGION,
+          "--organization-id",
+          tailor.organizationId,
+          "--folder-id",
+          tailor.folderId,
+          "--json",
+        ],
+        { allowFailure: true },
+      );
+      record.workspaceId = workspaceIdIn(created.stdout);
+      if (created.exitCode !== 0 || record.workspaceId === undefined) {
+        throw new Error(
+          `tailor workspace create exited with ${created.exitCode}\n${outputTail(created)}`,
+        );
+      }
+      workspaceEnv = { ...loginEnv, [WORKSPACE_ENV]: record.workspaceId };
+      await docker("cp", path.join(problem, "prepare.sh"), `${container}:/tmp/prepare.sh`);
+      try {
+        await run(
+          "docker",
+          execArgs(container, withTimeout(PREPARE_SECONDS, ["sh", "/tmp/prepare.sh"]), TAILOR_ENV),
+          { env: workspaceEnv },
+        );
+      } finally {
+        await run("docker", ["exec", "--user", "root", container, "rm", "-f", "/tmp/prepare.sh"], {
+          allowFailure: true,
+          uninterruptible: true,
+        });
+      }
+      await run("docker", execArgs(container, shellSteps(COMMIT_STEPS)));
+    }
 
     console.error(`${runId}: solving (up to ${options.maxSeconds}s)`);
     solverStartedAt = Date.now();
@@ -462,11 +639,11 @@ export async function runChallenge(
           "solver",
           ...solverCommand(options),
         ],
-        { withToken: true },
+        tailor === undefined ? [TOKEN_ENV] : [TOKEN_ENV, ...TAILOR_ENV],
       ),
       {
         input: await readFile(path.join(problem, "prompt.md")),
-        env: { [TOKEN_ENV]: token },
+        env: { [TOKEN_ENV]: token, ...workspaceEnv },
         allowFailure: true,
       },
     );
@@ -481,21 +658,43 @@ export async function runChallenge(
     await run("docker", ["cp", path.join(problem, "check.sh"), `${container}:/tmp/check.sh`], {
       allowFailure: true,
     });
+    if (tailor !== undefined) {
+      await tailorCli(["login", "--machine-user"], { allowFailure: true });
+    }
     const check = await run(
       "docker",
-      execArgs(container, [
-        "timeout",
-        "--kill-after=30",
-        String(CHECK_SECONDS),
-        "sh",
-        "-c",
-        `sh /tmp/check.sh > ${OUT_DIR}/check.log 2>&1`,
-      ]),
-      { allowFailure: true },
+      execArgs(
+        container,
+        withTimeout(CHECK_SECONDS, ["sh", "-c", `sh /tmp/check.sh > ${OUT_DIR}/check.log 2>&1`]),
+        tailor === undefined ? [] : TAILOR_ENV,
+      ),
+      { allowFailure: true, env: workspaceEnv },
     );
     record.checkExitCode = check.exitCode;
   } catch (error) {
-    record.failure = describeError(error, token);
+    record.failure = describeError(error, secrets);
+  }
+
+  if (record.workspaceId !== undefined) {
+    // Before node_modules is removed: the CLI that deletes the workspace lives there.
+    const cleanup = { allowFailure: true, uninterruptible: true };
+    try {
+      await tailorCli(["login", "--machine-user"], cleanup);
+      const deleted = await tailorCli(
+        ["workspace", "delete", "--workspace-id", record.workspaceId, "--yes", "--json"],
+        cleanup,
+      );
+      record.workspaceDeleted =
+        deleted.exitCode === 0 || outputTail(deleted).includes("WORKSPACE_NOT_FOUND");
+      if (!record.workspaceDeleted) {
+        warn(
+          `could not delete workspace ${record.workspaceId}; a later run with a workspace deletes it once it is ${STALE_WORKSPACE_AGE} old: ${outputTail(deleted)}`,
+        );
+      }
+    } catch (error) {
+      record.workspaceDeleted = false;
+      warn(`could not delete workspace ${record.workspaceId}: ${describeError(error)}`);
+    }
   }
 
   if (solverStartedAt !== undefined) {
@@ -512,7 +711,7 @@ export async function runChallenge(
         ],
         stagingRoot: results,
         target,
-        secret: token,
+        secrets,
         copyOut: (from, to) =>
           run("docker", ["cp", `${container}:${from}`, to], { uninterruptible: true }),
       });
@@ -522,7 +721,7 @@ export async function runChallenge(
       );
       Object.assign(record, summarizeStream(stream));
     } catch (error) {
-      record.failure ??= describeError(error, token);
+      record.failure ??= describeError(error, secrets);
     }
   }
   record.totalMs = Date.now() - startedAt;
@@ -545,12 +744,16 @@ async function main() {
   }
   const token = await resolveToken(process.env, TOKEN_FILE);
   delete process.env[TOKEN_ENV];
+  const tailor = (await exists(path.join(ROOT, "problems", options.problem, "prepare.sh")))
+    ? await resolveTailorCredentials(TAILOR_CREDENTIALS_FILE)
+    : undefined;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.once(signal, () => interrupted.abort());
   }
 
-  const record = await runChallenge(options, { token, results: RESULTS });
+  const record = await runChallenge(options, { token, tailor, results: RESULTS });
   console.log(path.join(RESULTS, record.runId, "run.json"));
+  for (const warning of record.warnings ?? []) console.error(`warning: ${warning}`);
   console.error(
     record.failure === undefined
       ? `solver exit ${record.exitCode}${record.timedOut ? " (timed out)" : ""}, check exit ${record.checkExitCode}, ${record.turns ?? "?"} turns, $${record.costUsd?.toFixed(2) ?? "?"}`

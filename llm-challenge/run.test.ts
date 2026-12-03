@@ -25,12 +25,14 @@ import {
   problemTree,
   redactTree,
   removeContainer,
+  resolveTailorCredentials,
   resolveToken,
   runChallenge,
   runCommand,
   setupCommand,
   solverCommand,
   summarizeStream,
+  workspaceName,
 } from "#run";
 
 const problems = ["tool-library"];
@@ -108,12 +110,14 @@ test("the solver keeps its session log and has no web or account tools", () => {
   ]);
 });
 
-test("only the solver receives the token, and only by name", () => {
-  assert.deepEqual(execArgs("c", ["x"], { withToken: true }), [
+test("passes secrets to a command only by name", () => {
+  assert.deepEqual(execArgs("c", ["x"], ["CLAUDE_CODE_OAUTH_TOKEN", "OTHER"]), [
     "exec",
     "--interactive",
     "--env",
     "CLAUDE_CODE_OAUTH_TOKEN",
+    "--env",
+    "OTHER",
     "c",
     "x",
   ]);
@@ -145,7 +149,47 @@ test("prefers the environment token, then the file, and names both when missing"
   await assert.rejects(resolveToken({}, dir), { code: "EISDIR" });
 });
 
-test("redacts the token in text and binary files without following links", async (t) => {
+test("reads the Tailor credentials from their file and names what is wrong", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const file = path.join(dir, "tailor.json");
+  const complete = {
+    organizationId: " org-1 ",
+    folderId: "folder-1",
+    clientId: "cpmu_1",
+    clientSecret: "secret\n",
+    machineUserId: "unused",
+  };
+  await writeFile(file, JSON.stringify(complete));
+  assert.deepEqual(await resolveTailorCredentials(file), {
+    organizationId: "org-1",
+    folderId: "folder-1",
+    clientId: "cpmu_1",
+    clientSecret: "secret",
+  });
+
+  await assert.rejects(resolveTailorCredentials(path.join(dir, "missing")), (error: Error) => {
+    assert.match(error.message, /prepare\.sh/);
+    assert.ok(error.message.includes(path.join(dir, "missing")));
+    return true;
+  });
+  await writeFile(file, JSON.stringify({ ...complete, folderId: " ", clientSecret: 1 }));
+  await assert.rejects(resolveTailorCredentials(file), /folderId, clientSecret/);
+  await writeFile(file, "not json");
+  await assert.rejects(resolveTailorCredentials(file), /tailor\.json/);
+  await assert.rejects(resolveTailorCredentials(dir), { code: "EISDIR" });
+});
+
+test("names a workspace after its run, within the Platform's rules", () => {
+  assert.equal(workspaceName("3f2a", "tool-library"), "llmc-3f2a-tool-library");
+  assert.equal(workspaceName("3f2a", "Big_Problem."), "llmc-3f2a-big-problem");
+  const long = workspaceName("3f2a", `${"a".repeat(52)}-bbb`);
+  assert.equal(long, `llmc-3f2a-${"a".repeat(52)}`);
+  for (const name of [long, workspaceName("3f2a", "x".repeat(80))]) {
+    assert.match(name, /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/);
+  }
+});
+
+test("redacts every secret in text and binary files without following links", async (t) => {
   const dir = await temporaryDirectory(t);
   const outside = await mkdtemp(path.join(os.tmpdir(), "llm-challenge-outside-"));
   t.after(() => rm(outside, { recursive: true, force: true }));
@@ -156,10 +200,10 @@ test("redacts the token in text and binary files without following links", async
   await writeFile(path.join(dir, "bytes"), Buffer.from([0xff, 0xfe, ...Buffer.from(secret), 0x00]));
   await writeFile(path.join(dir, "node_modules", "dep"), secret);
   await mkdir(path.join(dir, "nested"));
-  await writeFile(path.join(dir, "nested", "deep.txt"), secret);
+  await writeFile(path.join(dir, "nested", "deep.txt"), `${secret} cpmu-secret`);
   await symlink(path.join(outside, "host.txt"), path.join(dir, "link"));
 
-  await redactTree(dir, secret);
+  await redactTree(dir, [secret, "cpmu-secret"]);
 
   assert.equal(await readFile(path.join(dir, "log.jsonl"), "utf8"), "a [REDACTED] b [REDACTED]");
   assert.deepEqual(
@@ -167,7 +211,10 @@ test("redacts the token in text and binary files without following links", async
     [0xff, 0xfe, ...Buffer.from("[REDACTED]"), 0x00],
   );
   assert.equal(await readFile(path.join(outside, "host.txt"), "utf8"), secret);
-  assert.equal(await readFile(path.join(dir, "nested", "deep.txt"), "utf8"), "[REDACTED]");
+  assert.equal(
+    await readFile(path.join(dir, "nested", "deep.txt"), "utf8"),
+    "[REDACTED] [REDACTED]",
+  );
   assert.equal(await readFile(path.join(dir, "node_modules", "dep"), "utf8"), "[REDACTED]");
 });
 
@@ -293,7 +340,7 @@ test("collects what exists, redacts it, and moves it into place", async (t) => {
     ],
     stagingRoot: dir,
     target,
-    secret: "secret-token",
+    secrets: ["secret-token"],
     copyOut,
   });
   assert.deepEqual(copies, ["/missing", "/workspace"]);
@@ -309,7 +356,7 @@ test("leaves nothing staged when the result cannot be placed", async (t) => {
       sources: [],
       stagingRoot: dir,
       target: path.join(dir, "occupied", "r1"),
-      secret: "secret-token",
+      secrets: ["secret-token"],
       copyOut: async () => {},
     }),
   );
@@ -327,21 +374,44 @@ test("removes a container by name, and never throws", async () => {
 
 const secret = "sk-secret-token";
 const options = parse("tool-library", "--overlay", "/overlay", "--max-seconds", "60");
+const tailor = {
+  organizationId: "org-1",
+  folderId: "folder-1",
+  clientId: "cpmu_1",
+  clientSecret: "cpmu-secret",
+};
+const created = {
+  id: "ws-1",
+  name: "llmc-0000-tool-library",
+  region: "asia-northeast",
+  organizationId: "org-1",
+  folderId: "folder-1",
+  createdAt: "2026-12-03T00:00:00.000Z",
+  updatedAt: "2026-12-03T00:00:00.000Z",
+};
 
 async function challenge(
   t: TestContext,
   {
     fail = () => false,
+    interrupt = () => false,
     session = true,
     with: runOptions = options,
+    withTailor,
+    created: createOutput = { exitCode: 0, stdout: `${JSON.stringify(created)}\n` },
+    deleted: deleteOutput = { exitCode: 0, stdout: "" },
     solverExitCode = 0,
     solverMs = 0,
     pack = async () => ({ commit: "abc", tarball: "/sdk.tgz" }),
   }: {
     fail?: (line: string) => boolean;
+    interrupt?: (line: string) => boolean;
     pack?: () => Promise<{ commit: string; tarball: string }>;
     session?: boolean;
     with?: typeof options;
+    withTailor?: typeof tailor;
+    created?: { exitCode: number; stdout: string };
+    deleted?: { exitCode: number; stdout: string };
     solverExitCode?: number;
     solverMs?: number;
   },
@@ -349,32 +419,43 @@ async function challenge(
   const results = path.join(await temporaryDirectory(t), "results");
   const steps: {
     line: string;
-    tokenSent: boolean;
+    envNames: string[];
+    secretsSent: string[];
     input: string;
     cwd: string | undefined;
     uninterruptible: boolean;
   }[] = [];
   const record = await runChallenge(runOptions, {
     token: secret,
+    tailor: withTailor,
     results,
     pack,
     run: async (command, args, { cwd, env, input, allowFailure, uninterruptible = false } = {}) => {
       const line = [command, ...args]
         .join(" ")
         .replaceAll(/llm-challenge-tool-library-\S+?(?=[: ]|$)/g, "C")
+        .replaceAll(/llmc-[0-9a-f]{4}-/g, "llmc-XXXX-")
         .replaceAll(import.meta.dirname, "ROOT")
         .replaceAll(/\S+\/\.staging-[^/]+/g, "STAGING");
       steps.push({
         line,
-        tokenSent: JSON.stringify(env ?? {}).includes(secret),
+        envNames: Object.keys(env ?? {}),
+        secretsSent: [secret, tailor.clientSecret].filter((value) =>
+          JSON.stringify(env ?? {}).includes(value),
+        ),
         input: String(input ?? ""),
         cwd,
         uninterruptible,
       });
+      if (interrupt(line)) throw new DOMException("The operation was aborted", "AbortError");
       if (fail(line)) {
         if (allowFailure) return { exitCode: 1, stdout: "", stderr: "" };
-        throw new Error(`failed with ${secret}`);
+        throw new Error(
+          `failed with ${secret}${withTailor ? ` and ${withTailor.clientSecret}` : ""}`,
+        );
       }
+      if (line.includes(" tailor workspace create ")) return { ...createOutput, stderr: "" };
+      if (line.includes(" tailor workspace delete ")) return { ...deleteOutput, stderr: "" };
       const from = /^docker cp C:(\S+) /.exec(line)?.[1];
       const to = args.at(-1)!;
       if (from === "/home/node/.claude/projects") {
@@ -442,9 +523,10 @@ test("runs the problem, sends the token to the solver alone, and removes the con
     lines.map((_, index) => index >= lines.length - 5),
   );
 
-  const withToken = steps.filter(({ tokenSent }) => tokenSent);
+  const withToken = steps.filter(({ secretsSent }) => secretsSent.length > 0);
   assert.equal(withToken.length, 1);
   assert.match(withToken[0]!.line, / claude -p /);
+  assert.deepEqual(withToken[0]!.envNames, ["CLAUDE_CODE_OAUTH_TOKEN"]);
   assert.match(withToken[0]!.input, /Tool Shed/);
   assert.ok(lines.every((line) => !line.includes(secret)));
 
@@ -509,4 +591,173 @@ test("records the problem's version before packing, and stops when Git cannot na
 test("fails a run whose session log is missing", async (t) => {
   const { record } = await challenge(t, { session: false });
   assert.match(record.failure ?? "", /session log/);
+});
+
+const ID = "TAILOR_PLATFORM_MACHINE_USER_CLIENT_ID";
+const SECRET = "TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET";
+const WORKSPACE = "TAILOR_PLATFORM_WORKSPACE_ID";
+const tailorCli = `docker exec --interactive --env ${ID} --env ${SECRET} C timeout --kill-after=30 300 pnpm exec tailor`;
+const login = `${tailorCli} login --machine-user`;
+const deleteWorkspace = `${tailorCli} workspace delete --workspace-id ws-1 --yes --json`;
+
+test("deploys a problem with prepare.sh to a workspace of its own, and deletes it", async (t) => {
+  const { record, steps, lines } = await challenge(t, { withTailor: tailor });
+
+  const chown = "docker exec --user root C chown -R node:node /workspace";
+  const withWorkspace = `--env ${ID} --env ${SECRET} --env ${WORKSPACE}`;
+  assert.deepEqual(lines, [
+    "git add .",
+    "git write-tree",
+    `docker build --build-arg CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION} --tag llm-challenge -`,
+    "docker run --detach --init --name C llm-challenge sleep infinity",
+    "docker cp ROOT/problems/tool-library/workspace/. C:/workspace/",
+    chown,
+    "docker exec --interactive C sh -ec git init -q && git clean -ffdXq",
+    "docker cp /overlay/. C:/workspace/",
+    "docker cp /sdk.tgz C:/workspace/tailor-platform-sdk.tgz",
+    chown,
+    "docker exec --interactive C sh -ec pnpm install && pnpm generate",
+    login,
+    `${tailorCli} workspace prune --folder-id folder-1 --name .* --older-than 1d --limit 0 --yes --json`,
+    `${tailorCli} workspace create --name llmc-XXXX-tool-library --region asia-northeast --organization-id org-1 --folder-id folder-1 --json`,
+    "docker cp ROOT/problems/tool-library/prepare.sh C:/tmp/prepare.sh",
+    `docker exec --interactive ${withWorkspace} C timeout --kill-after=30 1800 sh /tmp/prepare.sh`,
+    "docker exec --user root C rm -f /tmp/prepare.sh",
+    "docker exec --interactive C sh -ec git add -A && git commit -qm 'Initial workspace'",
+    `docker exec --interactive --env CLAUDE_CODE_OAUTH_TOKEN ${withWorkspace} C sh -c exec "$@" > /home/node/out/stream.jsonl 2> /home/node/out/stderr.log solver ` +
+      solverCommand(options).join(" "),
+    "docker cp ROOT/problems/tool-library/check.sh C:/tmp/check.sh",
+    login,
+    `docker exec --interactive ${withWorkspace} C timeout --kill-after=30 900 sh -c sh /tmp/check.sh > /home/node/out/check.log 2>&1`,
+    login,
+    deleteWorkspace,
+    "docker exec C rm -rf /workspace/node_modules",
+    "docker cp C:/home/node/.claude/projects STAGING/session",
+    "docker cp C:/home/node/out STAGING/out",
+    "docker cp C:/workspace STAGING/workspace",
+    "docker rm --force C",
+  ]);
+  assert.match(
+    lines[lines.indexOf(login) - 1]!,
+    /^docker exec --interactive C sh -ec pnpm install/,
+  );
+  assert.deepEqual(
+    steps.flatMap(({ line, uninterruptible }) => (uninterruptible ? [line] : [])),
+    ["docker exec --user root C rm -f /tmp/prepare.sh", login, deleteWorkspace, ...lines.slice(-5)],
+  );
+
+  const solver = steps.find(({ line }) => line.includes(" claude -p "))!;
+  assert.deepEqual(solver.secretsSent, [secret, tailor.clientSecret]);
+  for (const step of steps.filter(({ line }) => !line.includes(" claude -p "))) {
+    assert.ok(!step.secretsSent.includes(secret), step.line);
+    assert.equal(
+      step.secretsSent.length > 0,
+      step.line.includes(`--env ${SECRET}`),
+      `the secret goes with its name: ${step.line}`,
+    );
+  }
+  assert.ok(lines.every((line) => !line.includes(secret) && !line.includes(tailor.clientSecret)));
+
+  assert.equal(record.failure, undefined);
+  assert.equal(record.workspaceId, "ws-1");
+  assert.equal(record.workspaceDeleted, true);
+  assert.equal(record.warnings, undefined);
+});
+
+test("deletes the workspace whatever fails after it is created", async (t) => {
+  const cases: {
+    name: string;
+    fail?: RegExp;
+    interrupt?: RegExp;
+    ran: RegExp[];
+    skipped: RegExp[];
+  }[] = [
+    {
+      name: "prepare",
+      fail: /^docker exec .* sh \/tmp\/prepare\.sh$/,
+      ran: [/rm -f \/tmp\/prepare\.sh/],
+      skipped: [/ claude -p /, /git commit/, /^docker cp C:/],
+    },
+    { name: "solver", fail: / claude -p /, ran: [/check\.sh/, /^docker cp C:/], skipped: [] },
+    { name: "check", fail: /check\.sh >/, ran: [/^docker cp C:/], skipped: [] },
+    {
+      name: "interrupted solver",
+      interrupt: / claude -p /,
+      ran: [/^docker cp C:/],
+      skipped: [/check\.sh/],
+    },
+  ];
+  for (const { name, fail, interrupt, ran, skipped } of cases) {
+    const { record, lines } = await challenge(t, {
+      withTailor: tailor,
+      fail: (line) => fail?.test(line) ?? false,
+      interrupt: (line) => interrupt?.test(line) ?? false,
+    });
+    assert.equal(record.workspaceDeleted, true, name);
+    assert.equal(lines.at(-1), "docker rm --force C", name);
+    assert.ok(lines.includes(deleteWorkspace), name);
+    assert.equal(lines[lines.indexOf(deleteWorkspace) - 1], login, name);
+    for (const pattern of ran)
+      assert.ok(
+        lines.some((line) => pattern.test(line)),
+        `${name}: ${pattern}`,
+      );
+    for (const pattern of skipped) {
+      assert.ok(
+        lines.every((line) => !pattern.test(line)),
+        `${name}: ${pattern}`,
+      );
+    }
+  }
+
+  const prepare = await challenge(t, {
+    withTailor: tailor,
+    fail: (line) => line.endsWith(" sh /tmp/prepare.sh"),
+  });
+  assert.equal(prepare.record.failure, "failed with [REDACTED] and [REDACTED]");
+});
+
+test("deletes a workspace that the create command reports although it fails", async (t) => {
+  const reported = await challenge(t, {
+    withTailor: tailor,
+    created: { exitCode: 1, stdout: `${JSON.stringify(created)}\n` },
+  });
+  assert.equal(reported.record.workspaceId, "ws-1");
+  assert.equal(reported.record.workspaceDeleted, true);
+  assert.match(reported.record.failure ?? "", /workspace create/);
+  assert.ok(reported.lines.every((line) => !line.includes("prepare.sh")));
+
+  const unreported = await challenge(t, {
+    withTailor: tailor,
+    created: { exitCode: 1, stdout: '{"error":{"code":"RPC_PERMISSION_DENIED"}}\n' },
+  });
+  assert.equal(unreported.record.workspaceId, undefined);
+  assert.equal(unreported.record.workspaceDeleted, undefined);
+  assert.match(unreported.record.failure ?? "", /RPC_PERMISSION_DENIED/);
+  assert.ok(unreported.lines.every((line) => !line.includes("workspace delete")));
+});
+
+test("warns instead of failing when the prune or the delete fails", async (t) => {
+  const prune = await challenge(t, {
+    withTailor: tailor,
+    fail: (line) => line.includes(" workspace prune "),
+  });
+  assert.equal(prune.record.failure, undefined);
+  assert.match(prune.record.warnings?.join("\n") ?? "", /prune/);
+  assert.ok(prune.lines.some((line) => line.includes(" claude -p ")));
+
+  const failed = await challenge(t, {
+    withTailor: tailor,
+    deleted: { exitCode: 1, stdout: '{"error":{"code":"RPC_UNAVAILABLE"}}\n' },
+  });
+  assert.equal(failed.record.failure, undefined);
+  assert.equal(failed.record.workspaceDeleted, false);
+  assert.match(failed.record.warnings?.join("\n") ?? "", /ws-1/);
+
+  const gone = await challenge(t, {
+    withTailor: tailor,
+    deleted: { exitCode: 1, stdout: '{"error":{"code":"WORKSPACE_NOT_FOUND"}}\n' },
+  });
+  assert.equal(gone.record.workspaceDeleted, true);
+  assert.equal(gone.record.warnings, undefined);
 });
