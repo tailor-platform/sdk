@@ -8,6 +8,7 @@ There is no score. A run is judged by `problems/<id>/acceptance.md` and by its s
 
 1. Start a Docker runtime (Colima: `colima start`).
 2. Give the solver a token: run `claude setup-token` in your own terminal and save it to `~/.config/llm-challenge/claude-oauth-token` (mode `0600`), or set `CLAUDE_CODE_OAUTH_TOKEN`.
+3. For a problem with `prepare.sh`, create a folder and a machine user once, as [Workspaces](#workspaces) describes.
 
 A run makes real model calls on that account, for up to `--max-seconds`.
 
@@ -17,21 +18,51 @@ A run makes real model calls on that account, for up to `--max-seconds`.
 pnpm -C llm-challenge challenge tool-library
 ```
 
+`tool-library` deploys to a workspace, so it needs the setup in [Workspaces](#workspaces).
+
 Options: `--sdk-ref <ref>` (default `HEAD`; uncommitted changes are not included), `--overlay <dir>` (files laid over the workspace, such as `AGENTS.md` or a guide), `--model` (default `claude-opus-5-5`), `--effort` (default `xhigh`), `--max-seconds` (default `7200`).
 
-The SDK is packed from the ref and cached in `.cache/`. The container gets the workspace, the overlay, and the packed SDK by copy, mounts nothing from the host, and is removed at the end. Only the solver receives the token. The workspace is cleaned of ignored files before the agent starts. Interrupting a run (Ctrl-C) still collects what the solver wrote. Claude Code's version is pinned in `run.ts` on purpose: changing it changes what is measured. Dependencies without a lockfile, such as the workspace's, can drift between runs. The network is open, and web tools are disallowed but a shell command is not stopped from fetching a page.
+The SDK is packed from the ref and cached in `.cache/`. The container gets the workspace, the overlay, and the packed SDK by copy, mounts nothing from the host, and is removed at the end. Only the solver receives the Claude token. The workspace is cleaned of ignored files before the agent starts. Interrupting a run (Ctrl-C) still collects what the solver wrote. Claude Code's version is pinned in `run.ts` on purpose: changing it changes what is measured. Dependencies without a lockfile, such as the workspace's, can drift between runs. The network is open, and web tools are disallowed but a shell command is not stopped from fetching a page.
+
+## Workspaces
+
+A problem with `prepare.sh` runs against a Tailor workspace of its own. The run creates the workspace in a folder of yours, runs `prepare.sh` in the container to deploy the problem's starting state, gives the solver and `check.sh` a platform machine user, and deletes the workspace at the end. Each run also deletes every workspace in the folder older than a day, so the ones a run could not delete, or that a solver created, do not pile up: keep nothing else in that folder.
+
+The machine user has the editor role on that folder only. It can create, deploy to, and delete workspaces there, and reaches nothing outside it. The solver receives its client secret, so runs that share the folder can see, deploy to, and delete each other's workspaces.
+
+Set it up once, logged in as yourself and with the SDK built, from the repository root. The client secret appears only in the response that creates the machine user, so it goes straight to the file:
+
+```bash
+tailor() { pnpm -s -C packages/sdk exec tailor "$@"; }
+org=<organization ID>   # tailor organization list
+parent=<your folder ID> # tailor organization tree -o "$org"
+file=~/.config/llm-challenge/tailor-machine-user.json
+(
+  set -euo pipefail
+  test ! -e "$file" || { echo "$file exists" >&2; exit 1; }
+  mkdir -p -m 700 "$(dirname "$file")"
+  folder=$(tailor api CreateOrganizationFolder -f organizationId="$org" -f parentFolderId="$parent" \
+    -f folderName=llm-challenge --json | jq -er .folder.id)
+  umask 077
+  tailor api CreateControlplaneMachineUser -f organizationId="$org" -f folderId="$folder" \
+    -f name=llm-challenge --json |
+    jq '.machineUser | {organizationId, folderId, machineUserId: .id, clientId, clientSecret}' >"$file"
+  tailor api GrantOrganizationFolderAccess -f organizationId="$org" -f folderId="$folder" \
+    -f role=FOLDER_ROLE_EDITOR -f machineUserId="$(jq -er .machineUserId "$file")"
+)
+```
 
 ## Results
 
 `results/<run-id>/`:
 
-- `run.json`: options, `problemTree`, SDK commit, exit codes, `timedOut`, turns, usage, cost, and the models that answered in the main session (`servedModels` differs from `model` when the API substituted one). `missing` says what could not be collected, and `failure` why a run stopped. A run with `failure` exits 1.
+- `run.json`: options, `problemTree`, SDK commit, exit codes, `timedOut`, turns, usage, cost, and the models that answered in the main session (`servedModels` differs from `model` when the API substituted one). `missing` says what could not be collected, and `failure` why a run stopped. A run with `failure` exits 1. A run with a workspace adds `workspaceId` and `workspaceDeleted`. `warnings` lists each step that failed without stopping the run, such as copying `check.sh`, the prune, a login, or the delete.
   - `problemTree` is the Git tree id of `problems/<id>/` when the run started. Uncommitted files count, and so do files that only the repository's root `.gitignore` ignores, such as a `tailor.d.ts` generated in the workspace. A version with none of these has the id that `git rev-parse <ref>:llm-challenge/problems/<id>` prints. `git diff <id-a> <id-b>` shows how the problem differs between two runs. An id of uncommitted files works in this clone until Git prunes it, two weeks by default.
 - `session/`: Claude Code's session log, `<project>/<session>.jsonl`, with subagents below `<session>/subagents/`.
 - `out/`: `stream.jsonl`, `stderr.log`, and `check.log` from `problems/<id>/check.sh`.
-- `workspace/`: the final workspace without `node_modules`. The first Git commit is the workspace before the solver: the problem, the overlay, and the generated files and lockfile of the setup.
+- `workspace/`: the final workspace without `node_modules`. The first Git commit is the workspace before the solver: the problem, the overlay, the generated files and lockfile of the setup, and what `prepare.sh` wrote.
 
-The token is redacted in text and binary files, except in `.git` objects, which are compressed.
+The Claude token and the machine user's client secret are redacted in text and binary files, except in `.git` objects, which are compressed. The machine user's access tokens, which expire after an hour, are not.
 
 To compare two variants, run each and compare correctness, turns, tokens, and where the log shows friction. A few runs show friction; they do not show a difference in success rate.
 
@@ -44,3 +75,4 @@ Create `problems/<id>/` with `prompt.md` (what the agent sees), `acceptance.md` 
 - Verify every SDK fact an acceptance item states against the docs or the source.
 - Confirm that `check.sh` fails on the untouched workspace and on a wrong answer.
 - Do not let dependency updates edit the workspace: it is a baseline. `renovate.json` excludes it.
+- For a problem that needs a deployed app, add `prepare.sh` (hidden). It runs in `/workspace` after the setup, so with the overlay and the SDK under test, to deploy the starting state, such as `tailor deploy --yes` and seed rows. `TAILOR_PLATFORM_WORKSPACE_ID`, `TAILOR_PLATFORM_MACHINE_USER_CLIENT_ID`, and `TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET` are set for it, for the solver, and for `check.sh`. What it writes lands in the first Git commit, so it must not write the client secret to a file. Its output is not kept, except its end in `failure` when it fails. To hand data to `check.sh`, such as the rows it loaded, write it to `/var/lib/llm-challenge`: the solver cannot read that directory. Say in `prompt.md` that the app is deployed to the workspace in `TAILOR_PLATFORM_WORKSPACE_ID`. The solver starts logged in as the machine user, and a login lasts an hour: `tailor login --machine-user` logs in again.

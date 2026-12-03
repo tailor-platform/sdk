@@ -1,6 +1,6 @@
-This repository is the backend of Tool Shed, where members of a club borrow tools. It runs on the Tailor Platform and is built with `@tailor-platform/sdk`. The app is in production: its tables hold rows, and migration `0000` is applied there.
+This repository is the backend of Tool Shed, where members of a club borrow tools. It runs on the Tailor Platform and is built with `@tailor-platform/sdk`. The app is in production: it is deployed to the Tailor workspace in `TAILOR_PLATFORM_WORKSPACE_ID`, its tables hold the club's members, tools, and loans, and migration `0000` is applied there. You are logged in to it as a machine user, and a login lasts an hour: `tailor login --machine-user` logs in again.
 
-Implement the following, with tests. There is no Tailor workspace or login here, so do not deploy; everything must be ready for the next `tailor deploy`.
+Implement the following, with tests, and deploy it to that workspace. The club's data there must survive the change.
 
 1. **Privacy.** A loan may be read only by the member who borrowed and by staff, through the generated GraphQL API as well as in resolvers. Every member can still see which tools are available, as `listTools` shows today. Members change loans and tools only through the resolvers.
 
@@ -12,4 +12,4 @@ Implement the following, with tests. There is no Tailor workspace or login here,
 
 5. **Late fees.** Every day at 06:00 in Asia/Tokyo, overdue loans are charged the tool's `lateFeePerDay` for each Tokyo calendar day after the due date at whose end the tool was still out. A day is charged once however often the job runs, and days missed by earlier runs are charged by the next one, also when the tool has been returned in the meantime. Amounts are exact money with two decimal places. `myLateFees` shows members their own fees with the total, and nobody else's.
 
-Keep the existing tests passing. Finish with the type check and the tests green.
+Keep the existing tests passing. Finish with the type check and the tests green, and the change deployed.
