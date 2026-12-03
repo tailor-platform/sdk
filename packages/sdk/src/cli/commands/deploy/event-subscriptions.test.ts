@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
+import { logger } from "#/cli/shared/logger";
 import {
   assertRecordableDependencies,
   collectDependentApps,
@@ -463,6 +464,8 @@ describe("collectEventSubscriptions", () => {
   });
 
   test("leaves an external Auth service no config in the run declares to the config that owns it", () => {
+    const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
+
     expect(
       collectEventSubscriptions([
         target({
@@ -470,6 +473,49 @@ describe("collectEventSubscriptions", () => {
           externalAuth: "shared-auth",
           executors: {
             "on-token": { kind: "authAccessToken", events: ["auth.access_token.issued"] },
+          },
+        }),
+      ]),
+    ).toEqual([]);
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining('Auth service "shared-auth"'));
+    debug.mockRestore();
+  });
+
+  test("subscribes to the Auth service an authAccessToken trigger names among several", () => {
+    const subscriptions = collectEventSubscriptions([
+      target({
+        configPath: "workspace/tailor.config.ts",
+        auth: "auth-a",
+        moreAuths: ["auth-b"],
+        executors: {
+          "on-token": {
+            kind: "authAccessToken",
+            events: ["auth.access_token.issued"],
+            auth: "auth-b",
+          },
+        },
+      }),
+    ]);
+
+    expect(subscribedAuthServices(subscriptions)).toEqual(new Set(["auth-b"]));
+  });
+
+  test.each([
+    {
+      name: "omits auth while its config uses several Auth services",
+      moreAuths: ["auth-b"],
+      auth: undefined,
+    },
+    { name: "names an Auth service its config does not use", moreAuths: [], auth: "auth-c" },
+  ])("subscribes to nothing when an authAccessToken trigger $name", ({ moreAuths, auth }) => {
+    expect(
+      collectEventSubscriptions([
+        target({
+          configPath: "workspace/tailor.config.ts",
+          auth: "auth-a",
+          moreAuths,
+          executors: {
+            "on-token": { kind: "authAccessToken", events: ["auth.access_token.issued"], auth },
           },
         }),
       ]),

@@ -1,6 +1,5 @@
 import * as path from "pathe";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
-import { getApplicationAuthNamespace } from "#/cli/shared/auth-namespace";
 import { CLIError, locatedCLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import {
@@ -10,7 +9,9 @@ import {
   subscribesToEvents,
   type NamespacedNames,
 } from "#/cli/shared/publish-events";
+import { configAuthNamespaces } from "./deploy-application";
 import {
+  authAccessTokenNamespace,
   collectConfigIdpNames,
   localResolverTriggerNamespace,
   localTailorDBTriggerNamespace,
@@ -53,6 +54,23 @@ function subscribedIdpName(
   }
   const [only] = idps;
   return only;
+}
+
+type SubscribedAuthNameTrigger = { auth?: string | undefined };
+
+/**
+ * Resolve which Auth service an `authAccessToken` trigger subscribes to. When the
+ * trigger names none the config uses, or omits `auth` while the config uses several,
+ * the executor's own planning reports it.
+ * @param target - Target declaring the executor
+ * @param trigger - The executor's `authAccessToken` trigger
+ * @returns The subscribed Auth service name, or undefined when it does not resolve
+ */
+function subscribedAuthName(
+  target: BuiltDeploymentTarget,
+  trigger: SubscribedAuthNameTrigger,
+): string | undefined {
+  return authAccessTokenNamespace(configAuthNamespaces(target), trigger.auth);
 }
 
 /** What one executor's event trigger subscribes to, and who declares it. */
@@ -363,7 +381,7 @@ export function subscribedAuthServices(
   return new Set(
     publishingSubscriptions(subscriptions).flatMap((subscription) =>
       subscription.trigger.kind === "authAccessToken"
-        ? [getApplicationAuthNamespace(subscription.subscriber.application) ?? []].flat()
+        ? [subscribedAuthName(subscription.subscriber, subscription.trigger) ?? []].flat()
         : [],
     ),
   );
@@ -957,7 +975,7 @@ function eventSourceLookup(params: EventSourceLookupParams): EventSourceLookup |
       };
     }
     case "authAccessToken": {
-      const authName = getApplicationAuthNamespace(subscriber.application);
+      const authName = subscribedAuthName(subscriber, trigger);
       if (authName === undefined) {
         return undefined;
       }

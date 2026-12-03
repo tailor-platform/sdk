@@ -72,7 +72,7 @@ export interface PlanContext {
    * resources to be applied the same way, keyed by resource.
    *
    * A planner looks up the resource it is applying and folds the result into that
-   * resource's own labels, so a record lives on the thing whose `publishEvents`
+   * resource's own labels, so a record lives on the thing whose publishing option
    * is at stake rather than on the application.
    */
   dependentApps?: DependentAppsByResource | undefined;
