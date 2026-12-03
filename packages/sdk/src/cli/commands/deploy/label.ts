@@ -2,7 +2,13 @@ import { ViolationsSchema } from "@bufbuild/protovalidate/gen/buf/validate/valid
 import { Code, ConnectError } from "@connectrpc/connect";
 import { getOrNull } from "#/cli/shared/client";
 import { withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError, errorSummary, internalError, isCLIError } from "#/cli/shared/errors";
+import {
+  CLIError,
+  errorSummary,
+  indentContinuation,
+  internalError,
+  isCLIError,
+} from "#/cli/shared/errors";
 import { plainRedacted } from "#/cli/shared/logger";
 import { readPackageJson } from "#/cli/shared/package-json";
 import { assertDefined } from "#/utils/assert";
@@ -853,7 +859,7 @@ function applyMetadataLabelWrite(
 
 function metadataRecoveryError(applyError: unknown, flushError: unknown): AggregateError {
   const describeCause = (error: unknown) =>
-    isCLIError(error) ? plainRedacted(error.format()) : errorSummary(error);
+    isCLIError(error) ? plainRedacted(error.format()) : indentContinuation(errorSummary(error));
   return withErrorDiagnostics(
     new AggregateError(
       [applyError, flushError],

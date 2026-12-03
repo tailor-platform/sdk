@@ -6,7 +6,7 @@ import { confirmationArgs } from "#/cli/shared/args";
 import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
 import { defineAppCommand } from "#/cli/shared/command";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError, errorSummary } from "#/cli/shared/errors";
+import { CLIError, errorSummary, indentContinuation } from "#/cli/shared/errors";
 import { formatTimestamp } from "#/cli/shared/format";
 import { logger } from "#/cli/shared/logger";
 import { profileNameSchema } from "#/cli/shared/profile-name";
@@ -448,9 +448,7 @@ export const pruneCommand = defineAppCommand({
       }
       for (const { workspace, reason } of partition.unreadable) {
         result.skipped.unreadableExpiry.push(workspace.name);
-        logger.warn(
-          `Keeping ${workspace.name} (${workspace.id}): ${reason.replaceAll("\n", "\n  ")}`,
-        );
+        logger.warn(`Keeping ${workspace.name} (${workspace.id}): ${indentContinuation(reason)}`);
       }
       logger.info(
         `${partition.pending.length} workspace(s) have not expired and ${partition.unset.length} record no expiry; both were kept.`,
@@ -566,7 +564,7 @@ export const pruneCommand = defineAppCommand({
         const summary = errorSummary(error);
         result.failed.push({ workspace, error: summary });
         logger.error(
-          `Failed to delete ${displayName} (${workspace.id}): ${summary.replaceAll("\n", "\n  ")}`,
+          `Failed to delete ${displayName} (${workspace.id}): ${indentContinuation(summary)}`,
         );
       }
     }

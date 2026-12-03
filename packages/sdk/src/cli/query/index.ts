@@ -36,6 +36,7 @@ import { getEditorCommand, openInEditor } from "../shared/editor";
 import {
   CLIError,
   errorSuggestion,
+  indentContinuation,
   internalError,
   isCLIError,
   locatedMessage,
@@ -713,7 +714,7 @@ async function runRepl(
         logger.error(locatedMessage(error));
         const suggestion = errorSuggestion(error);
         if (suggestion) {
-          logger.log(`  ${styles.info("Suggestion:")} ${suggestion}`);
+          logger.log(`  ${styles.info("Suggestion:")} ${indentContinuation(suggestion)}`);
         }
         continue;
       }

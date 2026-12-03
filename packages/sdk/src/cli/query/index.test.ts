@@ -2,6 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { omitUndefined } from "#/utils/omit-undefined";
+import { withErrorDiagnostics } from "../shared/error-diagnostics";
 import { CLIError } from "../shared/errors";
 import { logger } from "../shared/logger";
 import { captureStderr } from "../shared/test-helpers/capture-output";
@@ -855,9 +856,15 @@ describe("query", () => {
     const { executeScript } = await import("../shared/script-executor");
     vi.mocked(executeScript)
       .mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable))
-      .mockRejectedValueOnce(new Error("no suggestion"));
+      .mockRejectedValueOnce(new Error("no suggestion"))
+      .mockRejectedValueOnce(
+        withErrorDiagnostics(new Error("token renewal failed"), {
+          suggestion: "Unlock the keyring.\nOr set TAILOR_PLATFORM_TOKEN.",
+        }),
+      );
     const prompt = vi
       .fn()
+      .mockResolvedValueOnce(['select * from "User";', undefined])
       .mockResolvedValueOnce(['select * from "User";', undefined])
       .mockResolvedValueOnce(['select * from "User";', undefined])
       .mockResolvedValueOnce(["\\q", undefined]);
@@ -869,7 +876,10 @@ describe("query", () => {
     const output = stripAnsi(stderr.output);
     expect(output).toMatch(/\[unavailable\] no route\n {2}Suggestion: Check network connectivity/);
     expect(output).toContain("no suggestion");
-    expect(output.match(/Suggestion:/g)).toHaveLength(1);
+    expect(output).toMatch(
+      /token renewal failed\n {2}Suggestion: Unlock the keyring\.\n {2}Or set TAILOR_PLATFORM_TOKEN\.$/m,
+    );
+    expect(output.match(/Suggestion:/g)).toHaveLength(2);
   });
 });
 

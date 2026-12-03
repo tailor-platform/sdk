@@ -72,13 +72,23 @@ export function formatCommandHint(action: CLIErrorNextAction): string {
 }
 
 /**
+ * Indent each line after the first 2 spaces deeper than the heading the text belongs to.
+ * @param text - Text whose first line follows that heading, or a label under it, on the same line
+ * @param leading - Indent of that heading
+ * @returns The text with its continuation lines indented
+ */
+export function indentContinuation(text: string, leading = 0): string {
+  return text.replaceAll("\n", `\n${" ".repeat(leading + 2)}`);
+}
+
+/**
  * Redact registered secrets, then indent every line after the first.
  * Redacting first keeps the indent from splitting a multi-line secret.
  * @param text - Details or suggestion text
  * @returns Redacted text with its continuation lines indented
  */
 function redactAndIndent(text: string): string {
-  return redactSecrets(text).split("\n").join("\n  ");
+  return indentContinuation(redactSecrets(text));
 }
 
 /**

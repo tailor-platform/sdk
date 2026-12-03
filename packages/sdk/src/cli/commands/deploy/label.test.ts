@@ -924,7 +924,12 @@ describe("withMetadataWriteBatch", () => {
 
     expect(error).toBeInstanceOf(AggregateError);
     expect(error).toHaveProperty("message", expect.stringContaining("tailor deploy --dry-run"));
-    expect(error).toHaveProperty("message", expect.stringContaining("Check network connectivity"));
+    expect(error).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        /\nQueued metadata recovery failed: \[unavailable\] Service unavailable\n {2}Check network connectivity/,
+      ),
+    );
     expect(errorToJson(error).error).toMatchObject({
       code: "DEPLOY_METADATA_RECOVERY_FAILED",
       context: {
