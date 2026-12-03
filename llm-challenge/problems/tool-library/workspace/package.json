@@ -1,0 +1,22 @@
+{
+  "name": "tool-shed",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "tailor generate",
+    "migration:generate": "tailor tailordb migration generate",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tailor-platform/sdk": "file:./tailor-platform-sdk.tgz",
+    "kysely": "0.29.9"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@types/node": "24.12.4",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  },
+  "packageManager": "pnpm@12.24.0"
+}

@@ -119,6 +119,11 @@
       "minimumReleaseAge": "3 days"
     },
     {
+      "description": "Keep llm-challenge baselines and the solver image fixed so runs stay comparable",
+      "matchFileNames": ["llm-challenge/problems/**", "llm-challenge/Containerfile"],
+      "enabled": false
+    },
+    {
       "description": "Group all tailor-platform/actions pins so every generated reference bumps atomically",
       "matchPackageNames": ["tailor-platform/actions"],
       "groupName": "tailor-platform/actions"

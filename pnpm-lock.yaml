@@ -247,12 +247,9 @@ snapshots:
 		"llm-challenge": {
 			"devDependencies": {
 				"@types/node": "26.6.11",
-				"eslint-plugin-zod": "5.4.0",
 				"oxlint": "1.95.0",
 				"tsrs": "0.25.0-ts7.1.0-beta",
-				"tsx": "4.23.15",
 				"typescript": "6.0.3",
-				"vitest": "5.1.2",
 			},
 		},
 

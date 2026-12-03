@@ -1,0 +1,8 @@
+FROM node:24-bookworm@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f
+ARG CLAUDE_CODE_VERSION
+RUN npm install --global --no-fund --no-audit pnpm@12.24.0 "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+RUN mkdir -p /workspace /home/node/out && chown node:node /workspace /home/node/out
+USER node
+ENV DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+RUN git config --global user.name llm-challenge && git config --global user.email llm-challenge@example.invalid && git config --global init.defaultBranch main
+WORKDIR /workspace
