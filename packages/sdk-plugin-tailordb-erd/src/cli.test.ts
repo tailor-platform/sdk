@@ -151,6 +151,7 @@ describe("tailordb-erd CLI JSON errors", () => {
 interface ServeProcess {
   child: ChildProcess;
   url: URL;
+  cwd: string;
   closed: Promise<number | null>;
   stderr: () => string;
 }
@@ -187,7 +188,7 @@ async function startServe(): Promise<ServeProcess> {
     });
     void closed.then(() => reject(new Error(`serve exited before printing its URL\n${stderr}`)));
   });
-  return { child, url, closed, stderr: () => stderr };
+  return { child, url, cwd, closed, stderr: () => stderr };
 }
 
 function getWithHost(url: URL, host: string): Promise<{ status?: number; body: string }> {
@@ -203,18 +204,36 @@ function getWithHost(url: URL, host: string): Promise<{ status?: number; body: s
 
 describe("tailordb-erd serve", () => {
   test(
-    "serves the viewer to its own URL and rejects a request for another host",
+    "serves the viewer to its own URL on any path and rejects a request for another host",
     async () => {
       const serve = await startServe();
 
       const local = await fetch(serve.url);
       expect(local.status).toBe(200);
       expect(local.headers.get("content-type")).toContain("text/html");
+      expect(local.headers.get("cache-control")).toBe("no-cache");
       expect(await local.text()).toContain("<title>TailorDB ERD</title>");
+
+      const unknownPath = await fetch(new URL("/tables/User", serve.url));
+      expect(await unknownPath.text()).toContain("<title>TailorDB ERD</title>");
 
       const rebound = await getWithHost(serve.url, `attacker.example:${serve.url.port}`);
       expect(rebound.status).toBe(403);
       expect(rebound.body).not.toContain("TailorDB ERD");
+    },
+    CLI_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "answers 503 with a retry hint while the ERD build is missing",
+    async () => {
+      const serve = await startServe();
+      rmSync(path.join(serve.cwd, ".tailor/erd"), { recursive: true, force: true });
+
+      const response = await fetch(serve.url);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toBe("ERD build is refreshing. Please retry.");
     },
     CLI_TEST_TIMEOUT_MS,
   );
