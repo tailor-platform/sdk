@@ -12,7 +12,7 @@ import { logBetaWarning } from "#/cli/shared/beta";
 import { defineAppCommand } from "#/cli/shared/command";
 import { configOf } from "#/cli/shared/config-file";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError, formatCommandHint } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { printMutationResult } from "#/cli/shared/mutation-result";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
@@ -26,7 +26,11 @@ import {
   type NamespaceWithMigrations,
 } from "./config";
 import { formatMigrationDiff, hasChanges } from "./diff-calculator";
-import { migrationCommandContext } from "./hints";
+import {
+  formatMigrationGenerateHint,
+  migrationCommandContext,
+  migrationContextArgs,
+} from "./hints";
 import { parseMigrationNumberArg } from "./migration-number";
 import {
   assertLocalMigrationHistory,
@@ -158,7 +162,7 @@ export async function assertMigrationsReproduceLocalTypes(
     { mode: "plain" },
   );
   logger.info(
-    "  - Table definitions changed without a new migration — run 'tailor tailordb migration generate' first.",
+    `  - Table definitions changed without a new migration — run ${formatMigrationGenerateHint(config.path)} first.`,
     { mode: "plain" },
   );
   logger.newline();
@@ -230,15 +234,12 @@ async function sync(options: SyncOptions): Promise<SyncResult> {
 
   const trn = resourceTrn(workspaceId, "tailordb", target.namespace);
   const currentState = await fetchRemoteMigrationState(client, trn);
-  assertNoMigrationInProgress(
-    currentState,
-    target.namespace,
-    migrationCommandContext({
-      configPath: options.configPath,
-      workspaceId,
-      profile: options.profile,
-    }),
-  );
+  const commandContext = migrationCommandContext({
+    configPath: options.configPath,
+    workspaceId,
+    profile: options.profile,
+  });
+  assertNoMigrationInProgress(currentState, target.namespace, commandContext);
   const historyId = snapshot.rebaseline?.historyId;
   const historyOverwrite = assertLocalMigrationHistory({
     state: currentState,
@@ -363,8 +364,12 @@ async function sync(options: SyncOptions): Promise<SyncResult> {
 
   if (targetVersion < latest) {
     logger.newline();
+    const deployHint = formatCommandHint({
+      command: "tailor",
+      args: ["deploy", ...migrationContextArgs(commandContext)],
+    });
     logger.info(
-      `Run 'tailor deploy' to apply migrations ${formatMigrationNumber(
+      `Run ${deployHint} to apply migrations ${formatMigrationNumber(
         targetVersion + 1,
       )}–${formatMigrationNumber(latest)} from the working tree.`,
     );

@@ -1307,7 +1307,12 @@ async function deployInternal(
     if (labelRejections.length > 0) throw applicationLabelLimitError(labelRejections);
 
     const reclaimedRuns = (
-      await reclaimFinishedWorkflowRuns({ client, workspaceId, now: new Date() })
+      await reclaimFinishedWorkflowRuns({
+        client,
+        workspaceId,
+        profile: options?.profile,
+        now: new Date(),
+      })
     )?.removed.length;
     if (reclaimedRuns) {
       logger.info(`Removed the resources of ${reclaimedRuns} finished \`workflow run\` run(s).`);

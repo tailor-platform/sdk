@@ -1,9 +1,9 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { confirmationArgs, workspaceArgs } from "#/cli/shared/args";
+import { confirmationArgs, recoveryContextArgs, workspaceArgs } from "#/cli/shared/args";
 import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError, formatCommandHint } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { printMutationResult } from "#/cli/shared/mutation-result";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
@@ -64,8 +64,18 @@ export const repairCommand = defineAppCommand({
     }
 
     if (repaired.length === 0) {
+      const statusHint = formatCommandHint({
+        command: "tailor",
+        args: [
+          "tailordb",
+          "replication",
+          "status",
+          args.name,
+          ...recoveryContextArgs({ workspaceId, profile: args.profile }),
+        ],
+      });
       logger.info(
-        `No table of replication "${args.name}" was queued by this call. Check \`tailor tailordb replication status ${args.name}\`.`,
+        `No table of replication "${args.name}" was queued by this call. Check ${statusHint}.`,
       );
     } else {
       logger.success(

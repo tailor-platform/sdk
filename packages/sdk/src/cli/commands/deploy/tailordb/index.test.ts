@@ -3135,14 +3135,20 @@ describe("applyTailorDB migration label reconciliation", () => {
       { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
     ];
     const { client } = createMigrationClient({ "sdk-migration": "m0000" });
-    using _stderr = captureStderr();
+    using stderr = captureStderr();
+    const generate =
+      /Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create/;
 
     await expect(
       runValidation(client, {
         ...planResult,
         context: { ...planResult.context, noSchemaCheck: false },
       }),
-    ).rejects.toMatchObject({ code: "MIGRATION_SCHEMA_CHECK_FAILED" });
+    ).rejects.toMatchObject({
+      code: "MIGRATION_SCHEMA_CHECK_FAILED",
+      suggestion: expect.stringMatching(generate),
+    });
+    expect(stderr.output).toMatch(generate);
     const result = await runValidation(client, planResult);
 
     expect(result.pendingMigrations).toEqual([]);

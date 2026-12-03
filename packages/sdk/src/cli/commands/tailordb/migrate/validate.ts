@@ -41,6 +41,7 @@ import {
   type WarningChangeInfo,
 } from "./diff-calculator";
 import {
+  formatMigrationGenerateHint,
   formatMigrationScriptHint,
   migrationCommandContext,
   type MigrationCommandContext,
@@ -288,6 +289,11 @@ function assertMigrationScriptsReady(
   const unreviewed: number[] = [];
   const unacknowledgedWarnings: UnacknowledgedWarningMigration[] = [];
   const scriptPaths: [number, string][] = [];
+  const scriptHints = (migrationNumbers: readonly number[], noScript: boolean): string[] =>
+    migrationNumbers.map(
+      (migrationNumber) =>
+        `  ${formatMigrationScriptHint({ migrationNumber, namespace, configPath, noScript })}`,
+    );
   for (const file of getMigrationFiles(migrationsDir)) {
     if (file.type !== "diff") continue;
     const diff = loadDiff(file.path);
@@ -311,21 +317,23 @@ function assertMigrationScriptsReady(
     throw CLIError({
       code: "MIGRATION_SCRIPT_REQUIRED",
       message: `Migration(s) ${missing.map(formatMigrationNumber).join(", ")} in namespace "${namespace}" require a migration script but have no migrate.ts.`,
-      suggestion:
-        "Add one with 'tailor tailordb migration script <number>', or record that no script is needed with 'tailor tailordb migration script <number> --no-script --reason \"...\"'.",
+      suggestion: [
+        "Add a script:",
+        ...scriptHints(missing, false),
+        "Or record that no script is needed:",
+        ...scriptHints(missing, true),
+      ].join("\n"),
     });
   }
   if (conflicting.length > 0) {
-    const clearCommands = conflicting
-      .map(
-        (migrationNumber) =>
-          `  ${formatMigrationScriptHint({ migrationNumber, namespace, configPath })}`,
-      )
-      .join("\n");
     throw CLIError({
       code: "MIGRATION_SCRIPT_SKIP_CONFLICT",
       message: `Migration(s) ${conflicting.map(formatMigrationNumber).join(", ")} in namespace "${namespace}" have both a --no-script skip acknowledgment and migrate.ts.`,
-      suggestion: `Clear the stale acknowledgment(s):\n${clearCommands}\nOr delete migrate.ts to keep the skip.`,
+      suggestion: [
+        "Clear the stale acknowledgment(s):",
+        ...scriptHints(conflicting, false),
+        "Or delete migrate.ts to keep the skip.",
+      ].join("\n"),
     });
   }
   if (unreviewed.length > 0) {
@@ -771,11 +779,15 @@ async function collectValidationReports(
   };
 }
 
+function logIndented(lines: readonly string[]): void {
+  for (const line of lines) logger.log(line ? `    ${line}` : "");
+}
+
 function printSectionError(label: string, error: SectionError): void {
   const [first, ...rest] = String(error.message).split("\n");
   logger.log(`  ${label}: ${styles.error(first ?? "")}`);
   const details = typeof error.suggestion === "string" ? error.suggestion.split("\n") : [];
-  for (const line of [...rest, ...details]) logger.log(line ? `    ${line}` : "");
+  logIndented([...rest, ...details]);
 }
 
 function printValidationReports(reports: NamespaceValidationReport[]): void {
@@ -785,7 +797,7 @@ function printValidationReports(reports: NamespaceValidationReport[]): void {
 
     if (!report.migrationFiles.valid) {
       logger.log(`  Migration files: ${styles.error("invalid")}`);
-      logger.log(`    ${report.migrationFiles.error}`);
+      logIndented(report.migrationFiles.error?.split("\n") ?? []);
       continue;
     }
     logger.log(`  Migration files: ${styles.success("OK")}`);
@@ -916,11 +928,12 @@ function printResolutionHints(
   reports: NamespaceValidationReport[],
   commandContext: MigrationCommandContext,
 ): void {
+  const generateHint = formatMigrationGenerateHint(commandContext.configPath);
   if (reports.some((r) => r.localSchema?.hasDiff && !r.localSchema.diff)) {
-    logger.info("Run 'tailor tailordb migration generate' to create the initial snapshot.");
+    logger.info(`Run ${generateHint} to create the initial snapshot.`);
   }
   if (reports.some((r) => r.localSchema?.diff)) {
-    logger.info("Run 'tailor tailordb migration generate' to create migration files.");
+    logger.info(`Run ${generateHint} to create migration files.`);
   }
   logRebaselinePendingGuidance(
     reports.filter(hasMissingCheckpoint).map((r) => ({
@@ -939,19 +952,21 @@ function printResolutionHints(
   );
   if (missingAcknowledgments.length > 0) {
     logger.info(
-      "For each migration listed, either add a data migration script with 'tailor tailordb migration script <number>' or record why none is needed:",
+      "For each migration listed, either add a data migration script or record why none is needed:",
     );
     for (const report of missingAcknowledgments) {
       for (const migration of report.warningAcknowledgments?.missing ?? []) {
-        logger.info(
-          `  ${formatMigrationScriptHint({
-            migrationNumber: migration.migrationNumber,
-            namespace: report.namespace,
-            configPath: commandContext.configPath,
-            noScript: true,
-          })}`,
-          { mode: "plain" },
-        );
+        for (const noScript of [false, true]) {
+          logger.info(
+            `  ${formatMigrationScriptHint({
+              migrationNumber: migration.migrationNumber,
+              namespace: report.namespace,
+              configPath: commandContext.configPath,
+              noScript,
+            })}`,
+            { mode: "plain" },
+          );
+        }
       }
     }
   }

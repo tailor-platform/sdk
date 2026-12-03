@@ -307,7 +307,7 @@ describe("migration flow: local definitions that no pending migration includes",
       expect(errorToJson(error).error).toMatchObject({
         code: "MIGRATION_LOCAL_DEFINITIONS_FAILED",
         suggestion: expect.stringMatching(
-          /run `tailor tailordb migration generate --namespace test-ns --config=\S*\/test\/tailor\.config\.ts` to add it/,
+          /run `tailor tailordb migration generate --config=\S*\/test\/tailor\.config\.ts` to add it/,
         ),
         context: { namespace: "test-ns", table: "Post", created: [] },
       });

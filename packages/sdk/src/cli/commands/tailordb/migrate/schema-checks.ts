@@ -20,6 +20,7 @@ import {
 } from "./diff-calculator";
 import {
   formatCheckpointSyncHint,
+  formatMigrationGenerateHint,
   formatNamespaceMigrationHint,
   migrationCommandArgs,
   type MigrationCommandContext,
@@ -834,9 +835,10 @@ export function logRemoteDriftGuidance(
   logger.newline();
   logger.info("To resolve:");
   logger.info(`  - Run ${statusCommand} to compare local vs remote.`, { mode: "plain" });
-  logger.info("  - If remote is correct, update local tables and run 'migration generate'.", {
-    mode: "plain",
-  });
+  logger.info(
+    `  - If remote is correct, update local tables and run ${formatMigrationGenerateHint(context.configPath)}.`,
+    { mode: "plain" },
+  );
   logger.info(
     "  - If local migration history is correct, run 'migration sync <N>' to overwrite remote.",
     { mode: "plain" },
@@ -1092,7 +1094,7 @@ export function formatMigrationCheckResults(results: MigrationCheckResult[]): st
     lines.push(`Namespace: ${result.namespace}`);
 
     if (!result.diff) {
-      lines.push("  No migration snapshot found. Run 'tailor tailordb migration generate' first.");
+      lines.push("  No migration snapshot found.");
     } else {
       lines.push(`  ${formatDiffSummary(result.diff)}`);
       lines.push("");

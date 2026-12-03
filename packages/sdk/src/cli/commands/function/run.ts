@@ -521,6 +521,7 @@ async function runAsync(options: RunAsyncOptions): Promise<void> {
     started = await startFunctionAsyncRun({
       client,
       workspaceId,
+      profile: options.profile,
       runId,
       code: prepared.bundledCode,
       description: `tailor function run --async ${path.basename(options.file)}`,
@@ -535,6 +536,7 @@ async function runAsync(options: RunAsyncOptions): Promise<void> {
     outcome = await awaitFunctionAsyncRun({
       client,
       workspaceId,
+      profile: options.profile,
       started,
       pollInterval: options.pollInterval,
       timeoutMs: options.timeoutMs,

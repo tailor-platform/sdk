@@ -10,6 +10,7 @@ import {
 } from "#/parser/service/tailordb/type-script";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
+  formatMigrationCheckResults,
   buildInProgressSnapshot,
   formatRemoteVerificationResults,
   logRemoteDriftGuidance,
@@ -86,6 +87,10 @@ describe("logRemoteDriftGuidance", () => {
       "  - Run `tailor tailordb migration status --config=custom.config.ts --workspace-id=ws-1 --profile=staging` to compare local vs remote.",
       { mode: "plain" },
     );
+    expect(infoSpy).toHaveBeenCalledWith(
+      "  - If remote is correct, update local tables and run `tailor tailordb migration generate --config=custom.config.ts`.",
+      { mode: "plain" },
+    );
   });
 
   test("lists the ways to resolve the drift", () => {
@@ -94,7 +99,7 @@ describe("logRemoteDriftGuidance", () => {
     const messages = (infoSpy.mock.calls as unknown[][]).map(([message]) => message);
     expect(messages.slice(messages.indexOf("To resolve:") + 1)).toEqual([
       "  - Run `tailor tailordb migration status` to compare local vs remote.",
-      "  - If remote is correct, update local tables and run 'migration generate'.",
+      "  - If remote is correct, update local tables and run `tailor tailordb migration generate`.",
       "  - If local migration history is correct, run 'migration sync <N>' to overwrite remote.",
       "  - If remote already matches another migration, run 'migration sync <N>' with that migration to move only the checkpoint.",
     ]);
@@ -816,5 +821,20 @@ describe("formatRemoteVerificationResults", () => {
     ]);
 
     expect(output).toContain("Remote migration: <unset>");
+  });
+});
+
+describe("formatMigrationCheckResults", () => {
+  test("reports a namespace without a snapshot and leaves the next command to its caller", () => {
+    expect(
+      formatMigrationCheckResults([
+        {
+          namespace: "tailordb",
+          migrationsDir: "migrations",
+          hasDiff: true,
+          diff: undefined,
+        },
+      ]),
+    ).toBe("Namespace: tailordb\n  No migration snapshot found.\n");
   });
 });
