@@ -415,6 +415,25 @@ describe("createStandardSchema", () => {
     expect(schema["~standard"].validate({ start: 1, end: 10 })).toHaveProperty("value");
   });
 
+  test("passes a table-level validate null for fields the row has no value for, and the row's id", () => {
+    const type = db
+      .table("Note", { title: db.string(), memo: db.string({ optional: true }) })
+      .validate(({ newRecord }, issues) => {
+        if (newRecord.memo !== null) issues("memo", "not null");
+        if (typeof newRecord.id !== "string") issues("title", "no id");
+      });
+    const schemaType = t.object({
+      id: t.uuid({ optional: true }),
+      title: t.string(),
+      memo: t.string({ optional: true }),
+    });
+    const schema = createStandardSchema(schemaType, createTailorDBHook(type), type);
+
+    const result = schema["~standard"].validate({ title: "a" });
+
+    expect(result).toEqual({ value: { id: expect.any(String), title: "a", memo: undefined } });
+  });
+
   test("leaves a table-level validate out of it when the table is not given", () => {
     const type = db
       .table("Range", { start: db.int(), end: db.int() })

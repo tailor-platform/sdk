@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { assertParsableExpression } from "#/utils/script-expr";
 import { tailorPrincipalMap } from "./field";
 import { PRINCIPAL_VAR } from "./hook-args-object";
 
@@ -30,6 +31,7 @@ interface ScriptRef {
  */
 export interface ScriptFieldConfig {
   type: string;
+  required?: boolean | undefined;
   array?: boolean | undefined;
   hooks?:
     | {
@@ -48,6 +50,30 @@ export interface TypeScripts {
 }
 
 const key = (name: string) => JSON.stringify(name);
+
+const isNestedType = (config: ScriptFieldConfig): boolean =>
+  config.type === "nested" && config.fields !== undefined;
+
+const HAS = "__has";
+const HAS_DECL = ` const ${HAS} = (o, k) => Object.prototype.hasOwnProperty.call(o, k);`;
+const FILL = "__fill";
+const FILL_DECL = ` const ${FILL} = (r, s) => { const o = Object.assign({}, r); for (const [k, f, a] of s) { let v = Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; if (v === undefined) v = null; else if (f && v !== null) v = a ? (Array.isArray(v) ? v.map((e) => (e == null ? e : ${FILL}(e, f))) : v) : ${FILL}(v, f); Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); } return o; };`;
+
+type RecordShape = [name: string, fields?: RecordShape, array?: boolean][];
+
+function recordShape(fields: Record<string, ScriptFieldConfig>): RecordShape {
+  return Object.entries(fields).map(([name, config]): RecordShape[number] =>
+    isNestedType(config) && config.fields
+      ? [name, recordShape(config.fields), !!config.array]
+      : [name],
+  );
+}
+
+function filledRecordExpr(recordExpr: string, fields: Record<string, ScriptFieldConfig>): string {
+  const shape = recordShape(fields);
+  if (!Object.hasOwn(fields, "id")) shape.unshift(["id"]);
+  return `(${recordExpr} == null ? null : ${FILL}(${recordExpr}, ${JSON.stringify(shape)}))`;
+}
 
 function collectFieldScriptSources(fields: Record<string, ScriptFieldConfig>): [string, unknown][] {
   const entries: [string, unknown][] = [];
@@ -115,9 +141,6 @@ export function extractSourceScriptHash(expr: string): string | undefined {
   const match = expr.match(/\/\/ @sdk-source-hash:([0-9a-f]+)\s*$/);
   return match?.[1];
 }
-
-const isNestedType = (config: ScriptFieldConfig): boolean =>
-  config.type === "nested" && config.fields !== undefined;
 
 function serializeDefault(value: unknown, fieldType: string): string {
   const nowExpression = NOW_EXPRESSIONS.get(fieldType);
@@ -233,6 +256,7 @@ function buildValidateStatements(
 
   for (const [name, config] of Object.entries(fields)) {
     const access = `${accessExpr}[${key(name)}]`;
+    const present = `${HAS}(${accessExpr}, ${key(name)})`;
     const fieldPath = keyPrefix ? `${keyPrefix} + ${key(`.${name}`)}` : key(name);
 
     const validators = (config.validate ?? []).filter((v) => v.script?.expr);
@@ -243,7 +267,9 @@ function buildValidateStatements(
             `{ const __r = (${v.script?.expr}); if (typeof __r === "string") { __errs[${fieldPath}] = __r; } }`,
         )
         .join("\n");
-      statements.push(`{ const _value = ${access};\n${checks}\n}`);
+      // The Platform reports a required field's null itself, after these scripts run.
+      const runs = config.required === false ? present : `${present} && ${access} != null`;
+      statements.push(`if (${runs}) { const _value = ${access};\n${checks}\n}`);
     }
 
     if (isNestedType(config) && config.fields) {
@@ -258,13 +284,13 @@ function buildValidateStatements(
         );
         if (innerParts.length > 0) {
           statements.push(
-            `(${access} || []).forEach((__el, ${indexVar}) => {\n${innerParts.join("\n")}\n});`,
+            `if (${present}) (${access} || []).forEach((__el, ${indexVar}) => {\n${innerParts.join("\n")}\n});`,
           );
         }
       } else {
         const nested = buildValidateStatements(config.fields, access, fieldPath, arrayDepth);
         if (nested.length > 0) {
-          statements.push(`if (${access} != null) {\n${nested.join("\n")}\n}`);
+          statements.push(`if (${present} && ${access} != null) {\n${nested.join("\n")}\n}`);
         }
       }
     }
@@ -279,15 +305,37 @@ function principalDeclIfReferenced(...exprs: (string | undefined)[]): string {
     : "";
 }
 
+function fillDeclIfReferenced(...exprs: string[]): string {
+  return exprs.some((expr) => expr.includes(`${FILL}(`)) ? FILL_DECL : "";
+}
+
 function wrapHook(objectExpr: string): string {
-  return `((_invoker) => { const ${NOW} = new Date();${principalDeclIfReferenced(objectExpr)} return ${objectExpr}; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
+  return `((_invoker) => { const ${NOW} = new Date();${principalDeclIfReferenced(objectExpr)}${fillDeclIfReferenced(objectExpr)} return ${objectExpr}; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
 }
 
 function wrapValidate(statements: string[], typeValidateExpr?: string): string {
   const issuesFn = typeValidateExpr ? " const __issues = (f, m) => { __errs[f] = m; };" : "";
   const principalDecl = principalDeclIfReferenced(typeValidateExpr, ...statements);
+  const hasDecl = statements.length > 0 ? HAS_DECL : "";
   const typeValidateStmt = typeValidateExpr ? ` ${typeValidateExpr};` : "";
-  return `((_invoker) => { const __errs = {};${issuesFn}${principalDecl}\n${statements.join("\n")}${typeValidateStmt}\nreturn __errs; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
+  return `((_invoker) => { const __errs = {};${issuesFn}${principalDecl}${hasDecl}${fillDeclIfReferenced(typeValidateStmt)}\n${statements.join("\n")}${typeValidateStmt}\nreturn __errs; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
+}
+
+/**
+ * Bind `_newRecord` and `_oldRecord` for a table-level validate or update hook
+ * expression to copies holding null for every field the record lacks.
+ * @param expr - Table-level validate or update hook expression
+ * @param fields - Field configurations of the table
+ * @param names - Record variables the expression reads
+ * @returns Expression reading the filled records
+ */
+function withFilledRecords(
+  expr: string,
+  fields: Record<string, ScriptFieldConfig>,
+  names: readonly string[],
+): string {
+  const args = names.map((name) => filledRecordExpr(name, fields));
+  return `((${names.join(", ")}) => ${expr})(${args.join(", ")})`;
 }
 
 interface BuildTypeScriptsOptions {
@@ -328,11 +376,15 @@ export function buildTypeScripts(
       false,
       operation === "update" ? `Object.assign({}, ${OLD_RECORD}, ${INPUT})` : INPUT,
     );
-    const typeLevelExpr = typeHookExpr?.[operation];
+    const rawTypeLevelExpr = typeHookExpr?.[operation];
+    const typeLevelExpr =
+      rawTypeLevelExpr && operation === "update"
+        ? withFilledRecords(rawTypeLevelExpr, fields, [OLD_RECORD])
+        : rawTypeLevelExpr;
     let expr: string | undefined;
     if (perFieldExpr !== null && typeLevelExpr) {
       const principalDecl = principalDeclIfReferenced(perFieldExpr, typeLevelExpr);
-      expr = `((_invoker) => { const ${NOW} = new Date();${principalDecl} const __fl = ${perFieldExpr}; return Object.assign({}, __fl, ((${INPUT}) => ${typeLevelExpr})(Object.assign({}, ${INPUT}, __fl))); })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
+      expr = `((_invoker) => { const ${NOW} = new Date();${principalDecl}${fillDeclIfReferenced(typeLevelExpr)} const __fl = ${perFieldExpr}; return Object.assign({}, __fl, ((${INPUT}) => ${typeLevelExpr})(Object.assign({}, ${INPUT}, __fl))); })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
     } else if (typeLevelExpr) {
       expr = wrapHook(typeLevelExpr);
     } else if (perFieldExpr !== null) {
@@ -340,7 +392,7 @@ export function buildTypeScripts(
     }
 
     if (expr) {
-      hook[operation] = { expr: expr + hashSuffix };
+      hook[operation] = { expr: assertParsableExpression(expr, "table hook") + hashSuffix };
     }
   }
   if (hook.create || hook.update) {
@@ -349,7 +401,11 @@ export function buildTypeScripts(
 
   const statements = buildValidateStatements(fields, NEW_RECORD, "");
   if (statements.length > 0 || typeValidateExpr) {
-    const expr = wrapValidate(statements, typeValidateExpr) + hashSuffix;
+    const filledTypeValidateExpr =
+      typeValidateExpr && withFilledRecords(typeValidateExpr, fields, [NEW_RECORD, OLD_RECORD]);
+    const expr =
+      assertParsableExpression(wrapValidate(statements, filledTypeValidateExpr), "table validate") +
+      hashSuffix;
     result.typeValidate = { create: { expr }, update: { expr } };
   }
 

@@ -601,9 +601,10 @@ export interface TailorDBField<
   /**
    * Add validation functions to the field.
    *
-   * Validators receive `{ value }` and run after hooks and
-   * built-in type validation; they are skipped when built-in validation
-   * fails. For array fields, `value` is the complete array.
+   * Validators receive `{ value }` after hooks. They are not called for an
+   * optional field that has no value (left out on create and never set since),
+   * or for a required field set to `null`, which fails as required instead.
+   * For array fields, `value` is the complete array.
    */
   validate: DBFieldValidateMethod<Defined, Output, Nested>;
 

@@ -308,7 +308,9 @@ describe("buildTypeScripts", () => {
 
     const _newRecord = { items: [{ qty: 1 }] }; // eslint-disable-line
     const fn = () => {}; // eslint-disable-line
-    expect(() => new Function("_newRecord", "fn", `return ${expr}`)(_newRecord, fn)).not.toThrow();
+    expect(() =>
+      new Function("_newRecord", "_oldRecord", "fn", `return ${expr}`)(_newRecord, null, fn),
+    ).not.toThrow();
   });
 
   test.each([
@@ -343,7 +345,7 @@ describe("buildTypeScripts", () => {
     };
 
     const expr = buildTypeScripts(fields).typeValidate?.create?.expr ?? "";
-    expect(expr).toContain('if (_newRecord["address"] != null)');
+    expect(expr).toContain('if (__has(_newRecord, "address") && _newRecord["address"] != null)');
 
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const run = (record: unknown) => new Function("_newRecord", `return ${expr}`)(record);
@@ -616,5 +618,153 @@ describe("buildTypeScripts hash embedding", () => {
     ];
     expect(new Set(hashes).size).toBe(1);
     expect(hashes[0]).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+describe("fields a record has no value for", () => {
+  const runValidate = (
+    type: Parameters<typeof buildTableScripts>[0],
+    newRecord: unknown,
+    oldRecord: unknown = null,
+  ): Record<string, string> => {
+    const expr = buildTableScripts(type).typeValidate?.create?.expr ?? "";
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    return new Function("_newRecord", "_oldRecord", "user", `return ${expr}`)(
+      newRecord,
+      oldRecord,
+      null,
+    );
+  };
+
+  const shortNote = db
+    .string({ optional: true })
+    .validate(({ value }) => (value === null || value.length <= 3 ? undefined : "too long"));
+
+  test("skips an optional field's validators when the record has no value for it", () => {
+    const type = db.table("Item", { note: shortNote });
+
+    expect(runValidate(type, {})).toEqual({});
+    expect(runValidate(type, { note: null })).toEqual({});
+    expect(runValidate(type, { note: "long" })).toEqual({ note: "too long" });
+  });
+
+  test("runs an optional field's validators with null", () => {
+    const type = db.table("Item", {
+      note: db
+        .string({ optional: true })
+        .validate(({ value }) => (value === null ? "null" : undefined)),
+    });
+
+    expect(runValidate(type, {})).toEqual({});
+    expect(runValidate(type, { note: null })).toEqual({ note: "null" });
+  });
+
+  test("skips a required field's validators when its value is null", () => {
+    const type = db.table("Item", {
+      name: db.string().validate(({ value }) => (value.length > 0 ? undefined : "empty")),
+    });
+
+    expect(runValidate(type, { name: null })).toEqual({});
+    expect(runValidate(type, {})).toEqual({});
+    expect(runValidate(type, { name: "" })).toEqual({ name: "empty" });
+  });
+
+  test("skips validators of nested members the record has no value for", () => {
+    const type = db.table("Item", {
+      address: db.object({ zip: shortNote }),
+      lines: db.object({ memo: shortNote }, { array: true }),
+    });
+
+    expect(runValidate(type, { address: {}, lines: [{}, { memo: "long" }] })).toEqual({
+      "lines[1].memo": "too long",
+    });
+  });
+
+  test("does not read a field named after an Object.prototype member from the prototype", () => {
+    const type = db.table("Item", {
+      toString: db
+        .string({ optional: true })
+        .validate(({ value }) =>
+          value === null || typeof value === "string" ? undefined : "not a string",
+        ),
+    });
+
+    expect(runValidate(type, {})).toEqual({});
+  });
+
+  test("passes the table validator null for fields, id, and serial fields the record has no value for", () => {
+    const type = db
+      .table("Item", {
+        note: db.string({ optional: true }),
+        toString: db.string({ optional: true }),
+        seq: db.int().serial({ start: 1 }),
+        address: db.object({ zip: db.string({ optional: true }) }, { optional: true }),
+        lines: db.object({ memo: db.string({ optional: true }) }, { array: true, optional: true }),
+      })
+      .validate(({ newRecord, oldRecord }, issues) => {
+        const seen = [
+          newRecord.note,
+          newRecord.toString,
+          newRecord.id,
+          newRecord.seq,
+          newRecord.address?.zip,
+          newRecord.lines?.[0]?.memo,
+          oldRecord,
+        ];
+        issues("note", seen.map((v) => (v === null ? "null" : typeof v)).join(","));
+      });
+
+    expect(runValidate(type, { address: {}, lines: [{}] })).toEqual({
+      note: "null,null,null,null,null,null,null",
+    });
+    expect(runValidate(type, { address: null })).toEqual({
+      note: "null,null,null,null,undefined,undefined,null",
+    });
+  });
+
+  test("passes the table validator an old record with null for fields it has no value for", () => {
+    const type = db
+      .table("Item", { title: db.string(), note: db.string({ optional: true }) })
+      .validate(({ newRecord, oldRecord }, issues) => {
+        if (newRecord.note === null && oldRecord?.note === null) issues("note", "both null");
+      });
+
+    const stored = { id: "1", title: "t" };
+    expect(runValidate(type, { ...stored, title: "u" }, stored)).toEqual({ note: "both null" });
+  });
+
+  test("lets a table validator require an optional field that a create leaves out", () => {
+    const type = db
+      .table("Item", { note: db.string({ optional: true }) })
+      .validate(({ newRecord }, issues) => {
+        if (newRecord.note === null) issues("note", "required");
+      });
+
+    expect(runValidate(type, {})).toEqual({ note: "required" });
+  });
+
+  test("passes the table update hook an old record with null for fields it has no value for", () => {
+    const type = db
+      .table("Item", { title: db.string(), note: db.string({ optional: true }) })
+      .hooks({ update: ({ oldRecord }) => ({ title: oldRecord.note === null ? "none" : "some" }) });
+
+    const expr = buildTableScripts(type).typeHook?.update?.expr ?? "";
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const updated = new Function("_input", "_oldRecord", "user", `return ${expr}`)(
+      {},
+      { id: "1", title: "t" },
+      null,
+    );
+    expect(updated).toEqual({ title: "none" });
+  });
+
+  test("leaves the record that field validators read unfilled", () => {
+    const type = db
+      .table("Item", { title: db.string(), note: shortNote })
+      .validate(({ newRecord }, issues) => {
+        if (newRecord.note === null) issues("title", "note is null");
+      });
+
+    expect(runValidate(type, { title: "t" })).toEqual({ title: "note is null" });
   });
 });

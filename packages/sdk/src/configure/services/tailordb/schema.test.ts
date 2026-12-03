@@ -1191,6 +1191,22 @@ describe("TailorDBType type-level validate (function form) tests", () => {
       }
     });
   });
+
+  test("table-level validate types id and serial fields as nullable until oldRecord shows an update", () => {
+    db.table("Test", {
+      name: db.string(),
+      seq: db.int().serial({ start: 1 }),
+    }).validate(({ newRecord, oldRecord }) => {
+      expectTypeOf(newRecord.name).toEqualTypeOf<string>();
+      expectTypeOf(newRecord.id).toEqualTypeOf<string | null>();
+      expectTypeOf(newRecord.seq).toEqualTypeOf<number | null>();
+      if (oldRecord !== null) {
+        expectTypeOf(newRecord.id).toEqualTypeOf<string>();
+        expectTypeOf(newRecord.seq).toEqualTypeOf<number>();
+        expectTypeOf(oldRecord.seq).toEqualTypeOf<number>();
+      }
+    });
+  });
 });
 
 describe("db.object tests", () => {
