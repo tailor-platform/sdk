@@ -2,7 +2,12 @@ import { describe, expectTypeOf, expect, test } from "vitest";
 import { db } from "#/configure/services/tailordb/schema";
 import { t } from "#/configure/types/type";
 import { brandValue } from "#/utils/brand";
-import { AuthConfigSchema, AuthInvokerSchema, OAuth2ClientSchema } from "./schema";
+import {
+  AuthConfigSchema,
+  AuthInvokerSchema,
+  BuiltinIdPSchema,
+  OAuth2ClientSchema,
+} from "./schema";
 import type { AuthServiceInput } from "#/configure/services/auth/types";
 import type { TailorDBInstance } from "#/configure/services/tailordb/types";
 import type { OptionalKeysOf } from "type-fest";
@@ -620,5 +625,64 @@ describe("AuthInvokerSchema", () => {
     { namespace: "other-auth", machineUserName: "" },
   ])("rejects the object form $namespace / $machineUserName", (invoker) => {
     expect(AuthInvokerSchema.safeParse(invoker).success).toBe(false);
+  });
+});
+
+describe("OAuth2ClientSchema reports each client rule at the setting it is about", () => {
+  test.each([
+    [
+      { clientType: "browser", requireDpop: true },
+      { path: ["requireDpop"], message: "requireDpop cannot be set to true for browser clients" },
+    ],
+    [
+      { refreshTokenLifetimeSeconds: 604801 },
+      {
+        path: ["refreshTokenIdleLifetimeSeconds"],
+        message:
+          "refreshTokenLifetimeSeconds above 7 days requires refreshTokenIdleLifetimeSeconds",
+      },
+    ],
+    [
+      { refreshTokenIdleLifetimeSeconds: 604801 },
+      {
+        path: ["refreshTokenIdleLifetimeSeconds"],
+        message:
+          "refreshTokenIdleLifetimeSeconds must be less than or equal to refreshTokenLifetimeSeconds (604800 seconds when not set)",
+      },
+    ],
+    [
+      { refreshTokenIdleLifetimeSeconds: 3600 },
+      {
+        path: ["refreshTokenIdleLifetimeSeconds"],
+        message:
+          "refreshTokenIdleLifetimeSeconds must be greater than or equal to accessTokenLifetimeSeconds (86400 seconds when not set)",
+      },
+    ],
+  ])("%o", (client, issue) => {
+    const result = OAuth2ClientSchema.safeParse({
+      redirectURIs: ["https://example.com/callback"],
+      ...client,
+    });
+
+    expect(result.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual([issue]);
+  });
+});
+
+describe("BuiltinIdPSchema", () => {
+  test("rejects a client name the IdP cannot look up", () => {
+    const result = BuiltinIdPSchema.safeParse({
+      name: "corp-idp",
+      kind: "BuiltInIdP",
+      namespace: "corp-idp",
+      clientName: "Web_Client",
+    });
+
+    expect(result.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual([
+      {
+        path: ["clientName"],
+        message:
+          "must be 3-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit",
+      },
+    ]);
   });
 });

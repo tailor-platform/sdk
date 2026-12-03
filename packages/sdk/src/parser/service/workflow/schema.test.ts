@@ -62,6 +62,12 @@ describe("ExecutionPolicyKeySchema (Phase 3 grammar)", () => {
   ])("%s → %s", (input, expected) => {
     expect(ExecutionPolicyKeySchema.safeParse(input).success).toBe(expected);
   });
+
+  test("states the key rule in words", () => {
+    expect(ExecutionPolicyKeySchema.safeParse("Foo").error?.issues[0]?.message).toBe(
+      "must be 2-64 lowercase letters, digits, or _ : . -, starting with a letter or digit and ending with a letter, a digit, or a trailing *",
+    );
+  });
 });
 
 describe("WorkflowJobFunctionExecutionPolicySchema", () => {
@@ -165,6 +171,14 @@ describe("RetryPolicySchema", () => {
       "a backoff multiplier below 1",
       { backoffMultiplier: 0.5 },
       { path: ["backoffMultiplier"], message: "must be greater than or equal to 1" },
+    ],
+    [
+      "negative retries",
+      { maxRetries: -1 },
+      {
+        path: ["maxRetries"],
+        message: "must be greater than or equal to 0 and less than or equal to 10",
+      },
     ],
     [
       "0 retries, which the Platform stores as no retry policy",

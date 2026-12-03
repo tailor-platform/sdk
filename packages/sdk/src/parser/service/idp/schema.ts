@@ -184,8 +184,7 @@ export const IdPUserAuthPolicySchema = z
     });
   });
 
-const emailFieldSchema = (field: DescField) =>
-  withRequestFieldRules(z.string(), [CreateIdPServiceRequestSchema.field.emailConfig, field]);
+const emailFieldSchema = (field: DescField) => withRequestFieldRules(z.string(), [field]);
 
 export const IdPEmailConfigSchema = z
   .strictObject({

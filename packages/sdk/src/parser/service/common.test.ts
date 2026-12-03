@@ -30,6 +30,7 @@ describe("static website origin placeholders", () => {
   test.each([
     ["my-frontend:url", "my-frontend"],
     ["My_Frontend:url", undefined],
+    ["my-frontend", undefined],
     ["https://app.example.com", undefined],
   ])("%s names %s", (origin, name) => {
     expect(staticWebsitePlaceholderName(origin)).toBe(name);

@@ -131,7 +131,6 @@ function lifetime(seconds: number | undefined) {
 }
 
 const OAUTH2_CLIENT_CONFIG_KEYS: Readonly<Record<string, string>> = {
-  redirectUris: "redirectURIs",
   accessTokenLifetime: "accessTokenLifetimeSeconds",
   refreshTokenLifetime: "refreshTokenLifetimeSeconds",
   refreshTokenIdleLifetime: "refreshTokenIdleLifetimeSeconds",

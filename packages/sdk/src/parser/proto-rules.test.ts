@@ -1,5 +1,7 @@
 import { CreateApplicationRequestSchema } from "@tailor-platform/tailor-proto/application_pb";
 import { SetMetadataRequestSchema } from "@tailor-platform/tailor-proto/metadata_pb";
+import { CreateTailorDBReplicationRequestSchema } from "@tailor-platform/tailor-proto/tailordb_pb";
+import { TailorDBReplicationSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { CreateWorkflowRequestSchema } from "@tailor-platform/tailor-proto/workflow_pb";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
@@ -27,6 +29,15 @@ describe("requestFieldViolations", () => {
     expect(requestFieldViolations(LABELS, { key: "1value" })).toEqual([
       expect.objectContaining({ forKey: false, path: ["key"] }),
     ]);
+  });
+
+  test("leaves out the rules of the other fields of a nested message", () => {
+    const tablePrefix = [
+      CreateTailorDBReplicationRequestSchema.field.replication,
+      TailorDBReplicationSchema.field.tablePrefix,
+    ] as const;
+
+    expect(requestFieldViolations(tablePrefix, "events_")).toEqual([]);
   });
 
   test("reports a nested message's field and message rules below the field", () => {

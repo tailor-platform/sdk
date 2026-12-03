@@ -127,7 +127,9 @@ describe("AppConfigSchema", () => {
         throw new Error("Expected AppConfigSchema parsing to fail");
       }
       expect(result.error.issues[0]?.path).toEqual(["metadata", key]);
-      expect(result.error.issues[0]?.message).toContain("^[a-z][a-z0-9_-]{0,62}$");
+      expect(result.error.issues[0]?.message).toBe(
+        "'metadata' key does not match regex pattern `^[a-z][a-z0-9_-]{0,62}$`",
+      );
     });
 
     test("rejects keys reserved for the SDK", () => {
@@ -152,7 +154,26 @@ describe("AppConfigSchema", () => {
         throw new Error("Expected AppConfigSchema parsing to fail");
       }
       expect(result.error.issues[0]?.path).toEqual(["metadata", "erp-kit-version"]);
-      expect(result.error.issues[0]?.message).toContain("^$|^[a-z][a-z0-9_-]{0,62}$");
+      expect(result.error.issues[0]?.message).toBe(
+        "'metadata' value does not match regex pattern `^$|^[a-z][a-z0-9_-]{0,62}$`",
+      );
+    });
+
+    test("reports only the key rule for an invalid key with the reserved prefix", () => {
+      const result = parseMetadata({ "sdk-Bad": "ok" });
+
+      expect(result.error?.issues.map(({ message }) => message)).toEqual([
+        "'metadata' key does not match regex pattern `^[a-z][a-z0-9_-]{0,62}$`",
+      ]);
+    });
+
+    test("reports both an invalid value and the reserved prefix of its key", () => {
+      const result = parseMetadata({ "sdk-version": "1.2.3" });
+
+      expect(result.error?.issues.map(({ message }) => message)).toEqual([
+        "'metadata' value does not match regex pattern `^$|^[a-z][a-z0-9_-]{0,62}$`",
+        "'metadata' keys starting with 'sdk-' are reserved for the SDK.",
+      ]);
     });
 
     test("rejects non-string values", () => {

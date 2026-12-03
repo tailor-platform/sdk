@@ -110,12 +110,10 @@ const applicationNameSchema = withRequestFieldRules(z.string(), APPLICATION_NAME
 // A defineConfig() application owns its resources, and deploy looks them up and labels them by its name.
 const labelledApplicationNameSchema = applicationNameSchema.superRefine((name, ctx) => {
   for (const violation of requestFieldViolations(LABELS, { name })) {
-    if (!violation.forKey) {
-      ctx.addIssue({
-        code: "custom",
-        message: `${describeViolation(violation)}, as deploy labels the application's resources with the name`,
-      });
-    }
+    ctx.addIssue({
+      code: "custom",
+      message: `${describeViolation(violation)}, as deploy labels the application's resources with the name`,
+    });
   }
 });
 

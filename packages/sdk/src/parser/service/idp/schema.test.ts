@@ -1121,3 +1121,44 @@ describe("IdPUserAuthPolicySchema against the Platform's rules", () => {
     },
   );
 });
+
+describe("IdPUserAuthPolicySchema reports each policy rule at the setting it is about", () => {
+  test.each([
+    [
+      { allowedEmailDomains: ["*"], passwordMinLength: 20, passwordMaxLength: 10 },
+      ["passwordMinLength"],
+    ],
+    [
+      { useNonEmailIdentifier: true, allowedEmailDomains: ["example.com"] },
+      ["allowedEmailDomains"],
+    ],
+    [{ allowedEmailDomains: ["*", "example.com"] }, ["allowedEmailDomains"]],
+    [
+      { useNonEmailIdentifier: true, allowGoogleOauth: true },
+      ["allowGoogleOauth", "allowGoogleOauth"],
+    ],
+    [{ allowGoogleOauth: true }, ["allowGoogleOauth"]],
+    [
+      { useNonEmailIdentifier: true, allowMicrosoftOauth: true, disablePasswordAuth: true },
+      ["allowMicrosoftOauth", "allowMicrosoftOauth"],
+    ],
+    [{ allowedEmailDomains: ["*"], allowMicrosoftOauth: true }, ["allowMicrosoftOauth"]],
+    [{ allowedEmailDomains: ["*"], disablePasswordAuth: true }, ["disablePasswordAuth"]],
+    [
+      {
+        allowedEmailDomains: ["*"],
+        disablePasswordAuth: true,
+        allowGoogleOauth: true,
+        allowSelfPasswordReset: true,
+      },
+      ["disablePasswordAuth"],
+    ],
+    [{ allowedEmailDomains: ["*"], requireMfa: true }, ["requireMfa"]],
+    [{ allowedEmailDomains: ["*"], enableMfa: true }, ["enableMfa"]],
+    [{ allowedEmailDomains: ["*"], passwordMinLength: -1 }, ["passwordMinLength"]],
+  ])("%o → %o", (policy, keys) => {
+    const issues = IdPUserAuthPolicySchema.safeParse(policy).error?.issues ?? [];
+
+    expect(issues.map(({ path }) => path)).toEqual(keys.map((key) => [key]));
+  });
+});

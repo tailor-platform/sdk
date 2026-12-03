@@ -26,7 +26,6 @@ const durationSchema = z.templateLiteral([z.number().int().positive(), z.enum(DU
 
 const RETRY_POLICY_RULE_KEYS: Readonly<Record<string, string>> = {
   backoff_consistency: "initialBackoff",
-  initial_backoff_required: "initialBackoff",
 };
 
 export const RetryPolicySchema = z
