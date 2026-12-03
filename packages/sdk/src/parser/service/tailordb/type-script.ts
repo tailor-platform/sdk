@@ -59,7 +59,8 @@ const isNestedType = (
 const HAS = "__has";
 const HAS_DECL = ` const ${HAS} = (o, k) => Object.prototype.hasOwnProperty.call(o, k);`;
 const FILL = "__fill";
-const FILL_DECL = ` const ${FILL} = (r, s) => { const o = Object.assign({}, r); for (const [k, f, a] of s) { let v = Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; if (v === undefined) v = null; else if (f && v !== null) v = a ? (Array.isArray(v) ? v.map((e) => (e == null ? e : ${FILL}(e, f))) : v) : ${FILL}(v, f); Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); } return o; };`;
+const FILL_FN = `function ${FILL}(r, s) { const o = Object.assign({}, r); for (const [k, f, a] of s) { let v = Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; if (v === undefined) v = null; else if (f && v !== null) v = a ? (Array.isArray(v) ? v.map((e) => (e == null ? e : ${FILL}(e, f))) : v) : ${FILL}(v, f); Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true }); } return o; }`;
+const SHAPE = "__shape";
 
 type RecordShape = [name: string, fields?: RecordShape, array?: boolean][];
 
@@ -67,11 +68,6 @@ function recordShape(fields: Record<string, ScriptFieldConfig>): RecordShape {
   return Object.entries(fields).map(([name, config]): RecordShape[number] =>
     isNestedType(config) ? [name, recordShape(config.fields), !!config.array] : [name],
   );
-}
-
-function filledRecordExpr(recordExpr: string, fields: Record<string, ScriptFieldConfig>): string {
-  const shape = JSON.stringify(recordShape(fields));
-  return `(${recordExpr} == null ? null : ${FILL}(${recordExpr}, ${shape}))`;
 }
 
 function collectFieldScriptSources(fields: Record<string, ScriptFieldConfig>): [string, unknown][] {
@@ -304,12 +300,8 @@ function principalDeclIfReferenced(...exprs: (string | undefined)[]): string {
     : "";
 }
 
-function fillDeclIfReferenced(...exprs: string[]): string {
-  return exprs.some((expr) => expr.includes(`${FILL}(`)) ? FILL_DECL : "";
-}
-
 function wrapHook(objectExpr: string): string {
-  return `((_invoker) => { const ${NOW} = new Date();${principalDeclIfReferenced(objectExpr)}${fillDeclIfReferenced(objectExpr)} return ${objectExpr}; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
+  return `((_invoker) => { const ${NOW} = new Date();${principalDeclIfReferenced(objectExpr)} return ${objectExpr}; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
 }
 
 function wrapValidate(statements: string[], typeValidateExpr?: string): string {
@@ -317,7 +309,7 @@ function wrapValidate(statements: string[], typeValidateExpr?: string): string {
   const principalDecl = principalDeclIfReferenced(typeValidateExpr, ...statements);
   const hasDecl = statements.length > 0 ? HAS_DECL : "";
   const typeValidateStmt = typeValidateExpr ? ` ${typeValidateExpr};` : "";
-  return `((_invoker) => { const __errs = {};${issuesFn}${principalDecl}${hasDecl}${fillDeclIfReferenced(typeValidateStmt)}\n${statements.join("\n")}${typeValidateStmt}\nreturn __errs; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
+  return `((_invoker) => { const __errs = {};${issuesFn}${principalDecl}${hasDecl}\n${statements.join("\n")}${typeValidateStmt}\nreturn __errs; })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
 }
 
 /**
@@ -333,8 +325,9 @@ function withFilledRecords(
   fields: Record<string, ScriptFieldConfig>,
   names: readonly string[],
 ): string {
-  const args = names.map((name) => filledRecordExpr(name, fields));
-  return `((${names.join(", ")}) => ${expr})(${args.join(", ")})`;
+  const shape = JSON.stringify(recordShape(fields));
+  const args = names.map((name) => `${name} == null ? null : ${FILL}(${name}, ${SHAPE})`);
+  return `((${FILL}, ${SHAPE}) => ((${names.join(", ")}) => ${expr})(${args.join(", ")}))(${FILL_FN}, ${shape})`;
 }
 
 interface BuildTypeScriptsOptions {
@@ -383,7 +376,7 @@ export function buildTypeScripts(
     let expr: string | undefined;
     if (perFieldExpr !== null && typeLevelExpr) {
       const principalDecl = principalDeclIfReferenced(perFieldExpr, typeLevelExpr);
-      expr = `((_invoker) => { const ${NOW} = new Date();${principalDecl}${fillDeclIfReferenced(typeLevelExpr)} const __fl = ${perFieldExpr}; return Object.assign({}, __fl, ((${INPUT}) => ${typeLevelExpr})(Object.assign({}, ${INPUT}, __fl))); })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
+      expr = `((_invoker) => { const ${NOW} = new Date();${principalDecl} const __fl = ${perFieldExpr}; return Object.assign({}, __fl, ((${INPUT}) => ${typeLevelExpr})(Object.assign({}, ${INPUT}, __fl))); })(typeof _invoker !== "undefined" ? _invoker : undefined)`;
     } else if (typeLevelExpr) {
       expr = wrapHook(typeLevelExpr);
     } else if (perFieldExpr !== null) {

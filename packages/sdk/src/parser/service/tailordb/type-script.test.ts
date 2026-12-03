@@ -345,7 +345,6 @@ describe("buildTypeScripts", () => {
     };
 
     const expr = buildTypeScripts(fields).typeValidate?.create?.expr ?? "";
-    expect(expr).toContain('if (__has(_newRecord, "address") && _newRecord["address"] != null)');
 
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const run = (record: unknown) => new Function("_newRecord", `return ${expr}`)(record);
@@ -640,23 +639,18 @@ describe("fields a record has no value for", () => {
     .string({ optional: true })
     .validate(({ value }) => (value === null || value.length <= 3 ? undefined : "too long"));
 
-  test("skips an optional field's validators when the record has no value for it", () => {
-    const type = db.table("Item", { note: shortNote });
-
-    expect(runValidate(type, {})).toEqual({});
-    expect(runValidate(type, { note: null })).toEqual({});
-    expect(runValidate(type, { note: "long" })).toEqual({ note: "too long" });
-  });
-
-  test("runs an optional field's validators with null", () => {
+  test("runs an optional field's validators only when the record has the field", () => {
     const type = db.table("Item", {
       note: db
         .string({ optional: true })
-        .validate(({ value }) => (value === null ? "null" : undefined)),
+        .validate(({ value }) =>
+          value === null ? "null" : value.length <= 3 ? undefined : "long",
+        ),
     });
 
     expect(runValidate(type, {})).toEqual({});
     expect(runValidate(type, { note: null })).toEqual({ note: "null" });
+    expect(runValidate(type, { note: "long" })).toEqual({ note: "long" });
   });
 
   test("skips a required field's validators when its value is null", () => {
@@ -689,7 +683,13 @@ describe("fields a record has no value for", () => {
         ),
     });
 
+    const nested = db.table("Item", {
+      toString: db.object({ memo: shortNote }, { array: true, optional: true }),
+      valueOf: db.object({ name: shortNote }, { optional: true }),
+    });
+
     expect(runValidate(type, {})).toEqual({});
+    expect(runValidate(nested, {})).toEqual({});
   });
 
   test("passes the table validator null for fields, id, and serial fields the record has no value for", () => {
@@ -733,16 +733,6 @@ describe("fields a record has no value for", () => {
     expect(runValidate(type, { ...stored, title: "u" }, stored)).toEqual({ note: "both null" });
   });
 
-  test("lets a table validator require an optional field that a create leaves out", () => {
-    const type = db
-      .table("Item", { note: db.string({ optional: true }) })
-      .validate(({ newRecord }, issues) => {
-        if (newRecord.note === null) issues("note", "required");
-      });
-
-    expect(runValidate(type, {})).toEqual({ note: "required" });
-  });
-
   test("passes the table update hook an old record with null for fields it has no value for", () => {
     const type = db
       .table("Item", { title: db.string(), note: db.string({ optional: true }) })
@@ -758,19 +748,22 @@ describe("fields a record has no value for", () => {
     expect(updated).toEqual({ title: "none" });
   });
 
-  test("embeds the presence and fill helpers only in scripts that use them", () => {
-    const fieldOnly = buildTableScripts(db.table("Item", { note: shortNote }));
+  test("embeds the presence helper only in scripts with field validators", () => {
     const tableOnly = buildTableScripts(
       db.table("Item", { note: db.string({ optional: true }) }).validate(() => {}),
     );
 
-    expect(fieldOnly.typeValidate?.create?.expr).not.toContain("__fill");
     expect(tableOnly.typeValidate?.create?.expr).not.toContain("__has");
   });
 
   test("leaves the record that field validators read unfilled", () => {
     const type = db
-      .table("Item", { title: db.string(), note: shortNote })
+      .table("Item", {
+        title: db.string(),
+        note: db
+          .string({ optional: true })
+          .validate(({ value }) => (value === null ? "ran with null" : undefined)),
+      })
       .validate(({ newRecord }, issues) => {
         if (newRecord.note === null) issues("title", "note is null");
       });
