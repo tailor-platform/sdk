@@ -72,13 +72,23 @@ export function formatCommandHint(action: CLIErrorNextAction): string {
 }
 
 /**
+ * Indent each line after the first 2 spaces deeper than the heading the text belongs to.
+ * @param text - Text whose first line follows that heading, or a label under it, on the same line
+ * @param leading - Indent of that heading
+ * @returns The text with its continuation lines indented
+ */
+export function indentContinuation(text: string, leading = 0): string {
+  return text.replaceAll("\n", `\n${" ".repeat(leading + 2)}`);
+}
+
+/**
  * Redact registered secrets, then indent every line after the first.
  * Redacting first keeps the indent from splitting a multi-line secret.
  * @param text - Details or suggestion text
  * @returns Redacted text with its continuation lines indented
  */
 function redactAndIndent(text: string): string {
-  return redactSecrets(text).split("\n").join("\n  ");
+  return indentContinuation(redactSecrets(text));
 }
 
 /**
@@ -187,17 +197,31 @@ export function locatedMessage(error: Error): string {
 }
 
 /**
+ * Read the recovery guidance shown with a failure.
+ * @param error - Failure being rendered
+ * @returns The suggestion of a CLI error, or the one known for any other error
+ */
+export function errorSuggestion(error: Error): string | undefined {
+  if (isCLIError(error)) return error.suggestion;
+  return getErrorDiagnostics(error).suggestion ?? typeOnlyImportHint(error);
+}
+
+/**
  * Summarize a failure as plain text for reports that carry a single error string.
- * CLI errors contribute their details and suggestion so the remediation survives.
+ * Details and suggestion are kept so the remediation survives.
  * @param error - Failure to summarize
  * @returns Message, after the source location the failure points at, followed by
  * any details and suggestion, one per line
  */
 export function errorSummary(error: unknown): string {
-  if (isCLIError(error)) {
-    return [locatedMessage(error), error.details, error.suggestion].filter(Boolean).join("\n");
-  }
-  return error instanceof Error ? locatedMessage(error) : String(error);
+  if (!(error instanceof Error)) return String(error);
+  return [
+    locatedMessage(error),
+    isCLIError(error) ? error.details : undefined,
+    errorSuggestion(error),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**

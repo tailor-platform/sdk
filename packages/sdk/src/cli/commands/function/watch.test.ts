@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { watch } from "chokidar";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -232,6 +233,7 @@ describe("startFunctionRunWatch", () => {
         new RegExp(`^${TIMESTAMP} {12}\\[ERROR\\] \\w+ boom$`, "m"),
       ),
     );
+    expect(stripAnsi(stderr.output)).not.toContain("Suggestion:");
     watcher.emit("change", fnPath);
 
     await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("<--  [OK]"));
@@ -286,6 +288,35 @@ describe("startFunctionRunWatch", () => {
       new RegExp(`^${TIMESTAMP} {12}\\[ERROR\\] Multiple workflow jobs found\\.$`, "m"),
     );
     expect(output).toMatch(/^ {2}Available jobs:$/m);
+  });
+
+  test("prints a thrown value that is not an Error line by line", async () => {
+    using stderr = captureStderr();
+    vi.mocked(detectFunctionType).mockRejectedValueOnce("first\nsecond");
+
+    await start();
+
+    await vi.waitFor(() =>
+      expect(stripAnsi(stderr.output)).toMatch(/\[ERROR\] first\n {2}second$/m),
+    );
+  });
+
+  test("prints the suggestion of an RPC failure under its [ERROR] line", async () => {
+    using stderr = captureStderr();
+    vi.mocked(executeScriptReportingStart).mockRejectedValueOnce(
+      new ConnectError("invalid token", Code.Unauthenticated),
+    );
+
+    await start();
+
+    await vi.waitFor(() =>
+      expect(stripAnsi(stderr.output)).toMatch(
+        /^ {2}Suggestion: Check the active token and profile with `tailor auth status`/m,
+      ),
+    );
+    expect(stripAnsi(stderr.output)).toMatch(
+      new RegExp(`^${TIMESTAMP} {12}\\[ERROR\\] \\[unauthenticated\\] invalid token$`, "m"),
+    );
   });
 
   test("watches the function file, the argument file, and the files any bundle read", async () => {

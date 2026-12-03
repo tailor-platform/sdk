@@ -6,7 +6,7 @@ import { isEmptyObject } from "es-toolkit";
 import * as path from "pathe";
 import { getDistDir } from "#/cli/shared/dist-dir";
 import { errorToJson, serializeError } from "#/cli/shared/error-json";
-import { errorSummary, isCLIError, locatedMessage } from "#/cli/shared/errors";
+import { errorSuggestion, isCLIError, locatedMessage } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
 import {
@@ -138,11 +138,12 @@ function printFinished(
 }
 
 function failureLines(error: unknown): string[] {
-  if (!isCLIError(error)) return errorSummary(error).split("\n");
+  if (!(error instanceof Error)) return String(error).split("\n");
+  const suggestion = errorSuggestion(error);
   return [
     locatedMessage(error),
-    error.details,
-    error.suggestion && `${styles.info("Suggestion:")} ${error.suggestion}`,
+    isCLIError(error) ? error.details : undefined,
+    suggestion && `${styles.info("Suggestion:")} ${suggestion}`,
   ]
     .filter((part): part is string => Boolean(part))
     .flatMap((part) => part.split("\n"));

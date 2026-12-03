@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { getErrorDiagnostics } from "./error-diagnostics";
-import { isCLIError, locatedMessage, typeOnlyImportHint, type CLIErrorNextAction } from "./errors";
+import { errorSuggestion, isCLIError, locatedMessage, type CLIErrorNextAction } from "./errors";
 import { plainRedacted, redactSecrets } from "./logger";
 import type { Jsonifiable } from "type-fest";
 
@@ -129,7 +129,7 @@ function baseErrorEnvelope(error: unknown, options?: ErrorToJsonOptions): ErrorE
     };
   }
   if (error instanceof Error) {
-    const suggestion = typeOnlyImportHint(error);
+    const suggestion = errorSuggestion(error);
     return {
       error: {
         code: error.name === "CIPromptError" ? "INTERACTIVE_PROMPT_REQUIRED" : "UNEXPECTED_ERROR",

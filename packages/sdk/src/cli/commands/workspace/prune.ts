@@ -6,7 +6,7 @@ import { confirmationArgs } from "#/cli/shared/args";
 import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
 import { defineAppCommand } from "#/cli/shared/command";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError, errorSummary, indentContinuation } from "#/cli/shared/errors";
 import { formatTimestamp } from "#/cli/shared/format";
 import { logger } from "#/cli/shared/logger";
 import { profileNameSchema } from "#/cli/shared/profile-name";
@@ -194,7 +194,7 @@ async function partitionByExpiry(
   const partition: ExpiryPartition = { expired: [], pending: [], unset: [], unreadable: [] };
   for (const { workspace, result } of results) {
     if ("error" in result) {
-      partition.unreadable.push({ workspace, reason: result.error.message });
+      partition.unreadable.push({ workspace, reason: errorSummary(result.error) });
       continue;
     }
     recordExpiryState(partition, workspace, result.expiry);
@@ -448,7 +448,7 @@ export const pruneCommand = defineAppCommand({
       }
       for (const { workspace, reason } of partition.unreadable) {
         result.skipped.unreadableExpiry.push(workspace.name);
-        logger.warn(`Keeping ${workspace.name} (${workspace.id}): ${reason}`);
+        logger.warn(`Keeping ${workspace.name} (${workspace.id}): ${indentContinuation(reason)}`);
       }
       logger.info(
         `${partition.pending.length} workspace(s) have not expired and ${partition.unset.length} record no expiry; both were kept.`,
@@ -561,9 +561,11 @@ export const pruneCommand = defineAppCommand({
           logger.info(`${displayName} (${workspace.id}) was already deleted.`);
           continue;
         }
-        const message = error instanceof Error ? error.message : String(error);
-        result.failed.push({ workspace, error: message });
-        logger.error(`Failed to delete ${displayName} (${workspace.id}): ${message}`);
+        const summary = errorSummary(error);
+        result.failed.push({ workspace, error: summary });
+        logger.error(
+          `Failed to delete ${displayName} (${workspace.id}): ${indentContinuation(summary)}`,
+        );
       }
     }
 

@@ -33,8 +33,15 @@ import {
 } from "../shared/config-loader";
 import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "../shared/context";
 import { getEditorCommand, openInEditor } from "../shared/editor";
-import { CLIError, internalError, isCLIError } from "../shared/errors";
-import { logger } from "../shared/logger";
+import {
+  CLIError,
+  errorSuggestion,
+  indentContinuation,
+  internalError,
+  isCLIError,
+  locatedMessage,
+} from "../shared/errors";
+import { logger, styles } from "../shared/logger";
 import { parseMachineUserRef, resolveMachineUser } from "../shared/machine-user";
 import { parseBoolean } from "../shared/parse-boolean";
 import { parseOptions } from "../shared/parse-options";
@@ -704,7 +711,11 @@ async function runRepl(
         continue;
       }
       if (error instanceof Error) {
-        logger.error(error.message);
+        logger.error(locatedMessage(error));
+        const suggestion = errorSuggestion(error);
+        if (suggestion) {
+          logger.log(`  ${styles.info("Suggestion:")} ${indentContinuation(suggestion)}`);
+        }
         continue;
       }
       logger.error(String(error));

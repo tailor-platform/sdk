@@ -633,6 +633,29 @@ describe("workspace prune command", () => {
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("e2e-ws-1"));
   });
 
+  test("reports a failed delete with its suggestion", async () => {
+    const client = stubClient([workspace("e2e-ws-1")]);
+    client.deleteWorkspace.mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable));
+
+    loggerState.jsonMode = true;
+
+    await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"]);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringMatching(/: \[unavailable\] no route\n {2}Check network connectivity/),
+    );
+    expect(logger.out).toHaveBeenCalledWith(
+      expect.objectContaining({
+        failed: [
+          {
+            workspace: expect.objectContaining({ id: "id-e2e-ws-1" }),
+            error: expect.stringMatching(/^\[unavailable\] no route\nCheck network connectivity/),
+          },
+        ],
+      }),
+    );
+  });
+
   test("fetches every page of the workspace list", async () => {
     const client = stubClient([]);
     client.listWorkspaces
@@ -1157,6 +1180,19 @@ describe("workspace prune command", () => {
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringMatching(/^Keeping ws-unreadable \(.+\): .*permission denied$/),
+      );
+    });
+
+    test("keeps the suggestion of a failed expiry read", async () => {
+      const unreadable = workspace("ws-unreadable", { createdAt: hoursAgo(999) });
+      stubClient([unreadable], {
+        [unreadable.id]: new ConnectError("no route", Code.Unavailable),
+      });
+
+      await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A, "--yes"]);
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/^Keeping ws-unreadable .*no route\n {2}Check network connectivity/),
       );
     });
 
