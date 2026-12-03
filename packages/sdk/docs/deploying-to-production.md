@@ -4,9 +4,9 @@ description: "Deploy a change to production or any workspace whose records must 
 
 # Deploying to Production
 
-Follow these steps when `tailor deploy` targets a workspace whose records must survive the change: production, or a shared staging workspace. When the project deploys that workspace from CI, such as a [tag target](./github-actions.md#tag-target-recommended-for-production), steps 1 to 4 still apply. The CI workflow runs step 5.2 with `--yes`, so run step 5.1 yourself first, and treat pushing the tag or starting the workflow like `tailor deploy --yes` (step 4).
+Follow these steps when `tailor deploy` targets a workspace whose records must survive the change: production, or a shared staging workspace. When the project deploys that workspace from CI, such as a [tag target](./github-actions.md#tag-target-recommended-for-production), steps 1 to 4 still apply. The CI workflow runs step 5.2 with `--yes`, so run step 5.1 yourself first, and treat what starts a CI deploy like `tailor deploy --yes` (step 4): pushing the tag, pushing or merging to a [branch target](./github-actions.md#branch-target-recommended-for-staging)'s branch, or starting the workflow with `dry-run` off.
 
-Pass `-w <workspace>` to every command below that reads or writes the workspace. Without it, commands fall back to `TAILOR_PLATFORM_WORKSPACE_ID` or the profile, and `tailor deploy` then to the workspace it last deployed this config to (see [Workspace ID Priority](./cli-reference.md#workspace-id-priority)). A `-w` on `tailor deploy` also becomes that saved workspace, so keep passing `-w` on later deploys.
+Pass `-w <workspace>` to every command below that reads or writes the workspace. Without it, commands fall back to `TAILOR_PLATFORM_WORKSPACE_ID` or the profile (see [Workspace ID Priority](./cli-reference.md#workspace-id-priority)), and `tailor deploy` then to the workspace last selected for this config (see Workspace Selection under [`deploy`](./cli/application.md#deploy)). A `-w` on `tailor deploy` without `--dry-run` also becomes that saved selection, so keep passing `-w` on later deploys.
 
 ## 1. Read the starting state
 
@@ -44,9 +44,9 @@ A request to deploy a change covers the steps on this page: read-only commands, 
 
 ## 5. Deploy
 
-1. Run `tailor deploy -w <workspace> --dry-run --json`. Check that `changes` lists only what you meant to change. Secret Manager secrets and Auth connections appear as `update` whenever this checkout did not make the last deploy. When the plan needs a confirmation, `--dry-run` lists it without asking; bring it to the owner (step 4).
+1. Run `tailor deploy -w <workspace> --dry-run --json`. Check that `changes` lists only what you meant to change, and read `warnings`, `conflicts`, and `takeovers`: when the plan needs a confirmation, `--dry-run` lists it there without asking; bring it to the owner (step 4). Secret Manager secrets and Auth connections appear as `update` whenever this checkout did not make the last deploy, and an update with `forcedBySdkVersion: true` only applies a resource again because the last deploy used another SDK version.
 2. Run `tailor deploy -w <workspace>`. With `--json` or without a terminal, a deploy that needs a confirmation stops instead of applying. Pending migrations run first. With the default [maintenance mode](./services/tailordb/migration-operations.md#maintenance-mode), the tables of each namespace with pending migrations refuse GraphQL writes until the migrations finish.
-3. When it fails, read the error's `suggestion` and follow [Failure Recovery](./services/tailordb/migration-operations.md#failure-recovery).
+3. When it fails, read the error's `suggestion`. When a migration failed, follow [Failure Recovery](./services/tailordb/migration-operations.md#failure-recovery).
 
 ## 6. Confirm the deploy landed
 
@@ -64,4 +64,4 @@ Done when the dry-run plans no other change, no migration is pending, and the re
 | `MIGRATION_SCHEMA_CHECK_FAILED` | The local tables differ from the latest migration. | Run `tailor tailordb migration generate`. When the latest migration is deployed to no workspace, you can instead delete its directory, generate it again, and carry your `migrate.ts` edits over.         |
 | `MIGRATION_REMOTE_DRIFT`        | The deployed tables differ from their checkpoint.  | See [Remote schema drift detected](./services/tailordb/migration-operations.md#remote-schema-drift-detected). A fix that rewrites the deployed tables, such as `migration sync`, needs approval (step 4). |
 
-`--no-schema-check` skips both checks. It is for recovery and needs approval (step 4).
+`--no-schema-check` skips both checks. It is not recommended for production (see [Remote schema drift detected](./services/tailordb/migration-operations.md#remote-schema-drift-detected)), and it needs approval (step 4).
