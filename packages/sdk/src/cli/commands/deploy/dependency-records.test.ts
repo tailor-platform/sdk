@@ -44,9 +44,9 @@ function application(spec: AppSpec): Readonly<Application> {
       name,
       publishEvents,
     })),
-    authService: spec.auth
-      ? { config: { name: spec.auth[0], publishSessionEvents: spec.auth[1] } }
-      : undefined,
+    authServices: spec.auth
+      ? [{ config: { name: spec.auth[0], publishSessionEvents: spec.auth[1] } }]
+      : [],
     workflowService: {
       workflows: Object.fromEntries(
         Object.entries(spec.workflows ?? {}).map(([name, publishEvents]) => [

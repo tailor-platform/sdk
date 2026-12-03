@@ -582,7 +582,11 @@ describe("planAuth", () => {
 
     expect(result.changeSet.service.updates).toEqual([]);
     expect(result.changeSet.service.unchanged).toEqual([
-      { name: "auth-a", labelRefresh: expect.objectContaining({ labels: desiredLabels }) },
+      {
+        name: "auth-a",
+        metaRequest: expect.objectContaining({ labels: desiredLabels }),
+        labelRefresh: expect.objectContaining({ labels: desiredLabels }),
+      },
     ]);
   });
 
