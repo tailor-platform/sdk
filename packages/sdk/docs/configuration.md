@@ -38,7 +38,7 @@ export default defineConfig({
 });
 ```
 
-**Name**: Set the application name: 3 to 30 lowercase letters, digits, or hyphens, starting with a letter and ending with a letter or digit, such as `my-app`. Every command that loads the config stops at any other name with `CONFIG_INVALID`. A `defineConfig()` name has to start with a letter because `deploy` labels the application's resources with it; a `defineApp()` or `defineWorkspace()` name may also start with a digit (see [Workspace Configuration](./workspace.md)).
+**Name**: Set the application name: 3 to 30 lowercase letters, digits, or hyphens, starting with a letter and ending with a letter or digit, such as `my-app`. Every command that loads the config stops at any other name with `CONFIG_INVALID`. A `defineApp()` or `defineWorkspace()` name may also start with a digit (see [Workspace Configuration](./workspace.md)).
 
 **Id (auto-managed)**: A stable identifier used to recognize resources managed by the SDK across renames. The SDK assigns it on the first local `deploy` and keeps it under version control for you; do not edit it by hand.
 

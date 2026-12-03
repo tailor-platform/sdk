@@ -148,7 +148,8 @@ describe("RetryPolicySchema", () => {
       { maxRetries: 11 },
       {
         path: ["maxRetries"],
-        message: "must be greater than or equal to 0 and less than or equal to 10",
+        message:
+          "must be greater than or equal to 0 and less than or equal to 10 (write 0 by omitting retryPolicy)",
       },
     ],
     [
@@ -177,7 +178,8 @@ describe("RetryPolicySchema", () => {
       { maxRetries: -1 },
       {
         path: ["maxRetries"],
-        message: "must be greater than or equal to 0 and less than or equal to 10",
+        message:
+          "must be greater than or equal to 0 and less than or equal to 10 (write 0 by omitting retryPolicy)",
       },
     ],
     [

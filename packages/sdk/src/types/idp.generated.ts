@@ -68,7 +68,7 @@ export type IdPUserAuthPolicy = {
   enableMfa?: boolean | undefined;
   /** Require TOTP MFA enrollment and challenge for password-authenticated users (requires enableMfa) */
   requireMfa?: boolean | undefined;
-  /** Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once */
+  /** Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once and at most 253 characters */
   allowedReturnOrigins?: string[] | undefined;
   /** Label shown next to the user account in authenticator apps */
   mfaIssuer?: string | undefined;
@@ -1379,7 +1379,7 @@ export type IdPInput = {
         enableMfa?: boolean | undefined;
         /** Require TOTP MFA enrollment and challenge for password-authenticated users (requires enableMfa) */
         requireMfa?: boolean | undefined;
-        /** Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once */
+        /** Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once and at most 253 characters */
         allowedReturnOrigins?: string[] | undefined;
         /** Label shown next to the user account in authenticator apps */
         mfaIssuer?: string | undefined;
@@ -1459,7 +1459,7 @@ export type IdP = {
         enableMfa?: boolean | undefined;
         /** Require TOTP MFA enrollment and challenge for password-authenticated users (requires enableMfa) */
         requireMfa?: boolean | undefined;
-        /** Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once */
+        /** Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once and at most 253 characters */
         allowedReturnOrigins?: string[] | undefined;
         /** Label shown next to the user account in authenticator apps */
         mfaIssuer?: string | undefined;

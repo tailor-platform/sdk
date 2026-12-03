@@ -28,6 +28,11 @@ const RETRY_POLICY_RULE_KEYS: Readonly<Record<string, string>> = {
   backoff_consistency: "initialBackoff",
 };
 
+// maxRetries is the policy's only int32 field.
+const RETRY_POLICY_RULE_HINTS: Readonly<Record<string, string>> = {
+  "int32.gte_lte": "write 0 by omitting retryPolicy",
+};
+
 export const RetryPolicySchema = z
   .strictObject({
     maxRetries: z
@@ -49,6 +54,7 @@ export const RetryPolicySchema = z
       field: [CreateWorkflowRequestSchema.field.retryPolicy],
       toFieldValue: retryPolicyMessage,
       ruleKeys: RETRY_POLICY_RULE_KEYS,
+      hints: RETRY_POLICY_RULE_HINTS,
     });
   });
 

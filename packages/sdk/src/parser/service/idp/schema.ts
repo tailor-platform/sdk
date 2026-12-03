@@ -93,6 +93,8 @@ const ALL_DOMAINS_HINT = `["${ALL_EMAIL_DOMAINS}"] to allow every domain`;
 const POLICY_RULE_HINTS: Readonly<Record<string, string>> = {
   allow_google_oauth_requires_allowed_email_domains: ALL_DOMAINS_HINT,
   allow_microsoft_oauth_requires_allowed_email_domains: ALL_DOMAINS_HINT,
+  password_min_length_range: "write 0 by omitting passwordMinLength",
+  password_max_length_range: "write 0 by omitting passwordMaxLength",
 };
 
 // The Platform turns 0 into its default length, so 0 is written by omitting the field.
@@ -164,7 +166,7 @@ export const IdPUserAuthPolicySchema = z
       .array(z.string())
       .optional()
       .describe(
-        "Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once",
+        "Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once and at most 253 characters",
       ),
     mfaIssuer: z
       .string()

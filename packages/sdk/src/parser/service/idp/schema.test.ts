@@ -39,22 +39,22 @@ describe("IdPUserAuthPolicySchema validation", () => {
     [
       "passwordMinLength below minimum (5)",
       { passwordMinLength: 5 },
-      "passwordMinLength must be 0 (default) or between 6 and 30",
+      "passwordMinLength must be 0 (default) or between 6 and 30 (write 0 by omitting passwordMinLength)",
     ],
     [
       "passwordMinLength above maximum (31)",
       { passwordMinLength: 31 },
-      "passwordMinLength must be 0 (default) or between 6 and 30",
+      "passwordMinLength must be 0 (default) or between 6 and 30 (write 0 by omitting passwordMinLength)",
     ],
     [
       "passwordMaxLength below minimum (5)",
       { passwordMaxLength: 5 },
-      "passwordMaxLength must be 0 (default) or between 6 and 4096",
+      "passwordMaxLength must be 0 (default) or between 6 and 4096 (write 0 by omitting passwordMaxLength)",
     ],
     [
       "passwordMaxLength above maximum (4097)",
       { passwordMaxLength: 4097 },
-      "passwordMaxLength must be 0 (default) or between 6 and 4096",
+      "passwordMaxLength must be 0 (default) or between 6 and 4096 (write 0 by omitting passwordMaxLength)",
     ],
     [
       "when passwordMinLength > passwordMaxLength",
