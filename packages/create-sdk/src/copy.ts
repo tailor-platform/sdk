@@ -23,6 +23,10 @@ allowBuilds:
 const AGENTS_MD = "# AGENTS.md\n\n- Check your changes with the scripts in `package.json`.\n";
 
 export const copyProject = async (ctx: Context) => {
+  const agentsMd = upsertAgentsMdBlock(AGENTS_MD);
+  if (agentsMd === undefined) {
+    throw new Error("The AGENTS.md template holds malformed tailor-sdk markers.");
+  }
   const s = spinner();
   s.start("📋 Copying template files...");
   await cp(ctx.templateDir, ctx.projectDir, {
@@ -40,7 +44,7 @@ export const copyProject = async (ctx: Context) => {
   // Generate pnpm-workspace.yaml for pnpm 10/11 build script allowlist
   await writeFile(join(ctx.projectDir, "pnpm-workspace.yaml"), PNPM_WORKSPACE_YAML);
 
-  await writeFile(join(ctx.projectDir, "AGENTS.md"), upsertAgentsMdBlock(AGENTS_MD) ?? AGENTS_MD);
+  await writeFile(join(ctx.projectDir, "AGENTS.md"), agentsMd);
 
   s.stop("✅ Template copied");
 };
