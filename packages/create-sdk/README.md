@@ -145,7 +145,7 @@ Types the project from `tailor.config.ts` through the SDK's content mapper, with
 
 **Includes:**
 
-- `tsconfig.json` that enables the SDK's content mapper, and a `typecheck` script that runs `tsc --noEmit --runExternalCode`
+- `tsconfig.json` that enables the SDK's content mapper, a `typecheck` script that runs `tsrs --runExternalCode --noEmit`, and a `lint` script that runs Oxlint with tsrs-lint as the type-aware backend (`TSRS_LINT_RUN_EXTERNAL_CODE=1`, set through `cross-env` so it also works on Windows)
 - `env` keys, attributes, and machine user names typed from `tailor.config.ts`, with no `tailor.d.ts`
 - `getDB()` typed from TailorDB definitions (`kyselyTypePlugin({ contentMapper: true })`)
 - Type tests that fail unless the mapper runs

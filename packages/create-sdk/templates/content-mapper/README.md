@@ -19,7 +19,7 @@ The content mapper needs TypeScript 7.1 or later. TypeScript 7.1 is in beta, so 
   "contentMappers": [{ "package": "@tailor-platform/sdk", "extensions": [".tailor"] }]
   ```
 
-- The `typecheck` script runs `tsc --noEmit --runExternalCode`. With `--runExternalCode`, TypeScript runs `tailor.config.ts` and the files it imports each time it checks the project, so use it only for code you trust.
+- The `typecheck` script runs `tsrs --runExternalCode --noEmit`, and the `lint` script sets `TSRS_LINT_RUN_EXTERNAL_CODE=1` through `cross-env`. With these, tsrs runs `tailor.config.ts` and the files it imports each time it checks the project, so use it only for code you trust.
 - `tailor.config.ts` configures `kyselyTypePlugin({ contentMapper: true })`, so `getDB()` imported from `@tailor-platform/sdk/plugin/kysely-type/db` is typed from the tables in `src/db/`.
 - `src/content-mapper.types.ts` type-checks only while the mapper runs: it rejects a misspelled machine user name, an `env` key and a `role` attribute value that `tailor.config.ts` does not define, and an unknown table.
 
