@@ -79,7 +79,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_pb";
 import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
-import { validatorFor } from "#/parser/proto-rules";
+import { requestValidator } from "#/parser/proto-rules";
 import { withPlaceholderOriginsStandIn } from "#/parser/service/common";
 import {
   ALL_EMAIL_DOMAINS,
@@ -404,10 +404,7 @@ function validateItems(params: ValidateItemsParams): void {
     if (init === undefined) {
       continue;
     }
-    const result = validatorFor(check.schema).validate(
-      check.schema,
-      create(check.schema, init as never),
-    );
+    const result = requestValidator().validate(check.schema, create(check.schema, init as never));
     if (result.kind === "invalid") {
       for (const v of result.violations) {
         // Reported by idpEmailDomainViolations, which also covers a request without userAuthPolicy.

@@ -2,31 +2,36 @@ import {
   create,
   createRegistry,
   type DescField,
+  type DescFile,
   type DescMessage,
   type MessageInitShape,
 } from "@bufbuild/protobuf";
-import { usedTypes } from "@bufbuild/protobuf/reflect";
 import { createValidator, type Validator } from "@bufbuild/protovalidate";
+import { file_tailor_v1_service } from "@tailor-platform/tailor-proto/service_pb";
 import type { z } from "zod";
 
-const validators = new Map<string, Validator>();
+function withDependencies(file: DescFile, seen = new Set<DescFile>()): DescFile[] {
+  if (seen.has(file)) {
+    return [];
+  }
+  seen.add(file);
+  return [file, ...file.dependencies.flatMap((dependency) => withDependencies(dependency, seen))];
+}
+
+let validator: Validator | undefined;
 
 // A validator's CEL environment snapshots its registry at construction, leaving types the
 // validator discovers later unresolvable in CEL. Message-level rules that name a
 // fully-qualified enum — AuthOAuth2Client's `browser_client_cannot_require_dpop` — then fail
-// with "unresolved attribute", so seed each schema's registry with its transitive types.
+// with "unresolved attribute", so the one validator holds every type of the Platform's API.
 /**
  * The validator that checks a request message against the Platform's rules for it.
- * @param schema - Request message schema
- * @returns A validator cached per message type
+ * @returns A validator shared by every request type
  */
-export function validatorFor(schema: DescMessage): Validator {
-  const cached = validators.get(schema.typeName);
-  if (cached) {
-    return cached;
-  }
-  const validator = createValidator({ registry: createRegistry(schema, ...usedTypes(schema)) });
-  validators.set(schema.typeName, validator);
+export function requestValidator(): Validator {
+  validator ??= createValidator({
+    registry: createRegistry(...withDependencies(file_tailor_v1_service)),
+  });
   return validator;
 }
 
@@ -56,7 +61,7 @@ export function requestFieldViolations(
   const schema = field[0].parent;
   const init = field.reduceRight<unknown>((inner, desc) => ({ [desc.localName]: inner }), value);
   const message = create(schema, init as MessageInitShape<DescMessage>);
-  const result = validatorFor(schema).validate(schema, message);
+  const result = requestValidator().validate(schema, message);
   if (result.kind === "error") {
     throw result.error;
   }
