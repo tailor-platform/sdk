@@ -415,6 +415,44 @@ describe("createStandardSchema", () => {
     expect(schema["~standard"].validate({ start: 1, end: 10 })).toHaveProperty("value");
   });
 
+  test("passes a table-level validate null for fields the row has no value for, and the row's id", () => {
+    const type = db
+      .table("Note", {
+        title: db.string(),
+        memo: db.string({ optional: true }),
+        toString: db.string({ optional: true }),
+        address: db.object({ toString: db.string({ optional: true }) }),
+        lines: db.object({ text: db.string({ optional: true }) }, { array: true }),
+      })
+      .validate(({ newRecord }, issues) => {
+        const seen = [
+          newRecord.memo,
+          newRecord.toString,
+          newRecord.address.toString,
+          newRecord.lines[0]?.text,
+          newRecord.lines[1],
+        ];
+        if (seen.some((value) => value !== null)) issues("memo", "not null");
+        if (typeof newRecord.id !== "string") issues("title", "no id");
+      });
+    const schema = createStandardSchema(
+      t.object({ ...type.pickFields(["id"], { optional: true }), ...type.omitFields(["id"]) }),
+      createTailorDBHook(type),
+      type,
+    );
+
+    const result = schema["~standard"].validate({
+      title: "a",
+      address: {},
+      lines: [{}, null],
+    });
+
+    // The table validator reports nothing, so the field schema's rejection of the null element is the only issue.
+    expect(result).toMatchObject({
+      issues: [{ message: "Expected an object: received null", path: ["lines", "[1]"] }],
+    });
+  });
+
   test("leaves a table-level validate out of it when the table is not given", () => {
     const type = db
       .table("Range", { start: db.int(), end: db.int() })

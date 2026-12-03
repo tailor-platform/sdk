@@ -601,9 +601,10 @@ export interface TailorDBField<
   /**
    * Add validation functions to the field.
    *
-   * Validators receive `{ value }` and run after hooks and
-   * built-in type validation; they are skipped when built-in validation
-   * fails. For array fields, `value` is the complete array.
+   * Validators receive `{ value }` after hooks. They are not called for an
+   * optional field that has no value (left out on create and never set since),
+   * or for a required field set to `null`, which fails as required instead.
+   * For array fields, `value` is the complete array.
    */
   validate: DBFieldValidateMethod<Defined, Output, Nested>;
 
@@ -639,6 +640,11 @@ export interface TailorDBType<
 > extends TailorDBTypeBase<Fields, User> {
   _description?: string;
 
+  /**
+   * Add table-level hooks for create/update operations.
+   *
+   * In the update hook's `oldRecord`, a field that has no value is `null`.
+   */
   hooks(
     hook: DBTypeDuplicateInputGuard<
       Defined,
@@ -647,6 +653,13 @@ export interface TailorDBType<
       ".hooks() has already been set"
     >,
   ): TailorDBType<Fields, User, WithDBTypeMetadata<Defined, "hooks">, FileKeys>;
+  /**
+   * Add a table-level validator that reports issues per field.
+   *
+   * In `newRecord` and `oldRecord`, a field that has no value is `null`. On
+   * create, `oldRecord` is `null`, and `newRecord.id` and `.serial()` fields
+   * can be `null` because they are assigned when the record is saved.
+   */
   validate(
     fn: DBTypeDuplicateInputGuard<
       Defined,

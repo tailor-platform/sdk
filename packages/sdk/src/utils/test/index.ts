@@ -133,6 +133,25 @@ export function createTailorDBHook<T extends TailorAnyDBType>(type: T) {
   };
 }
 
+function withNulls(
+  record: Record<string, unknown>,
+  fields: DeclaredFields,
+): Record<string, unknown> {
+  const filled = { ...record };
+  for (const [key, field] of Object.entries(fields)) {
+    const value = record[key];
+    const nestedFields = field.fields as DeclaredFields;
+    let filledValue = value ?? null;
+    if (Array.isArray(value)) {
+      filledValue = value.map((item) => (isRecord(item) ? withNulls(item, nestedFields) : item));
+    } else if (isRecord(value)) {
+      filledValue = withNulls(value, nestedFields);
+    }
+    setField(filled, key, filledValue);
+  }
+  return filled;
+}
+
 // Collect the issues the table's own `validate` reports for a record, so they
 // surface the same way a field's do instead of ending the run.
 function typeLevelIssues(type: TailorAnyDBType | undefined, hooked: unknown) {
@@ -141,7 +160,7 @@ function typeLevelIssues(type: TailorAnyDBType | undefined, hooked: unknown) {
   if (!typeValidate) {
     return [];
   }
-  const { id: _id, ...newRecord } = hooked as Record<string, unknown>;
+  const newRecord = withNulls(hooked as Record<string, unknown>, type.fields as DeclaredFields);
   const issues: StandardSchemaV1.Issue[] = [];
   // oxlint-disable-next-line typescript/no-unsafe-function-type
   typeValidate({ newRecord, oldRecord: null, invoker: null }, (field: string, message: string) => {

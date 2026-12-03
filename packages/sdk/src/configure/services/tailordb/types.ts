@@ -213,15 +213,31 @@ type DottedPaths<T, Prefix extends string = ""> = string extends keyof T
         }[keyof T & string]
       : never;
 
+type AssignedOnInsertKey<F extends Record<string, TailorAnyDBField>> =
+  | "id"
+  | { [K in keyof F]: IsReadOnlyDBField<F[K]> extends true ? K : never }[keyof F];
+
+type TypeValidateCreateRecord<F extends Record<string, TailorAnyDBField>, TData> = Prettify<
+  Omit<TData, AssignedOnInsertKey<F>> & {
+    [K in AssignedOnInsertKey<F> & keyof TData]: TData[K] | null;
+  }
+>;
+
 export type TypeValidateFn<
   F extends Record<string, TailorAnyDBField>,
   TData = { [K in keyof F]: output<F[K]> },
 > = (
-  args: {
-    newRecord: DeepReadonly<TData>;
-    oldRecord: DeepReadonly<TData> | null;
-    invoker: TailorPrincipal | null;
-  },
+  args:
+    | {
+        newRecord: DeepReadonly<TypeValidateCreateRecord<F, TData>>;
+        oldRecord: null;
+        invoker: TailorPrincipal | null;
+      }
+    | {
+        newRecord: DeepReadonly<TData>;
+        oldRecord: DeepReadonly<TData>;
+        invoker: TailorPrincipal | null;
+      },
   issues: (field: DottedPaths<Omit<TData, "id">>, message: string) => void,
 ) => void;
 

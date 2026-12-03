@@ -372,7 +372,7 @@ Create hooks receive:
 Update hooks receive `invoker` and `now` as above, plus:
 
 - `input`: Only the fields the update input sets, with the results of field-level update hooks applied
-- `oldRecord`: The existing record (non-null)
+- `oldRecord`: The existing record (non-null). A field it has no value for, such as an optional field left out on create and never set since, is `null`
 
 ```typescript
 export const customer = db
@@ -413,7 +413,7 @@ Add validation rules to fields. Validators run after hooks.
 
 Field-level and table-level validators must be synchronous: do not use `async`/`await`. Validation does not wait for asynchronous work, so issues reported after an `await` would be lost. Async validators are rejected at build time.
 
-**Note:** Custom validators run only when built-in type validation succeeds, so `value` always has the field's declared type. For array fields, the validator is called once with the complete array, not per element:
+**Note:** A field's validators are not called for an optional field that has no value, such as one a create leaves out and no update has set, or for a required field set to `null`, which fails as required instead. So `value` always has the field's declared type, and is `null` only when an optional field is set to `null`. For array fields, the validator is called once with the complete array, not per element:
 
 ```typescript
 // value is string[], not string
@@ -435,7 +435,7 @@ db.string().validate(
 
 #### Table-level Validation
 
-Set a validator across all fields using `db.table().validate()`. The validator receives `{ newRecord, oldRecord, invoker }` and an `issues()` callback to report errors per field:
+Set a validator across all fields using `db.table().validate()`. The validator receives `{ newRecord, oldRecord, invoker }` and an `issues()` callback to report errors per field. In `newRecord` and `oldRecord`, a field that has no value is `null`. On create, `oldRecord` is `null`, and `newRecord.id` and `.serial()` fields can be `null` because they are assigned when the record is saved; check `oldRecord !== null` before reading them as strings or numbers:
 
 ```typescript
 export const user = db
