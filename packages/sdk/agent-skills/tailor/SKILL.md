@@ -26,6 +26,7 @@ Use the documentation that ships with the installed SDK as the single source of 
    still prints a table (an undetected agent, or a CLI plugin command), set `TAILOR_JSON_OUTPUT=true`
    or pass `--json`. Use `--help-json` for machine-readable help.
 5. For configuration questions, validate examples against `docs/configuration.md` and related service docs.
+6. Before deploying to production or any workspace whose records must be kept, or writing to its data, follow `docs/deploying-to-production.md`.
 
 ## Documentation Pages
 
