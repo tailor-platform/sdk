@@ -1,7 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
@@ -72,7 +71,7 @@ describe("tailor-architecture serve", () => {
   test(
     "leaves no analysis running when the port is already in use",
     async () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "architecture-serve-"));
+      const dir = tempDirForTest("architecture-serve-");
       const busy = createServer();
       try {
         symlinkSync(exampleRoot, path.join(dir, "project"));
@@ -100,7 +99,6 @@ describe("tailor-architecture serve", () => {
         expect(leftover).toEqual([]);
       } finally {
         await new Promise<void>((resolve) => busy.close(() => resolve()));
-        rmSync(dir, { recursive: true, force: true });
       }
     },
     CLI_TEST_TIMEOUT_MS,
