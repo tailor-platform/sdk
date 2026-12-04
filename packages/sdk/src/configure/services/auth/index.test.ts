@@ -9,6 +9,7 @@ import type {
   BeforeLoginHook,
   BeforeLoginHookArgs,
   FederatedIdentity,
+  UserAttributeListKey,
 } from "#/configure/services/auth/types";
 import type { JsonObject } from "type-fest";
 
@@ -18,6 +19,7 @@ const userType = db.table("User", {
   isActive: db.bool(),
   tags: db.string({ array: true }),
   externalId: db.uuid(),
+  roleIds: db.uuid({ array: true }),
 });
 
 type Attributes = {
@@ -27,7 +29,7 @@ type Attributes = {
   externalId: true;
 };
 
-type AttributeList = ["externalId"];
+type AttributeList = ["roleIds"];
 
 const attributeMapConfig: Attributes = {
   role: true,
@@ -36,7 +38,7 @@ const attributeMapConfig: Attributes = {
   externalId: true,
 };
 
-const attributeListConfig: AttributeList = ["externalId"];
+const attributeListConfig: AttributeList = ["roleIds"];
 const machineUserAttributeList: [string] = [randomUUID()];
 const basicUserProfile = { type: userType, usernameField: "email" } as const;
 
@@ -252,6 +254,51 @@ describe("defineAuth", () => {
     });
 
     expect(authConfig.machineUsers?.worker.attributes).toBeUndefined();
+  });
+
+  describe("userProfile.attributeList", () => {
+    const memberType = db.table("Member", {
+      email: db.string().unique(),
+      orgIds: db.uuid({ array: true }),
+      optionalOrgIds: db.uuid({ array: true, optional: true }),
+      teamId: db.uuid(),
+      tagIds: db.string({ array: true }),
+    });
+
+    test("selects only UUID array fields, optional or not", () => {
+      expectTypeOf<UserAttributeListKey<typeof memberType>>().toEqualTypeOf<
+        "orgIds" | "optionalOrgIds"
+      >();
+
+      const authConfig = defineAuth("member-auth", {
+        userProfile: {
+          type: memberType,
+          usernameField: "email",
+          attributeList: ["orgIds", "optionalOrgIds"],
+        },
+      });
+
+      expect(authConfig.userProfile.attributeList).toEqual(["orgIds", "optionalOrgIds"]);
+    });
+
+    test("rejects a scalar UUID field", () => {
+      const userProfile = {
+        type: memberType,
+        usernameField: "email" as const,
+        attributeList: ["teamId" as const],
+      };
+      // @ts-expect-error - the Platform reads no value from a non-array field
+      defineAuth("member-auth", { userProfile });
+    });
+
+    test("lets a machine user list UUIDs when userProfile selects no field", () => {
+      const authConfig = defineAuth("member-auth", {
+        userProfile: { type: memberType, usernameField: "email" },
+        machineUsers: { admin: { attributeList: [randomUUID(), randomUUID()] } },
+      });
+
+      expect(authConfig.machineUsers?.admin.attributeList).toHaveLength(2);
+    });
   });
 
   describe("asExternal", () => {

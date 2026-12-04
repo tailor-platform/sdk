@@ -123,20 +123,20 @@ userProfile: {
 
 ## Attribute List
 
-In addition to `attributes` (key-value map), you can configure `attributeList` to expose UUID-type fields as a list of UUIDs. This is useful for referencing related records by their IDs. Only machine users receive UUIDs through it: the ones set in their [`attributeList`](#machine-users). A logged-in user's list (`type: "user"`) holds none of these fields' values.
+In addition to `attributes` (key-value map), you can configure `attributeList` to put UUIDs stored on the user's record, such as the IDs of the roles or groups the user belongs to, into the runtime principal's `attributeList`.
 
 ```typescript
 userProfile: {
   type: user,
   usernameField: "email",
   attributes: { role: true },
-  attributeList: ["organizationId", "teamId"],
+  attributeList: ["roleIds", "groupIds"],
 },
 ```
 
-**attributeList**: An array of field names from the TailorDB table. Only UUID-type fields (non-array) can be included in the attribute list.
+**attributeList**: An array of field names from the TailorDB table. Only UUID array fields (`db.uuid({ array: true })`) can be included in the attribute list.
 
-Example TailorDB table with UUID fields for attribute list:
+Example TailorDB table with UUID array fields for attribute list:
 
 ```typescript
 // tailordb/user.ts
@@ -145,26 +145,28 @@ import { db } from "@tailor-platform/sdk";
 export const user = db.table("User", {
   email: db.string().unique(),
   role: db.enum(["admin", "user"]),
-  organizationId: db.uuid(), // Can be used in attributeList
-  teamId: db.uuid(), // Can be used in attributeList
+  roleIds: db.uuid({ array: true }), // Can be used in attributeList
+  groupIds: db.uuid({ array: true, optional: true }), // Can be used in attributeList
   ...db.fields.timestamps(),
 });
 ```
 
-The `attributeList` values are accessible via the runtime principal's `attributeList`, typed as `string[]`. For a machine user, the list is the machine user's [`attributeList`](#machine-users), in the order of `userProfile.attributeList`. Read the list by position only for a machine user:
+The runtime principal's `attributeList` is typed as `string[]`:
+
+- For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order.
+- For a machine user, it is the machine user's own [`attributeList`](#machine-users).
+
+Check whether the list contains an ID instead of reading it by position:
 
 ```typescript
 // In a resolver
 body: (context) => {
-  if (context.caller?.type === "machine_user") {
-    const [organizationId, teamId] = context.caller.attributeList;
-  }
+  const isAdmin = context.caller?.attributeList.includes(ADMIN_ROLE_ID) ?? false;
 },
 
 // In a TailorDB field hook
-organizationId: db.uuid({ optional: true }).hooks({
-  create: ({ invoker }) =>
-    invoker?.type === "machine_user" ? (invoker.attributeList[0] ?? null) : null, // First UUID from a machine user's list
+createdByAdmin: db.bool({ optional: true }).hooks({
+  create: ({ invoker }) => invoker?.attributeList.includes(ADMIN_ROLE_ID) ?? false,
 }),
 ```
 
@@ -240,16 +242,9 @@ category: db.string({ optional: true }).hooks({
 })
 ```
 
-**attributeList**: Values for fields enabled in `userProfile.attributeList`. Must be an array of valid UUIDs in the same order as declared in userProfile:
+**attributeList**: UUIDs for the machine user's `attributeList`. Any number of valid UUIDs, whether or not `userProfile.attributeList` lists fields:
 
 ```typescript
-// userProfile with attributeList
-userProfile: {
-  type: user,
-  usernameField: "email",
-  attributes: { role: true },
-  attributeList: ["organizationId", "teamId"],
-},
 machineUsers: {
   "admin-machine-user": {
     attributes: { role: "ADMIN" },

@@ -20,6 +20,7 @@ const userType = db.table("User", {
   isActive: db.bool(),
   tags: db.string({ array: true }),
   externalId: db.uuid(),
+  roleIds: db.uuid({ array: true }),
 });
 
 type Attributes = {
@@ -29,7 +30,7 @@ type Attributes = {
   externalId: true;
 };
 
-type AttributeList = ["externalId"];
+type AttributeList = ["roleIds"];
 
 type AuthInput = AuthServiceInput<typeof userType, Attributes, AttributeList, "admin">;
 
@@ -110,18 +111,14 @@ describe("AuthServiceInput and AuthConfigSchema type alignment", () => {
       tags: string[];
       externalId: string;
     }>();
+  });
 
-    expectTypeOf<MachineUserConfig>().toMatchObjectType<{
-      attributeList: [string];
-    }>();
+  test("types a machine user's attributeList as UUIDs of any number, whatever userProfile selects", () => {
+    expectTypeOf<MachineUserConfig["attributeList"]>().toEqualTypeOf<string[] | undefined>();
   });
 
   test("rejects attributes not declared in userProfile", () => {
     expectTypeOf<MachineUserConfig["attributes"] & { email: string }>().toBeNever();
-  });
-
-  test("rejects attributeList value mismatches", () => {
-    expectTypeOf<MachineUserConfig["attributeList"] & [string, boolean]>().toBeNever();
   });
 });
 
