@@ -511,6 +511,7 @@ describe("accepts scalar expressions, aggregates, ORDER BY, ON CONFLICT, and IS 
       `${SELECT}.where(sql\`"deletedAt" is \${sql.raw(n)}\`)`,
       `${SELECT}.select(sql\`qty + \${sql.lit(1)}\`.as("v"))`,
       `${SELECT}.select((eb) => sql\`\${eb.fn.sum("qty")}\`.as("s"))`,
+      `${SELECT}.select((eb) => sql\`\${eb.fn.count("grp").distinct()}\`.as("n"))`,
       `${SELECT}.select((eb) => sql\`\${eb("qty", "+", eb.lit(1))} * 2\`.as("v"))`,
       `${SELECT}.orderBy(sql\`\${flag ? sql.ref("a") : sql.ref("b")} desc\`)`,
       `${SELECT}.where(sql\`qty + \${n} > 2\`)`,
