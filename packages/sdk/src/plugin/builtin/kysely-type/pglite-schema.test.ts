@@ -128,9 +128,7 @@ describe("generatePGliteSchemaModule", () => {
 
     expect(content).toContain("DO NOT EDIT");
     expect(content).toContain("export const pgliteSchema = {");
-    expect(content).toContain(
-      '  "tailordb": `CREATE OR REPLACE FUNCTION tailor_int_avg(bigint[]) RETURNS double precision',
-    );
+    expect(content).toContain("  \"tailordb\": `SELECT set_config('search_path',");
     expect(content).toContain(
       'CREATE SEQUENCE IF NOT EXISTS "Invoice_invoiceNumber_3240f76b_seq" START WITH 1000 MINVALUE 1000;',
     );
