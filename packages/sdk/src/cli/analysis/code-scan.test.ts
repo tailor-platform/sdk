@@ -68,6 +68,15 @@ describe("scanBundle", () => {
     expect(r.unresolved).toEqual([]);
   });
 
+  test("a dynamic element in a table array keeps the literal elements' accesses and still warns", () => {
+    const r = scanBundle(
+      `db.selectFrom(["Order", dynamicTable, db.selectFrom("Item").as("i")]); db.insertInto(["AuditLog", other]);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item"]);
+    expect(r.writes.map((h) => h.table)).toEqual(["AuditLog"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "insertInto"]);
+  });
+
   test("a call that returns a name is still unresolved", () => {
     const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);

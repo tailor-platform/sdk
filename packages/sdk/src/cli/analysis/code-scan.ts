@@ -162,11 +162,8 @@ export function scanBundle(code: string): ScanResult {
         c?.type === "SpreadElement" ? undefined : tableName(stringArg(c)),
       );
       const resolved = tables.filter((t) => t !== undefined);
-      if (resolved.length === 0 || resolved.length !== tables.length) {
-        result.unresolved.push({ offset, call: name });
-        return;
-      }
       for (const table of resolved) target.push({ offset, table });
+      if (resolved.length !== tables.length) result.unresolved.push({ offset, call: name });
       return;
     }
     const reached = memberMethod(name, member.object);
