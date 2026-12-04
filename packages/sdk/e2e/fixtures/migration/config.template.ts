@@ -19,7 +19,10 @@ const auth = defineAuth("migration-test-auth", {
 });
 
 export const plugins = definePlugins(
-  kyselyTypePlugin({ distPath: "./generated/tailordb.ts" }),
+  kyselyTypePlugin({
+    distPath: "./generated/tailordb.ts",
+    pgliteSchemaPath: "./generated/tailordb.pglite.ts",
+  }),
   seedPlugin({ distPath: "./seed", machineUserName: "migration-executor" }),
 );
 

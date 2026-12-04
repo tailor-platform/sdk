@@ -89,6 +89,10 @@ export class MigrationWorkspace {
     return path.join(this.tempDir, "migrations");
   }
 
+  get scriptsDir(): string {
+    return path.join(this.tempDir, "scripts");
+  }
+
   /**
    * Create the workspace and fixture directory around the enclosing describe block.
    * Call once inside that block.
@@ -288,11 +292,8 @@ export type user = typeof user;
    * @param signal - The calling test's signal
    * @returns The value the statements return
    */
-  async runTailorDBScript(body: string, signal: AbortSignal | undefined): Promise<unknown> {
-    const scriptPath = path.join(this.tempDir, "scripts", `script-${++this.scriptCount}.ts`);
-    fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
-    fs.writeFileSync(
-      scriptPath,
+  runTailorDBScript(body: string, signal: AbortSignal | undefined): Promise<unknown> {
+    return this.runFunctionScript(
       `import { Kysely, TailordbDialect } from "@tailor-platform/sdk/kysely";
 
 export default async function main() {
@@ -302,7 +303,20 @@ export default async function main() {
 ${body}
 }
 `,
+      signal,
     );
+  }
+
+  /**
+   * Run a script with `tailor function run` as the migration machine user.
+   * @param source - Module whose default export runs; it is written under `<tempDir>/scripts`, so it can import files placed there, and a returned value must be JSON
+   * @param signal - The calling test's signal
+   * @returns The value the script returns
+   */
+  async runFunctionScript(source: string, signal: AbortSignal | undefined): Promise<unknown> {
+    const scriptPath = path.join(this.scriptsDir, `script-${++this.scriptCount}.ts`);
+    fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
+    fs.writeFileSync(scriptPath, source);
     const result = await runCli(
       [
         "function",
