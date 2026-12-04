@@ -1,6 +1,7 @@
 import * as path from "pathe";
 import { scanBundle } from "./code-scan";
 import {
+  compare,
   finalizeGraph,
   nodeId,
   type AppGraph,
@@ -18,12 +19,6 @@ export interface FunctionBundle {
   code: string;
 }
 
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-const CODE_OPERATIONS = new Set(["function", "jobFunction"]);
-
 function expectsCode(node: GraphNode): boolean {
   switch (node.kind) {
     case "resolver":
@@ -31,7 +26,7 @@ function expectsCode(node: GraphNode): boolean {
     case "workflowJob":
       return true;
     case "executor":
-      return CODE_OPERATIONS.has(String(node.attrs?.operation));
+      return node.attrs?.runsCode === true;
     default:
       return false;
   }

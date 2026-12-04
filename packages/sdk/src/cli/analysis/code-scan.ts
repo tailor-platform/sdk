@@ -88,6 +88,46 @@ export function scanBundle(code: string): ScanResult {
     return false;
   };
 
+  const startsFromLiteralRead = (node: ASTNode): boolean => {
+    for (let current = node; ;) {
+      if (current.type === "CallExpression") {
+        if (memberName(current.callee as ASTNode)?.name === "selectFrom")
+          return stringArg((current.arguments as ASTNode[])[0]) !== undefined;
+        current = current.callee as ASTNode;
+      } else if (current.type === "MemberExpression") current = current.object as ASTNode;
+      else return false;
+    }
+  };
+
+  const isFunction = (node: ASTNode) =>
+    node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
+  const isFunctionScope = (node: ASTNode) =>
+    isFunction(node) || node.type === "FunctionDeclaration";
+
+  const returnedValues = (fn: ASTNode): ASTNode[] => {
+    const body = fn.body as ASTNode;
+    if (body.type !== "BlockStatement") return [body];
+    const values: ASTNode[] = [];
+    walkAst(body, (node, parents) => {
+      if (node.type !== "ReturnStatement" || parents.some(isFunctionScope)) return;
+      values.push(node.argument as ASTNode);
+    });
+    return values;
+  };
+
+  const isProvenSubquery = (node: ASTNode | undefined): boolean => {
+    if (!node) return false;
+    if (node.type === "ParenthesizedExpression")
+      return isProvenSubquery(node.expression as ASTNode);
+    if (isFunction(node)) {
+      const values = returnedValues(node);
+      return values.length > 0 && values.every(isProvenSubquery);
+    }
+    if (node.type !== "CallExpression") return false;
+    const callee = node.callee as ASTNode;
+    return memberName(callee)?.name === "as" && startsFromLiteralRead(callee.object as ASTNode);
+  };
+
   walkAst(program, (node, parents) => {
     if (node.type === "MemberExpression" && !isCallee(node, parents)) {
       const member = memberName(node);
@@ -113,17 +153,17 @@ export function scanBundle(code: string): ScanResult {
     if (READ_METHODS.has(name) || WRITE_METHODS.has(name)) {
       const target = result[READ_METHODS.has(name) ? "reads" : "writes"];
       const first = args[0];
-      const candidates =
-        first?.type === "ArrayExpression" ? (first.elements as ASTNode[]) : [first];
+      const elements = first?.type === "ArrayExpression" ? (first.elements as ASTNode[]) : [first];
+      const candidates = READ_METHODS.has(name)
+        ? elements.filter((c) => !isProvenSubquery(c))
+        : elements;
+      if (candidates.length === 0) return;
       const tables = candidates.map((c) =>
         c?.type === "SpreadElement" ? undefined : tableName(stringArg(c)),
       );
       const resolved = tables.filter((t) => t !== undefined);
-      if (resolved.length === 0 || resolved.length !== tables.length) {
-        result.unresolved.push({ offset, call: name });
-        return;
-      }
       for (const table of resolved) target.push({ offset, table });
+      if (resolved.length !== tables.length) result.unresolved.push({ offset, call: name });
       return;
     }
     const reached = memberMethod(name, member.object);

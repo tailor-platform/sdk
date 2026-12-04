@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
-import { createCacheManager } from "./manager";
+import { hashFile } from "./hasher";
+import { createCacheManager, lockfileHashFor } from "./manager";
 
 vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -263,5 +264,48 @@ describe("createCacheManager", () => {
 
       expect(readManifest().lockfileHash).toBe("abc123");
     });
+  });
+});
+
+describe("lockfileHashFor", () => {
+  let dir: string;
+
+  aroundEach(async (runTest) => {
+    using tmp = tempDir("lockfile-hash-test-");
+    dir = tmp.dir;
+    await runTest();
+  });
+
+  function write(name: string, content: string): string {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, content);
+    return file;
+  }
+
+  test("hashes the pnpm lockfile before the other package managers' lockfiles", () => {
+    const pnpm = write("pnpm-lock.yaml", "pnpm");
+    write("package-lock.json", "npm");
+    write("yarn.lock", "yarn");
+
+    expect(lockfileHashFor(dir)).toBe(hashFile(pnpm));
+  });
+
+  test("falls back to the next lockfile in the order npm, yarn, bun", () => {
+    write("bun.lock", "bun");
+    const yarn = write("yarn.lock", "yarn");
+
+    expect(lockfileHashFor(dir)).toBe(hashFile(yarn));
+  });
+
+  test("finds a lockfile in a parent directory", () => {
+    const npm = write("package-lock.json", "npm");
+    const child = path.join(dir, "packages", "app");
+    fs.mkdirSync(child, { recursive: true });
+
+    expect(lockfileHashFor(child)).toBe(hashFile(npm));
+  });
+
+  test("returns undefined when no lockfile exists", () => {
+    expect(lockfileHashFor(dir)).toBeUndefined();
   });
 });

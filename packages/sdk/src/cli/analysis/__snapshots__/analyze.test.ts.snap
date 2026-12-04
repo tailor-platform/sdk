@@ -113,6 +113,7 @@ exports[`analyzeApplication on fixtures > the full graph of an app with one reso
     {
       "attrs": {
         "operation": "workflow",
+        "runsCode": false,
         "trigger": "record",
         "triggerDetail": "tailordb.type_record.created",
       },

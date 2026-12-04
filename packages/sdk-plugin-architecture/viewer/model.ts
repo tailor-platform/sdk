@@ -3,6 +3,7 @@ import {
   cardFact,
   childrenOf,
   count,
+  crumbOf,
   edgesOut,
   FUNCTION_KINDS,
   indexGraph,
@@ -44,7 +45,7 @@ export interface RowView {
   id: string;
   label: string;
   summary?: string;
-  mark?: "R" | "W" | "RW";
+  mark?: Mark;
   selected: boolean;
   dimmed: boolean;
   flagged: boolean;
@@ -75,7 +76,7 @@ export interface PanelItem {
   id?: string;
   label: string;
   note?: string;
-  mark?: "R" | "W" | "RW";
+  mark?: Mark;
 }
 export interface PanelView {
   crumb: string;
@@ -93,7 +94,7 @@ export interface View {
   edges: EdgeView[];
   panel: PanelView;
   families: { id: Family; label: string; count: number; hidden: boolean }[];
-  results: { id: string; label: string; kind: NodeKind }[];
+  results: { id: string; label: string; kind: NodeKind; crumb: string }[];
 }
 
 const COLUMNS: { title: string; kinds: CardKind[] }[] = [
@@ -348,9 +349,10 @@ function edgeViews(
       to = { card: to.card };
     }
     if (from.card === to.card && from.row === to.row) continue;
-    const key = JSON.stringify([from.card, from.row, to.card, to.row]);
-    keysByFamily.get(family)?.add(key);
+    const endpoints = JSON.stringify([from.card, from.row, to.card, to.row]);
+    keysByFamily.get(family)?.add(endpoints);
     if (state.hiddenFamilies.has(family)) continue;
+    const key = JSON.stringify([family, endpoints]);
     const style = edge.origin === "config" ? "solid" : "dashed";
     const active = sel?.edges.has(edge) ?? false;
     const existing = merged.get(key);
@@ -392,7 +394,12 @@ function search(g: GraphIndex, query: string): View["results"] {
         a.node.id.localeCompare(b.node.id),
     )
     .slice(0, RESULT_LIMIT)
-    .map(({ node }) => ({ id: node.id, label: node.name, kind: node.kind }));
+    .map(({ node }) => ({
+      id: node.id,
+      label: node.name,
+      kind: node.kind,
+      crumb: crumbOf(g, node),
+    }));
 }
 
 /**

@@ -676,7 +676,7 @@ describe("buildView", () => {
         {
           tone: "info",
           title: "main allows direct GraphQL access",
-          body: "Clients can read and write its types without going through a function. That access is not shown here.",
+          body: "Clients can run create, update, delete, read on its types without going through a function. That access is not shown here.",
         },
       ]);
       const one = fixtureGraph({ nodes: [notAnalyzed[2]!] });
@@ -731,14 +731,15 @@ describe("buildView", () => {
   });
 
   test("an executor that runs no code lists no code dependencies and is not flagged", () => {
-    const executor = (name: string, operation: string): GraphNode => ({
+    const executor = (name: string, operation: string, runsCode = false): GraphNode => ({
       id: `executor:${name}`,
       kind: "executor",
       name,
-      attrs: { trigger: "schedule", operation },
+      attrs: { trigger: "schedule", operation, runsCode },
     });
     const graph = fixtureGraph({
       nodes: [
+        executor("script", "script", true),
         executor("sync", "graphql"),
         executor("notify", "webhook"),
         executor("kickoff", "workflow"),
@@ -766,6 +767,8 @@ describe("buildView", () => {
     const notify = buildView(graph, state({ selected: "executor:notify" }));
     expect(notify.panel.sections).toEqual([]);
     expect(notify.panel.notices).toEqual([]);
+    const script = buildView(graph, state({ selected: "executor:script" }));
+    expect(script.panel.sections.map((s) => s.title.split(" · ")[0])).toContain("Reads");
     const kickoff = buildView(graph, state({ selected: "executor:kickoff" }));
     expect(kickoff.panel.sections.map((s) => [s.title, s.items.map((i) => i.label)])).toEqual([
       ["Starts · 1", ["fulfil"]],
@@ -776,6 +779,47 @@ describe("buildView", () => {
     const view = buildView(fixtureGraph(), state({ selected: "resolver:orders/removed" }));
     expect(view.panel.crumb).toBe("Overview");
     expect(view.edges.every((edge) => !edge.dimmed && !edge.active)).toBe(true);
+  });
+});
+
+describe("edges between the same endpoints", () => {
+  test("a config edge and a code edge of different families are drawn as separate edges", () => {
+    const graph = fixtureGraph({
+      edges: [
+        {
+          from: "executor:order-audit",
+          to: "tailordbType:main/Order",
+          relation: "read",
+          origin: "code",
+        },
+      ],
+    });
+    const view = buildView(graph, state({ selected: "tailordbType:main/Order" }));
+    const fromExecutor = view.edges.filter(
+      (edge) => edge.from === "executor:order-audit" && edge.toRow === "tailordbType:main/Order",
+    );
+    expect(fromExecutor.map((edge) => edge.style).toSorted()).toEqual(["dashed", "solid"]);
+  });
+});
+
+describe("search results", () => {
+  test("carry the parent so same-named resources in different namespaces can be told apart", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        { id: "resolverNamespace:billing", kind: "resolverNamespace", name: "billing" },
+        {
+          id: "resolver:billing/createOrder",
+          kind: "resolver",
+          name: "createOrder",
+          parent: "resolverNamespace:billing",
+        },
+      ],
+    });
+    const results = buildView(graph, state({ query: "createOrder" })).results;
+    expect(results.map((result) => [result.id, result.crumb]).toSorted(byText)).toEqual([
+      ["resolver:billing/createOrder", "Resolver › billing"],
+      ["resolver:orders/createOrder", "Resolver › orders"],
+    ]);
   });
 });
 
@@ -814,6 +858,20 @@ describe("direct GraphQL access", () => {
       "3 types · direct GraphQL access on",
     );
     expect(infoTitles(fixtureGraph())).toEqual(["main allows direct GraphQL access"]);
+  });
+
+  test("the overview notice names the operations clients can run", () => {
+    const infoBodies = (graph: AppGraph) =>
+      buildView(graph, state())
+        .panel.notices.filter((notice) => notice.tone === "info")
+        .map((notice) => notice.body);
+    const readOnly = withAccess("read", { Order: "read", Customer: "read", AuditLog: "read" });
+    expect(infoBodies(readOnly)).toEqual([
+      "Clients can run read on its types without going through a function. That access is not shown here.",
+    ]);
+    expect(infoBodies(fixtureGraph())).toEqual([
+      "Clients can run create, update, delete, read on its types without going through a function. That access is not shown here.",
+    ]);
   });
 
   test("no type accessible: no notice and no access fact", () => {

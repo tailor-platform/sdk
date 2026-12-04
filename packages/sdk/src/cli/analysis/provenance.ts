@@ -1,7 +1,8 @@
-import * as fs from "node:fs";
-import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
+import { originalPositionFor } from "@jridgewell/trace-mapping";
 import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
+import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
+import { safeRealpath } from "#/cli/shared/start-context";
 
 export interface Origin {
   /** Absolute real path of the original source file. */
@@ -10,9 +11,6 @@ export interface Origin {
   /** Whether the file is the project's own code: outside `node_modules` and outside the SDK package. */
   project: boolean;
 }
-
-const INLINE_SOURCEMAP =
-  /\/\/[#@]\s*sourceMappingURL=data:application\/json(?:;[^;,]*)*;base64,([A-Za-z0-9+/=]+)\s*$/;
 
 function lineStartsOf(code: string): number[] {
   const starts = [0];
@@ -31,20 +29,12 @@ function lineIndexOf(starts: readonly number[], offset: number): number {
   return low;
 }
 
-function realpathOrSelf(file: string): string {
-  try {
-    return path.normalize(fs.realpathSync(file));
-  } catch {
-    return file;
-  }
-}
-
 function packageRootOf(dir: string): string | undefined {
   const packageJson = findUpSync("package.json", { cwd: dir });
   return packageJson === undefined ? undefined : path.dirname(packageJson);
 }
 
-const sdkRoot = packageRootOf(realpathOrSelf(import.meta.dirname));
+const sdkRoot = packageRootOf(path.normalize(safeRealpath(import.meta.dirname)));
 
 function isProjectFile(file: string): boolean {
   if (file.split("/").includes("node_modules")) return false;
@@ -61,10 +51,9 @@ function isProjectFile(file: string): boolean {
  * @returns Lookup returning the origin of an offset, or `undefined` when it cannot be mapped
  */
 export function createOriginLookup(code: string): (offset: number) => Origin | undefined {
-  const encoded = INLINE_SOURCEMAP.exec(code)?.[1];
-  if (encoded === undefined) return () => undefined;
+  const map = extractInlineSourcemap(code);
+  if (map === null) return () => undefined;
 
-  const map = new TraceMap(Buffer.from(encoded, "base64").toString("utf8"));
   const lineStarts = lineStartsOf(code);
   const sourcesDir = path.join(process.cwd(), "dist");
 
@@ -73,7 +62,7 @@ export function createOriginLookup(code: string): (offset: number) => Origin | u
     const column = offset - (lineStarts[lineIndex] ?? 0);
     const { source, line } = originalPositionFor(map, { line: lineIndex + 1, column });
     if (source === null) return undefined;
-    const file = realpathOrSelf(path.resolve(sourcesDir, source));
+    const file = path.normalize(safeRealpath(path.resolve(sourcesDir, source)));
     return { file, line, project: isProjectFile(file) };
   };
 }

@@ -183,11 +183,11 @@ describe("mergeCodeGraph", () => {
   });
 
   test("functions expected to have code but without a bundle are marked not analyzed", () => {
-    const executor = (name: string, operation: string): GraphNode => ({
+    const executor = (name: string, operation: string, runsCode = false): GraphNode => ({
       id: `executor:${name}`,
       kind: "executor",
       name,
-      attrs: { trigger: "schedule", operation },
+      attrs: { trigger: "schedule", operation, runsCode },
     });
     const graph = mergeCodeGraph(
       { name: "app" },
@@ -197,8 +197,9 @@ describe("mergeCodeGraph", () => {
           { id: "resolver:api/other", kind: "resolver", name: "other" },
           { id: "workflowJob:orphan", kind: "workflowJob", name: "orphan" },
           { id: "authHook:main/beforeLogin", kind: "authHook", name: "beforeLogin" },
-          executor("fn", "function"),
-          executor("job", "jobFunction"),
+          executor("fn", "function", true),
+          executor("job", "jobFunction", true),
+          executor("script", "script", true),
           executor("gql", "graphql"),
           executor("hook", "webhook"),
           executor("flow", "workflow"),
@@ -213,6 +214,7 @@ describe("mergeCodeGraph", () => {
       "authHook:main/beforeLogin",
       "executor:fn",
       "executor:job",
+      "executor:script",
       "resolver:api/other",
       "workflowJob:orphan",
     ]);
@@ -220,6 +222,7 @@ describe("mergeCodeGraph", () => {
     expect(graph.nodes.find((n) => n.id === "executor:gql")?.attrs).toEqual({
       trigger: "schedule",
       operation: "graphql",
+      runsCode: false,
     });
   });
 });

@@ -1,3 +1,8 @@
+/**
+ * Kind of a node in the application graph.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export type NodeKind =
   | "application"
   | "staticWebsite"
@@ -17,6 +22,11 @@ export type NodeKind =
   | "secretVault"
   | "secret";
 
+/**
+ * How one node relates to another: declared in the configuration or found in function code.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export type Relation =
   | "expose"
   | "auth"
@@ -30,12 +40,22 @@ export type Relation =
   | "write"
   | "readSecret";
 
+/**
+ * Location of the file and line a node or edge comes from.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface SourceRef {
   /** Path relative to the directory of the config file. */
   file: string;
   line?: number;
 }
 
+/**
+ * A resource of the application, or a secret or table it refers to.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface GraphNode {
   id: string;
   kind: NodeKind;
@@ -54,6 +74,11 @@ export interface GraphNode {
   unresolved?: SourceRef[];
 }
 
+/**
+ * A relation from one node to another, with where it was found.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface GraphEdge {
   from: string;
   to: string;
@@ -62,6 +87,11 @@ export interface GraphEdge {
   source?: SourceRef;
 }
 
+/**
+ * The resources of an application and how they use each other.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface AppGraph {
   version: 1;
   app: { name: string };
@@ -79,7 +109,7 @@ export function nodeId(kind: NodeKind, ...parts: string[]): string {
   return `${kind}:${parts.join("/")}`;
 }
 
-function compare(a: string, b: string): number {
+export function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 

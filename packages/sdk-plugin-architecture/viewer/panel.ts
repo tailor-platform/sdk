@@ -21,7 +21,7 @@ export interface Selection {
   marks: Map<string, Mark>;
 }
 
-const KIND_LABELS: Record<NodeKind, string> = {
+export const KIND_LABELS: Record<NodeKind, string> = {
   staticWebsite: "Static Website",
   application: "Application",
   aiGateway: "AI Gateway",
@@ -92,8 +92,6 @@ const RELATION_NOTES: Record<GraphEdge["relation"], string> = {
   write: "Writes",
   readSecret: "Reads secret",
 };
-
-const CODE_OPERATIONS = new Set(["function", "jobFunction"]);
 
 const NONE_FOUND = "None found.";
 
@@ -185,7 +183,7 @@ export function readersOfSecret(g: GraphIndex, id: string): string[] {
   return [...new Set(edgesIn(g, id, "readSecret").map((edge) => edge.from))];
 }
 
-function crumbOf(g: GraphIndex, node: GraphNode): string {
+export function crumbOf(g: GraphIndex, node: GraphNode): string {
   const parent = node.parent === undefined ? undefined : g.nodes.get(node.parent);
   if (CRUMB_UNDER_PARENT.has(node.kind) && parent) {
     return `${kindLabel(parent.kind)} › ${parent.name}`;
@@ -391,7 +389,7 @@ function overviewPanel(g: GraphIndex): PanelView {
       title: `${db.name} allows direct GraphQL access${
         accessible < types.length ? ` (${accessible} of ${types.length} types)` : ""
       }`,
-      body: "Clients can read and write its types without going through a function. That access is not shown here.",
+      body: `Clients can run ${String(db.attrs?.gqlOperations).split(",").join(", ")} on its types without going through a function. That access is not shown here.`,
     });
   }
   return {
@@ -499,8 +497,7 @@ function functionPanel(g: GraphIndex, node: GraphNode): PanelView {
       body: "Data it reads or writes through GraphQL is not shown.",
     });
   }
-  const runsNoCode =
-    node.kind === "executor" && typeof operation === "string" && !CODE_OPERATIONS.has(operation);
+  const runsNoCode = node.kind === "executor" && node.attrs?.runsCode === false;
   const scanned = !notAnalyzed(node) && !runsNoCode;
   return {
     ...basePanel(g, node),

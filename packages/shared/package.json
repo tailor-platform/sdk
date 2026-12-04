@@ -20,6 +20,7 @@
     "./project-directory": "./src/project-directory.ts",
     "./open-browser": "./src/open-browser.ts",
     "./permission": "./src/permission.ts",
+    "./export-failure": "./src/export-failure.ts",
     "./tailordb-sql": "./src/tailordb-sql.ts"
   },
   "scripts": {

@@ -1,7 +1,9 @@
+import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
 import { getDistDir } from "#/cli/shared/dist-dir";
 import { logger } from "#/cli/shared/logger";
 import { createBundleCache, type BundleCache } from "./bundle-cache";
+import { hashFile } from "./hasher";
 import { createCacheStore } from "./store";
 
 /**
@@ -27,6 +29,22 @@ type CacheManager = {
   /** Persist the cache manifest to disk. */
   finalize(): void;
 };
+
+const LOCKFILES = ["pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock"];
+
+/**
+ * Hash the lockfile the project's dependencies are pinned by, so a bundle cache is shared by
+ * every command that bundles the project and invalidated when its dependencies change.
+ * @param configDir - Directory of the config file; the lockfile is searched upward from it
+ * @returns Hash of the first lockfile found, or undefined when there is none
+ */
+function lockfileHashFor(configDir: string): string | undefined {
+  for (const name of LOCKFILES) {
+    const found = findUpSync(name, { cwd: configDir });
+    if (found !== undefined) return hashFile(found);
+  }
+  return undefined;
+}
 
 /**
  * Create a CacheManager that orchestrates cache operations.
@@ -102,4 +120,4 @@ function createCacheManager(options: CacheManagerOptions): CacheManager {
   };
 }
 
-export { createCacheManager };
+export { createCacheManager, lockfileHashFor };

@@ -2,34 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { analyzeInChildProcess, freshAnalysisFailureMessage } from "./fresh-analysis";
-
-describe("freshAnalysisFailureMessage", () => {
-  test("reads the message, details and suggestion of the JSON error envelope on the last line", () => {
-    const stderr = [
-      'Bundling 1 files for "api"',
-      JSON.stringify({
-        error: {
-          code: "UNEXPECTED_ERROR",
-          message: "Build failed with 1 error:\nresolvers/broken.ts:7:33",
-          suggestion: "Fix the import",
-        },
-      }),
-    ].join("\n");
-
-    expect(freshAnalysisFailureMessage(stderr)).toBe(
-      "Build failed with 1 error:\nresolvers/broken.ts:7:33\nFix the import",
-    );
-  });
-
-  test("falls back to the whole output when the last line is not an error envelope", () => {
-    expect(freshAnalysisFailureMessage("node: bad option\n")).toBe("node: bad option");
-  });
-
-  test("returns undefined for empty output", () => {
-    expect(freshAnalysisFailureMessage("\n")).toBeUndefined();
-  });
-});
+import { analyzeInChildProcess } from "./fresh-analysis";
 
 describe("analyzeInChildProcess", () => {
   let tempDir: string;
@@ -55,28 +28,71 @@ describe("analyzeInChildProcess", () => {
     }
   }
 
-  test("returns the graph the child prints on stdout, ignoring its progress on stderr", async () => {
+  const outputPrelude = [
+    `import * as fs from "node:fs";`,
+    `const flag = process.argv.indexOf("-o");`,
+    `if (flag === -1) process.exit(2);`,
+    `const output = process.argv[flag + 1];`,
+  ];
+
+  test("returns the graph the child writes to its output file, ignoring what it prints", async () => {
     const graph = { version: 1, app: { name: "app" }, nodes: [], edges: [] };
     const cliEntry = script(
       "export.mjs",
-      `process.stderr.write("Bundling\\n");\nprocess.stdout.write(${JSON.stringify(JSON.stringify(graph))});\n`,
+      [
+        ...outputPrelude,
+        `console.log("hello from a user module");`,
+        `process.stderr.write("Bundling\\n");`,
+        `fs.writeFileSync(output, ${JSON.stringify(JSON.stringify(graph))});`,
+      ].join("\n"),
     );
 
     expect(await analyzeInChildProcess({ cliEntry })).toEqual(graph);
   });
 
-  test("passes the export command and the config path to the child", async () => {
+  test("passes the export command, an output file and the config path to the child", async () => {
     const cliEntry = script(
       "export.mjs",
-      "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n",
+      [...outputPrelude, `fs.writeFileSync(output, JSON.stringify(process.argv.slice(2)));`].join(
+        "\n",
+      ),
     );
 
-    expect(await analyzeInChildProcess({ cliEntry, configPath: "app/tailor.config.ts" })).toEqual([
-      "export",
-      "--json",
-      "--config",
-      "app/tailor.config.ts",
-    ]);
+    const args = (await analyzeInChildProcess({
+      cliEntry,
+      configPath: "app/tailor.config.ts",
+    })) as unknown as string[];
+
+    expect(args.slice(0, 3)).toEqual(["export", "--json", "-o"]);
+    expect(path.isAbsolute(args[3] ?? "")).toBe(true);
+    expect(args.slice(4)).toEqual(["--config", "app/tailor.config.ts"]);
+  });
+
+  test("removes the output file once the analysis has settled", async () => {
+    const recorded = path.join(tempDir, "output-path");
+    const cliEntry = script(
+      "export.mjs",
+      [
+        ...outputPrelude,
+        `fs.writeFileSync(${JSON.stringify(recorded)}, output);`,
+        `fs.writeFileSync(output, "{}");`,
+      ].join("\n"),
+    );
+
+    await analyzeInChildProcess({ cliEntry });
+
+    expect(fs.existsSync(fs.readFileSync(recorded, "utf8"))).toBe(false);
+  });
+
+  test("shows the start of the output it cannot parse", async () => {
+    const cliEntry = script(
+      "export.mjs",
+      [...outputPrelude, `fs.writeFileSync(output, "hello from a user module\\n{");`].join("\n"),
+    );
+
+    await expect(analyzeInChildProcess({ cliEntry })).rejects.toThrow(
+      /Failed to parse the architecture export JSON output[\s\S]*hello from a user module/,
+    );
   });
 
   test("rejects with the error the child reported, not its exit code", async () => {

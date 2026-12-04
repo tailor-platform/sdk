@@ -1,5 +1,16 @@
-import { describe, expect, test } from "vitest";
-import { createLatestAnalysis, watchIgnored } from "./serve";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, expect, test, vi } from "vitest";
+import {
+  createArchitectureServer,
+  createLatestAnalysis,
+  keepWatching,
+  outsideSourceFiles,
+  watchIgnored,
+  watchProject,
+} from "./serve";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
 function graphNamed(name: string): AppGraph {
@@ -217,5 +228,173 @@ describe("watchIgnored", () => {
     expect(ignored("/app")).toBe(false);
     expect(ignored("/app/tailor.config.ts")).toBe(false);
     expect(ignored("/app/resolvers/a.ts")).toBe(false);
+  });
+});
+
+describe("createArchitectureServer", () => {
+  const get = async (port: number, headers: Record<string, string>) =>
+    await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      http
+        .get({ host: "127.0.0.1", port, path: "/graph.json", headers }, (res) => {
+          let body = "";
+          res.on("data", (chunk) => (body += chunk));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+        })
+        .on("error", reject);
+    });
+
+  const withServer = async (run: (port: number) => Promise<void>) => {
+    const server = createArchitectureServer(async () => new Response("graph"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      await run((server.address() as { port: number }).port);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  };
+
+  test("serves a request addressed to the local host", async () => {
+    await withServer(async (port) => {
+      expect(await get(port, { host: `127.0.0.1:${port}` })).toEqual({
+        status: 200,
+        body: "graph",
+      });
+      expect((await get(port, { host: `localhost:${port}` })).status).toBe(200);
+    });
+  });
+
+  test("rejects a request whose Host header names another host", async () => {
+    await withServer(async (port) => {
+      const res = await get(port, { host: "evil.example" });
+      expect(res.status).toBe(403);
+      expect(res.body).not.toContain("graph");
+    });
+  });
+
+  test("rejects a request made from another site", async () => {
+    await withServer(async (port) => {
+      const res = await get(port, { host: `127.0.0.1:${port}`, "sec-fetch-site": "cross-site" });
+      expect(res.status).toBe(403);
+    });
+  });
+});
+
+describe("outsideSourceFiles", () => {
+  const graph = (overrides: Partial<AppGraph>): AppGraph => ({
+    version: 1,
+    app: { name: "app" },
+    nodes: [],
+    edges: [],
+    ...overrides,
+  });
+
+  test("lists source files outside the project directory, once each", () => {
+    const files = outsideSourceFiles(
+      graph({
+        nodes: [
+          {
+            id: "function:a",
+            kind: "resolver",
+            name: "a",
+            source: { file: "resolvers/a.ts" },
+            unresolved: [{ file: "../shared/q.ts", line: 3 }],
+          },
+        ],
+        edges: [
+          {
+            from: "resolver:api/a",
+            to: "tailordbType:main/Item",
+            relation: "read",
+            origin: "code",
+            source: { file: "../shared/q.ts", line: 1 },
+          },
+          {
+            from: "resolver:api/a",
+            to: "tailordbType:main/Other",
+            relation: "read",
+            origin: "code",
+            source: { file: "../../lib/x.ts", line: 9 },
+          },
+        ],
+      }),
+      "/work/app",
+    );
+    expect(files.toSorted()).toEqual(["/lib/x.ts", "/work/shared/q.ts"]);
+  });
+
+  test("resolves against the real directory when the config directory is a symlink", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-sources-")));
+    try {
+      fs.mkdirSync(path.join(root, "real/app"), { recursive: true });
+      fs.mkdirSync(path.join(root, "real/shared"), { recursive: true });
+      fs.symlinkSync(path.join(root, "real/app"), path.join(root, "alias"));
+      const files = outsideSourceFiles(
+        graph({
+          edges: [
+            {
+              from: "a",
+              to: "b",
+              relation: "read",
+              origin: "code",
+              source: { file: "../shared/q.ts" },
+            },
+          ],
+        }),
+        path.join(root, "alias"),
+      );
+      expect(files).toEqual([path.join(root, "real/shared/q.ts")]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("returns nothing when every source is inside the project", () => {
+    expect(
+      outsideSourceFiles(
+        graph({
+          edges: [
+            {
+              from: "a",
+              to: "b",
+              relation: "read",
+              origin: "code",
+              source: { file: "resolvers/a.ts" },
+            },
+          ],
+        }),
+        "/work/app",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("keepWatching", () => {
+  test("keeps reporting a watched outside file after it is deleted and recreated", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-watch-")));
+    const projectDir = path.join(root, "app");
+    const file = path.join(root, "shared", "q.ts");
+    fs.mkdirSync(projectDir);
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, "export const a = 1;");
+    let changes = 0;
+    const watcher = watchProject(projectDir, () => {
+      changes += 1;
+    });
+    try {
+      await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
+      watcher.add(file);
+      keepWatching(watcher, new Set([file]));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      fs.rmSync(file);
+      await vi.waitFor(() => expect(changes).toBe(1), { timeout: 5000 });
+
+      fs.writeFileSync(file, "export const a = 2;");
+      await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 5000 });
+    } finally {
+      await watcher.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -19,6 +19,85 @@ describe("scanBundle", () => {
     expect(r.unresolved).toEqual([]);
   });
 
+  test("lateral joins, update-from and delete-using are not traced because the Platform rejects them", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").innerJoinLateral("Customer", (j) => j).crossJoinLateral("Tag", (j) => j); db.updateTable("Order").set({ a: 1 }).from("Customer"); db.deleteFrom("Draft").using("Order");`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
+    expect(r.writes.map((h) => h.table)).toEqual(["Order", "Draft"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("a subquery as the table leaves its inner table to its own call and is not unresolved", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").leftJoin((eb) => eb.selectFrom("Item").select("id").as("recent"), (j) => j.onTrue()).innerJoin(db.selectFrom("Tag").select("id").as("t"), "t.id", "o.id");`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item", "Tag"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("a subquery whose inner table cannot be read keeps the outer call unresolved", () => {
+    const r = scanBundle(
+      `db.selectFrom(sql.table(tableName).as("t")); db.selectFrom("Order").leftJoin((eb) => buildQuery(eb), (j) => j.onTrue());`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "leftJoin"]);
+  });
+
+  test("a subquery in an array leaves its literal and dynamic siblings to be judged on their own", () => {
+    const r = scanBundle(
+      `db.selectFrom(["Order", db.selectFrom("Item").select("id").as("recent")]); db.selectFrom([name, db.selectFrom("Tag").as("t")]);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item", "Tag"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom"]);
+  });
+
+  test("a subquery is proven only when every returned value is a literal read, so a dynamic branch keeps the warning", () => {
+    const r = scanBundle(
+      `db.selectFrom(flag ? db.selectFrom("Item").as("i") : sql.table(name).as("t")); db.selectFrom("Order").leftJoin((eb) => { if (flag) return eb.selectFrom("Tag").as("g"); return buildQuery(eb); }, (j) => j.onTrue()); db.selectFrom("Order").leftJoin((eb) => { return eb.selectFrom("Row").as("r"); }, (j) => j.onTrue());`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Item", "Order", "Tag", "Order", "Row"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "leftJoin"]);
+  });
+
+  test("a helper function declared inside a subquery callback does not count as a returned value", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").leftJoin((eb) => { function limit() { return input.limit; } return eb.selectFrom("Item").limit(limit()).as("i"); }, (j) => j.onTrue());`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  test("a dynamic element in a table array keeps the literal elements' accesses and still warns", () => {
+    const r = scanBundle(
+      `db.selectFrom(["Order", dynamicTable, db.selectFrom("Item").as("i")]); db.insertInto(["AuditLog", other]);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item"]);
+    expect(r.writes.map((h) => h.table)).toEqual(["AuditLog"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "insertInto"]);
+  });
+
+  test("a subquery whose base table is opaque stays unresolved even when a literal join follows it", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").leftJoin((eb) => buildQuery(eb).innerJoin("Customer", "c.id", "o.id").as("x"), (j) => j.onTrue()); db.selectFrom(buildQuery().innerJoin("Tag", "t.id", "o.id").as("y"));`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer", "Tag"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["leftJoin", "selectFrom"]);
+  });
+
+  test("a subquery is proven at its base selectFrom even when the client comes from a call", () => {
+    const r = scanBundle(
+      `db.selectFrom(getDB("main").selectFrom("Item").where("a", "=", 1).as("i")); db.selectFrom(getDB("main").selectFrom(name).as("j"));`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Item"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);
+  });
+
+  test("a call that returns a name is still unresolved", () => {
+    const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);
+  });
+
   test("non-literal names are unresolved, with the method name", () => {
     const r = scanBundle(
       'db.selectFrom(name); db.insertInto(`${prefix}Log`); tailor.secretmanager.getSecret(vault, "token");',
@@ -618,6 +697,45 @@ describe("scanBundle", () => {
         ["job", "send-receipt"],
       ]);
       expect(secrets(r)).toEqual(["vault/token", "mail/host"]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("services destructured from the platform global, plain and renamed", () => {
+      const r = scanBundle(`
+        const { secretmanager, workflow: w } = globalThis.tailor;
+        const { workflow } = tailor;
+        secretmanager.getSecret("vault", "token");
+        w.execJobFunction("send-receipt");
+        workflow.startWorkflow("approval");`);
+      expect(starts(r)).toEqual([
+        ["job", "send-receipt"],
+        ["workflow", "approval"],
+      ]);
+      expect(secrets(r)).toEqual(["vault/token"]);
+      expect(r.unresolved).toEqual([]);
+    });
+
+    test("a let destructuring is a binding while nothing writes to it", () => {
+      const r = scanBundle(`
+        let{secretmanager:e,workflow:w}=globalThis.tailor;
+        e.getSecret("vault","token");
+        w.startWorkflow("approval");`);
+      expect(secrets(r)).toEqual(["vault/token"]);
+      expect(starts(r)).toEqual([["workflow", "approval"]]);
+
+      const written = scanBundle(`
+        let{secretmanager:e}=globalThis.tailor;
+        e=other;
+        e.getSecret("vault","token");`);
+      expect(written.secrets).toEqual([]);
+    });
+
+    test("a service destructured from a locally bound tailor is not the platform", () => {
+      const r = scanBundle(`
+        const tailor = makeClient();
+        const { secretmanager } = tailor;
+        secretmanager.getSecret("vault", "token");`);
+      expect(r.secrets).toEqual([]);
       expect(r.unresolved).toEqual([]);
     });
 

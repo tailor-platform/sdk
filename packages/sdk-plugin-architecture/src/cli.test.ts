@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import * as path from "pathe";
@@ -63,6 +64,45 @@ describe("tailor-architecture export", () => {
         expect(result.stdout).toBe("");
         expect(JSON.parse(readFileSync(output, "utf8")).version).toBe(1);
       } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    CLI_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("tailor-architecture serve", () => {
+  test(
+    "leaves no analysis running when the port is already in use",
+    async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "architecture-serve-"));
+      const busy = createServer();
+      try {
+        symlinkSync(exampleRoot, path.join(dir, "project"));
+        await new Promise<void>((resolve) => busy.listen(0, "127.0.0.1", resolve));
+        const address = busy.address();
+        if (!address || typeof address === "string") throw new Error("no port");
+
+        const serve = spawn(
+          process.execPath,
+          [
+            cliEntry,
+            "serve",
+            "--port",
+            String(address.port),
+            "-c",
+            path.join(dir, "project/tailor.config.ts"),
+          ],
+          { cwd: exampleRoot, env: { PATH: process.env.PATH, FORCE_COLOR: "0" }, stdio: "ignore" },
+        );
+        const code = await new Promise<number | null>((resolve) => serve.once("exit", resolve));
+
+        const processes = spawnSync("ps", ["-axo", "command"], { encoding: "utf8" }).stdout;
+        const leftover = processes.split("\n").filter((line) => line.includes(dir));
+        expect(code).not.toBe(0);
+        expect(leftover).toEqual([]);
+      } finally {
+        await new Promise<void>((resolve) => busy.close(() => resolve()));
         rmSync(dir, { recursive: true, force: true });
       }
     },

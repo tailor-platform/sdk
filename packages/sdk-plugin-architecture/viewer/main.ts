@@ -1,10 +1,9 @@
+import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "./embedded-ids";
 import { buildView, type Family, type ViewState } from "./model";
 import { render, renderStatus, type Handlers } from "./render";
 import type { ViewerOptions } from "../src/viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
-const GRAPH_ELEMENT_ID = "architecture-graph";
-const OPTIONS_ELEMENT_ID = "architecture-options";
 const HASH_KEY = "sel";
 const POLL_INTERVAL_MS = 1500;
 

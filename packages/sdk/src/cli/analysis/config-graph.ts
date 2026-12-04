@@ -267,6 +267,7 @@ export function buildConfigGraph(
         trigger: TRIGGER_KINDS[trigger.kind],
         ...(detail !== undefined && { triggerDetail: detail }),
         operation: operation.kind,
+        runsCode: operation.kind === "function" || operation.kind === "jobFunction",
       },
       file,
     });

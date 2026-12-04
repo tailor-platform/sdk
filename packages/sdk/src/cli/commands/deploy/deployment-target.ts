@@ -1,8 +1,6 @@
 import * as fs from "node:fs";
-import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
-import { hashFile } from "#/cli/cache/hasher";
-import { createCacheManager } from "#/cli/cache/manager";
+import { createCacheManager, lockfileHashFor } from "#/cli/cache/manager";
 import {
   loadApplication,
   loadWorkspace,
@@ -187,16 +185,11 @@ async function buildDeploymentTarget(
   const settings = loadedSettings(loaded);
 
   const configDir = path.dirname(settings.path);
-  const lockfilePath =
-    findUpSync("pnpm-lock.yaml", { cwd: configDir }) ??
-    findUpSync("package-lock.json", { cwd: configDir }) ??
-    findUpSync("yarn.lock", { cwd: configDir }) ??
-    findUpSync("bun.lock", { cwd: configDir });
   const cacheManager = createCacheManager({
     enabled: !noCache,
     cacheDir,
     sdkVersion: packageVersion,
-    lockfileHash: lockfilePath ? hashFile(lockfilePath) : undefined,
+    lockfileHash: lockfileHashFor(configDir),
   });
   const pluginManager = plugins.length > 0 ? new PluginManager(plugins) : undefined;
   const loadParams = {

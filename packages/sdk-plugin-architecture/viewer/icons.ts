@@ -11,6 +11,7 @@ import {
   Workflow,
   Zap,
 } from "lucide-static";
+import { KIND_LABELS } from "./panel";
 import type { CardKind } from "./model";
 import type { NodeKind } from "@tailor-platform/sdk/cli";
 
@@ -22,26 +23,26 @@ export interface KindStyle {
   label: string;
 }
 
-const style = (icon: string, colorVar: string, label: string): KindStyle => ({
+const style = (icon: string, colorVar: string, kind: CardKind): KindStyle => ({
   icon: icon.trim(),
   colorVar,
-  label,
+  label: KIND_LABELS[kind],
 });
 
 /** Marks a card or row with references that could not be resolved. */
 export const FLAG_ICON = TriangleExclamationPoint.trim();
 
 export const KIND_STYLE: Record<CardKind, KindStyle> = {
-  staticWebsite: style(Globe, "--kind-static-website", "Static Website"),
-  application: style(AppWindow, "--kind-application", "Application"),
-  aiGateway: style(Sparkles, "--kind-ai-gateway", "AI Gateway"),
-  auth: style(Shield, "--kind-auth", "Auth"),
-  idp: style(Users, "--kind-idp", "IdP"),
-  resolverNamespace: style(Code, "--kind-resolver", "Resolver"),
-  executor: style(Zap, "--kind-executor", "Executor"),
-  workflow: style(Workflow, "--kind-workflow", "Workflow"),
-  tailordb: style(Database, "--kind-tailordb", "TailorDB"),
-  secretVault: style(Lock, "--kind-secret-vault", "Secret Vault"),
+  staticWebsite: style(Globe, "--kind-static-website", "staticWebsite"),
+  application: style(AppWindow, "--kind-application", "application"),
+  aiGateway: style(Sparkles, "--kind-ai-gateway", "aiGateway"),
+  auth: style(Shield, "--kind-auth", "auth"),
+  idp: style(Users, "--kind-idp", "idp"),
+  resolverNamespace: style(Code, "--kind-resolver", "resolverNamespace"),
+  executor: style(Zap, "--kind-executor", "executor"),
+  workflow: style(Workflow, "--kind-workflow", "workflow"),
+  tailordb: style(Database, "--kind-tailordb", "tailordb"),
+  secretVault: style(Lock, "--kind-secret-vault", "secretVault"),
 };
 
 const CARD_OF: Record<NodeKind, CardKind> = {

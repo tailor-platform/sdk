@@ -1,7 +1,6 @@
 import { classes, h, icon, lineSample, mark, onClick, flag, type Child } from "./dom";
 import { drawEdges, edgeLayer, type CardAnchor } from "./edges";
 import { KIND_STYLE } from "./icons";
-import { kindLabel } from "./panel";
 import type { CardKind, CardView, Family, PanelItem, PanelView, RowView, View } from "./model";
 
 export interface Handlers {
@@ -178,7 +177,7 @@ function updateContext(shell: Shell, view: View | undefined): void {
             { type: "button" },
             icon(result.kind, true),
             h("span", { class: "name" }, result.label),
-            h("span", { class: "tag" }, kindLabel(result.kind)),
+            h("span", { class: "tag" }, result.crumb),
           ),
           () => choose(shell, result.id),
         ),

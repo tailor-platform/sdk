@@ -1,4 +1,5 @@
 import { FLAG_ICON, styleOf } from "./icons";
+import type { Mark } from "./panel";
 import type { NodeKind } from "@tailor-platform/sdk/cli";
 
 export type Child = Node | string | false | undefined;
@@ -38,7 +39,7 @@ export function icon(kind: NodeKind, small = false): HTMLElement {
   return el;
 }
 
-export function mark(value: "R" | "W" | "RW"): HTMLElement {
+export function mark(value: Mark): HTMLElement {
   return h("i", { class: value === "R" ? "m r" : "m w" }, value);
 }
 
