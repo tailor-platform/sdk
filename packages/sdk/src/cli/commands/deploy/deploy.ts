@@ -17,7 +17,6 @@ import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/shared/co
 import { getDistDir } from "#/cli/shared/dist-dir";
 import { CLIError, internalError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
-import { readPackageJson } from "#/cli/shared/package-json";
 import { parseBoolean } from "#/cli/shared/parse-boolean";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
 import { reclaimFinishedWorkflowRuns } from "#/cli/shared/workflow-run";
@@ -1067,23 +1066,20 @@ async function deployInternal(
     }
 
     const build = (previousTargets?: ReadonlyArray<BuiltDeploymentTarget>) =>
-      withSpan("build", async () => {
-        const packageJson = await readPackageJson();
-
-        return buildDeploymentTargets({
+      withSpan("build", () =>
+        buildDeploymentTargets({
           configPaths,
           loadedConfigs: buildOnly ? undefined : preflightConfigs,
           dryRun,
           buildOnly,
           noCache,
-          packageVersion: packageJson.version ?? "unknown",
           cacheDir,
           client: workspace?.client,
           workspaceId: workspace?.workspaceId,
           expectedLocalStaticWebsiteNames,
           previousTargets,
-        });
-      });
+        }),
+      );
 
     const targets = await build();
     if (buildOnly) {

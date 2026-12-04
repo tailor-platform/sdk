@@ -2,6 +2,7 @@ import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
 import { getDistDir } from "#/cli/shared/dist-dir";
 import { logger } from "#/cli/shared/logger";
+import { readPackageJson } from "#/cli/shared/package-json";
 import { createBundleCache, type BundleCache } from "./bundle-cache";
 import { hashFile } from "./hasher";
 import { createCacheStore } from "./store";
@@ -120,4 +121,33 @@ function createCacheManager(options: CacheManagerOptions): CacheManager {
   };
 }
 
-export { createCacheManager, lockfileHashFor };
+/**
+ * Options for creating the CacheManager of a project's bundles.
+ */
+type ProjectCacheManagerOptions = {
+  /** Directory of the config file; the lockfile is searched upward from it. */
+  configDir: string;
+  /** Whether caching is enabled. Defaults to true. */
+  enabled?: boolean | undefined;
+  /** Directory where cache artifacts are stored. Defaults to `<distDir>/cache`. */
+  cacheDir?: string | undefined;
+};
+
+/**
+ * Create the CacheManager that every command bundling a project uses, so they share one cache
+ * and invalidate it on the same SDK version and lockfile changes.
+ * @param options - Where the project's config lives and how the cache is stored
+ * @returns A CacheManager instance
+ */
+async function createProjectCacheManager(
+  options: ProjectCacheManagerOptions,
+): Promise<CacheManager> {
+  return createCacheManager({
+    enabled: options.enabled,
+    cacheDir: options.cacheDir,
+    sdkVersion: (await readPackageJson()).version ?? "unknown",
+    lockfileHash: lockfileHashFor(options.configDir),
+  });
+}
+
+export { createCacheManager, createProjectCacheManager, lockfileHashFor };

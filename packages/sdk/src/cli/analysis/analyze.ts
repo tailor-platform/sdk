@@ -1,5 +1,5 @@
 import * as path from "pathe";
-import { createCacheManager, lockfileHashFor } from "#/cli/cache/manager";
+import { createProjectCacheManager } from "#/cli/cache/manager";
 import { authHookFunctionName } from "#/cli/commands/deploy/function-registry";
 import { loadApplication, type Application } from "#/cli/services/application";
 import {
@@ -7,7 +7,6 @@ import {
   loadConfigFile,
   type LoadedConfig,
 } from "#/cli/shared/config-loader";
-import { readPackageJson } from "#/cli/shared/package-json";
 import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
 import { safeRealpath } from "#/cli/shared/start-context";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
@@ -25,13 +24,6 @@ import type { BundledScripts } from "#/cli/commands/deploy/function-registry-typ
 export interface AnalyzeApplicationOptions {
   /** Path to the config file. Defaults to searching from the current directory. */
   configPath?: string;
-}
-
-async function createBundleCacheManager(configDir: string) {
-  return createCacheManager({
-    sdkVersion: (await readPackageJson()).version ?? "unknown",
-    lockfileHash: lockfileHashFor(configDir),
-  });
 }
 
 function functionBundlesOf(application: Application, scripts: BundledScripts): FunctionBundle[] {
@@ -86,7 +78,7 @@ export async function analyzeApplication(
     buildOptions: { ...config.buildOptions, inlineSourcemap: true },
   };
 
-  const cacheManager = await createBundleCacheManager(configDir);
+  const cacheManager = await createProjectCacheManager({ configDir });
   const { application, bundledScripts } = await loadApplication({
     config: withSourcemap,
     pluginManager: plugins.length > 0 ? new PluginManager(plugins) : undefined,

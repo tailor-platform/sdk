@@ -109,7 +109,6 @@ describe("buildDeploymentTargets for a workspace config", () => {
       dryRun: true,
       buildOnly: true,
       noCache: true,
-      packageVersion: "test",
       cacheDir: path.join(dir, ".cache"),
     });
   }

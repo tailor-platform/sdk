@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { readPackageJson } from "#/cli/shared/package-json";
 import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { hashFile } from "./hasher";
-import { createCacheManager, lockfileHashFor } from "./manager";
+import { createCacheManager, createProjectCacheManager, lockfileHashFor } from "./manager";
 
 vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -307,5 +308,53 @@ describe("lockfileHashFor", () => {
 
   test("returns undefined when no lockfile exists", () => {
     expect(lockfileHashFor(dir)).toBeUndefined();
+  });
+});
+
+describe("createProjectCacheManager", () => {
+  let dir: string;
+  let cacheDir: string;
+
+  aroundEach(async (runTest) => {
+    using tmp = tempDir("project-cache-manager-test-");
+    dir = tmp.dir;
+    cacheDir = path.join(dir, "cache");
+    await runTest();
+  });
+
+  function readManifest() {
+    return JSON.parse(fs.readFileSync(path.join(cacheDir, "manifest.json"), "utf-8"));
+  }
+
+  test("records the SDK package version in the manifest", async () => {
+    const manager = await createProjectCacheManager({ configDir: dir, cacheDir });
+
+    manager.finalize();
+
+    expect(readManifest().sdkVersion).toBe((await readPackageJson()).version);
+  });
+
+  test("records the hash of the lockfile found above the config directory", async () => {
+    const lockfile = path.join(dir, "package-lock.json");
+    fs.writeFileSync(lockfile, "npm");
+    const configDir = path.join(dir, "packages", "app");
+    fs.mkdirSync(configDir, { recursive: true });
+
+    const manager = await createProjectCacheManager({ configDir, cacheDir });
+    manager.finalize();
+
+    expect(readManifest().lockfileHash).toBe(hashFile(lockfile));
+  });
+
+  test("is enabled when enabled is omitted", async () => {
+    const manager = await createProjectCacheManager({ configDir: dir, cacheDir });
+
+    expect(manager.enabled).toBe(true);
+  });
+
+  test("is disabled when enabled is false", async () => {
+    const manager = await createProjectCacheManager({ configDir: dir, cacheDir, enabled: false });
+
+    expect(manager.enabled).toBe(false);
   });
 });

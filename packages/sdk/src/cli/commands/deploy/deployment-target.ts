@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { createCacheManager, lockfileHashFor } from "#/cli/cache/manager";
+import { createProjectCacheManager } from "#/cli/cache/manager";
 import {
   loadApplication,
   loadWorkspace,
@@ -56,7 +56,6 @@ type BuildDeploymentTargetParams = {
   dryRun: boolean;
   buildOnly: boolean;
   noCache: boolean;
-  packageVersion: string;
   cacheDir: string;
   /** Operator client used to resolve `env` static website placeholders while bundling. Omitted in `--build-only`. */
   client?: OperatorClient | undefined;
@@ -168,7 +167,6 @@ async function buildDeploymentTarget(
     dryRun,
     buildOnly,
     noCache,
-    packageVersion,
     cacheDir,
     client,
     workspaceId,
@@ -185,11 +183,10 @@ async function buildDeploymentTarget(
   const settings = loadedSettings(loaded);
 
   const configDir = path.dirname(settings.path);
-  const cacheManager = createCacheManager({
+  const cacheManager = await createProjectCacheManager({
+    configDir,
     enabled: !noCache,
     cacheDir,
-    sdkVersion: packageVersion,
-    lockfileHash: lockfileHashFor(configDir),
   });
   const pluginManager = plugins.length > 0 ? new PluginManager(plugins) : undefined;
   const loadParams = {

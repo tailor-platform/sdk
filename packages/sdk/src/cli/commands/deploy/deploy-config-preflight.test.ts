@@ -79,7 +79,6 @@ describe("multi-config deploy preflight", () => {
       dryRun: false,
       buildOnly: false,
       noCache: false,
-      packageVersion: "test",
       cacheDir: "cache",
     });
     const targetError = targets.catch((error: unknown) => error);
@@ -138,7 +137,6 @@ describe("multi-config deploy preflight", () => {
         dryRun: false,
         buildOnly: false,
         noCache: false,
-        packageVersion: "test",
         cacheDir: "cache",
       }),
     ).rejects.toThrow("loadedConfigs must contain exactly one entry for every configPath");
