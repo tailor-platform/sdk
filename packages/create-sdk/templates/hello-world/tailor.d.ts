@@ -4,9 +4,6 @@
 
 declare module "@tailor-platform/sdk" {
   interface Attributes {}
-  interface AttributeList {
-    __tuple?: [];
-  }
   interface Env {}
   interface MachineUserNameRegistry {}
   interface IdpNameRegistry {}
