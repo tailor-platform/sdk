@@ -72,7 +72,7 @@ List the solver's tool calls, numbered in the order the session made them:
 pnpm -C llm-challenge calls <results-dir> [--range <from>-<to>] [--grep <regex>]
 ```
 
-Each line shows the number, the minutes since the session started, `ERR` when the call failed, the tool, the head of its input, and the tail of its output. The last line counts the selected calls, the span: the minutes from the first one's start to the last one's end, and the minutes in which at least one of them was running. A relative `<results-dir>` is resolved from the directory you run `pnpm` in.
+Each line shows the number, the minutes since the session started, `ERR` when the call failed, the tool, the head of its input, and the tail of its output. The last line counts the selected calls, the span: the minutes from the first one's start to the latest end among them, and the minutes in which at least one of them was running. A relative `<results-dir>` is resolved from the directory you run `pnpm` in.
 
 Grade each run with a fresh read-only subagent. Give it the results directory and `problems/<id>/acceptance.md`, and ask for:
 
