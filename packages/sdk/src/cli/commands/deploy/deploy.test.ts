@@ -1988,7 +1988,6 @@ describe("multi-config deployment orchestration", () => {
       dryRun: false,
       buildOnly: false,
       noCache: false,
-      packageVersion: "test",
       cacheDir: "cache",
       client,
       workspaceId: "workspace-id",
@@ -2011,7 +2010,6 @@ describe("multi-config deployment orchestration", () => {
       dryRun: false,
       buildOnly: false,
       noCache: false,
-      packageVersion: "test",
       cacheDir: "cache",
       buildTarget: async (params) => {
         started.push(params.configPath);

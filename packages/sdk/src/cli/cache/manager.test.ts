@@ -2,8 +2,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { readPackageJson } from "#/cli/shared/package-json";
 import { hashFile } from "./hasher";
-import { createCacheManager, lockfileHashFor } from "./manager";
+import { createCacheManager, createProjectCacheManager, lockfileHashFor } from "./manager";
 
 vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -307,5 +308,47 @@ describe("lockfileHashFor", () => {
 
   test("returns undefined when no lockfile exists", () => {
     expect(lockfileHashFor(dir)).toBeUndefined();
+  });
+});
+
+describe("createProjectCacheManager", () => {
+  let dir: string;
+  let cacheDir: string;
+
+  aroundEach(async (runTest) => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "project-cache-manager-test-"));
+    cacheDir = path.join(dir, "cache");
+    await runTest();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function readManifest() {
+    return JSON.parse(fs.readFileSync(path.join(cacheDir, "manifest.json"), "utf-8"));
+  }
+
+  test("records the SDK package version in the manifest", async () => {
+    const manager = await createProjectCacheManager({ configDir: dir, cacheDir });
+
+    manager.finalize();
+
+    expect(readManifest().sdkVersion).toBe((await readPackageJson()).version);
+  });
+
+  test("records the hash of the lockfile found above the config directory", async () => {
+    const lockfile = path.join(dir, "package-lock.json");
+    fs.writeFileSync(lockfile, "npm");
+    const configDir = path.join(dir, "packages", "app");
+    fs.mkdirSync(configDir, { recursive: true });
+
+    const manager = await createProjectCacheManager({ configDir, cacheDir });
+    manager.finalize();
+
+    expect(readManifest().lockfileHash).toBe(hashFile(lockfile));
+  });
+
+  test("is disabled when enabled is false", async () => {
+    const manager = await createProjectCacheManager({ configDir: dir, cacheDir, enabled: false });
+
+    expect(manager.enabled).toBe(false);
   });
 });
