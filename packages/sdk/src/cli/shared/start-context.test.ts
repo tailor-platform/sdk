@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import * as path from "pathe";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { transformStartCalls } from "#/cli/services/workflow/start-transformer";
+import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { logger } from "./logger";
 import {
   buildStartContext,
@@ -90,19 +90,10 @@ describe("serializeStartContext", () => {
 });
 
 describe("buildStartContext", () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const tempDir of tempDirs.splice(0)) {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
-
   async function createDuplicateExportContext() {
-    const tempDir = mkdtempSync(path.join(tmpdir(), "start-context-"));
-    tempDirs.push(tempDir);
-    const firstPath = path.join(tempDir, "first.ts");
-    const secondPath = path.join(tempDir, "second.ts");
+    const dir = tempDirForTest("start-context-");
+    const firstPath = path.join(dir, "first.ts");
+    const secondPath = path.join(dir, "second.ts");
     const firstSource = `
 import { createWorkflowJob } from "@tailor-platform/sdk";
 export const step = createWorkflowJob({ name: "step-a", body: async () => "a" });
@@ -114,7 +105,7 @@ export const step = createWorkflowJob({ name: "step-b", body: async () => "b" })
     writeFileSync(firstPath, firstSource);
     writeFileSync(secondPath, secondSource);
     const context = await buildStartContext({ files: [firstPath, secondPath] });
-    return { context, firstPath, firstSource, tempDir };
+    return { context, firstPath, firstSource, dir };
   }
 
   function transform(source: string, currentFilePath: string, context: StartContext) {
@@ -131,21 +122,21 @@ export const step = createWorkflowJob({ name: "step-b", body: async () => "b" })
   });
 
   test("resolves aliased named imports", async () => {
-    const { context, tempDir } = await createDuplicateExportContext();
+    const { context, dir } = await createDuplicateExportContext();
     const source = `
 import { step as importedStep } from "./first";
 await importedStep.start();
 `;
 
-    const result = transform(source, path.join(tempDir, "caller.ts"), context);
+    const result = transform(source, path.join(dir, "caller.ts"), context);
 
     expect(result).toContain('tailor.workflow.execJobFunction("step-a", undefined)');
     expect(result).not.toContain("importedStep.start()");
   });
 
   test("resolves relative default workflow imports", async () => {
-    const { tempDir } = await createDuplicateExportContext();
-    const workflowPath = path.join(tempDir, "workflow.ts");
+    const { dir } = await createDuplicateExportContext();
+    const workflowPath = path.join(dir, "workflow.ts");
     writeFileSync(
       workflowPath,
       `
@@ -160,15 +151,15 @@ import workflow from "./workflow";
 await workflow.start();
 `;
 
-    const result = transform(source, path.join(tempDir, "caller.ts"), context);
+    const result = transform(source, path.join(dir, "caller.ts"), context);
 
     expect(result).toContain('import workflow from "./workflow"');
     expect(result).toContain('tailor.workflow.startWorkflow("workflow-a", undefined)');
   });
 
   test("binds a default export to the loaded workflow's name over the name written in the source", async () => {
-    const { tempDir } = await createDuplicateExportContext();
-    const workflowPath = path.join(tempDir, "workflow.ts");
+    const { dir } = await createDuplicateExportContext();
+    const workflowPath = path.join(dir, "workflow.ts");
     writeFileSync(
       workflowPath,
       `
@@ -177,7 +168,7 @@ const mainJob = createWorkflowJob({ name: "main-job", body: async () => "done" }
 export default createWorkflow({ name: "from-source", mainJob });
 `,
     );
-    const context = await buildStartContext({ files: [workflowPath] }, undefined, tempDir, [
+    const context = await buildStartContext({ files: [workflowPath] }, undefined, dir, [
       { workflow: { name: "from-runtime" }, sourceFile: workflowPath },
     ]);
     const source = `
@@ -185,14 +176,14 @@ import workflow from "./workflow";
 await workflow.start();
 `;
 
-    const result = transform(source, path.join(tempDir, "caller.ts"), context);
+    const result = transform(source, path.join(dir, "caller.ts"), context);
 
     expect(result).toContain('tailor.workflow.startWorkflow("from-runtime", undefined)');
   });
 
   test("preserves a namespace import paired with a transformed default import", async () => {
-    const { tempDir } = await createDuplicateExportContext();
-    const workflowPath = path.join(tempDir, "workflow.ts");
+    const { dir } = await createDuplicateExportContext();
+    const workflowPath = path.join(dir, "workflow.ts");
     writeFileSync(
       workflowPath,
       `
@@ -208,7 +199,7 @@ console.log(helpers);
 await workflow.start();
 `;
 
-    const result = transform(source, path.join(tempDir, "caller.ts"), context);
+    const result = transform(source, path.join(dir, "caller.ts"), context);
 
     expect(result).toContain('import workflow, * as helpers from "./workflow"');
     expect(result).toContain("console.log(helpers)");
@@ -216,7 +207,7 @@ await workflow.start();
   });
 
   test("does not transform an imported job shadowed by a parameter", async () => {
-    const { context, tempDir } = await createDuplicateExportContext();
+    const { context, dir } = await createDuplicateExportContext();
     const source = `
 import { step } from "./first";
 await step.start({ source: "outer" });
@@ -225,14 +216,14 @@ async function run(step: { start(): Promise<string> }) {
 }
 `;
 
-    const result = transform(source, path.join(tempDir, "caller.ts"), context);
+    const result = transform(source, path.join(dir, "caller.ts"), context);
 
     expect(result).toContain('execJobFunction("step-a", { source: "outer" })');
     expect(result).toContain("return step.start()");
   });
 
   test("does not transform an imported job shadowed by a local variable", async () => {
-    const { context, tempDir } = await createDuplicateExportContext();
+    const { context, dir } = await createDuplicateExportContext();
     const source = `
 import { step } from "./first";
 await step.start({ source: "outer" });
@@ -242,20 +233,20 @@ async function run() {
 }
 `;
 
-    const result = transform(source, path.join(tempDir, "caller.ts"), context);
+    const result = transform(source, path.join(dir, "caller.ts"), context);
 
     expect(result).toContain('execJobFunction("step-a", { source: "outer" })');
     expect(result).toContain("return step.start()");
   });
 
   test("does not transform a local object with a start method", async () => {
-    const { context, tempDir } = await createDuplicateExportContext();
+    const { context, dir } = await createDuplicateExportContext();
     const source = `
 const step = { start: async () => "local" };
 await step.start();
 `;
 
-    const result = transform(source, path.join(tempDir, "caller.ts"), context);
+    const result = transform(source, path.join(dir, "caller.ts"), context);
 
     expect(result).toContain("await step.start()");
     expect(result).not.toContain("tailor.workflow.execJobFunction");
@@ -274,16 +265,10 @@ await step.start();
 });
 
 describe("buildStartContext parse error handling", () => {
-  let tempDir: string | undefined;
-
-  afterEach(() => {
-    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
-    tempDir = undefined;
-  });
-
   test("warns instead of silently binding a syntactically invalid workflow file", async () => {
-    tempDir = mkdtempSync(path.join(tmpdir(), "build-start-context-parse-error-"));
-    const brokenFile = path.join(tempDir, "broken.ts");
+    using tmp = tempDir("build-start-context-parse-error-");
+    const dir = tmp.dir;
+    const brokenFile = path.join(dir, "broken.ts");
     writeFileSync(brokenFile, "this is not valid syntax &&&\n");
 
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});

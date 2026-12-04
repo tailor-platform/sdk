@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { errorToJson } from "#/cli/shared/error-json";
 import { errorSummary } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
 import { buildStartContext, normalizeFilePath } from "#/cli/shared/start-context";
 import { originalPositionAt } from "#/cli/shared/test-helpers/sourcemap";
-import { makeTempDir, tempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import {
   bundleWorkflowJobs,
@@ -97,7 +97,8 @@ export default createWorkflow({ name: "flow", mainJob });
   });
 
   test("passes the mapped invoker to the job body", async () => {
-    const tmpDir = makeTempDir("job-invoker-test-");
+    using tmp = tempDir("job-invoker-test-");
+    const tmpDir = tmp.dir;
     const sourceFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       sourceFile,
@@ -144,14 +145,14 @@ export const mainJob = createWorkflowJob({
       });
     } finally {
       vi.unstubAllGlobals();
-      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
   test.each(["main", "input", "env", "invoker", "tailor"])(
     "runs a job exported as %s",
     async (exportName) => {
-      const tmpDir = makeTempDir("job-export-name-test-");
+      using tmp = tempDir("job-export-name-test-");
+      const tmpDir = tmp.dir;
       const sourceFile = path.join(tmpDir, "workflow.ts");
       fs.writeFileSync(
         sourceFile,
@@ -196,13 +197,13 @@ export const ${exportName} = createWorkflowJob({
         });
       } finally {
         vi.unstubAllGlobals();
-        fs.rmSync(tmpDir, { recursive: true, force: true });
       }
     },
   );
 
   test("runs a job exported as tailor that starts another job", async () => {
-    const tmpDir = makeTempDir("job-exported-as-tailor-start-test-");
+    using tmp = tempDir("job-exported-as-tailor-start-test-");
+    const tmpDir = tmp.dir;
     const sourceFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       sourceFile,
@@ -248,12 +249,12 @@ export const other = createWorkflowJob({
       expect(execJobFunction).toHaveBeenCalledExactlyOnceWith("other-job", { a: 1 });
     } finally {
       vi.unstubAllGlobals();
-      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
   test("reuses a prior call's usedJobNames/mainJobDeps instead of re-detecting reachability", async () => {
-    const tmpDir = makeTempDir("reuse-used-jobs-test-");
+    using tmp = tempDir("reuse-used-jobs-test-");
+    const tmpDir = tmp.dir;
     const sourceFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       sourceFile,
@@ -274,47 +275,44 @@ export default createWorkflow({ name: "main-workflow", mainJob });
 `,
     );
 
-    try {
-      const allJobs = [
-        { name: "main-job", exportName: "mainJob", sourceFile },
-        { name: "unused-job", exportName: "unusedJob", sourceFile },
-      ];
-      const startContext = { modules: new Map() };
+    const allJobs = [
+      { name: "main-job", exportName: "mainJob", sourceFile },
+      { name: "unused-job", exportName: "unusedJob", sourceFile },
+    ];
+    const startContext = { modules: new Map() };
 
-      const fresh = await bundleWorkflowJobs({
-        allJobs,
-        mainJobNames: ["main-job"],
-        startContext,
-        baseDir: tmpDir,
-      });
-      // Without a hint, reachability detection correctly drops the unused job.
-      expect(fresh.usedJobNames).toEqual(["main-job"]);
-      expect(fresh.bundledCode.has("unused-job")).toBe(false);
+    const fresh = await bundleWorkflowJobs({
+      allJobs,
+      mainJobNames: ["main-job"],
+      startContext,
+      baseDir: tmpDir,
+    });
+    // Without a hint, reachability detection correctly drops the unused job.
+    expect(fresh.usedJobNames).toEqual(["main-job"]);
+    expect(fresh.bundledCode.has("unused-job")).toBe(false);
 
-      const reused = await bundleWorkflowJobs({
-        allJobs,
-        mainJobNames: ["main-job"],
-        startContext,
-        baseDir: tmpDir,
-        previousUsedJobs: {
-          usedJobNames: ["main-job", "unused-job"],
-          mainJobDeps: fresh.mainJobDeps,
-          sourceFileState: fresh.sourceFileState,
-        },
-      });
+    const reused = await bundleWorkflowJobs({
+      allJobs,
+      mainJobNames: ["main-job"],
+      startContext,
+      baseDir: tmpDir,
+      previousUsedJobs: {
+        usedJobNames: ["main-job", "unused-job"],
+        mainJobDeps: fresh.mainJobDeps,
+        sourceFileState: fresh.sourceFileState,
+      },
+    });
 
-      // A caller-supplied usedJobNames set is trusted as-is, not re-detected:
-      // "unused-job" is bundled here only because it was passed in, proving
-      // filterUsedJobs did not run again.
-      expect(reused.usedJobNames).toEqual(["main-job", "unused-job"]);
-      expect(reused.bundledCode.has("unused-job")).toBe(true);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    // A caller-supplied usedJobNames set is trusted as-is, not re-detected:
+    // "unused-job" is bundled here only because it was passed in, proving
+    // filterUsedJobs did not run again.
+    expect(reused.usedJobNames).toEqual(["main-job", "unused-job"]);
+    expect(reused.bundledCode.has("unused-job")).toBe(true);
   });
 
   test("falls back to full reachability detection when a source file changed since the prior call", async () => {
-    const tmpDir = makeTempDir("stale-used-jobs-test-");
+    using tmp = tempDir("stale-used-jobs-test-");
+    const tmpDir = tmp.dir;
     const sourceFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       sourceFile,
@@ -335,48 +333,45 @@ export default createWorkflow({ name: "main-workflow", mainJob });
 `,
     );
 
-    try {
-      const allJobs = [
-        { name: "main-job", exportName: "mainJob", sourceFile },
-        { name: "unused-job", exportName: "unusedJob", sourceFile },
-      ];
-      const startContext = { modules: new Map() };
+    const allJobs = [
+      { name: "main-job", exportName: "mainJob", sourceFile },
+      { name: "unused-job", exportName: "unusedJob", sourceFile },
+    ];
+    const startContext = { modules: new Map() };
 
-      const fresh = await bundleWorkflowJobs({
-        allJobs,
-        mainJobNames: ["main-job"],
-        startContext,
-        baseDir: tmpDir,
-      });
+    const fresh = await bundleWorkflowJobs({
+      allJobs,
+      mainJobNames: ["main-job"],
+      startContext,
+      baseDir: tmpDir,
+    });
 
-      // Touch the source file so its content-hash changes, simulating an edit
-      // made between the first build and a later rebuild.
-      fs.appendFileSync(sourceFile, "\n// touched\n");
+    // Touch the source file so its content-hash changes, simulating an edit
+    // made between the first build and a later rebuild.
+    fs.appendFileSync(sourceFile, "\n// touched\n");
 
-      const rebuilt = await bundleWorkflowJobs({
-        allJobs,
-        mainJobNames: ["main-job"],
-        startContext,
-        baseDir: tmpDir,
-        previousUsedJobs: {
-          usedJobNames: ["main-job", "unused-job"],
-          mainJobDeps: fresh.mainJobDeps,
-          sourceFileState: fresh.sourceFileState,
-        },
-      });
+    const rebuilt = await bundleWorkflowJobs({
+      allJobs,
+      mainJobNames: ["main-job"],
+      startContext,
+      baseDir: tmpDir,
+      previousUsedJobs: {
+        usedJobNames: ["main-job", "unused-job"],
+        mainJobDeps: fresh.mainJobDeps,
+        sourceFileState: fresh.sourceFileState,
+      },
+    });
 
-      // The stale hint is discarded because the source changed, so reachability
-      // is redetected from scratch and "unused-job" is correctly dropped again.
-      expect(rebuilt.usedJobNames).toEqual(["main-job"]);
-      expect(rebuilt.bundledCode.has("unused-job")).toBe(false);
-      expect(rebuilt.sourceFileState).not.toEqual(fresh.sourceFileState);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    // The stale hint is discarded because the source changed, so reachability
+    // is redetected from scratch and "unused-job" is correctly dropped again.
+    expect(rebuilt.usedJobNames).toEqual(["main-job"]);
+    expect(rebuilt.bundledCode.has("unused-job")).toBe(false);
+    expect(rebuilt.sourceFileState).not.toEqual(fresh.sourceFileState);
   });
 
   test("rejects a job that references process.env", async () => {
-    const tmpDir = makeTempDir("job-forbidden-global-");
+    using tmp = tempDir("job-forbidden-global-");
+    const tmpDir = tmp.dir;
     const sourceFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       sourceFile,
@@ -390,27 +385,24 @@ export const mainJob = createWorkflowJob({
 `,
     );
 
-    try {
-      await expect(
-        bundleWorkflowJobs({
-          allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
-          mainJobNames: ["main-job"],
-          startContext: { modules: new Map() },
-          baseDir: tmpDir,
-        }),
-      ).rejects.toThrow(
-        /Workflow job "main-job" references a global unavailable in the Tailor Platform runtime: process/,
-      );
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    await expect(
+      bundleWorkflowJobs({
+        allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
+        mainJobNames: ["main-job"],
+        startContext: { modules: new Map() },
+        baseDir: tmpDir,
+      }),
+    ).rejects.toThrow(
+      /Workflow job "main-job" references a global unavailable in the Tailor Platform runtime: process/,
+    );
   });
 
   async function bundleEncodingJob(
     packageName: string,
     options: Partial<BundleWorkflowJobsOptions>,
   ) {
-    const tmpDir = makeTempDir("job-package-global-");
+    using tmp = tempDir("job-package-global-");
+    const tmpDir = tmp.dir;
     const packageDir = path.join(tmpDir, "node_modules", packageName);
     fs.mkdirSync(packageDir, { recursive: true });
     fs.writeFileSync(
@@ -435,17 +427,13 @@ export const mainJob = createWorkflowJob({
 `,
     );
 
-    try {
-      return await bundleWorkflowJobs({
-        allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
-        mainJobNames: ["main-job"],
-        startContext: { modules: new Map() },
-        baseDir: tmpDir,
-        ...options,
-      });
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    return await bundleWorkflowJobs({
+      allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
+      mainJobNames: ["main-job"],
+      startContext: { modules: new Map() },
+      baseDir: tmpDir,
+      ...options,
+    });
   }
 
   test("bundles a job whose installed package references an allowed global", async () => {
@@ -473,7 +461,8 @@ export const mainJob = createWorkflowJob({
   });
 
   test("bundles a job whose dependency detects the environment with a UMD typeof ternary", async () => {
-    const tmpDir = makeTempDir("job-umd-typeof-");
+    using tmp = tempDir("job-umd-typeof-");
+    const tmpDir = tmp.dir;
     fs.writeFileSync(
       path.join(tmpDir, "umd-lib.js"),
       `export const root = typeof global !== "undefined" ? global : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : {};\n`,
@@ -492,33 +481,18 @@ export const mainJob = createWorkflowJob({
 `,
     );
 
-    try {
-      const result = await bundleWorkflowJobs({
-        allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
-        mainJobNames: ["main-job"],
-        startContext: { modules: new Map() },
-        baseDir: tmpDir,
-      });
-      expect(result.bundledCode.get("main-job")).toBeDefined();
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    const result = await bundleWorkflowJobs({
+      allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
+      mainJobNames: ["main-job"],
+      startContext: { modules: new Map() },
+      baseDir: tmpDir,
+    });
+    expect(result.bundledCode.get("main-job")).toBeDefined();
   });
 
   describe("job start binding resolution", () => {
-    let tmpDir: string | undefined;
-
-    aroundEach(async (runTest) => {
-      await runTest();
-      if (tmpDir) {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-        tmpDir = undefined;
-      }
-    });
-
     function createTempDir() {
-      tmpDir = makeTempDir("job-binding-test-");
-      return tmpDir;
+      return tempDirForTest("job-binding-test-");
     }
 
     test("resolves duplicate local export names from the job's module", async () => {
@@ -1355,22 +1329,12 @@ export default createWorkflow({ name: "workflow", mainJob });
   });
 
   describe("cross-file workflow default import", () => {
-    let tmpDir: string | undefined;
-
     type BuildBundleFixtureOptions = {
       ext: string;
       importPath: string;
       startArgs?: string;
       tsconfigPaths?: Record<string, string[]>;
     };
-
-    aroundEach(async (runTest) => {
-      await runTest();
-      if (tmpDir) {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-        tmpDir = undefined;
-      }
-    });
 
     const buildBundleFixture = (options: BuildBundleFixtureOptions) => {
       const {
@@ -1380,7 +1344,7 @@ export default createWorkflow({ name: "workflow", mainJob });
         tsconfigPaths,
       } = options;
 
-      tmpDir = makeTempDir("bundler-test-");
+      const tmpDir = tempDirForTest("bundler-test-");
       if (tsconfigPaths) {
         fs.writeFileSync(
           path.join(tmpDir, "tsconfig.json"),
@@ -1585,7 +1549,8 @@ export default createWorkflow({
 
 describe("bundleWorkflowJobs date default", () => {
   test("folds the configured date default into job bundles", async () => {
-    const tmpDir = makeTempDir("job-date-default-");
+    using tmp = tempDir("job-date-default-");
+    const tmpDir = tmp.dir;
     const sourceFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       sourceFile,
@@ -1598,17 +1563,13 @@ export const mainJob = createWorkflowJob({
 });
 `,
     );
-    try {
-      const result = await bundleWorkflowJobs({
-        allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
-        mainJobNames: ["main-job"],
-        startContext: { modules: new Map() },
-        baseDir: tmpDir,
-        dateDefault: "temporal",
-      });
-      expect(result.bundledCode.get("main-job")).toMatch(/["'`]temporal["'`]/);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    const result = await bundleWorkflowJobs({
+      allJobs: [{ name: "main-job", exportName: "mainJob", sourceFile }],
+      mainJobNames: ["main-job"],
+      startContext: { modules: new Map() },
+      baseDir: tmpDir,
+      dateDefault: "temporal",
+    });
+    expect(result.bundledCode.get("main-job")).toMatch(/["'`]temporal["'`]/);
   });
 });

@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
 import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { orderAndLimitCrashReports } from "./list";
 
 vi.mock("std-env", () => ({
@@ -17,11 +17,11 @@ describe("crashreport list command", () => {
   aroundEach(async (runTest) => {
     vi.stubEnv("TAILOR_CRASH_REPORTS_LOCAL", undefined);
     vi.stubEnv("TAILOR_CRASH_REPORTS_REMOTE", undefined);
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "crash-report-list-test-"));
+    using tmp = tempDir("crash-report-list-test-");
+    tmpDir = tmp.dir;
     vi.resetModules();
     await runTest();
     vi.unstubAllEnvs();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   async function mockConfigWithLocalDir(localDir: string) {

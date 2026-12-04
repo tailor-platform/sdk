@@ -1,18 +1,14 @@
 import { fstatSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { execPluginCommand } from "./plugin-exec";
 
 let dir: string;
 aroundEach(async (runTest) => {
-  dir = makeTempDir("plugin-exec-");
-  try {
-    await runTest();
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  using tmp = tempDir("plugin-exec-");
+  dir = tmp.dir;
+  await runTest();
 });
 
 const node = (code: string) => `node -e ${JSON.stringify(code)}`;

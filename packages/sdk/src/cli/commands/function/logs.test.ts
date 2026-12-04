@@ -25,7 +25,7 @@ import {
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { createRunId, functionRunResourceName } from "#/cli/shared/workflow-run-labels";
 import {
   composeExecutionErrorString,
@@ -254,19 +254,14 @@ describe("formatExecutionError", () => {
 describe("formatExecutionError with a deployed bundle", () => {
   // A deployed bundle records `sources` relative to a `dist` folder under the project
   // (`../src/handler.ts`), not relative to the project itself.
-  let projectDir: string | undefined;
   const originalCwd = process.cwd();
 
   afterEach(() => {
     process.chdir(originalCwd);
-    if (projectDir) {
-      fs.rmSync(projectDir, { recursive: true, force: true });
-      projectDir = undefined;
-    }
   });
 
   function inProject(files: Record<string, string>): void {
-    projectDir = makeTempDir("logs-deployed-bundle-");
+    const projectDir = tempDirForTest("logs-deployed-bundle-");
     for (const [relativePath, content] of Object.entries(files)) {
       const file = path.join(projectDir, relativePath);
       fs.mkdirSync(path.dirname(file), { recursive: true });

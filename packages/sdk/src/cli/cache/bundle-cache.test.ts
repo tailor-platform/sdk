@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { computeBundlerContextHash, createBundleCache, withCache } from "./bundle-cache";
 import { createCacheStore } from "./store";
 
@@ -9,10 +9,10 @@ let tmpDir: string;
 let cacheDir: string;
 
 aroundEach(async (runTest) => {
-  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bundle-cache-test-"));
+  using tmp = tempDir("bundle-cache-test-");
+  tmpDir = tmp.dir;
   cacheDir = path.join(tmpDir, "cache");
   await runTest();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 const builtBundle = (code: string) => ({ code, packageRuntimeGlobals: {} });

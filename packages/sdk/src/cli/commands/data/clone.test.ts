@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import * as path from "pathe";
-import { afterEach, describe, test, expect, vi, beforeEach } from "vitest";
+import { describe, test, expect, vi, beforeEach } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
 import { cloneCommand } from "./clone";
 import type * as ConfigLoader from "#/cli/shared/config-loader";
@@ -327,17 +327,8 @@ describe("data clone", () => {
   });
 
   describe("workspace config", () => {
-    const tempDirs: string[] = [];
-
-    afterEach(() => {
-      for (const dir of tempDirs.splice(0)) {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
-    });
-
     async function writeWorkspaceConfig(apps: string): Promise<string> {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-clone-"));
-      tempDirs.push(dir);
+      const dir = tempDirForTest("tailor-clone-");
       const configPath = path.join(dir, "tailor.config.ts");
       fs.writeFileSync(
         configPath,

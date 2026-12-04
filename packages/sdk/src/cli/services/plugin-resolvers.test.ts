@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import {
@@ -12,6 +11,7 @@ import { createGenerationManager } from "#/cli/commands/generate/service";
 import { logger } from "#/cli/shared/logger";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
 import { defineConfig } from "#/configure/config/index";
@@ -32,9 +32,8 @@ describe("plugin-generated resolvers", () => {
 
   aroundEach(async (runTest) => {
     baseDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".plugin-resolvers-")));
-    externalOutputDir = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), "plugin-resolvers-")),
-    );
+    using tmp = tempDir("plugin-resolvers-");
+    externalOutputDir = tmp.dir;
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(baseDir, ".tailor"));
     using _mocks = injectMocks(globalThis);
     try {
@@ -42,7 +41,6 @@ describe("plugin-generated resolvers", () => {
     } finally {
       vi.unstubAllEnvs();
       fs.rmSync(baseDir, { recursive: true, force: true });
-      fs.rmSync(externalOutputDir, { recursive: true, force: true });
     }
   });
 

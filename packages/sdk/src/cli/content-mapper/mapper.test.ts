@@ -3,7 +3,7 @@ import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { precompileTailorDBTypeScripts } from "#/cli/services/tailordb/hooks-validate-bundler";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   brandedDefault,
   WORKSPACE_DB_SOURCE,
@@ -402,28 +402,25 @@ describe("content mapper", () => {
   });
 
   test("reports a project without tailor.config.ts and watches for one", async () => {
-    const dir = makeTempDir("sdk-content-mapper-no-config-");
-    try {
-      const handlers = createContentMapperHandlers(evaluateConfigInProcess);
-      await handlers.initialize({ positionEncodings: ["utf-16"] });
-      const opened = await open(handlers, path.join(dir, "tsconfig.json"));
-      const result = await transform(handlers, "", REGISTRY_FILE);
+    using tmp = tempDir("sdk-content-mapper-no-config-");
+    const dir = tmp.dir;
+    const handlers = createContentMapperHandlers(evaluateConfigInProcess);
+    await handlers.initialize({ positionEncodings: ["utf-16"] });
+    const opened = await open(handlers, path.join(dir, "tsconfig.json"));
+    const result = await transform(handlers, "", REGISTRY_FILE);
 
-      expect(opened.watchedFiles).toEqual([
-        path.join(dir, "tailor.config.ts"),
-        ...ancestors(dir).map((ancestor) => path.join(ancestor, "tailor.config.ts")),
-      ]);
-      expect(result.diagnostics).toEqual([
-        {
-          messageText: `No tailor.config.ts found in ${dir} or its parent directories`,
-          start: 0,
-          length: 0,
-          code: 2,
-        },
-      ]);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    expect(opened.watchedFiles).toEqual([
+      path.join(dir, "tailor.config.ts"),
+      ...ancestors(dir).map((ancestor) => path.join(ancestor, "tailor.config.ts")),
+    ]);
+    expect(result.diagnostics).toEqual([
+      {
+        messageText: `No tailor.config.ts found in ${dir} or its parent directories`,
+        start: 0,
+        length: 0,
+        code: 2,
+      },
+    ]);
   });
 
   test("reports options it does not take", async () => {

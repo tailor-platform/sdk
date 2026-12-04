@@ -1,17 +1,14 @@
 // oxlint-disable typescript/no-deprecated -- Verify the deprecated seed subpath still works until it is removed.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { hookSeedRows } from "./index";
 
 describe("hookSeedRows", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "hook-seed-rows-"));
-  });
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    dir = tempDirForTest("hook-seed-rows-");
   });
 
   test("applies the schema hook to each row", async () => {

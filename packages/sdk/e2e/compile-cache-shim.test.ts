@@ -21,10 +21,10 @@ import * as fs from "node:fs";
 // named import of a missing binding would fail at link time, before the
 // runtime feature check below can run.
 import * as nodeModule from "node:module";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test, expect } from "vitest";
+import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { runProcess } from "./cli";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -79,56 +79,44 @@ describe("compile-cache bin shim", () => {
   });
 
   test("the shim starts the real CLI and reports the correct version", async ({ signal }) => {
-    const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-compile-cache-"));
-    try {
-      expect((await runShim(["--version"], cacheHome, signal)).trim()).toBe(packageJson.version);
-    } finally {
-      fs.rmSync(cacheHome, { recursive: true, force: true });
-    }
+    using tmp = tempDir("tailor-compile-cache-");
+    const cacheHome = tmp.dir;
+    expect((await runShim(["--version"], cacheHome, signal)).trim()).toBe(packageJson.version);
   });
 
   test("the shim dispatches subcommands correctly", async ({ signal }) => {
-    const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-compile-cache-"));
-    try {
-      expect(await runShim(["tailordb", "--help"], cacheHome, signal)).toContain(
-        "Manage TailorDB tables and data.",
-      );
-    } finally {
-      fs.rmSync(cacheHome, { recursive: true, force: true });
-    }
+    using tmp = tempDir("tailor-compile-cache-");
+    const cacheHome = tmp.dir;
+    expect(await runShim(["tailordb", "--help"], cacheHome, signal)).toContain(
+      "Manage TailorDB tables and data.",
+    );
   });
 
   test.skipIf(!compileCacheSupported)(
     "running the shim populates the on-disk compile cache",
     async ({ signal }) => {
-      const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-compile-cache-"));
-      try {
-        await runShim(["--version"], cacheHome, signal);
-        const cacheDir = path.join(cacheHome, "tailor", "node-compile-cache");
-        expect(fs.existsSync(cacheDir)).toBe(true);
-        expect(collectCacheMtimes(cacheDir).length).toBeGreaterThan(0);
-      } finally {
-        fs.rmSync(cacheHome, { recursive: true, force: true });
-      }
+      using tmp = tempDir("tailor-compile-cache-");
+      const cacheHome = tmp.dir;
+      await runShim(["--version"], cacheHome, signal);
+      const cacheDir = path.join(cacheHome, "tailor", "node-compile-cache");
+      expect(fs.existsSync(cacheDir)).toBe(true);
+      expect(collectCacheMtimes(cacheDir).length).toBeGreaterThan(0);
     },
   );
 
   test.skipIf(!compileCacheSupported)(
     "a second run reuses the cache instead of rewriting it",
     async ({ signal }) => {
-      const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-compile-cache-"));
-      try {
-        await runShim(["--version"], cacheHome, signal);
-        const cacheDir = path.join(cacheHome, "tailor", "node-compile-cache");
-        const before = collectCacheMtimes(cacheDir);
+      using tmp = tempDir("tailor-compile-cache-");
+      const cacheHome = tmp.dir;
+      await runShim(["--version"], cacheHome, signal);
+      const cacheDir = path.join(cacheHome, "tailor", "node-compile-cache");
+      const before = collectCacheMtimes(cacheDir);
 
-        await runShim(["--version"], cacheHome, signal);
-        const after = collectCacheMtimes(cacheDir);
+      await runShim(["--version"], cacheHome, signal);
+      const after = collectCacheMtimes(cacheDir);
 
-        expect(after).toEqual(before);
-      } finally {
-        fs.rmSync(cacheHome, { recursive: true, force: true });
-      }
+      expect(after).toEqual(before);
     },
   );
 });

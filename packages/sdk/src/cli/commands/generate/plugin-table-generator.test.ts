@@ -1,24 +1,17 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { generatePluginTableFiles } from "./plugin-table-generator";
 
 describe("generatePluginTableFiles", () => {
-  const tempDirs: string[] = [];
-
   afterEach(() => {
     vi.restoreAllMocks();
-    for (const tempDir of tempDirs) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
-    tempDirs.length = 0;
   });
 
   test("labels generated files as TailorDB table files", () => {
-    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-table-generator-"));
-    tempDirs.push(outputDir);
+    using tmp = tempDir("plugin-table-generator-");
+    const outputDir = tmp.dir;
     const log = vi.spyOn(logger, "log").mockImplementation(() => {});
 
     generatePluginTableFiles(
@@ -50,8 +43,8 @@ describe("generatePluginTableFiles", () => {
   }
 
   test("writes a table that several namespaces generate once per namespace", () => {
-    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-table-generator-"));
-    tempDirs.push(outputDir);
+    using tmp = tempDir("plugin-table-generator-");
+    const outputDir = tmp.dir;
     vi.spyOn(logger, "log").mockImplementation(() => {});
 
     const result = generatePluginTableFiles(
@@ -69,8 +62,8 @@ describe("generatePluginTableFiles", () => {
   });
 
   test("rejects a table that one namespace generates twice", () => {
-    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-table-generator-"));
-    tempDirs.push(outputDir);
+    using tmp = tempDir("plugin-table-generator-");
+    const outputDir = tmp.dir;
     vi.spyOn(logger, "log").mockImplementation(() => {});
 
     expect(() =>

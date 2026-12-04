@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import { JsonlReader, unwrap } from "lines-db";
@@ -9,6 +8,7 @@ import { verifyRemoteSchema } from "#/cli/commands/tailordb/migrate/schema-check
 import { errorToJson } from "#/cli/shared/error-json";
 import { logger } from "#/cli/shared/logger";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { getNamespacesWithMigrations } from "./config";
 import { normalizeSchemaSnapshot } from "./snapshot";
@@ -58,13 +58,8 @@ function thrownBy(run: () => unknown): Error {
 }
 
 describe("migration test runtime", () => {
-  const temporaryDirectories: string[] = [];
-
   afterEach(() => {
     vi.restoreAllMocks();
-    for (const directory of temporaryDirectories.splice(0)) {
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
   });
 
   test("requires an explicit assertion namespace when migrations span namespaces", () => {
@@ -141,8 +136,8 @@ describe("migration test runtime", () => {
   });
 
   test("loads JSONL for baseline types, removes pending fields, and treats a missing file as empty", () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-test-seed-"));
-    temporaryDirectories.push(dataDir);
+    using tmp = tempDir("migration-test-seed-");
+    const dataDir = tmp.dir;
     fs.writeFileSync(
       path.join(dataDir, "Customer.jsonl"),
       '{"id":"customer-1","name":"Ada","email":"pending@example.com","createdAt":"2026-08-05T00:00:00Z","updatedAt":"2026-08-05T00:00:00Z","profile":{"displayName":"Ada","timezone":"UTC"},"addresses":[{"city":"Tokyo","country":"JP"}]}\n',
@@ -240,8 +235,8 @@ describe("migration test runtime", () => {
   });
 
   test("reads a table several namespaces define from the file named after its namespace", () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-test-seed-"));
-    temporaryDirectories.push(dataDir);
+    using tmp = tempDir("migration-test-seed-");
+    const dataDir = tmp.dir;
     fs.writeFileSync(path.join(dataDir, "Customer.jsonl"), '{"id":"bare"}\n');
     fs.writeFileSync(path.join(dataDir, "crm-db.Customer.jsonl"), '{"id":"crm"}\n');
 
@@ -262,8 +257,8 @@ describe("migration test runtime", () => {
   ])(
     "reads the baseline seed rows the validator reads from a file with %s",
     async (_label, content) => {
-      const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-test-seed-"));
-      temporaryDirectories.push(dataDir);
+      using tmp = tempDir("migration-test-seed-");
+      const dataDir = tmp.dir;
       fs.writeFileSync(path.join(dataDir, "Customer.jsonl"), content);
       const validatorRows = unwrap(await JsonlReader.read(path.join(dataDir, "Customer.jsonl")));
 
@@ -278,8 +273,8 @@ describe("migration test runtime", () => {
   ])(
     "rejects a baseline seed file with %s at the line the validator rejects",
     async (_label, content, line) => {
-      const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-test-seed-"));
-      temporaryDirectories.push(dataDir);
+      using tmp = tempDir("migration-test-seed-");
+      const dataDir = tmp.dir;
       fs.writeFileSync(path.join(dataDir, "Customer.jsonl"), content);
 
       const file = path.join(dataDir, "Customer.jsonl");
@@ -299,8 +294,8 @@ describe("migration test runtime", () => {
   );
 
   test("warns with the file and line of a baseline seed row surrounded by a no-break space", () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-test-seed-"));
-    temporaryDirectories.push(dataDir);
+    using tmp = tempDir("migration-test-seed-");
+    const dataDir = tmp.dir;
     fs.writeFileSync(path.join(dataDir, "Customer.jsonl"), '{"id":1}\n{"id":2}\u00A0\n');
     vi.spyOn(process, "cwd").mockReturnValue(dataDir);
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
@@ -314,8 +309,8 @@ describe("migration test runtime", () => {
   });
 
   test("rejects a baseline seed row that is not a JSON object at its line", () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-test-seed-"));
-    temporaryDirectories.push(dataDir);
+    using tmp = tempDir("migration-test-seed-");
+    const dataDir = tmp.dir;
     const file = path.join(dataDir, "Customer.jsonl");
     fs.writeFileSync(file, '{"id":1}\n[]\n');
 

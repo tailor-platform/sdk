@@ -1,10 +1,11 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { loadDeployedTargets, runDeployedHooks } from "./deployed-hooks";
 import type { DeployedContext, Plugin } from "#/plugin/types";
 import type { BuiltDeploymentTarget } from "./deployment-target";
@@ -171,26 +172,23 @@ describe("deployed hooks", () => {
     expect(stored?.outputs).toEqual({ stdout: "ran" });
   });
   test("gives the hook Node's fs and path to work with files on the deploying machine", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "deployed-hooks-node-"));
-    try {
-      const client = clientMock();
-      const [stored] = await runDeployedHooks({
-        client,
-        workspaceId: "ws",
-        targets: [
-          target([
-            plugin(async (ctx) => {
-              const file = ctx.node.path.join(dir, "config.json");
-              await ctx.node.fs.writeFile(file, '{"ok":true}');
-              return { outputs: { content: await ctx.node.fs.readFile(file, "utf8") } };
-            }),
-          ]),
-        ],
-      });
-      expect(stored?.outputs).toEqual({ content: '{"ok":true}' });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    using tmp = tempDir("deployed-hooks-node-");
+    const dir = tmp.dir;
+    const client = clientMock();
+    const [stored] = await runDeployedHooks({
+      client,
+      workspaceId: "ws",
+      targets: [
+        target([
+          plugin(async (ctx) => {
+            const file = ctx.node.path.join(dir, "config.json");
+            await ctx.node.fs.writeFile(file, '{"ok":true}');
+            return { outputs: { content: await ctx.node.fs.readFile(file, "utf8") } };
+          }),
+        ]),
+      ],
+    });
+    expect(stored?.outputs).toEqual({ content: '{"ok":true}' });
   });
   test("collects every OAuth client page", async () => {
     const client = clientMock();
@@ -571,33 +569,30 @@ describe("deployed hooks", () => {
   });
   test("publishes an existing directory to the static website", async () => {
     using _logger = silenceLogger();
-    const dir = await mkdtemp(join(tmpdir(), "deployed-hook-"));
-    try {
-      const client = clientMock();
-      await runDeployedHooks({
-        client,
-        workspaceId: "ws",
-        targets: [
-          target([
-            plugin(async (ctx: DeployedContext) => {
-              expect(await ctx.staticWebsites["app-web"]?.publish(dir)).toEqual({
-                url: "https://published",
-                skippedFiles: [],
-              });
-            }),
-          ]),
-        ],
-      });
-      expect(deployStaticWebsite).toHaveBeenCalledWith(
-        client,
-        "ws",
-        "app-web",
-        dir,
-        expect.any(Boolean),
-      );
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    using tmp = tempDir("deployed-hook-");
+    const dir = tmp.dir;
+    const client = clientMock();
+    await runDeployedHooks({
+      client,
+      workspaceId: "ws",
+      targets: [
+        target([
+          plugin(async (ctx: DeployedContext) => {
+            expect(await ctx.staticWebsites["app-web"]?.publish(dir)).toEqual({
+              url: "https://published",
+              skippedFiles: [],
+            });
+          }),
+        ]),
+      ],
+    });
+    expect(deployStaticWebsite).toHaveBeenCalledWith(
+      client,
+      "ws",
+      "app-web",
+      dir,
+      expect.any(Boolean),
+    );
   });
   test("gives the hook every static website of its config with publish", async () => {
     const client = clientMock();
@@ -695,26 +690,23 @@ describe("deployed hooks", () => {
   });
 
   test("rejects a publish path that is a file", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "deployed-hook-"));
-    try {
-      const file = join(dir, "file");
-      await writeFile(file, "data");
-      const client = clientMock();
-      await runDeployedHooks({
-        client,
-        workspaceId: "ws",
-        targets: [
-          target([
-            plugin(async (ctx) => {
-              await expect(ctx.staticWebsites["app-web"]?.publish(file)).rejects.toThrow(file);
-            }),
-          ]),
-        ],
-      });
-      expect(deployStaticWebsite).not.toHaveBeenCalled();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    using tmp = tempDir("deployed-hook-");
+    const dir = tmp.dir;
+    const file = join(dir, "file");
+    await writeFile(file, "data");
+    const client = clientMock();
+    await runDeployedHooks({
+      client,
+      workspaceId: "ws",
+      targets: [
+        target([
+          plugin(async (ctx) => {
+            await expect(ctx.staticWebsites["app-web"]?.publish(file)).rejects.toThrow(file);
+          }),
+        ]),
+      ],
+    });
+    expect(deployStaticWebsite).not.toHaveBeenCalled();
   });
 });
 

@@ -1,16 +1,8 @@
-import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { aroundEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { loadWorkspaceContext, saveWorkspaceContext } from "./workspace-context";
-
-const temporaryDirectories: string[] = [];
-
-async function temporaryDirectory(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), "tailor-sdk-workspace-context-"));
-  temporaryDirectories.push(directory);
-  return directory;
-}
 
 // getDistDir() memoizes its result across calls in the same worker; pin it
 // explicitly so this file's assumed ".tailor" dirname holds regardless of
@@ -19,15 +11,11 @@ aroundEach(async (runTest) => {
   process.env.TAILOR_BUILD_OUTPUT_DIR = ".tailor";
   await runTest();
   delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-  const { rm } = await import("node:fs/promises");
-  await Promise.all(
-    temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true })),
-  );
 });
 
 describe("workspace context", () => {
   test("persists and reloads a context for the current platform", async () => {
-    const projectDirectory = await temporaryDirectory();
+    const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
     const configPath = join(projectDirectory, "tailor.config.ts");
     const context = {
       version: 1 as const,
@@ -46,7 +34,7 @@ describe("workspace context", () => {
   });
 
   test("keeps contexts separate for configuration files in the same directory", async () => {
-    const projectDirectory = await temporaryDirectory();
+    const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
     const firstConfigPath = join(projectDirectory, "first.config.ts");
     const secondConfigPath = join(projectDirectory, "second.config.ts");
     const firstContext = {
@@ -75,7 +63,7 @@ describe("workspace context", () => {
   });
 
   test("does not reuse a context after the application ID changes", async () => {
-    const projectDirectory = await temporaryDirectory();
+    const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
     const configPath = join(projectDirectory, "tailor.config.ts");
     const context = {
       version: 1 as const,
@@ -94,7 +82,7 @@ describe("workspace context", () => {
   });
 
   test("does not rewrite an unchanged context", async () => {
-    const projectDirectory = await temporaryDirectory();
+    const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
     const configPath = join(projectDirectory, "tailor.config.ts");
     const targetPath = join(projectDirectory, ".tailor", "tailor.config.ts.context.json");
     const context = {
@@ -112,7 +100,7 @@ describe("workspace context", () => {
   });
 
   test("supports concurrent saves from the same process", async () => {
-    const projectDirectory = await temporaryDirectory();
+    const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
     const configPath = join(projectDirectory, "tailor.config.ts");
     const context = {
       version: 1 as const,
@@ -127,7 +115,7 @@ describe("workspace context", () => {
   });
 
   test("removes the temporary file when the atomic rename fails", async () => {
-    const projectDirectory = await temporaryDirectory();
+    const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
     const configPath = join(projectDirectory, "tailor.config.ts");
     const stateDirectory = join(projectDirectory, ".tailor");
     const targetPath = join(stateDirectory, "tailor.config.ts.context.json");
@@ -153,7 +141,7 @@ describe("workspace context", () => {
   ])(
     "stores separate contexts in %s build output directory shared by configuration files in different directories",
     async (_kind, firstDirectory, secondDirectory, outputDirectory) => {
-      const root = await temporaryDirectory();
+      const root = tempDirForTest("tailor-sdk-workspace-context-");
       process.env.TAILOR_BUILD_OUTPUT_DIR = outputDirectory(root);
       const firstConfigPath = join(root, firstDirectory, "tailor.config.ts");
       const secondConfigPath = join(root, secondDirectory, "tailor.config.ts");
@@ -195,7 +183,7 @@ describe("workspace context", () => {
       }),
     ],
   ])("rejects %s context", async (_name, contents) => {
-    const projectDirectory = await temporaryDirectory();
+    const projectDirectory = tempDirForTest("tailor-sdk-workspace-context-");
     const configPath = join(projectDirectory, "tailor.config.ts");
     if (contents !== undefined) {
       const stateDirectory = join(projectDirectory, ".tailor");

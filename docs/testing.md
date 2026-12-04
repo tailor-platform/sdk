@@ -115,6 +115,16 @@ Build an `OperatorClient` mock with `mockOperatorClient()` from `packages/sdk/sr
 
 Mock `#/cli/shared/logger` with a factory that takes `importOriginal` and spreads its result before overriding `logger` or `styles`: `vi.mock("#/cli/shared/logger", async (importOriginal) => ({ ...(await importOriginal()), logger: { warn: vi.fn() } }))`. Most CLI modules import the logger module, directly or through another module such as `#/cli/shared/errors`, so a factory that returns only `logger` fails a test as soon as a module it imports indirectly reads another export, such as `JSON_OUTPUT_ENV_VAR`. To silence logger methods without a module mock, use `silenceLogger()` from `packages/sdk/src/cli/shared/test-helpers/silence-logger.ts`. In `*.test.ts` files and files under `test-helpers/`, oxlint's `local/logger-mock-import-original` rejects a `vi.mock` or `vi.doMock` of the logger module, by `#/` or relative path, whose inline factory takes no parameter, including one that spreads `vi.importActual()` instead. It does not check a factory passed by name, or that a factory spreads what `importOriginal()` returns.
 
+### Temporary Directories
+
+In `packages/sdk`, create a test's temporary directory with the helpers in `packages/sdk/src/cli/shared/test-helpers/temp-dir.ts`, which return its real path (`/private/var/...` behind macOS's `/var` symlink) and remove it:
+
+- `using tmp = tempDir(prefix)` removes the directory when the enclosing scope ends: a test, an `aroundEach`, or an `aroundAll`.
+- `tempDirForTest(prefix)` removes it when the current test finishes, so a helper that a test calls can return a path without a tracking array or an `afterEach`. Call it in a test, a `beforeEach`, or an `aroundEach`; it throws in a `beforeAll` or an `aroundAll`.
+- `makeTempDir(prefix)` leaves the removal to the caller, for a directory that outlives those scopes.
+
+In `*.test.ts` files, files under `test-helpers/`, and `e2e/`, oxlint's `local/no-tmpdir-mkdtemp` rejects a `mkdtemp`, `mkdtempSync`, or `mkdtempDisposable(Sync)` call whose prefix calls `tmpdir()`. It misses a prefix built from a `tmpdir()` result held in a variable, a directory created under `tmpdir()` with `mkdirSync`, and calls through a renamed import or a computed member. A directory the test places inside the package with `import.meta.dirname` or `__dirname` is not covered.
+
 ## Documentation Tests
 
 CLI reference docs are auto-generated from command definitions. When adding or modifying CLI commands:

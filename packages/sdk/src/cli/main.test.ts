@@ -1,25 +1,23 @@
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as path from "pathe";
-import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "vitest";
+import { aroundAll, describe, expect, onTestFinished, test } from "vitest";
 import {
   invalidYAMLPlatformConfig,
   storedTokenMarker,
 } from "./shared/test-helpers/platform-config";
-import { makeTempDir, tempDir } from "./shared/test-helpers/temp-dir";
+import { tempDir } from "./shared/test-helpers/temp-dir";
 
 const cliEntry = fileURLToPath(new URL("../../bin/tailor.mjs", import.meta.url));
 const builtEntry = fileURLToPath(new URL("../../dist/cli/main.mjs", import.meta.url));
 
 let compileCacheDir: string;
 
-beforeAll(() => {
-  compileCacheDir = makeTempDir("cli-compile-cache-");
-});
-
-afterAll(() => {
-  rmSync(compileCacheDir, { recursive: true, force: true });
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("cli-compile-cache-");
+  compileCacheDir = tmp.dir;
+  await runSuite();
 });
 
 const CLI_TIMEOUT_MS = 15_000;

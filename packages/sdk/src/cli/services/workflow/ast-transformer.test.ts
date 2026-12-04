@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
 import { logger } from "#/cli/shared/logger";
 import {
@@ -11,7 +11,7 @@ import {
   type StartModuleBindings,
   type StartTarget,
 } from "#/cli/shared/start-context";
-import { makeTempDir, tempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { createHookFailures } from "../hook-failures";
 import { findAllJobs } from "./job-detector";
 import { transformWorkflowSource } from "./source-transformer";
@@ -1285,16 +1285,6 @@ const result = await myWorkflow.start({ id: 1 });
   });
 
   describe("start targets reached through imports", () => {
-    let tmpDir: string | undefined;
-
-    aroundEach(async (runTest) => {
-      await runTest();
-      if (tmpDir) {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-        tmpDir = undefined;
-      }
-    });
-
     const projectFiles: Record<string, string> = {
       "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
       "src/workflows/sub.ts": `
@@ -1342,12 +1332,11 @@ export default make("made-workflow");
       listedFiles: readonly string[],
       options: ProjectOptions = {},
     ) {
-      tmpDir = makeTempDir("start-import-test-");
+      const dir = tempDirForTest("start-import-test-");
       for (const [file, content] of Object.entries(projectFiles)) {
-        fs.mkdirSync(path.dirname(path.join(tmpDir, file)), { recursive: true });
-        fs.writeFileSync(path.join(tmpDir, file), content);
+        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+        fs.writeFileSync(path.join(dir, file), content);
       }
-      const dir = tmpDir;
       const listedRoot = options.listedThroughSymlink ? path.join(dir, "link") : dir;
       if (options.listedThroughSymlink) fs.symlinkSync(dir, listedRoot, "dir");
       const originalCwd = process.cwd();

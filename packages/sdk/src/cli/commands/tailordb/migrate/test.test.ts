@@ -1,11 +1,11 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { runCommand } from "@politty/zod";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
 import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   runMigrationTest,
   testCommand,
@@ -205,7 +205,6 @@ describe("tailordb migration test", () => {
   describe("organization and folder from an --env-file", () => {
     const organizationId = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa";
     const folderId = "bbbbbbbb-2222-4bbb-8bbb-bbbbbbbbbbbb";
-    const directories: string[] = [];
 
     beforeEach(() => {
       vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", undefined);
@@ -214,17 +213,14 @@ describe("tailordb migration test", () => {
 
     afterEach(() => {
       vi.unstubAllEnvs();
-      for (const directory of directories.splice(0)) {
-        fs.rmSync(directory, { recursive: true, force: true });
-      }
     });
 
     test.each([
       { ids: [organizationId, folderId], expected: { organizationId, folderId } },
       { ids: ["", ""], expected: { organizationId: undefined, folderId: undefined } },
     ])("passes the IDs $ids loaded by --env-file to the preparation step", async (row) => {
-      const directory = fs.mkdtempSync(path.join(os.tmpdir(), "migration-test-env-"));
-      directories.push(directory);
+      using tmp = tempDir("migration-test-env-");
+      const directory = tmp.dir;
       const envFile = path.join(directory, "location.env");
       const [organization, folder] = row.ids;
       fs.writeFileSync(

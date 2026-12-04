@@ -24,7 +24,6 @@ vi.mock("node:fs", () => {
       if (typeof callback === "function") callback(null);
     }),
     mkdirSync: vi.fn(() => ""),
-    mkdtempSync: vi.fn((prefix: string) => `${prefix}xxxxxx`),
     rmSync: vi.fn(() => {}),
     existsSync: vi.fn(() => true),
     globSync: vi.fn(() => []),
@@ -89,7 +88,7 @@ function applicationWithTailorDBServices(
 }
 
 describe("GenerationManager", () => {
-  let tempDir: string;
+  const tempDir = path.join(os.tmpdir(), "generation-manager-test");
   let mockConfig: LoadedConfig;
 
   afterAll(() => {
@@ -97,8 +96,6 @@ describe("GenerationManager", () => {
   });
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "generation-manager-test-"));
-
     mockConfig = {
       name: "testApp",
       path: "tailor.config.ts",
@@ -110,9 +107,6 @@ describe("GenerationManager", () => {
   afterEach(() => {
     vi.mocked(fs.writeFile).mockClear();
     vi.mocked(fs.mkdirSync).mockClear();
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
   });
 
   describe("constructor", () => {

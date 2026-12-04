@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { preserveUnchangedMtimes } from "./generate-types";
 
 const PAST_ATIME_SECONDS = 1_000_000_001;
@@ -13,17 +13,13 @@ describe("preserveUnchangedMtimes", () => {
   let changed: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "sdk-generated-types-"));
+    dir = tempDirForTest("sdk-generated-types-");
     same = join(dir, "same.generated.ts");
     changed = join(dir, "changed.generated.ts");
     for (const file of [same, changed]) {
       writeFileSync(file, "export type A = string;\n");
       utimesSync(file, PAST_ATIME_SECONDS, PAST_MTIME_SECONDS);
     }
-  });
-
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
   });
 
   const regenerate = () => {

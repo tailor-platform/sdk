@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   appIdLockKey,
   appIdPlanModeForDeploy,
@@ -46,13 +46,13 @@ describe("app-id-lock", () => {
   let root: string;
 
   aroundEach(async (runTest) => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "app-id-lock-"));
+    using tmp = tempDir("app-id-lock-");
+    root = tmp.dir;
     env.isCI = false;
     env.canPrompt = true;
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     await runTest();
-    fs.rmSync(root, { recursive: true, force: true });
   });
 
   function writeLock(contents: unknown, dir = root): void {
@@ -180,18 +180,15 @@ describe("app-id-lock", () => {
     });
 
     test("refuses a lock reached through a symbolic link", () => {
-      const outside = fs.mkdtempSync(path.join(os.tmpdir(), "app-id-lock-outside-"));
-      try {
-        writeLock({ version: 2, targets: [] }, outside);
-        fs.mkdirSync(path.join(root, ".github"));
-        fs.symlinkSync(
-          path.join(outside, TAILOR_LOCK_FILENAME),
-          path.join(root, TAILOR_LOCK_FILENAME),
-        );
-        expect(() => readAppIdLock(root)).toThrow(/symbolic link/);
-      } finally {
-        fs.rmSync(outside, { recursive: true, force: true });
-      }
+      using tmp = tempDir("app-id-lock-outside-");
+      const outside = tmp.dir;
+      writeLock({ version: 2, targets: [] }, outside);
+      fs.mkdirSync(path.join(root, ".github"));
+      fs.symlinkSync(
+        path.join(outside, TAILOR_LOCK_FILENAME),
+        path.join(root, TAILOR_LOCK_FILENAME),
+      );
+      expect(() => readAppIdLock(root)).toThrow(/symbolic link/);
     });
   });
 
