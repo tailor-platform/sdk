@@ -1,4 +1,4 @@
-import { type Kysely, sql } from "@tailor-platform/sdk/kysely";
+import { createGetDB, type Kysely, sql } from "@tailor-platform/sdk/kysely";
 import { Decimal } from "@tailor-platform/sdk/runtime";
 
 export interface ParityDB {
@@ -11,7 +11,7 @@ export interface ParityDatabases {
   decimal: Kysely<ParityDB>;
 }
 
-export interface Cell {
+interface Cell {
   type: string;
   value: string;
 }
@@ -33,6 +33,18 @@ const ROWS = [
   { id: FIRST_ID, qty: 1, ratio: 1.5, price: "1.10", grp: "a", body: "apple" },
   { id: SECOND_ID, qty: 2, ratio: 2.25, price: "2.25", grp: "b", body: "banana" },
 ];
+
+/**
+ * The Kysely instances `getDB` returns for a namespace, as resolvers and migrations get them.
+ * @param namespace - TailorDB namespace holding the `Line` table
+ * @returns One instance reading decimals as strings and one reading them as `Decimal`
+ */
+export function namespaceDatabases(namespace: string): ParityDatabases {
+  return {
+    plain: createGetDB<Record<string, ParityDB>>()(namespace),
+    decimal: createGetDB<Record<string, ParityDB>>({ decimal: Decimal })(namespace),
+  };
+}
 
 async function raw(db: Kysely<ParityDB>, query: ReturnType<typeof sql>): Promise<object[]> {
   return (await query.execute(db)).rows as object[];
@@ -310,6 +322,24 @@ export const CASES = {
   using: {
     platform: "rejects",
     run: (db) => raw(db, sql`delete from "Line" using "Line" as o where o.qty = 999`),
+  },
+  parenthesizedLimit: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" order by qty limit (1)`),
+  },
+  aliasColumnList: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" as "l" (a) order by qty`),
+  },
+  parameterLike: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .where((eb) => eb(eb.val("a"), "like", eb.ref("grp")))
+        .orderBy("qty")
+        .execute(),
   },
   parameterIsNull: {
     platform: "rejects",
