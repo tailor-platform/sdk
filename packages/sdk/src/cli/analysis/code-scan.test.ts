@@ -77,6 +77,14 @@ describe("scanBundle", () => {
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "insertInto"]);
   });
 
+  test("a subquery whose base table is opaque stays unresolved even when a literal join follows it", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").leftJoin((eb) => buildQuery(eb).innerJoin("Customer", "c.id", "o.id").as("x"), (j) => j.onTrue()); db.selectFrom(buildQuery().innerJoin("Tag", "t.id", "o.id").as("y"));`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer", "Tag"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["leftJoin", "selectFrom"]);
+  });
+
   test("a call that returns a name is still unresolved", () => {
     const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);

@@ -89,14 +89,21 @@ export function scanBundle(code: string): ScanResult {
   };
 
   const startsFromLiteralRead = (node: ASTNode): boolean => {
-    if (node.type === "CallExpression") {
-      const inner = memberName(node.callee as ASTNode);
-      if (inner && READ_METHODS.has(inner.name)) {
-        return stringArg((node.arguments as ASTNode[])[0]) !== undefined;
-      }
-      return startsFromLiteralRead(node.callee as ASTNode);
+    let root: ASTNode | undefined;
+    for (let current = node; ;) {
+      if (current.type === "CallExpression") {
+        root = current;
+        current = current.callee as ASTNode;
+      } else if (current.type === "MemberExpression") current = current.object as ASTNode;
+      else break;
     }
-    return node.type === "MemberExpression" && startsFromLiteralRead(node.object as ASTNode);
+    const method = root && memberName(root.callee as ASTNode);
+    return (
+      !!root &&
+      !!method &&
+      READ_METHODS.has(method.name) &&
+      stringArg((root.arguments as ASTNode[])[0]) !== undefined
+    );
   };
 
   const isFunction = (node: ASTNode) =>
