@@ -741,8 +741,9 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 
 It also looks for these in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
 or `@tailor-platform/sdk/kysely`, and reports the first one it finds. A value interpolated into the
-template counts as a parameter unless it is a `sql.ref()`, `sql.id()`, `sql.table()`, `sql.raw()`,
-`sql.join()`, or `sql.lit()` call, another `` sql`...` `` template, or a `const` holding one.
+template counts as a parameter unless it is a `ref()`, `id()`, `table()`, `raw()`, `join()`, or
+`lit()` call on `sql` or the expression builder, another `` sql`...` `` template, or a `const`
+holding one.
 
 Incorrect:
 
@@ -836,6 +837,6 @@ await db
 To combine rows as `UNION` or `WITH` would, run each query on its own and merge the results in the
 function. Compute what a `CASE` would return in the function as well.
 
-Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()` or `.union()`
-called on a callback's parameter, such as inside `.$if()`. Turn the rule off in an override for files
+Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()`, `.union()`,
+or `.using()` called on a callback's parameter, such as inside `.$if()`. Turn the rule off in an override for files
 whose Kysely queries run against another database.
