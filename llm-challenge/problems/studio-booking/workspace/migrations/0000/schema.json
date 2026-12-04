@@ -1,0 +1,928 @@
+{
+  "version": 8,
+  "namespace": "kumo",
+  "createdAt": "2026-12-03T23:56:01.173Z",
+  "tables": {
+    "Booking": {
+      "name": "Booking",
+      "pluralForm": "Bookings",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "studioId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Studio",
+          "foreignKeyField": "id"
+        },
+        "lessonId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Lesson",
+          "foreignKeyField": "id"
+        },
+        "memberId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Member",
+          "foreignKeyField": "id"
+        },
+        "status": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "ACTIVE"
+            },
+            {
+              "value": "CANCELLED"
+            }
+          ],
+          "default": "ACTIVE"
+        },
+        "paymentStatus": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "UNPAID"
+            },
+            {
+              "value": "PAID"
+            },
+            {
+              "value": "REFUNDED"
+            }
+          ],
+          "default": "UNPAID"
+        },
+        "cancelledAt": {
+          "type": "datetime",
+          "required": false
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "studio": {
+          "targetType": "Studio",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "lesson": {
+          "targetType": "Lesson",
+          "targetField": "lessonId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "member": {
+          "targetType": "Member",
+          "targetField": "memberId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "payments": {
+          "targetType": "Payment",
+          "targetField": "bookingId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Instructor": {
+      "name": "Instructor",
+      "pluralForm": "Instructors",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "studioId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Studio",
+          "foreignKeyField": "id"
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "hourlyRate": {
+          "type": "decimal",
+          "required": true,
+          "scale": 2
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "studio": {
+          "targetType": "Studio",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "lessons": {
+          "targetType": "Lesson",
+          "targetField": "instructorId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Lesson": {
+      "name": "Lesson",
+      "pluralForm": "Lessons",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "studioId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Studio",
+          "foreignKeyField": "id"
+        },
+        "instructorId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Instructor",
+          "foreignKeyField": "id"
+        },
+        "code": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "title": {
+          "type": "string",
+          "required": true
+        },
+        "startsAt": {
+          "type": "datetime",
+          "required": true
+        },
+        "capacity": {
+          "type": "integer",
+          "required": true
+        },
+        "price": {
+          "type": "decimal",
+          "required": true,
+          "scale": 2
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "studio": {
+          "targetType": "Studio",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "instructor": {
+          "targetType": "Instructor",
+          "targetField": "instructorId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "bookings": {
+          "targetType": "Booking",
+          "targetField": "lessonId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Member": {
+      "name": "Member",
+      "pluralForm": "Members",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "email": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "role": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "ADMIN"
+            },
+            {
+              "value": "MANAGER"
+            },
+            {
+              "value": "MEMBER"
+            }
+          ]
+        },
+        "studioId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Studio",
+          "foreignKeyField": "id"
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "studio": {
+          "targetType": "Studio",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "backwardRelationships": {
+        "bookings": {
+          "targetType": "Booking",
+          "targetField": "memberId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Payment": {
+      "name": "Payment",
+      "pluralForm": "Payments",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "studioId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Studio",
+          "foreignKeyField": "id"
+        },
+        "bookingId": {
+          "type": "uuid",
+          "required": true,
+          "index": true,
+          "foreignKey": true,
+          "foreignKeyType": "Booking",
+          "foreignKeyField": "id"
+        },
+        "kind": {
+          "type": "enum",
+          "required": true,
+          "allowedValues": [
+            {
+              "value": "CHARGE"
+            },
+            {
+              "value": "REFUND"
+            }
+          ]
+        },
+        "amount": {
+          "type": "decimal",
+          "required": true,
+          "scale": 2
+        },
+        "receivedAt": {
+          "type": "datetime",
+          "required": true
+        },
+        "reference": {
+          "type": "string",
+          "required": true
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "forwardRelationships": {
+        "studio": {
+          "targetType": "Studio",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        },
+        "booking": {
+          "targetType": "Booking",
+          "targetField": "bookingId",
+          "sourceField": "id",
+          "isArray": false,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [
+                [
+                  {
+                    "user": "_loggedIn"
+                  },
+                  "eq",
+                  true
+                ]
+              ],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [
+              [
+                {
+                  "user": "_loggedIn"
+                },
+                "eq",
+                true
+              ]
+            ],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    },
+    "Studio": {
+      "name": "Studio",
+      "pluralForm": "Studios",
+      "fields": {
+        "id": {
+          "type": "uuid",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "slug": {
+          "type": "string",
+          "required": true,
+          "index": true,
+          "unique": true
+        },
+        "createdAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record creation timestamp",
+          "default": "now"
+        },
+        "updatedAt": {
+          "type": "datetime",
+          "required": true,
+          "description": "Record update timestamp",
+          "hooks": {
+            "update": {
+              "expr": "(({ input, now }) => input ?? now)({ input: _value, oldValue: _oldValue, invoker: _principal, now: _now })"
+            }
+          },
+          "default": "now"
+        }
+      },
+      "settings": {},
+      "backwardRelationships": {
+        "bookings": {
+          "targetType": "Booking",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "instructors": {
+          "targetType": "Instructor",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "lessons": {
+          "targetType": "Lesson",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "members": {
+          "targetType": "Member",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        },
+        "payments": {
+          "targetType": "Payment",
+          "targetField": "studioId",
+          "sourceField": "id",
+          "isArray": true,
+          "description": ""
+        }
+      },
+      "permissions": {
+        "record": {
+          "create": [
+            {
+              "conditions": [],
+              "permit": "allow"
+            }
+          ],
+          "read": [
+            {
+              "conditions": [],
+              "permit": "allow"
+            }
+          ],
+          "update": [
+            {
+              "conditions": [],
+              "permit": "allow"
+            }
+          ],
+          "delete": [
+            {
+              "conditions": [],
+              "permit": "allow"
+            }
+          ]
+        },
+        "gql": [
+          {
+            "conditions": [],
+            "actions": ["all"],
+            "permit": "allow"
+          }
+        ]
+      }
+    }
+  }
+}
