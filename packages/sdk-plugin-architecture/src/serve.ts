@@ -219,7 +219,13 @@ async function listen(server: http.Server, port: number): Promise<string> {
   });
 }
 
-function watchProject(projectDir: string, onChange: () => void): FSWatcher {
+/**
+ * Watch the project directory and call `onChange` once after a burst of changes.
+ * @param projectDir - Directory being watched
+ * @param onChange - Called after the files stop changing
+ * @returns The watcher, which the caller closes
+ */
+export function watchProject(projectDir: string, onChange: () => void): FSWatcher {
   const watcher = watch(projectDir, {
     ignored: watchIgnored(projectDir, process.env.TAILOR_BUILD_OUTPUT_DIR),
     ignoreInitial: true,
@@ -238,6 +244,17 @@ function watchProject(projectDir: string, onChange: () => void): FSWatcher {
     logger.error(`Architecture watcher error: ${String(error)}`, { mode: "stream" });
   });
   return watcher;
+}
+
+/**
+ * Watch a file again after it is deleted, so recreating it triggers a change.
+ * @param watcher - Watcher that reports the deletion
+ * @param files - Absolute paths of the files to keep watching
+ */
+export function keepWatching(watcher: FSWatcher, files: ReadonlySet<string>): void {
+  watcher.on("unlink", (file) => {
+    if (files.has(path.resolve(file))) watcher.add(file);
+  });
 }
 
 export const architectureServeCommand = defineAppCommand({
@@ -289,9 +306,7 @@ export const architectureServeCommand = defineAppCommand({
     const watcher = watchProject(projectDir, () => analysis.refresh());
     watching.watcher = watcher;
     watcher.add([...outsideFiles]);
-    watcher.on("unlink", (file) => {
-      if (outsideFiles.has(path.resolve(file))) watcher.add(file);
-    });
+    keepWatching(watcher, outsideFiles);
 
     logger.newline();
     if (args.json) {

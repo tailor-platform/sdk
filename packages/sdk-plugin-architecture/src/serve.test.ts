@@ -2,12 +2,14 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   createArchitectureServer,
   createLatestAnalysis,
+  keepWatching,
   outsideSourceFiles,
   watchIgnored,
+  watchProject,
 } from "./serve";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
@@ -364,5 +366,35 @@ describe("outsideSourceFiles", () => {
         "/work/app",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("keepWatching", () => {
+  test("keeps reporting a watched outside file after it is deleted and recreated", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-watch-")));
+    const projectDir = path.join(root, "app");
+    const file = path.join(root, "shared", "q.ts");
+    fs.mkdirSync(projectDir);
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, "export const a = 1;");
+    let changes = 0;
+    const watcher = watchProject(projectDir, () => {
+      changes += 1;
+    });
+    try {
+      await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
+      watcher.add(file);
+      keepWatching(watcher, new Set([file]));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      fs.rmSync(file);
+      await vi.waitFor(() => expect(changes).toBe(1), { timeout: 5000 });
+
+      fs.writeFileSync(file, "export const a = 2;");
+      await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 5000 });
+    } finally {
+      await watcher.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
