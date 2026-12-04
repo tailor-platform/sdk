@@ -562,6 +562,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@tailor-platform/sdk": "workspace:^",
+				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.11",
 				"oxlint": "1.95.0",
 				"tsdown": "0.23.7",

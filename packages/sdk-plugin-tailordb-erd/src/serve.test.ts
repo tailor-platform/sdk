@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { resolveWatchPaths, runFreshErdExport } from "./serve";
 import type { ErdBuildResult } from "./export";
 import type { LocalErdSchemaContext } from "./local-schema";
@@ -9,10 +9,8 @@ import type { LocalErdSchemaContext } from "./local-schema";
 describe("resolveWatchPaths", () => {
   let tempDir: string;
 
-  aroundEach(async (runTest) => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-erd-watch-"));
-    await runTest();
-    fs.rmSync(tempDir, { recursive: true, force: true });
+  beforeEach(() => {
+    tempDir = tempDirForTest("tailordb-erd-watch-");
   });
 
   test("expands TailorDB file globs and includes the literal base directory", async () => {
@@ -48,10 +46,8 @@ describe("resolveWatchPaths", () => {
 describe("runFreshErdExport", () => {
   let tempDir: string;
 
-  aroundEach(async (runTest) => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-erd-export-"));
-    await runTest();
-    fs.rmSync(tempDir, { recursive: true, force: true });
+  beforeEach(() => {
+    tempDir = tempDirForTest("tailordb-erd-export-");
   });
 
   function isRunning(pid: number): boolean {

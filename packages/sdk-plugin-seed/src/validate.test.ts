@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createCommonArgs, errorToJson, runCommand } from "@tailor-platform/sdk/cli";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -61,7 +61,7 @@ let cogs: string;
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
-  distPath = mkdtempSync(path.join(tmpdir(), "seed-validate-command-"));
+  distPath = tempDirForTest("seed-validate-command-");
   dataDir = path.join(distPath, "data");
   cogs = path.join(dataDir, "cogs");
   mkdirSync(cogs, { recursive: true });
@@ -92,7 +92,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  rmSync(distPath, { recursive: true, force: true });
 });
 
 function runValidate(args: string[]) {

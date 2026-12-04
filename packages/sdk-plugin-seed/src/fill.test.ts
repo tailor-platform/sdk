@@ -1,6 +1,6 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import * as os from "node:os";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -88,12 +88,8 @@ async function readRows(jsonlPath: string): Promise<Record<string, unknown>[]> {
 }
 
 describe("fillSeedData", () => {
-  beforeEach(async () => {
-    dataDir = await mkdtemp(path.join(os.tmpdir(), "fill-seed-data-"));
-  });
-
-  afterEach(async () => {
-    await rm(dataDir, { recursive: true, force: true });
+  beforeEach(() => {
+    dataDir = tempDirForTest("fill-seed-data-");
   });
 
   test("defaults to id, writing it into every row that lacks one", async () => {
@@ -363,7 +359,7 @@ describe("seedFillCommand", () => {
   let seedDataDir: string;
 
   beforeEach(async () => {
-    distPath = await mkdtemp(path.join(os.tmpdir(), "fill-seed-command-"));
+    distPath = tempDirForTest("fill-seed-command-");
     seedDataDir = path.join(distPath, "data");
     await mkdir(seedDataDir);
     sdk.loadSeedContext.mockResolvedValue({
@@ -383,9 +379,8 @@ describe("seedFillCommand", () => {
     });
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     vi.resetAllMocks();
-    await rm(distPath, { recursive: true, force: true });
   });
 
   function runFill(args: string[]) {
