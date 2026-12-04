@@ -559,6 +559,34 @@ export const CASES = {
         .returning((eb) => eb("qty", "*", eb.lit(2)).as("d"))
         .execute(),
   },
+  rowValueComparison: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .where((eb) => eb(eb.refTuple("grp", "id"), ">", eb.tuple("a", FIRST_ID)))
+        .orderBy("grp")
+        .orderBy("id")
+        .execute(),
+  },
+  rowValueIn: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" where (qty, grp) in ((1, 'a')) order by qty`),
+  },
+  keysetOr: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .where((eb) =>
+          eb.or([eb("grp", ">", "a"), eb.and([eb("grp", "=", "a"), eb("id", ">", FIRST_ID)])]),
+        )
+        .orderBy("grp")
+        .orderBy("id")
+        .execute(),
+  },
 } satisfies Record<string, Case>;
 
 export type CaseName = keyof typeof CASES;

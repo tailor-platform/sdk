@@ -62,6 +62,7 @@ const IS_OTHER_OPERATORS: ReadonlySet<string> = new Set([
 ]);
 const CONFLICT_ACTIONS: ReadonlySet<string> = new Set(["doNothing", "doUpdateSet"]);
 const CONFLICT_TARGETS: ReadonlySet<string> = new Set(["column", "columns", "expression"]);
+const TUPLE_METHODS: ReadonlySet<string> = new Set(["refTuple", "tuple"]);
 // Methods of Kysely's `fn` module and the SQL function each calls.
 const FN_METHOD_FUNCTIONS: ReadonlyMap<string, string> = new Map([
   ["avg", "avg"],
@@ -244,6 +245,11 @@ function bindsParameter(context: Rule.RuleContext, node: AstNode | null | undefi
   }
 }
 
+/** Whether a call is on an expression builder, or on a name destructured from one. */
+function callsExpressionBuilder(context: Rule.RuleContext, call: AstCallExpression): boolean {
+  return isCallbackParameter(context, callReceiver(call) ?? call.callee);
+}
+
 /** Whether a call is `val()` on an expression builder, destructured from one, or on `sql`. */
 function isValueCall(
   context: Rule.RuleContext,
@@ -251,9 +257,7 @@ function isValueCall(
   call: AstCallExpression,
 ): boolean {
   if (calleeName(call) !== "val") return false;
-  const receiver = callReceiver(call);
-  if (receiver === null) return isCallbackParameter(context, call.callee);
-  return isCallbackParameter(context, receiver) || imports.importedAs(receiver, "sql");
+  return callsExpressionBuilder(context, call) || imports.importedAs(callReceiver(call), "sql");
 }
 
 /** Where TailorDB reads a node as a scalar expression: in the select list or an aggregate. */
@@ -384,6 +388,9 @@ function builderConstruct(
   }
   if (called !== null && !isSupportedFunction(called)) {
     return receivingQueryMethod(context, call) === null ? null : functionConstruct(called);
+  }
+  if (TUPLE_METHODS.has(calleeName(call) ?? "") && callsExpressionBuilder(context, call)) {
+    return receivingQueryMethod(context, call) === null ? null : UNSUPPORTED_SQL.rowValue;
   }
   const expression = expressionConstruct(call);
   if (expression !== null) {

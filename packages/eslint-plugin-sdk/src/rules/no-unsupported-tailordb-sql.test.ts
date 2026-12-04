@@ -33,6 +33,7 @@ const AGGREGATE_EXPRESSION = unsupported(
 const SCALAR_PARAMETER = unsupported(
   "a parameter in the select list, in `RETURNING`, or in an aggregate's argument",
 );
+const ROW_VALUE = unsupported("a row value such as `(a, b)`");
 const fn = (name: string) => unsupported(`the \`${name}\` function`);
 
 const query = (code: string) =>
@@ -538,5 +539,35 @@ describe("accepts scalar expressions, aggregates, ORDER BY, ON CONFLICT, and IS 
         raw("UPDATE t SET qty = qty + ${n} WHERE id = ${id} RETURNING qty"),
         raw("SELECT id FROM t WHERE a IS NULL AND b IS NOT NULL"),
       ]),
+  });
+});
+
+describe("reports row values", () => {
+  runRuleTests(RULE, {
+    invalid: [
+      {
+        code: query(
+          `await ${SELECT}.where((eb) => eb(eb.refTuple("name", "id"), ">", eb.tuple(n, i))).execute();`,
+        ),
+        errors: [ROW_VALUE, ROW_VALUE],
+      },
+      {
+        code: query(
+          `await ${SELECT}.where(({ eb, refTuple, tuple }) => eb(refTuple("name", "id"), "in", [tuple("a", "b"), tuple("c", "d")])).execute();`,
+        ),
+        errors: [ROW_VALUE, ROW_VALUE, ROW_VALUE],
+      },
+      {
+        code: raw('SELECT id FROM "User" WHERE ("name", "id") > (${n}, ${i})'),
+        errors: [ROW_VALUE],
+      },
+    ],
+    valid: [
+      query(
+        `const tuple = (a, b) => [a, b];\nawait ${SELECT}.where("id", "in", tuple(1, 2)).execute();`,
+      ),
+      query(`await ${SELECT}.where((eb) => eb("id", "in", other.tuple(1, 2))).execute();`),
+      query("const keys = (eb) => eb.tuple(1, 2);"),
+    ],
   });
 });
