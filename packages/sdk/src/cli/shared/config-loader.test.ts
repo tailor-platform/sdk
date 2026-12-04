@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { invalidPluginsExports } from "#/plugin/test-helpers/invalid-plugins-exports";
 import { PluginValidationError } from "#/utils/plugin-validation-error";
 import { atConfigSource, loadConfig, loadConfigFile } from "./config-loader";
@@ -13,11 +14,8 @@ import { brandedDefault } from "./test-helpers/workspace-config";
 // from a live credential to the repository's own push protection.
 const SLACK_TOKEN = ["xoxb", "123456789012", "1234567890123", "AbCdEfGhIjKlMnOpQrStUvWx"].join("-");
 
-const tempDirs: string[] = [];
-
 function writeConfig(source: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-config-"));
-  tempDirs.push(dir);
+  const dir = tempDirForTest("tailor-config-");
   const configPath = path.join(dir, "tailor.config.ts");
   fs.writeFileSync(configPath, source);
   return configPath;
@@ -31,12 +29,6 @@ async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
   }
   throw new Error("expected the config to be rejected");
 }
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 const allowedSlackToken = `{ value: ${JSON.stringify(SLACK_TOKEN)}, allowSecretReason: "demo workspace" }`;
 

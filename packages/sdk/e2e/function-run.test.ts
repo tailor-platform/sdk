@@ -19,7 +19,6 @@
 
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { create } from "@bufbuild/protobuf";
@@ -35,6 +34,7 @@ import { initOperatorClient, type OperatorClient } from "../src/cli/shared/clien
 import { loadAccessToken } from "../src/cli/shared/context";
 import { executeScript, type ScriptExecutionResult } from "../src/cli/shared/script-executor";
 import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
+import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
@@ -153,13 +153,14 @@ describe("E2E: function run", { concurrent: false }, () => {
       client = await initOperatorClient(accessToken);
       workspaceId = await createTrackedWorkspace(client, e2eWorkspaceName(Date.now().toString(36)));
 
-      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "function-run-e2e-"));
-      trackTempDir(tempDir);
-      linkSdk(tempDir);
-      const configPath = writeFixtureConfig(tempDir);
+      using tmp = tempDir("function-run-e2e-");
+      const dir = tmp.dir;
+      trackTempDir(dir);
+      linkSdk(dir);
+      const configPath = writeFixtureConfig(dir);
 
       await runCli(["deploy", "--config", configPath, "--workspace-id", workspaceId, "--yes"], {
-        cwd: tempDir,
+        cwd: dir,
         timeoutMs: CLI_BUDGET_MS.deploy,
         // Hooks get no test signal; the hook timeout exceeds this budget instead.
         signal: undefined,
@@ -316,8 +317,8 @@ describe("E2E: function run", { concurrent: false }, () => {
       });
 
       // Write bundled code to a temp .js file
-      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pre-bundled-"));
-      const jsFile = path.join(tempDir, "add.js");
+      using tmp = tempDir("pre-bundled-");
+      const jsFile = path.join(tmp.dir, "add.js");
       fs.writeFileSync(jsFile, bundledCode);
 
       // Execute the pre-bundled .js file directly (bypasses detect/bundle)
@@ -333,9 +334,6 @@ describe("E2E: function run", { concurrent: false }, () => {
 
       expect(result.success).toBe(true);
       expect(JSON.parse(result.result)).toBe(12);
-
-      // Cleanup
-      fs.rmSync(tempDir, { recursive: true });
     });
   });
 

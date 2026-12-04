@@ -1,7 +1,8 @@
+import * as fs from "node:fs";
 import * as path from "pathe";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { symlinkedTmpdir } from "./symlinked-tmpdir";
-import { makeTempDir, tempDir } from "./temp-dir";
+import { makeTempDir, tempDir, tempDirForTest } from "./temp-dir";
 
 describe("makeTempDir", () => {
   test("returns the real path of a new directory when the temp directory is a symlink", () => {
@@ -21,5 +22,19 @@ describe("tempDir", () => {
 
     expect(path.dirname(tmp.dir)).toBe(tmpdir.realDir);
     expect(process.cwd()).toBe(cwd);
+  });
+});
+
+describe("tempDirForTest", () => {
+  test("removes the directory once the test finishes", () => {
+    let dir = "";
+    // onTestFinished runs callbacks last-registered first, so this check runs after the removal.
+    onTestFinished(() => {
+      expect(fs.existsSync(dir)).toBe(false);
+    });
+
+    dir = tempDirForTest("sdk-temp-dir-for-test-");
+
+    expect(fs.statSync(dir).isDirectory()).toBe(true);
   });
 });

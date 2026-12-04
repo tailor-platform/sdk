@@ -9,6 +9,7 @@ import {
   mockOperatorClient,
   type OperatorClientMocks,
 } from "../src/cli/shared/test-helpers/operator-client";
+import { tempDirForTest } from "../src/cli/shared/test-helpers/temp-dir";
 import { createTrackedWorkspace, resolveE2EWorkspaceLocation, trackWorkspace } from "./globalSetup";
 
 vi.mock("../src/cli/shared/context", async (importOriginal) => ({
@@ -208,7 +209,7 @@ describe("teardown", () => {
   }
 
   beforeEach(() => {
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-teardown-test-"));
+    tmpRoot = tempDirForTest("e2e-teardown-test-");
     trackingDir = path.join(tmpRoot, "e2e-workspaces");
     vi.stubEnv("TMPDIR", tmpRoot);
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", undefined);
@@ -222,7 +223,6 @@ describe("teardown", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
   });
 
   function track(...ids: string[]) {

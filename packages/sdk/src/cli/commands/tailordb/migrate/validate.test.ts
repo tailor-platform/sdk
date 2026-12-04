@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import {
@@ -19,6 +18,7 @@ import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import {
   parsedType,
   remoteType,
@@ -147,7 +147,7 @@ describe("tailordb migration validate", () => {
   beforeEach(() => {
     vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-migration-validate-test-"));
+    tmpDir = tempDirForTest("tailordb-migration-validate-test-");
     state.migrationsDir = path.join(tmpDir, "migrations");
 
     writeInitialSchema(state.migrationsDir, { User: snapshotType("User") });
@@ -179,7 +179,6 @@ describe("tailordb migration validate", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("passes when migration files, local schema, and remote schema are in sync", async () => {

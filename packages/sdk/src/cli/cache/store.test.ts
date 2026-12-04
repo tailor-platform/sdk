@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { createCacheStore } from "./store";
 import type { CacheEntry, CacheManifest } from "./types";
 
@@ -10,10 +10,10 @@ describe("createCacheStore", () => {
   let cacheDir: string;
 
   aroundEach(async (runTest) => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cache-store-test-"));
+    using tmp = tempDir("cache-store-test-");
+    tmpDir = tmp.dir;
     cacheDir = path.join(tmpDir, "cache");
     await runTest();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   function makeEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {

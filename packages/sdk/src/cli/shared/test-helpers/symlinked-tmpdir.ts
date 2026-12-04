@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { vi } from "vitest";
+import { makeTempDir } from "./temp-dir";
 
 /**
  * Points the OS temp directory at a symlink to a fresh real directory for the
@@ -17,9 +17,7 @@ import { vi } from "vitest";
  * @returns A `Disposable` exposing `realDir`; on dispose, undoes every `vi.stubEnv` and removes both directories
  */
 export function symlinkedTmpdir(): Disposable & { readonly realDir: string } {
-  const realDir = path.normalize(
-    fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdk-real-tmp-"))),
-  );
+  const realDir = path.normalize(makeTempDir("sdk-real-tmp-"));
   const linkDir = `${realDir}-link`;
   fs.symlinkSync(realDir, linkDir);
   for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, linkDir);

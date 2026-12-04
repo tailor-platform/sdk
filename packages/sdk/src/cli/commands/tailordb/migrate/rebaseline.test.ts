@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -11,6 +10,7 @@ import { prompt } from "#/cli/shared/prompt";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import { rebaselineCommand } from "./rebaseline";
 import { migrationDbConfig } from "./test-helpers/migration-config";
@@ -142,7 +142,8 @@ function migrationDirectories(): string[] {
 describe("tailordb migration rebaseline", () => {
   aroundEach(async (runTest) => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-migration-rebaseline-test-"));
+    using tmp = tempDir("tailordb-migration-rebaseline-test-");
+    const tmpDir = tmp.dir;
     state.migrationsDir = path.join(tmpDir, "migrations");
 
     writeInitialSchema(state.migrationsDir, { User: snapshotType("User") });
@@ -173,7 +174,6 @@ describe("tailordb migration rebaseline", () => {
     client.setMetadata.mockReset();
     client.listTailorDBTypes.mockReset();
     client.listTailorDBGQLPermissions.mockReset();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("collapses the full history into a current-format baseline and resets the checkpoint", async () => {

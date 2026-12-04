@@ -710,5 +710,49 @@ export default {
         };
       },
     },
+
+    "no-tmpdir-mkdtemp": {
+      meta: {
+        type: "suggestion",
+        docs: {
+          description:
+            "Ban creating a test's temporary directory with mkdtemp under os.tmpdir() in favour of the shared temp-dir helpers.",
+        },
+        messages: {
+          mkdtemp:
+            "Create the directory with tempDir() or tempDirForTest() from #/cli/shared/test-helpers/temp-dir, which give its real path and remove it; use makeTempDir() only for a directory that outlives the test.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const mkdtempNames = new Set([
+          "mkdtemp",
+          "mkdtempSync",
+          "mkdtempDisposable",
+          "mkdtempDisposableSync",
+        ]);
+        function calleeName(callee) {
+          if (callee.type === "Identifier") return callee.name;
+          if (callee.type === "MemberExpression") return callee.property.name;
+        }
+        return {
+          CallExpression(node) {
+            if (calleeName(node.callee) !== "tmpdir") return;
+            let child = node;
+            for (let current = node.parent; current; current = current.parent) {
+              if (
+                current.type === "CallExpression" &&
+                mkdtempNames.has(calleeName(current.callee)) &&
+                current.arguments[0] === child
+              ) {
+                context.report({ node: current, messageId: "mkdtemp" });
+                return;
+              }
+              child = current;
+            }
+          },
+        };
+      },
+    },
   },
 };

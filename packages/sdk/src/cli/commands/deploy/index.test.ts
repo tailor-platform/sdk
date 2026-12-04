@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
@@ -7,6 +6,7 @@ import { z } from "zod";
 import { deployCommand } from "#/cli/commands/deploy/index";
 import { commonArgs } from "#/cli/shared/args";
 import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 const mocks = vi.hoisted(() => ({
   assertWritable: vi.fn(),
@@ -31,7 +31,8 @@ describe("deployCommand", () => {
       organizationId: "33333333-3333-4333-8333-333333333333",
     },
   ])("forwards $name loaded from an env file", async ({ args, organizationId }) => {
-    const dir = fs.mkdtempSync(path.join(tmpdir(), "tailor-deploy-location-"));
+    using tmp = tempDir("tailor-deploy-location-");
+    const dir = tmp.dir;
     const envFile = path.join(dir, ".env");
     vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", undefined);
     vi.stubEnv("TAILOR_PLATFORM_FOLDER_ID", undefined);
@@ -57,7 +58,6 @@ describe("deployCommand", () => {
       );
     } finally {
       vi.unstubAllEnvs();
-      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -126,7 +126,8 @@ describe("deployCommand", () => {
   });
 
   test("reads TAILOR_CONFIG_PATH loaded from an env file", async () => {
-    const dir = fs.mkdtempSync(path.join(tmpdir(), "tailor-deploy-config-"));
+    using tmp = tempDir("tailor-deploy-config-");
+    const dir = tmp.dir;
     const envFile = path.join(dir, ".env");
     vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
     fs.writeFileSync(envFile, "TAILOR_CONFIG_PATH=env-file/tailor.config.ts\n");
@@ -139,7 +140,6 @@ describe("deployCommand", () => {
       );
     } finally {
       vi.unstubAllEnvs();
-      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

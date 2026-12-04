@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { expectRemovalInFutureMajor } from "#/cli/shared/test-helpers/removal-version";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { loadFilesWithIgnores } from "./file-loader";
 
 // Delegates to the real implementation by default, so only the one test
@@ -13,18 +13,8 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 describe("loadFilesWithIgnores", () => {
-  const tmpDirs: string[] = [];
-
-  aroundEach(async (runTest) => {
-    await runTest();
-    for (const dir of tmpDirs.splice(0)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   function makeDirWithFile(prefix: string, relativeFile: string): string {
-    const dir = makeTempDir(prefix);
-    tmpDirs.push(dir);
+    const dir = tempDirForTest(prefix);
     fs.mkdirSync(path.dirname(path.join(dir, relativeFile)), { recursive: true });
     fs.writeFileSync(path.join(dir, relativeFile), "export const marker = true;\n");
     return dir;
@@ -188,8 +178,8 @@ describe("loadFilesWithIgnores", () => {
   test("does not fall back when every non-! pattern is absolute", () => {
     const warnSpy = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-absolute-negation-cwd-", "src/legacy.ts");
-    const emptyBaseDir = makeTempDir("file-loader-absolute-negation-base-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-absolute-negation-base-");
+    const emptyBaseDir = tmp.dir;
     const absolutePattern = path.join(emptyBaseDir, "src", "**", "*.ts");
 
     const originalCwd = process.cwd();
@@ -210,8 +200,8 @@ describe("loadFilesWithIgnores", () => {
   test("returns nothing without warning when files has only ! patterns", () => {
     const warnSpy = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-only-negation-cwd-", "src/a.ts");
-    const emptyBaseDir = makeTempDir("file-loader-only-negation-base-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-only-negation-base-");
+    const emptyBaseDir = tmp.dir;
 
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
@@ -242,8 +232,8 @@ describe("loadFilesWithIgnores", () => {
   test("falls back to process.cwd() when baseDir matches nothing", () => {
     const warnSpy = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-cwd-fallback-", "src/legacy.ts");
-    const emptyBaseDir = makeTempDir("file-loader-empty-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-empty-");
+    const emptyBaseDir = tmp.dir;
 
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
@@ -258,8 +248,8 @@ describe("loadFilesWithIgnores", () => {
   test("warns when falling back to process.cwd(), naming a future removal major", async () => {
     const warnSpy = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-cwd-warn-", "src/legacy.ts");
-    const emptyBaseDir = makeTempDir("file-loader-empty-warn-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-empty-warn-");
+    const emptyBaseDir = tmp.dir;
 
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
@@ -275,8 +265,8 @@ describe("loadFilesWithIgnores", () => {
   test("warns only once when called repeatedly for the same baseDir", () => {
     const warnSpy = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-dedupe-cwd-", "src/legacy.ts");
-    const emptyBaseDir = makeTempDir("file-loader-dedupe-empty-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-dedupe-empty-");
+    const emptyBaseDir = tmp.dir;
 
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
@@ -294,8 +284,8 @@ describe("loadFilesWithIgnores", () => {
     const warnSpy = vi.fn();
     const sharedWarn = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-destinations-cwd-", "src/legacy.ts");
-    const baseDir = makeTempDir("file-loader-destinations-base-");
-    tmpDirs.push(baseDir);
+    using tmp = tempDir("file-loader-destinations-base-");
+    const baseDir = tmp.dir;
     const config = { files: ["./src/**/*.ts"] };
     const loaders = [
       () => loadFilesWithIgnores(config, baseDir, sharedWarn),
@@ -321,8 +311,8 @@ describe("loadFilesWithIgnores", () => {
     const cwdDir = makeDirWithFile("file-loader-dedupe-patterns-cwd-", "src/legacy.ts");
     fs.mkdirSync(path.join(cwdDir, "other"), { recursive: true });
     fs.writeFileSync(path.join(cwdDir, "other", "legacy.ts"), "export const legacy = true;\n");
-    const emptyBaseDir = makeTempDir("file-loader-dedupe-patterns-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-dedupe-patterns-");
+    const emptyBaseDir = tmp.dir;
 
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
@@ -345,8 +335,8 @@ describe("loadFilesWithIgnores", () => {
 
   test("returns immediately without warning when files is empty, even if baseDir differs from cwd", () => {
     const warnSpy = vi.fn();
-    const emptyBaseDir = makeTempDir("file-loader-empty-patterns-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-empty-patterns-");
+    const emptyBaseDir = tmp.dir;
 
     const files = loadFilesWithIgnores({ files: [] }, emptyBaseDir, warnSpy);
     expect(files).toEqual([]);
@@ -356,8 +346,8 @@ describe("loadFilesWithIgnores", () => {
   test("does not warn or fall back when every pattern is already absolute", () => {
     const warnSpy = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-absolute-cwd-", "src/legacy.ts");
-    const emptyBaseDir = makeTempDir("file-loader-absolute-base-");
-    tmpDirs.push(emptyBaseDir);
+    using tmp = tempDir("file-loader-absolute-base-");
+    const emptyBaseDir = tmp.dir;
     const absolutePattern = path.join(emptyBaseDir, "src", "**", "*.ts");
 
     const originalCwd = process.cwd();
@@ -378,8 +368,8 @@ describe("loadFilesWithIgnores", () => {
       path.join(targetDir, "src", "correct.test.ts"),
       "export const marker = true;\n",
     );
-    const baseDir = makeTempDir("file-loader-escaping-base-");
-    tmpDirs.push(baseDir);
+    using tmp = tempDir("file-loader-escaping-base-");
+    const baseDir = tmp.dir;
     const escapingPattern = path.join(targetDir, "src", "**", "*.ts");
 
     const files = loadFilesWithIgnores({ files: [escapingPattern] }, baseDir, warnSpy);
@@ -406,8 +396,8 @@ describe("loadFilesWithIgnores", () => {
 
   test("does not fall back when a files pattern throws while globbing, even if baseDir has no other matches", () => {
     const warnSpy = vi.fn();
-    const baseDir = makeTempDir("file-loader-throwing-pattern-");
-    tmpDirs.push(baseDir);
+    using tmp = tempDir("file-loader-throwing-pattern-");
+    const baseDir = tmp.dir;
     // cwd has an unrelated file that must NOT leak in via a wrongful fallback.
     const cwdDir = makeDirWithFile("file-loader-unrelated-cwd-throw-", "src/bar.ts");
 

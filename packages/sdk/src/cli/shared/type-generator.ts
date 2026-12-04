@@ -12,11 +12,9 @@ interface AttributeTypeInfo {
   optional?: boolean | undefined;
 }
 
-export interface AttributesConfig {
+interface AttributesConfig {
   [key: string]: AttributeTypeInfo;
 }
-
-export type AttributeListConfig = readonly string[];
 
 /** One app's `defaultDateRepresentation` and `defaultDecimalRepresentation`, keyed by its name in the generated registries. */
 interface RepresentationEntry {
@@ -26,15 +24,27 @@ interface RepresentationEntry {
 }
 
 interface ExtractedAttributes {
+  /** Attribute configuration */
   attributes?: AttributesConfig | undefined;
-  attributeList?: AttributeListConfig | undefined;
-  env?: Record<string, string | number | boolean> | undefined;
+  /** Registered machine user names (used to narrow `invoker` strings) */
   machineUserNames?: string[] | undefined;
+  /** Registered IdP names (used to narrow `idpUser*Trigger({ idp })` strings) */
   idpNames?: string[] | undefined;
+  /** Registered auth connection names (used to narrow `getConnectionToken()` strings) */
   connectionNames?: string[] | undefined;
+  /** Registered AI Gateway names (used to narrow `aigateway.get()` strings) */
   aiGatewayNames?: string[] | undefined;
+  /** Registered auth namespace names (used to narrow AI Gateway `authNamespace` and `authAccessToken*Trigger({ auth })` strings) */
   authNamespaceNames?: string[] | undefined;
+  /** Registered Secret Manager vault names mapped to their secret names (used to narrow `secretmanager.getSecret()`/`getSecrets()` strings) */
   secretVaultNames?: Record<string, string[]> | undefined;
+}
+
+interface TypeDefinitionInput extends ExtractedAttributes {
+  /** Environment configuration */
+  env?: Record<string, string | number | boolean> | undefined;
+  /** The app's `defaultDateRepresentation`, `defaultDecimalRepresentation`, and name, recorded as one registry key (used to type `t.date()`/`t.datetime()`/`t.time()`/`t.decimal()` fields that omit `as`) */
+  representations?: RepresentationEntry | undefined;
 }
 
 type AttributeFieldLike = {
@@ -51,7 +61,7 @@ type AttributeFieldLike = {
 /**
  * Extract attribute definitions from the app config for user-defined typing.
  * @param config - Application config to inspect
- * @returns Extracted attributes/list and env values
+ * @returns Extracted attributes and registered names
  * @internal
  */
 export function extractAttributesFromConfig(config: AppConfig): ExtractedAttributes {
@@ -64,30 +74,22 @@ const isValidIdentifier = (s: string): boolean => /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.t
 
 /**
  * Generate the contents of the user-defined type definition file.
- * @param attributes - Attribute configuration
- * @param attributeList - Attribute list configuration
- * @param env - Environment configuration
- * @param machineUserNames - Registered machine user names (used to narrow `invoker` strings)
- * @param idpNames - Registered IdP names (used to narrow `idpUser*Trigger({ idp })` strings)
- * @param connectionNames - Registered auth connection names (used to narrow `getConnectionToken()` strings)
- * @param aiGatewayNames - Registered AI Gateway names (used to narrow `aigateway.get()` strings)
- * @param authNamespaceNames - Registered auth namespace names (used to narrow AI Gateway `authNamespace` and `authAccessToken*Trigger({ auth })` strings)
- * @param secretVaultNames - Registered Secret Manager vault names mapped to their secret names (used to narrow `secretmanager.getSecret()`/`getSecrets()` strings)
- * @param representations - The app's `defaultDateRepresentation`, `defaultDecimalRepresentation`, and name, recorded as one registry key (used to type `t.date()`/`t.datetime()`/`t.time()`/`t.decimal()` fields that omit `as`)
+ * @param input - Attributes, env, registered names, and representations to declare
  * @returns Generated type definition source
  */
-export function generateTypeDefinition(
-  attributes: AttributesConfig | undefined,
-  attributeList: AttributeListConfig | undefined,
-  env?: Record<string, string | number | boolean>,
-  machineUserNames?: readonly string[],
-  idpNames?: readonly string[],
-  connectionNames?: readonly string[],
-  aiGatewayNames?: readonly string[],
-  authNamespaceNames?: readonly string[],
-  secretVaultNames?: Readonly<Record<string, readonly string[]>>,
-  representations?: RepresentationEntry,
-): string {
+export function generateTypeDefinition(input: TypeDefinitionInput): string {
+  const {
+    attributes,
+    env,
+    machineUserNames,
+    idpNames,
+    connectionNames,
+    aiGatewayNames,
+    authNamespaceNames,
+    secretVaultNames,
+    representations,
+  } = input;
+
   // Generate Attributes interface
   // attributes values carry a type string representation (e.g., "string", "boolean", "string[]")
   // and whether the underlying field is optional, so the key mirrors that optionality.
@@ -102,14 +104,6 @@ export function generateTypeDefinition(
       ? "{}"
       : `{
 ${attributeFields}
-  }`;
-
-  // Generate AttributeList type as a tuple of strings based on the length
-  const listType = attributeList ? `[${attributeList.map(() => "string").join(", ")}]` : "[]";
-
-  // Use interface with __tuple marker for declaration merging and tuple type support
-  const listBody = `{
-    __tuple?: ${listType};
   }`;
 
   // Generate Env interface.
@@ -243,7 +237,6 @@ ${secretVaultFields}
 
 declare module "@tailor-platform/sdk" {
   interface Attributes ${attributesBody}
-  interface AttributeList ${listBody}
   interface Env ${envBody}
   interface MachineUserNameRegistry ${machineUserBody}
   interface IdpNameRegistry ${idpNameBody}
@@ -301,7 +294,7 @@ function collectServiceNames(
 
 type AuthAttributes = Pick<
   ExtractedAttributes,
-  "attributes" | "attributeList" | "machineUserNames" | "connectionNames" | "authNamespaceNames"
+  "attributes" | "machineUserNames" | "connectionNames" | "authNamespaceNames"
 >;
 
 function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
@@ -352,7 +345,7 @@ function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
     return { type: typeStr, optional: metadata.required === false };
   };
 
-  // Check if auth has userProfile with attributes/attributeList
+  // Check if auth has userProfile with attributes
   if ("userProfile" in auth) {
     const userProfile = (
       auth as {
@@ -364,7 +357,6 @@ function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
                   }
                 | undefined;
               attributes?: Record<string, true> | undefined;
-              attributeList?: AttributeListConfig | undefined;
             }
           | undefined;
       }
@@ -372,7 +364,6 @@ function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
 
     const selectedAttributes = userProfile?.attributes;
     const fields = userProfile?.type?.fields;
-    const attributeList = userProfile?.attributeList;
 
     // Convert attributes to AttributesConfig by inferring types from field metadata
     const attributes: AttributesConfig | undefined = selectedAttributes
@@ -384,7 +375,6 @@ function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
 
     return {
       attributes,
-      attributeList,
       machineUserNames,
       connectionNames,
       authNamespaceNames,
@@ -436,32 +426,15 @@ export function generateTypeDefinitionFromConfig(
   config: ResolvedEnvAppConfig,
   extracted: ExtractedAttributes = extractAttributesFromConfig(config),
 ): string {
-  const {
-    attributes,
-    attributeList,
-    machineUserNames,
-    idpNames,
-    connectionNames,
-    aiGatewayNames,
-    authNamespaceNames,
-    secretVaultNames,
-  } = extracted;
-  return generateTypeDefinition(
-    attributes,
-    attributeList,
-    config.env,
-    machineUserNames,
-    idpNames,
-    connectionNames,
-    aiGatewayNames,
-    authNamespaceNames,
-    secretVaultNames,
-    {
+  return generateTypeDefinition({
+    ...extracted,
+    env: config.env,
+    representations: {
       appName: config.name,
       defaultDateRepresentation: config.defaultDateRepresentation,
       defaultDecimalRepresentation: config.defaultDecimalRepresentation,
     },
-  );
+  });
 }
 
 /** Key under which a workspace config records its `defaultDateRepresentation`. */
@@ -484,13 +457,6 @@ function mergeAttributes(
   );
 }
 
-function mergeAttributeLists(
-  perAuth: ReadonlyArray<AttributeListConfig | undefined>,
-): AttributeListConfig | undefined {
-  const [first, ...rest] = perAuth;
-  return first && rest.every((list) => list?.length === first.length) ? first : undefined;
-}
-
 /**
  * Extract the names and attributes of a workspace config for user-defined typing.
  * @param workspace - Workspace loaded from a `defineWorkspace()` or `defineApp()` config
@@ -504,7 +470,6 @@ function extractAttributesFromWorkspace(workspace: LoadedWorkspaceConfig): Extra
       workspace,
     ),
     attributes: mergeAttributes(auths.map(({ attributes }) => attributes)),
-    attributeList: mergeAttributeLists(auths.map(({ attributeList }) => attributeList)),
     machineUserNames: uniqueNames(auths.flatMap(({ machineUserNames }) => machineUserNames ?? [])),
     connectionNames: uniqueNames(auths.flatMap(({ connectionNames }) => connectionNames ?? [])),
     authNamespaceNames: uniqueNames(
@@ -523,22 +488,15 @@ export function generateTypeDefinitionFromWorkspace(
   workspace: LoadedWorkspaceConfig,
   extracted: ExtractedAttributes = extractAttributesFromWorkspace(workspace),
 ): string {
-  return generateTypeDefinition(
-    extracted.attributes,
-    extracted.attributeList,
-    workspace.env,
-    extracted.machineUserNames,
-    extracted.idpNames,
-    extracted.connectionNames,
-    extracted.aiGatewayNames,
-    extracted.authNamespaceNames,
-    extracted.secretVaultNames,
-    {
+  return generateTypeDefinition({
+    ...extracted,
+    env: workspace.env,
+    representations: {
       appName: WORKSPACE_DATE_REPRESENTATION_KEY,
       defaultDateRepresentation: workspace.defaultDateRepresentation,
       defaultDecimalRepresentation: workspace.defaultDecimalRepresentation,
     },
-  );
+  });
 }
 
 /**
@@ -641,7 +599,6 @@ async function writeUserTypes(configPath: string, build: () => UserTypes): Promi
     const { extracted, env, content: typeDefContent } = build();
     const {
       attributes,
-      attributeList,
       machineUserNames,
       idpNames,
       connectionNames,
@@ -649,15 +606,10 @@ async function writeUserTypes(configPath: string, build: () => UserTypes): Promi
       authNamespaceNames,
       secretVaultNames,
     } = extracted;
-    if (!attributes && !attributeList) {
-      logger.info("No attributes found in configuration", { mode: "plain" });
-    }
-
     if (attributes) {
       logger.debug(`Extracted Attributes: ${JSON.stringify(attributes)}`);
-    }
-    if (attributeList) {
-      logger.debug(`Extracted AttributeList: ${JSON.stringify(attributeList)}`);
+    } else {
+      logger.debug("No attributes found in configuration");
     }
     if (machineUserNames?.length) {
       logger.debug(`Extracted MachineUserNames: ${JSON.stringify(machineUserNames)}`);

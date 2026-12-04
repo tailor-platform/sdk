@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Code, ConnectError } from "@connectrpc/connect";
 import * as path from "pathe";
@@ -10,6 +9,7 @@ import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/commands/tailordb/migrate/snapshot-manifest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { snapshotTable } from "./migration-apply";
 import type {
@@ -149,21 +149,17 @@ export function simulateModelTraces(samples: number, seed: string): ModelTrace[]
     runQuint(seed, ["--max-steps=0", "--max-samples=1", "--invariant=relaxServesScripts"]),
   );
   const sampling = ["--max-steps=12", `--max-samples=${samples}`];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-model-"));
-  try {
-    const run = runQuint(seed, [
-      ...sampling,
-      `--n-traces=${samples}`,
-      `--out-itf=${path.join(dir, "t{seq}.itf.json")}`,
-    ]);
-    // Asked for many traces, Quint does not name a violated invariant, so a run that exits with a
-    // failure runs it again.
-    if (run.status !== 0 && run.error === undefined) assertQuintPassed(runQuint(seed, sampling));
-    assertQuintPassed(run);
-    return readModelTraces(dir);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  using tmp = tempDir("migration-model-");
+  const run = runQuint(seed, [
+    ...sampling,
+    `--n-traces=${samples}`,
+    `--out-itf=${path.join(tmp.dir, "t{seq}.itf.json")}`,
+  ]);
+  // Asked for many traces, Quint does not name a violated invariant, so a run that exits with a
+  // failure runs it again.
+  if (run.status !== 0 && run.error === undefined) assertQuintPassed(runQuint(seed, sampling));
+  assertQuintPassed(run);
+  return readModelTraces(tmp.dir);
 }
 
 /**

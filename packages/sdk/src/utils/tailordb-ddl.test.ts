@@ -529,6 +529,90 @@ describe("serials on PGlite", { timeout: 30_000 }, () => {
   });
 });
 
+describe("integer averages on PGlite", { timeout: 30_000 }, () => {
+  const line = table(
+    {
+      qty: { type: "integer" },
+      ratio: { type: "float" },
+      price: { type: "decimal", scale: 2 },
+      grp: { type: "string" },
+      code: { type: "string", serial: { start: 1, format: "%o" } },
+    },
+    { name: "Line" },
+  );
+
+  async function averages(script: string, setup?: string) {
+    const db = newPglite();
+    if (setup) await db.exec(setup);
+    await db.exec(script);
+    await db.exec(script);
+    await db.query(
+      `INSERT INTO "Line" ("qty", "ratio", "price", "grp") VALUES (1, 1.5, 1.10, 'a'), (2, 2.25, 2.25, 'a')`,
+    );
+    const value = async (select: string) => {
+      const { rows } = await db.query<{ v: unknown }>(`SELECT ${select} AS "v" FROM "Line"`);
+      return rows[0]?.v;
+    };
+    return { db, value };
+  }
+
+  test.each([
+    ["the default search_path", undefined, "public, pg_catalog"],
+    [
+      "a search_path starting with pg_catalog",
+      `CREATE SCHEMA "App"; SET search_path = pg_catalog, public, "App"`,
+      'public, "App", pg_catalog',
+    ],
+  ])(
+    "read back as numbers like the platform from %s, decimal averages stay numeric, and pg_catalog moves to the end of the path before anything is created in the first other schema",
+    async (_, setup, searchPath) => {
+      const { db, value } = await averages(generateSchemaDDL([line]), setup);
+
+      expect(await value(`avg("qty")`)).toBe(1.5);
+      expect(await value(`avg("qty" + 1)`)).toBe(2.5);
+      expect(await value(`avg(DISTINCT "qty")`)).toBe(1.5);
+      expect(await value(`avg("qty") FILTER (WHERE "qty" < 0)`)).toBeNull();
+      const { rows } = await db.query<{ v: unknown }>(
+        `SELECT avg("qty") AS "v" FROM "Line" GROUP BY "grp"`,
+      );
+      expect(rows).toEqual([{ v: 1.5 }]);
+      expect(await value(`avg("ratio")`)).toBe(1.875);
+      expect(await value(`avg("price")`)).toBe("1.6750000000000000");
+      const { rows: path } = await db.query<{ search_path: string }>("SHOW search_path");
+      expect(path[0]?.search_path).toBe(searchPath);
+      const { rows: created } = await db.query<{ name: string; schema: string }>(
+        `SELECT relname AS "name", relnamespace::regnamespace::text AS "schema" FROM pg_class WHERE relname = 'Line'
+         UNION ALL SELECT proname, pronamespace::regnamespace::text FROM pg_proc WHERE proname IN ('tailor_int_avg', 'tailor_to_oct')
+         ORDER BY 1`,
+      );
+      expect(created).toEqual([
+        { name: "Line", schema: "public" },
+        { name: "tailor_int_avg", schema: "public" },
+        { name: "tailor_to_oct", schema: "public" },
+      ]);
+    },
+  );
+
+  test("covers a schema whose only integer column is a serial", async () => {
+    const { value } = await averages(
+      generateSchemaDDL([
+        {
+          name: "Line",
+          fields: {
+            id: { type: "uuid" },
+            qty: { type: "integer", serial: { start: 1 } },
+            ratio: { type: "float" },
+            price: { type: "decimal", scale: 2 },
+            grp: { type: "string" },
+          },
+        },
+      ]),
+    );
+
+    expect(await value(`avg("qty")`)).toBe(1.5);
+  });
+});
+
 describe("foreign keys", { timeout: 30_000 }, () => {
   const parent: DDLTableConfig = { name: "Parent", fields: { id: { type: "uuid" } } };
   const ref = (foreignKeyType: string, extra: Partial<DDLFieldConfig> = {}): DDLFieldConfig => ({

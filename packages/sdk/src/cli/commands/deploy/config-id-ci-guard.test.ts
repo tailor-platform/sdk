@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import type { ensureConfigIdForDeploy as EnsureConfigIdForDeploy } from "./config-id-injector";
 
 const configWithId = `import { defineConfig } from "@tailor-platform/sdk";
@@ -18,17 +18,17 @@ export default defineConfig({
 `;
 
 describe("ensureConfigIdForDeploy", () => {
-  let tempDir: string;
+  let dir: string;
 
   aroundEach(async (runTest) => {
-    tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "config-id-ci-"));
+    using tmp = tempDir("config-id-ci-");
+    dir = tmp.dir;
     await runTest();
-    await fs.promises.rm(tempDir, { recursive: true, force: true });
     vi.unstubAllEnvs();
   });
 
   async function writeConfig(source: string): Promise<string> {
-    const filePath = path.join(tempDir, "tailor.config.ts");
+    const filePath = path.join(dir, "tailor.config.ts");
     await fs.promises.writeFile(filePath, source, "utf-8");
     return filePath;
   }

@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { extractFields, runCommand as invoke } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -12,6 +11,7 @@ import { CLIError } from "#/cli/shared/errors";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   awaitWorkflowRun,
   reclaimFinishedWorkflowRuns,
@@ -95,7 +95,8 @@ describe("workflow run", () => {
   let exit: ReturnType<typeof vi.spyOn>;
 
   aroundEach(async (runTest) => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-run-test-"));
+    using tmp = tempDir("workflow-run-test-");
+    const tmpDir = tmp.dir;
     scriptPath = path.join(tmpDir, "jobs.ts");
     fs.writeFileSync(scriptPath, "export const greet = {};");
 
@@ -140,7 +141,6 @@ describe("workflow run", () => {
     exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
     await runTest();
     vi.restoreAllMocks();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("asks for a file", async () => {

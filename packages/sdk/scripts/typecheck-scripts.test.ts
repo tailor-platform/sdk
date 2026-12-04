@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 type Scripts = Record<string, string>;
 
@@ -103,7 +103,8 @@ describe("workspace typecheck scripts", () => {
     "reports every branch when %s fails",
     { timeout: 30_000 },
     async (failedLane, { expect }) => {
-      const fixture = mkdtempSync(join(tmpdir(), "typecheck-fanout-"));
+      using tmp = tempDir("typecheck-fanout-");
+      const fixture = tmp.dir;
       const scripts: Scripts = {
         "check:typecheck": expectedCoordinator,
       };
@@ -115,20 +116,16 @@ describe("workspace typecheck scripts", () => {
           `node -e "setTimeout(function () { console.${logger}(['sentinel-${lane}', '${outcome}'].join(' ')); process.exitCode = ${exitCode} }, ${(index + 1) * 100})"`;
       }
 
-      try {
-        writeFileSync(
-          join(fixture, "package.json"),
-          JSON.stringify({ packageManager: packageJson.packageManager, private: true, scripts }),
-        );
-        const result = await runCheckTypecheck(fixture);
+      writeFileSync(
+        join(fixture, "package.json"),
+        JSON.stringify({ packageManager: packageJson.packageManager, private: true, scripts }),
+      );
+      const result = await runCheckTypecheck(fixture);
 
-        expect(result.status).not.toBe(0);
-        for (const lane of lanes) {
-          const outcome = lane === failedLane ? "failed" : "finished";
-          expect(result.output).toContain(`sentinel-${lane} ${outcome}`);
-        }
-      } finally {
-        rmSync(fixture, { force: true, recursive: true });
+      expect(result.status).not.toBe(0);
+      for (const lane of lanes) {
+        const outcome = lane === failedLane ? "failed" : "finished";
+        expect(result.output).toContain(`sentinel-${lane} ${outcome}`);
       }
     },
   );

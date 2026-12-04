@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { extractFields, runCommand } from "@politty/zod";
 import {
   GLOBAL_BOOLEAN_FLAGS,
@@ -8,8 +7,9 @@ import {
   GLOBAL_VALUE_OPTIONS,
 } from "@tailor-platform/shared/global-options";
 import * as path from "pathe";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { aroundAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { commonArgs, createCommonArgs } from "./args";
 import { defineAppCommand } from "./command";
 
@@ -46,13 +46,11 @@ describe("the global options the codemods look for", () => {
 describe("a command line spelled with the global options", () => {
   let envFile: string;
 
-  beforeAll(() => {
-    envFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "global-options-")), ".env");
+  aroundAll(async (runSuite) => {
+    using tmp = tempDir("global-options-");
+    envFile = path.join(tmp.dir, ".env");
     fs.writeFileSync(envFile, "GLOBAL_OPTIONS_PROBE=1\n");
-  });
-
-  afterAll(() => {
-    fs.rmSync(path.dirname(envFile), { recursive: true, force: true });
+    await runSuite();
   });
 
   async function run(argv: string[]) {

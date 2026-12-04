@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aroundAll } from "vitest";
@@ -18,6 +17,7 @@ import {
 import { initOperatorClient, isNotFoundError, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
+import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { CLI_BUDGET_MS, type CliResult, cliTestTimeout, runCli, tryCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,
@@ -99,7 +99,8 @@ export class MigrationWorkspace {
       this.workspaceId = await createTrackedWorkspace(this.client, this.workspaceName);
       process.env.TAILOR_PLATFORM_WORKSPACE_ID = this.workspaceId;
 
-      this.tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "migration-e2e-"));
+      using tmp = tempDir("migration-e2e-");
+      this.tempDir = tmp.dir;
       trackTempDir(this.tempDir);
       this.copyFixture();
 

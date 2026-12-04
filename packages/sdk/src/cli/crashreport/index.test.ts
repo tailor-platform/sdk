@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { parseCrashReportConfig } from "./config";
 import { reportCrash } from "./index";
 
@@ -21,10 +21,10 @@ describe("reportCrash", () => {
     process.env = { ...originalEnv };
     delete process.env.TAILOR_CRASH_REPORTS_LOCAL;
     delete process.env.TAILOR_CRASH_REPORTS_REMOTE;
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "crash-report-index-test-"));
+    using tmp = tempDir("crash-report-index-test-");
+    tmpDir = tmp.dir;
     await runTest();
     process.env = originalEnv;
-    fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.mocked(parseCrashReportConfig).mockReset();
     vi.unstubAllGlobals();
   });

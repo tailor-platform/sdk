@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { parseYAML, stringifyYAML } from "confbox";
 import * as path from "pathe";
 import { describe, expect, test, vi, beforeEach, afterEach, afterAll, beforeAll } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { findAccessTokenSource } from "./client";
 import {
   fetchLatestToken,
@@ -131,14 +131,13 @@ describe("loadConfigPath", () => {
     vi.resetModules();
     process.env = { ...originalEnv };
     delete process.env.TAILOR_CONFIG_PATH;
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-test-"));
+    tempDir = tempDirForTest("tailor-test-");
     vi.spyOn(process, "cwd").mockReturnValue(tempDir);
   });
 
   afterEach(() => {
     process.env = originalEnv;
     vi.restoreAllMocks();
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   test("returns explicit config path when provided", () => {

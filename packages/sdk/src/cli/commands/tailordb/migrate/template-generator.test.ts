@@ -1,9 +1,9 @@
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import { PGlite } from "@electric-sql/pglite";
 import * as path from "pathe";
 import ts from "typescript";
 import { describe, expect, test, aroundEach } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { runMigrationSteps } from "#/vitest/migration-steps";
 import { createKyselyPGlite } from "#/vitest/pglite-kysely";
 import { DECIMAL_MIGRATION_FILE_VERSION, SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
@@ -64,12 +64,12 @@ function replaceTodoCalls(source: string, replacement: string): string {
 }
 
 describe("template-generator", () => {
-  let tempDir: string;
+  let tmpDir: string;
 
   aroundEach(async (runTest) => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "migration-test-"));
+    using tmp = tempDir("migration-test-");
+    tmpDir = tmp.dir;
     await runTest();
-    await fs.rm(tempDir, { recursive: true, force: true });
   });
 
   function createTestSnapshot(
@@ -96,12 +96,12 @@ describe("template-generator", () => {
       changes: [{ kind: "field_renamed", ...rename }],
       requiresMigrationScript: true,
     });
-    const result = await generateDiffFiles(diff, tempDir, 1, previousSnapshot);
+    const result = await generateDiffFiles(diff, tmpDir, 1, previousSnapshot);
     return { result, script: await fs.readFile(result.migrateFilePath!, "utf-8") };
   }
 
   async function writeExistingMigrateFile(migrationNumber: number) {
-    const migrationDir = getMigrationDirPath(tempDir, migrationNumber);
+    const migrationDir = getMigrationDirPath(tmpDir, migrationNumber);
     await fs.mkdir(migrationDir, { recursive: true });
     await fs.writeFile(
       path.join(migrationDir, MIGRATE_FILE_NAME),
@@ -122,10 +122,10 @@ describe("template-generator", () => {
         },
       });
 
-      const result = await generateSchemaFile(snapshot, tempDir, 0);
+      const result = await generateSchemaFile(snapshot, tmpDir, 0);
 
       expect(result.migrationNumber).toBe(0);
-      expect(result.filePath).toBe(path.join(tempDir, "0000", SCHEMA_FILE_NAME));
+      expect(result.filePath).toBe(path.join(tmpDir, "0000", SCHEMA_FILE_NAME));
 
       const content = await fs.readFile(result.filePath, "utf-8");
       const parsed = JSON.parse(content);
@@ -135,7 +135,7 @@ describe("template-generator", () => {
     });
 
     test("should create nested directories if they do not exist", async () => {
-      const nestedDir = path.join(tempDir, "nested", "migrations");
+      const nestedDir = path.join(tmpDir, "nested", "migrations");
       const snapshot = createTestSnapshot();
 
       const result = await generateSchemaFile(snapshot, nestedDir, 0);
@@ -156,17 +156,17 @@ describe("template-generator", () => {
     ])("should use correct directory structure for migration %i", async (migrationNumber, dir) => {
       const snapshot = createTestSnapshot();
 
-      const result = await generateSchemaFile(snapshot, tempDir, migrationNumber);
+      const result = await generateSchemaFile(snapshot, tmpDir, migrationNumber);
 
-      expect(result.filePath).toBe(path.join(tempDir, dir, SCHEMA_FILE_NAME));
+      expect(result.filePath).toBe(path.join(tmpDir, dir, SCHEMA_FILE_NAME));
     });
 
     test("should throw error if schema file already exists", async () => {
       const snapshot = createTestSnapshot();
 
-      await generateSchemaFile(snapshot, tempDir, 0);
+      await generateSchemaFile(snapshot, tmpDir, 0);
 
-      await expect(generateSchemaFile(snapshot, tempDir, 0)).rejects.toThrow(
+      await expect(generateSchemaFile(snapshot, tmpDir, 0)).rejects.toThrow(
         /Migration file already exists/,
       );
     });
@@ -176,7 +176,7 @@ describe("template-generator", () => {
     test("records temporal: true in diff.json when db.ts is generated with Temporal types", async () => {
       const result = await generateDataOnlyMigrationFiles({
         diff: createMockMigrationDiff({ requiresMigrationScript: true }),
-        migrationsDir: tempDir,
+        migrationsDir: tmpDir,
         migrationNumber: 1,
         snapshot: createTestSnapshot({
           User: {
@@ -195,7 +195,7 @@ describe("template-generator", () => {
     test("records decimal: true in diff.json and writes it as a format version older SDKs refuse", async () => {
       const result = await generateDataOnlyMigrationFiles({
         diff: createMockMigrationDiff({ requiresMigrationScript: true }),
-        migrationsDir: tempDir,
+        migrationsDir: tmpDir,
         migrationNumber: 1,
         snapshot: createTestSnapshot({
           Item: {
@@ -216,7 +216,7 @@ describe("template-generator", () => {
     test("keeps the baseline format version and records no decimal when decimal is off", async () => {
       const result = await generateDataOnlyMigrationFiles({
         diff: createMockMigrationDiff({ requiresMigrationScript: true }),
-        migrationsDir: tempDir,
+        migrationsDir: tmpDir,
         migrationNumber: 1,
         snapshot: createTestSnapshot({
           Item: {
@@ -236,7 +236,7 @@ describe("template-generator", () => {
     test("records the date default in diff.json so the script keeps running with it", async () => {
       const result = await generateDataOnlyMigrationFiles({
         diff: createMockMigrationDiff({ requiresMigrationScript: true }),
-        migrationsDir: tempDir,
+        migrationsDir: tmpDir,
         migrationNumber: 1,
         snapshot: createTestSnapshot({
           User: {
@@ -283,7 +283,7 @@ describe("template-generator", () => {
                 ],
                 requiresMigrationScript: true,
               }),
-              tempDir,
+              tmpDir,
               1,
               snapshot,
             )
@@ -295,7 +295,7 @@ describe("template-generator", () => {
           (
             await generateDataOnlyMigrationFiles({
               diff: createMockMigrationDiff({ requiresMigrationScript: true }),
-              migrationsDir: tempDir,
+              migrationsDir: tmpDir,
               migrationNumber: 1,
               snapshot,
             })
@@ -861,7 +861,7 @@ describe("template-generator", () => {
     test("scaffolds a data-only migration as a single step", async () => {
       const result = await generateDataOnlyMigrationFiles({
         diff: createMockMigrationDiff({ requiresMigrationScript: true }),
-        migrationsDir: tempDir,
+        migrationsDir: tmpDir,
         migrationNumber: 1,
         snapshot,
       });
@@ -876,7 +876,7 @@ describe("template-generator", () => {
     test("typechecks a data-only step against the generated db.ts", async () => {
       const result = await generateDataOnlyMigrationFiles({
         diff: createMockMigrationDiff({ requiresMigrationScript: true }),
-        migrationsDir: tempDir,
+        migrationsDir: tmpDir,
         migrationNumber: 1,
         snapshot,
       });
@@ -898,8 +898,8 @@ describe("template-generator", () => {
     ])(
       "typechecks the $name test scaffold against a steps script",
       async ({ fileName, generate }) => {
-        await generateDiffFiles(breakingDiff, tempDir, 1, snapshot);
-        const testPath = path.join(tempDir, "0001", fileName);
+        await generateDiffFiles(breakingDiff, tmpDir, 1, snapshot);
+        const testPath = path.join(tmpDir, "0001", fileName);
         await fs.writeFile(testPath, generate(breakingDiff, "steps"));
 
         expect(getTypeScriptDiagnostics(testPath)).toEqual([]);
@@ -912,7 +912,7 @@ describe("template-generator", () => {
       previous: typeof snapshot,
       migrationNumber: number,
     ) => {
-      const result = await generateDiffFiles(diff, tempDir, migrationNumber, previous);
+      const result = await generateDiffFiles(diff, tmpDir, migrationNumber, previous);
       return getTypeScriptDiagnostics(result.migrateFilePath!).map(({ code }) => code);
     };
 
@@ -965,10 +965,10 @@ describe("template-generator", () => {
         ],
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, previousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, previousSnapshot);
 
       expect(result.migrationNumber).toBe(1);
-      expect(result.diffFilePath).toBe(path.join(tempDir, "0001", DIFF_FILE_NAME));
+      expect(result.diffFilePath).toBe(path.join(tmpDir, "0001", DIFF_FILE_NAME));
       expect(result.migrateFilePath).toBeUndefined();
       expect(result.dbTypesFilePath).toBeUndefined();
 
@@ -998,7 +998,7 @@ describe("template-generator", () => {
     test("records temporal: true in diff.json when db.ts is generated with Temporal types", async () => {
       const result = await generateDiffFiles(
         breakingDiff(),
-        tempDir,
+        tmpDir,
         1,
         previousSnapshot,
         undefined,
@@ -1013,7 +1013,7 @@ describe("template-generator", () => {
     test("records the date default in diff.json and leaves it out under the legacy default", async () => {
       const pinned = await generateDiffFiles(
         breakingDiff(),
-        tempDir,
+        tmpDir,
         1,
         previousSnapshot,
         undefined,
@@ -1025,14 +1025,14 @@ describe("template-generator", () => {
         "temporal",
       );
 
-      const legacy = await generateDiffFiles(breakingDiff(), tempDir, 2, previousSnapshot);
+      const legacy = await generateDiffFiles(breakingDiff(), tmpDir, 2, previousSnapshot);
       expect(JSON.parse(await fs.readFile(legacy.diffFilePath, "utf-8"))).not.toHaveProperty(
         "dateRepresentation",
       );
     });
 
     test("leaves temporal out of diff.json when db.ts is generated with Date types", async () => {
-      const result = await generateDiffFiles(breakingDiff(), tempDir, 1, previousSnapshot);
+      const result = await generateDiffFiles(breakingDiff(), tmpDir, 1, previousSnapshot);
 
       const parsed = JSON.parse(await fs.readFile(result.diffFilePath, "utf-8"));
       expect(parsed).not.toHaveProperty("temporal");
@@ -1050,7 +1050,7 @@ describe("template-generator", () => {
         ],
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, previousSnapshot, undefined, [], {
+      const result = await generateDiffFiles(diff, tmpDir, 1, previousSnapshot, undefined, [], {
         temporal: true,
       });
 
@@ -1075,10 +1075,10 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, previousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, previousSnapshot);
 
-      expect(result.migrateFilePath).toBe(path.join(tempDir, "0001", MIGRATE_FILE_NAME));
-      expect(result.dbTypesFilePath).toBe(path.join(tempDir, "0001", DB_TYPES_FILE_NAME));
+      expect(result.migrateFilePath).toBe(path.join(tmpDir, "0001", MIGRATE_FILE_NAME));
+      expect(result.dbTypesFilePath).toBe(path.join(tmpDir, "0001", DB_TYPES_FILE_NAME));
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain("export const steps = {");
@@ -1090,7 +1090,7 @@ describe("template-generator", () => {
       expect(dbTypesContent).toContain("User");
 
       expect(result.pgliteSchemaFilePath).toBe(
-        path.join(tempDir, "0001", DB_PGLITE_SCHEMA_FILE_NAME),
+        path.join(tmpDir, "0001", DB_PGLITE_SCHEMA_FILE_NAME),
       );
       const schemaContent = await fs.readFile(result.pgliteSchemaFilePath!, "utf-8");
       expect(schemaContent).toContain('CREATE TABLE IF NOT EXISTS "User" (');
@@ -1111,8 +1111,8 @@ describe("template-generator", () => {
         hasBreakingChanges: true,
         requiresMigrationScript: true,
       });
-      await generateDiffFiles(diff, tempDir, 1, previousSnapshot);
-      const testPath = path.join(tempDir, "0001", MIGRATE_PGLITE_TEST_FILE_NAME);
+      await generateDiffFiles(diff, tmpDir, 1, previousSnapshot);
+      const testPath = path.join(tmpDir, "0001", MIGRATE_PGLITE_TEST_FILE_NAME);
       await fs.writeFile(testPath, generateMigrationPgliteTestScript(diff, "steps"));
 
       // The scaffold pulls in the vitest and PGlite typings, which takes seconds on CI.
@@ -1151,7 +1151,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain("Copy User.fullName into displayName for every row");
@@ -1348,7 +1348,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, previousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, previousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain(
@@ -1397,7 +1397,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, previousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, previousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).not.toMatch(/let class\b/);
@@ -1595,7 +1595,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain("Copy every User row into Person, preserving ids");
@@ -1658,7 +1658,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain(
@@ -1713,7 +1713,7 @@ describe("template-generator", () => {
         ],
         requiresMigrationScript: true,
       });
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
       const { steps } = await importTypeScriptFile(result.migrateFilePath!);
       const { pgliteSchema } = await importTypeScriptFile(result.pgliteSchemaFilePath!);
 
@@ -1794,7 +1794,7 @@ describe("template-generator", () => {
         breakingChanges: [{ tableName: "Vertex", reason: "Table renamed from Node to Vertex" }],
         requiresMigrationScript: true,
       });
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
       const { steps } = await importTypeScriptFile(result.migrateFilePath!);
       const { pgliteSchema } = await importTypeScriptFile(result.pgliteSchemaFilePath!);
 
@@ -1878,7 +1878,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain(
@@ -1926,7 +1926,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain('({ ...row, ["__proto__"]: null })');
@@ -1953,7 +1953,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).not.toContain("clearNestedReferences");
@@ -2014,7 +2014,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, renamePreviousSnapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, renamePreviousSnapshot);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain('trx.insertInto("Person")');
@@ -2026,7 +2026,7 @@ describe("template-generator", () => {
 
       const result = await generateDiffFiles(
         diff,
-        tempDir,
+        tmpDir,
         1,
         previousSnapshot,
         "add user email field",
@@ -2060,7 +2060,7 @@ describe("template-generator", () => {
         ],
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithOldField);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithOldField);
 
       // migrate.ts is not generated for field removal
       expect(result.migrateFilePath).toBeUndefined();
@@ -2099,7 +2099,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithIntegerAge);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithIntegerAge);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain("Normalize User.age from integer to float");
@@ -2153,7 +2153,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshot);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent).toContain('.set({ ["__proto__"]: normalizedValue })');
@@ -2195,7 +2195,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithIntegerAge);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithIntegerAge);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent).toContain("Normalize User.age from integer to float");
@@ -2235,7 +2235,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithoutUnique);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithoutUnique);
 
       expect(result.migrateFilePath).toBeDefined();
 
@@ -2272,7 +2272,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithoutIndex);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithoutIndex);
 
       expect(result.migrateFilePath).toBeDefined();
 
@@ -2341,7 +2341,7 @@ describe("template-generator", () => {
           requiresMigrationScript: true,
         });
 
-        const result = await generateDiffFiles(diff, tempDir, 1, previous);
+        const result = await generateDiffFiles(diff, tmpDir, 1, previous);
         const source = await fs.readFile(result.migrateFilePath!, "utf8");
         expect(countUnresolvedTodos(source, "migrate.ts")).toBe(1);
         await fs.writeFile(result.migrateFilePath!, replaceTodoCalls(source, '"INV-99999"'));
@@ -2382,7 +2382,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithIndex);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithIndex);
 
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       expect(scriptContent).toContain('.groupBy(["name"])');
@@ -2416,7 +2416,7 @@ describe("template-generator", () => {
         normalizeSchemaSnapshot(current),
       );
 
-      const result = await generateDiffFiles(diff, tempDir, 1, previous);
+      const result = await generateDiffFiles(diff, tmpDir, 1, previous);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
       const decimalUpdatePosition = scriptContent.indexOf(".set({ price: row.price })");
       const indexDedupePosition = scriptContent.indexOf('.groupBy(["price"])');
@@ -2458,7 +2458,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithoutUnique);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithoutUnique);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent.match(/\{\n {4}const duplicates =/g) ?? []).toHaveLength(2);
@@ -2505,7 +2505,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithOldReferences);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithOldReferences);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent.match(/\{\n {4}const orphanedRecords =/g) ?? []).toHaveLength(2);
@@ -2543,7 +2543,7 @@ describe("template-generator", () => {
           normalizeSchemaSnapshot(createTestSnapshot(previous)),
           normalizeSchemaSnapshot(createTestSnapshot(current)),
         );
-        return generateDiffFiles(diff, tempDir, 1, createTestSnapshot(previous));
+        return generateDiffFiles(diff, tmpDir, 1, createTestSnapshot(previous));
       };
 
       test.each<{
@@ -2701,7 +2701,7 @@ describe("template-generator", () => {
           requiresMigrationScript: true,
         });
 
-        const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithScale4);
+        const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithScale4);
 
         expect(result.migrateFilePath).toBeDefined();
 
@@ -2751,7 +2751,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithScale2);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithScale2);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent).toContain('.where("price", "is", null)');
@@ -2789,7 +2789,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithScale4);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithScale4);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent).toContain("const duplicates");
@@ -2833,7 +2833,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithScale2);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithScale2);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent).toContain('.where("price", "is", null)');
@@ -2879,7 +2879,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshotWithAllEnumValues);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshotWithAllEnumValues);
 
       expect(result.migrateFilePath).toBeDefined();
 
@@ -2912,7 +2912,7 @@ describe("template-generator", () => {
           hasBreakingChanges: true,
           requiresMigrationScript: true,
         });
-        const result = await generateDiffFiles(diff, tempDir, 1, snapshot);
+        const result = await generateDiffFiles(diff, tmpDir, 1, snapshot);
         const source = await fs.readFile(result.migrateFilePath!, "utf8");
         expect(countUnresolvedTodos(source, "migrate.ts")).toBe(1);
         const edited = replaceTodoCalls(source, JSON.stringify("ACTIVE"));
@@ -2978,7 +2978,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshot);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent).toContain(
@@ -3006,7 +3006,7 @@ describe("template-generator", () => {
         requiresMigrationScript: true,
       });
 
-      const result = await generateDiffFiles(diff, tempDir, 1, snapshot);
+      const result = await generateDiffFiles(diff, tmpDir, 1, snapshot);
       const scriptContent = await fs.readFile(result.migrateFilePath!, "utf-8");
 
       expect(scriptContent).toContain(
@@ -3038,7 +3038,7 @@ describe("template-generator", () => {
           ],
           requiresMigrationScript: true,
         });
-        return generateDiffFiles(diff, tempDir, 1, snapshot, undefined, [plan]);
+        return generateDiffFiles(diff, tmpDir, 1, snapshot, undefined, [plan]);
       }
 
       test.each([
@@ -3081,9 +3081,9 @@ describe("template-generator", () => {
     test("should throw error if diff file already exists", async () => {
       const diff = createMockMigrationDiff();
 
-      await generateDiffFiles(diff, tempDir, 1, previousSnapshot);
+      await generateDiffFiles(diff, tmpDir, 1, previousSnapshot);
 
-      await expect(generateDiffFiles(diff, tempDir, 1, previousSnapshot)).rejects.toThrow(
+      await expect(generateDiffFiles(diff, tmpDir, 1, previousSnapshot)).rejects.toThrow(
         /Migration file already exists/,
       );
     });
@@ -3107,7 +3107,7 @@ describe("template-generator", () => {
 
       await writeExistingMigrateFile(1);
 
-      await expect(generateDiffFiles(diff, tempDir, 1, previousSnapshot)).rejects.toThrow(
+      await expect(generateDiffFiles(diff, tmpDir, 1, previousSnapshot)).rejects.toThrow(
         /Migration file already exists/,
       );
     });

@@ -1,24 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { expectRemovalInFutureMajor } from "#/cli/shared/test-helpers/removal-version";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { resolveTSConfigWithFallback } from "./resolve-tsconfig";
 
 describe("resolveTSConfigWithFallback", () => {
-  const tmpDirs: string[] = [];
-
-  aroundEach(async (runTest) => {
-    await runTest();
-    for (const dir of tmpDirs.splice(0)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   function makeDirWithTsconfig(prefix: string): string {
-    const dir = makeTempDir(prefix);
-    tmpDirs.push(dir);
+    const dir = tempDirForTest(prefix);
     fs.writeFileSync(path.join(dir, "tsconfig.json"), "{}\n");
     return dir;
   }
@@ -26,8 +16,7 @@ describe("resolveTSConfigWithFallback", () => {
   // A tsconfig-less directory tree, so resolveTSConfig(baseDir) genuinely
   // finds nothing while walking up baseDir's own ancestry.
   function makeIsolatedBaseDir(prefix: string): string {
-    const root = makeTempDir(`${prefix}-root-`);
-    tmpDirs.push(root);
+    const root = tempDirForTest(`${prefix}-root-`);
     return fs.mkdtempSync(path.join(root, "no-tsconfig-"));
   }
 
@@ -39,7 +28,6 @@ describe("resolveTSConfigWithFallback", () => {
 
   test("falls back to process.cwd() when baseDir has no tsconfig anywhere in its ancestry", async () => {
     const baseDir = makeIsolatedBaseDir("resolve-tsconfig-fallback");
-    tmpDirs.push(baseDir);
 
     const cwdDir = makeDirWithTsconfig("resolve-tsconfig-cwd-");
     const originalCwd = process.cwd();
@@ -55,7 +43,6 @@ describe("resolveTSConfigWithFallback", () => {
   test("warns when falling back to process.cwd(), naming a future removal major", async () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const baseDir = makeIsolatedBaseDir("resolve-tsconfig-warn");
-    tmpDirs.push(baseDir);
 
     const cwdDir = makeDirWithTsconfig("resolve-tsconfig-warn-cwd-");
     const originalCwd = process.cwd();
@@ -72,7 +59,6 @@ describe("resolveTSConfigWithFallback", () => {
   test("warns only once when called repeatedly for the same baseDir", async () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const baseDir = makeIsolatedBaseDir("resolve-tsconfig-dedupe");
-    tmpDirs.push(baseDir);
 
     const cwdDir = makeDirWithTsconfig("resolve-tsconfig-dedupe-cwd-");
     const originalCwd = process.cwd();
@@ -90,7 +76,6 @@ describe("resolveTSConfigWithFallback", () => {
   test("returns undefined without warning when no tsconfig exists anywhere", async () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const baseDir = makeIsolatedBaseDir("resolve-tsconfig-none");
-    tmpDirs.push(baseDir);
 
     const originalCwd = process.cwd();
     process.chdir(baseDir);

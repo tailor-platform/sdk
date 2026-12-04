@@ -6,9 +6,6 @@ declare module "@tailor-platform/sdk" {
   interface Attributes {
     role: "MANAGER" | "STAFF";
   }
-  interface AttributeList {
-    __tuple?: [];
-  }
   interface Env {}
   interface MachineUserNameRegistry {
     manager: true;

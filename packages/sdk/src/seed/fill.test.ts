@@ -1,9 +1,9 @@
 // oxlint-disable typescript/no-deprecated -- Verify the deprecated seed subpath still works until it is removed.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ok } from "lines-db";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { fillSeedData } from "./index";
 import type * as LinesDb from "lines-db";
 
@@ -18,11 +18,7 @@ describe("fillSeedData", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "seed-fill-"));
-  });
-
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    dir = tempDirForTest("seed-fill-");
   });
 
   test("reports forward-slash paths when the filled files come back with backslashes", async () => {
