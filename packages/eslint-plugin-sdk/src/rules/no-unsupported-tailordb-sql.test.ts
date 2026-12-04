@@ -163,6 +163,7 @@ describe("accepts queries that TailorDB runs", () => {
       `${SELECT}.where((eb) => eb.between(other.val(x), "a", "b"))`,
       `${SELECT}.where(sql\`\${sql.lit(1)} in (qty)\`)`,
       `helper(sql\`vector_similarity(body, \${v})\`)`,
+      `${SELECT}.orderBy(sql\`vector_similarity(body, \${terms.join(" ")})\`, "desc")`,
       `${SELECT}.where(({ ref }) => sql\`\${ref("deletedAt")} is null\`)`,
       ...["id", "raw", "table", "join"].map(
         (method) => `${SELECT}.where(sql\`\${sql.${method}(x)} is null\`)`,
@@ -295,7 +296,11 @@ describe("reports raw sql outside the TailorDB grammar", () => {
       { code: raw("(${a} is null or ${b} = ${false})"), errors: [UNTYPED_LEFT] },
       { code: raw("SELECT id FROM t WHERE ${a} not in (b, c)"), errors: [UNTYPED_LEFT] },
       { code: raw("SELECT id FROM t WHERE ${a} ilike b"), errors: [UNTYPED_LEFT] },
-      { code: raw("SELECT id FROM t WHERE ${a} like b"), errors: [UNTYPED_LEFT] },
+      { code: raw('SELECT id FROM t WHERE ${tags.join(",")} is null'), errors: [UNTYPED_LEFT] },
+      {
+        code: raw("SELECT id, CASE ${sql`WHEN (a = 1) THEN (b) ELSE (c)`} END AS k FROM t"),
+        errors: [CASE],
+      },
       { code: raw("SELECT id FROM t WHERE ${a} not\n  between b and c"), errors: [UNTYPED_LEFT] },
       { code: raw("SELECT id FROM t WHERE ${sql.val(a)} between b and c"), errors: [UNTYPED_LEFT] },
       { code: raw("SELECT id FROM t WHERE ${a} ~ b"), errors: [UNTYPED_LEFT] },
@@ -355,6 +360,8 @@ describe("does not take a keyword before a parenthesis for a function", () => {
       raw("SELECT id FROM t JOIN u ON (t.id = u.id) WHERE id IN (${1}) LIMIT ${2} OFFSET 2"),
       raw('INSERT INTO "User" (name) VALUES (${1}) RETURNING (id)'),
       raw('SELECT id FROM "User" AS "u"'),
+      raw("SELECT id FROM ${t} INNER JOIN u ON (u.id = t.id)"),
+      raw('SELECT id FROM t WHERE "id"IN(${1})'),
       raw('SELECT "l".id FROM "Line" AS "l" JOIN "Other" AS "o" ON ("o"."lineId" = "l".id)'),
     ],
   });

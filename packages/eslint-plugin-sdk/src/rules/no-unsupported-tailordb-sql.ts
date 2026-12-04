@@ -9,7 +9,12 @@ import {
   unwrapExpression,
 } from "../lib/ast.js";
 import { callReceiver, chainCalls, methodName, outermostCall } from "../lib/chain.js";
-import { findVariable, kyselyImportTracker, resolveValue } from "../lib/sdk-bindings.js";
+import {
+  findVariable,
+  type ImportTracker,
+  kyselyImportTracker,
+  resolveValue,
+} from "../lib/sdk-bindings.js";
 import type { Rule } from "eslint";
 
 type AstTaggedTemplate = Extract<AstNode, { type: "TaggedTemplateExpression" }>;
@@ -67,8 +72,11 @@ const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "when",
   "where",
 ]);
-// Calls whose result Kysely inlines into the SQL as an identifier or SQL text.
-const SQL_FRAGMENT_METHODS: ReadonlySet<string> = new Set(["id", "join", "raw", "ref", "table"]);
+// Calls whose result Kysely inlines into the SQL as an identifier: on `sql`, the expression
+// builder, or destructured from it.
+const REFERENCE_FUNCTIONS: ReadonlySet<string> = new Set(["ref", "table"]);
+// `sql` methods whose result Kysely inlines as SQL text; the same names elsewhere are values.
+const SQL_TEXT_METHODS: ReadonlySet<string> = new Set(["id", "join", "raw"]);
 const UNTYPED_LEFT_OPERATORS: ReadonlySet<string> = new Set([
   "!~",
   "!~*",
@@ -85,7 +93,10 @@ const UNTYPED_LEFT_OPERATORS: ReadonlySet<string> = new Set([
 ]);
 const UNTYPED_LEFT_PATTERN = new RegExp(
   String.raw`\$(\d+)\s*(?:${[...UNTYPED_LEFT_OPERATORS, "between", "not between"]
-    .map((operator) => operator.replaceAll("*", String.raw`\*`).replaceAll(" ", String.raw`\s+`))
+    .map((operator) => {
+      const pattern = operator.replaceAll("*", String.raw`\*`).replaceAll(" ", String.raw`\s+`);
+      return /\w$/.test(operator) ? String.raw`${pattern}\b` : pattern;
+    })
     .join("|")})`,
   "gi",
 );
@@ -143,6 +154,7 @@ type InterpolationKind = "parameter" | "literal" | "sql";
 /** How Kysely puts an interpolated value into the SQL: a `$n` parameter, a literal, or SQL text. */
 function interpolationKind(
   context: Rule.RuleContext,
+  imports: ImportTracker,
   node: AstNode | null | undefined,
 ): InterpolationKind {
   const value = resolveValue(context, node);
@@ -150,7 +162,10 @@ function interpolationKind(
   if (value?.type !== "CallExpression") return "parameter";
   const name = calleeName(value) ?? "";
   if (name === "lit") return "literal";
-  return SQL_FRAGMENT_METHODS.has(name) ? "sql" : "parameter";
+  if (REFERENCE_FUNCTIONS.has(name)) return "sql";
+  return SQL_TEXT_METHODS.has(name) && imports.importedAs(callReceiver(value), "sql")
+    ? "sql"
+    : "parameter";
 }
 
 function isRawValue(text: string, kindOf: (index: number) => InterpolationKind): boolean {
@@ -190,9 +205,13 @@ function rawVectorMisuse(
   return false;
 }
 
-function rawSqlConstruct(context: Rule.RuleContext, template: AstTaggedTemplate): string | null {
+function rawSqlConstruct(
+  context: Rule.RuleContext,
+  imports: ImportTracker,
+  template: AstTaggedTemplate,
+): string | null {
   const { expressions, quasis } = template.quasi;
-  const kindOf = (index: number) => interpolationKind(context, expressions[index - 1]);
+  const kindOf = (index: number) => interpolationKind(context, imports, expressions[index - 1]);
   const text = quasis
     .map(
       (quasi, index) => `${index === 0 ? "" : `$${index}`}${quasi.value.cooked ?? quasi.value.raw}`,
@@ -308,7 +327,7 @@ function isColumnArgument(node: AstNode | null | undefined): boolean {
   return value?.type === "CallExpression" && calleeName(value) === "ref";
 }
 
-/** Whether `fn("vector_similarity", args)` is other than `ORDER BY vector_similarity(col, value)`. */
+/** Whether `fn("vector_similarity", args)` is not `ORDER BY vector_similarity(col, value)`. */
 function isVectorMisuse(call: AstCallExpression, called: string): boolean {
   const args = literalElements(call.arguments[1]);
   return (
@@ -418,7 +437,7 @@ const rule = {
         }
         for (const template of templates) {
           if (!imports.importedAs(template.tag, "sql")) continue;
-          const construct = rawSqlConstruct(context, template);
+          const construct = rawSqlConstruct(context, imports, template);
           if (construct !== null) report(template, construct);
         }
       },
