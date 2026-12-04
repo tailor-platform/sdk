@@ -113,7 +113,7 @@ describe("AuthServiceInput and AuthConfigSchema type alignment", () => {
     }>();
   });
 
-  test("types a machine user's attributeList as UUIDs of any number, whatever userProfile selects", () => {
+  test("types a machine user's attributeList as UUIDs of any number while userProfile selects a field", () => {
     expectTypeOf<MachineUserConfig["attributeList"]>().toEqualTypeOf<string[] | undefined>();
   });
 

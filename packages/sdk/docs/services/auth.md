@@ -153,12 +153,14 @@ export const user = db.table("User", {
 
 The runtime principal's `attributeList` is typed as `string[]`:
 
-- For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order.
+- For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order. With `tenantProvider`, it also holds the ID of the tenant the user signed in to.
 - For a machine user, it is the machine user's own [`attributeList`](#machine-users).
 
 Check whether the list contains an ID instead of reading it by position:
 
 ```typescript
+const ADMIN_ROLE_ID = "550e8400-e29b-41d4-a716-446655440000"; // the id of your admin role record
+
 // In a resolver
 body: (context) => {
   const isAdmin = context.caller?.attributeList.includes(ADMIN_ROLE_ID) ?? false;
@@ -242,7 +244,7 @@ category: db.string({ optional: true }).hooks({
 })
 ```
 
-**attributeList**: UUIDs for the machine user's `attributeList`. Any number of valid UUIDs, whether or not `userProfile.attributeList` lists fields:
+**attributeList** (optional): UUIDs for the machine user's `attributeList`. Any number of valid UUIDs, whether or not `userProfile.attributeList` lists fields:
 
 ```typescript
 machineUsers: {

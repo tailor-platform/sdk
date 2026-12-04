@@ -39,7 +39,7 @@ const attributeMapConfig: Attributes = {
 };
 
 const attributeListConfig: AttributeList = ["roleIds"];
-const machineUserAttributeList: [string] = [randomUUID()];
+const machineUserAttributeList: string[] = [randomUUID()];
 const basicUserProfile = { type: userType, usernameField: "email" } as const;
 
 describe("defineAuth", () => {
