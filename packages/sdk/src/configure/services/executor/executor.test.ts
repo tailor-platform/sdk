@@ -3,7 +3,7 @@ import { describe, expect, expectTypeOf, test } from "vitest";
 import { t } from "#/configure/types/index";
 import { Temporal } from "../../../runtime/temporal";
 import { createResolver } from "../resolver";
-import { db } from "../tailordb";
+import { db, type TailorAnyDBType } from "../tailordb";
 import { createWorkflow, createWorkflowJob } from "../workflow";
 import { createExecutor } from "./executor";
 import {
@@ -24,6 +24,7 @@ import {
 import { scheduleTrigger } from "./trigger/schedule";
 import { incomingWebhookTrigger } from "./trigger/webhook";
 import type { TailorPrincipal } from "#/runtime/types";
+import type { output } from "#/types/helpers";
 import type { Operation } from "./operation";
 
 const createUserType = () =>
@@ -484,6 +485,31 @@ describe("recordCreatedTrigger", () => {
       },
     });
   });
+
+  test("records of a table with erased fields have id", () => {
+    const table: TailorAnyDBType = createUserType();
+    recordCreatedTrigger({
+      type: table,
+      condition: (args) => {
+        expectTypeOf(args.newRecord).toExtend<{ id: string }>();
+        expectTypeOf<keyof typeof args.newRecord>().toEqualTypeOf<"id">();
+        return true;
+      },
+    });
+  });
+
+  test("records of a generic table stay assignable to its output", () => {
+    function onCreated<T extends TailorAnyDBType>(type: T, handle: (record: output<T>) => void) {
+      return recordCreatedTrigger({
+        type,
+        condition: (args) => {
+          handle(args.newRecord);
+          return true;
+        },
+      });
+    }
+    expect(onCreated(createUserType(), () => {}).tableName).toBe("User");
+  });
 });
 
 describe("recordUpdatedTrigger", () => {
@@ -557,6 +583,20 @@ describe("recordUpdatedTrigger", () => {
       },
     });
   });
+
+  test("records of a table with erased fields have id", () => {
+    const table: TailorAnyDBType = createUserType();
+    recordUpdatedTrigger({
+      type: table,
+      condition: (args) => {
+        expectTypeOf(args.newRecord).toExtend<{ id: string }>();
+        expectTypeOf<keyof typeof args.newRecord>().toEqualTypeOf<"id">();
+        expectTypeOf(args.oldRecord).toExtend<{ id: string }>();
+        expectTypeOf<keyof typeof args.oldRecord>().toEqualTypeOf<"id">();
+        return true;
+      },
+    });
+  });
 });
 
 describe("recordDeletedTrigger", () => {
@@ -617,6 +657,31 @@ describe("recordDeletedTrigger", () => {
             };
           }>();
         },
+      },
+    });
+  });
+
+  test("records of a table with erased fields have id", () => {
+    const table: TailorAnyDBType = createUserType();
+    createExecutor({
+      name: "test",
+      trigger: recordDeletedTrigger({ type: table }),
+      operation: {
+        kind: "function",
+        body: (args) => {
+          expectTypeOf(args.oldRecord).toExtend<{ id: string }>();
+          expectTypeOf<keyof typeof args.oldRecord>().toEqualTypeOf<"id">();
+        },
+      },
+    });
+  });
+
+  test("records of a table with known fields keep every field", () => {
+    recordDeletedTrigger({
+      type: createUserType(),
+      condition: (args) => {
+        expectTypeOf(args.oldRecord).toEqualTypeOf<{ id: string; name: string; age: number }>();
+        return true;
       },
     });
   });
