@@ -630,7 +630,7 @@ export default withPluginContext((ctx: SoftDeleteContext) => {
     trigger: recordDeletedTrigger({ type: sourceTable, namespace }),
     operation: {
       kind: "function",
-      body: async ({ oldRecord, user }) => {
+      body: async ({ oldRecord, actor }) => {
         const db = getDB(namespace as "tailordb");
         await db
           .insertInto(archiveTable.name)
@@ -638,7 +638,7 @@ export default withPluginContext((ctx: SoftDeleteContext) => {
             originalId: oldRecord.id,
             originalData: JSON.stringify(oldRecord),
             deletedAt: new Date(),
-            deletedBy: user?.id ?? "system",
+            deletedBy: actor?.id ?? "system",
           })
           .execute();
       },
