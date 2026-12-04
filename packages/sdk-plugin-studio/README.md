@@ -33,7 +33,7 @@ The Function run tab runs a function the way `tailor function run --watch` does 
 
 ## Mounting a plugin's UI
 
-A plugin that provides a tab declares its UI in `package.json`. The shell mounts the tab of each plugin that declares one, and this is the contract a plugin's UI has to follow:
+A plugin that provides a tab declares its UI in `package.json`. The shell does not discover the tabs of other plugins yet, so this is the contract a plugin's UI has to follow:
 
 ```json
 {

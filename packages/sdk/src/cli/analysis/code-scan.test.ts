@@ -52,6 +52,14 @@ describe("scanBundle", () => {
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom"]);
   });
 
+  test("a subquery is proven only when every returned value is a literal read, so a dynamic branch keeps the warning", () => {
+    const r = scanBundle(
+      `db.selectFrom(flag ? db.selectFrom("Item").as("i") : sql.table(name).as("t")); db.selectFrom("Order").leftJoin((eb) => { if (flag) return eb.selectFrom("Tag").as("g"); return buildQuery(eb); }, (j) => j.onTrue()); db.selectFrom("Order").leftJoin((eb) => { return eb.selectFrom("Row").as("r"); }, (j) => j.onTrue());`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Item", "Order", "Tag", "Order", "Row"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "leftJoin"]);
+  });
+
   test("a call that returns a name is still unresolved", () => {
     const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);
