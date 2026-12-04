@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { glob } from "node:fs/promises";
-import * as http from "node:http";
 import {
   loadConfig,
   type LoadedConfig,
@@ -11,7 +10,9 @@ import {
   logger,
   arg,
 } from "@tailor-platform/sdk/cli";
+import { startServer, type RunningServer } from "@tailor-platform/shared/local-server";
 import { envelopeText } from "@tailor-platform/shared/plugin-error";
+import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { watch, type FSWatcher } from "chokidar";
 import { lookup as lookupMime } from "mime-types";
 import open from "open";
@@ -22,17 +23,6 @@ import { loadLocalErdSchema, type LocalErdSchemaContext } from "./local-schema";
 import { initErdCommand } from "./utils";
 
 const DEFAULT_ERD_BASE_DIR = ".tailor/erd";
-const LOCAL_HOST = "127.0.0.1";
-
-interface StaticServerResult {
-  server: http.Server;
-  url: string;
-}
-
-interface StartStaticServerOptions {
-  distDir: string;
-  port: number;
-}
 
 interface WatchOptions {
   configPath?: string;
@@ -56,9 +46,9 @@ interface ErdExportJsonResult {
   distDir: string;
 }
 
-interface OpenStaticFileResult {
+interface StaticFile {
   filePath: string;
-  fd: number;
+  content: Buffer<ArrayBuffer>;
 }
 
 const GLOB_CHARS = /[*?[\]{}()!+@]/;
@@ -73,11 +63,10 @@ function getCacheControl(filePath: string): string {
     : "public, max-age=3600";
 }
 
-function resolveRequestPath(distDir: string, requestUrl: string | undefined): string | undefined {
-  const url = new URL(requestUrl ?? "/", "http://localhost");
+function resolveRequestPath(distDir: string, requestUrl: string): string | undefined {
   let pathname: string;
   try {
-    pathname = decodeURIComponent(url.pathname);
+    pathname = decodeURIComponent(new URL(requestUrl).pathname);
   } catch {
     return undefined;
   }
@@ -94,86 +83,38 @@ function resolveRequestPath(distDir: string, requestUrl: string | undefined): st
   return filePath;
 }
 
-function openStaticFile(filePath: string): OpenStaticFileResult | undefined {
-  let fd: number | undefined;
+async function readStaticFile(filePath: string): Promise<StaticFile | undefined> {
   try {
-    fd = fs.openSync(filePath, "r");
-    if (!fs.fstatSync(fd).isFile()) {
-      fs.closeSync(fd);
-      return undefined;
-    }
-    return { filePath, fd };
+    return { filePath, content: await fs.promises.readFile(filePath) };
   } catch {
-    if (fd !== undefined) {
-      fs.closeSync(fd);
-    }
     return undefined;
   }
 }
 
-function serveFile(distDir: string, req: http.IncomingMessage, res: http.ServerResponse): void {
-  const filePath = resolveRequestPath(distDir, req.url);
+async function serveFile(distDir: string, request: Request): Promise<Response> {
+  const filePath = resolveRequestPath(distDir, request.url);
   if (!filePath) {
-    res.writeHead(403);
-    res.end("Forbidden");
-    return;
+    return new Response("Forbidden", { status: 403 });
   }
 
-  const fallbackPath = path.join(distDir, "index.html");
-  const target = openStaticFile(filePath) ?? openStaticFile(fallbackPath);
+  const target =
+    (await readStaticFile(filePath)) ?? (await readStaticFile(path.join(distDir, "index.html")));
   if (!target) {
-    res.writeHead(503, {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-cache",
-      "Retry-After": "1",
-    });
-    res.end("ERD build is refreshing. Please retry.");
-    return;
-  }
-
-  const mimeType = lookupMime(target.filePath) || "application/octet-stream";
-  const stream = fs.createReadStream(target.filePath, {
-    fd: target.fd,
-    autoClose: true,
-  });
-  stream.on("error", () => {
-    if (!res.headersSent) {
-      res.writeHead(503, {
+    return new Response("ERD build is refreshing. Please retry.", {
+      status: 503,
+      headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-cache",
         "Retry-After": "1",
-      });
-      res.end("ERD build is refreshing. Please retry.");
-      return;
-    }
-    res.destroy();
-  });
-  res.writeHead(200, {
-    "Content-Type": mimeType,
-    "Cache-Control": getCacheControl(target.filePath),
-  });
-  stream.pipe(res);
-}
-
-async function startStaticServer(options: StartStaticServerOptions): Promise<StaticServerResult> {
-  const server = http.createServer((req, res) => {
-    serveFile(options.distDir, req, res);
-  });
-
-  return await new Promise<StaticServerResult>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port, LOCAL_HOST, () => {
-      server.off("error", reject);
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        reject(new Error("Failed to determine ERD server address."));
-        return;
-      }
-      resolve({
-        server,
-        url: `http://${LOCAL_HOST}:${address.port}`,
-      });
+      },
     });
+  }
+
+  return new Response(target.content, {
+    headers: {
+      "Content-Type": lookupMime(target.filePath) || "application/octet-stream",
+      "Cache-Control": getCacheControl(target.filePath),
+    },
   });
 }
 
@@ -437,14 +378,11 @@ async function createErdWatcher(options: WatchOptions): Promise<FSWatcher> {
   return watcher;
 }
 
-async function stopServer(server: http.Server, watcher: FSWatcher): Promise<void> {
+async function stopServer(server: RunningServer, watcher: FSWatcher): Promise<void> {
   try {
     await watcher.close();
   } finally {
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve());
-      server.closeAllConnections();
-    });
+    await server.close();
   }
   logger.info("ERD server stopped.");
 }
@@ -459,7 +397,8 @@ export const erdServeCommand = defineAppCommand({
       description: "TailorDB namespace name (uses first namespace in config if not specified)",
     }),
     port: arg(z.coerce.number().int().min(0).max(65535).default(0), {
-      description: "Local server port (0 selects a free port)",
+      description:
+        "Preferred local port; the next free port is used when it is taken (0 selects any free port)",
     }),
     open: arg(z.boolean().default(false), {
       description: "Open the ERD viewer in the default browser",
@@ -483,11 +422,12 @@ export const erdServeCommand = defineAppCommand({
       outputDir,
     });
     const primary = selectPrimaryResult(results);
-    const { server, url } = await startStaticServer({
-      distDir: primary.distDir,
+    const server = await startServer({
       port: args.port,
+      createHandler: (port) => (request) =>
+        guardRequest(request, { port }) ?? serveFile(primary.distDir, request),
     });
-    const watchUrl = `${url}/?watch=1`;
+    const watchUrl = `${server.url}?watch=1`;
     const watcher = await createErdWatcher({
       configPath: args.config,
       namespace: args.namespace,
