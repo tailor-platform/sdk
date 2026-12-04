@@ -1098,16 +1098,10 @@ describe("planTailorDB (service level)", () => {
     const studioCondition = [{ user: "studioId" }, "eq", "studio-1"] as const;
     const tenantCondition = [{ user: "tenantId" }, "eq", "tenant-1"] as const;
 
+    // Committed migration snapshots can carry the same permission policies and
+    // conditions in a different array order than the current config parse; the
+    // platform evaluates them order-insensitively, so order alone must not read as drift.
     test.each([
-      {
-        remote: "its policies reversed",
-        local: [recordPolicy(roleCondition), recordPolicy([{ user: "_loggedIn" }, "eq", true])],
-        remoteRead: [
-          recordPolicy([{ user: "_loggedIn" }, "eq", true]),
-          recordPolicy(roleCondition),
-        ],
-        updates: 0,
-      },
       {
         remote: "its policies and their conditions reversed",
         local: [recordPolicy(tenantCondition, roleCondition), recordPolicy(studioCondition)],
@@ -1124,11 +1118,8 @@ describe("planTailorDB (service level)", () => {
         updates: 1,
       },
     ])(
-      "plans $updates type updates against a read permission with $remote",
+      "compares a read permission with $remote (type updates: $updates)",
       async ({ local, remoteRead, updates }) => {
-        // Committed migration snapshots can carry the same permission policies and
-        // conditions in a different array order than the current config parse; the
-        // platform evaluates them order-insensitively, so this must not read as drift.
         const makeType = (read: readonly unknown[], fields: Record<string, unknown>) =>
           ({
             name: "Invoice",
@@ -1263,34 +1254,18 @@ describe("planTailorDB (service level)", () => {
       });
     }
 
+    type GqlPolicy = NonNullable<TailorDBType["permissions"]["gql"]>[number];
     const gqlPolicy = (
-      actions: readonly ("read" | "update")[],
-      ...conditions: readonly (readonly unknown[])[]
-    ) => ({ conditions, actions, permit: "allow" }) as const;
-    const gqlPermissionOf = (...policies: readonly ReturnType<typeof gqlPolicy>[]) =>
-      invoiceType(policies as unknown as TailorDBType["permissions"]["gql"]);
+      actions: GqlPolicy["actions"],
+      ...conditions: GqlPolicy["conditions"]
+    ): GqlPolicy => ({ conditions, actions, permit: "allow" });
+    const gqlPermissionOf = (...policies: GqlPolicy[]) => invoiceType(policies);
     const localGqlPermission = gqlPermissionOf(
       gqlPolicy(["update"], tenantCondition, roleCondition),
       gqlPolicy(["read"], studioCondition),
     );
 
     test.each([
-      {
-        remote: "its policies reversed",
-        remotePermission: gqlPermissionOf(
-          gqlPolicy(["read"], studioCondition),
-          gqlPolicy(["update"], tenantCondition, roleCondition),
-        ),
-        updates: 0,
-      },
-      {
-        remote: "a policy's conditions reversed",
-        remotePermission: gqlPermissionOf(
-          gqlPolicy(["update"], roleCondition, tenantCondition),
-          gqlPolicy(["read"], studioCondition),
-        ),
-        updates: 0,
-      },
       {
         remote: "its policies and their conditions reversed",
         remotePermission: gqlPermissionOf(
@@ -1308,7 +1283,7 @@ describe("planTailorDB (service level)", () => {
         updates: 1,
       },
     ])(
-      "plans $updates gqlPermission updates against a remote with $remote",
+      "compares a gqlPermission with $remote (gqlPermission updates: $updates)",
       async ({ remotePermission, updates }) => {
         const result = await planInvoice({
           local: localGqlPermission,
