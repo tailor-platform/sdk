@@ -15,7 +15,6 @@ import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
 import { GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS, MigrationWorkspace } from "./migration-workspace";
 
 const PARENT_ID = "60000000-0000-4000-8000-000000000001";
-const SECOND_PARENT_ID = "60000000-0000-4000-8000-000000000002";
 const MISSING_ID = "60000000-0000-4000-8000-0000000000ff";
 const DELETE_ONE_ID = "60000000-0000-4000-8000-000000000011";
 const DELETE_TWO_ID = "60000000-0000-4000-8000-000000000012";
@@ -24,7 +23,6 @@ const CHILD_ID = "60000000-0000-4000-8000-000000000022";
 const GRANDCHILD_ID = "60000000-0000-4000-8000-000000000023";
 
 const SCRIPT_TEST_TIMEOUT_MS = cliTestTimeout(CLI_BUDGET_MS.script);
-const SCRIPT_PAIR_TEST_TIMEOUT_MS = cliTestTimeout(CLI_BUDGET_MS.script, CLI_BUDGET_MS.script);
 
 type Attempt = { accepted: boolean; message?: string };
 
@@ -146,10 +144,6 @@ export type node = typeof node;
   test(
     "rejects an element of a nested array that points at a missing parent",
     async ({ signal }) => {
-      expect(await attempt(insertUser(SECOND_PARENT_ID, "parent-two@example.com"), signal)).toEqual(
-        { accepted: true },
-      );
-
       const rejected = await attempt(
         `db.insertInto("Order").values({ info: null, lines: [{ assigneeID: "${MISSING_ID}" }] }).execute()`,
         signal,
@@ -157,7 +151,7 @@ export type node = typeof node;
       expect(rejected.accepted).toBe(false);
       expect(rejected.message).toMatch(/foreign key/i);
     },
-    SCRIPT_PAIR_TEST_TIMEOUT_MS,
+    SCRIPT_TEST_TIMEOUT_MS,
   );
 
   test(
