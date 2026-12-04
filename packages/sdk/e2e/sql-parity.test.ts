@@ -55,6 +55,7 @@ const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
   vectorGrouped: "the TailorDB test mocks accept ORDER BY vector_similarity in a grouped query",
   vectorParameterColumn:
     "the TailorDB test mocks accept a vector_similarity whose column is not a name",
+  returningLiteral: "TailorDB returns NULL for an expression in RETURNING",
 };
 
 const LOCAL_PATHS = ["mockTailordbWithPGlite", "createKyselyPGlite"] as const;

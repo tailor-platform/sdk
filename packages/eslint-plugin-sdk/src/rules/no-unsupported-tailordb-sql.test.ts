@@ -393,6 +393,7 @@ describe("reports parameters where TailorDB reads a scalar expression", () => {
       `${SELECT}.$if(c, (qb) => qb.select((eb) => eb("qty", "+", 1).as("v")))`,
       `${SELECT}.select(sql\`qty + \${n}\`.as("v"))`,
       `${SELECT}.select(sql\`qty * \${flag ? sql.lit(2) : n}\`.as("v"))`,
+      `${SELECT}.select((eb) => sql\`\${eb("qty", "+", n)}\`.as("v"))`,
     ].map((code) => ({ code: query(`async () => ${code};`), errors: [SCALAR_PARAMETER] })),
   });
 });
