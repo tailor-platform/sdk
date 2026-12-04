@@ -19,38 +19,12 @@ describe("scanBundle", () => {
     expect(r.unresolved).toEqual([]);
   });
 
-  test("lateral joins read the table they join", () => {
+  test("lateral joins, update-from and delete-using are not traced because the Platform rejects them", () => {
     const r = scanBundle(
-      `db.selectFrom("Order").innerJoinLateral("Customer", (j) => j).leftJoinLateral("Item as i", (j) => j).crossJoinLateral("Tag", (j) => j);`,
-    );
-    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Customer", "Item", "Tag"]);
-    expect(r.unresolved).toEqual([]);
-  });
-
-  test("from after updateTable and using after deleteFrom read the extra table", () => {
-    const r = scanBundle(
-      `db.updateTable("Order").set({ a: 1 }).from("Customer as c").where("c.id", "=", 1); db.deleteFrom("Draft").using("Order").where("a", "=", 1);`,
-    );
-    expect(r.writes.map((h) => h.table)).toEqual(["Order", "Draft"]);
-    expect(r.reads.map((h) => h.table)).toEqual(["Customer", "Order"]);
-    expect(r.unresolved).toEqual([]);
-  });
-
-  test("from and using on other chains are not table access", () => {
-    const r = scanBundle(
-      `Array.from(items); db.selectFrom("Order").using("x"); db.deleteFrom("W").from("z"); db.updateTable("Order").set({}).from(name);`,
+      `db.selectFrom("Order").innerJoinLateral("Customer", (j) => j).crossJoinLateral("Tag", (j) => j); db.updateTable("Order").set({ a: 1 }).from("Customer"); db.deleteFrom("Draft").using("Order");`,
     );
     expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
-    expect(r.writes.map((h) => h.table)).toEqual(["W", "Order"]);
-    expect(r.unresolved.map((h) => h.call)).toEqual(["from"]);
-  });
-
-  test("an updateTable or deleteFrom property that is not called does not anchor from or using", () => {
-    const r = scanBundle(
-      `const h = { updateTable: Array, deleteFrom: Array }; h.updateTable.from(["Customer"]); h.deleteFrom.using(["Order"]);`,
-    );
-    expect(r.reads).toEqual([]);
-    expect(r.writes).toEqual([]);
+    expect(r.writes.map((h) => h.table)).toEqual(["Order", "Draft"]);
     expect(r.unresolved).toEqual([]);
   });
 
@@ -68,6 +42,14 @@ describe("scanBundle", () => {
     );
     expect(r.reads.map((h) => h.table)).toEqual(["Order"]);
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "leftJoin"]);
+  });
+
+  test("a subquery in an array leaves its literal and dynamic siblings to be judged on their own", () => {
+    const r = scanBundle(
+      `db.selectFrom(["Order", db.selectFrom("Item").select("id").as("recent")]); db.selectFrom([name, db.selectFrom("Tag").as("t")]);`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item", "Tag"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom"]);
   });
 
   test("a call that returns a name is still unresolved", () => {
