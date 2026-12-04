@@ -9,7 +9,7 @@
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface Attributes {}
 /**
- * @deprecated since NEXT_RELEASE — nothing reads it: `TailorPrincipal["attributeList"]` is `string[]`. codemod: none (only a generated `tailor.d.ts` augments it, and `tailor generate` rewrites that file without it)
+ * @deprecated since 2.53.0 — nothing reads it: `TailorPrincipal["attributeList"]` is `string[]`. codemod: none (only a generated `tailor.d.ts` augments it, and `tailor generate` rewrites that file without it)
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface AttributeList {}
