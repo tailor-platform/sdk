@@ -517,7 +517,7 @@ export async function snapshotProblem(
       );
     if (nested.length > 0) {
       throw new Error(
-        `Git repositories inside ${source} would reach the run empty: ${nested.join(", ")}. Remove their .git.`,
+        `These directories in ${source} are Git repositories, which would reach the run empty: ${nested.join(", ")}. Move their .git out of the problem.`,
       );
     }
     const { stdout } = await run("git", ["write-tree"], options);

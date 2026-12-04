@@ -303,7 +303,7 @@ test("names the version of a problem by its Git tree and checks that tree out, w
   await assert.rejects(
     snapshot(),
     new Error(
-      `Git repositories inside ${problem} would reach the run empty: tools, workspace. Remove their .git.`,
+      `These directories in ${problem} are Git repositories, which would reach the run empty: tools, workspace. Move their .git out of the problem.`,
     ),
   );
 });
@@ -636,7 +636,7 @@ test("records a failed setup without starting the solver", async (t) => {
   assert.ok(lines.every((line) => !line.includes("claude -p") && !line.includes("docker cp C:")));
 });
 
-test("records the problem's version before packing, and stops when Git cannot name it", async (t) => {
+test("records the problem's version before packing, stops when Git cannot name it, and removes the snapshot", async (t) => {
   const packing = await challenge(t, {
     pack: async () => {
       throw new Error("no SDK");
@@ -650,6 +650,19 @@ test("records the problem's version before packing, and stops when Git cannot na
   assert.equal(git.record.problemTree, undefined);
   assert.equal(git.record.failure, "failed with [REDACTED]");
   assert.ok(git.lines.every((line) => !line.includes("docker build")));
+
+  let prefix = "";
+  const checkout = await challenge(t, {
+    fail: (line) => line.startsWith("git checkout-index "),
+    before: (line, args) => {
+      if (line.startsWith("git checkout-index ")) prefix = args.at(-1)!;
+    },
+  });
+  assert.equal(checkout.record.failure, "failed with [REDACTED]");
+  assert.match(prefix, /^--prefix=.+\/problem\/$/);
+  await assert.rejects(access(path.dirname(prefix.slice("--prefix=".length))), {
+    code: "ENOENT",
+  });
 });
 
 test("fails a run whose session log is missing", async (t) => {
@@ -808,7 +821,7 @@ test("lays a solution over the prepared workspace in place of the solver, runs i
   }
 });
 
-test("lays the solution as it was when the run started, also through a link", async (t) => {
+test("lays the overlay and the solution as they were when the run started, also through a link", async (t) => {
   const answers = await temporaryDirectory(t);
   const solution = path.join(answers, "v1");
   await mkdir(solution);
@@ -816,19 +829,27 @@ test("lays the solution as it was when the run started, also through a link", as
   await symlink("a.ts", path.join(solution, "link.ts"));
   const current = path.join(answers, "current");
   await symlink("v1", current);
+  const overlay = await temporaryDirectory(t);
+  let overlaid: string[] | undefined;
   let laid = "";
   const { record, lines } = await challenge(t, {
-    with: { ...options, solution: current },
+    with: { ...options, solution: current, overlay },
+    overlay: false,
     token: "",
     session: false,
     before: async (line, args) => {
-      if (line.startsWith("docker build ")) await writeFile(path.join(solution, "solve.sh"), "");
+      if (line.startsWith("docker build ")) {
+        await writeFile(path.join(solution, "solve.sh"), "");
+        await writeFile(path.join(overlay, "late.md"), "");
+      }
+      if (line === "docker cp SNAPSHOT/overlay/. C:/workspace/") overlaid = await readdir(args[1]!);
       if (line === "docker cp SNAPSHOT/solution/. C:/workspace/") {
         laid = await readlink(path.join(args[1]!, "link.ts"));
       }
     },
   });
   assert.equal(record.failure, undefined);
+  assert.deepEqual(overlaid, []);
   assert.equal(laid, "a.ts");
   assert.ok(lines.every((line) => !line.includes("solve.sh")));
   assert.equal(record.solution, current);
