@@ -96,15 +96,15 @@ const TEXT_CONSTRUCTS: readonly [RegExp, string][] = [
 /** How the value behind a `$n` placeholder reaches the SQL: a parameter, a literal, or SQL text. */
 export type SqlValueKind = "parameter" | "literal" | "sql";
 
-/** Where text that no clause keyword precedes sits in a query. */
-export type UnclausedPlacement = "orderBy" | "selectList" | "elsewhere" | "outsideQuery";
+/** Where the text of a clause sits in a query. */
+export type ClausePlacement = "orderBy" | "selectList" | "elsewhere" | "outsideQuery";
 
 /** What the text alone does not say about the SQL it stands for. */
 export interface SqlTextContext {
   /** The kind of the value behind the `$n` placeholder. */
   placeholderKind: (index: number) => SqlValueKind;
-  /** Where the text before the first clause keyword sits; outside a query, it goes unchecked. */
-  unclausedPlacement: () => UnclausedPlacement;
+  /** Where the text before the first clause keyword sits. */
+  unclausedPlacement: () => ClausePlacement;
 }
 
 const STATEMENT: SqlTextContext = {
@@ -197,8 +197,8 @@ function listItems(text: string): string[] {
 }
 
 /** The text of each clause, with where it sits: a select list, `ORDER BY`, or elsewhere. */
-function clauses(text: string, context: SqlTextContext): [UnclausedPlacement, string][] {
-  const placed: [UnclausedPlacement, string][] = [];
+function clauses(text: string, context: SqlTextContext): [ClausePlacement, string][] {
+  const placed: [ClausePlacement, string][] = [];
   let keyword: string | null = null;
   let start = 0;
   const place = (end: number) => {
@@ -246,7 +246,7 @@ function isOtherOperand(text: string, context: SqlTextContext): boolean {
 
 function clauseConstruct(text: string, context: SqlTextContext): string | null {
   const placed = clauses(text, context);
-  const bodies = (placement: UnclausedPlacement) =>
+  const bodies = (placement: ClausePlacement) =>
     placed.flatMap(([where, body]) => (where === placement ? [body] : []));
   const orderByItems = bodies("orderBy").flatMap(listItems);
   if (

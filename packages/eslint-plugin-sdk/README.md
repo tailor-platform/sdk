@@ -725,8 +725,8 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 
 - `SELECT DISTINCT`: `.distinct()` and `.distinctOn()`. `COUNT(DISTINCT ...)` is accepted.
 - `ON CONFLICT` on several columns: `oc.columns()` with more than one column
-- `ON CONFLICT` without a target column: `oc.doNothing()` or `oc.doUpdateSet()` with no `oc.column()`
-  or `oc.columns()` before it, and `oc.constraint()`
+- `ON CONFLICT` without a target column: `oc.doNothing()` or `oc.doUpdateSet()` with no `oc.column()`,
+  `oc.columns()`, or `oc.expression()` before it, and `oc.constraint()`
 - `WITH`: `.with()` and `.withRecursive()`
 - `UNION`: `.union()` and `.unionAll()`
 - Subqueries: a query built inside another query's call, or passed to one as a `const`
@@ -735,7 +735,8 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
   `fn.coalesce(...)`, and `.over()`
 - A parameter in the select list, in `RETURNING`, or in an aggregate's argument: `eb("qty", "+", 1)` or
   `eb.val(x)` in `.select()` or `.returning()`, and `eb.fn.sum(eb("qty", "*", 2))` anywhere. A JavaScript
-  value there becomes a parameter; write a constant with `eb.lit()` instead.
+  value there becomes a parameter; write a number or boolean constant with `eb.lit()` instead, and use
+  any other value in the function after the query.
 - An aggregate as part of an expression in the select list: `eb(eb.fn.sum("qty"), "/", eb.fn.count("qty"))`
 - `ORDER BY` anything other than a column, an alias from the select list, or
   `vector_similarity(column, value)`: an aggregate or arithmetic in `.orderBy()`
@@ -754,7 +755,9 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 It also looks for these in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
 or `@tailor-platform/sdk/kysely`, and reports the first one it finds. A value interpolated into the
 template counts as a parameter unless it is a `ref()`, `table()`, or `lit()` call, a `sql.id()`,
-`sql.raw()`, or `sql.join()` call, another `` sql`...` `` template, or a `const` holding one.
+`sql.raw()`, or `sql.join()` call, an `eb.fn` call or `eb()` arithmetic, another `` sql`...` ``
+template, a `const` holding one, or a conditional between two `lit()` calls or between two of the
+others.
 
 From `@tailor-platform/sdk` 2.54.0, the TailorDB mocks in `@tailor-platform/sdk/vitest` throw on the same
 constructs when a test runs the query, including a query built where this rule cannot follow it.
