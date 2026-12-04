@@ -129,6 +129,16 @@ describe("createKyselyPGlite", () => {
     expect(isClosed()).toBe(true);
   });
 
+  test("rejects a query TailorDB does not accept without running it", async () => {
+    const { client, queries } = createStubClient();
+    const db = createKyselyPGlite<Database>(client);
+
+    await expect(db.selectFrom("User").select("email").distinct().execute()).rejects.toThrow(
+      "createKyselyPGlite: TailorDB does not accept `SELECT DISTINCT`, so this query fails at runtime.",
+    );
+    expect(queries).toEqual([]);
+  });
+
   describe("on PGlite", { timeout: 30_000 }, () => {
     test("runs a query issued while a transaction is open after the transaction commits", async () => {
       const db = createKyselyPGlite<Database>(new PGlite());

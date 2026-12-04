@@ -1,4 +1,14 @@
 import {
+  functionConstruct,
+  isSupportedFunction,
+  type SqlValueKind,
+  UNSUPPORTED_SQL,
+  UNTYPED_LEFT_OPERATORS,
+  unsupportedSqlConstruct,
+  unsupportedSqlMessage,
+  VECTOR_FUNCTION,
+} from "@tailor-platform/shared/tailordb-sql";
+import {
   type AstCallExpression,
   type AstNode,
   isFunctionExpression,
@@ -9,7 +19,12 @@ import {
   unwrapExpression,
 } from "../lib/ast.js";
 import { callReceiver, chainCalls, methodName, outermostCall } from "../lib/chain.js";
-import { findVariable, kyselyImportTracker, resolveValue } from "../lib/sdk-bindings.js";
+import {
+  findVariable,
+  type ImportTracker,
+  kyselyImportTracker,
+  resolveValue,
+} from "../lib/sdk-bindings.js";
 import type { Rule } from "eslint";
 
 type AstTaggedTemplate = Extract<AstNode, { type: "TaggedTemplateExpression" }>;
@@ -33,81 +48,57 @@ const SET_METHODS: ReadonlySet<string> = new Set([
 const TERMINAL_METHOD = /^(compile|execute)/;
 const WITH_METHODS: ReadonlySet<string> = new Set(["with", "withRecursive"]);
 const NULLS_METHODS: ReadonlySet<string> = new Set(["nullsFirst", "nullsLast"]);
-const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
-  "avg",
-  "count",
-  "max",
-  "min",
-  "sum",
-  "vector_similarity",
-]);
-// Words that precede a parenthesis without calling a function.
-const SQL_KEYWORDS: ReadonlySet<string> = new Set([
-  "and",
-  "as",
-  "between",
-  "by",
-  "conflict",
-  "distinct",
-  "else",
-  "from",
-  "having",
-  "ilike",
-  "in",
-  "into",
-  "like",
-  "limit",
-  "not",
-  "offset",
-  "on",
-  "or",
-  "select",
-  "then",
-  "using",
-  "values",
-  "when",
-  "where",
-]);
+// Calls whose result Kysely inlines into the SQL as an identifier: on `sql`, the expression
+// builder, or destructured from it.
+const REFERENCE_FUNCTIONS: ReadonlySet<string> = new Set(["ref", "table"]);
+// `sql` methods whose result Kysely inlines as SQL text; the same names elsewhere are values.
+const SQL_TEXT_METHODS: ReadonlySet<string> = new Set(["id", "join", "raw"]);
 
-const CONSTRUCTS = {
-  conflict: "`ON CONFLICT` on several columns",
-  distinct: "`SELECT DISTINCT`",
-  nulls: "`NULLS FIRST` or `NULLS LAST`",
-  subquery: "a subquery",
-  union: "`UNION`",
-  with: "`WITH`",
-};
-const RAW_CONSTRUCTS: readonly [RegExp, string][] = [
-  [/\bselect\s+distinct\b/i, CONSTRUCTS.distinct],
-  [/^\s*with\b/i, CONSTRUCTS.with],
-  [/\bunion\b/i, CONSTRUCTS.union],
-  [/\(\s*select\b/i, CONSTRUCTS.subquery],
-  [/\bnulls\s+(first|last)\b/i, CONSTRUCTS.nulls],
-  [/\bon\s+conflict\s*\([^)]*,/i, CONSTRUCTS.conflict],
-];
-
-function functionConstruct(name: string): string {
-  return `the \`${name.toLowerCase()}\` function`;
+function identifierName(node: AstNode | null | undefined): string | null {
+  const value = unwrapExpression(node);
+  return value?.type === "Identifier" ? value.name : null;
 }
 
-function isSupportedFunction(name: string): boolean {
-  return SUPPORTED_FUNCTIONS.has(name.toLowerCase());
+/** The function a call names: `ref` in `eb.ref(...)` and in a destructured `ref(...)`. */
+function calleeName(call: AstCallExpression): string | null {
+  return methodName(call) ?? identifierName(call.callee);
 }
 
-function rawSqlConstruct(template: AstTaggedTemplate): string | null {
-  const text = template.quasi.quasis
-    .map((quasi) => quasi.value.cooked ?? quasi.value.raw)
-    .join("$1")
-    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, " ")
-    .replaceAll(/\binto\s+\w+(?=\s*\()/gi, "into");
-  const construct = RAW_CONSTRUCTS.find(([pattern]) => pattern.test(text));
-  if (construct !== undefined) return construct[1];
-  for (const [, name = ""] of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
-    if (!SQL_KEYWORDS.has(name.toLowerCase()) && !isSupportedFunction(name)) {
-      return functionConstruct(name);
-    }
-  }
-  return null;
+/** How Kysely puts an interpolated value into the SQL: a `$n` parameter, a literal, or SQL text. */
+function interpolationKind(
+  context: Rule.RuleContext,
+  imports: ImportTracker,
+  node: AstNode | null | undefined,
+): SqlValueKind {
+  const value = resolveValue(context, node);
+  if (value?.type === "TaggedTemplateExpression") return "sql";
+  if (value?.type !== "CallExpression") return "parameter";
+  const name = calleeName(value) ?? "";
+  if (name === "lit") return "literal";
+  if (REFERENCE_FUNCTIONS.has(name)) return "sql";
+  return SQL_TEXT_METHODS.has(name) && imports.importedAs(callReceiver(value), "sql")
+    ? "sql"
+    : "parameter";
+}
+
+function rawSqlConstruct(
+  context: Rule.RuleContext,
+  imports: ImportTracker,
+  template: AstTaggedTemplate,
+): string | null {
+  const { expressions, quasis } = template.quasi;
+  const text = quasis
+    .map(
+      (quasi, index) => `${index === 0 ? "" : `$${index}`}${quasi.value.cooked ?? quasi.value.raw}`,
+    )
+    .join("");
+  return unsupportedSqlConstruct(text, {
+    placeholderKind: (index) => interpolationKind(context, imports, expressions[index - 1]),
+    unclausedVectorPlacement: () => {
+      if (receivingQueryMethod(context, template) === null) return "outsideQuery";
+      return nearestReceivingMethod(template) === "orderBy" ? "orderBy" : "elsewhere";
+    },
+  });
 }
 
 function queryMethods(context: Rule.RuleContext, call: AstNode | null | undefined): string[] {
@@ -138,6 +129,12 @@ function* receivingCalls(node: AstNode): Generator<AstCallExpression> {
   }
 }
 
+/** The method of the call that receives a node, or an inline function around it, first. */
+function nearestReceivingMethod(node: AstNode): string | null {
+  const [call] = receivingCalls(node);
+  return call === undefined ? null : methodName(call);
+}
+
 function receivingQueryMethod(context: Rule.RuleContext, node: AstNode): string | null {
   for (const call of receivingCalls(node)) {
     const methods = queryMethods(context, call);
@@ -159,53 +156,102 @@ function callbackParameterMethod(
 }
 
 function calledFunction(call: AstCallExpression): string | null {
-  const callee = unwrapExpression(call.callee);
-  const name = callee?.type === "Identifier" ? callee.name : memberName(callee);
+  const name = calleeName(call);
   if (name === "fn") return staticString(call.arguments[0]);
   if (name !== "coalesce") return null;
   const owner = unwrapExpression(callReceiver(call));
-  const ownerName = owner?.type === "Identifier" ? owner.name : memberName(owner);
-  return ownerName === "fn" ? name : null;
+  return (identifierName(owner) ?? memberName(owner)) === "fn" ? name : null;
+}
+
+/** Whether `node` is `<builder>.val(...)` on the expression builder named `builder`. */
+function isValueOf(builder: string | null, node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  return (
+    builder !== null &&
+    value?.type === "CallExpression" &&
+    methodName(value) === "val" &&
+    identifierName(callReceiver(value)) === builder
+  );
+}
+
+/** A grammar construct the query builder emits through an expression builder `eb`. */
+function expressionConstruct(call: AstCallExpression): string | null {
+  const method = methodName(call);
+  const [left, operator] = call.arguments;
+  const builder = identifierName(method === "parens" ? callReceiver(call) : call.callee);
+  const comparison =
+    UNTYPED_LEFT_OPERATORS.has(staticString(operator) ?? "") && isValueOf(builder, left);
+  const between = method === "between" && isValueOf(identifierName(callReceiver(call)), left);
+  if (comparison || between) return UNSUPPORTED_SQL.untypedLeft;
+  return method === "case" ? UNSUPPORTED_SQL.case : null;
+}
+
+/** Whether a `fn()` argument names a column: a string, which Kysely reads as one, or `ref()`. */
+function isColumnArgument(node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  if (staticString(value) !== null) return true;
+  return value?.type === "CallExpression" && calleeName(value) === "ref";
+}
+
+/** Whether `fn("vector_similarity", args)` is not `ORDER BY vector_similarity(col, value)`. */
+function isVectorMisuse(call: AstCallExpression, called: string): boolean {
+  const args = literalElements(call.arguments[1]);
+  return (
+    called !== VECTOR_FUNCTION ||
+    nearestReceivingMethod(call) !== "orderBy" ||
+    (args !== null && (args.length !== 2 || isColumnArgument(args[1])))
+  );
 }
 
 function builderConstruct(context: Rule.RuleContext, call: AstCallExpression): string | null {
   const called = calledFunction(call);
+  if (called?.toLowerCase() === VECTOR_FUNCTION) {
+    if (receivingQueryMethod(context, call) === null) return null;
+    return isVectorMisuse(call, called) ? UNSUPPORTED_SQL.vector : null;
+  }
   if (called !== null && !isSupportedFunction(called)) {
     return receivingQueryMethod(context, call) === null ? null : functionConstruct(called);
   }
+  const expression = expressionConstruct(call);
+  if (expression !== null) {
+    return receivingQueryMethod(context, call) === null ? null : expression;
+  }
   const method = methodName(call);
   if (method === null) return null;
+  if (method === "using" && queryMethods(context, call).includes("deleteFrom")) {
+    return UNSUPPORTED_SQL.using;
+  }
   if (DISTINCT_METHODS.has(method) && queryMethods(context, call).includes("selectFrom")) {
-    return CONSTRUCTS.distinct;
+    return UNSUPPORTED_SQL.distinct;
   }
   if (UNION_METHODS.has(method) && queryMethods(context, call).includes("selectFrom")) {
-    return CONSTRUCTS.union;
+    return UNSUPPORTED_SQL.union;
   }
   if (
     WITH_METHODS.has(method) &&
     call.arguments.length === 2 &&
     startsQuery(queryMethods(context, outermostCall(call)))
   ) {
-    return CONSTRUCTS.with;
+    return UNSUPPORTED_SQL.with;
   }
   if (
     NULLS_METHODS.has(method) &&
     [...receivingCalls(call)].some((entry) => methodName(entry) === "orderBy")
   ) {
-    return CONSTRUCTS.nulls;
+    return UNSUPPORTED_SQL.nulls;
   }
   if (
     method === "columns" &&
     (literalElements(call.arguments[0])?.length ?? 0) > 1 &&
     callbackParameterMethod(context, call) === "onConflict"
   ) {
-    return CONSTRUCTS.conflict;
+    return UNSUPPORTED_SQL.conflict;
   }
   if (method === "selectFrom") {
     const query = outermostCall(call);
     if (isEnded(queryMethods(context, query))) return null;
     const receiver = receivingQueryMethod(context, query);
-    return receiver === null || SET_METHODS.has(receiver) ? null : CONSTRUCTS.subquery;
+    return receiver === null || SET_METHODS.has(receiver) ? null : UNSUPPORTED_SQL.subquery;
   }
   return null;
 }
@@ -228,7 +274,7 @@ const rule = {
       description: "Disallow SQL that TailorDB does not accept in Kysely queries.",
     },
     messages: {
-      unsupported: "TailorDB does not accept {{construct}}, so this query fails at runtime.",
+      unsupported: unsupportedSqlMessage("{{construct}}"),
     },
     schema: [],
   },
@@ -252,12 +298,12 @@ const rule = {
             continue;
           }
           for (const argument of subqueryArguments(context, call)) {
-            report(argument, CONSTRUCTS.subquery);
+            report(argument, UNSUPPORTED_SQL.subquery);
           }
         }
         for (const template of templates) {
           if (!imports.importedAs(template.tag, "sql")) continue;
-          const construct = rawSqlConstruct(template);
+          const construct = rawSqlConstruct(context, imports, template);
           if (construct !== null) report(template, construct);
         }
       },
