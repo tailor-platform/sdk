@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   stat,
@@ -497,17 +498,28 @@ async function packSdk(sdkRef: string): Promise<{ commit: string; tarball: strin
 }
 
 export async function snapshotProblem(
-  problem: string,
+  source: string,
   into: string,
   run: RunCommand = runCommand,
 ): Promise<string> {
   const temporary = await mkdtemp(path.join(os.tmpdir(), "llm-challenge-index-"));
   try {
     const options = {
-      cwd: problem,
-      env: { GIT_INDEX_FILE: path.join(temporary, "index"), GIT_WORK_TREE: problem },
+      cwd: source,
+      env: { GIT_INDEX_FILE: path.join(temporary, "index"), GIT_WORK_TREE: source },
     };
     await run("git", ["add", "."], options);
+    const staged = await run("git", ["ls-files", "--stage", "-z"], options);
+    const nested = staged.stdout
+      .split("\0")
+      .flatMap((entry) =>
+        entry.startsWith("160000 ") ? [entry.slice(entry.indexOf("\t") + 1)] : [],
+      );
+    if (nested.length > 0) {
+      throw new Error(
+        `Git repositories inside ${source} would reach the run empty: ${nested.join(", ")}. Remove their .git.`,
+      );
+    }
     const { stdout } = await run("git", ["write-tree"], options);
     await run("git", ["checkout-index", "--all", `--prefix=${into}/`], options);
     return stdout.trim();
@@ -576,7 +588,7 @@ export async function runChallenge(
     const copied = async (name: string, from: string | undefined) => {
       if (from === undefined) return undefined;
       const to = path.join(into, name);
-      await cp(from, to, { recursive: true, verbatimSymlinks: true });
+      await cp(await realpath(from), to, { recursive: true, verbatimSymlinks: true });
       return to;
     };
     const overlay = await copied("overlay", options.overlay);

@@ -236,7 +236,7 @@ test("survives a command that does not read its input", async () => {
   assert.equal((await runCommand("cat", [], { input: "text" })).stdout, "text");
 });
 
-test("names the version of a problem by its Git tree and checks that tree out, without touching the index", async (t) => {
+test("names the version of a problem by its Git tree and checks that tree out, without touching the index, and refuses a nested repository", async (t) => {
   const repository = await temporaryDirectory(t);
   const problem = path.join(repository, "problems", "p");
   for (const [name, value] of Object.entries(process.env)) {
@@ -293,6 +293,19 @@ test("names the version of a problem by its Git tree and checks that tree out, w
     "root-ignored",
   ]);
   assert.equal(await readFile(path.join(into, "prompt.md"), "utf8"), "edited");
+
+  for (const name of ["workspace", "tools"]) {
+    const nested = path.join(problem, name);
+    await mkdir(nested);
+    git("-C", nested, "init", "-q");
+    git("-C", nested, "commit", "-q", "--allow-empty", "-m", "nested");
+  }
+  await assert.rejects(
+    snapshot(),
+    new Error(
+      `Git repositories inside ${problem} would reach the run empty: tools, workspace. Remove their .git.`,
+    ),
+  );
 });
 
 test("removes the temporary index, also when Git fails", async () => {
@@ -514,6 +527,7 @@ async function challenge(
       const prefix = /^--prefix=(.+)\/problem\/$/.exec(args.at(-1) ?? "")?.[1];
       if (command === "git" && prefix !== undefined) {
         snapshot = prefix;
+        t.after(() => rm(prefix, { recursive: true, force: true }).catch(() => {}));
         await mkdir(path.join(prefix, "problem"));
         await writeFile(path.join(prefix, "problem", "prompt.md"), PROMPT);
       }
@@ -538,6 +552,7 @@ test("runs the problem, sends the token to the solver alone, and removes the con
   const chown = "docker exec --user root C chown -R node:node /workspace";
   assert.deepEqual(lines, [
     "git add .",
+    "git ls-files --stage -z",
     "git write-tree",
     "git checkout-index --all --prefix=SNAPSHOT/problem/",
     `docker build --build-arg CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION} --tag llm-challenge -`,
@@ -562,7 +577,7 @@ test("runs the problem, sends the token to the solver alone, and removes the con
   const problem = path.join(import.meta.dirname, "problems", "tool-library");
   assert.deepEqual(
     steps.filter(({ line }) => line.startsWith("git ")).map(({ cwd }) => cwd),
-    [problem, problem, problem],
+    [problem, problem, problem, problem],
   );
   assert.match(steps.find(({ line }) => line.startsWith("docker build"))!.input, /^FROM node:/);
   assert.deepEqual(
@@ -659,6 +674,7 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
   const withWorkspace = `--env ${ID} --env ${SECRET} --env ${WORKSPACE}`;
   assert.deepEqual(lines, [
     "git add .",
+    "git ls-files --stage -z",
     "git write-tree",
     "git checkout-index --all --prefix=SNAPSHOT/problem/",
     `docker build --build-arg CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION} --tag llm-challenge -`,
@@ -792,13 +808,17 @@ test("lays a solution over the prepared workspace in place of the solver, runs i
   }
 });
 
-test("lays the solution as it was when the run started", async (t) => {
-  const solution = await temporaryDirectory(t);
+test("lays the solution as it was when the run started, also through a link", async (t) => {
+  const answers = await temporaryDirectory(t);
+  const solution = path.join(answers, "v1");
+  await mkdir(solution);
   await writeFile(path.join(solution, "a.ts"), "");
   await symlink("a.ts", path.join(solution, "link.ts"));
+  const current = path.join(answers, "current");
+  await symlink("v1", current);
   let laid = "";
-  const { record, lines, snapshot } = await challenge(t, {
-    with: { ...options, solution },
+  const { record, lines } = await challenge(t, {
+    with: { ...options, solution: current },
     token: "",
     session: false,
     before: async (line, args) => {
@@ -808,11 +828,10 @@ test("lays the solution as it was when the run started", async (t) => {
       }
     },
   });
-  assert.ok(lines.includes("docker cp SNAPSHOT/solution/. C:/workspace/"));
+  assert.equal(record.failure, undefined);
   assert.equal(laid, "a.ts");
   assert.ok(lines.every((line) => !line.includes("solve.sh")));
-  assert.equal(record.exitCode, undefined);
-  await assert.rejects(access(snapshot), { code: "ENOENT" });
+  assert.equal(record.solution, current);
 });
 
 test("warns instead of failing when the snapshot cannot be removed", async (t) => {

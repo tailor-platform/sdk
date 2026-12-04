@@ -59,7 +59,7 @@ file=~/.config/llm-challenge/tailor-machine-user.json
 `results/<run-id>/`:
 
 - `run.json`: options, `problemTree`, SDK commit, exit codes, `timedOut`, turns, usage, cost, and the models that answered in the main session (`servedModels` differs from `model` when the API substituted one). `missing` says what could not be collected, and `failure` why a run stopped. A run with `failure` exits 1. A run with a workspace adds `workspaceId` and `workspaceDeleted`. `warnings` lists each step that failed without stopping the run, such as copying `check.sh`, the prune, a login, or the delete. A run with `--solution` records the directory as `solution`; its exit code and `timedOut` are those of `solve.sh`, and its `model`, `effort`, and `servedModels` describe no session.
-  - `problemTree` is the Git tree id of `problems/<id>/` when the run started, and the run uses that tree's files. Uncommitted files count, and so do files that only the repository's root `.gitignore` ignores, such as a `tailor.d.ts` generated in the workspace. A version with none of these has the id that `git rev-parse <ref>:llm-challenge/problems/<id>` prints. `git diff <id-a> <id-b>` shows how the problem differs between two runs. An id of uncommitted files works in this clone until Git prunes it, two weeks by default.
+  - `problemTree` is the Git tree id of `problems/<id>/` when the run started, and the run uses that tree's files. Uncommitted files count, and so do files that only the repository's root `.gitignore` ignores, such as a `tailor.d.ts` generated in the workspace. Files that a `.gitignore` in the problem or your global excludes ignore are left out, even committed ones. A version with none of these has the id that `git rev-parse <ref>:llm-challenge/problems/<id>` prints. `git diff <id-a> <id-b>` shows how the problem differs between two runs. An id of uncommitted files works in this clone until Git prunes it, two weeks by default.
 - `session/`: Claude Code's session log, `<project>/<session>.jsonl`, with subagents below `<session>/subagents/`. A run with `--solution` has none.
 - `out/`: the solver's `stream.jsonl` and `stderr.log`, or `solve.log` from `solve.sh`, and `check.log` from `problems/<id>/check.sh`.
 - `workspace/`: the final workspace without `node_modules`. The first Git commit is the workspace before the solver or the solution: the problem, the overlay, the generated files and lockfile of the setup, and what `prepare.sh` wrote.
@@ -76,7 +76,7 @@ pnpm -C llm-challenge calls <results-dir> [--range <from>-<to>] [--grep <regex>]
 
 Each line shows the number, the minutes since the session started, `ERR` when the call failed, the tool, the head of its input, and the tail of its output. The last line counts the selected calls, the span: the minutes from the first one's start to the latest end among them, and the minutes in which at least one of them was running. A relative `<results-dir>` is resolved from the directory you run `pnpm` in.
 
-Grade each run with a fresh read-only subagent. Give it the results directory and the `acceptance.md` the run used, which `git show <problemTree>:acceptance.md` prints, and ask for:
+Grade each run with a fresh read-only subagent. Give it the results directory and the run's `acceptance.md`, which `git show <problemTree>:acceptance.md` prints, and ask for:
 
 - a holds, fails, or unclear verdict on each item, with evidence: `file:line` in the final `workspace/`, or a call number from `calls`;
 - the observations "Also note" asks for;
