@@ -29,6 +29,7 @@ import {
   ValuesNode,
 } from "kysely";
 import { assertDefined } from "#/utils/assert";
+import { assertTailordbAccepts } from "./tailordb-sql";
 
 function unwrapValue(node: OperationNode): unknown {
   return ValueNode.is(node) ? node.value : node;
@@ -205,6 +206,7 @@ class MockConnection implements DatabaseConnection {
   constructor(private readonly state: MockState) {}
 
   async executeQuery<R>(compiledQuery: CompiledQuery): Promise<QueryResult<R>> {
+    assertTailordbAccepts("createKyselyMock", compiledQuery.sql);
     const query = toExecutedQuery(compiledQuery);
     this.state.executed.push(query);
     const { rows, numAffectedRows } = this.state.next(query);
@@ -244,7 +246,9 @@ function byKind(state: MockState, kind: OperationNodeKind): ExecutedQuery[] {
 /**
  * Create a mock Kysely instance for unit-testing code that runs Kysely queries.
  * Pass the namespace schema as the type argument, e.g.
- * `createKyselyMock<Namespace["main-db"]>()`.
+ * `createKyselyMock<Namespace["main-db"]>()`. A query that uses SQL the
+ * `no-unsupported-tailordb-sql` lint rule reports, such as `SELECT DISTINCT`
+ * or `CASE`, throws as it fails on TailorDB, instead of returning staged rows.
  *
  * **Beta:** This API may change in future releases.
  * @returns A {@link KyselyMock} with the mock `db`, recorded queries, and result staging.

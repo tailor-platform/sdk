@@ -213,7 +213,7 @@ function policyEntryExpr(policy: ResolverPermissionPolicy): string {
  * Rejects the call with `TailorErrors` — the only error class the platform
  * turns back into a message the caller can read — when the caller doesn't match
  * `permission`, evaluated against `context.caller` — the original caller,
- * unaffected by `authInvoker` — and the unparsed `context.input`.
+ * unaffected by the `invoker` option — and the unparsed `context.input`.
  * `permission` is deny-by-default: a caller is granted only by a matching
  * `permit: true` policy, and a matching `permit: false` policy always
  * overrides that grant. The thrown message only includes the description(s)

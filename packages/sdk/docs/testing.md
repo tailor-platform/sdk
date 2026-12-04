@@ -150,6 +150,8 @@ Within one `mockTailordb()` instance, use either `onQuery()` matchers or a direc
 
 Pass `{ onUnhandled: "error" }` to make an unmatched query fail instead of returning an empty result.
 
+Every TailorDB mock (`mockTailordb`, `mockTailordbWithPGlite`, `createKyselyMock`, and `createKyselyPGlite`) throws on a `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `WITH` statement that uses SQL TailorDB rejects, as the query would fail at runtime: the constructs the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports, such as `SELECT DISTINCT`, `CASE`, or a subquery. The query reaches neither staged responses nor PGlite, and `executedQueries` does not record it. Other SQL TailorDB rejects, such as a `::text` cast, still passes the mocks.
+
 #### Real SQL execution with PGlite (`mockTailordbWithPGlite`)
 
 Instead of staging responses, back TailorDB with [`@electric-sql/pglite`](https://pglite.dev/) — an in-memory PostgreSQL (install it as a devDependency) — so the queries a resolver, executor, or workflow job issues through `getDB()` execute against real data. `getDB(namespace)` needs no test-side swap: acquire the mock, and each namespace you list resolves to its PGlite instance.
@@ -228,7 +230,7 @@ To hand-write DDL instead — for a table not in the schema, or to add a constra
 - With `kyselyTypePlugin({ temporal: true })`, the generated `getDB` reads top-level date, datetime, and time columns back from PGlite as `Temporal.PlainDate`, `Temporal.Instant`, and `Temporal.PlainTime`, as it does on the platform. The `getDB` imported from `@tailor-platform/sdk/plugin/kysely-type/db` does the same; `tailorRuntime({ config })` reads the option from that `tailor.config.ts`; without `config`, it is not read, and the `getDB` returns `Date` and string values. Values inside nested objects stay strings in PGlite (see above); on the platform, nested date/datetime fields are Temporal values while nested time fields remain strings.
 - With `kyselyTypePlugin({ decimal: true })`, the generated `getDB` reads numeric columns back from PGlite as `Decimal` values, including aliased and aggregate columns, and accepts `Decimal` as a query parameter, as it does on the platform. A decimal field inside a nested object reads back as a string. Aggregates over integer and float columns are numbers in both, except that `avg()` over an integer column is a number only after a script that creates an `integer` column has run on the instance (see above); `sum()`, `avg()`, `min()`, and arithmetic over a decimal column are `Decimal` in both. A `Decimal` passed straight to `tailordb.Client#queryObject`, without going through `getDB`, is stored by the mock but rejected by the platform. Use `getDB`, which sends it as text.
 - Transactions on a shared instance are serialized: while one is open, queries from other `getDB` instances wait. Do not use `test.concurrent` with a shared instance, and do not query the same instance through a second `getDB` from inside a transaction — that waits on itself.
-- PGlite runs full PostgreSQL while TailorDB supports a subset of it, and TailorDB hooks, validations, and permissions do not run here — a test passing on PGlite can still behave differently on the platform. Keep [`mockTailordb`](#tailordb-mock) or [`createKyselyMock`](#kysely-layer-mock-createkyselymock-beta) tests for query shape and error paths, and E2E tests for platform behavior.
+- PGlite runs full PostgreSQL while TailorDB supports a subset of it. The mock throws on the SQL listed under [TailorDB Mock](#tailordb-mock), but other SQL TailorDB rejects still runs, and TailorDB hooks, validations, and permissions do not run here — a test passing on PGlite can still behave differently on the platform. When SQL that only the test runs, such as a check on the rows the code wrote, uses a construct the mock rejects, run it on the PGlite instance itself, which the mock does not check. For a Kysely query, compile it first: `const { sql, parameters } = query.compile(); await pglite.query(sql, [...parameters]);`. Keep [`mockTailordb`](#tailordb-mock) or [`createKyselyMock`](#kysely-layer-mock-createkyselymock-beta) tests for query shape and error paths, and E2E tests for platform behavior.
 
 ### Workflow Mock
 
@@ -674,7 +676,7 @@ describe("decrementUserAge", () => {
 
 #### Kysely-layer mock (`createKyselyMock`) (Beta)
 
-`createKyselyMock` returns a real Kysely instance whose execution is mocked. Stage the rows each query returns, run your code, then assert what it did — each query's SQL and parameters, how many `selects`/`inserts`/`updates`/`deletes` ran, and the value your code returned. Queries stay fully typed and compile to the same SQL as production.
+`createKyselyMock` returns a real Kysely instance whose execution is mocked. Stage the rows each query returns, run your code, then assert what it did — each query's SQL and parameters, how many `selects`/`inserts`/`updates`/`deletes` ran, and the value your code returned. Queries stay fully typed and compile to the same SQL as production. A query that uses SQL TailorDB rejects throws instead, as described under [TailorDB Mock](#tailordb-mock).
 
 Pass `mock.db` to functions that take a Kysely instance. When a resolver or executor calls `getDB()` internally there is no such seam, so spy the generated `getDB` and point it at the mock:
 
@@ -766,7 +768,6 @@ describe("resolveApproval resolver", () => {
 Resolvers or executors that call `workflow.resumeWorkflowExecution(executionId)` delegate to `tailor.workflow.resumeWorkflowExecution` at runtime. With the `tailor-runtime` environment active, use `mockWorkflow().setResumeHandler` to control the returned execution ID and inspect `resumeWorkflowExecution.mock.calls`:
 
 ```typescript
-import { unauthenticatedTailorUser } from "@tailor-platform/sdk/test";
 import { mockWorkflow } from "@tailor-platform/sdk/vitest";
 import { describe, expect, test } from "vitest";
 import resolver from "./retryFailedWorkflow";
@@ -778,7 +779,8 @@ describe("retryFailedWorkflow resolver", () => {
 
     const result = await resolver.body({
       input: { executionId: "exec-failed-456" },
-      user: unauthenticatedTailorUser,
+      caller: null,
+      invoker: null,
       env: {},
     });
 

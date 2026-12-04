@@ -337,7 +337,7 @@ A top-level input declared with `optional: true` is `undefined` when the client 
 
 If you configure `kyselyTypePlugin`, you can use `getDB` to execute typed queries. Import it from the types file `tailor generate` writes at the plugin's `distPath`, or, when you set `contentMapper: true` instead of `distPath`, from `@tailor-platform/sdk/plugin/kysely-type/db`, whose `createScopedGetDB` also narrows `getDB` to some namespaces (see [Plugins](../configuration.md#plugins-beta)). By default, `date`/`datetime`/`time` columns come back as `Date`/`string`; configure `kyselyTypePlugin({ temporal: true })` to get `Temporal.PlainDate`/`Temporal.Instant` for date/datetime fields and `Temporal.PlainTime` for top-level time fields. Time fields inside nested objects remain strings.
 
-TailorDB accepts [a subset of SQL](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax), which leaves out `SELECT DISTINCT`, subqueries, and `WITH`, among others. A query outside it passes type checking and fails when it runs; the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports common cases.
+TailorDB accepts [a subset of SQL](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax), which leaves out `SELECT DISTINCT`, subqueries, and `WITH`, among others. A query outside it passes type checking and fails when it runs; the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports common cases, and the [TailorDB test mocks](../testing.md#tailordb-mock) throw on them when a test runs the query.
 
 ```typescript
 import { getDB } from "../generated/tailordb";
@@ -502,7 +502,7 @@ export default createResolver({
   permission: [{ conditions: [[{ user: "_loggedIn" }, "=", true]], permit: true }],
   output: t.object({ count: t.int() }),
   body: async (context) => {
-    // context.user is guaranteed to be an authenticated caller here
+    // context.caller is guaranteed to be an authenticated caller here
     return { count: 0 };
   },
 });
@@ -541,7 +541,7 @@ Besides a policy array, `permission` also accepts:
 - `"allowAnonymous"` — explicitly documents that anonymous callers are allowed. Behaves the same as omitting `permission`, but records the decision so it isn't mistaken for an oversight.
 - Omitted (default) — unchanged: anonymous callers can still reach the resolver.
 
-This check is based on `context.user`, the original caller, so it still applies even when `authInvoker` swaps in a machine user for database access.
+This check is based on `context.caller`, the original caller, so it still applies even when the `invoker` option swaps in a machine user for database access.
 
 ### Binding an input to the caller
 

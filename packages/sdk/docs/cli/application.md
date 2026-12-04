@@ -303,7 +303,7 @@ After printing the plan, `deploy` asks for confirmation before applying when the
 
 Declining cancels the deploy. When the plan includes none of these, `deploy` applies it without asking.
 
-`--yes` accepts these confirmations without asking. In a non-interactive environment or with `--json`, a deploy that needs one of them fails unless `--yes` is passed. `--dry-run` lists them as warnings without asking.
+`--yes` accepts these confirmations without asking. In a non-interactive environment or with `--json`, a deploy that needs one of them fails unless `--yes` is passed. `--dry-run` prints them to stderr without asking. Its `--json` output holds only some of them in `warnings`, `conflicts`, and `takeovers`: a deletion or replacement from this list appears only in `changes` unless `takeovers` lists it, and a migration checkpoint reset appears in `changes` as an `update` labeled `migrationCheckpoint`.
 
 When [`env`](../configuration.md#environment-variables) references the URL of a static website that the same deploy creates, `deploy` first applies static websites and the other resources that cannot reference that URL, then plans the rest again with the real URL and prints that plan as well. It asks again only about what the new plan adds; declining at that point leaves the resources applied first in place.
 

@@ -495,6 +495,8 @@ db.string().serial({
 
 A serial field cannot be used inside a `db.object()` field.
 
+Changing `start` on a deployed serial field restarts its numbering at the new `start`. Keep it above the highest number the field holds, or later records get numbers already in use: on a unique field their creates fail with `key already exists`, and on any other field two records share a number.
+
 > **Preview:** The `gapless` option is a preview feature. Its behavior and configuration may change before general availability.
 
 Set `gapless: true` to number records without gaps. A number is used only by a create that commits, so a create that fails leaves no hole. Numbered creates of the table run one at a time, so use it only when contiguous numbering is required. See the [TailorDB Serial documentation](https://docs.tailor.tech/guides/tailordb/fields#serial) for what the gapless guarantee covers.
@@ -769,10 +771,12 @@ db.table("User", {
     delete: [[{ user: "role" }, "=", "admin"]],
   })
   .gqlPermission([
-    { conditions: [[{ user: "role" }, "=", "admin"]], actions: "all" },
-    { conditions: [[{ user: "role" }, "=", "user"]], actions: ["read"] },
+    { conditions: [[{ user: "role" }, "=", "admin"]], actions: "all", permit: true },
+    { conditions: [[{ user: "role" }, "=", "user"]], actions: ["read"], permit: true },
   ]);
 ```
+
+A `.gqlPermission()` policy grants its actions only with `permit: true`. A policy without `permit` denies them to every user its conditions match, even one another policy allows, and `generate`/`deploy` only warn about it.
 
 A condition on `{ user: "_loggedIn" }` alone admits every logged-in user. The [`no-unconditional-permit`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unconditional-permit-warning) lint rule reports a `.gqlPermission()` policy that lets every logged-in user write records when the `.permission()` of the same definition leaves those writes open too. It also reports such a policy in an exported constant, since other files may use it.
 

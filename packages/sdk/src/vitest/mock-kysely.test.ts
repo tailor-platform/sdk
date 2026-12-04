@@ -141,6 +141,15 @@ describe("createKyselyMock", () => {
     expect(rows).toEqual([]);
   });
 
+  test("rejects a query TailorDB does not accept without recording it", async () => {
+    const mock = createKyselyMock<Database>();
+
+    await expect(mock.db.selectFrom("User").select("email").distinct().execute()).rejects.toThrow(
+      "createKyselyMock: TailorDB does not accept `SELECT DISTINCT`, so this query fails at runtime.",
+    );
+    expect(mock.executedQueries).toEqual([]);
+  });
+
   test("supports complex queries as a real Kysely instance", async () => {
     const mock = createKyselyMock<Database>();
 

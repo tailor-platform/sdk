@@ -5,11 +5,13 @@
  * confirmed rename, and scaffold a copy script. During deploy the pre-migration
  * phase must keep the old member readable and relax the required new member so
  * the generated script can copy the values before the post-migration phase
- * drops the old member. Every assertion reads the rows back from inside a
- * migration script.
+ * drops the old member. The rows are written and read back through
+ * `tailor function run`, and the write also runs on PGlite to keep the two
+ * engines agreeing.
  */
 
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, test, expect } from "vitest";
 import { getMigrationFilePath, loadDiff } from "../src/cli/commands/tailordb/migrate/snapshot";
@@ -42,24 +44,7 @@ describe("E2E: TailorDB nested member rename", { concurrent: false }, () => {
     return Object.keys(resp.tailordbType?.schema?.fields.address?.fields ?? {}).toSorted();
   }
 
-  test(
-    "writes nested objects and arrays through the same migration on PGlite and TailorDB",
-    async ({ signal }) => {
-      updateTypeFile("zip");
-      await ws.runGenerate(signal);
-      await ws.runDeploy(signal);
-
-      // A schema change is what earns a migration to hang the seed script on.
-      updateTypeFile("zip", ["seedMarker: db.string({ optional: true })"]);
-      await ws.runGenerate(signal);
-      const migrationNumber = ws.latestMigrationNumber();
-      await ws.runScript(migrationNumber, signal);
-      ws.overwriteMigrationScript(
-        migrationNumber,
-        `import type { Transaction } from "./db";
-
-export async function main(trx: Transaction): Promise<void> {
-  await trx
+  const NESTED_WRITE_BODY = `  await trx
     .insertInto("User")
     .values([
       {
@@ -92,23 +77,49 @@ export async function main(trx: Transaction): Promise<void> {
       !Array.isArray(second.addressHistory) || second.addressHistory.length !== 0) {
     throw new Error("Nested write parity failed: " + JSON.stringify(rows));
   }
-}
-`,
-      );
-      const scriptPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "migrate");
-      const schemaPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "pgliteSchema");
-      const { pgliteSchema } = await importTypeScriptFile(schemaPath);
-      const { main } = await importTypeScriptFile(scriptPath);
-      const pglite = new PGlite();
-      const db = createKyselyPGlite(pglite);
-      try {
-        await pglite.exec(pgliteSchema[ws.tailordbName]);
-        await db.transaction().execute(main);
-      } finally {
-        await db.destroy();
-      }
+  return "written";`;
+
+  async function runOnPglite(pgliteSchema: string): Promise<unknown> {
+    const scriptPath = path.join(ws.tempDir, "cases", "nested-write.ts");
+    fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
+    fs.writeFileSync(
+      scriptPath,
+      `export async function main(trx: any): Promise<string> {\n${NESTED_WRITE_BODY}\n}\n`,
+    );
+    const { main } = await importTypeScriptFile(scriptPath);
+    const pglite = new PGlite();
+    const db = createKyselyPGlite(pglite);
+    try {
+      await pglite.exec(pgliteSchema);
+      return await db.transaction().execute(main);
+    } finally {
+      await db.destroy();
+    }
+  }
+
+  test(
+    "writes nested objects and arrays the same way on PGlite and TailorDB",
+    async ({ signal }) => {
+      updateTypeFile("zip");
+      await ws.runGenerate(signal);
       await ws.runDeploy(signal);
 
+      // The PGlite schema comes from `migration script`, which only a non-initial migration can have.
+      updateTypeFile("zip", ["seedMarker: db.string({ optional: true })"]);
+      await ws.runGenerate(signal);
+      const migrationNumber = ws.latestMigrationNumber();
+      await ws.runScript(migrationNumber, signal);
+      const { pgliteSchema } = await importTypeScriptFile(
+        getMigrationFilePath(ws.migrationsDir, migrationNumber, "pgliteSchema"),
+      );
+
+      const pglite = await runOnPglite(pgliteSchema[ws.tailordbName]);
+      const platform = await ws.runTailorDBScript(
+        `  const trx = db;\n${NESTED_WRITE_BODY}`,
+        signal,
+      );
+
+      expect({ pglite, platform }).toEqual({ pglite: "written", platform: "written" });
       expect(await nestedMemberNames()).toEqual(["city", "zip"]);
     },
     cliTestTimeout(
@@ -116,7 +127,7 @@ export async function main(trx: Transaction): Promise<void> {
       CLI_BUDGET_MS.deploy,
       CLI_BUDGET_MS.local,
       CLI_BUDGET_MS.local,
-      CLI_BUDGET_MS.deploy,
+      CLI_BUDGET_MS.script,
     ),
   );
 
@@ -178,42 +189,17 @@ export async function main(trx: Transaction): Promise<void> {
   test(
     "reads the copied member back under its new name",
     async ({ signal }) => {
-      updateTypeFile("zipCode", [
-        "seedMarker: db.string({ optional: true })",
-        "readbackMarker: db.string({ optional: true })",
-      ]);
-      await ws.runGenerate(signal);
-
-      ws.overwriteMigrationScript(
-        ws.latestMigrationNumber(),
-        `import type { Transaction } from "./db";
-
-export async function main(trx: Transaction): Promise<void> {
-  const rows = await trx.selectFrom("User").selectAll().orderBy("id", "asc").execute();
-  // The platform does not preserve member order, so compare sorted keys.
-  const sorted = (value: Record<string, unknown>) =>
-    JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
-  const seen = rows
-    .map((row) => {
-      const raw: unknown = row.address;
-      return row.id + "=" + typeof raw + ":" + sorted(raw as Record<string, unknown>);
-    })
-    .join("|");
-  const expected = [
-    "${FIRST_ID}=object:" + JSON.stringify({ city: "Tokyo", zipCode: "150-0001" }),
-    "${SECOND_ID}=object:" + JSON.stringify({ city: "Osaka", zipCode: "530-0001" }),
-  ].join("|");
-  if (seen !== expected) {
-    throw new Error("PROBE_MISMATCH " + seen);
-  }
-}
-`,
+      const rows = await ws.runTailorDBScript(
+        `  const rows = await db.selectFrom("User").select(["id", "address"]).orderBy("id", "asc").execute();
+  return rows;`,
+        signal,
       );
 
-      const result = await ws.tryDeploy(signal, CLI_BUDGET_MS.migratingDeploy);
-      expect(result.output).not.toContain("PROBE_MISMATCH");
-      expect(result.ok).toBe(true);
+      expect(rows).toEqual([
+        { id: FIRST_ID, address: { city: "Tokyo", zipCode: "150-0001" } },
+        { id: SECOND_ID, address: { city: "Osaka", zipCode: "530-0001" } },
+      ]);
     },
-    cliTestTimeout(CLI_BUDGET_MS.local, CLI_BUDGET_MS.migratingDeploy),
+    cliTestTimeout(CLI_BUDGET_MS.script),
   );
 });

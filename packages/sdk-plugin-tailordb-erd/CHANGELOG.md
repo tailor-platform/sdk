@@ -1,5 +1,16 @@
 # @tailor-platform/sdk-tailordb-erd-plugin
 
+## 0.7.0
+
+### Minor Changes
+
+- [#3448](https://github.com/tailor-platform/sdk/pull/3448) [`fbfd931`](https://github.com/tailor-platform/sdk/commit/fbfd931e3560aaa8883c668bf1a1fdd2e90e6296) Thanks [@dqn](https://github.com/dqn)! - **Breaking change (beta)**: `tailor tailordb erd serve` now accepts requests only for the `127.0.0.1` / `localhost` hosts on its port, and rejects requests a browser marks `Sec-Fetch-Site: cross-site` or `same-site`, which a page of another site or of another `localhost` port sends, as `tailor studio` does. A web page open in the same browser can no longer read the ERD through DNS rebinding. Opening the server through another host name or a forwarded port with another number now gets `403`; forward the same port number instead, for example `ssh -L 8080:127.0.0.1:8080 <host>` with `--port 8080`, and open the printed URL (`http://127.0.0.1:8080/?watch=1`). A `--port` that is taken now moves to the next free port instead of failing.
+
+### Patch Changes
+
+- Updated dependencies [[`d08f9a5`](https://github.com/tailor-platform/sdk/commit/d08f9a5c7460b519416481c53308df45339e5634), [`8fdbef1`](https://github.com/tailor-platform/sdk/commit/8fdbef19b8bf12bd9dd922335f05aa41d93dea7c), [`5deb77b`](https://github.com/tailor-platform/sdk/commit/5deb77b341589dcf2f58ba7aac322e0598e16ef2), [`7af6c2e`](https://github.com/tailor-platform/sdk/commit/7af6c2e3c442d8ce302292a3180e2a7461b2cca6), [`69fcebc`](https://github.com/tailor-platform/sdk/commit/69fcebca9b67cb274c537f5425dfb5cb3081c82b), [`edfbc0f`](https://github.com/tailor-platform/sdk/commit/edfbc0f70cb0cc2e5f82fb568fabff2a3f675654), [`e974902`](https://github.com/tailor-platform/sdk/commit/e9749024a8cea39dc8f8118d597b3dd65bc738f2)]:
+  - @tailor-platform/sdk@2.53.0
+
 ## 0.6.1
 
 ### Patch Changes

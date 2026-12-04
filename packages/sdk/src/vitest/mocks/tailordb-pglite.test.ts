@@ -1,4 +1,5 @@
 import { Decimal } from "decimal.js";
+import { sql } from "kysely";
 import { describe, expect, test, vi } from "vitest";
 import { createGetDB } from "#/kysely/index";
 import { Temporal } from "#/runtime/temporal";
@@ -193,6 +194,60 @@ describe("mockTailordbWithPGlite", () => {
       "commit",
       'select * from "User"',
     ]);
+  });
+
+  test.each([
+    {
+      name: "a builder query",
+      run: () => getDB("main").selectFrom("User").select("email").distinct().execute(),
+      construct: "`SELECT DISTINCT`",
+    },
+    {
+      name: "SQL text only the compiled query shows",
+      run: () =>
+        sql`select ${sql.raw("CASE WHEN true THEN 'a' END")} as "label"`.execute(getDB("main")),
+      construct: "`CASE`",
+    },
+  ])(
+    "rejects $name TailorDB does not accept without running or recording it",
+    async ({ run, construct }) => {
+      const fake = createFakePGlite();
+      using mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
+
+      await expect(run()).rejects.toThrow(
+        `mockTailordbWithPGlite: TailorDB does not accept ${construct}, so this query fails at runtime.`,
+      );
+      expect(fake.queries).toEqual([]);
+      expect(mock.executedQueries).toEqual([]);
+    },
+  );
+
+  test("rejects a query TailorDB does not accept without waiting for another client's transaction", async () => {
+    const fake = createFakePGlite();
+    using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
+
+    let releaseTx!: () => void;
+    const holdTx = new Promise<void>((resolve) => (releaseTx = resolve));
+    const tx = getDB("main")
+      .transaction()
+      .execute(async () => {
+        await holdTx;
+      });
+    await vi.waitFor(() => {
+      expect(fake.queries.some((q) => q.query === "begin")).toBe(true);
+    });
+
+    const rejected = getDB("main").selectFrom("User").select("email").distinct().execute();
+    const outcome = await Promise.race([
+      rejected.then(
+        () => "ran",
+        (error: Error) => error.message,
+      ),
+      tick().then(() => "waiting"),
+    ]);
+    releaseTx();
+    await tx;
+    expect(outcome).toContain("TailorDB does not accept `SELECT DISTINCT`");
   });
 
   test("lets queries inside the transaction run while it is open", async () => {

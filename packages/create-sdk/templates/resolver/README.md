@@ -21,7 +21,7 @@ Demonstrates all resolver patterns with comprehensive testing approaches.
 ```bash
 pnpm install
 pnpm generate
-pnpm deploy
+pnpm run deploy
 ```
 
 ## Testing

@@ -1,5 +1,16 @@
 # @tailor-platform/sdk-plugin-studio
 
+## 0.3.0
+
+### Minor Changes
+
+- [#3409](https://github.com/tailor-platform/sdk/pull/3409) [`a44b416`](https://github.com/tailor-platform/sdk/commit/a44b416df2c16d1fd29862c5ed1999c7f87ebc50) Thanks [@jackchuka](https://github.com/jackchuka)! - `tailor studio` now has an Architecture tab next to the ERD tab. It shows the application's architecture graph from `@tailor-platform/sdk-plugin-architecture`, or how to install that plugin when it is not installed.
+
+### Patch Changes
+
+- Updated dependencies [[`d08f9a5`](https://github.com/tailor-platform/sdk/commit/d08f9a5c7460b519416481c53308df45339e5634), [`8fdbef1`](https://github.com/tailor-platform/sdk/commit/8fdbef19b8bf12bd9dd922335f05aa41d93dea7c), [`5deb77b`](https://github.com/tailor-platform/sdk/commit/5deb77b341589dcf2f58ba7aac322e0598e16ef2), [`7af6c2e`](https://github.com/tailor-platform/sdk/commit/7af6c2e3c442d8ce302292a3180e2a7461b2cca6), [`69fcebc`](https://github.com/tailor-platform/sdk/commit/69fcebca9b67cb274c537f5425dfb5cb3081c82b), [`edfbc0f`](https://github.com/tailor-platform/sdk/commit/edfbc0f70cb0cc2e5f82fb568fabff2a3f675654), [`e974902`](https://github.com/tailor-platform/sdk/commit/e9749024a8cea39dc8f8118d597b3dd65bc738f2)]:
+  - @tailor-platform/sdk@2.53.0
+
 ## 0.2.0
 
 ### Minor Changes

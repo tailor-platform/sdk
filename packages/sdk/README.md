@@ -99,6 +99,7 @@ has such a file, add a `CLAUDE.md` containing `@AGENTS.md` next to the project's
 - [Multi-Environment Configuration](./docs/multi-environment.md) - Deploying one config to multiple workspaces
 - [Workspace Configuration](./docs/workspace.md) - Declaring every service and application of a workspace in one config (Beta)
 - [Cloning Application Data](./docs/data-clone.md) - Copying an application's data from one workspace to another
+- [Deploying to Production](./docs/deploying-to-production.md) - Deploying a change to a workspace whose records must be kept
 - [Runtime API](./docs/runtime.md) - Typed wrappers for `tailor.iconv`, `tailor.secretmanager`, `tailor.idp`, `tailor.workflow`, `tailor.context`, `tailor.authconnection`, and `tailordb.file`
 - [Testing Guide](./docs/testing.md) - Unit and E2E testing patterns
 - [CLI Reference](./docs/cli-reference.md) - Command-line interface documentation

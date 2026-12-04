@@ -9,6 +9,10 @@ import {
   UpdateTailorDBGQLPermissionRequestSchema,
   type UpdateTailorDBTypeRequestSchema,
 } from "@tailor-platform/tailor-proto/tailordb_pb";
+import {
+  TailorDBGQLPermission_ConditionSchema,
+  TailorDBGQLPermission_PolicySchema,
+} from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
 import { getNamespacesWithMigrations } from "#/cli/commands/tailordb/migrate/config";
 import { captureMigrationFileState } from "#/cli/commands/tailordb/migrate/file-state";
@@ -49,7 +53,7 @@ import {
   tailorDBTypeTrn,
 } from "../label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "../owned-resource";
-import { tailordbTypeComparison } from "./compare";
+import { sortPermissionPolicies, tailordbTypeComparison } from "./compare";
 import { assertPendingMigrationsRunnable } from "./migration";
 import { selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import {
@@ -610,6 +614,11 @@ const gqlPermissionComparison = defineRequestComparison({
     for (const policy of permission.policies) {
       policy.actions.sort((left, right) => left - right);
     }
+    sortPermissionPolicies({
+      policySchema: TailorDBGQLPermission_PolicySchema,
+      conditionSchema: TailorDBGQLPermission_ConditionSchema,
+      policies: permission.policies,
+    });
   },
 });
 

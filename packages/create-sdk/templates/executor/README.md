@@ -23,7 +23,7 @@ Demonstrates executor triggers with supporting infrastructure.
 ```bash
 pnpm install
 pnpm generate
-pnpm deploy
+pnpm run deploy
 ```
 
 ## Webhook Signature

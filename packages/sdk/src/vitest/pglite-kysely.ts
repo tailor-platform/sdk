@@ -24,6 +24,7 @@ import {
   serializeTemporalParams,
   type PGliteField,
 } from "./pglite-temporal";
+import { assertTailordbAccepts } from "./tailordb-sql";
 import type { DecimalClass } from "#/kysely/decimal-client";
 
 /**
@@ -70,6 +71,7 @@ class PGliteConnection implements DatabaseConnection {
   }
 
   async executeQuery<R>(compiledQuery: CompiledQuery): Promise<QueryResult<R>> {
+    assertTailordbAccepts("createKyselyPGlite", compiledQuery.sql);
     const result = await this.#client.query(
       compiledQuery.sql,
       serializeDecimalQueryParams(serializeTemporalParams(compiledQuery.parameters), this.#decimal),
@@ -191,9 +193,13 @@ export interface CreateKyselyPGliteOptions {
  *
  * **Beta:** This API may change in future releases.
  *
- * PGlite runs full PostgreSQL while TailorDB supports a subset of it, so a
- * statement passing here can still be rejected by the platform; keep a
- * statement-level test (see `createKyselyMock`) alongside.
+ * PGlite runs full PostgreSQL while TailorDB supports a subset of it: a
+ * `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `WITH` statement that uses SQL the
+ * `no-unsupported-tailordb-sql` lint rule reports, such as `SELECT DISTINCT` or
+ * `CASE`, throws here as it fails on the platform, including one that only
+ * stages or checks rows; run those on the PGlite instance itself. Other SQL the
+ * platform rejects still runs here and in `createKyselyMock`, so keep a
+ * statement-level test (see `createKyselyMock`) for the query's shape.
  *
  * While a transaction is open, other queries on the returned Kysely instance
  * wait for it to finish. Inside the transaction, run every query on the

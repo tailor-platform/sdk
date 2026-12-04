@@ -20,7 +20,7 @@ Demonstrates all built-in generator plugins for the Tailor Platform SDK.
 ```bash
 pnpm install
 pnpm generate    # Regenerate all generated files
-pnpm deploy
+pnpm run deploy
 ```
 
 ## Testing
