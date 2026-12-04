@@ -1,8 +1,8 @@
-import { toJsonString } from "@bufbuild/protobuf";
+import { type DescMessage, type MessageShape, toJsonString } from "@bufbuild/protobuf";
 import { UpdateTailorDBTypeRequestSchema } from "@tailor-platform/tailor-proto/tailordb_pb";
 import {
   TailorDBType_DisableGqlOperationsSchema,
-  type TailorDBType_Permission_Policy,
+  TailorDBType_Permission_ConditionSchema,
   TailorDBType_Permission_PolicySchema,
   TailorDBType_PermissionSchema,
   TailorDBType_TypeHookSchema,
@@ -11,14 +11,42 @@ import {
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { actionPolicyLists, defineRequestComparison, unsetEmptyMessage } from "../compare";
 
-function comparePolicies(
-  left: TailorDBType_Permission_Policy,
-  right: TailorDBType_Permission_Policy,
-): number {
-  const leftKey = toJsonString(TailorDBType_Permission_PolicySchema, left);
-  const rightKey = toJsonString(TailorDBType_Permission_PolicySchema, right);
-  if (leftKey === rightKey) return 0;
-  return leftKey < rightKey ? -1 : 1;
+function sortByProtoJson<Desc extends DescMessage>(
+  schema: Desc,
+  messages: MessageShape<Desc>[],
+): void {
+  messages.sort((left, right) => {
+    const leftKey = toJsonString(schema, left);
+    const rightKey = toJsonString(schema, right);
+    if (leftKey === rightKey) return 0;
+    return leftKey < rightKey ? -1 : 1;
+  });
+}
+
+type SortPermissionPoliciesParams<
+  PolicyDesc extends DescMessage,
+  ConditionDesc extends DescMessage,
+> = {
+  policySchema: PolicyDesc;
+  conditionSchema: ConditionDesc;
+  policies: (MessageShape<PolicyDesc> & { conditions: MessageShape<ConditionDesc>[] })[];
+};
+
+/**
+ * Put permission policies, and the conditions within each, in a canonical order in place,
+ * since the platform evaluates them regardless of their order.
+ * @param params - Policy and condition schemas, and the policies to sort
+ * @param params.policySchema - Policy message schema
+ * @param params.conditionSchema - Condition message schema
+ * @param params.policies - Policies to sort
+ */
+export function sortPermissionPolicies<
+  PolicyDesc extends DescMessage,
+  ConditionDesc extends DescMessage,
+>(params: SortPermissionPoliciesParams<PolicyDesc, ConditionDesc>): void {
+  const { policySchema, conditionSchema, policies } = params;
+  for (const policy of policies) sortByProtoJson(conditionSchema, policy.conditions);
+  sortByProtoJson(policySchema, policies);
 }
 
 /**
@@ -58,8 +86,11 @@ export const tailordbTypeComparison = defineRequestComparison({
         // The platform returns an empty string for an unset description.
         if (!policy.description) delete policy.description;
       }
-      // The platform evaluates the policies of an action regardless of their order.
-      policies.sort(comparePolicies);
+      sortPermissionPolicies({
+        policySchema: TailorDBType_Permission_PolicySchema,
+        conditionSchema: TailorDBType_Permission_ConditionSchema,
+        policies,
+      });
     }
   },
 });

@@ -1092,78 +1092,103 @@ describe("planTailorDB (service level)", () => {
       },
     );
 
-    test("treats permission policy order differences as unchanged", async () => {
-      // Committed migration snapshots can carry the same permission policies in
-      // a different array order than the current config parse; the platform
-      // evaluates policies order-insensitively, so this must not read as drift.
-      const rolePolicy = {
-        conditions: [[{ user: "role" }, "eq", "MANAGER"]],
-        permit: "allow",
-      } as const;
-      const loggedInPolicy = {
-        conditions: [[{ user: "_loggedIn" }, "eq", true]],
-        permit: "allow",
-      } as const;
-      const makeType = (
-        read: readonly (typeof rolePolicy | typeof loggedInPolicy)[],
-        fields: Record<string, unknown>,
-      ) =>
-        ({
+    const recordPolicy = (...conditions: readonly (readonly unknown[])[]) =>
+      ({ conditions, permit: "allow" }) as const;
+    const roleCondition = [{ user: "role" }, "eq", "MANAGER"] as const;
+    const studioCondition = [{ user: "studioId" }, "eq", "studio-1"] as const;
+    const tenantCondition = [{ user: "tenantId" }, "eq", "tenant-1"] as const;
+
+    test.each([
+      {
+        remote: "its policies reversed",
+        local: [recordPolicy(roleCondition), recordPolicy([{ user: "_loggedIn" }, "eq", true])],
+        remoteRead: [
+          recordPolicy([{ user: "_loggedIn" }, "eq", true]),
+          recordPolicy(roleCondition),
+        ],
+        updates: 0,
+      },
+      {
+        remote: "its policies and their conditions reversed",
+        local: [recordPolicy(tenantCondition, roleCondition), recordPolicy(studioCondition)],
+        remoteRead: [recordPolicy(studioCondition), recordPolicy(roleCondition, tenantCondition)],
+        updates: 0,
+      },
+      {
+        remote: "a condition value changed",
+        local: [recordPolicy(tenantCondition, roleCondition), recordPolicy(studioCondition)],
+        remoteRead: [
+          recordPolicy(studioCondition),
+          recordPolicy([{ user: "role" }, "eq", "STAFF"], tenantCondition),
+        ],
+        updates: 1,
+      },
+    ])(
+      "plans $updates type updates against a read permission with $remote",
+      async ({ local, remoteRead, updates }) => {
+        // Committed migration snapshots can carry the same permission policies and
+        // conditions in a different array order than the current config parse; the
+        // platform evaluates them order-insensitively, so this must not read as drift.
+        const makeType = (read: readonly unknown[], fields: Record<string, unknown>) =>
+          ({
+            name: "Invoice",
+            pluralForm: "Invoices",
+            description: "Invoice table",
+            fields,
+            forwardRelationships: {},
+            backwardRelationships: {},
+            settings: {},
+            permissions: { record: { create: [], read, update: [], delete: [] } },
+            files: {},
+          }) as unknown as TailorDBType;
+
+        const localType = makeType(local, {
+          code: { name: "code", config: { type: "string", required: true } },
+        });
+        // The remote side is the manifest the SDK itself would have applied from a
+        // migration snapshot (snapshot-shaped fields).
+        const remoteManifest = generateTailorDBTypeManifestFromSnapshot(
+          makeType(remoteRead, {
+            code: { type: "string", required: true },
+          }) as unknown as Parameters<typeof generateTailorDBTypeManifestFromSnapshot>[0],
+        );
+
+        const tailorDBService = createMockTailorDBService("test-tailordb");
+        Object.defineProperty(tailorDBService, "types", {
+          value: { [localType.name]: localType },
+        });
+
+        const client = createRemoteTypeClient("test-tailordb", {
           name: "Invoice",
-          pluralForm: "Invoices",
           description: "Invoice table",
-          fields,
-          forwardRelationships: {},
-          backwardRelationships: {},
-          settings: {},
-          permissions: { record: { create: [], read, update: [], delete: [] } },
-          files: {},
-        }) as unknown as TailorDBType;
+          pluralForm: "invoices",
+          fields: {},
+        });
+        client.listTailorDBTypes.mockResolvedValue({
+          tailordbTypes: [omitUndefined({ name: "Invoice", schema: remoteManifest.schema })],
+          nextPageToken: "",
+        });
 
-      const localType = makeType([rolePolicy, loggedInPolicy], {
-        code: { name: "code", config: { type: "string", required: true } },
-      });
-      // The remote side is the manifest the SDK itself would have applied from a
-      // migration snapshot (snapshot-shaped fields), with the policies reversed.
-      const remoteManifest = generateTailorDBTypeManifestFromSnapshot(
-        makeType([loggedInPolicy, rolePolicy], {
-          code: { type: "string", required: true },
-        }) as unknown as Parameters<typeof generateTailorDBTypeManifestFromSnapshot>[0],
-      );
+        const application = createMockApplication([tailorDBService]);
+        const ctx: PlanContext = {
+          client,
+          workspaceId,
+          application,
+          applications: [],
+          owner: applicationOwner(application),
+          forRemoval: false,
+          config: mockConfig,
+          noSchemaCheck: true,
+        };
 
-      const tailorDBService = createMockTailorDBService("test-tailordb");
-      Object.defineProperty(tailorDBService, "types", {
-        value: { [localType.name]: localType },
-      });
+        const result = await planTailorDB(ctx);
 
-      const client = createRemoteTypeClient("test-tailordb", {
-        name: "Invoice",
-        description: "Invoice table",
-        pluralForm: "invoices",
-        fields: {},
-      });
-      client.listTailorDBTypes.mockResolvedValue({
-        tailordbTypes: [omitUndefined({ name: "Invoice", schema: remoteManifest.schema })],
-        nextPageToken: "",
-      });
-
-      const application = createMockApplication([tailorDBService]);
-      const ctx: PlanContext = {
-        client,
-        workspaceId,
-        application,
-        applications: [],
-        owner: applicationOwner(application),
-        forRemoval: false,
-        config: mockConfig,
-        noSchemaCheck: true,
-      };
-
-      const result = await planTailorDB(ctx);
-
-      expect(result.changeSet.type.unchanged.map((entry) => entry.name)).toEqual(["Invoice"]);
-      expect(result.changeSet.type.updates).toHaveLength(0);
-    });
+        expect(result.changeSet.type.unchanged.map((entry) => entry.name)).toEqual(
+          updates === 0 ? ["Invoice"] : [],
+        );
+        expect(result.changeSet.type.updates).toHaveLength(updates);
+      },
+    );
 
     const invoiceType = (gql?: TailorDBType["permissions"]["gql"]): TailorDBType => ({
       name: "Invoice",
@@ -1179,6 +1204,125 @@ describe("planTailorDB (service level)", () => {
       files: {},
     });
 
+    type PlanInvoiceOptions = {
+      local: TailorDBType;
+      remoteDescription?: string;
+      remotePermission?: TailorDBType;
+      forceApplyAll?: boolean;
+    };
+
+    async function planInvoice(options: PlanInvoiceOptions) {
+      const service = (type: TailorDBType) => {
+        const tailorDBService = createMockTailorDBService("test-tailordb");
+        Object.defineProperty(tailorDBService, "types", { value: { [type.name]: type } });
+        return tailorDBService;
+      };
+      const baseCtx = {
+        workspaceId,
+        applications: [],
+        owner: { kind: "application" as const, name: appName, id: undefined },
+        forRemoval: false,
+        config: mockConfig,
+        noSchemaCheck: true,
+      };
+      const desired = await planTailorDB({
+        ...baseCtx,
+        client: createMockClient([]),
+        application: createMockApplication([service(options.remotePermission ?? options.local)]),
+      });
+      const client = createRemoteTypeClient("test-tailordb", {
+        name: "Invoice",
+        description: options.remoteDescription ?? "Invoice table",
+        pluralForm: "invoices",
+        fields: {
+          code: {
+            type: "string",
+            required: true,
+            allowedValues: [],
+            description: "",
+            validate: [],
+            array: false,
+            index: false,
+            unique: false,
+            foreignKey: false,
+            vector: false,
+            fields: {},
+          },
+        },
+      });
+      const permission = desired.changeSet.gqlPermission.creates[0]?.request.permission;
+      client.listTailorDBGQLPermissions.mockResolvedValue({
+        permissions: permission ? [{ typeName: "Invoice", permission }] : [],
+        nextPageToken: "",
+      });
+      return planTailorDB({
+        ...baseCtx,
+        client,
+        application: createMockApplication([service(options.local)]),
+        forceApplyAll: options.forceApplyAll ?? true,
+      });
+    }
+
+    const gqlPolicy = (
+      actions: readonly ("read" | "update")[],
+      ...conditions: readonly (readonly unknown[])[]
+    ) => ({ conditions, actions, permit: "allow" }) as const;
+    const gqlPermissionOf = (...policies: readonly ReturnType<typeof gqlPolicy>[]) =>
+      invoiceType(policies as unknown as TailorDBType["permissions"]["gql"]);
+    const localGqlPermission = gqlPermissionOf(
+      gqlPolicy(["update"], tenantCondition, roleCondition),
+      gqlPolicy(["read"], studioCondition),
+    );
+
+    test.each([
+      {
+        remote: "its policies reversed",
+        remotePermission: gqlPermissionOf(
+          gqlPolicy(["read"], studioCondition),
+          gqlPolicy(["update"], tenantCondition, roleCondition),
+        ),
+        updates: 0,
+      },
+      {
+        remote: "a policy's conditions reversed",
+        remotePermission: gqlPermissionOf(
+          gqlPolicy(["update"], roleCondition, tenantCondition),
+          gqlPolicy(["read"], studioCondition),
+        ),
+        updates: 0,
+      },
+      {
+        remote: "its policies and their conditions reversed",
+        remotePermission: gqlPermissionOf(
+          gqlPolicy(["read"], studioCondition),
+          gqlPolicy(["update"], roleCondition, tenantCondition),
+        ),
+        updates: 0,
+      },
+      {
+        remote: "a condition value changed",
+        remotePermission: gqlPermissionOf(
+          gqlPolicy(["update"], tenantCondition, [{ user: "role" }, "eq", "STAFF"]),
+          gqlPolicy(["read"], studioCondition),
+        ),
+        updates: 1,
+      },
+    ])(
+      "plans $updates gqlPermission updates against a remote with $remote",
+      async ({ remotePermission, updates }) => {
+        const result = await planInvoice({
+          local: localGqlPermission,
+          remotePermission,
+          forceApplyAll: false,
+        });
+
+        expect(result.changeSet.gqlPermission.unchanged.map((entry) => entry.name)).toEqual(
+          updates === 0 ? ["Invoice"] : [],
+        );
+        expect(result.changeSet.gqlPermission.updates).toHaveLength(updates);
+      },
+    );
+
     describe("forceApplyAll markers", () => {
       const readPolicy = {
         conditions: [],
@@ -1186,65 +1330,6 @@ describe("planTailorDB (service level)", () => {
         permit: "allow",
         description: "Can read invoices",
       } as const;
-
-      type PlanInvoiceOptions = {
-        local: TailorDBType;
-        remoteDescription?: string;
-        remotePermission?: TailorDBType;
-        forceApplyAll?: boolean;
-      };
-
-      async function planInvoice(options: PlanInvoiceOptions) {
-        const service = (type: TailorDBType) => {
-          const tailorDBService = createMockTailorDBService("test-tailordb");
-          Object.defineProperty(tailorDBService, "types", { value: { [type.name]: type } });
-          return tailorDBService;
-        };
-        const baseCtx = {
-          workspaceId,
-          applications: [],
-          owner: { kind: "application" as const, name: appName, id: undefined },
-          forRemoval: false,
-          config: mockConfig,
-          noSchemaCheck: true,
-        };
-        const desired = await planTailorDB({
-          ...baseCtx,
-          client: createMockClient([]),
-          application: createMockApplication([service(options.remotePermission ?? options.local)]),
-        });
-        const client = createRemoteTypeClient("test-tailordb", {
-          name: "Invoice",
-          description: options.remoteDescription ?? "Invoice table",
-          pluralForm: "invoices",
-          fields: {
-            code: {
-              type: "string",
-              required: true,
-              allowedValues: [],
-              description: "",
-              validate: [],
-              array: false,
-              index: false,
-              unique: false,
-              foreignKey: false,
-              vector: false,
-              fields: {},
-            },
-          },
-        });
-        const permission = desired.changeSet.gqlPermission.creates[0]?.request.permission;
-        client.listTailorDBGQLPermissions.mockResolvedValue({
-          permissions: permission ? [{ typeName: "Invoice", permission }] : [],
-          nextPageToken: "",
-        });
-        return planTailorDB({
-          ...baseCtx,
-          client,
-          application: createMockApplication([service(options.local)]),
-          forceApplyAll: options.forceApplyAll ?? true,
-        });
-      }
 
       test("marks a type update that matches remote", async () => {
         const result = await planInvoice({ local: invoiceType() });
