@@ -11,6 +11,10 @@ const app = (value: object) => brandValue({ ...value }, "app-config");
 
 const RESOURCE_NAME_MESSAGE =
   "must be 3-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
+const APPLICATION_NAME_MESSAGE =
+  "must be 3-30 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
+const LABELLED_APPLICATION_NAME_MESSAGE =
+  "must start with a letter, as deploy labels the application's resources with the name";
 
 function issuesOf(value: unknown) {
   const result = parseConfigExport(value);
@@ -27,6 +31,19 @@ describe("parseConfigExport", () => {
     });
 
     expect(result.success).toBe(true);
+  });
+
+  test("accepts an application name starting with a digit outside defineConfig", () => {
+    const fromApp = parseConfigExport(app({ name: "1app" }));
+    const fromWorkspace = parseConfigExport(
+      workspace({
+        db: { "customer-db": { files: [] } },
+        apps: { "1app": { db: ["customer-db"] } },
+      }),
+    );
+
+    expect(fromApp.success).toBe(true);
+    expect(fromWorkspace.success).toBe(true);
   });
 
   test("parses an unbranded default export as a defineConfig config", () => {
@@ -408,6 +425,39 @@ describe("parseConfigExport", () => {
         ["db", "db"],
         ["resolver", "My_API"],
       ].map((path) => ({ path, message: RESOURCE_NAME_MESSAGE })),
+    },
+    {
+      name: "a camelCase application name in defineConfig",
+      value: { name: "myApp" },
+      issues: [{ path: ["name"], message: APPLICATION_NAME_MESSAGE }],
+    },
+    {
+      name: "an application name over 30 characters in defineConfig",
+      value: { name: "a".repeat(31) },
+      issues: [{ path: ["name"], message: APPLICATION_NAME_MESSAGE }],
+    },
+    {
+      name: "an application name breaking both rules in defineConfig, reported by the first",
+      value: { name: "1App" },
+      issues: [{ path: ["name"], message: APPLICATION_NAME_MESSAGE }],
+    },
+    {
+      name: "an application name starting with a digit in defineConfig",
+      value: { name: "1app" },
+      issues: [{ path: ["name"], message: LABELLED_APPLICATION_NAME_MESSAGE }],
+    },
+    {
+      name: "a camelCase application name in defineApp",
+      value: app({ name: "myApp" }),
+      issues: [{ path: ["name"], message: APPLICATION_NAME_MESSAGE }],
+    },
+    {
+      name: "a camelCase application name in defineWorkspace",
+      value: workspace({
+        db: { "customer-db": { files: [] } },
+        apps: { myApp: { db: ["customer-db"] } },
+      }),
+      issues: [{ path: ["apps", "myApp"], message: APPLICATION_NAME_MESSAGE }],
     },
   ])("rejects $name", ({ value, issues }) => {
     expect(issuesOf(value)).toEqual(issues);

@@ -39,22 +39,22 @@ describe("IdPUserAuthPolicySchema validation", () => {
     [
       "passwordMinLength below minimum (5)",
       { passwordMinLength: 5 },
-      "passwordMinLength must be between 6 and 30",
+      "passwordMinLength must be 0 (default) or between 6 and 30 (write 0 by omitting passwordMinLength)",
     ],
     [
       "passwordMinLength above maximum (31)",
       { passwordMinLength: 31 },
-      "passwordMinLength must be between 6 and 30",
+      "passwordMinLength must be 0 (default) or between 6 and 30 (write 0 by omitting passwordMinLength)",
     ],
     [
       "passwordMaxLength below minimum (5)",
       { passwordMaxLength: 5 },
-      "passwordMaxLength must be between 6 and 4096",
+      "passwordMaxLength must be 0 (default) or between 6 and 4096 (write 0 by omitting passwordMaxLength)",
     ],
     [
       "passwordMaxLength above maximum (4097)",
       { passwordMaxLength: 4097 },
-      "passwordMaxLength must be between 6 and 4096",
+      "passwordMaxLength must be 0 (default) or between 6 and 4096 (write 0 by omitting passwordMaxLength)",
     ],
     [
       "when passwordMinLength > passwordMaxLength",
@@ -116,33 +116,36 @@ describe("IdPUserAuthPolicySchema validation", () => {
 
   test.each([
     [
-      "the all-domains entry alongside a hostname",
-      ["*", "example.com"],
-      "allowedEmailDomains cannot contain other entries when * is set",
-    ],
-    [
       "a padded all-domains entry alongside a hostname",
       [" *", "example.com"],
-      "allowedEmailDomains cannot contain other entries when * is set",
+      "must be a hostname without a trailing dot, or * to allow all email domains",
     ],
     [
       "a wildcard subdomain",
       ["*.example.com"],
-      "must be a hostname, or * to allow all email domains",
+      "must be a hostname without a trailing dot, or * to allow all email domains",
     ],
-    ["a padded hostname", [" example.com "], "must be a hostname, or * to allow all email domains"],
-    ["a trailing dot", ["example.com."], "must be a hostname, or * to allow all email domains"],
+    [
+      "a padded hostname",
+      [" example.com "],
+      "must be a hostname without a trailing dot, or * to allow all email domains",
+    ],
+    [
+      "a trailing dot",
+      ["example.com."],
+      "must be a hostname without a trailing dot, or * to allow all email domains",
+    ],
     [
       "an email address",
       ["user@example.com"],
-      "must be a hostname, or * to allow all email domains",
+      "must be a hostname without a trailing dot, or * to allow all email domains",
     ],
     [
       "a label starting with a hyphen",
       ["-example.com"],
-      "must be a hostname, or * to allow all email domains",
+      "must be a hostname without a trailing dot, or * to allow all email domains",
     ],
-    ["a duplicated hostname", ["example.com", "example.com"], "entries must be unique"],
+    ["a duplicated hostname", ["example.com", "example.com"], "must contain unique items"],
     [
       "a hostname duplicated in another case",
       ["Example.com", "example.com"],
@@ -151,7 +154,7 @@ describe("IdPUserAuthPolicySchema validation", () => {
     [
       "101 entries",
       Array.from({ length: 101 }, (_, i) => `d${i}.example.com`),
-      "accepts at most 100 entries",
+      "must contain no more than 100 item(s)",
     ],
   ])("rejects allowedEmailDomains with %s", (_name, allowedEmailDomains, message) => {
     expect(() => IdPUserAuthPolicySchema.parse({ allowedEmailDomains })).toThrow(message);
@@ -166,7 +169,7 @@ describe("IdPUserAuthPolicySchema validation", () => {
 
       expect(result.success).toBe(false);
       expect(result.error?.issues.map((issue) => issue.message)).toContain(
-        `${flag} requires a non-empty allowedEmailDomains (["*"] to allow every domain)`,
+        `allowedEmailDomains must be set when ${flag} is true (["*"] to allow every domain)`,
       );
     },
   );
@@ -188,17 +191,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
     const policy = {
       useNonEmailIdentifier: true,
       allowedEmailDomains: ["*"],
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "allowedEmailDomains cannot be set when useNonEmailIdentifier is true",
-    );
-  });
-
-  test("rejects allowedEmailDomains when useNonEmailIdentifier is true", () => {
-    const policy = {
-      useNonEmailIdentifier: true,
-      allowedEmailDomains: ["example.com"],
     };
 
     expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
@@ -234,17 +226,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
     expect(result.allowGoogleOauth).toBe(false);
   });
 
-  test("rejects allowGoogleOauth when useNonEmailIdentifier is true", () => {
-    const policy = {
-      useNonEmailIdentifier: true,
-      allowGoogleOauth: true,
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "allowGoogleOauth cannot be set when useNonEmailIdentifier is true",
-    );
-  });
-
   test("accepts allowGoogleOauth false when useNonEmailIdentifier is true", () => {
     const policy = {
       useNonEmailIdentifier: true,
@@ -274,7 +255,7 @@ describe("IdPUserAuthPolicySchema validation", () => {
       };
 
       expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-        "allowGoogleOauth requires a non-empty allowedEmailDomains",
+        "allowedEmailDomains must be set when allowGoogleOauth is true",
       );
     },
   );
@@ -286,17 +267,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
 
     const result = IdPUserAuthPolicySchema.parse(policy);
     expect(result.allowMicrosoftOauth).toBe(false);
-  });
-
-  test("rejects allowMicrosoftOauth when useNonEmailIdentifier is true", () => {
-    const policy = {
-      useNonEmailIdentifier: true,
-      allowMicrosoftOauth: true,
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "allowMicrosoftOauth cannot be set when useNonEmailIdentifier is true",
-    );
   });
 
   test("accepts allowMicrosoftOauth false when useNonEmailIdentifier is true", () => {
@@ -338,12 +308,12 @@ describe("IdPUserAuthPolicySchema validation", () => {
     [
       "allowedEmailDomains is not set",
       { allowMicrosoftOauth: true },
-      "allowMicrosoftOauth requires a non-empty allowedEmailDomains",
+      "allowedEmailDomains must be set when allowMicrosoftOauth is true",
     ],
     [
       "allowedEmailDomains is empty",
       { allowMicrosoftOauth: true, allowedEmailDomains: [] },
-      "allowMicrosoftOauth requires a non-empty allowedEmailDomains",
+      "allowedEmailDomains must be set when allowMicrosoftOauth is true",
     ],
   ])("rejects allowMicrosoftOauth when %s", (_name, policy, message) => {
     expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(message);
@@ -386,19 +356,6 @@ describe("IdPUserAuthPolicySchema validation", () => {
   ])("rejects disablePasswordAuth when %s", (_name, policy) => {
     expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
       "disablePasswordAuth requires allowGoogleOauth or allowMicrosoftOauth to be enabled",
-    );
-  });
-
-  test("rejects disablePasswordAuth when allowSelfPasswordReset is true", () => {
-    const policy = {
-      disablePasswordAuth: true,
-      allowGoogleOauth: true,
-      allowedEmailDomains: ["example.com"],
-      allowSelfPasswordReset: true,
-    };
-
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "disablePasswordAuth cannot be used with allowSelfPasswordReset",
     );
   });
 
@@ -537,9 +494,7 @@ describe("IdPUserAuthPolicySchema validation", () => {
       mfaIssuer: "a".repeat(65),
     };
 
-    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow(
-      "mfaIssuer must be 64 characters or less",
-    );
+    expect(() => IdPUserAuthPolicySchema.parse(policy)).toThrow("must be at most 64 characters");
   });
 
   test("accepts mfaIssuer at exactly 64 characters", () => {
@@ -734,7 +689,7 @@ describe("IdPEmailConfigSchema validation", () => {
     ["passwordResetSubject", "passwordResetSubject" as const],
   ])("rejects %s exceeding 200 characters", (_name, field) => {
     expect(() => IdPEmailConfigSchema.parse({ [field]: "a".repeat(201) })).toThrow(
-      "200 characters or less",
+      "must be at most 200 characters",
     );
   });
 
@@ -797,7 +752,7 @@ describe("IdPSchema emailConfig tests", () => {
       },
     };
 
-    expect(() => IdPSchema.parse(config)).toThrow("200 characters or less");
+    expect(() => IdPSchema.parse(config)).toThrow("must be at most 200 characters");
   });
 });
 
@@ -1062,5 +1017,166 @@ describe("IdPSchema gqlOperations alias tests", () => {
     expect(result.gqlOperations?.create).toBe(false);
     expect(result.gqlOperations?.requestMfaSettingsUrl).toBe(true);
     expect(result.gqlOperations?.unenrollMfa).toBe(false);
+  });
+});
+
+describe("IdPUserAuthPolicySchema against the Platform's rules", () => {
+  const issuesOf = (policy: object) =>
+    IdPUserAuthPolicySchema.safeParse({ allowedEmailDomains: ["*"], ...policy }).error?.issues.map(
+      ({ path, message }) => ({ path, message }),
+    );
+
+  test.each([["123"], ["1.2.3.4"]])("rejects the email domain %s", (domain) => {
+    expect(issuesOf({ allowedEmailDomains: [domain] })).toEqual([
+      {
+        path: ["allowedEmailDomains", 0],
+        message: "must be a hostname without a trailing dot, or * to allow all email domains",
+      },
+    ]);
+  });
+
+  test.each([
+    [
+      "51 origins",
+      Array.from({ length: 51 }, (_, i) => `https://app${i}.example.com`),
+      { path: ["allowedReturnOrigins"], message: "must contain no more than 50 item(s)" },
+    ],
+    [
+      "a repeated origin",
+      ["https://app.example.com", "https://app.example.com"],
+      { path: ["allowedReturnOrigins"], message: "repeated value must contain unique items" },
+    ],
+    [
+      "an origin over 253 characters",
+      [`https://${"a".repeat(246)}.com`],
+      { path: ["allowedReturnOrigins", 0], message: "must be at most 253 characters" },
+    ],
+  ])("rejects allowedReturnOrigins with %s", (_name, allowedReturnOrigins, issue) => {
+    expect(issuesOf({ enableMfa: true, allowedReturnOrigins })).toEqual([issue]);
+  });
+
+  test("accepts a placeholder for each of two static websites", () => {
+    expect(
+      issuesOf({ enableMfa: true, allowedReturnOrigins: ["site-a:url", "site-b:url"] }),
+    ).toBeUndefined();
+  });
+
+  test.each([["passwordMinLength"], ["passwordMaxLength"]])(
+    "rejects a %s of 0, which the Platform turns into its default",
+    (key) => {
+      expect(issuesOf({ [key]: 0 })).toEqual([
+        { path: [key], message: `${key} must not be 0; omit it to use the default` },
+      ]);
+    },
+  );
+});
+
+describe("IdPUserAuthPolicySchema reports each policy rule at the setting it is about", () => {
+  const issue = (key: string, message: string) => ({ path: [key], message });
+  const allDomains = (flag: string) =>
+    `allowedEmailDomains must be set when ${flag} is true (["*"] to allow every domain)`;
+
+  test.each([
+    [
+      { allowedEmailDomains: ["*"], passwordMinLength: 20, passwordMaxLength: 10 },
+      [
+        issue(
+          "passwordMinLength",
+          "passwordMinLength must be less than or equal to passwordMaxLength",
+        ),
+      ],
+    ],
+    [
+      { useNonEmailIdentifier: true, allowedEmailDomains: ["example.com"] },
+      [
+        issue(
+          "allowedEmailDomains",
+          "allowedEmailDomains cannot be set when useNonEmailIdentifier is true",
+        ),
+      ],
+    ],
+    [
+      { allowedEmailDomains: ["*", "example.com"] },
+      [
+        issue(
+          "allowedEmailDomains",
+          "allowedEmailDomains cannot contain other entries when * is set",
+        ),
+      ],
+    ],
+    [
+      { useNonEmailIdentifier: true, allowGoogleOauth: true },
+      [
+        issue(
+          "allowGoogleOauth",
+          "allowGoogleOauth cannot be enabled when useNonEmailIdentifier is true",
+        ),
+        issue("allowGoogleOauth", allDomains("allowGoogleOauth")),
+      ],
+    ],
+    [{ allowGoogleOauth: true }, [issue("allowGoogleOauth", allDomains("allowGoogleOauth"))]],
+    [
+      { useNonEmailIdentifier: true, allowMicrosoftOauth: true },
+      [
+        issue(
+          "allowMicrosoftOauth",
+          "allowMicrosoftOauth cannot be enabled when useNonEmailIdentifier is true",
+        ),
+        issue(
+          "allowMicrosoftOauth",
+          "allowMicrosoftOauth requires disablePasswordAuth to be enabled",
+        ),
+        issue("allowMicrosoftOauth", allDomains("allowMicrosoftOauth")),
+      ],
+    ],
+    [
+      { allowedEmailDomains: ["*"], disablePasswordAuth: true },
+      [
+        issue(
+          "disablePasswordAuth",
+          "disablePasswordAuth requires allowGoogleOauth or allowMicrosoftOauth to be enabled",
+        ),
+      ],
+    ],
+    [
+      {
+        disablePasswordAuth: true,
+        allowGoogleOauth: true,
+        allowedEmailDomains: ["example.com"],
+        allowSelfPasswordReset: true,
+      },
+      [
+        issue(
+          "disablePasswordAuth",
+          "allowSelfPasswordReset cannot be enabled when disablePasswordAuth is true",
+        ),
+      ],
+    ],
+    [
+      { allowedEmailDomains: ["*"], requireMfa: true },
+      [issue("requireMfa", "requireMfa requires enableMfa to be enabled")],
+    ],
+    [
+      { allowedEmailDomains: ["*"], enableMfa: true },
+      [
+        issue(
+          "enableMfa",
+          "enableMfa requires allowedReturnOrigins to list at least one origin so /mfa/settings has a valid return target",
+        ),
+      ],
+    ],
+    [
+      { allowedEmailDomains: ["*"], passwordMinLength: -1 },
+      [
+        issue(
+          "passwordMinLength",
+          "passwordMinLength must be 0 (default) or between 6 and 30 (write 0 by omitting passwordMinLength)",
+        ),
+      ],
+    ],
+  ])("%o", (policy, issues) => {
+    const result = IdPUserAuthPolicySchema.safeParse(policy);
+
+    expect(result.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual(issues);
   });
 });

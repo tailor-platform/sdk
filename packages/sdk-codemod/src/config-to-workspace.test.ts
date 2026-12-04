@@ -2471,7 +2471,7 @@ describe("v3/config-to-workspace", () => {
         "",
         `const auth = defineAuth("${name}-auth", { userProfile: { type: user, usernameField: "email" } });`,
         "",
-        `export default defineConfig({ name: "${name}", auth, db: { "${name}-db": { files: ["./src/db.ts"] } } });`,
+        `export default defineConfig({ name: "${name}-app", auth, db: { "${name}-db": { files: ["./src/db.ts"] } } });`,
       ),
     });
     const project = createProject({
@@ -2485,7 +2485,7 @@ describe("v3/config-to-workspace", () => {
     expect(project.read("tailor.config.ts")).toContain(
       lines(
         'import { user } from "./apps/a/src/db";',
-        'import { user as bUser } from "./apps/b/src/db";',
+        'import { user as bAppUser } from "./apps/b/src/db";',
       ),
     );
     expect(findingsOf(result).filter(({ file }) => file === "tailor.config.ts")).toEqual([]);

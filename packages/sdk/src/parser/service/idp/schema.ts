@@ -1,13 +1,12 @@
+import { CreateIdPServiceRequestSchema } from "@tailor-platform/tailor-proto/idp_pb";
+import {
+  IdPClientSchema,
+  IdPEmailConfigSchema as IdPEmailConfigProtoSchema,
+} from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { z } from "zod";
-import {
-  resourceNameSchema,
-  STATIC_WEBSITE_ORIGIN_PLACEHOLDER_PATTERN,
-} from "#/parser/service/common";
-import {
-  ALL_EMAIL_DOMAINS,
-  allowedEmailDomainPattern,
-  containsAllEmailDomains,
-} from "#/parser/service/idp/email-domains";
+import { addRequestFieldIssues } from "#/parser/proto-rules";
+import { requestStringSchema, withPlaceholderOriginsStandIn } from "#/parser/service/common";
+import { ALL_EMAIL_DOMAINS, DEPLOY_REPORTED_RULE_IDS } from "#/parser/service/idp/email-domains";
 
 /**
  * Normalize IdPGqlOperationsConfig (alias or object) to IdPGqlOperations object.
@@ -73,7 +72,38 @@ export const IdPGqlOperationsSchema = z
 
 export const IdPLangSchema = z.enum(["en", "ja"]).describe("IdP UI language");
 
-const httpOriginPattern = /^https?:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?$/;
+const POLICY_RULE_KEYS: Readonly<Record<string, string>> = {
+  password_length_consistency: "passwordMinLength",
+  allowed_email_domains_requires_email_identifier: "allowedEmailDomains",
+  all_email_domains_is_exclusive: "allowedEmailDomains",
+  allow_google_oauth_requires_email_identifier: "allowGoogleOauth",
+  allow_google_oauth_requires_allowed_email_domains: "allowGoogleOauth",
+  allow_microsoft_oauth_requires_email_identifier: "allowMicrosoftOauth",
+  allow_microsoft_oauth_requires_disable_password_auth: "allowMicrosoftOauth",
+  allow_microsoft_oauth_requires_allowed_email_domains: "allowMicrosoftOauth",
+  disable_password_auth_requires_oauth: "disablePasswordAuth",
+  disable_password_auth_conflicts_with_self_password_reset: "disablePasswordAuth",
+  require_mfa_requires_enable_mfa: "requireMfa",
+  enable_mfa_requires_allowed_return_origins: "enableMfa",
+};
+
+const ALL_DOMAINS_HINT = `["${ALL_EMAIL_DOMAINS}"] to allow every domain`;
+
+const POLICY_RULE_HINTS: Readonly<Record<string, string>> = {
+  allow_google_oauth_requires_allowed_email_domains: ALL_DOMAINS_HINT,
+  allow_microsoft_oauth_requires_allowed_email_domains: ALL_DOMAINS_HINT,
+  password_min_length_range: "write 0 by omitting passwordMinLength",
+  password_max_length_range: "write 0 by omitting passwordMaxLength",
+};
+
+// The Platform turns 0 into its default length, so 0 is written by omitting the field.
+const passwordLengthSchema = (key: string) =>
+  z
+    .number()
+    .int()
+    .refine((length) => length !== 0, {
+      message: `${key} must not be 0; omit it to use the default`,
+    });
 
 export const IdPUserAuthPolicySchema = z
   .strictObject({
@@ -101,38 +131,19 @@ export const IdPUserAuthPolicySchema = z
       .boolean()
       .optional()
       .describe("Require numeric characters in passwords"),
-    passwordMinLength: z
-      .number()
-      .int()
-      .refine((val) => val >= 6 && val <= 30, {
-        message: "passwordMinLength must be between 6 and 30",
-      })
+    passwordMinLength: passwordLengthSchema("passwordMinLength")
       .optional()
       .describe("Minimum password length (6-30)"),
-    passwordMaxLength: z
-      .number()
-      .int()
-      .refine((val) => val >= 6 && val <= 4096, {
-        message: "passwordMaxLength must be between 6 and 4096",
-      })
+    passwordMaxLength: passwordLengthSchema("passwordMaxLength")
       .optional()
       .describe("Maximum password length (6-4096)"),
     allowedEmailDomains: z
-      .array(
-        z
-          .string()
-          .regex(
-            allowedEmailDomainPattern,
-            `must be a hostname, or ${ALL_EMAIL_DOMAINS} to allow all email domains`,
-          ),
+      .array(z.string())
+      // The Platform compares entries as written; entries differing only in case are still one domain.
+      .refine(
+        (domains) => new Set(domains.map((d) => d.toLowerCase())).size === new Set(domains).size,
+        { message: "allowedEmailDomains entries must be unique, compared case-insensitively" },
       )
-      .max(100, "allowedEmailDomains accepts at most 100 entries")
-      .refine((domains) => new Set(domains.map((d) => d.toLowerCase())).size === domains.length, {
-        message: "allowedEmailDomains entries must be unique, compared case-insensitively",
-      })
-      .refine((domains) => domains.length <= 1 || !containsAllEmailDomains(domains), {
-        message: `allowedEmailDomains cannot contain other entries when ${ALL_EMAIL_DOMAINS} is set`,
-      })
       .optional()
       .describe(
         `Restrict registration to these email domains. Required unless useNonEmailIdentifier is true. A lone ${ALL_EMAIL_DOMAINS} entry allows every domain`,
@@ -151,119 +162,35 @@ export const IdPUserAuthPolicySchema = z
         "Require TOTP MFA enrollment and challenge for password-authenticated users (requires enableMfa)",
       ),
     allowedReturnOrigins: z
-      .array(
-        z
-          .string()
-          .refine(
-            (origin) =>
-              httpOriginPattern.test(origin) ||
-              STATIC_WEBSITE_ORIGIN_PLACEHOLDER_PATTERN.test(origin),
-            'must be an http(s) origin like "https://app.example.com" (scheme + host + optional port, no path/query/fragment) or a static-website placeholder like "<name>:url"',
-          ),
-      )
+      .array(z.string())
       .optional()
       .describe(
-        "Application origins (scheme + host + optional port) allowed as MFA self-service return targets",
+        "Application origins (scheme + host + optional port), or static-website placeholders like `<name>:url`, allowed as MFA self-service return targets. At most 50, each listed once and at most 253 characters",
       ),
     mfaIssuer: z
       .string()
-      .max(64, "mfaIssuer must be 64 characters or less")
       .optional()
       .describe("Label shown next to the user account in authenticator apps"),
   })
-
-  .refine(
-    (data) =>
-      data.passwordMinLength === undefined ||
-      data.passwordMaxLength === undefined ||
-      data.passwordMinLength <= data.passwordMaxLength,
-    {
-      message: "passwordMinLength must be less than or equal to passwordMaxLength",
-      path: ["passwordMinLength"],
-    },
-  )
-  .refine(
-    (data) =>
-      !data.allowedEmailDomains ||
-      data.allowedEmailDomains.length === 0 ||
-      !data.useNonEmailIdentifier,
-    {
-      message: "allowedEmailDomains cannot be set when useNonEmailIdentifier is true",
-      path: ["allowedEmailDomains"],
-    },
-  )
-  .refine(
-    (data) =>
-      data.allowGoogleOauth === undefined ||
-      data.allowGoogleOauth === false ||
-      !data.useNonEmailIdentifier,
-    {
-      message: "allowGoogleOauth cannot be set when useNonEmailIdentifier is true",
-      path: ["allowGoogleOauth"],
-    },
-  )
-  .refine(
-    (data) =>
-      !data.allowGoogleOauth || (data.allowedEmailDomains && data.allowedEmailDomains.length > 0),
-    {
-      message: `allowGoogleOauth requires a non-empty allowedEmailDomains (["${ALL_EMAIL_DOMAINS}"] to allow every domain)`,
-      path: ["allowGoogleOauth"],
-    },
-  )
-  .refine((data) => !data.allowMicrosoftOauth || !data.useNonEmailIdentifier, {
-    message: "allowMicrosoftOauth cannot be set when useNonEmailIdentifier is true",
-    path: ["allowMicrosoftOauth"],
-  })
-  .refine(
-    (data) =>
-      !data.allowMicrosoftOauth ||
-      (data.allowedEmailDomains && data.allowedEmailDomains.length > 0),
-    {
-      message: `allowMicrosoftOauth requires a non-empty allowedEmailDomains (["${ALL_EMAIL_DOMAINS}"] to allow every domain)`,
-      path: ["allowMicrosoftOauth"],
-    },
-  )
-  .refine((data) => !data.allowMicrosoftOauth || data.disablePasswordAuth === true, {
-    message: "allowMicrosoftOauth requires disablePasswordAuth to be enabled",
-    path: ["allowMicrosoftOauth"],
-  })
-  .refine(
-    (data) =>
-      !data.disablePasswordAuth ||
-      data.allowGoogleOauth === true ||
-      data.allowMicrosoftOauth === true,
-    {
-      message: "disablePasswordAuth requires allowGoogleOauth or allowMicrosoftOauth to be enabled",
-      path: ["disablePasswordAuth"],
-    },
-  )
-  .refine((data) => !data.disablePasswordAuth || !data.allowSelfPasswordReset, {
-    message: "disablePasswordAuth cannot be used with allowSelfPasswordReset",
-    path: ["disablePasswordAuth"],
-  })
-  .refine((data) => !data.requireMfa || data.enableMfa === true, {
-    message: "requireMfa requires enableMfa to be enabled",
-    path: ["requireMfa"],
-  })
-  .refine(
-    (data) =>
-      !data.enableMfa || (data.allowedReturnOrigins && data.allowedReturnOrigins.length > 0),
-    {
-      message:
-        "enableMfa requires allowedReturnOrigins to list at least one origin so MFA self-service has a valid return target",
-      path: ["enableMfa"],
-    },
-  );
-
-const emailFieldSchema = z
-  .string()
-  .max(200, "must be 200 characters or less")
-  .regex(/^[^\r\n]*$/, "must not contain newline characters");
+  .superRefine((policy, ctx) => {
+    addRequestFieldIssues(ctx, policy, {
+      field: [CreateIdPServiceRequestSchema.field.userAuthPolicy],
+      toFieldValue: (value) => ({
+        ...value,
+        allowedReturnOrigins: withPlaceholderOriginsStandIn(value.allowedReturnOrigins ?? []),
+      }),
+      skip: (violation) => DEPLOY_REPORTED_RULE_IDS.has(violation.ruleId),
+      ruleKeys: POLICY_RULE_KEYS,
+      hints: POLICY_RULE_HINTS,
+    });
+  });
 
 export const IdPEmailConfigSchema = z
   .strictObject({
-    fromName: emailFieldSchema.optional().describe("Default sender display name for emails"),
-    passwordResetSubject: emailFieldSchema
+    fromName: requestStringSchema(IdPEmailConfigProtoSchema.field.fromName)
+      .optional()
+      .describe("Default sender display name for emails"),
+    passwordResetSubject: requestStringSchema(IdPEmailConfigProtoSchema.field.passwordResetSubject)
       .optional()
       .describe("Default subject for password reset emails"),
   })
@@ -337,14 +264,16 @@ export const IdPPermissionSchema = z
 
 export const IdPSchema = z
   .strictObject({
-    name: resourceNameSchema.describe(
+    name: requestStringSchema(CreateIdPServiceRequestSchema.field.namespaceName).describe(
       "IdP service name. Must be 3 to 63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit.",
     ),
     authorization: z
       .union([z.literal("insecure"), z.literal("loggedIn"), z.strictObject({ cel: z.string() })])
       .optional()
       .describe("Authorization mode for IdP API access"),
-    clients: z.array(resourceNameSchema).describe("OAuth2 client names that can use this IdP"),
+    clients: z
+      .array(requestStringSchema(IdPClientSchema.field.name))
+      .describe("OAuth2 client names that can use this IdP"),
     lang: IdPLangSchema.optional().describe("UI language for IdP pages"),
     userAuthPolicy: IdPUserAuthPolicySchema.transform((input) =>
       // transform input may be undefined before schema parse

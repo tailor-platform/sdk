@@ -3,7 +3,7 @@ import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import {
   type CreateIdPClientRequestSchema,
   type CreateIdPServiceRequestSchema,
-  type DeleteIdPClientRequestSchema,
+  DeleteIdPClientRequestSchema,
   type DeleteIdPServiceRequestSchema,
   UpdateIdPServiceRequestSchema,
 } from "@tailor-platform/tailor-proto/idp_pb";
@@ -29,7 +29,7 @@ import {
 import { CLIError, internalError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/shared/publish-events";
-import { resourceNameSchema } from "#/parser/service/common";
+import { requestFieldViolations } from "#/parser/proto-rules";
 import { ALL_EMAIL_DOMAINS, hasImplicitAllEmailDomains } from "#/parser/service/idp/email-domains";
 import {
   findLoggedInOnlyPermitRules,
@@ -556,7 +556,8 @@ async function planClients(
     });
   };
 
-  const isDeletableName = (name: string) => resourceNameSchema.safeParse(name).success;
+  const isDeletableName = (name: string) =>
+    requestFieldViolations([DeleteIdPClientRequestSchema.field.name], name).length === 0;
 
   const namespaces = [
     ...idps.map((idp) => ({ namespaceName: idp.name, clients: idp.clients, deleted: false })),

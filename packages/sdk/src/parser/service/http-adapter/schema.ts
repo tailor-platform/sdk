@@ -1,5 +1,6 @@
+import { HttpAdapterSchema } from "@tailor-platform/tailor-proto/http_adapter_resource_pb";
 import { z } from "zod";
-import { functionSchema, resourceNameSchema } from "../common";
+import { functionSchema, requestStringSchema } from "../common";
 
 const inputHandlersSchema = z
   .strictObject({
@@ -19,11 +20,12 @@ const inputHandlersSchema = z
   .describe("Per-method functions that transform HTTP requests to GraphQL requests");
 
 export const HttpAdapterConfigSchema = z.strictObject({
-  name: resourceNameSchema.describe("Unique adapter name within the domain"),
-  pathPattern: z
-    .string()
-    .min(1)
-    .describe("Path pattern with segment wildcards (trailing or single-segment)"),
+  name: requestStringSchema(HttpAdapterSchema.field.name).describe(
+    "Unique adapter name within the domain",
+  ),
+  pathPattern: requestStringSchema(HttpAdapterSchema.field.pathPattern).describe(
+    "Path pattern with segment wildcards (trailing or single-segment)",
+  ),
   enabled: z.boolean().default(true).describe("Whether the adapter is active"),
   priority: z
     .number()

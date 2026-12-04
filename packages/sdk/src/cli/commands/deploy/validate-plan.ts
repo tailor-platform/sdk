@@ -1,11 +1,5 @@
-import {
-  create,
-  createRegistry,
-  type DescMessage,
-  type MessageInitShape,
-} from "@bufbuild/protobuf";
-import { pathToString, usedTypes } from "@bufbuild/protobuf/reflect";
-import { createValidator, type Validator } from "@bufbuild/protovalidate";
+import { create, type DescMessage, type MessageInitShape } from "@bufbuild/protobuf";
+import { pathToString } from "@bufbuild/protobuf/reflect";
 import {
   CreateAIGatewayRequestSchema,
   UpdateAIGatewayRequestSchema,
@@ -85,8 +79,13 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_pb";
 import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
-import { STATIC_WEBSITE_ORIGIN_PLACEHOLDER_PATTERN } from "#/parser/service/common";
-import { ALL_EMAIL_DOMAINS, hasImplicitAllEmailDomains } from "#/parser/service/idp/email-domains";
+import { requestValidator } from "#/parser/proto-rules";
+import { withPlaceholderOriginsStandIn } from "#/parser/service/common";
+import {
+  ALL_EMAIL_DOMAINS,
+  DEPLOY_REPORTED_RULE_IDS,
+  hasImplicitAllEmailDomains,
+} from "#/parser/service/idp/email-domains";
 import { functionUploadInfoMessage } from "./function-registry";
 import { idpClientSecretName, idpClientVaultName } from "./idp";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
@@ -155,15 +154,11 @@ function withoutCors<Request extends { cors?: string[] | undefined }>(request: R
   return { ...request, cors: undefined };
 }
 
-const PLACEHOLDER_ORIGIN = "https://placeholder.invalid";
-
 type IdPServiceRequestInit = Pick<
   MessageInitShape<typeof CreateIdPServiceRequestSchema>,
   "userAuthPolicy"
 >;
 
-// `<name>:url` placeholders resolve at apply time; a dummy origin keeps the origin pattern and the
-// `enable_mfa` rule checking the rest of the request.
 function withPlaceholderOrigins<Request extends IdPServiceRequestInit>(request: Request): Request {
   const origins = request.userAuthPolicy?.allowedReturnOrigins;
   if (!origins?.length) {
@@ -173,9 +168,7 @@ function withPlaceholderOrigins<Request extends IdPServiceRequestInit>(request: 
     ...request,
     userAuthPolicy: {
       ...request.userAuthPolicy,
-      allowedReturnOrigins: origins.map((origin) =>
-        STATIC_WEBSITE_ORIGIN_PLACEHOLDER_PATTERN.test(origin) ? PLACEHOLDER_ORIGIN : origin,
-      ),
+      allowedReturnOrigins: withPlaceholderOriginsStandIn(origins),
     },
   };
 }
@@ -394,25 +387,6 @@ function violationLabel(resourceType: ManagedResourceType): string {
   return resourceType === "idp.client" ? `${label} secret` : label;
 }
 
-const validators = new Map<string, Validator>();
-
-// A validator's CEL environment snapshots its registry at construction, leaving types the
-// validator discovers later unresolvable in CEL. Message-level rules that name a
-// fully-qualified enum — AuthOAuth2Client's `browser_client_cannot_require_dpop` — then fail
-// with "unresolved attribute", so seed each schema's registry with its transitive types.
-function validatorFor(schema: DescMessage): Validator {
-  const cached = validators.get(schema.typeName);
-  if (cached) {
-    return cached;
-  }
-  const validator = createValidator({ registry: createRegistry(schema, ...usedTypes(schema)) });
-  validators.set(schema.typeName, validator);
-  return validator;
-}
-
-// Reported by idpEmailDomainViolations, which also covers a request without userAuthPolicy.
-const SDK_REPORTED_RULE_IDS: ReadonlySet<string> = new Set(["allowed_email_domains_required"]);
-
 type ValidateItemsParams = {
   application: string | undefined;
   results: PlanResults;
@@ -430,13 +404,11 @@ function validateItems(params: ValidateItemsParams): void {
     if (init === undefined) {
       continue;
     }
-    const result = validatorFor(check.schema).validate(
-      check.schema,
-      create(check.schema, init as never),
-    );
+    const result = requestValidator().validate(check.schema, create(check.schema, init as never));
     if (result.kind === "invalid") {
       for (const v of result.violations) {
-        if (SDK_REPORTED_RULE_IDS.has(v.ruleId)) {
+        // Reported by idpEmailDomainViolations, which also covers a request without userAuthPolicy.
+        if (DEPLOY_REPORTED_RULE_IDS.has(v.ruleId)) {
           continue;
         }
         violations.push({

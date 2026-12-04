@@ -59,7 +59,7 @@ The top-level keys declare the services the workspace owns:
 - `idp`: built-in IdPs, each keyed by the name passed to `defineIdp()`.
 - `staticWebsites`, `aiGateways`, `secrets`, `httpAdapter`, `buildOptions`, `defaultDateRepresentation`, and `maintenanceMode` take the same values as in [`defineConfig()`](./configuration.md). `httpAdapter` requires exactly one application; with several, `deploy` stops with `HTTP_ADAPTER_MULTIPLE_APPLICATIONS`.
 
-Each entry of `apps` is one application, keyed by its name. `db`, `resolver`, `auth`, and `idp` name the services its GraphQL API exposes (`auth` takes one name, the others a list, such as `idp: ["shop-idp"]`), and `cors`, `allowedIpAddresses`, `disableIntrospection`, and `metadata` are its own settings, as described in [Application Settings](./configuration.md#application-settings).
+Each entry of `apps` is one application, keyed by its name: 3 to 30 lowercase letters, digits, or hyphens, starting and ending with a letter or digit. `db`, `resolver`, `auth`, and `idp` name the services its GraphQL API exposes (`auth` takes one name, the others a list, such as `idp: ["shop-idp"]`), and `cors`, `allowedIpAddresses`, `disableIntrospection`, and `metadata` are its own settings, as described in [Application Settings](./configuration.md#application-settings).
 
 - A name the workspace does not declare is a type error. Loading the config also rejects it with `CONFIG_INVALID`.
 - An application lists at least one TailorDB namespace, resolver namespace, IdP, or Auth service.

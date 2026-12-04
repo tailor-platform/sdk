@@ -19,7 +19,15 @@ export function tsHookPreamble(): string {
         if (specifier.startsWith("#/")) {
           return next(new URL(specifier.slice(2) + ".ts", ${JSON.stringify(pathToFileURL(`${srcDir}/`).href)}).href, context);
         }
-        return next(specifier, context);
+        try {
+          return next(specifier, context);
+        } catch (error) {
+          // @tailor-platform/tailor-proto's sources import each other without extensions; the bundler resolves them.
+          if (error?.code === "ERR_MODULE_NOT_FOUND" && specifier.startsWith(".") && !specifier.endsWith(".js")) {
+            return next(specifier + ".js", context);
+          }
+          throw error;
+        }
       },
     });
   `;

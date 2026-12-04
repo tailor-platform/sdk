@@ -23,6 +23,7 @@ import {
   parseExecutionLabel,
   MAX_LABEL_LENGTH,
   handleOptionalToRequiredError,
+  parseMigrationHistoryId,
 } from "./types";
 
 describe("migration constants", () => {
@@ -163,6 +164,18 @@ describe("execution labels", () => {
     expect(parseExecutionLabel("e1234")).toBeNull();
     expect(parseExecutionLabel(executionIdToLabel(executionId).slice(1))).toBeNull();
     expect(parseExecutionLabel("e0190F3A27C1E7D4B9A6F1B2C3D4E5F60")).toBeNull();
+  });
+});
+
+describe("parseMigrationHistoryId", () => {
+  test.each([
+    ["h1a2b3", "h1a2b3"],
+    ["", null],
+    ["1abc", null],
+    ["H1a2", null],
+    [`h${"0".repeat(63)}`, null],
+  ])("%s → %s", (label, expected) => {
+    expect(parseMigrationHistoryId(label)).toBe(expected);
   });
 });
 

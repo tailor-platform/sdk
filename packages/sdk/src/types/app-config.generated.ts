@@ -5,7 +5,6 @@ export type LogLevelEnumInput = LogLevelEnum;
 
 export type AppConfigParsed = {
   id?: string | undefined;
-  name: string;
   env?:
     | {
         [x: string]:
@@ -68,6 +67,7 @@ export type AppConfigParsed = {
   aiGateways?: unknown;
   dbReplicationDestinations?: unknown;
   secrets?: unknown;
+  name: string;
 };
 export type AppConfigParsedInput = AppConfigParsed;
 

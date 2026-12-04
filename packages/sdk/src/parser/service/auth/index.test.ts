@@ -2,7 +2,12 @@ import { describe, expectTypeOf, expect, test } from "vitest";
 import { db } from "#/configure/services/tailordb/schema";
 import { t } from "#/configure/types/type";
 import { brandValue } from "#/utils/brand";
-import { AuthConfigSchema, AuthInvokerSchema, OAuth2ClientSchema } from "./schema";
+import {
+  AuthConfigSchema,
+  AuthInvokerSchema,
+  BuiltinIdPSchema,
+  OAuth2ClientSchema,
+} from "./schema";
 import type { AuthServiceInput } from "#/configure/services/auth/types";
 import type { TailorDBInstance } from "#/configure/services/tailordb/types";
 import type { OptionalKeysOf } from "type-fest";
@@ -194,6 +199,26 @@ describe("AuthConfigSchema machine user attribute normalization", () => {
     expect(result.machineUsers?.admin?.attributes).toBeUndefined();
   });
 
+  test("accepts any UUID the Platform accepts in a machine user's attributeList", () => {
+    const config = {
+      name: "my-auth",
+      userProfile: { type: userType, usernameField: "email" },
+      machineUsers: { admin: { attributeList: ["00000000-0000-0000-0000-000000000001"] } },
+    };
+
+    expect(AuthConfigSchema.safeParse(config).error?.issues).toBeUndefined();
+  });
+
+  test("rejects a machine user attributeList entry that is not a UUID", () => {
+    const config = {
+      name: "my-auth",
+      userProfile: { type: userType, usernameField: "email" },
+      machineUsers: { admin: { attributeList: ["not-a-uuid"] } },
+    };
+
+    expect(AuthConfigSchema.safeParse(config).success).toBe(false);
+  });
+
   test("accepts TailorDB fields as machineUserAttributes", () => {
     const result = AuthConfigSchema.safeParse({
       name: "my-auth",
@@ -244,46 +269,38 @@ describe("OAuth2ClientSchema validation", () => {
   );
 
   test.each([
-    ["access", "accessTokenLifetimeSeconds", 59, /Minimum access token lifetime is 60 seconds/],
-    ["access", "accessTokenLifetimeSeconds", 86401, /Maximum access token lifetime is 1 day/],
-    ["refresh", "refreshTokenLifetimeSeconds", 59, /Minimum refresh token lifetime is 60 seconds/],
-    [
-      "refresh",
-      "refreshTokenLifetimeSeconds",
-      7776001,
-      /Maximum refresh token lifetime is 90 days/,
-    ],
-    [
-      "refresh idle",
-      "refreshTokenIdleLifetimeSeconds",
-      59,
-      /Minimum refresh token idle lifetime is 60 seconds/,
-    ],
-    [
-      "refresh idle",
-      "refreshTokenIdleLifetimeSeconds",
-      2592001,
-      /Maximum refresh token idle lifetime is 30 days/,
-    ],
-  ] as const)("rejects %s token lifetime out of bounds (%s = %d)", (_kind, field, value, error) => {
-    const invalidClient = {
+    ["access", "accessTokenLifetimeSeconds", 0, 86400],
+    ["access", "accessTokenLifetimeSeconds", 59, 86400],
+    ["access", "accessTokenLifetimeSeconds", 86401, 86400],
+    ["refresh", "refreshTokenLifetimeSeconds", 0, 7776000],
+    ["refresh", "refreshTokenLifetimeSeconds", 59, 7776000],
+    ["refresh", "refreshTokenLifetimeSeconds", 7776001, 7776000],
+    ["refresh idle", "refreshTokenIdleLifetimeSeconds", 59, 2592000],
+    ["refresh idle", "refreshTokenIdleLifetimeSeconds", 2592001, 2592000],
+  ] as const)("rejects %s token lifetime out of bounds (%s = %d)", (_kind, field, value, max) => {
+    const result = OAuth2ClientSchema.safeParse({
       redirectURIs: ["https://example.com/callback"],
       [field]: value,
-    };
+    });
 
-    expect(() => OAuth2ClientSchema.parse(invalidClient)).toThrow(error);
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: [field],
+        message: `must be greater than or equal to 60s and less than or equal to ${max}s`,
+      }),
+    );
   });
 
   test.each([
     [
       "the idle lifetime",
       { refreshTokenLifetimeSeconds: 7776000, refreshTokenIdleLifetimeSeconds: 2592001 },
-      "Maximum refresh token idle lifetime is 30 days (2592000 seconds)",
+      "must be greater than or equal to 60s and less than or equal to 2592000s",
     ],
     [
       "the refresh token lifetime",
       { refreshTokenLifetimeSeconds: 7776001, refreshTokenIdleLifetimeSeconds: 2592000 },
-      "Maximum refresh token lifetime is 90 days (7776000 seconds)",
+      "must be greater than or equal to 60s and less than or equal to 7776000s",
     ],
   ])("reports only the bound error when %s is out of bounds", (_name, lifetimes, message) => {
     const result = OAuth2ClientSchema.safeParse({
@@ -326,28 +343,13 @@ describe("OAuth2ClientSchema validation", () => {
 
   test.each([
     [
-      "a refresh token lifetime above 7 days without an idle lifetime",
-      { refreshTokenLifetimeSeconds: 604801 },
-      /refreshTokenLifetimeSeconds above 7 days \(604800 seconds\) requires refreshTokenIdleLifetimeSeconds/,
-    ],
-    [
       "an idle lifetime above the refresh token lifetime",
       { refreshTokenLifetimeSeconds: 7200, refreshTokenIdleLifetimeSeconds: 86400 },
       /must be less than or equal to refreshTokenLifetimeSeconds/,
     ],
     [
-      "an idle lifetime above the default refresh token lifetime",
-      { refreshTokenIdleLifetimeSeconds: 604801 },
-      /must be less than or equal to refreshTokenLifetimeSeconds/,
-    ],
-    [
       "an idle lifetime below the access token lifetime",
       { accessTokenLifetimeSeconds: 7200, refreshTokenIdleLifetimeSeconds: 3600 },
-      /must be greater than or equal to accessTokenLifetimeSeconds/,
-    ],
-    [
-      "an idle lifetime below the default access token lifetime",
-      { refreshTokenIdleLifetimeSeconds: 3600 },
       /must be greater than or equal to accessTokenLifetimeSeconds/,
     ],
   ])("rejects %s", (_label, lifetimes, error) => {
@@ -608,5 +610,64 @@ describe("AuthInvokerSchema", () => {
     { namespace: "other-auth", machineUserName: "" },
   ])("rejects the object form $namespace / $machineUserName", (invoker) => {
     expect(AuthInvokerSchema.safeParse(invoker).success).toBe(false);
+  });
+});
+
+describe("OAuth2ClientSchema reports each client rule at the setting it is about", () => {
+  test.each([
+    [
+      { clientType: "browser", requireDpop: true },
+      { path: ["requireDpop"], message: "requireDpop cannot be set to true for browser clients" },
+    ],
+    [
+      { refreshTokenLifetimeSeconds: 604801 },
+      {
+        path: ["refreshTokenIdleLifetimeSeconds"],
+        message:
+          "refreshTokenLifetimeSeconds above 7 days requires refreshTokenIdleLifetimeSeconds",
+      },
+    ],
+    [
+      { refreshTokenIdleLifetimeSeconds: 604801 },
+      {
+        path: ["refreshTokenIdleLifetimeSeconds"],
+        message:
+          "refreshTokenIdleLifetimeSeconds must be less than or equal to refreshTokenLifetimeSeconds (604800 seconds when not set)",
+      },
+    ],
+    [
+      { refreshTokenIdleLifetimeSeconds: 3600 },
+      {
+        path: ["refreshTokenIdleLifetimeSeconds"],
+        message:
+          "refreshTokenIdleLifetimeSeconds must be greater than or equal to accessTokenLifetimeSeconds (86400 seconds when not set)",
+      },
+    ],
+  ])("%o", (client, issue) => {
+    const result = OAuth2ClientSchema.safeParse({
+      redirectURIs: ["https://example.com/callback"],
+      ...client,
+    });
+
+    expect(result.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual([issue]);
+  });
+});
+
+describe("BuiltinIdPSchema", () => {
+  test("rejects a client name the IdP cannot look up", () => {
+    const result = BuiltinIdPSchema.safeParse({
+      name: "corp-idp",
+      kind: "BuiltInIdP",
+      namespace: "corp-idp",
+      clientName: "Web_Client",
+    });
+
+    expect(result.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual([
+      {
+        path: ["clientName"],
+        message:
+          "must be 3-63 lowercase letters, digits, or hyphens, starting and ending with a letter or digit",
+      },
+    ]);
   });
 });

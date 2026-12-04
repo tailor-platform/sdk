@@ -321,17 +321,19 @@ describe("loadConfig", () => {
   });
 
   test("reports an invalid default export as CONFIG_INVALID", async () => {
-    const configPath = writeConfig(`export default { name: "" };`);
+    const configPath = writeConfig(`export default { name: "myApp" };`);
+    const applicationName =
+      "must be 3-30 lowercase letters, digits, or hyphens, starting and ending with a letter or digit";
 
     const error = await rejectionOf(loadConfig(configPath));
 
     expect(error).toMatchObject({
       code: "CONFIG_INVALID",
-      message: `Invalid Tailor config:\n  - name: 'name' must be a non-empty string.`,
+      message: `Invalid Tailor config:\n  - name: ${applicationName}`,
       context: {
         file: configPath,
         exportName: "default",
-        issues: [{ path: ["name"], message: "'name' must be a non-empty string." }],
+        issues: [{ path: ["name"], message: applicationName }],
       },
     });
   });

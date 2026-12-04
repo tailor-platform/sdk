@@ -1,5 +1,18 @@
+import { CreateApplicationRequestSchema } from "@tailor-platform/tailor-proto/application_pb";
+import { SubgraphSchema } from "@tailor-platform/tailor-proto/application_resource_pb";
+import { ListAuthIDPConfigsRequestSchema } from "@tailor-platform/tailor-proto/auth_pb";
+import { SetMetadataRequestSchema } from "@tailor-platform/tailor-proto/metadata_pb";
+import { CreatePipelineServiceRequestSchema } from "@tailor-platform/tailor-proto/pipeline_pb";
+import { CreateTailorDBServiceRequestSchema } from "@tailor-platform/tailor-proto/tailordb_pb";
 import { z } from "zod";
-import { resourceNameSchema } from "#/parser/service/common";
+import {
+  addRequestFieldIssues,
+  describeViolation,
+  requestFieldViolations,
+  type RequestFieldPath,
+  withRequestFieldRules,
+} from "#/parser/proto-rules";
+import { requestStringSchema } from "#/parser/service/common";
 import { isForbiddenGlobal } from "#/utils/node-builtins";
 import { LOG_LEVELS } from "./log-level";
 
@@ -20,25 +33,24 @@ const envEntrySchema = z.union([
 
 export const LogLevelSchema = z.enum(LOG_LEVELS);
 
-const METADATA_KEY_PATTERN = /^[a-z][a-z0-9_-]{0,62}$/;
-const METADATA_VALUE_PATTERN = /^$|^[a-z][a-z0-9_-]{0,62}$/;
 const RESERVED_METADATA_KEY_PREFIX = "sdk-";
 
-const metadataValueSchema = z.string().regex(METADATA_VALUE_PATTERN, {
-  message: `'metadata' values must match ${METADATA_VALUE_PATTERN.source}.`,
-});
+const LABELS: RequestFieldPath = [SetMetadataRequestSchema.field.labels];
 
 // A key schema on `z.record` reports a generic "Invalid key in record", so the
-// keys are checked here to name the offending key and the constraint.
-const metadataSchema = z.record(z.string(), metadataValueSchema).superRefine((metadata, ctx) => {
-  for (const key of Object.keys(metadata)) {
-    if (!METADATA_KEY_PATTERN.test(key)) {
+// keys are checked here to name the offending key and the constraint. Each entry
+// is checked alone: the label count limit is left to the Platform.
+const metadataSchema = z.record(z.string(), z.string()).superRefine((metadata, ctx) => {
+  for (const [key, value] of Object.entries(metadata)) {
+    const violations = requestFieldViolations(LABELS, { [key]: value });
+    for (const violation of violations) {
       ctx.addIssue({
         code: "custom",
         path: [key],
-        message: `'metadata' keys must match ${METADATA_KEY_PATTERN.source}.`,
+        message: `'metadata' ${violation.forKey ? "key" : "value"} ${describeViolation(violation)}`,
       });
-    } else if (key.startsWith(RESERVED_METADATA_KEY_PREFIX)) {
+    }
+    if (!violations.some(({ forKey }) => forKey) && key.startsWith(RESERVED_METADATA_KEY_PREFIX)) {
       ctx.addIssue({
         code: "custom",
         path: [key],
@@ -91,9 +103,28 @@ const envSchema = z.record(z.string(), envEntrySchema);
 
 const serviceRecordSchema = z.record(z.string(), z.unknown());
 
+const APPLICATION_NAME: RequestFieldPath = [CreateApplicationRequestSchema.field.applicationName];
+
+const applicationNameSchema = withRequestFieldRules(z.string(), APPLICATION_NAME);
+
+// A defineConfig() application owns its resources, and deploy looks them up and labels them by its name.
+const labelledApplicationNameSchema = applicationNameSchema.superRefine((name, ctx) => {
+  if (requestFieldViolations(APPLICATION_NAME, name).length > 0) {
+    return;
+  }
+  // Past the application name rule, a label value only adds that the name starts with a letter.
+  if (requestFieldViolations(LABELS, { name }).length > 0) {
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "must start with a letter, as deploy labels the application's resources with the name",
+    });
+  }
+});
+
 const appConfigObjectSchema = z.strictObject({
   id: z.uuid({ message: "'id' must be a UUID." }).optional(),
-  name: z.string().min(1, { message: "'name' must be a non-empty string." }),
+  name: applicationNameSchema,
   env: envSchema.optional(),
   cors: z.array(z.string()).optional(),
   allowedIpAddresses: z.array(z.string()).optional(),
@@ -141,19 +172,21 @@ const appConfigObjectSchema = z.strictObject({
  * label-compatible prefix is added at the metadata boundary, so user-facing
  * configs only need to carry a UUID.
  */
-export const AppConfigSchema = appConfigObjectSchema.superRefine((config, ctx) => {
-  checkNamespaceNames(config, ctx);
-  checkExternalServiceNames(config, ctx);
-  for (const field of MOVED_TO_BUILD_OPTIONS) {
-    if (config[field] !== undefined && config.buildOptions?.[field] !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: [field],
-        message: `'${field}' is set both at the top level and in 'buildOptions.${field}'. Keep only 'buildOptions.${field}'.`,
-      });
+export const AppConfigSchema = appConfigObjectSchema
+  .extend({ name: labelledApplicationNameSchema })
+  .superRefine((config, ctx) => {
+    checkNamespaceNames(config, ctx);
+    checkExternalServiceNames(config, ctx);
+    for (const field of MOVED_TO_BUILD_OPTIONS) {
+      if (config[field] !== undefined && config.buildOptions?.[field] !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [field],
+          message: `'${field}' is set both at the top level and in 'buildOptions.${field}'. Keep only 'buildOptions.${field}'.`,
+        });
+      }
     }
-  }
-});
+  });
 
 const EXTERNAL_MESSAGE =
   "'external' is only accepted by defineConfig(). Declare the service in this config instead.";
@@ -166,8 +199,21 @@ function entriesOf(value: unknown): [string, unknown][] {
   return isRecord(value) ? Object.entries(value) : [];
 }
 
-function checkResourceName(name: unknown, path: PropertyKey[], ctx: z.RefinementCtx): void {
-  for (const issue of resourceNameSchema.safeParse(name).error?.issues ?? []) {
+const NAMESPACE_NAME_SCHEMAS = {
+  db: requestStringSchema(CreateTailorDBServiceRequestSchema.field.namespaceName),
+  resolver: requestStringSchema(CreatePipelineServiceRequestSchema.field.namespaceName),
+  // An external service is only read and exposed: its name reaches no create request.
+  externalAuth: requestStringSchema(ListAuthIDPConfigsRequestSchema.field.namespaceName),
+  externalIdp: requestStringSchema(SubgraphSchema.field.serviceNamespace),
+};
+
+function checkName(
+  name: unknown,
+  schema: z.ZodString,
+  path: PropertyKey[],
+  ctx: z.RefinementCtx,
+): void {
+  for (const issue of schema.safeParse(name).error?.issues ?? []) {
     ctx.addIssue({ code: "custom", path, message: issue.message });
   }
 }
@@ -182,22 +228,24 @@ interface ServiceEntries {
 function checkNamespaceNames(config: ServiceEntries, ctx: z.RefinementCtx): void {
   for (const service of ["db", "resolver"] as const) {
     for (const [namespace] of entriesOf(config[service])) {
-      checkResourceName(namespace, [service, namespace], ctx);
+      checkName(namespace, NAMESPACE_NAME_SCHEMAS[service], [service, namespace], ctx);
     }
   }
 }
 
 function checkExternalServiceNames(config: ServiceEntries, ctx: z.RefinementCtx): void {
-  const checkExternal = (entry: unknown, path: PropertyKey[]) => {
+  const checkExternal = (entry: unknown, schema: z.ZodString, path: PropertyKey[]) => {
     if (isRecord(entry) && entry.external === true) {
-      checkResourceName(entry.name, [...path, "name"], ctx);
+      checkName(entry.name, schema, [...path, "name"], ctx);
     }
   };
-  checkExternal(config.auth, ["auth"]);
+  checkExternal(config.auth, NAMESPACE_NAME_SCHEMAS.externalAuth, ["auth"]);
   if (Array.isArray(config.idp)) {
-    config.idp.forEach((entry, index) => checkExternal(entry, ["idp", index]));
+    config.idp.forEach((entry, index) =>
+      checkExternal(entry, NAMESPACE_NAME_SCHEMAS.externalIdp, ["idp", index]),
+    );
   } else {
-    checkExternal(config.idp, ["idp"]);
+    checkExternal(config.idp, NAMESPACE_NAME_SCHEMAS.externalIdp, ["idp"]);
   }
 }
 
@@ -364,6 +412,7 @@ export const WorkspaceConfigSchema = appConfigObjectSchema
       idp: new Set(Object.keys(config.idp ?? {})),
     };
     for (const [appName, app] of Object.entries(config.apps)) {
+      addRequestFieldIssues(ctx, appName, { field: APPLICATION_NAME, at: ["apps", appName] });
       const checkListed = (service: "db" | "resolver" | "idp") => {
         for (const [index, name] of (app[service] ?? []).entries()) {
           if (!declared[service].has(name)) {
