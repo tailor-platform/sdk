@@ -1,7 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { makeTempDir, tempDir, tempDirForTest } from "./temp-dir";
+import {
+  makeTempDir,
+  removeTempDir,
+  tempDir,
+  tempDirForTest,
+  type TempDirOptions,
+} from "./temp-dir";
 
 function symlinkedDir(): Disposable & { readonly realDir: string; readonly linkDir: string } {
   const realDir = makeTempDir("shared-real-dir-");
@@ -12,7 +18,7 @@ function symlinkedDir(): Disposable & { readonly realDir: string; readonly linkD
     linkDir,
     [Symbol.dispose]() {
       fs.unlinkSync(linkDir);
-      fs.rmSync(realDir, { recursive: true, force: true });
+      removeTempDir(realDir);
     },
   };
 }
@@ -20,22 +26,31 @@ function symlinkedDir(): Disposable & { readonly realDir: string; readonly linkD
 describe.each([
   {
     name: "makeTempDir",
-    allocate: (prefix: string) => {
-      const dir = makeTempDir(prefix);
-      onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+    allocate: (prefix: string, options?: TempDirOptions) => {
+      const dir = makeTempDir(prefix, options);
+      onTestFinished(() => removeTempDir(dir));
       return dir;
     },
   },
   {
     name: "tempDir",
-    allocate: (prefix: string) => {
-      const tmp = tempDir(prefix);
+    allocate: (prefix: string, options?: TempDirOptions) => {
+      const tmp = tempDir(prefix, options);
       onTestFinished(() => tmp[Symbol.dispose]());
       return tmp.dir;
     },
   },
   { name: "tempDirForTest", allocate: tempDirForTest },
 ])("$name", ({ allocate }) => {
+  test("returns the real path of a new directory under a symlinked parent", () => {
+    using parent = symlinkedDir();
+
+    const dir = allocate("shared-temp-dir-", { parent: parent.linkDir });
+
+    expect(path.dirname(dir)).toBe(parent.realDir);
+    expect(fs.statSync(dir).isDirectory()).toBe(true);
+  });
+
   test("returns the real path of a new directory when the OS temp directory is a symlink", () => {
     using parent = symlinkedDir();
     for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, parent.linkDir);
