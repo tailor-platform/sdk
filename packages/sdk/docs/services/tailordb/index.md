@@ -771,10 +771,12 @@ db.table("User", {
     delete: [[{ user: "role" }, "=", "admin"]],
   })
   .gqlPermission([
-    { conditions: [[{ user: "role" }, "=", "admin"]], actions: "all" },
-    { conditions: [[{ user: "role" }, "=", "user"]], actions: ["read"] },
+    { conditions: [[{ user: "role" }, "=", "admin"]], actions: "all", permit: true },
+    { conditions: [[{ user: "role" }, "=", "user"]], actions: ["read"], permit: true },
   ]);
 ```
+
+A `.gqlPermission()` policy grants its actions only with `permit: true`. A policy without `permit` denies them to every user its conditions match, even one another policy allows, and `generate`/`deploy` only warn about it.
 
 A condition on `{ user: "_loggedIn" }` alone admits every logged-in user. The [`no-unconditional-permit`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unconditional-permit-warning) lint rule reports a `.gqlPermission()` policy that lets every logged-in user write records when the `.permission()` of the same definition leaves those writes open too. It also reports such a policy in an exported constant, since other files may use it.
 
