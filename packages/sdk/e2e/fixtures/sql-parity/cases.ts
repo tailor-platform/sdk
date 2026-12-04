@@ -223,6 +223,11 @@ export const CASES = {
     platform: "accepts",
     run: (db) => db.selectFrom("Line").select("qty").where("grp", "is", null).execute(),
   },
+  whereIsNotNull: {
+    platform: "accepts",
+    run: (db) =>
+      db.selectFrom("Line").select("qty").where("grp", "is not", null).orderBy("qty").execute(),
+  },
   whereBetween: {
     platform: "accepts",
     run: (db) =>
@@ -413,6 +418,174 @@ export const CASES = {
   isDistinctFrom: {
     platform: "rejects",
     run: (db) => raw(db, sql`select qty from "Line" where grp is distinct from 'a' order by qty`),
+  },
+  castColumn: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty::float8 as v from "Line" order by qty`),
+  },
+  isTrue: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" where (qty = 1) is true order by qty`),
+  },
+  isFalse: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" where (qty = 1) is false order by qty`),
+  },
+  isNotTrue: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" where (qty = 1) is not true order by qty`),
+  },
+  isNotDistinctFrom: {
+    platform: "rejects",
+    run: (db) =>
+      raw(db, sql`select qty from "Line" where grp is not distinct from 'a' order by qty`),
+  },
+  conflictConstraint: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .insertInto("Line")
+        .values(ROWS[0]!)
+        .onConflict((oc) => oc.constraint("Line_pkey").doNothing())
+        .returning("qty")
+        .execute(),
+  },
+  orderByArithmetic: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .orderBy((eb) => eb("qty", "+", eb.lit(1)))
+        .execute(),
+  },
+  selectListValue: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select((eb) => eb.val(1).as("v"))
+        .orderBy("qty")
+        .execute(),
+  },
+  selectListAggregateParameter: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select((eb) => eb.fn.sum(eb("qty", "*", 2)).as("v"))
+        .execute(),
+  },
+  havingAggregateParameter: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("grp")
+        .groupBy("grp")
+        .having((eb) => eb.fn.sum(eb("qty", "*", 2)), ">", 1)
+        .orderBy("grp")
+        .execute(),
+  },
+  returningParameter: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .updateTable("Line")
+        .set({ grp: "a" })
+        .where("id", "=", FIRST_ID)
+        .returning((eb) => eb("qty", "*", 2).as("d"))
+        .execute(),
+  },
+  selectListLiteral: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select((eb) => eb("qty", "+", eb.lit(1)).as("v"))
+        .orderBy("qty")
+        .execute(),
+  },
+  orderByAlias: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select((eb) => ["grp", eb.fn.countAll().as("n")])
+        .groupBy("grp")
+        .orderBy("n", "desc")
+        .orderBy("grp")
+        .execute(),
+  },
+  havingAggregate: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("grp")
+        .groupBy("grp")
+        .having((eb) => eb.fn.count("id"), ">=", 1)
+        .orderBy("grp")
+        .execute(),
+  },
+  havingAggregateLiteral: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("grp")
+        .groupBy("grp")
+        .having((eb) => eb.fn.sum(eb("qty", "*", eb.lit(2))), ">", 1)
+        .orderBy("grp")
+        .execute(),
+  },
+  updateSetArithmetic: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .updateTable("Line")
+        .set((eb) => ({ qty: eb("qty", "+", 0) }))
+        .where("id", "=", FIRST_ID)
+        .returning("qty")
+        .execute(),
+  },
+  returningLiteral: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .updateTable("Line")
+        .set({ grp: "a" })
+        .where("id", "=", FIRST_ID)
+        .returning((eb) => eb("qty", "*", eb.lit(2)).as("d"))
+        .execute(),
+  },
+  rowValueComparison: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .where((eb) => eb(eb.refTuple("grp", "id"), ">", eb.tuple("a", FIRST_ID)))
+        .orderBy("grp")
+        .orderBy("id")
+        .execute(),
+  },
+  rowValueIn: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" where (qty, grp) in ((1, 'a')) order by qty`),
+  },
+  keysetOr: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .where((eb) =>
+          eb.or([eb("grp", ">", "a"), eb.and([eb("grp", "=", "a"), eb("id", ">", FIRST_ID)])]),
+        )
+        .orderBy("grp")
+        .orderBy("id")
+        .execute(),
   },
 } satisfies Record<string, Case>;
 

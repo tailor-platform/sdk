@@ -1,5 +1,6 @@
 import {
   functionConstruct,
+  isAggregateFunction,
   isSupportedFunction,
   type SqlValueKind,
   UNSUPPORTED_SQL,
@@ -53,6 +54,25 @@ const NULLS_METHODS: ReadonlySet<string> = new Set(["nullsFirst", "nullsLast"]);
 const REFERENCE_FUNCTIONS: ReadonlySet<string> = new Set(["ref", "table"]);
 // `sql` methods whose result Kysely inlines as SQL text; the same names elsewhere are values.
 const SQL_TEXT_METHODS: ReadonlySet<string> = new Set(["id", "join", "raw"]);
+const SELECT_LIST_METHODS: ReadonlySet<string> = new Set(["returning", "select"]);
+const ARITHMETIC_OPERATORS: ReadonlySet<string> = new Set(["+", "-", "*", "/"]);
+const IS_OTHER_OPERATORS: ReadonlySet<string> = new Set([
+  "is distinct from",
+  "is not distinct from",
+]);
+const CONFLICT_ACTIONS: ReadonlySet<string> = new Set(["doNothing", "doUpdateSet"]);
+const CONFLICT_TARGETS: ReadonlySet<string> = new Set(["column", "columns", "expression"]);
+const TUPLE_METHODS: ReadonlySet<string> = new Set(["refTuple", "tuple"]);
+// Methods of Kysely's `fn` module and the SQL function each calls.
+const FN_METHOD_FUNCTIONS: ReadonlyMap<string, string> = new Map([
+  ["avg", "avg"],
+  ["coalesce", "coalesce"],
+  ["count", "count"],
+  ["countAll", "count"],
+  ["max", "max"],
+  ["min", "min"],
+  ["sum", "sum"],
+]);
 
 function identifierName(node: AstNode | null | undefined): string | null {
   const value = unwrapExpression(node);
@@ -72,10 +92,17 @@ function interpolationKind(
 ): SqlValueKind {
   const value = resolveValue(context, node);
   if (value?.type === "TaggedTemplateExpression") return "sql";
+  if (value?.type === "ConditionalExpression") {
+    const kind = interpolationKind(context, imports, value.consequent);
+    return interpolationKind(context, imports, value.alternate) === kind ? kind : "parameter";
+  }
   if (value?.type !== "CallExpression") return "parameter";
   const name = calleeName(value) ?? "";
   if (name === "lit") return "literal";
   if (REFERENCE_FUNCTIONS.has(name)) return "sql";
+  const fnCall = name === "distinct" ? unwrapExpression(callReceiver(value)) : value;
+  if (fnCall?.type === "CallExpression" && calledFunction(fnCall) !== null) return "sql";
+  if (arithmeticOperands(context, value) !== null) return "sql";
   return SQL_TEXT_METHODS.has(name) && imports.importedAs(callReceiver(value), "sql")
     ? "sql"
     : "parameter";
@@ -94,9 +121,11 @@ function rawSqlConstruct(
     .join("");
   return unsupportedSqlConstruct(text, {
     placeholderKind: (index) => interpolationKind(context, imports, expressions[index - 1]),
-    unclausedVectorPlacement: () => {
+    unclausedPlacement: () => {
       if (receivingQueryMethod(context, template) === null) return "outsideQuery";
-      return nearestReceivingMethod(template) === "orderBy" ? "orderBy" : "elsewhere";
+      const method = nearestReceivingMethod(template) ?? "";
+      if (method === "orderBy") return "orderBy";
+      return SELECT_LIST_METHODS.has(method) ? "selectList" : "elsewhere";
     },
   });
 }
@@ -158,9 +187,153 @@ function callbackParameterMethod(
 function calledFunction(call: AstCallExpression): string | null {
   const name = calleeName(call);
   if (name === "fn") return staticString(call.arguments[0]);
-  if (name !== "coalesce") return null;
+  const called = FN_METHOD_FUNCTIONS.get(name ?? "");
+  if (called === undefined) return null;
   const owner = unwrapExpression(callReceiver(call));
-  return (identifierName(owner) ?? memberName(owner)) === "fn" ? name : null;
+  return (identifierName(owner) ?? memberName(owner)) === "fn" ? called : null;
+}
+
+function isAggregateCall(node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  if (value?.type !== "CallExpression") return false;
+  const called = calledFunction(value);
+  return called !== null && isAggregateFunction(called);
+}
+
+/** Whether a name is a function's parameter, as a Kysely callback's expression builder is. */
+function isCallbackParameter(context: Rule.RuleContext, node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  if (value?.type !== "Identifier") return false;
+  return findVariable(context.sourceCode, value)?.defs[0]?.type === "Parameter";
+}
+
+/** The operands of `eb(left, op, right)` or `eb.parens(...)` with an arithmetic `op`. */
+function arithmeticOperands(
+  context: Rule.RuleContext,
+  call: AstCallExpression,
+): [AstNode | undefined, AstNode | undefined] | null {
+  const [left, operator, right] = call.arguments;
+  if (!ARITHMETIC_OPERATORS.has(staticString(operator) ?? "")) return null;
+  const builder = methodName(call) === "parens" ? callReceiver(call) : call.callee;
+  return isCallbackParameter(context, builder) ? [left, right] : null;
+}
+
+/** Whether a call's callee is a global, such as `Number` or `Math.max`. */
+function callsGlobal(context: Rule.RuleContext, call: AstCallExpression): boolean {
+  let root = unwrapExpression(call.callee);
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  if (root?.type !== "Identifier") return false;
+  return (findVariable(context.sourceCode, root)?.defs.length ?? 0) === 0;
+}
+
+/** Whether Kysely binds an operand as a parameter: a JavaScript value, not an expression. */
+function bindsParameter(context: Rule.RuleContext, node: AstNode | null | undefined): boolean {
+  const value = resolveValue(context, node);
+  switch (value?.type) {
+    case "ArrowFunctionExpression":
+    case "FunctionExpression":
+    case "TaggedTemplateExpression":
+      return false;
+    case "CallExpression":
+      return callsGlobal(context, value);
+    case "ConditionalExpression":
+      return bindsParameter(context, value.consequent) || bindsParameter(context, value.alternate);
+    case "LogicalExpression":
+      return bindsParameter(context, value.left) || bindsParameter(context, value.right);
+    default:
+      return true;
+  }
+}
+
+/** Whether a call is on an expression builder, or on a name destructured from one. */
+function callsExpressionBuilder(context: Rule.RuleContext, call: AstCallExpression): boolean {
+  return isCallbackParameter(context, callReceiver(call) ?? call.callee);
+}
+
+/** Whether a call is `val()` on an expression builder, destructured from one, or on `sql`. */
+function isValueCall(
+  context: Rule.RuleContext,
+  imports: ImportTracker,
+  call: AstCallExpression,
+): boolean {
+  if (calleeName(call) !== "val") return false;
+  return callsExpressionBuilder(context, call) || imports.importedAs(callReceiver(call), "sql");
+}
+
+/** Where TailorDB reads a node as a scalar expression: in the select list or an aggregate. */
+function scalarPosition(
+  context: Rule.RuleContext,
+  node: AstNode,
+): "selectList" | "aggregateArgument" | null {
+  for (const call of receivingCalls(node)) {
+    if (isAggregateCall(call)) {
+      return receivingQueryMethod(context, call) === null ? null : "aggregateArgument";
+    }
+    if (arithmeticOperands(context, call) !== null) continue;
+    return SELECT_LIST_METHODS.has(methodName(call) ?? "") && isInQuery(context, call)
+      ? "selectList"
+      : null;
+  }
+  return null;
+}
+
+function isInQuery(context: Rule.RuleContext, call: AstCallExpression): boolean {
+  return receivingQueryMethod(context, call) !== null || startsQuery(queryMethods(context, call));
+}
+
+/** Whether a comparison puts anything but `NULL` after `IS`. */
+function isOtherComparison(call: AstCallExpression): boolean {
+  const operator = staticString(call.arguments[1]) ?? "";
+  if (IS_OTHER_OPERATORS.has(operator)) return true;
+  const right = unwrapExpression(call.arguments[2]);
+  return (
+    (operator === "is" || operator === "is not") &&
+    right?.type === "Literal" &&
+    typeof right.value === "boolean"
+  );
+}
+
+/** Whether an `onConflict` callback's action names no target column. */
+function lacksConflictTarget(context: Rule.RuleContext, call: AstCallExpression): boolean {
+  const chain = chainCalls(call, (node) => node);
+  const first = chain.at(-1) ?? call;
+  return (
+    callbackParameterMethod(context, first) === "onConflict" &&
+    !chain.some((entry) => CONFLICT_TARGETS.has(methodName(entry) ?? ""))
+  );
+}
+
+/** A construct TailorDB rejects in the clause a builder call sits in. */
+function clauseConstruct(
+  context: Rule.RuleContext,
+  imports: ImportTracker,
+  call: AstCallExpression,
+): string | null {
+  const operands = arithmeticOperands(context, call);
+  if ((operands !== null || isAggregateCall(call)) && nearestReceivingMethod(call) === "orderBy") {
+    return receivingQueryMethod(context, call) === null ? null : UNSUPPORTED_SQL.orderBy;
+  }
+  if (operands !== null) {
+    const position = scalarPosition(context, call);
+    if (position === "selectList" && operands.some(isAggregateCall)) {
+      return UNSUPPORTED_SQL.aggregateExpression;
+    }
+    if (position !== null && bindsParameter(context, operands[1])) {
+      return UNSUPPORTED_SQL.scalarParameter;
+    }
+  }
+  if (isValueCall(context, imports, call) && scalarPosition(context, call) !== null) {
+    return UNSUPPORTED_SQL.scalarParameter;
+  }
+  const method = methodName(call) ?? "";
+  if (method === "over" && isInQuery(context, call)) {
+    return functionConstruct("over");
+  }
+  if (isOtherComparison(call) && isInQuery(context, call)) return UNSUPPORTED_SQL.isOther;
+  if (CONFLICT_ACTIONS.has(method) && lacksConflictTarget(context, call)) {
+    return UNSUPPORTED_SQL.conflictTarget;
+  }
+  return null;
 }
 
 /** Whether `node` is `<builder>.val(...)` on the expression builder named `builder`. */
@@ -203,7 +376,11 @@ function isVectorMisuse(call: AstCallExpression, called: string): boolean {
   );
 }
 
-function builderConstruct(context: Rule.RuleContext, call: AstCallExpression): string | null {
+function builderConstruct(
+  context: Rule.RuleContext,
+  imports: ImportTracker,
+  call: AstCallExpression,
+): string | null {
   const called = calledFunction(call);
   if (called?.toLowerCase() === VECTOR_FUNCTION) {
     if (receivingQueryMethod(context, call) === null) return null;
@@ -212,10 +389,15 @@ function builderConstruct(context: Rule.RuleContext, call: AstCallExpression): s
   if (called !== null && !isSupportedFunction(called)) {
     return receivingQueryMethod(context, call) === null ? null : functionConstruct(called);
   }
+  if (TUPLE_METHODS.has(calleeName(call) ?? "") && callsExpressionBuilder(context, call)) {
+    return receivingQueryMethod(context, call) === null ? null : UNSUPPORTED_SQL.rowValue;
+  }
   const expression = expressionConstruct(call);
   if (expression !== null) {
     return receivingQueryMethod(context, call) === null ? null : expression;
   }
+  const clause = clauseConstruct(context, imports, call);
+  if (clause !== null) return clause;
   const method = methodName(call);
   if (method === null) return null;
   if (method === "using" && queryMethods(context, call).includes("deleteFrom")) {
@@ -291,7 +473,7 @@ const rule = {
       TaggedTemplateExpression: (node) => templates.push(node),
       "Program:exit"() {
         for (const call of calls) {
-          const construct = builderConstruct(context, call);
+          const construct = builderConstruct(context, imports, call);
           if (construct !== null) {
             const callee = unwrapExpression(call.callee);
             report(callee?.type === "MemberExpression" ? callee.property : call, construct);
