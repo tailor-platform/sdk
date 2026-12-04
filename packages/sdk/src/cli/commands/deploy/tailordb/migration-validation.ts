@@ -421,12 +421,10 @@ export async function validateAndDetectMigrations(
         logger.error("Schema changes detected that are not in migration files:");
         logger.log(formatMigrationCheckResults(migrationResults));
         logger.newline();
-        const suggestion = `Run ${formatMigrationGenerateHint(config.path)} to create migration files.`;
-        logger.info(suggestion);
         throw CLIError({
           code: "MIGRATION_SCHEMA_CHECK_FAILED",
           message: "Schema migration check failed",
-          suggestion,
+          suggestion: `Run ${formatMigrationGenerateHint(config.path)} to create migration files.`,
         });
       }
 

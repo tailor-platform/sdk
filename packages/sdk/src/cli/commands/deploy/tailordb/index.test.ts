@@ -3122,15 +3122,13 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(stderr.output).toContain("already be at migration 0005");
   });
 
-  test("skips only the schema checks for a checkpoint in the local migration history (--no-schema-check)", async () => {
+  test("stops with MIGRATION_SCHEMA_CHECK_FAILED suggesting only migration generate, and --no-schema-check skips only the schema checks for a checkpoint in the local migration history", async () => {
     const planResult = makePlanResult(true);
     planResult.context.tailorDBInputs = [
       { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
     ];
     const { client } = createMigrationClient({ "sdk-migration": "m0000" });
     using stderr = captureStderr();
-    const generate =
-      /Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create/;
 
     await expect(
       runValidation(client, {
@@ -3143,7 +3141,6 @@ describe("applyTailorDB migration label reconciliation", () => {
         /^Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create migration files\.$/,
       ),
     });
-    expect(stderr.output).toMatch(generate);
     expect(stderr.output).not.toContain("--no-schema-check");
     const result = await runValidation(client, planResult);
 
