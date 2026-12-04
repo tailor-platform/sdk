@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { bundleAuthHooks } from "./bundler";
 import type * as pkgTypes from "pkg-types";
@@ -17,16 +17,6 @@ vi.mock("pkg-types", async (importOriginal) => {
 });
 
 describe("bundleAuthHooks", () => {
-  let tmpDir: string | undefined;
-
-  aroundEach(async (runTest) => {
-    await runTest();
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   function writeConfig(
     source = `
 const handler = async ({ claims, idpConfigName, env }) => {
@@ -38,7 +28,7 @@ export default {
 };
 `,
   ): string {
-    tmpDir = makeTempDir("auth-bundler-test-");
+    const tmpDir = tempDirForTest("auth-bundler-test-");
     const configFile = path.join(tmpDir, "tailor.config.ts");
     fs.writeFileSync(configFile, source);
     return configFile;
@@ -280,24 +270,22 @@ export default {
 
   test("uses the passed baseDir rather than deriving one from the config file's own directory", async () => {
     const configFile = writeConfig();
-    const baseDir = makeTempDir("auth-bundler-basedir-");
-    try {
-      await bundleAuthHooks({
-        configPath: configFile,
-        authName: "my-auth",
-        baseDir,
-      });
+    using tmp = tempDir("auth-bundler-basedir-");
+    const baseDir = tmp.dir;
+    await bundleAuthHooks({
+      configPath: configFile,
+      authName: "my-auth",
+      baseDir,
+    });
 
-      expect(resolveTSConfig).toHaveBeenCalledWith(baseDir);
-    } finally {
-      fs.rmSync(baseDir, { recursive: true, force: true });
-    }
+    expect(resolveTSConfig).toHaveBeenCalledWith(baseDir);
   });
 });
 
 describe("bundleAuthHooks date default", () => {
   test("folds the configured date default into the hook bundle", async () => {
-    const tmpDir = makeTempDir("auth-date-default-");
+    using tmp = tempDir("auth-date-default-");
+    const tmpDir = tmp.dir;
     const configFile = path.join(tmpDir, "tailor.config.ts");
     fs.writeFileSync(
       configFile,
@@ -306,16 +294,12 @@ const handler = async () => globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_DAT
 export default { auth: { hooks: { beforeLogin: { handler } } } };
 `,
     );
-    try {
-      const bundled = await bundleAuthHooks({
-        configPath: configFile,
-        authName: "my-auth",
-        baseDir: tmpDir,
-        dateDefault: "temporal",
-      });
-      expect(bundled.get("auth-hook--my-auth--before-login")).toMatch(/["'`]temporal["'`]/);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    const bundled = await bundleAuthHooks({
+      configPath: configFile,
+      authName: "my-auth",
+      baseDir: tmpDir,
+      dateDefault: "temporal",
+    });
+    expect(bundled.get("auth-hook--my-auth--before-login")).toMatch(/["'`]temporal["'`]/);
   });
 });

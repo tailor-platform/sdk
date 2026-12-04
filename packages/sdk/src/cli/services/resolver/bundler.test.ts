@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -8,6 +7,7 @@ import { createCacheStore } from "#/cli/cache/store";
 import { type ProjectSourcesFilter } from "#/cli/shared/sourcemap-sources";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
 import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { bundleResolvers } from "./bundler";
 import type * as pkgTypes from "pkg-types";
@@ -274,31 +274,28 @@ describe("bundleResolvers", () => {
 
   test("resolves tsconfig relative to baseDir, not process.cwd()", async () => {
     using _tmp = tempCwd("sdk-bundler-tsconfig-");
-    const otherDir = fs.mkdtempSync(path.join(os.tmpdir(), "sdk-bundler-tsconfig-other-"));
-    try {
-      writeSdkDependency(otherDir);
-      const resolverDir = path.join(otherDir, "src/backend/tsconfig-test/resolver");
-      fs.mkdirSync(resolverDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(resolverDir, "resolver.ts"),
-        `export default {\n` +
-          `  operation: "query",\n` +
-          `  name: "tsconfig_resolver",\n` +
-          `  body: async () => 1,\n` +
-          `  output: { type: "integer", metadata: {}, fields: {} },\n` +
-          `};\n`,
-      );
+    using tmp = tempDir("sdk-bundler-tsconfig-other-");
+    const otherDir = tmp.dir;
+    writeSdkDependency(otherDir);
+    const resolverDir = path.join(otherDir, "src/backend/tsconfig-test/resolver");
+    fs.mkdirSync(resolverDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(resolverDir, "resolver.ts"),
+      `export default {\n` +
+        `  operation: "query",\n` +
+        `  name: "tsconfig_resolver",\n` +
+        `  body: async () => 1,\n` +
+        `  output: { type: "integer", metadata: {}, fields: {} },\n` +
+        `};\n`,
+    );
 
-      await bundleResolvers({
-        namespace: "tsconfig-test",
-        files: fs.globSync(path.resolve(otherDir, "./src/backend/tsconfig-test/resolver/*.ts")),
-        baseDir: otherDir,
-      });
+    await bundleResolvers({
+      namespace: "tsconfig-test",
+      files: fs.globSync(path.resolve(otherDir, "./src/backend/tsconfig-test/resolver/*.ts")),
+      baseDir: otherDir,
+    });
 
-      expect(resolveTSConfig).toHaveBeenCalledWith(otherDir);
-    } finally {
-      fs.rmSync(otherDir, { recursive: true, force: true });
-    }
+    expect(resolveTSConfig).toHaveBeenCalledWith(otherDir);
   });
 
   test("rebuilds a cached resolver when its imported project's tsconfig paths change", async () => {

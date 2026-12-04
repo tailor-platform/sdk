@@ -24,6 +24,7 @@ export {
 export {
   type TailorPrincipal,
   type Attributes,
+  // oxlint-disable-next-line typescript/no-deprecated -- Stays exported until its removal in v3.
   type AttributeList,
   type Env,
 } from "#/runtime/types";

@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -15,6 +14,7 @@ import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { sweepBeforeRun } from "#/cli/shared/workflow-run-sweep";
 import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
@@ -98,7 +98,8 @@ describe("function run --json", () => {
   let client: ReturnType<typeof createClient>;
 
   aroundEach(async (runTest) => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "function-run-json-test-"));
+    using tmp = tempDir("function-run-json-test-");
+    const tmpDir = tmp.dir;
     scriptPath = path.join(tmpDir, "fn.js");
     fs.writeFileSync(scriptPath, "export default async function main() { return { ok: true }; }");
     tsScriptPath = path.join(tmpDir, "fix.ts");
@@ -140,7 +141,6 @@ describe("function run --json", () => {
     vi.mocked(sweepBeforeRun).mockReset();
     await runTest();
     vi.restoreAllMocks();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("emits only a parseable JSON result to stdout", async () => {

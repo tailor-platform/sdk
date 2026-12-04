@@ -1,20 +1,14 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { generatePluginExecutorFiles } from "./plugin-executor-generator";
 import type { PluginExecutorInfoExtended } from "#/plugin/manager";
 
 describe("generatePluginExecutorFiles", () => {
-  const tempDirs: string[] = [];
-
   afterEach(() => {
     vi.restoreAllMocks();
-    for (const tempDir of tempDirs) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
-    tempDirs.length = 0;
   });
 
   function auditExecutor(namespace: string, name = `${namespace}-customer-audit`) {
@@ -36,8 +30,7 @@ describe("generatePluginExecutorFiles", () => {
   }
 
   function outputDir(): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-executor-generator-"));
-    tempDirs.push(dir);
+    const dir = tempDirForTest("plugin-executor-generator-");
     vi.spyOn(logger, "log").mockImplementation(() => {});
     return dir;
   }

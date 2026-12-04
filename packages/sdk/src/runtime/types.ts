@@ -8,17 +8,15 @@
 // Users can extend these via: declare module "@tailor-platform/sdk" { interface Attributes { ... } }
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface Attributes {}
-export interface AttributeList {
-  __tuple?: []; // Marker for tuple type
-}
+/**
+ * @deprecated since NEXT_RELEASE — nothing reads it: `TailorPrincipal["attributeList"]` is `string[]`. codemod: none (only a generated `tailor.d.ts` augments it, and `tailor generate` rewrites that file without it)
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface AttributeList {}
 
 export type InferredAttributes = keyof Attributes extends never
   ? Record<string, string | string[] | boolean | boolean[] | undefined>
   : Attributes;
-
-type InferredAttributeList = AttributeList["__tuple"] extends []
-  ? string[]
-  : AttributeList["__tuple"];
 
 /** Represents a user or machine user principal in the Tailor Platform. */
 export type TailorPrincipal = {
@@ -31,7 +29,7 @@ export type TailorPrincipal = {
   /** A map of the principal's attributes. */
   attributes: InferredAttributes;
   /** A list of the principal's attribute IDs. */
-  attributeList: InferredAttributeList;
+  attributeList: string[];
 };
 
 // Interface for module augmentation

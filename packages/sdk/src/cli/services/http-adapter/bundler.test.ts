@@ -1,27 +1,17 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { errorToJson } from "#/cli/shared/error-json";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { bundleHttpAdapters } from "./bundler";
 
 const nodeRequire = createRequire(import.meta.url);
 const graphqlWebModule = nodeRequire.resolve("@0no-co/graphql.web");
 
 describe("bundleHttpAdapters", () => {
-  let tmpDir: string | undefined;
-
-  aroundEach(async (runTest) => {
-    await runTest();
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   function writeAdapterFiles(files: Record<string, string>): string {
-    tmpDir = makeTempDir("http-adapter-bundle-");
+    const tmpDir = tempDirForTest("http-adapter-bundle-");
     for (const [name, content] of Object.entries(files)) {
       fs.writeFileSync(path.join(tmpDir, name), content);
     }
@@ -123,7 +113,8 @@ export default createHttpAdapter({
   });
 
   test("passes through nullish input handler results", async () => {
-    tmpDir = makeTempDir("http-adapter-bundle-");
+    using tmp = tempDir("http-adapter-bundle-");
+    const tmpDir = tmp.dir;
     const sourceFile = path.join(tmpDir, "adapter.ts");
     fs.writeFileSync(
       sourceFile,

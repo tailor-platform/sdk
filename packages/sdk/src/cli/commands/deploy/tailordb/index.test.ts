@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
@@ -37,6 +36,7 @@ import {
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { applicationOwner, resourceTrn, sdkNameLabelKey } from "../label";
 import { tailorDBPlanResultContext } from "../test-helpers/plan-results";
@@ -1512,7 +1512,8 @@ describe("planTailorDB (service level)", () => {
     let migrationsDir: string;
 
     aroundEach(async (runTest) => {
-      migrationsDir = fs.mkdtempSync(path.join(os.tmpdir(), "plan-migrations-"));
+      using tmp = tempDir("plan-migrations-");
+      migrationsDir = tmp.dir;
       fs.mkdirSync(path.join(migrationsDir, "0000"));
       fs.writeFileSync(
         path.join(migrationsDir, "0000", "schema.json"),
@@ -1523,11 +1524,7 @@ describe("planTailorDB (service level)", () => {
           types: {},
         }),
       );
-      try {
-        await runTest();
-      } finally {
-        fs.rmSync(migrationsDir, { recursive: true, force: true });
-      }
+      await runTest();
     });
 
     test("fails at plan time when a breaking migration is missing its script", async () => {
@@ -2680,7 +2677,8 @@ describe("applyTailorDB migration label reconciliation", () => {
   let configPath: string;
 
   aroundEach(async (runTest) => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "applyTailorDB-migration-"));
+    using tmp = tempDir("applyTailorDB-migration-");
+    tmpDir = tmp.dir;
     configPath = path.join(tmpDir, "tailor.config.ts");
     // Working tree latest migration = 0 (only baseline schema.json under 0000/)
     const baselineDir = path.join(tmpDir, "0000");
@@ -2695,11 +2693,6 @@ describe("applyTailorDB migration label reconciliation", () => {
       }),
     );
     await runTest();
-    try {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    } catch {
-      // ignore
-    }
   });
 
   function makePlanResult(noSchemaCheck = false): Awaited<ReturnType<typeof planTailorDB>> {

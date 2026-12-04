@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -727,7 +726,8 @@ describe("isPgliteAvailable", () => {
   });
 
   test("is false outside any project", () => {
-    expect(isPgliteAvailable(fs.mkdtempSync(path.join(os.tmpdir(), "no-pglite-")))).toBe(false);
+    using tmp = tempDir("no-pglite-");
+    expect(isPgliteAvailable(tmp.dir)).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { ensureConfigId, removeConfigId, warnMissingAppId } from "./config-id-injector";
 
 vi.mock("#/cli/shared/logger", async (importOriginal) => ({
@@ -66,16 +66,16 @@ export default defineConfig(config);
 ];
 
 describe("ensureConfigId", () => {
-  let tempDir: string;
+  let dir: string;
 
   aroundEach(async (runTest) => {
-    tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "config-id-injector-"));
+    using tmp = tempDir("config-id-injector-");
+    dir = tmp.dir;
     await runTest();
-    await fs.promises.rm(tempDir, { recursive: true, force: true });
   });
 
   async function writeConfig(source: string): Promise<string> {
-    const filePath = path.join(tempDir, "tailor.config.ts");
+    const filePath = path.join(dir, "tailor.config.ts");
     await fs.promises.writeFile(filePath, source, "utf-8");
     return filePath;
   }
@@ -234,16 +234,16 @@ describe("warnMissingAppId", () => {
 });
 
 describe("removeConfigId", () => {
-  let tempDir: string;
+  let dir: string;
 
   aroundEach(async (runTest) => {
-    tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "config-id-remove-"));
+    using tmp = tempDir("config-id-remove-");
+    dir = tmp.dir;
     await runTest();
-    await fs.promises.rm(tempDir, { recursive: true, force: true });
   });
 
   async function writeConfig(source: string): Promise<string> {
-    const filePath = path.join(tempDir, "tailor.config.ts");
+    const filePath = path.join(dir, "tailor.config.ts");
     await fs.promises.writeFile(filePath, source, "utf-8");
     return filePath;
   }

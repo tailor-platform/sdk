@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 const mocks = vi.hoisted(() => ({
   ensureConfigIdForDeploy: vi.fn(),
@@ -94,33 +94,30 @@ describe("multi-config deploy preflight", () => {
   });
 
   test("resolves the app id from a governing lock instead of preparing the config", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "deploy-lock-"));
-    try {
-      const lockedId = "22222222-2222-4222-8222-222222222222";
-      fs.mkdirSync(path.join(root, ".github"));
-      fs.writeFileSync(
-        path.join(root, ".github/tailor.lock"),
-        JSON.stringify({ version: 2, targets: [], appIds: { "tailor.config.ts": lockedId } }),
-      );
-      const configPath = path.join(root, "tailor.config.ts");
-      fs.writeFileSync(configPath, "");
-      mocks.loadConfig.mockResolvedValue({
-        config: { id: undefined, name: "app", path: configPath },
-        plugins: [],
-      });
+    using tmp = tempDir("deploy-lock-");
+    const root = tmp.dir;
+    const lockedId = "22222222-2222-4222-8222-222222222222";
+    fs.mkdirSync(path.join(root, ".github"));
+    fs.writeFileSync(
+      path.join(root, ".github/tailor.lock"),
+      JSON.stringify({ version: 2, targets: [], appIds: { "tailor.config.ts": lockedId } }),
+    );
+    const configPath = path.join(root, "tailor.config.ts");
+    fs.writeFileSync(configPath, "");
+    mocks.loadConfig.mockResolvedValue({
+      config: { id: undefined, name: "app", path: configPath },
+      plugins: [],
+    });
 
-      const [loaded] = await loadDeployConfigs({
-        configPaths: [configPath],
-        dryRun: true,
-        buildOnly: false,
-      });
+    const [loaded] = await loadDeployConfigs({
+      configPaths: [configPath],
+      dryRun: true,
+      buildOnly: false,
+    });
 
-      expect(loaded).toMatchObject({ kind: "config", config: { id: lockedId } });
-      expect(mocks.ensureConfigIdForDeploy).not.toHaveBeenCalled();
-      expect(mocks.warnMissingAppId).not.toHaveBeenCalled();
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    expect(loaded).toMatchObject({ kind: "config", config: { id: lockedId } });
+    expect(mocks.ensureConfigIdForDeploy).not.toHaveBeenCalled();
+    expect(mocks.warnMissingAppId).not.toHaveBeenCalled();
   });
 
   test("rejects incomplete preloaded config batches", async () => {

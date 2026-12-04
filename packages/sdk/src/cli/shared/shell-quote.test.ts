@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { aroundAll, describe, expect, test, vi } from "vitest";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { formatShellCommandLines, type ShellCommandLines } from "./shell-quote";
 
 const isWindows = process.platform === "win32";
@@ -271,17 +271,14 @@ async function mapWithLimit<T, R>(
 }
 
 describe("formatShellCommandLines", () => {
-  let tempDir: string;
+  let dir: string;
   let configs: ShellConfig[];
 
   aroundAll(async (runSuite) => {
-    tempDir = makeTempDir("tailor-shell-quote-");
-    configs = shellConfigs(tempDir);
-    try {
-      await runSuite();
-    } finally {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
+    using tmp = tempDir("tailor-shell-quote-");
+    dir = tmp.dir;
+    configs = shellConfigs(dir);
+    await runSuite();
   });
 
   test("runs commands through shells that expand an unquoted variable reference", async () => {
@@ -290,7 +287,7 @@ describe("formatShellCommandLines", () => {
         runInShell(
           config,
           `tailor probe ${config.unquotedExpansion}`,
-          path.join(tempDir, `control-${configIndex}.json`),
+          path.join(dir, `control-${configIndex}.json`),
         ),
       ),
     );
@@ -320,7 +317,7 @@ describe("formatShellCommandLines", () => {
         const commandLine = config.commandLine(
           formatShellCommandLines(["tailor", ...testCase.args]),
         );
-        const captureFile = path.join(tempDir, `${configIndex}-${caseIndex}.json`);
+        const captureFile = path.join(dir, `${configIndex}-${caseIndex}.json`);
         return {
           key: `${config.name} ${testCase.name}`,
           outcome: await runInShell(config, commandLine, captureFile),

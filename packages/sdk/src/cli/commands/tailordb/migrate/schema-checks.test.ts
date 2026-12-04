@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import {
   computeSourceScriptHash,
   extractSourceScriptHash,
@@ -257,17 +257,8 @@ describe("buildInProgressSnapshot", () => {
 });
 
 describe("verifyRemoteSchema", () => {
-  const temporaryDirectories: string[] = [];
-
-  afterEach(() => {
-    for (const directory of temporaryDirectories.splice(0)) {
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
   function migrationsDirWith(tables: Record<string, TailorDBSnapshotType>): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schema-checks-verify-"));
-    temporaryDirectories.push(dir);
+    const dir = tempDirForTest("schema-checks-verify-");
     writeInitialSchema(dir, tables);
     return dir;
   }

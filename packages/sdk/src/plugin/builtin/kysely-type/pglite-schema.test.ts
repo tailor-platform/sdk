@@ -128,8 +128,9 @@ describe("generatePGliteSchemaModule", () => {
 
     expect(content).toContain("DO NOT EDIT");
     expect(content).toContain("export const pgliteSchema = {");
+    expect(content).toContain("  \"tailordb\": `SELECT set_config('search_path',");
     expect(content).toContain(
-      '  "tailordb": `CREATE SEQUENCE IF NOT EXISTS "Invoice_invoiceNumber_3240f76b_seq" START WITH 1000 MINVALUE 1000;',
+      'CREATE SEQUENCE IF NOT EXISTS "Invoice_invoiceNumber_3240f76b_seq" START WITH 1000 MINVALUE 1000;',
     );
     expect(content).toContain('CREATE TABLE IF NOT EXISTS "Invoice" (');
     expect(content).toContain('CREATE TABLE IF NOT EXISTS "EveryType" (');

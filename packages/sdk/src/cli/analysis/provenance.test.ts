@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { createOriginLookup } from "./provenance";
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -48,26 +49,23 @@ describe("createOriginLookup", () => {
   });
 
   test("judges a package linked into node_modules by its real path", () => {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "provenance-")));
-    try {
-      fs.mkdirSync(path.join(root, "shared-lib"));
-      fs.writeFileSync(path.join(root, "shared-lib/queries.ts"), projectLine);
-      fs.mkdirSync(path.join(root, "app/node_modules"), { recursive: true });
-      fs.symlinkSync(path.join(root, "shared-lib"), path.join(root, "app/node_modules/shared-lib"));
-      const code = withInlineMap(projectLine, {
-        version: 3,
-        sources: [path.join(root, "app/node_modules/shared-lib/queries.ts")],
-        names: [],
-        mappings: "AAAA",
-      });
-      expect(createOriginLookup(code)(offsetInProjectCall)).toEqual({
-        file: path.join(root, "shared-lib/queries.ts"),
-        line: 1,
-        project: true,
-      });
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    using tmp = tempDir("provenance-");
+    const root = tmp.dir;
+    fs.mkdirSync(path.join(root, "shared-lib"));
+    fs.writeFileSync(path.join(root, "shared-lib/queries.ts"), projectLine);
+    fs.mkdirSync(path.join(root, "app/node_modules"), { recursive: true });
+    fs.symlinkSync(path.join(root, "shared-lib"), path.join(root, "app/node_modules/shared-lib"));
+    const code = withInlineMap(projectLine, {
+      version: 3,
+      sources: [path.join(root, "app/node_modules/shared-lib/queries.ts")],
+      names: [],
+      mappings: "AAAA",
+    });
+    expect(createOriginLookup(code)(offsetInProjectCall)).toEqual({
+      file: path.join(root, "shared-lib/queries.ts"),
+      line: 1,
+      project: true,
+    });
   });
 
   test("tells project code from dependencies when real paths use backslashes", () => {

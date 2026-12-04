@@ -1,11 +1,11 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { parseCrashReportConfig } from "#/cli/crashreport/config";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { listCommand } from "./list";
 import { crashReportCommand } from ".";
 
@@ -17,7 +17,8 @@ describe("crashreport list --json", () => {
   let tmpDir: string;
 
   aroundEach(async (runTest) => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "crash-report-list-json-test-"));
+    using tmp = tempDir("crash-report-list-json-test-");
+    tmpDir = tmp.dir;
     vi.mocked(parseCrashReportConfig).mockReturnValue({
       localEnabled: true,
       remoteEnabled: false,
@@ -25,7 +26,6 @@ describe("crashreport list --json", () => {
     });
     await runTest();
     vi.restoreAllMocks();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("emits a parseable JSON array of crash report files", async () => {

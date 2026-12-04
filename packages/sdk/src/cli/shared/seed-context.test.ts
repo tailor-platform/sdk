@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { getErrorDiagnostics } from "./error-diagnostics";
 import { isCLIError } from "./errors";
 import { loadSeedContext } from "./seed-context";
@@ -166,21 +166,18 @@ describe("loadSeedContext", () => {
     });
 
     test("stops when the seed data still holds such a table's rows under its own name", async () => {
-      const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "seed-context-"));
-      try {
-        fs.mkdirSync(path.join(projectDir, "seed", "data"), { recursive: true });
-        fs.writeFileSync(path.join(projectDir, "seed", "data", "Customer.jsonl"), '{"id":"c1"}\n');
-        mockSharedWorkspace(path.join(projectDir, "tailor.config.ts"));
+      using tmp = tempDir("seed-context-");
+      const projectDir = tmp.dir;
+      fs.mkdirSync(path.join(projectDir, "seed", "data"), { recursive: true });
+      fs.writeFileSync(path.join(projectDir, "seed", "data", "Customer.jsonl"), '{"id":"c1"}\n');
+      mockSharedWorkspace(path.join(projectDir, "tailor.config.ts"));
 
-        await expect(loadSeedContext({ allowSharedTableNames: true })).rejects.toMatchObject({
-          code: "SEED_DATA_FILE_SHARED_TABLE_NAME",
-          message: `${path.join(projectDir, "seed", "data", "Customer.jsonl")} holds rows for table "Customer", which several namespaces define.`,
-          suggestion:
-            "Move each row to the data file of its namespace's table: shop-db.Customer.jsonl, crm-db.Customer.jsonl.",
-        });
-      } finally {
-        fs.rmSync(projectDir, { recursive: true, force: true });
-      }
+      await expect(loadSeedContext({ allowSharedTableNames: true })).rejects.toMatchObject({
+        code: "SEED_DATA_FILE_SHARED_TABLE_NAME",
+        message: `${path.join(projectDir, "seed", "data", "Customer.jsonl")} holds rows for table "Customer", which several namespaces define.`,
+        suggestion:
+          "Move each row to the data file of its namespace's table: shop-db.Customer.jsonl, crm-db.Customer.jsonl.",
+      });
     });
   });
 

@@ -4,7 +4,7 @@ import { resolveTSConfig } from "pkg-types";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { injectMocks } from "#/vitest/mock";
 import { bundleForRun, type ResolvedMachineUser } from "./bundle";
@@ -330,47 +330,44 @@ export function main() {
 
   describe("resolver", () => {
     test("resolves generated imports from the configured project directory", async () => {
-      const root = makeTempDir("function-bundler-cross-project-");
-      try {
-        const projectDir = path.join(root, "project");
-        const dependencyDir = path.join(projectDir, "node_modules", "@tailor-platform", "sdk");
-        const outputDir = path.join(root, "invocation", ".tailor-sdk");
-        fs.mkdirSync(dependencyDir, { recursive: true });
-        fs.writeFileSync(
-          path.join(dependencyDir, "package.json"),
-          JSON.stringify({
-            name: "@tailor-platform/sdk",
-            type: "module",
-            exports: { ".": "./index.js", "./runtime": "./runtime.js" },
-          }),
-        );
-        fs.writeFileSync(
-          path.join(dependencyDir, "index.js"),
-          "export const t = { object: () => ({ parse: ({ value }) => value }) };\n",
-        );
-        fs.writeFileSync(
-          path.join(dependencyDir, "runtime.js"),
-          "export const serializeDateFields = (_, value) => value;\n",
-        );
-        const sourceFile = path.join(projectDir, "resolver.ts");
-        fs.writeFileSync(
-          sourceFile,
-          "export default { body: ({ input }: { input: unknown }) => input };\n",
-        );
-        process.env.TAILOR_BUILD_OUTPUT_DIR = outputDir;
+      using tmp = tempDir("function-bundler-cross-project-");
+      const root = tmp.dir;
+      const projectDir = path.join(root, "project");
+      const dependencyDir = path.join(projectDir, "node_modules", "@tailor-platform", "sdk");
+      const outputDir = path.join(root, "invocation", ".tailor-sdk");
+      fs.mkdirSync(dependencyDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dependencyDir, "package.json"),
+        JSON.stringify({
+          name: "@tailor-platform/sdk",
+          type: "module",
+          exports: { ".": "./index.js", "./runtime": "./runtime.js" },
+        }),
+      );
+      fs.writeFileSync(
+        path.join(dependencyDir, "index.js"),
+        "export const t = { object: () => ({ parse: ({ value }) => value }) };\n",
+      );
+      fs.writeFileSync(
+        path.join(dependencyDir, "runtime.js"),
+        "export const serializeDateFields = (_, value) => value;\n",
+      );
+      const sourceFile = path.join(projectDir, "resolver.ts");
+      fs.writeFileSync(
+        sourceFile,
+        "export default { body: ({ input }: { input: unknown }) => input };\n",
+      );
+      process.env.TAILOR_BUILD_OUTPUT_DIR = outputDir;
 
-        const result = await bundleForRun({
-          detected: { type: "resolver", name: "cross-project" },
-          sourceFile,
-          baseDir: projectDir,
-          machineUser: defaultMachineUser,
-          workspaceId: defaultWorkspaceId,
-        });
+      const result = await bundleForRun({
+        detected: { type: "resolver", name: "cross-project" },
+        sourceFile,
+        baseDir: projectDir,
+        machineUser: defaultMachineUser,
+        workspaceId: defaultWorkspaceId,
+      });
 
-        expect(result.bundledCode).not.toMatch(/from\s*["`']@tailor-platform\/sdk/);
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true });
-      }
+      expect(result.bundledCode).not.toMatch(/from\s*["`']@tailor-platform\/sdk/);
     });
 
     test("bundles a resolver with validation wrapper", async () => {

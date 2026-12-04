@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cliPluginPackages } from "#/cli/shared/test-helpers/cli-plugin-packages";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { getOAuth2ClientId, getPlatformBaseUrl } from "./client";
 import { logger } from "./logger";
 import {
@@ -69,7 +69,7 @@ describe("resolvePlugin / listPlugins", () => {
   let originalPath: string | undefined;
 
   beforeEach(() => {
-    tempDir = makeTempDir("tailor-plugin-");
+    tempDir = tempDirForTest("tailor-plugin-");
     originalCwd = process.cwd();
     originalPath = process.env.PATH;
   });
@@ -77,7 +77,6 @@ describe("resolvePlugin / listPlugins", () => {
   afterEach(() => {
     process.chdir(originalCwd);
     process.env.PATH = originalPath;
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   test("resolves a plugin from the nearest node_modules/.bin", () => {
@@ -212,7 +211,7 @@ describe("dispatchPlugin", () => {
   let outFile: string;
 
   beforeEach(() => {
-    tempDir = makeTempDir("tailor-dispatch-");
+    tempDir = tempDirForTest("tailor-dispatch-");
     originalCwd = process.cwd();
     originalPath = process.env.PATH;
     originalContextEnv = Object.fromEntries(CONTEXT_ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -239,7 +238,6 @@ describe("dispatchPlugin", () => {
       else process.env[k] = v;
     }
     vi.clearAllMocks();
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   /**
@@ -622,7 +620,7 @@ describe("dispatchPluginWithInstallHint", () => {
   let originalPath: string | undefined;
 
   beforeEach(() => {
-    tempDir = makeTempDir("tailor-hint-");
+    tempDir = tempDirForTest("tailor-hint-");
     originalCwd = process.cwd();
     originalPath = process.env.PATH;
     const project = path.join(tempDir, "project");
@@ -635,7 +633,6 @@ describe("dispatchPluginWithInstallHint", () => {
     vi.restoreAllMocks();
     process.chdir(originalCwd);
     process.env.PATH = originalPath;
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   test("prints an install hint when a known plugin package is not installed", async () => {

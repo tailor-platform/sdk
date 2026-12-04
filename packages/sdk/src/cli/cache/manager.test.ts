@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { readPackageJson } from "#/cli/shared/package-json";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { hashFile } from "./hasher";
 import { createCacheManager, createProjectCacheManager, lockfileHashFor } from "./manager";
 
@@ -18,10 +18,10 @@ describe("createCacheManager", () => {
   let cacheDir: string;
 
   aroundEach(async (runTest) => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cache-manager-test-"));
+    using tmp = tempDir("cache-manager-test-");
+    tmpDir = tmp.dir;
     cacheDir = path.join(tmpDir, "cache");
     await runTest();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
 
@@ -272,9 +272,9 @@ describe("lockfileHashFor", () => {
   let dir: string;
 
   aroundEach(async (runTest) => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "lockfile-hash-test-"));
+    using tmp = tempDir("lockfile-hash-test-");
+    dir = tmp.dir;
     await runTest();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   function write(name: string, content: string): string {
@@ -316,10 +316,10 @@ describe("createProjectCacheManager", () => {
   let cacheDir: string;
 
   aroundEach(async (runTest) => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "project-cache-manager-test-"));
+    using tmp = tempDir("project-cache-manager-test-");
+    dir = tmp.dir;
     cacheDir = path.join(dir, "cache");
     await runTest();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   function readManifest() {

@@ -20,37 +20,33 @@ import {
   generateWorkspaceUserTypes,
   resolveTypeDefinitionPath,
 } from "./type-generator";
-import type { AttributeListConfig, AttributesConfig } from "./type-generator";
 
 describe("generateTypeDefinition", () => {
   test.each<{
     name: string;
-    args: Parameters<typeof generateTypeDefinition>;
+    input: Parameters<typeof generateTypeDefinition>[0];
     expected: string[];
   }>([
     {
-      name: "generates tuple type in __tuple property",
-      args: [undefined, ["attr1", "attr2"]],
-      expected: ["__tuple?: [string, string]"],
-    },
-    {
       name: "generates Attributes interface",
-      args: [{ role: { type: '"MANAGER" | "STAFF"' }, isActive: { type: "boolean" } }, undefined],
+      input: {
+        attributes: { role: { type: '"MANAGER" | "STAFF"' }, isActive: { type: "boolean" } },
+      },
       expected: ["interface Attributes", 'role: "MANAGER" | "STAFF"', "isActive: boolean"],
     },
     {
       name: "generates optional key for an optional-field-derived attribute",
-      args: [{ nickname: { type: "string", optional: true } }, undefined],
+      input: { attributes: { nickname: { type: "string", optional: true } } },
       expected: ["nickname?: string;"],
     },
     {
       name: "generates empty Attributes when no attributes",
-      args: [undefined, undefined],
-      expected: ["interface Attributes {}", "interface AttributeList", "__tuple?: []"],
+      input: {},
+      expected: ["interface Attributes {}"],
     },
     {
       name: "includes proper file header and structure",
-      args: [undefined, undefined],
+      input: {},
       expected: [
         "// This file is auto-generated",
         'declare module "@tailor-platform/sdk"',
@@ -58,67 +54,20 @@ describe("generateTypeDefinition", () => {
       ],
     },
     {
-      name: "generates empty MachineUserNameRegistry when no machine users provided",
-      args: [undefined, undefined],
-      expected: ["interface MachineUserNameRegistry {}"],
-    },
-    {
       name: "generates empty IdpNameRegistry when no idps provided",
-      args: [undefined, undefined],
+      input: {},
       expected: ["interface IdpNameRegistry {}"],
     },
     {
       name: "generates IdpNameRegistry with idp names",
-      args: [undefined, undefined, undefined, undefined, ["primary-idp", "backoffice"]],
+      input: { idpNames: ["primary-idp", "backoffice"] },
       expected: ["interface IdpNameRegistry", '"primary-idp": true;', "backoffice: true;"],
     },
-  ])("should $name", ({ args, expected }) => {
-    const result = generateTypeDefinition(...args);
+  ])("should $name", ({ input, expected }) => {
+    const result = generateTypeDefinition(input);
     for (const substring of expected) {
       expect(result).toContain(substring);
     }
-  });
-
-  test("should generate interface AttributeList for declaration merging", () => {
-    const attributes: AttributesConfig = {
-      role: { type: '"MANAGER" | "STAFF"' },
-    };
-    const attributeList: AttributeListConfig = [];
-
-    const result = generateTypeDefinition(attributes, attributeList);
-
-    expect(result).toContain("interface AttributeList");
-    expect(result).not.toContain("type AttributeList =");
-    expect(result).toContain("__tuple?: []");
-  });
-
-  test("should generate Attributes interface", () => {
-    const attributes: AttributesConfig = {
-      role: { type: '"MANAGER" | "STAFF"' },
-      isActive: { type: "boolean" },
-    };
-
-    const result = generateTypeDefinition(attributes, undefined);
-
-    expect(result).toContain("interface Attributes");
-    expect(result).toContain('role: "MANAGER" | "STAFF"');
-    expect(result).toContain("isActive: boolean");
-  });
-
-  test("should generate empty Attributes when no attributes", () => {
-    const result = generateTypeDefinition(undefined, undefined);
-
-    expect(result).toContain("interface Attributes {}");
-    expect(result).toContain("interface AttributeList");
-    expect(result).toContain("__tuple?: []");
-  });
-
-  test("should include proper file header and structure", () => {
-    const result = generateTypeDefinition(undefined, undefined);
-
-    expect(result).toContain("// This file is auto-generated");
-    expect(result).toContain('declare module "@tailor-platform/sdk"');
-    expect(result).toContain("export {};");
   });
 
   test("should generate Env interface with value types", () => {
@@ -128,7 +77,7 @@ describe("generateTypeDefinition", () => {
       piyo: true,
     };
 
-    const result = generateTypeDefinition(undefined, undefined, env);
+    const result = generateTypeDefinition({ env });
 
     expect(result).toContain("interface Env");
     expect(result).toContain("hoge: number;");
@@ -137,10 +86,12 @@ describe("generateTypeDefinition", () => {
   });
 
   test("should never emit env values into the generated file", () => {
-    const result = generateTypeDefinition(undefined, undefined, {
-      TOKEN: "xoxb-must-not-leak",
-      RETRIES: 3,
-      ENABLED: false,
+    const result = generateTypeDefinition({
+      env: {
+        TOKEN: "xoxb-must-not-leak",
+        RETRIES: 3,
+        ENABLED: false,
+      },
     });
 
     expect(result).not.toContain("xoxb-must-not-leak");
@@ -149,9 +100,11 @@ describe("generateTypeDefinition", () => {
   });
 
   test("should quote env keys that are not valid identifiers", () => {
-    const result = generateTypeDefinition(undefined, undefined, {
-      "API-BASE": "https://example.com",
-      appName: "my-app",
+    const result = generateTypeDefinition({
+      env: {
+        "API-BASE": "https://example.com",
+        appName: "my-app",
+      },
     });
 
     expect(result).toContain('"API-BASE": string;');
@@ -161,23 +114,20 @@ describe("generateTypeDefinition", () => {
   });
 
   test("should generate empty Env interface when no env provided", () => {
-    const result = generateTypeDefinition(undefined, undefined);
+    const result = generateTypeDefinition({});
 
     expect(result).toContain("interface Env {}");
   });
 
   test("should generate empty MachineUserNameRegistry when no machine users provided", () => {
-    const result = generateTypeDefinition(undefined, undefined);
+    const result = generateTypeDefinition({});
 
     expect(result).toContain("interface MachineUserNameRegistry {}");
     expect(result).not.toContain('declare module "@tailor-platform/sdk/cli"');
   });
 
   test("should generate MachineUserNameRegistry with machine user names", () => {
-    const result = generateTypeDefinition(undefined, undefined, undefined, [
-      "manager-machine-user",
-      "kiosk",
-    ]);
+    const result = generateTypeDefinition({ machineUserNames: ["manager-machine-user", "kiosk"] });
 
     expect(result).toContain("interface MachineUserNameRegistry");
     expect(result).not.toContain('declare module "@tailor-platform/sdk/cli"');
@@ -189,16 +139,13 @@ describe("generateTypeDefinition", () => {
   });
 
   test("should generate empty ConnectionNameRegistry when no connections provided", () => {
-    const result = generateTypeDefinition(undefined, undefined);
+    const result = generateTypeDefinition({});
 
     expect(result).toContain("interface ConnectionNameRegistry {}");
   });
 
   test("should generate ConnectionNameRegistry with connection names", () => {
-    const result = generateTypeDefinition(undefined, undefined, undefined, undefined, undefined, [
-      "google-oauth",
-      "ms365-oauth",
-    ]);
+    const result = generateTypeDefinition({ connectionNames: ["google-oauth", "ms365-oauth"] });
 
     expect(result).toContain("interface ConnectionNameRegistry");
     expect(result).toContain('"google-oauth": true;');
@@ -206,21 +153,13 @@ describe("generateTypeDefinition", () => {
   });
 
   test("should generate empty AIGatewayNameRegistry when no AI Gateways provided", () => {
-    const result = generateTypeDefinition(undefined, undefined);
+    const result = generateTypeDefinition({});
 
     expect(result).toContain("interface AIGatewayNameRegistry {}");
   });
 
   test("should generate AIGatewayNameRegistry with AI Gateway names", () => {
-    const result = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      ["my-aigateway", "second-gateway"],
-    );
+    const result = generateTypeDefinition({ aiGatewayNames: ["my-aigateway", "second-gateway"] });
 
     expect(result).toContain("interface AIGatewayNameRegistry");
     expect(result).toContain('"my-aigateway": true;');
@@ -228,26 +167,18 @@ describe("generateTypeDefinition", () => {
   });
 
   test("should generate empty SecretVaultNameRegistry when no secrets provided", () => {
-    const result = generateTypeDefinition(undefined, undefined);
+    const result = generateTypeDefinition({});
 
     expect(result).toContain("interface SecretVaultNameRegistry {}");
   });
 
   test("should generate SecretVaultNameRegistry with vault -> secret name unions", () => {
-    const result = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      {
+    const result = generateTypeDefinition({
+      secretVaultNames: {
         "api-keys": ["stripe-secret-key", "sendgrid-api-key"],
         database: ["analytics-connection-string"],
       },
-    );
+    });
 
     expect(result).toContain("interface SecretVaultNameRegistry");
     expect(result).toContain('"api-keys": "stripe-secret-key" | "sendgrid-api-key";');
@@ -255,17 +186,7 @@ describe("generateTypeDefinition", () => {
   });
 
   test("should generate never for a vault with no secret names", () => {
-    const result = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { empty: [] },
-    );
+    const result = generateTypeDefinition({ secretVaultNames: { empty: [] } });
 
     expect(result).toContain("empty: never;");
   });
@@ -330,7 +251,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     };
 
     const { attributes } = extractAttributesFromConfig(config);
-    const content = generateTypeDefinition(attributes, undefined);
+    const content = generateTypeDefinition({ attributes });
 
     expect(content).toContain('role: "ADMIN" | "WORKER";');
     expect(content).toContain('roles: ("ADMIN" | "WORKER")[];');
@@ -371,7 +292,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     const { attributes, machineUserNames } = extractAttributesFromConfig(config);
     expect(machineUserNames).toEqual(["admin", "worker"]);
 
-    const content = generateTypeDefinition(attributes, undefined, undefined, machineUserNames);
+    const content = generateTypeDefinition({ attributes, machineUserNames });
     expect(content).toContain("interface MachineUserNameRegistry");
     expect(content).toContain("admin: true;");
     expect(content).toContain("worker: true;");
@@ -386,7 +307,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     const { idpNames } = extractAttributesFromConfig(config);
     expect(idpNames).toEqual(["primary-idp", "backoffice"]);
 
-    const content = generateTypeDefinition(undefined, undefined, undefined, undefined, idpNames);
+    const content = generateTypeDefinition({ idpNames });
     expect(content).toContain("interface IdpNameRegistry");
     expect(content).toContain('"primary-idp": true;');
     expect(content).toContain("backoffice: true;");
@@ -441,14 +362,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     const { connectionNames } = extractAttributesFromConfig(config);
     expect(connectionNames).toEqual(["google-oauth", "ms365-oauth"]);
 
-    const content = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      connectionNames,
-    );
+    const content = generateTypeDefinition({ connectionNames });
     expect(content).toContain("interface ConnectionNameRegistry");
     expect(content).toContain('"google-oauth": true;');
     expect(content).toContain('"ms365-oauth": true;');
@@ -463,15 +377,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     const { aiGatewayNames } = extractAttributesFromConfig(config);
     expect(aiGatewayNames).toEqual(["my-aigateway", "second-gateway"]);
 
-    const content = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      aiGatewayNames,
-    );
+    const content = generateTypeDefinition({ aiGatewayNames });
     expect(content).toContain("interface AIGatewayNameRegistry");
     expect(content).toContain('"my-aigateway": true;');
     expect(content).toContain('"second-gateway": true;');
@@ -500,16 +406,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     const { authNamespaceNames } = extractAttributesFromConfig(config);
     expect(authNamespaceNames).toEqual(["my-auth"]);
 
-    const content = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      authNamespaceNames,
-    );
+    const content = generateTypeDefinition({ authNamespaceNames });
     expect(content).toContain("interface AuthNamespaceNameRegistry");
     expect(content).toContain('"my-auth": true;');
   });
@@ -520,7 +417,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     const { authNamespaceNames } = extractAttributesFromConfig(config);
     expect(authNamespaceNames).toBeUndefined();
 
-    const content = generateTypeDefinition(undefined, undefined);
+    const content = generateTypeDefinition({});
     expect(content).toContain("interface AuthNamespaceNameRegistry {}");
   });
 
@@ -542,17 +439,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
       database: ["analytics-connection-string"],
     });
 
-    const content = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      secretVaultNames,
-    );
+    const content = generateTypeDefinition({ secretVaultNames });
     expect(content).toContain("interface SecretVaultNameRegistry");
     expect(content).toContain('"api-keys": "stripe-secret-key" | "sendgrid-api-key";');
     expect(content).toContain('database: "analytics-connection-string";');
@@ -573,17 +460,7 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     expect(JSON.stringify(secretVaultNames)).not.toContain("LEAK_ME_IF_YOU_SEE_THIS");
     expect(secretVaultNames).toEqual({ "api-keys": ["stripe-secret-key"] });
 
-    const content = generateTypeDefinition(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      secretVaultNames,
-    );
+    const content = generateTypeDefinition({ secretVaultNames });
     expect(content).not.toContain("LEAK_ME_IF_YOU_SEE_THIS");
   });
 
@@ -593,73 +470,69 @@ describe("extractAttributesFromConfig + generateTypeDefinition", () => {
     const { secretVaultNames } = extractAttributesFromConfig(config);
     expect(secretVaultNames).toBeUndefined();
 
-    const content = generateTypeDefinition(undefined, undefined);
+    const content = generateTypeDefinition({});
     expect(content).toContain("interface SecretVaultNameRegistry {}");
   });
 });
 
 describe("generateTypeDefinition DateRepresentationRegistry", () => {
-  const base = [
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-  ] as const;
-
   test("keys the app's setting by value and name", () => {
-    const result = generateTypeDefinition(...base, {
-      appName: "example",
-      defaultDateRepresentation: "temporal",
-      defaultDecimalRepresentation: undefined,
+    const result = generateTypeDefinition({
+      representations: {
+        appName: "example",
+        defaultDateRepresentation: "temporal",
+        defaultDecimalRepresentation: undefined,
+      },
     });
     expect(result).toContain("interface DateRepresentationRegistry {");
     expect(result).toContain('    example: "temporal";');
   });
 
   test("keys the app's decimal setting in its own registry, and records an unset app as unset", () => {
-    const set = generateTypeDefinition(...base, {
-      appName: "example",
-      defaultDateRepresentation: undefined,
-      defaultDecimalRepresentation: "decimal",
+    const set = generateTypeDefinition({
+      representations: {
+        appName: "example",
+        defaultDateRepresentation: undefined,
+        defaultDecimalRepresentation: "decimal",
+      },
     });
     expect(set).toContain("interface DecimalRepresentationRegistry {");
     expect(set).toContain('    example: "decimal";');
 
-    const unset = generateTypeDefinition(...base, {
-      appName: "example",
-      defaultDateRepresentation: undefined,
-      defaultDecimalRepresentation: undefined,
+    const unset = generateTypeDefinition({
+      representations: {
+        appName: "example",
+        defaultDateRepresentation: undefined,
+        defaultDecimalRepresentation: undefined,
+      },
     });
     expect(unset).toContain('interface DecimalRepresentationRegistry {\n    example: "unset";');
   });
 
   test("records an unset app under the unset key so it follows the SDK default", () => {
-    const result = generateTypeDefinition(...base, {
-      appName: "example",
-      defaultDateRepresentation: undefined,
-      defaultDecimalRepresentation: undefined,
+    const result = generateTypeDefinition({
+      representations: {
+        appName: "example",
+        defaultDateRepresentation: undefined,
+        defaultDecimalRepresentation: undefined,
+      },
     });
     expect(result).toContain('    example: "unset";');
   });
 
   test("keeps the app name verbatim inside the key", () => {
-    const result = generateTypeDefinition(...base, {
-      appName: "my-app",
-      defaultDateRepresentation: "temporal",
-      defaultDecimalRepresentation: undefined,
+    const result = generateTypeDefinition({
+      representations: {
+        appName: "my-app",
+        defaultDateRepresentation: "temporal",
+        defaultDecimalRepresentation: undefined,
+      },
     });
     expect(result).toContain('    "my-app": "temporal";');
   });
 
   test("emits an empty registry when the app is unknown", () => {
-    expect(generateTypeDefinition(undefined, undefined)).toContain(
-      "interface DateRepresentationRegistry {}",
-    );
+    expect(generateTypeDefinition({})).toContain("interface DateRepresentationRegistry {}");
   });
 });
 
@@ -702,14 +575,18 @@ describe("generateUserTypes", () => {
     vi.restoreAllMocks();
   });
 
-  test("writes tailor.d.ts when the content mapper is not enabled", async () => {
+  test("writes tailor.d.ts when the content mapper is not enabled, and reports missing attributes only in verbose output", async () => {
     const { t, configPath, dts } = project("{}");
     using _t = t;
     vi.spyOn(logger, "success").mockImplementation(() => {});
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
 
     await generateUserTypes({ config: { name: "app" }, configPath });
 
     expect(fs.readFileSync(dts, "utf8")).toContain('declare module "@tailor-platform/sdk"');
+    expect(debug).toHaveBeenCalledWith("No attributes found in configuration");
+    expect(info).not.toHaveBeenCalled();
   });
 
   test("writes tailor.d.ts next to a workspace config with the workspace's registries", async () => {
@@ -854,34 +731,22 @@ describe("generateTypeDefinitionFromWorkspace", () => {
     expect(content).toContain('role: "ADMIN" | "WORKER";');
   });
 
-  test("keeps the attribute list tuple only when every Auth service lists as many attributes", () => {
+  test("declares no AttributeList for an Auth service that lists attributes", () => {
     const user = db.table("User", {
       email: db.string().unique(),
       tenant: db.uuid(),
       team: db.uuid(),
     });
-    const listingTenant = defineAuth("a", {
-      userProfile: { type: user, usernameField: "email", attributeList: ["tenant"] },
-      machineUsers: {},
-    });
-    const listingTeam = defineAuth("b", {
-      userProfile: { type: user, usernameField: "email", attributeList: ["team"] },
-      machineUsers: {},
-    });
-    const listingBoth = defineAuth("b", {
+    const listing = defineAuth("a", {
       userProfile: { type: user, usernameField: "email", attributeList: ["tenant", "team"] },
       machineUsers: {},
     });
 
-    const sameLength = generateTypeDefinitionFromWorkspace(
-      loadedWorkspace(defineWorkspace({ auth: { a: listingTenant, b: listingTeam }, apps: {} })),
-    );
-    const differentLength = generateTypeDefinitionFromWorkspace(
-      loadedWorkspace(defineWorkspace({ auth: { a: listingTenant, b: listingBoth }, apps: {} })),
+    const content = generateTypeDefinitionFromWorkspace(
+      loadedWorkspace(defineWorkspace({ auth: { a: listing }, apps: {} })),
     );
 
-    expect(sameLength).toContain("__tuple?: [string];");
-    expect(differentLength).toContain("__tuple?: [];");
+    expect(content).not.toContain("AttributeList");
   });
 
   test("records the workspace's defaultDateRepresentation under one key, whatever its apps", () => {

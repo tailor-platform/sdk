@@ -1,5 +1,3 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -11,6 +9,7 @@ import { prompt } from "#/cli/shared/prompt";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { resolveCommand } from "./resolve";
 import { requiredFieldNullValuesError } from "./test-helpers/platform-errors";
 import {
@@ -120,7 +119,8 @@ describe("tailordb migration resolve", () => {
       state.stderr.push(String(chunk));
       return true;
     });
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-migration-resolve-test-"));
+    using tmp = tempDir("tailordb-migration-resolve-test-");
+    const tmpDir = tmp.dir;
     state.migrationsDir = path.join(tmpDir, "migrations");
 
     writeInitialSchema(state.migrationsDir, { User: snapshotType("User") });
@@ -156,7 +156,6 @@ describe("tailordb migration resolve", () => {
     for (const mock of Object.values(state)) {
       if (typeof mock === "function") mock.mockReset();
     }
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   function expectNothingWritten(): void {

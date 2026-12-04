@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
@@ -10,6 +9,7 @@ import { prompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { syncCommand } from "./sync";
 import { migrationDbConfig } from "./test-helpers/migration-config";
 import {
@@ -116,7 +116,8 @@ function mockConfig(namespaces: string[] = ["tailordb"]): void {
 describe("tailordb migration sync", () => {
   aroundEach(async (runTest) => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-migration-sync-test-"));
+    using tmp = tempDir("tailordb-migration-sync-test-");
+    const tmpDir = tmp.dir;
     state.migrationsDir = path.join(tmpDir, "migrations");
 
     writeInitialSchema(state.migrationsDir, { User: snapshotType("User") });
@@ -166,7 +167,6 @@ describe("tailordb migration sync", () => {
     client.deleteTailorDBGQLPermission.mockReset();
     client.getMetadata.mockReset();
     client.setMetadata.mockReset();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("applies creates/updates/deletes for the target snapshot and sets the label", async () => {

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { aroundEach, describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { extractSourceScriptHash } from "#/parser/service/tailordb/type-script";
 import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import { loadDiff, loadSnapshot } from "./snapshot-files";
@@ -25,12 +25,9 @@ describe("migration file compatibility", () => {
   let testDir: string;
 
   aroundEach(async (runTest) => {
-    testDir = fs.mkdtempSync(path.join(tmpdir(), "migration-compatibility-"));
-    try {
-      await runTest();
-    } finally {
-      fs.rmSync(testDir, { recursive: true, force: true });
-    }
+    using tmp = tempDir("migration-compatibility-");
+    testDir = tmp.dir;
+    await runTest();
   });
 
   function readHistoricalSnapshot(): SchemaSnapshot {

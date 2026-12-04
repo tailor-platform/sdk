@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aroundEach, describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const integrationDir = resolve(currentDir, "integration");
@@ -84,10 +84,9 @@ describe("tailor-runtime integration", () => {
   let jsonOutputPath: string;
 
   aroundEach(async (runTest) => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "tailor-runtime-integration-"));
-    jsonOutputPath = join(tmpDir, "report.json");
+    using tmp = tempDir("tailor-runtime-integration-");
+    jsonOutputPath = join(tmp.dir, "report.json");
     await runTest();
-    rmSync(tmpDir, { recursive: true, force: true });
   });
 
   // The nested `vitest run` subprocess is allowed up to 30s by execFileSync

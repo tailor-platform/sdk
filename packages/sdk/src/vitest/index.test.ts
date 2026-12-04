@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { tailorRuntime } from "./index";
 
 describe("tailorRuntime", () => {
@@ -18,23 +18,20 @@ describe("tailorRuntime", () => {
   });
 
   test("forwards options.config to the environment plugin (seeds the test env)", async () => {
-    const root = mkdtempSync(join(tmpdir(), "tailor-runtime-index-"));
-    try {
-      writeFileSync(
-        join(root, "tailor.config.ts"),
-        `export default { name: "app", defaultDateRepresentation: "temporal" as const };\n`,
-      );
-      const plugins = tailorRuntime({ config: "./tailor.config.ts" });
-      const envPlugin = plugins[1]!;
-      const userConfig: any = { root, test: { environment: "tailor-runtime" } };
-      await (envPlugin.config as any).call({}, userConfig);
+    using tmp = tempDir("tailor-runtime-index-");
+    const root = tmp.dir;
+    writeFileSync(
+      join(root, "tailor.config.ts"),
+      `export default { name: "app", defaultDateRepresentation: "temporal" as const };\n`,
+    );
+    const plugins = tailorRuntime({ config: "./tailor.config.ts" });
+    const envPlugin = plugins[1]!;
+    const userConfig: any = { root, test: { environment: "tailor-runtime" } };
+    await (envPlugin.config as any).call({}, userConfig);
 
-      expect(isAbsolute(configEnvOf(userConfig.test) ?? "")).toBe(true);
-      expect(configEnvOf(userConfig.test)).toMatch(/tailor\.config\.ts$/);
-      expect(userConfig.test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(isAbsolute(configEnvOf(userConfig.test) ?? "")).toBe(true);
+    expect(configEnvOf(userConfig.test)).toMatch(/tailor\.config\.ts$/);
+    expect(userConfig.test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
   });
 
   test("does not set the env var when options is omitted", async () => {

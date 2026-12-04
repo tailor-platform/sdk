@@ -1,27 +1,18 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import * as rolldown from "rolldown";
-import { afterEach, describe, expect, test } from "vitest";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { describe, expect, test } from "vitest";
+import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { createVirtualEntry } from "#/cli/shared/virtual-entry";
 import { createBundleLog } from "./bundle-log";
 import { isCLIError } from "./errors";
 
 describe("createBundleLog", () => {
-  const tmpDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tmpDirs.splice(0)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   // Mirrors the layout that silently shipped a broken bundle: an alias declared
   // in the project-root tsconfig, and a nested tsconfig without `paths` that
   // rolldown picks instead because it sits nearer to the importing file.
   function makeProject(): { dir: string; entry: string; nestedTsconfig: string } {
-    const dir = makeTempDir("bundle-log-");
-    tmpDirs.push(dir);
+    const dir = tempDirForTest("bundle-log-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "nested"));
     fs.writeFileSync(
@@ -114,8 +105,8 @@ describe("createBundleLog", () => {
   test.each(["node:crypto", "fs/promises"])(
     "suggests Web Standard APIs for the Node built-in %s",
     async (specifier) => {
-      const dir = makeTempDir("bundle-log-node-");
-      tmpDirs.push(dir);
+      using tmp = tempDir("bundle-log-node-");
+      const dir = tmp.dir;
       const tsconfig = path.join(dir, "tsconfig.json");
       const entry = path.join(dir, "entry.ts");
       fs.writeFileSync(tsconfig, JSON.stringify({}));
@@ -162,8 +153,8 @@ describe("createBundleLog", () => {
     "@tailor-platform/sdk/kysely",
     "@tailor-platform/function-kysely-tailordb",
   ])("fails when the regular dependency %s cannot be resolved", async (specifier) => {
-    const dir = makeTempDir("bundle-log-dependency-");
-    tmpDirs.push(dir);
+    using tmp = tempDir("bundle-log-dependency-");
+    const dir = tmp.dir;
     const tsconfig = path.join(dir, "tsconfig.json");
     const entry = path.join(dir, "entry.ts");
     const emptyModules = path.join(dir, "empty-modules");
@@ -183,8 +174,8 @@ describe("createBundleLog", () => {
     "@tailor-platform/sdk/no-such-subpath",
     "@tailor-platform/sdk-typo",
   ])("escalates the unresolved in-scope specifier %s", async (specifier) => {
-    const dir = makeTempDir("bundle-log-scope-");
-    tmpDirs.push(dir);
+    using tmp = tempDir("bundle-log-scope-");
+    const dir = tmp.dir;
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
     fs.writeFileSync(
       path.join(dir, "entry.ts"),
@@ -197,8 +188,8 @@ describe("createBundleLog", () => {
   });
 
   test("escalates an unresolved import inside a generated entry", async () => {
-    const dir = makeTempDir("bundle-log-inlined-");
-    tmpDirs.push(dir);
+    using tmp = tempDir("bundle-log-inlined-");
+    const dir = tmp.dir;
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
     const entry = createVirtualEntry(
       "tailordb-script:User:0",
@@ -221,8 +212,8 @@ describe("createBundleLog", () => {
   });
 
   test("names a generated entry without leaking its control-character prefix", async () => {
-    const dir = makeTempDir("bundle-log-idlabel-");
-    tmpDirs.push(dir);
+    using tmp = tempDir("bundle-log-idlabel-");
+    const dir = tmp.dir;
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
     const entry = createVirtualEntry(
       "tailordb-script:User:0",
@@ -251,8 +242,8 @@ describe("createBundleLog", () => {
   });
 
   test("keeps non-escalated rolldown logs from failing the build", async () => {
-    const dir = makeTempDir("bundle-log-circular-");
-    tmpDirs.push(dir);
+    using tmp = tempDir("bundle-log-circular-");
+    const dir = tmp.dir;
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
     // A circular import warns (CIRCULAR_DEPENDENCY) without indicating a broken bundle.
     fs.writeFileSync(

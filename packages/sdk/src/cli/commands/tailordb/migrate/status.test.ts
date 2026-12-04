@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
@@ -11,6 +10,7 @@ import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "./diff-calculator";
 import { statusCommand } from "./status";
 import { migrationDbConfig } from "./test-helpers/migration-config";
@@ -44,7 +44,8 @@ const workspaceArg = "--workspace-id=12345678-1234-4abc-8def-123456789012";
 
 describe("tailordb migration status --json", () => {
   aroundEach(async (runTest) => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-migration-status-json-test-"));
+    using tmp = tempDir("tailordb-migration-status-json-test-");
+    const tmpDir = tmp.dir;
     state.migrationsDir = path.join(tmpDir, "migrations");
     vi.mocked(loadAccessToken).mockReset().mockResolvedValue("mock-token");
     vi.mocked(initOperatorClient).mockReset();
@@ -78,7 +79,6 @@ describe("tailordb migration status --json", () => {
     await runTest();
 
     vi.restoreAllMocks();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("emits a parseable JSON array of namespace migration statuses", async () => {

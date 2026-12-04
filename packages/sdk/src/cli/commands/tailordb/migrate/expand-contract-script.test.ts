@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { writeDbTypesFile } from "./db-types-generator";
 import { countUnresolvedTodos } from "./script-form";
 import { buildExpandDiff, buildIntermediateSnapshot } from "./snapshot-comparison";
@@ -212,17 +212,8 @@ describe("expand conversion script for a single value becoming an array", () => 
 });
 
 describe("db.ts for an expand migration", () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tempDirs.splice(0)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   async function generate(): Promise<string> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "expand-contract-db-"));
-    tempDirs.push(dir);
+    const dir = tempDirForTest("expand-contract-db-");
     const migrationsDir = path.join(dir, "migrations");
     fs.mkdirSync(path.join(migrationsDir, "0001"), { recursive: true });
 

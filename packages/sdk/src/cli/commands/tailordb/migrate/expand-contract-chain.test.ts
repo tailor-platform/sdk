@@ -1,7 +1,6 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { planExpandContract } from "./expand-contract";
 import {
@@ -20,17 +19,8 @@ import {
 import type { MigrationDiff } from "./diff-calculator";
 import type { SchemaSnapshot, SnapshotFieldConfig } from "./snapshot-types";
 
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 function migrationsDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "expand-contract-chain-"));
-  tempDirs.push(dir);
+  const dir = tempDirForTest("expand-contract-chain-");
   return path.join(dir, "migrations");
 }
 

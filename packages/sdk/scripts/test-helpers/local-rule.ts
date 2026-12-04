@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 const packageRoot = path.resolve(import.meta.dirname, "../..");
 const oxlintBin = path.join(packageRoot, "node_modules/.bin/oxlint");
@@ -39,28 +39,25 @@ export function lintMessagesWithLocalRule(
   params: LintWithLocalRuleParams,
 ): { rule: string; line: number; message: string }[] {
   const { rule, level, fileName, source } = params;
-  const dir = mkdtempSync(path.join(tmpdir(), `${rule}-`));
-  try {
-    const config = path.join(dir, ".oxlintrc.json");
-    writeFileSync(
-      config,
-      JSON.stringify({ plugins: [], jsPlugins: [pluginPath], rules: { [`local/${rule}`]: level } }),
-    );
-    const file = path.join(dir, fileName);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, source);
-    const result = spawnSync(oxlintBin, ["--config", config, "-f", "json", file], {
-      encoding: "utf8",
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.stderr).toBe("");
-    const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: Diagnostic[] };
-    return diagnostics.map((diagnostic) => ({
-      rule: diagnostic.code,
-      line: diagnostic.labels[0]?.span.line ?? 0,
-      message: diagnostic.message,
-    }));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  using tmp = tempDir(`${rule}-`);
+  const dir = tmp.dir;
+  const config = path.join(dir, ".oxlintrc.json");
+  writeFileSync(
+    config,
+    JSON.stringify({ plugins: [], jsPlugins: [pluginPath], rules: { [`local/${rule}`]: level } }),
+  );
+  const file = path.join(dir, fileName);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, source);
+  const result = spawnSync(oxlintBin, ["--config", config, "-f", "json", file], {
+    encoding: "utf8",
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.stderr).toBe("");
+  const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: Diagnostic[] };
+  return diagnostics.map((diagnostic) => ({
+    rule: diagnostic.code,
+    line: diagnostic.labels[0]?.span.line ?? 0,
+    message: diagnostic.message,
+  }));
 }
