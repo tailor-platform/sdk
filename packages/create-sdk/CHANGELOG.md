@@ -1,5 +1,15 @@
 # @tailor-platform/create-sdk
 
+## 2.53.0
+
+### Minor Changes
+
+- [#3432](https://github.com/tailor-platform/sdk/pull/3432) [`e974902`](https://github.com/tailor-platform/sdk/commit/e9749024a8cea39dc8f8118d597b3dd65bc738f2) Thanks [@dqn](https://github.com/dqn)! - New projects limit writes: in the `executor`, `generators`, `resolver`, `tailordb`, and `workflow` templates, the GraphQL API lets only users with the `admin` role write the tables that any logged-in user could write before, and in `static-web-site` only `ADMIN` users can create, update, or delete users, including through queries in functions. Logged-in users can still read them. The `executor` template's `daily-cleanup` runs as the `admin` machine user instead of anonymously. Each template's `.oxlintrc.json` enables the three rules `@tailor-platform/eslint-plugin-sdk` adds. The docs describe when an optional resolver input is `null`, the SQL that TailorDB accepts, and the lint rules that check these.
+
+### Patch Changes
+
+- [#3446](https://github.com/tailor-platform/sdk/pull/3446) [`edfbc0f`](https://github.com/tailor-platform/sdk/commit/edfbc0f70cb0cc2e5f82fb568fabff2a3f675654) Thanks [@dqn](https://github.com/dqn)! - Drop the `AttributeList` declaration from each template's `tailor.d.ts`, matching what `tailor generate` now writes.
+
 ## 2.52.0
 
 ### Minor Changes
