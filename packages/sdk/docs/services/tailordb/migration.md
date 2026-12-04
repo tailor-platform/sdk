@@ -8,7 +8,7 @@ description: "Generate TailorDB schema migrations, write their data migration sc
 
 The migration system tracks changes to your TailorDB table definitions over time and applies them to deployed workspaces with optional data transformation scripts.
 
-For the CLI command reference, see [`tailordb migration`](../../cli/tailordb.md#tailordb-migration). This page covers generating migrations and writing their scripts. To test migrations, see [Testing TailorDB Migrations](./migration-testing.md). To deploy them and recover from failures, see [Operating TailorDB Migrations](./migration-operations.md).
+For the CLI command reference, see [`tailordb migration`](../../cli/tailordb.md#tailordb-migration). This page covers generating migrations and writing their scripts. To test migrations, see [Testing TailorDB Migrations](./migration-testing.md). To deploy them and recover from failures, see [Operating TailorDB Migrations](./migration-operations.md). To deploy migrations to production or another workspace whose records must be kept, follow [Deploying to Production](../../deploying-to-production.md).
 
 ## Overview
 
@@ -310,7 +310,7 @@ export default defineConfig({
 
 `db.ts` types the schema the [pre-migration phase](./migration-operations.md#per-migration-phases) leaves in place while the script runs. Breaking constraints are relaxed (e.g., a new `required` field is added as `optional` first) and removed fields and tables are kept, so the data being read still matches the previous shape. The fields and tables the migration adds already exist, so the script can write them.
 
-As in the app's generated Kysely types, an insert can leave out a field that has a default or a create hook, and `db.ts` rejects values for serial fields, which the platform numbers. The exception is a serial field whose existing values the script has to fill or deduplicate: one the migration adds to an existing table, makes required, or covers with a new unique constraint or unique index. The script can write that field, and inserts can still leave it out. Values the script writes do not advance the field's sequence, so later records can be numbered with the same values; write values the sequence does not produce, for example with a different prefix.
+As in the app's generated Kysely types, an insert can leave out a field that has a default or a create hook, and `db.ts` rejects values for serial fields, which the platform numbers. The exception is a serial field whose existing values the script has to fill or deduplicate: one the migration adds to an existing table, makes required, or covers with a new unique constraint or unique index. The script can write that field, and inserts can still leave it out. Values the script writes do not advance the field's sequence, so later records can be numbered with the same values, although the deploy succeeds (see [Serial / Auto-increment](./index.md#serial--auto-increment)). Set the field's `start` above the highest number the field holds once the script has run, or write values the sequence does not produce, for example with a different prefix. The script also numbers the records created after you chose `start` and before the deploy starts, so make it throw before it writes a number at or above `start`: the migration then fails instead of leaving later creates to collide.
 
 ### Migration file format compatibility
 

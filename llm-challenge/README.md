@@ -64,7 +64,23 @@ file=~/.config/llm-challenge/tailor-machine-user.json
 
 The Claude token and the machine user's client secret are redacted in text and binary files, except in `.git` objects, which are compressed. The machine user's access tokens, which expire after an hour, are not.
 
-To compare two variants, run each and compare correctness, turns, tokens, and where the log shows friction. A few runs show friction; they do not show a difference in success rate.
+## Grade a run
+
+List the solver's tool calls, numbered in the order the session made them:
+
+```bash
+pnpm -C llm-challenge calls <results-dir> [--range <from>-<to>] [--grep <regex>]
+```
+
+Each line shows the number, the minutes since the session started, `ERR` when the call failed, the tool, the head of its input, and the tail of its output. The last line counts the selected calls, the span: the minutes from the first one's start to the latest end among them, and the minutes in which at least one of them was running. A relative `<results-dir>` is resolved from the directory you run `pnpm` in.
+
+Grade each run with a fresh read-only subagent. Give it the results directory and `problems/<id>/acceptance.md`, and ask for:
+
+- a holds, fails, or unclear verdict on each item, with evidence: `file:line` in the final `workspace/`, or a call number from `calls`;
+- the observations "Also note" asks for;
+- the call ranges where the solver made no progress.
+
+One run is a baseline, not a conclusion. Draw conclusions from a before and after pair on the same problem that differ in one option, such as `--sdk-ref`. Compare correctness, turns, minutes, cost, and the calls and span of the phase the change targets. A few runs show friction; they do not show a difference in success rate.
 
 ## Add a problem
 

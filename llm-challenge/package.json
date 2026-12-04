@@ -3,14 +3,16 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#run": "./run.ts"
+    "#run": "./run.ts",
+    "#calls": "./calls.ts"
   },
   "scripts": {
     "challenge": "node run.ts",
-    "test": "node --test run.test.ts",
+    "calls": "node calls.ts",
+    "test": "node --test run.test.ts calls.test.ts",
     "typecheck": "tsc --noEmit --project ../tsconfig.json",
-    "lint": "oxlint --type-aware run.ts run.test.ts",
-    "lint:fix": "oxlint --type-aware run.ts run.test.ts --fix"
+    "lint": "oxlint --type-aware run.ts run.test.ts calls.ts calls.test.ts",
+    "lint:fix": "oxlint --type-aware run.ts run.test.ts calls.ts calls.test.ts --fix"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
