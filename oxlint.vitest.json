@@ -59,7 +59,8 @@
         "packages/**/test-helpers.ts",
         "packages/*/vitest.global-setup.ts",
         "packages/*/vitest.setup.ts",
-        "packages/sdk/e2e/**/*.ts"
+        "packages/sdk/e2e/**/*.ts",
+        "scripts/**/*.test.js"
       ],
       "rules": {
         "local/no-direct-mkdtemp": "error"

@@ -117,7 +117,7 @@ Mock `#/cli/shared/logger` with a factory that takes `importOriginal` and spread
 
 ### Temporary Directories
 
-In every package under `packages/`, create a test's temporary directory with the helpers in `packages/shared/src/test-helpers/temp-dir.ts` (`@tailor-platform/shared/test-helpers/temp-dir`), which return its real path (`/private/var/...` behind macOS's `/var` symlink) and remove it:
+In every package under `packages/` and in the Vitest tests under `scripts/`, create a test's temporary directory with the helpers in `packages/shared/src/test-helpers/temp-dir.ts` (`@tailor-platform/shared/test-helpers/temp-dir`), which return its real path (`/private/var/...` behind macOS's `/var` symlink) and remove it:
 
 - `using tmp = tempDir(prefix)` removes the directory when the enclosing scope ends: a test, an `aroundEach`, or an `aroundAll`.
 - `tempDirForTest(prefix)` removes it when the current test finishes, so a helper that a test calls can return a path without a tracking array or an `afterEach`. Call it in a test, a `beforeEach`, or an `aroundEach`; it throws in a `beforeAll` or an `aroundAll`.
@@ -125,7 +125,7 @@ In every package under `packages/`, create a test's temporary directory with the
 
 Each takes `{ parent }` to create the directory in an existing directory instead of the OS temp directory. A test whose files must resolve `@tailor-platform/sdk` or other packages from inside the package passes `{ parent: import.meta.dirname }`. In `packages/sdk`, give it a prefix that starts with `.`, so a directory a killed run leaves behind stays out of `git status` (`packages/sdk/.gitignore` ignores `src/**/.*/`).
 
-In `*.test.ts` files, `test-helpers/` and `test-helpers.ts` files, `vitest.setup.ts` and `vitest.global-setup.ts`, and `packages/sdk/e2e/` under `packages/`, oxlint's `local/no-direct-mkdtemp` (run by `pnpm lint:vitest`) rejects every `mkdtemp`, `mkdtempSync`, and `mkdtempDisposable(Sync)` call, whatever the parent. It misses a directory created with `mkdirSync`, such as a fixed-name scratch directory, and calls through a renamed import or a computed member. `create-sdk` templates are not checked, since a generated project cannot import the helpers. Tests outside `packages/`, such as the `node --test` scripts under `scripts/` and `.github/scripts/`, keep their own `mkdtemp` calls.
+oxlint's `local/no-direct-mkdtemp` (run by `pnpm lint:vitest`) rejects every `mkdtemp`, `mkdtempSync`, and `mkdtempDisposable(Sync)` call, whatever the parent. Under `packages/`, it checks `*.test.ts` files, `test-helpers/` and `test-helpers.ts` files, `vitest.setup.ts` and `vitest.global-setup.ts`, and `packages/sdk/e2e/`; it also checks the Vitest tests under `scripts/`. It misses a directory created with `mkdirSync`, such as a fixed-name scratch directory, and calls through a renamed import or a computed member. `create-sdk` templates are not checked, since a generated project cannot import the helpers. The `node --test` scripts under `.github/scripts/` keep their own `mkdtemp` calls: `tempDirForTest` needs Vitest, and most of the workflows that run them check out the repository without installing dependencies.
 
 ## Documentation Tests
 

@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { beforeEach, describe, expect, test } from "vitest";
 
 const script = fileURLToPath(new URL("./pnpm-staged-packages.js", import.meta.url));
 const env = Object.fromEntries(
@@ -43,7 +43,7 @@ function run(extraEnv = {}) {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "pnpm-staged-packages-"));
+  root = tempDirForTest("pnpm-staged-packages-");
   repo = join(root, "repo");
   write("../bin/pnpm", '#!/bin/sh\necho "$@"\nexit "${FAKE_PNPM_STATUS:-0}"\n');
   chmodSync(join(root, "bin", "pnpm"), 0o755);
@@ -55,10 +55,6 @@ beforeEach(() => {
   git("init", "-q");
   git("add", ".");
   git("commit", "-q", "--no-verify", "-m", "init");
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
 });
 
 describe("pnpm-staged-packages", () => {
