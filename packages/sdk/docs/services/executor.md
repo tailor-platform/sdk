@@ -137,7 +137,9 @@ incomingWebhookTrigger<WebhookRequest>({
 });
 ```
 
-If `body` is set without `statusCode`, the platform uses 200. If neither is set, the platform returns 204.
+If `body` is set without `statusCode`, the platform uses 200. If neither is set, the platform returns 204, or 200 with `{"message": "success"}` in some workspaces.
+
+The platform sends this response as soon as it accepts the request and creates a job, before the operation runs. `body` is computed from the request, and neither the status code nor the body depends on the operation: when the operation throws or fails, the caller has already received the response and is not told of the failure. See [Incoming Webhook Payload](#incoming-webhook-payload) for handling events whose operation fails.
 
 ### Resolver Executed Trigger
 
@@ -500,6 +502,7 @@ import { createExecutor, incomingWebhookTrigger } from "@tailor-platform/sdk";
 import { secretmanager } from "@tailor-platform/sdk/runtime";
 
 type StripeWebhook = {
+  id: string;
   type: string;
   data: { object: { id: string; amount: number } };
 };
@@ -527,6 +530,10 @@ export default createExecutor({
 ```
 
 The webhook URL is public, so verify the signature over the unparsed request body before trusting `body`. `rawBody` is delivered base64-encoded; decode it to the original bytes before computing the signature.
+
+The operation runs after the caller has received the response, so throwing on an invalid signature stops the event from being processed but does not change the response the caller received. For the same reason, a sender does not redeliver an event whose processing fails, so do not rely on the operation's errors to get it resent. List the failed jobs with [`tailor executor jobs stripe-webhook --status FAILED`](../cli/executor.md#executor-jobs), and see why one failed with `tailor executor jobs stripe-webhook <job-id> --attempts`. With a `workflow` operation, the job succeeds once the workflow starts, so list the failed runs with [`tailor workflow executions --workflow-name <name> --status FAILED`](../cli/workflow.md#workflow-executions) instead.
+
+Recover the events that failed from the sender, for example by resending them from its dashboard or fetching them from its API. A sender may also deliver the same event more than once, so make processing idempotent, for example by recording each event's `id` and skipping the IDs already processed.
 
 A header sent on one line is a string, and a header sent on more than one line is an array of strings.
 
