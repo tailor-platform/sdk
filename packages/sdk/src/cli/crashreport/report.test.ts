@@ -1,16 +1,23 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, afterEach, describe, test, expect, vi } from "vitest";
+import { afterEach, aroundAll, describe, expect, test, vi } from "vitest";
 import { logger, resetSecretRegistry } from "#/cli/shared/logger";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
 import { buildCrashReport, type ErrorType } from "./report";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-crashreport-test-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
-vi.mock("xdg-basedir", () => ({ xdgConfig: xdgTempDir }));
+vi.mock("xdg-basedir", () => ({
+  get xdgConfig() {
+    return xdg.dir;
+  },
+}));
 
-afterAll(() => {
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("tailor-crashreport-test-");
+  xdg.dir = tmp.dir;
+  await runSuite();
 });
 
 // This file runs in the shared, non-isolated "unit-core" Vitest project, so registered
@@ -138,7 +145,7 @@ describe("buildCrashReport", () => {
 
   test("redacts a registered secret embedded in the current user's id or email", () => {
     logger.registerSecret("leaked-org-slug-token");
-    const configDir = path.join(xdgTempDir, "tailor-platform");
+    const configDir = path.join(xdg.dir, "tailor-platform");
     const configPath = path.join(configDir, "config.yaml");
     fs.mkdirSync(configDir, { recursive: true });
     fs.writeFileSync(

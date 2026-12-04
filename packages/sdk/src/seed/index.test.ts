@@ -1,8 +1,8 @@
 // oxlint-disable typescript/no-deprecated -- Verify the deprecated seed subpath still works until it is removed.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { beforeEach, describe, test, expect } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { validateSeedData } from "./index";
 
 // The data dirs live outside the workspace, so their schema files import

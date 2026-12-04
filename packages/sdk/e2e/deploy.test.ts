@@ -15,6 +15,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, test, expect, aroundAll, vi } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { deploy } from "../src/cli/commands/deploy/deploy";
@@ -22,7 +23,6 @@ import { initOperatorClient, type OperatorClient } from "../src/cli/shared/clien
 import { loadAccessToken } from "../src/cli/shared/context";
 import { logger } from "../src/cli/shared/logger";
 import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
-import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
 
 const testRunId = Date.now().toString(36);

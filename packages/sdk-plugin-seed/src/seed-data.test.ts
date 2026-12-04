@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, test, expect } from "vitest";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { beforeEach, describe, test, expect } from "vitest";
 import { validateSeedData } from "./seed-data";
 
 // The data dirs live outside the workspace, so their schema files import
@@ -37,11 +37,7 @@ describe("validateSeedData", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "seed-validate-"));
-  });
-
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    dir = tempDirForTest("seed-validate-");
   });
 
   test("reports a line that is not valid JSON as invalid, located at its physical line", async () => {

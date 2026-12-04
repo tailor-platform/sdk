@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { upsertAgentsMdBlock } from "@tailor-platform/shared/agents-md";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { copyProject } from "./copy";
 
 vi.mock("@clack/prompts", () => ({ spinner: () => ({ start: vi.fn(), stop: vi.fn() }) }));
@@ -11,11 +11,7 @@ describe("copyProject", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "create-sdk-copy-"));
-  });
-
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    dir = tempDirForTest("create-sdk-copy-");
   });
 
   test("points coding agents at the docs of the installed SDK", async () => {

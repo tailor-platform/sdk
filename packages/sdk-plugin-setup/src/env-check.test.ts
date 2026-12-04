@@ -1,10 +1,10 @@
 import { logger } from "@tailor-platform/sdk/cli";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test, vi } from "vitest";
 import { checkEnv } from "./env-check";
 import { LOCK_VERSION, type LockTarget, writeLock } from "./lock";
 import { autofixLockEntry } from "./test-helpers/autofix";
 import { envTarget as target } from "./test-helpers/env-target";
-import { tempDir } from "./test-helpers/temp-dir";
 import type { GhOutput, GhRunner } from "./gh";
 import type { GitRunner } from "./git";
 

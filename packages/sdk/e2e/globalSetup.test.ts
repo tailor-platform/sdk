@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { decodeExpiresAt, expiresAtLabelKey } from "../src/cli/commands/workspace/expiry";
 import { initOperatorClient } from "../src/cli/shared/client";
@@ -9,7 +10,6 @@ import {
   mockOperatorClient,
   type OperatorClientMocks,
 } from "../src/cli/shared/test-helpers/operator-client";
-import { tempDirForTest } from "../src/cli/shared/test-helpers/temp-dir";
 import { createTrackedWorkspace, resolveE2EWorkspaceLocation, trackWorkspace } from "./globalSetup";
 
 vi.mock("../src/cli/shared/context", async (importOriginal) => ({

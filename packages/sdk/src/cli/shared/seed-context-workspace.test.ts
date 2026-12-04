@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadSeedContext } from "./seed-context";
@@ -9,14 +9,13 @@ describe("loadSeedContext with a workspace config", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-seed-")));
+    dir = tempDirForTest(".workspace-seed-", { parent: import.meta.dirname });
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("seeds every namespace and resolves machine users across the Auth services", async () => {

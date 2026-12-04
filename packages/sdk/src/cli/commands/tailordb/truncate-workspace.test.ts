@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
@@ -35,7 +35,7 @@ describe("truncate with a workspace config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-truncate-")));
+    dir = tempDirForTest(".workspace-truncate-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
@@ -44,7 +44,6 @@ describe("truncate with a workspace config", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("--all truncates every namespace, including one no application lists", async () => {

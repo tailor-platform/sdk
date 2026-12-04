@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
@@ -10,7 +10,7 @@ describe("tailordb migration generate with a workspace config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-generate-")));
+    dir = tempDirForTest(".workspace-generate-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir, {
       db: `{
     "customer-db": { files: ["./db/customer/*.ts"] },
@@ -26,7 +26,6 @@ describe("tailordb migration generate with a workspace config", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("generates the migration of a namespace no application lists", async () => {

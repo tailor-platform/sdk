@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
@@ -12,10 +13,7 @@ describe("createResolverService.loadResolvers", () => {
 
   aroundEach(async (runTest) => {
     await runTest();
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
+    tmpDir = undefined;
   });
 
   function writeResolver(name: string, source: string): string {
@@ -24,9 +22,7 @@ describe("createResolverService.loadResolvers", () => {
       // `@tailor-platform/sdk` via the workspace node_modules tree. os.tmpdir()
       // would put them outside the workspace and break module resolution for
       // tests that exercise the actual import path.
-      tmpDir = fs.realpathSync(
-        fs.mkdtempSync(path.join(import.meta.dirname, ".resolver-service-")),
-      );
+      tmpDir = tempDirForTest(".resolver-service-", { parent: import.meta.dirname });
     }
     const file = path.join(tmpDir, name);
     fs.writeFileSync(file, source);

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { initOAuth2Client } from "#/cli/shared/client";
@@ -15,13 +16,15 @@ import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { resetKeyringState } from "#/cli/shared/token-store";
 import { logoutCommand } from "./logout";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-logout-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 const revokeMock = vi.hoisted(() => vi.fn());
 const keyringPasswords = vi.hoisted(() => new Map<string, string>());
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -53,9 +56,9 @@ const validUUID = "12345678-1234-4abc-8def-123456789012";
 const futureDate = new Date(Date.now() + 3600 * 1000).toISOString();
 
 aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
+  using tmp = tempDir("tailor-logout-");
+  xdg.dir = tmp.dir;
   await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 describe("logout --profile", () => {
@@ -107,7 +110,7 @@ describe("logout --profile", () => {
     await runTest();
 
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
@@ -136,7 +139,7 @@ describe("logout --profile", () => {
   });
 
   test("reads the config only after another process releases the config lock", async () => {
-    const lockPath = path.join(xdgTempDir, "tailor-platform", "config.yaml.lock");
+    const lockPath = path.join(xdg.dir, "tailor-platform", "config.yaml.lock");
     writeHeldConfigLock(lockPath);
     setTimeout(() => {
       void (async () => {

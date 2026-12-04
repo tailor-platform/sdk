@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { Linter } from "eslint";
-import { describe, expect, onTestFinished, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import plugin from "./index.js";
 
 const packageDir = dirname(fileURLToPath(import.meta.url));
@@ -98,8 +98,7 @@ describe("plugin", () => {
   });
 
   test("runs the built plugin through an Oxlint jsPlugins config", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tailor-sdk-lint-"));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const dir = tempDirForTest("tailor-sdk-lint-");
     writeFileSync(
       join(dir, "adapter.ts"),
       'import { createHttpAdapter } from "@tailor-platform/sdk";\nexport default createHttpAdapter({ pathPattern: "/api/users/*" });',

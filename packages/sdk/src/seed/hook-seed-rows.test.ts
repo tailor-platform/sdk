@@ -1,8 +1,8 @@
 // oxlint-disable typescript/no-deprecated -- Verify the deprecated seed subpath still works until it is removed.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { beforeEach, describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { hookSeedRows } from "./index";
 
 describe("hookSeedRows", () => {

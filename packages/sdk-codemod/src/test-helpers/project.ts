@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { onTestFinished } from "vitest";
 import { runCodemods, type CodemodRunResult } from "../runner";
 import { runnableCodemod } from "./codemods";
 
@@ -20,8 +19,7 @@ export type TestProject = {
  * @returns The project
  */
 export function createProject(files: Record<string, string>): TestProject {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "codemod-project-")));
-  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDirForTest("codemod-project-");
   for (const [relativePath, content] of Object.entries(files)) {
     const file = path.join(dir, relativePath);
     if (relativePath.endsWith("/")) {

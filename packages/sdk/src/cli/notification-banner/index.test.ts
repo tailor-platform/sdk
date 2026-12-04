@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   NotificationSeverity,
   type NotificationSchema,
@@ -20,7 +21,6 @@ import {
   mockOperatorClient,
   type OperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { readBannerState, writeBannerState } from "./backoff";
 import {
   lookupSettledForTests,

@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { beforeAll, describe, expect, test } from "vitest";
 
 const cliEntry = fileURLToPath(new URL("../../sdk/bin/tailor.mjs", import.meta.url));
@@ -10,9 +10,9 @@ const frontendEntry = new URL("../dist/index.js", import.meta.url).href;
 const sdkEntry = new URL("../../sdk/dist/configure/index.mjs", import.meta.url).href;
 
 function duplicateConfig() {
-  const dir = mkdtempSync(join(tmpdir(), "frontend-duplicate-"));
+  const tmp = tempDir("frontend-duplicate-");
   writeFileSync(
-    join(dir, "tailor.config.ts"),
+    join(tmp.dir, "tailor.config.ts"),
     `import { defineStaticWebSite } from ${JSON.stringify(sdkEntry)};
 import { frontendPlugin } from ${JSON.stringify(frontendEntry)};
 export default { name: "app" };
@@ -25,7 +25,7 @@ export const plugins = [frontendPlugin(
 )];
 `,
   );
-  return { dir, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) };
+  return tmp;
 }
 
 function runGenerate(cwd: string, args: string[] = []) {

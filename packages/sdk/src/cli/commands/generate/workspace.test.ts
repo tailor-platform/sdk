@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
@@ -69,7 +70,7 @@ describe("generate with a workspace config", () => {
 
   beforeEach(() => {
     // Inside the package, so the project's `@tailor-platform/sdk` imports resolve to its build.
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-generate-")));
+    dir = tempDirForTest(".workspace-generate-", { parent: import.meta.dirname });
     configPath = path.join(dir, "tailor.config.ts");
     writeWorkspaceTables(dir, TABLE);
     process.chdir(dir);
@@ -81,7 +82,6 @@ describe("generate with a workspace config", () => {
     process.chdir(originalCwd);
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   function readJson(file: string): unknown {

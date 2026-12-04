@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { originalPositionFor } from "@jridgewell/trace-mapping";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as rolldown from "rolldown";
 import { aroundAll, describe, test, expect } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import {
   chunkCodeWithSourcemap,

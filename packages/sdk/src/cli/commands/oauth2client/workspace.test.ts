@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   AuthOAuth2ClientSchema,
   AuthOAuth2ClientSummarySchema,
@@ -102,9 +103,7 @@ describe("oauth2client with a workspace config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(
-      fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-oauth2client-")),
-    );
+    dir = tempDirForTest(".workspace-oauth2client-", { parent: import.meta.dirname });
     configPath = path.join(dir, "tailor.config.ts");
     fs.writeFileSync(configPath, WORKSPACE_CONFIG);
     silenceLogger("log", "info", "success", "debug");
@@ -113,7 +112,6 @@ describe("oauth2client with a workspace config", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   describe("list", () => {

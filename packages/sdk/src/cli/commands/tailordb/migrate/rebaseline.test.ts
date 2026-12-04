@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { formatConfigArg } from "#/cli/shared/args";
@@ -10,7 +11,6 @@ import { prompt } from "#/cli/shared/prompt";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import { rebaselineCommand } from "./rebaseline";
 import { migrationDbConfig } from "./test-helpers/migration-config";

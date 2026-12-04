@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
-import { tempDir } from "./test-helpers/temp-dir";
 import { runWithTsHook } from "./test-helpers/ts-hook-child";
 import {
   beginUserModuleRun,

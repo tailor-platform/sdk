@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { initOperatorClient } from "#/cli/shared/client";
@@ -20,10 +21,12 @@ import { omitUndefined } from "#/utils/omit-undefined";
 import { createCommand, createWorkspace } from "./create";
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-workspace-create-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -97,9 +100,9 @@ function createWorkspaceReceivedFolderId(client: ReturnType<typeof stubClient>):
 }
 
 aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
+  using tmp = tempDir("tailor-workspace-create-");
+  xdg.dir = tmp.dir;
   await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 describe("workspace create", () => {
@@ -112,7 +115,7 @@ describe("workspace create", () => {
     stubClient();
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
@@ -357,7 +360,7 @@ describe("workspace create --ttl", () => {
     seedConfig();
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
@@ -644,7 +647,7 @@ describe("workspace create with user defaults", () => {
   const defaultFolderId = "bbbbbbbb-2222-4bbb-8bbb-bbbbbbbbbbbb";
   const otherOrganizationId = "cccccccc-3333-4ccc-8ccc-cccccccccccc";
   const profileOrganizationId = "dddddddd-4444-4ddd-8ddd-dddddddddddd";
-  const envFilePath = path.join(xdgTempDir, "workspace-create.env");
+  let envFilePath: string;
 
   function seedUserDefaults(defaults: Record<string, string>) {
     writePlatformConfig({
@@ -670,6 +673,7 @@ describe("workspace create with user defaults", () => {
   }
 
   aroundEach(async (runTest) => {
+    envFilePath = path.join(xdg.dir, "workspace-create.env");
     vi.clearAllMocks();
     resetKeyringState();
     for (const name of [
@@ -687,7 +691,7 @@ describe("workspace create with user defaults", () => {
     });
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
     if (fs.existsSync(envFilePath)) fs.rmSync(envFilePath);
   });

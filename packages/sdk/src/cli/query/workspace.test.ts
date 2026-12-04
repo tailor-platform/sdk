@@ -1,5 +1,5 @@
-import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { executeScript } from "../shared/script-executor";
@@ -80,7 +80,7 @@ describe("query with a workspace config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-query-")));
+    dir = tempDirForTest(".workspace-query-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
@@ -92,7 +92,6 @@ describe("query with a workspace config", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   interface SqlOptions {
