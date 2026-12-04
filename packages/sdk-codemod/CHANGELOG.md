@@ -1,5 +1,22 @@
 # @tailor-platform/sdk-codemod
 
+## 0.16.3
+
+### Patch Changes
+
+- [#3425](https://github.com/tailor-platform/sdk/pull/3425) [`e34d1ba`](https://github.com/tailor-platform/sdk/commit/e34d1ba2edac87c71af7edc3cb1d144ab386302c) Thanks [@dqn](https://github.com/dqn)! - Link the `db.fields.timestamps()` entry of the v2 migration guide to the TailorDB migration operations page, where splitting a large backfill is now documented.
+
+- [#3436](https://github.com/tailor-platform/sdk/pull/3436) [`ea1ca10`](https://github.com/tailor-platform/sdk/commit/ea1ca106d6820fe6091badfbbbb708f710c4fb19) Thanks [@dqn](https://github.com/dqn)! - Fix `tailor upgrade` skipping or mangling a command line that holds a GitHub Actions expression such as `${{ inputs.env }}`:
+  
+  - `v2/apply-to-deploy`, `v2/cli-rename`, `v3/function-script-rename`, and `v3/function-test-run-rename` now rewrite a command whose global option value is an expression with spaces, such as `tailor -e ${{ inputs.env }} function script a.ts`. `v2/apply-to-deploy` and `v2/cli-rename` also rewrite one whose `tailor-sdk` version pin is, such as `npx tailor-sdk@${{ inputs.sdk-version }} apply`. `v2/test-run-arg-input` does the same in Markdown.
+  - `v3/function-script-rename` now reports such a command that a package runner starts, such as `npx @tailor-platform/sdk@${{ inputs.sdk-version }} function script a.ts`. `v3/function-test-run-rename` does the same when the expression comes after `function`, as in `npx @tailor-platform/sdk function -e ${{ inputs.env }} test-run a.ts`.
+  - `v2/sdk-skills-shim` now rewrites `npx tailor-sdk-skills@${{ inputs.sdk-version }}` to `npx @tailor-platform/sdk skills add`, instead of leaving `@${{ inputs.sdk-version }}` attached to `skills add`.
+  - `v3/function-run-name-to-workflow-run` now flags `--name` that follows an expression holding `&&` or `||`, such as `tailor function run a.ts -w ${{ github.ref == 'refs/heads/main' && vars.PROD_WS || vars.DEV_WS }} --name x`.
+
+- [#3442](https://github.com/tailor-platform/sdk/pull/3442) [`d93a06a`](https://github.com/tailor-platform/sdk/commit/d93a06a9f40499290e3f4ca3c1a7350592e67273) Thanks [@dqn](https://github.com/dqn)! - Speed up `tailor upgrade` across major versions on large projects. A project with about 4,000 source files now upgrades from v2 to v3 in about a quarter of the time it took before.
+
+- [#3417](https://github.com/tailor-platform/sdk/pull/3417) [`8d27b0c`](https://github.com/tailor-platform/sdk/commit/8d27b0c57fa57eea311dba549350014a97cc2958) Thanks [@dqn](https://github.com/dqn)! - Fix `v3/config-to-workspace`, run by `tailor upgrade`, rewriting the input of a workflow or job. An object with a `kind` such as `"function"` or `"graphql"` that is only the input of `.start()`, `.startWorkflow()`, or `.execJobFunction()`, inline or through variables of the same file, no longer gets its `invoker` rewritten or an `appName` added. An object that is an input and may be an operation too, such as a variable the file also uses in any other way, is reported instead of being rewritten, and so is an `invoker` under an `operation` key of an input or in a variable that is both input and options. The options of `.start()` are still rewritten, unless the same name is also used in an input.
+
 ## 0.16.2
 
 ### Patch Changes
