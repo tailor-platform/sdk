@@ -51,6 +51,7 @@ const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
   qtyTimesDecimalLiteral: DECIMAL_LITERAL,
   avgQtyTimesDecimalLiteral: DECIMAL_LITERAL,
   vectorOrderBy: "PGlite has no vector_similarity function",
+  returningLiteral: "TailorDB returns NULL for an expression in RETURNING",
 };
 
 const LOCAL_PATHS = ["mockTailordbWithPGlite", "createKyselyPGlite"] as const;

@@ -96,7 +96,7 @@ const TEXT_CONSTRUCTS: readonly [RegExp, string][] = [
 /** How the value behind a `$n` placeholder reaches the SQL: a parameter, a literal, or SQL text. */
 export type SqlValueKind = "parameter" | "literal" | "sql";
 
-/** Where the text of a clause sits in a query. */
+/** Where text sits: in a query's select list, `ORDER BY`, or another clause, or outside a query. */
 export type ClausePlacement = "orderBy" | "selectList" | "elsewhere" | "outsideQuery";
 
 /** What the text alone does not say about the SQL it stands for. */
@@ -196,7 +196,7 @@ function listItems(text: string): string[] {
   return items.map((item) => item.trim());
 }
 
-/** The text of each clause, with where it sits: a select list, `ORDER BY`, or elsewhere. */
+/** The text of each clause with where it sits; the context places the text before the first one. */
 function clauses(text: string, context: SqlTextContext): [ClausePlacement, string][] {
   const placed: [ClausePlacement, string][] = [];
   let keyword: string | null = null;

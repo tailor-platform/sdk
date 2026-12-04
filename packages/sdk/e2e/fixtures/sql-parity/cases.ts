@@ -223,6 +223,11 @@ export const CASES = {
     platform: "accepts",
     run: (db) => db.selectFrom("Line").select("qty").where("grp", "is", null).execute(),
   },
+  whereIsNotNull: {
+    platform: "accepts",
+    run: (db) =>
+      db.selectFrom("Line").select("qty").where("grp", "is not", null).orderBy("qty").execute(),
+  },
   whereBetween: {
     platform: "accepts",
     run: (db) =>
@@ -422,6 +427,19 @@ export const CASES = {
     platform: "rejects",
     run: (db) => raw(db, sql`select qty from "Line" where (qty = 1) is true order by qty`),
   },
+  isFalse: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" where (qty = 1) is false order by qty`),
+  },
+  isNotTrue: {
+    platform: "rejects",
+    run: (db) => raw(db, sql`select qty from "Line" where (qty = 1) is not true order by qty`),
+  },
+  isNotDistinctFrom: {
+    platform: "rejects",
+    run: (db) =>
+      raw(db, sql`select qty from "Line" where grp is not distinct from 'a' order by qty`),
+  },
   conflictConstraint: {
     platform: "rejects",
     run: (db) =>
@@ -518,6 +536,16 @@ export const CASES = {
         .set((eb) => ({ qty: eb("qty", "+", 0) }))
         .where("id", "=", FIRST_ID)
         .returning("qty")
+        .execute(),
+  },
+  returningLiteral: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .updateTable("Line")
+        .set({ grp: "a" })
+        .where("id", "=", FIRST_ID)
+        .returning((eb) => eb("qty", "*", eb.lit(2)).as("d"))
         .execute(),
   },
 } satisfies Record<string, Case>;
