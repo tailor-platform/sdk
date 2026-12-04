@@ -734,11 +734,11 @@ describe("generateTypeDefinitionFromWorkspace", () => {
   test("declares no AttributeList for an Auth service that lists attributes", () => {
     const user = db.table("User", {
       email: db.string().unique(),
-      tenant: db.uuid(),
-      team: db.uuid(),
+      tenantIds: db.uuid({ array: true }),
+      teamIds: db.uuid({ array: true }),
     });
     const listing = defineAuth("a", {
-      userProfile: { type: user, usernameField: "email", attributeList: ["tenant", "team"] },
+      userProfile: { type: user, usernameField: "email", attributeList: ["tenantIds", "teamIds"] },
       machineUsers: {},
     });
 
