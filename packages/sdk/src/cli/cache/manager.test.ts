@@ -346,6 +346,12 @@ describe("createProjectCacheManager", () => {
     expect(readManifest().lockfileHash).toBe(hashFile(lockfile));
   });
 
+  test("is enabled when enabled is omitted", async () => {
+    const manager = await createProjectCacheManager({ configDir: dir, cacheDir });
+
+    expect(manager.enabled).toBe(true);
+  });
+
   test("is disabled when enabled is false", async () => {
     const manager = await createProjectCacheManager({ configDir: dir, cacheDir, enabled: false });
 
