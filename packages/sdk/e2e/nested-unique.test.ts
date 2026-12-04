@@ -3,7 +3,7 @@
  *
  * The constraint must reach the platform on the inner field, and the platform
  * must reject a second row whose inner value duplicates the first. The writes
- * run inside a migration script, the way the nested relation suite does.
+ * run inside a migration script.
  */
 
 import * as fs from "node:fs";
