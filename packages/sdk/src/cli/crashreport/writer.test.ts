@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { formatCrashReport, writeCrashReport } from "./writer";
 import type { CrashReport } from "./report";
 
@@ -59,21 +59,9 @@ describe("formatCrashReport", () => {
 });
 
 describe("writeCrashReport", () => {
-  const tmpDirs: string[] = [];
-
   function makeTmpDir(): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crash-report-test-"));
-    tmpDirs.push(dir);
-    return dir;
+    return tempDirForTest("crash-report-test-");
   }
-
-  aroundEach(async (runTest) => {
-    await runTest();
-    for (const dir of tmpDirs) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-    tmpDirs.length = 0;
-  });
 
   test("writes a crash log file and returns the path", () => {
     const dir = makeTmpDir();

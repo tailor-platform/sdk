@@ -1,31 +1,17 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import * as rolldown from "rolldown";
-import { afterEach, describe, expect, test } from "vitest";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { createVirtualEntry } from "#/cli/shared/virtual-entry";
 import { createBundleLog } from "./bundle-log";
 import { createTsconfigLookupCache, createTsconfigPathsPlugin } from "./tsconfig-paths-plugin";
 
 describe("createTsconfigPathsPlugin", () => {
-  const tmpDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tmpDirs.splice(0)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  function makeDir(prefix: string): string {
-    const dir = makeTempDir(prefix);
-    tmpDirs.push(dir);
-    return dir;
-  }
-
   // The bundler is explicitly given the nested tsconfig, which does not extend
   // the root config and therefore must not inherit its aliases.
   function makeNestedProject(): { entry: string; nestedTsconfig: string } {
-    const dir = makeDir("tsconfig-paths-nested-");
+    const dir = tempDirForTest("tsconfig-paths-nested-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "services"));
     fs.writeFileSync(
@@ -65,7 +51,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("resolves an alias declared by the importing file's nearest tsconfig", async () => {
-    const dir = makeDir("tsconfig-paths-importer-");
+    const dir = tempDirForTest("tsconfig-paths-importer-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "services"));
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
@@ -91,7 +77,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("resolves an alias to a directory index file", async () => {
-    const dir = makeDir("tsconfig-paths-index-");
+    const dir = tempDirForTest("tsconfig-paths-index-");
     fs.mkdirSync(path.join(dir, "lib", "nested"), { recursive: true });
     fs.mkdirSync(path.join(dir, "services"));
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
@@ -117,7 +103,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("maps a .js-suffixed alias specifier onto its TypeScript source", async () => {
-    const dir = makeDir("tsconfig-paths-jsext-");
+    const dir = tempDirForTest("tsconfig-paths-jsext-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "services"));
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
@@ -143,7 +129,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("leaves a genuinely missing specifier unresolved", async () => {
-    const dir = makeDir("tsconfig-paths-missing-");
+    const dir = tempDirForTest("tsconfig-paths-missing-");
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
     fs.writeFileSync(path.join(dir, "entry.ts"), 'import "@nope/missing";\nexport const m = 1;\n');
 
@@ -155,7 +141,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("does not rerun resolution when no paths pattern matches", async () => {
-    const dir = makeDir("tsconfig-paths-unmatched-");
+    const dir = tempDirForTest("tsconfig-paths-unmatched-");
     const entry = path.join(dir, "entry.ts");
     const tsconfig = path.join(dir, "tsconfig.json");
     const specifier = "unmatched-package";
@@ -189,7 +175,7 @@ describe("createTsconfigPathsPlugin", () => {
   // A `"*"` catch-all alias whose target exists on disk must still lose to a
   // real package, so the plugin cannot silently redirect a working import.
   test("does not shadow a real node_modules package with an existing alias target", async () => {
-    const dir = makeDir("tsconfig-paths-pkg-");
+    const dir = tempDirForTest("tsconfig-paths-pkg-");
     fs.mkdirSync(path.join(dir, "node_modules", "real-pkg"), { recursive: true });
     fs.mkdirSync(path.join(dir, "shims"));
     fs.mkdirSync(path.join(dir, "services"));
@@ -226,7 +212,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("uses paths inherited through the nearest tsconfig's extends chain", async () => {
-    const dir = makeDir("tsconfig-paths-extends-nearest-");
+    const dir = tempDirForTest("tsconfig-paths-extends-nearest-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "services"));
     fs.writeFileSync(path.join(dir, "build-tsconfig.json"), JSON.stringify({}));
@@ -267,7 +253,7 @@ describe("createTsconfigPathsPlugin", () => {
     ["a .tsx source behind a .js specifier", "helpers.tsx", "@lib/helpers.js", "33"],
     ["a .js source with allowJs left at its default", "helpers.js", "@lib/helpers", "44"],
   ])("resolves %s", async (_label, targetFile, specifier, value) => {
-    const dir = makeDir("tsconfig-paths-forms-");
+    const dir = tempDirForTest("tsconfig-paths-forms-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "services"));
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
@@ -293,7 +279,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("resolves an alias target that is a package directory with no index file", async () => {
-    const dir = makeDir("tsconfig-paths-pkgdir-");
+    const dir = tempDirForTest("tsconfig-paths-pkgdir-");
     fs.mkdirSync(path.join(dir, "lib", "widget"), { recursive: true });
     fs.mkdirSync(path.join(dir, "services"));
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
@@ -326,7 +312,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("reports an extends base and every walked directory as a dependency", async () => {
-    const dir = makeDir("tsconfig-paths-extends-");
+    const dir = tempDirForTest("tsconfig-paths-extends-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "a", "b"), { recursive: true });
     fs.writeFileSync(
@@ -356,7 +342,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("reports both candidates when an extends target gains a .json suffix", async () => {
-    const dir = makeDir("tsconfig-paths-extends-suffix-");
+    const dir = tempDirForTest("tsconfig-paths-extends-suffix-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.writeFileSync(
       path.join(dir, "tsconfig.base.json"),
@@ -387,7 +373,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("reports package metadata and config used by a package-style extends", async () => {
-    const dir = makeDir("tsconfig-paths-extends-package-");
+    const dir = tempDirForTest("tsconfig-paths-extends-package-");
     const configPackageDir = path.join(dir, "node_modules", "shared-tsconfig");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(configPackageDir, { recursive: true });
@@ -424,7 +410,7 @@ describe("createTsconfigPathsPlugin", () => {
   });
 
   test("resolves a user alias inlined into a virtual entry when given its source file", async () => {
-    const dir = makeDir("tsconfig-paths-virtual-");
+    const dir = tempDirForTest("tsconfig-paths-virtual-");
     fs.mkdirSync(path.join(dir, "lib"));
     fs.mkdirSync(path.join(dir, "tailordb"));
     fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
@@ -460,7 +446,7 @@ describe("createTsconfigPathsPlugin", () => {
 
   describe("cache sharing", () => {
     test("resolves aliases for a second bundle sharing the same lookup cache", async () => {
-      const dir = makeDir("tsconfig-paths-shared-cache-");
+      const dir = tempDirForTest("tsconfig-paths-shared-cache-");
       fs.mkdirSync(path.join(dir, "lib"));
       fs.mkdirSync(path.join(dir, "services"));
       fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));
@@ -495,7 +481,7 @@ describe("createTsconfigPathsPlugin", () => {
     });
 
     test("still reports dependencies to the second bundle when the lookup cache is shared", async () => {
-      const dir = makeDir("tsconfig-paths-shared-cache-deps-");
+      const dir = tempDirForTest("tsconfig-paths-shared-cache-deps-");
       fs.mkdirSync(path.join(dir, "lib"));
       fs.mkdirSync(path.join(dir, "services"));
       fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({}));

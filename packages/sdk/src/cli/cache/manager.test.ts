@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { createCacheManager } from "./manager";
 
 vi.mock("#/cli/shared/logger", async (importOriginal) => ({
@@ -16,10 +16,10 @@ describe("createCacheManager", () => {
   let cacheDir: string;
 
   aroundEach(async (runTest) => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cache-manager-test-"));
+    using tmp = tempDir("cache-manager-test-");
+    tmpDir = tmp.dir;
     cacheDir = path.join(tmpDir, "cache");
     await runTest();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
 

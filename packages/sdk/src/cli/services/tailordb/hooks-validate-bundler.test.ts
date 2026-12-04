@@ -1,8 +1,8 @@
-import { existsSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { findUndefinedReferences } from "#/cli/shared/free-variables";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { db } from "#/configure/services/tailordb/schema";
 import { getPrecompiledScriptExpr } from "#/parser/service/tailordb/hooks-validate-precompiled-expr";
 import {
@@ -71,8 +71,9 @@ const bindingsMap = (
 
 describe("precompileTailorDBTypeScripts", () => {
   test("names the table of an async validator, leaving its file to the loader", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-async-validate-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-async-validate-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, "");
     const type = {
       name: "Order",
@@ -80,23 +81,18 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: { typeValidate: async () => [] },
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await expect(
-        precompileTailorDBTypeScripts(type, sourceFile, undefined),
-      ).rejects.toMatchObject({
-        code: "TAILORDB_VALIDATOR_ASYNC_UNSUPPORTED",
-        message: 'typeValidate in table "Order" must be synchronous.',
-        suggestion: "Remove the async keyword.",
-        context: { tableName: "Order", kind: "typeValidate" },
-      });
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await expect(precompileTailorDBTypeScripts(type, sourceFile, undefined)).rejects.toMatchObject({
+      code: "TAILORDB_VALIDATOR_ASYNC_UNSUPPORTED",
+      message: 'typeValidate in table "Order" must be synchronous.',
+      suggestion: "Remove the async keyword.",
+      context: { tableName: "Order", kind: "typeValidate" },
+    });
   });
 
   test("names the variables a hook captures that its file does not define", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-unresolved-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-unresolved-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, "");
     const type = {
       name: "Order",
@@ -105,22 +101,17 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: { typeValidate: () => missingHelper() },
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await expect(
-        precompileTailorDBTypeScripts(type, sourceFile, undefined),
-      ).rejects.toMatchObject({
-        code: "TAILORDB_HOOK_UNRESOLVED_REFERENCE",
-        message: 'typeValidate in table "Order" captures unresolvable variables (missingHelper).',
-        context: { tableName: "Order", kind: "typeValidate", names: ["missingHelper"] },
-      });
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await expect(precompileTailorDBTypeScripts(type, sourceFile, undefined)).rejects.toMatchObject({
+      code: "TAILORDB_HOOK_UNRESOLVED_REFERENCE",
+      message: 'typeValidate in table "Order" captures unresolvable variables (missingHelper).',
+      context: { tableName: "Order", kind: "typeValidate", names: ["missingHelper"] },
+    });
   });
 
   test("bundles captured declarations with TypeScript syntax", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-typescript-entry-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-typescript-entry-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, 'const prefix: string = "PREFIX";\n');
     const prefix = "unused";
     const createHook = ({ value }: ValueArgs) => prefix + value;
@@ -135,18 +126,15 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toBeDefined();
   });
 
   test("keeps per-role expressions when one function serves multiple roles", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-shared-fn-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-shared-fn-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, "");
     const sharedHook = ({ now }: NowArgs) => now;
     const type = {
@@ -160,19 +148,16 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(sharedHook, "hooks.create")).not.toContain("_oldValue");
     expect(getPrecompiledScriptExpr(sharedHook, "hooks.update")).toContain("_oldValue");
   });
 
   test("keeps per-operation expressions when one function serves both type hooks", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-shared-type-hook-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-shared-type-hook-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, "");
     const sharedTypeHook = ({ input }: InputArgs) => input;
     const type = {
@@ -181,19 +166,16 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: { typeHook: { create: sharedTypeHook, update: sharedTypeHook } },
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(sharedTypeHook, "typeHook.create")).toBeDefined();
     expect(getPrecompiledScriptExpr(sharedTypeHook, "typeHook.update")).toBeDefined();
   });
 
   test("ignores a user-owned precompiled-expression property", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-user-property-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-user-property-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, "");
     const sharedHook = Object.assign(({ now }: NowArgs) => now, {
       __precompiledScriptExpr: { "hooks.create": "USER_VALUE" },
@@ -217,11 +199,7 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(sharedHook, "hooks.create")).not.toBe("USER_VALUE");
     expect(getPrecompiledScriptExpr(sharedHook, "hooks.create")).not.toContain("_oldValue");
@@ -229,8 +207,9 @@ describe("precompileTailorDBTypeScripts", () => {
   });
 
   test("applies a pinned built-in expression only to its role", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-pinned-role-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-pinned-role-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, "");
     const pinnedHook = db.fields.timestamps().updatedAt.metadata.hooks?.update as
       | UpdateHookFn<string | Date | null | undefined, string | Date>
@@ -249,19 +228,16 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(pinnedHook!, "hooks.create")).not.toContain("_oldValue");
     expect(getPrecompiledScriptExpr(pinnedHook!, "hooks.update")).toBe(pinnedUpdateExpr);
   });
 
   test("uses an in-memory entry for scripts with source dependencies", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-entry-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-entry-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, 'const prefix = "PREFIX";\n');
     const prefix = "unused";
     const createHook = ({ value }: ValueArgs) => prefix + value;
@@ -277,18 +253,15 @@ describe("precompileTailorDBTypeScripts", () => {
     } as unknown as TailorDBTypeRaw;
 
     expectVirtualEntry = true;
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toContain("module.exports.main");
   });
 
   test("bundles a source constant that the script reads behind a typeof ternary guard", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-typeof-guard-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-typeof-guard-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, 'const DEFAULT_VALUE = "configured";\n');
     const DEFAULT_VALUE = "unused";
     const createHook = () => (typeof DEFAULT_VALUE !== "undefined" ? DEFAULT_VALUE : "fallback");
@@ -303,18 +276,15 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).toContain("configured");
   });
 
   test("inlines a script that only reads an absent global behind a typeof guard", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-typeof-global-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-typeof-global-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(sourceFile, "");
     const createHook = () => (typeof window !== "undefined" ? window.location.href : "server");
     const type = {
@@ -328,28 +298,24 @@ describe("precompileTailorDBTypeScripts", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined);
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create")).not.toContain("module.exports");
   });
 });
 
 describe("collectSourceBindings", () => {
-  let tempDir: string;
+  let dir: string;
   let fileCounter = 0;
 
   aroundAll(async (runSuite) => {
-    tempDir = mkdtempSync(join(tmpdir(), "test-bindings-"));
+    using tmp = tempDir("test-bindings-");
+    dir = tmp.dir;
     await runSuite();
-    rmSync(tempDir, { recursive: true, force: true });
   });
 
   const collectFromSource = (content: string) => {
-    const filePath = join(tempDir, `source-${fileCounter++}.ts`);
+    const filePath = join(dir, `source-${fileCounter++}.ts`);
     writeFileSync(filePath, content);
     return collectSourceBindings(filePath);
   };
@@ -571,8 +537,9 @@ describe("buildMinimalEntryFromResolved", () => {
 
 describe("precompileTailorDBTypeScripts date default", () => {
   test("folds the configured date default into hook expressions", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-date-default-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-date-default-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(
       sourceFile,
       "const mode = globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT;\n",
@@ -585,11 +552,7 @@ describe("precompileTailorDBTypeScripts date default", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined, "temporal");
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined, "temporal");
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create", "temporal")).toMatch(
       /["'`]temporal["'`]/,
@@ -597,8 +560,9 @@ describe("precompileTailorDBTypeScripts date default", () => {
   });
 
   test("keeps one expression per date default when applications share a hook", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "tailordb-script-date-default-shared-"));
-    const sourceFile = join(tempDir, "type.ts");
+    using tmp = tempDir("tailordb-script-date-default-shared-");
+    const dir = tmp.dir;
+    const sourceFile = join(dir, "type.ts");
     writeFileSync(
       sourceFile,
       "const mode = globalThis.process?.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT;\n",
@@ -611,12 +575,8 @@ describe("precompileTailorDBTypeScripts date default", () => {
       metadata: {},
     } as unknown as TailorDBTypeRaw;
 
-    try {
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined, "legacy");
-      await precompileTailorDBTypeScripts(type, sourceFile, undefined, "temporal");
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined, "legacy");
+    await precompileTailorDBTypeScripts(type, sourceFile, undefined, "temporal");
 
     expect(getPrecompiledScriptExpr(createHook, "hooks.create", "legacy")).not.toMatch(
       /["'`]temporal["'`]/,

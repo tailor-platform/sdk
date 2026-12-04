@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { aroundAll, describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   applyDateDefault,
   applyDecimalDefault,
@@ -90,9 +90,9 @@ describe("loadSecretsFromConfig", () => {
   let tmpDir: string;
 
   aroundAll(async (runSuite) => {
-    tmpDir = mkdtempSync(join(tmpdir(), "tailor-runtime-secrets-"));
+    using tmp = tempDir("tailor-runtime-secrets-");
+    tmpDir = tmp.dir;
     await runSuite();
-    rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("loads secrets from a default-exported config object", async () => {

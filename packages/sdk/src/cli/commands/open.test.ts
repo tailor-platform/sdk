@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import open from "open";
 import * as path from "pathe";
-import { afterEach, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/shared/config-loader";
 import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/shared/context";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
 import { openCommand } from "./open";
 import type * as ConfigLoader from "#/cli/shared/config-loader";
@@ -28,17 +28,8 @@ vi.mock("#/cli/shared/context", async (importOriginal) => ({
   loadWorkspaceId: vi.fn(),
 }));
 
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 async function writeWorkspaceConfig(apps: string): Promise<string> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-open-"));
-  tempDirs.push(dir);
+  const dir = tempDirForTest("tailor-open-");
   const configPath = path.join(dir, "tailor.config.ts");
   fs.writeFileSync(
     configPath,

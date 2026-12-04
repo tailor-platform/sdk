@@ -1,12 +1,11 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
-import { describe, expect, test, vi, aroundAll, aroundEach } from "vitest";
+import { describe, expect, test, vi, aroundEach } from "vitest";
 import {
   SCHEMA_SNAPSHOT_VERSION,
   type MigrationDiff,
@@ -31,6 +30,7 @@ import {
   mockOperatorClient,
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { withMetadataWriteBatch } from "../label";
 import { labelCountRejection } from "../test-helpers/label-count-rejection";
@@ -120,8 +120,6 @@ vi.mock("./migration-workflow", () => ({
     `tailordb-migration--${namespace}--${number}`,
 }));
 
-const TEST_MIGRATIONS_BASE = path.join(os.tmpdir(), `tailor-sdk-migration-test-${process.pid}`);
-
 function createMockMigration(overrides: Partial<PendingMigration> = {}): PendingMigration {
   return {
     number: 1,
@@ -137,12 +135,7 @@ function createMockMigration(overrides: Partial<PendingMigration> = {}): Pending
 }
 
 function makeTestDir(prefix: string): string {
-  const dir = path.join(
-    TEST_MIGRATIONS_BASE,
-    `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  );
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  return tempDirForTest(`tailor-sdk-migration-${prefix}-`);
 }
 
 function writeDiffFile(baseDir: string, migrationNumber: number, diff: MigrationDiff): void {
@@ -184,15 +177,6 @@ describe("migration", () => {
   aroundEach(async (runTest) => {
     testDir = makeTestDir("test");
     await runTest();
-  });
-
-  aroundAll(async (runSuite) => {
-    await runSuite();
-    try {
-      fs.rmSync(TEST_MIGRATIONS_BASE, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
   });
 
   // ==========================================================================

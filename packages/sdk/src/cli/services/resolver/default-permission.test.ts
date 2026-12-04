@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
 import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { resolveResolverDefaultPermissionForFile } from "./default-permission";
 import type { ResolverServiceConfig, ResolverServiceInput } from "#/configure/config/types";
 
@@ -11,14 +11,14 @@ describe("resolveResolverDefaultPermissionForFile", () => {
   let configPath: string;
 
   aroundEach(async (runTest) => {
-    baseDir = makeTempDir("sdk-default-permission-");
+    using tmp = tempDir("sdk-default-permission-");
+    baseDir = tmp.dir;
     configPath = path.join(baseDir, "tailor.config.ts");
     fs.mkdirSync(path.join(baseDir, "main"), { recursive: true });
     fs.mkdirSync(path.join(baseDir, "public"), { recursive: true });
     fs.writeFileSync(path.join(baseDir, "main", "guarded.ts"), "export default {};\n");
     fs.writeFileSync(path.join(baseDir, "public", "open.ts"), "export default {};\n");
     await runTest();
-    fs.rmSync(baseDir, { recursive: true, force: true });
   });
 
   const loggedIn = [

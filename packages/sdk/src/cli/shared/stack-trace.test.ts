@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { TraceMap } from "@jridgewell/trace-mapping";
 import * as path from "pathe";
-import { afterEach, describe, test, expect } from "vitest";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { describe, test, expect } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import {
   parseStackTrace,
   extractInlineSourcemap,
@@ -572,17 +572,9 @@ describe("formatMappedError without embedded source text", () => {
     "  }",
     "}",
   ].join("\n");
-  let bundleDir: string | undefined;
-
-  afterEach(() => {
-    if (bundleDir) {
-      fs.rmSync(bundleDir, { recursive: true, force: true });
-      bundleDir = undefined;
-    }
-  });
 
   function projectWith(files: Record<string, string>): string {
-    bundleDir = makeTempDir("stack-trace-snippet-");
+    const bundleDir = tempDirForTest("stack-trace-snippet-");
     for (const [relativePath, content] of Object.entries(files)) {
       const file = path.join(bundleDir, relativePath);
       fs.mkdirSync(path.dirname(file), { recursive: true });

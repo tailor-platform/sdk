@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { addContentMappedRegistry } from "./add-content-mapped-registry";
 
 const ENTRY_TYPES = 'export { db } from "./services/tailordb/schema.mjs";\n';
@@ -11,13 +11,9 @@ describe("addContentMappedRegistry", () => {
   const entry = () => join(dist, "configure", "index.d.mts");
 
   beforeEach(() => {
-    dist = mkdtempSync(join(tmpdir(), "sdk-dist-"));
+    dist = tempDirForTest("sdk-dist-");
     mkdirSync(join(dist, "configure"));
     writeFileSync(entry(), ENTRY_TYPES);
-  });
-
-  afterEach(() => {
-    rmSync(dist, { recursive: true, force: true });
   });
 
   test("ships a .tailor file next to the entry types", () => {

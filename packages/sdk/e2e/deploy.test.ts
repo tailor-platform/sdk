@@ -14,7 +14,6 @@
  */
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { describe, test, expect, aroundAll, vi } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
@@ -23,6 +22,7 @@ import { initOperatorClient, type OperatorClient } from "../src/cli/shared/clien
 import { loadAccessToken } from "../src/cli/shared/context";
 import { logger } from "../src/cli/shared/logger";
 import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
+import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
 
 const testRunId = Date.now().toString(36);
@@ -35,7 +35,7 @@ const sharedTailordbName = `shared-db-${testRunId}`;
 describe("E2E: Service deletion order", () => {
   let workspaceId: string;
   let client: OperatorClient;
-  let tempDir: string;
+  let dir: string;
   let configCounter = 0;
   // Share a single auto-generated app id across all configs created in this
   // suite so resources keep being recognized as owned across re-applies, even
@@ -54,9 +54,10 @@ describe("E2E: Service deletion order", () => {
     process.env.TAILOR_PLATFORM_WORKSPACE_ID = workspaceId;
 
     // Create temp directory and symlink @tailor-platform/sdk for module resolution
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-test-"));
-    trackTempDir(tempDir);
-    linkSdk(tempDir);
+    using tmp = tempDir("e2e-test-");
+    dir = tmp.dir;
+    trackTempDir(dir);
+    linkSdk(dir);
 
     await runSuite();
   }, 120000); // 2 minute timeout for workspace creation
@@ -68,7 +69,7 @@ describe("E2E: Service deletion order", () => {
    */
   function createTestConfig(config: string): string {
     configCounter++;
-    const configPath = path.join(tempDir, `config-${configCounter}.ts`);
+    const configPath = path.join(dir, `config-${configCounter}.ts`);
     // Inject the shared id at the top of every defineConfig({...}) call so
     // that follow-up applies in the same test still recognize prior resources
     // as owned (see sharedTestAppId comment above).
@@ -166,7 +167,7 @@ describe("E2E: Service deletion order", () => {
    * @returns Absolute path pattern for tailordb files
    */
   function getTailordbFilesPattern(): string {
-    return path.join(tempDir, "tailordb", "*.ts").replace(/\\/g, "/");
+    return path.join(dir, "tailordb", "*.ts").replace(/\\/g, "/");
   }
 
   /**
@@ -174,14 +175,14 @@ describe("E2E: Service deletion order", () => {
    * @returns Absolute path pattern for additional tailordb files
    */
   function getAdditionalTailordbFilesPattern(): string {
-    return path.join(tempDir, "extra-tailordb", "*.ts").replace(/\\/g, "/");
+    return path.join(dir, "extra-tailordb", "*.ts").replace(/\\/g, "/");
   }
 
   /**
    * Helper to create TailorDB table file
    */
   function createTailorDBTypeFile(): void {
-    const tailordbDir = path.join(tempDir, "tailordb");
+    const tailordbDir = path.join(dir, "tailordb");
     fs.mkdirSync(tailordbDir, { recursive: true });
     fs.writeFileSync(
       path.join(tailordbDir, "user.ts"),
@@ -206,7 +207,7 @@ export type user = typeof user;
    * Helper to create additional TailorDB table file
    */
   function createAdditionalTailorDBTypeFile(): void {
-    const tailordbDir = path.join(tempDir, "extra-tailordb");
+    const tailordbDir = path.join(dir, "extra-tailordb");
     fs.mkdirSync(tailordbDir, { recursive: true });
     fs.writeFileSync(
       path.join(tailordbDir, "extra-user.ts"),
@@ -502,7 +503,7 @@ export default defineConfig({
    */
   test("should skip schema check with --no-schema-check option", async () => {
     // Create a config with migrations enabled
-    const migrationsDir = path.join(tempDir, "migrations");
+    const migrationsDir = path.join(dir, "migrations");
     fs.mkdirSync(migrationsDir, { recursive: true });
 
     // Create initial snapshot (0000/schema.json)
@@ -528,7 +529,7 @@ export default defineConfig({
     );
 
     // Update table file to add a new field (causing schema diff)
-    const tailordbDir = path.join(tempDir, "tailordb");
+    const tailordbDir = path.join(dir, "tailordb");
     fs.writeFileSync(
       path.join(tailordbDir, "user.ts"),
       `
@@ -635,7 +636,7 @@ export default defineConfig({
 describe("E2E: static website env reference created in the same deploy", () => {
   let workspaceId: string;
   let client: OperatorClient;
-  let tempDir: string;
+  let dir: string;
 
   aroundAll(async (runSuite) => {
     const accessToken = await loadAccessToken();
@@ -645,9 +646,10 @@ describe("E2E: static website env reference created in the same deploy", () => {
       e2eWorkspaceName(testRunId, { suffix: "static-env" }),
     );
 
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-static-env-"));
-    trackTempDir(tempDir);
-    linkSdk(tempDir);
+    using tmp = tempDir("e2e-static-env-");
+    dir = tmp.dir;
+    trackTempDir(dir);
+    linkSdk(dir);
 
     await runSuite();
   }, 120000);
@@ -655,7 +657,7 @@ describe("E2E: static website env reference created in the same deploy", () => {
   test("resolves a static website `env` reference created by the same deploy, in one deploy() call", async () => {
     const siteName = `e2e-site-${testRunId}`;
     const appName = `e2e-static-env-${testRunId}`;
-    const configPath = path.join(tempDir, "tailor.config.ts");
+    const configPath = path.join(dir, "tailor.config.ts");
     fs.writeFileSync(
       configPath,
       `

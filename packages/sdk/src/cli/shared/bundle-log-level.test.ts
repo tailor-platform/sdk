@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import * as rolldown from "rolldown";
-import { aroundEach, describe, expect, test } from "vitest";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import {
   createLogLevelTreeshakeOptions,
   manualPureFunctionsForLogLevel,
@@ -97,21 +97,8 @@ describe("bundle-log-level", () => {
 });
 
 describe("bundle-log-level applied to the real runtime/logger.ts via rolldown", () => {
-  let tmpDir: string | undefined;
-
-  aroundEach(async (runTest) => {
-    try {
-      await runTest();
-    } finally {
-      if (tmpDir) {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-        tmpDir = undefined;
-      }
-    }
-  });
-
   async function bundleHandler(logLevel: Parameters<typeof createLogLevelTreeshakeOptions>[0]) {
-    tmpDir = makeTempDir("log-level-treeshake-");
+    const tmpDir = tempDirForTest("log-level-treeshake-");
     const entry = path.join(tmpDir, "entry.ts");
     fs.writeFileSync(
       entry,

@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -7,6 +6,7 @@ import { sendCrashReport } from "#/cli/crashreport/sender";
 import { formatCrashReport } from "#/cli/crashreport/writer";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { parseCrashLogFile, sendCommand } from "./send";
 import type { CrashReport } from "#/cli/crashreport/report";
 
@@ -40,9 +40,9 @@ describe("crashreport send command", () => {
   let tmpDir: string;
 
   aroundEach(async (runTest) => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "crash-report-send-test-"));
+    using tmp = tempDir("crash-report-send-test-");
+    tmpDir = tmp.dir;
     await runTest();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   test("formatCrashReport output round-trips through a written file", async () => {

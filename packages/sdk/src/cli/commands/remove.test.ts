@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { create } from "@bufbuild/protobuf";
 import { runCommand } from "@politty/zod";
 import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_resource_pb";
@@ -21,6 +20,7 @@ import {
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
 import {
   emptyPlanResults,
@@ -433,31 +433,28 @@ describe("remove command", () => {
   });
 
   test("removes by the app id recorded in the governing lock", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "remove-lock-"));
-    try {
-      const lockedId = "22222222-2222-4222-8222-222222222222";
-      fs.mkdirSync(path.join(root, ".github"));
-      fs.writeFileSync(
-        path.join(root, ".github/tailor.lock"),
-        JSON.stringify({ version: 2, targets: [], appIds: { "tailor.config.ts": lockedId } }),
-      );
-      const configPath = path.join(root, "tailor.config.ts");
-      fs.writeFileSync(configPath, "");
-      vi.mocked(loadConfigFile).mockResolvedValueOnce({
-        kind: "config",
-        config: { name: "my-app", path: configPath },
-        plugins: [],
-      });
-      mockClient();
+    using tmp = tempDir("remove-lock-");
+    const root = tmp.dir;
+    const lockedId = "22222222-2222-4222-8222-222222222222";
+    fs.mkdirSync(path.join(root, ".github"));
+    fs.writeFileSync(
+      path.join(root, ".github/tailor.lock"),
+      JSON.stringify({ version: 2, targets: [], appIds: { "tailor.config.ts": lockedId } }),
+    );
+    const configPath = path.join(root, "tailor.config.ts");
+    fs.writeFileSync(configPath, "");
+    vi.mocked(loadConfigFile).mockResolvedValueOnce({
+      kind: "config",
+      config: { name: "my-app", path: configPath },
+      plugins: [],
+    });
+    mockClient();
 
-      await runCommand(removeCommand, ["--yes"]);
+    await runCommand(removeCommand, ["--yes"]);
 
-      expect(defineApplication).toHaveBeenCalledWith({
-        config: expect.objectContaining({ id: lockedId }),
-      });
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    expect(defineApplication).toHaveBeenCalledWith({
+      config: expect.objectContaining({ id: lockedId }),
+    });
   });
 
   test("does not claim success when same-name resources were left behind", async () => {
@@ -498,50 +495,44 @@ describe("remove command", () => {
   });
 
   test("rejects a workspace config before reaching the Platform, pointing to deploy and workspace delete", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "remove-workspace-"));
-    try {
-      const configPath = path.join(root, "tailor.config.ts");
-      fs.writeFileSync(
-        configPath,
-        brandedDefault(
-          "workspace-config",
-          `{ db: { "main-db": { files: [] } }, apps: { shop: { db: ["main-db"] } } }`,
+    using tmp = tempDir("remove-workspace-");
+    const root = tmp.dir;
+    const configPath = path.join(root, "tailor.config.ts");
+    fs.writeFileSync(
+      configPath,
+      brandedDefault(
+        "workspace-config",
+        `{ db: { "main-db": { files: [] } }, apps: { shop: { db: ["main-db"] } } }`,
+      ),
+    );
+    const actual = await vi.importActual<typeof ConfigLoader>("#/cli/shared/config-loader");
+    vi.mocked(loadConfigFile).mockImplementationOnce(actual.loadConfigFile);
+    vi.mocked(initOperatorClient).mockClear();
+
+    const workspaceId = "33333333-3333-4333-8333-333333333333";
+    using _argv = tailorArgv(["remove", "-e", ".env"]);
+    const envFileArg = `--env-file=${path.resolve(".env")}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const result = await runCommand(removeCommand, [
+      "--config",
+      configPath,
+      "--workspace-id",
+      workspaceId,
+      "--profile",
+      "dev",
+      "--yes",
+    ]);
+
+    expect(result.error).toMatchObject({
+      code: "CONFIG_KIND_UNSUPPORTED",
+      suggestion: expect.stringMatching(
+        new RegExp(
+          `\`tailor deploy ${envFileArg} --workspace-id=${workspaceId} --profile=dev --config=[^\`]+\`.*\`tailor workspace delete ${envFileArg} --workspace-id=${workspaceId}\``,
+          "s",
         ),
-      );
-      const actual = await vi.importActual<typeof ConfigLoader>("#/cli/shared/config-loader");
-      vi.mocked(loadConfigFile).mockImplementationOnce(actual.loadConfigFile);
-      vi.mocked(initOperatorClient).mockClear();
-
-      const workspaceId = "33333333-3333-4333-8333-333333333333";
-      using _argv = tailorArgv(["remove", "-e", ".env"]);
-      const envFileArg = `--env-file=${path.resolve(".env")}`.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&",
-      );
-
-      const result = await runCommand(removeCommand, [
-        "--config",
-        configPath,
-        "--workspace-id",
-        workspaceId,
-        "--profile",
-        "dev",
-        "--yes",
-      ]);
-
-      expect(result.error).toMatchObject({
-        code: "CONFIG_KIND_UNSUPPORTED",
-        suggestion: expect.stringMatching(
-          new RegExp(
-            `\`tailor deploy ${envFileArg} --workspace-id=${workspaceId} --profile=dev --config=[^\`]+\`.*\`tailor workspace delete ${envFileArg} --workspace-id=${workspaceId}\``,
-            "s",
-          ),
-        ),
-      });
-      expect(initOperatorClient).not.toHaveBeenCalled();
-      expect(defineApplication).not.toHaveBeenCalled();
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+      ),
+    });
+    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(defineApplication).not.toHaveBeenCalled();
   });
 });

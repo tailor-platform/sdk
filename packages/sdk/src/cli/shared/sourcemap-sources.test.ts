@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { originalPositionFor } from "@jridgewell/trace-mapping";
 import * as rolldown from "rolldown";
-import { afterAll, beforeAll, describe, test, expect } from "vitest";
-import { makeTempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { aroundAll, describe, test, expect } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import {
   chunkCodeWithSourcemap,
@@ -433,8 +433,9 @@ describe("with a rolldown bundle of pnpm-installed packages", () => {
     fs.writeFileSync(file, content);
   }
 
-  beforeAll(async () => {
-    projectDir = makeTempDir("sourcemap-sources-");
+  aroundAll(async (runSuite) => {
+    using tmp = tempDir("sourcemap-sources-");
+    projectDir = tmp.dir;
     write(
       "src/app.ts",
       'import { scoped } from "@scope/lib";\nimport { plain } from "plain";\nexport const run = () => scoped("a") + plain("b");\n',
@@ -467,10 +468,7 @@ describe("with a rolldown bundle of pnpm-installed packages", () => {
     const [chunk] = result.output;
     code = chunk.code;
     map = chunk.map as SourcemapData;
-  });
-
-  afterAll(() => {
-    fs.rmSync(projectDir, { recursive: true, force: true });
+    await runSuite();
   });
 
   test("keeps only the listed package in the inlined map", () => {

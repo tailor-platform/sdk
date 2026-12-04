@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import ts from "typescript";
 import { aroundEach, beforeEach, describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { _clearCacheForTesting } from "#/plugin/get-generated-table";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 import {
@@ -22,20 +22,19 @@ const linesDbUrl = import.meta.resolve("lines-db");
 
 type Validate = StandardSchemaV1["~standard"]["validate"];
 
-let tempDir: string;
+let dir: string;
 
 aroundEach(async (runTest) => {
   _clearCacheForTesting();
-  // Real path, so the schema file and the config resolve the table to one module.
-  tempDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tailor-test-")));
-  fs.mkdirSync(path.join(tempDir, "tailordb"));
-  fs.mkdirSync(path.join(tempDir, "seed", "data"), { recursive: true });
+  using tmp = tempDir("tailor-test-");
+  dir = tmp.dir;
+  fs.mkdirSync(path.join(dir, "tailordb"));
+  fs.mkdirSync(path.join(dir, "seed", "data"), { recursive: true });
   await runTest();
-  fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
 function writeSchema(tableName: string, source: string): string {
-  const schemaPath = path.join(tempDir, "seed", "data", `${tableName}.schema.ts`);
+  const schemaPath = path.join(dir, "seed", "data", `${tableName}.schema.ts`);
   fs.writeFileSync(schemaPath, source);
   return schemaPath;
 }
@@ -75,7 +74,7 @@ describe("seed schema of a plugin-extended table", () => {
 
   beforeEach(async () => {
     fs.writeFileSync(
-      path.join(tempDir, "tailordb", "order.mjs"),
+      path.join(dir, "tailordb", "order.mjs"),
       `import { db } from "@tailor-platform/sdk";
 export const order = db
   .table("Order", { name: db.string(), note: db.string({ optional: true }) })
@@ -84,7 +83,7 @@ order.plugin({ "@test/lifecycle": {} });
 `,
     );
     fs.writeFileSync(
-      path.join(tempDir, "tailor.config.mjs"),
+      path.join(dir, "tailor.config.mjs"),
       `import { db } from "@tailor-platform/sdk";
 export const plugins = [{
   id: "@test/lifecycle",
@@ -95,7 +94,7 @@ export const plugins = [{
   },
 }];
 export default {
-  db: { main: { files: [${JSON.stringify(path.join(tempDir, "tailordb", "order.mjs"))}] } },
+  db: { main: { files: [${JSON.stringify(path.join(dir, "tailordb", "order.mjs"))}] } },
 };
 `,
     );
@@ -105,7 +104,7 @@ export default {
         {
           tableName: "Order",
           exportName: "order",
-          importPath: path.join(tempDir, "tailordb", "order.mjs"),
+          importPath: path.join(dir, "tailordb", "order.mjs"),
           optionalFields: ["id"],
           omitFields: [],
           foreignKeys: [],
@@ -146,7 +145,7 @@ describe("seed schema of a table a namespace plugin generates", () => {
 
   beforeEach(async () => {
     fs.writeFileSync(
-      path.join(tempDir, "tailor.config.mjs"),
+      path.join(dir, "tailor.config.mjs"),
       `import { db } from "@tailor-platform/sdk";
 export const plugins = [{
   id: "@test/audit-log",
@@ -193,7 +192,7 @@ export default { db: { main: { files: [] } } };
 
 function diagnosticsOf(schemaSource: string): string[] {
   fs.writeFileSync(
-    path.join(tempDir, "tailordb", "user.ts"),
+    path.join(dir, "tailordb", "user.ts"),
     `import { db } from "@tailor-platform/sdk";\nexport const user = db.table("User", { name: db.string() });\n`,
   );
   const schemaPath = writeSchema("AuditLog", schemaSource);
@@ -210,7 +209,7 @@ function diagnosticsOf(schemaSource: string): string[] {
       ],
     },
   })
-    .filter((diagnostic) => diagnostic.file?.fileName.startsWith(tempDir))
+    .filter((diagnostic) => diagnostic.file?.fileName.startsWith(dir))
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }
 

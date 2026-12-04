@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { defineWorkspace } from "#/configure/config/workspace";
 import { functionEnv } from "./function-env";
 import { loadedWorkspace } from "./test-helpers/workspace-config";
@@ -16,11 +16,7 @@ describe("functionEnv", () => {
   };
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "function-env-")));
-  });
-
-  afterEach(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
+    dir = tempDirForTest("function-env-");
   });
 
   function workspace() {

@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { aroundAll, describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { runWithTsHook } from "#/cli/shared/test-helpers/ts-hook-child";
 import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
@@ -110,9 +110,9 @@ describe("loadConfigDefaultsFromConfig: date default", { timeout: 60_000 }, () =
   let tmpDir: string;
 
   aroundAll(async (runSuite) => {
-    tmpDir = mkdtempSync(join(tmpdir(), "tailor-runtime-date-default-loader-"));
+    using tmp = tempDir("tailor-runtime-date-default-loader-");
+    tmpDir = tmp.dir;
     await runSuite();
-    rmSync(tmpDir, { recursive: true, force: true });
   });
 
   type Outcome = { value?: string; error?: string; warnings: string[] };
@@ -251,9 +251,9 @@ describe("loadConfigDefaultsFromConfig: kysely temporal", { timeout: 60_000 }, (
   let tmpDir: string;
 
   aroundAll(async (runSuite) => {
-    tmpDir = mkdtempSync(join(tmpdir(), "tailor-runtime-kysely-temporal-loader-"));
+    using tmp = tempDir("tailor-runtime-kysely-temporal-loader-");
+    tmpDir = tmp.dir;
     await runSuite();
-    rmSync(tmpDir, { recursive: true, force: true });
   });
 
   const run = (config: string): boolean => {

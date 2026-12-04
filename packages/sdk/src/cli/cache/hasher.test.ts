@@ -1,17 +1,17 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { hashContent, hashFile, hashFiles } from "./hasher";
 
 describe("hasher", () => {
   let tmpDir: string;
 
   aroundEach(async (runTest) => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hasher-test-"));
+    using tmp = tempDir("hasher-test-");
+    tmpDir = tmp.dir;
     await runTest();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   describe("hashContent", () => {

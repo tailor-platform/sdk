@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import { aroundEach, describe, expect, expectTypeOf, test } from "vitest";
+import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { db } from "#/configure/services/tailordb/index";
 import { _clearCacheForTesting } from "./get-generated-table";
 import { invalidPluginsExports } from "./test-helpers/invalid-plugins-exports";
@@ -25,12 +25,12 @@ describe("getExtendedTable", () => {
 
   aroundEach(async (runTest) => {
     _clearCacheForTesting();
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-test-"));
-    configPath = path.join(tempDir, "tailor.config.mjs");
-    tablePath = path.join(tempDir, "order.mjs");
+    using tmp = tempDir("tailor-test-");
+    const dir = tmp.dir;
+    configPath = path.join(dir, "tailor.config.mjs");
+    tablePath = path.join(dir, "order.mjs");
     globalThis.__testExtendCalls = [];
     await runTest();
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   const writeTable = (attachments: string) => {
@@ -268,10 +268,10 @@ describe("getGeneratedTable", () => {
 
   aroundEach(async (runTest) => {
     _clearCacheForTesting();
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-test-"));
-    configPath = path.join(tempDir, "tailor.config.mjs");
+    using tmp = tempDir("tailor-test-");
+    const dir = tmp.dir;
+    configPath = path.join(dir, "tailor.config.mjs");
     await runTest();
-    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   describe("namespace plugin", () => {

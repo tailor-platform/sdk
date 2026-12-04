@@ -1,5 +1,4 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
@@ -8,6 +7,7 @@ import { canPrompt, prompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { generate, generateCommand } from "./generate";
 import { analyzeMigrationScriptSource, countUnresolvedTodos } from "./script-form";
 import { getNextMigrationNumber, loadDiff, reconstructSnapshotFromMigrations } from "./snapshot";
@@ -87,7 +87,7 @@ beforeEach(() => {
   vi.stubEnv("EDITOR", undefined);
   vi.stubEnv("VISUAL", undefined);
   vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-migration-generate-test-"));
+  tmpDir = tempDirForTest("tailordb-migration-generate-test-");
   state.namespaces = [];
   vi.mocked(loadConfigFile).mockImplementation(
     async () =>
@@ -111,7 +111,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 describe("tailordb migration generate with warning-tier changes", () => {
