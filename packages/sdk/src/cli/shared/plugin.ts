@@ -25,6 +25,7 @@ import { readPackageJson } from "./package-json";
 const KNOWN_PLUGIN_PACKAGES: Record<string, string> = {
   seed: "@tailor-platform/sdk-plugin-seed",
   setup: "@tailor-platform/sdk-plugin-setup",
+  architecture: "@tailor-platform/sdk-plugin-architecture",
   "tailordb-erd": "@tailor-platform/sdk-plugin-tailordb-erd",
   "function-ui": "@tailor-platform/sdk-plugin-function-ui",
   studio: "@tailor-platform/sdk-plugin-studio",

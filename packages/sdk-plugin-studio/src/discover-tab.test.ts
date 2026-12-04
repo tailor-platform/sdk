@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { discoverTab } from "./discover-tab";
+import { DEFAULT_TABS } from "./serve";
 
 const SPEC = { id: "fake", title: "Fake", packageName: "@scope/sdk-plugin-fake" };
 
@@ -85,5 +86,16 @@ describe("discoverTab", () => {
       { "dist/ui.js": "export default 1;\n" },
     );
     await expect(discoverTab(SPEC, project)).rejects.toThrow(/default export/);
+  });
+
+  test("offers the Architecture tab after the ERD tab, installed with its own package", () => {
+    expect(DEFAULT_TABS).toEqual([
+      { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
+      {
+        id: "architecture",
+        title: "Architecture",
+        packageName: "@tailor-platform/sdk-plugin-architecture",
+      },
+    ]);
   });
 });

@@ -1,0 +1,209 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`analyzeApplication on fixtures > the full graph of an app with one resource of each kind 1`] = `
+{
+  "app": {
+    "name": "snapshot",
+  },
+  "edges": [
+    {
+      "from": "application:snapshot",
+      "origin": "config",
+      "relation": "auth",
+      "to": "auth:main-auth",
+    },
+    {
+      "from": "application:snapshot",
+      "origin": "config",
+      "relation": "expose",
+      "to": "auth:main-auth",
+    },
+    {
+      "from": "application:snapshot",
+      "origin": "config",
+      "relation": "expose",
+      "to": "resolverNamespace:api",
+    },
+    {
+      "from": "application:snapshot",
+      "origin": "config",
+      "relation": "expose",
+      "to": "tailordb:main",
+    },
+    {
+      "from": "executor:item-created",
+      "origin": "config",
+      "relation": "auth",
+      "to": "machineUser:main-auth/worker",
+    },
+    {
+      "from": "executor:item-created",
+      "origin": "config",
+      "relation": "trigger",
+      "to": "tailordbType:main/Item",
+    },
+    {
+      "from": "executor:item-created",
+      "origin": "config",
+      "relation": "invoke",
+      "to": "workflow:fulfillment",
+    },
+    {
+      "from": "resolver:api/saveItem",
+      "origin": "code",
+      "relation": "readSecret",
+      "source": {
+        "file": "resolvers/save-item.ts",
+        "line": 16,
+      },
+      "to": "secret:vault/api-key",
+    },
+    {
+      "from": "resolver:api/saveItem",
+      "origin": "code",
+      "relation": "read",
+      "source": {
+        "file": "resolvers/save-item.ts",
+        "line": 17,
+      },
+      "to": "tailordbType:main/Item",
+    },
+    {
+      "from": "resolver:api/saveItem",
+      "origin": "code",
+      "relation": "write",
+      "source": {
+        "file": "resolvers/save-item.ts",
+        "line": 18,
+      },
+      "to": "tailordbType:main/Item",
+    },
+    {
+      "from": "resolver:api/saveItem",
+      "origin": "code",
+      "relation": "start",
+      "source": {
+        "file": "resolvers/save-item.ts",
+        "line": 19,
+      },
+      "to": "workflow:fulfillment",
+    },
+    {
+      "from": "workflowJob:pack-item",
+      "origin": "code",
+      "relation": "start",
+      "source": {
+        "file": "workflows/fulfillment.ts",
+        "line": 10,
+      },
+      "to": "workflowJob:ship-item",
+    },
+  ],
+  "nodes": [
+    {
+      "id": "application:snapshot",
+      "kind": "application",
+      "name": "snapshot",
+    },
+    {
+      "id": "auth:main-auth",
+      "kind": "auth",
+      "name": "main-auth",
+    },
+    {
+      "attrs": {
+        "operation": "workflow",
+        "trigger": "record",
+        "triggerDetail": "tailordb.type_record.created",
+      },
+      "id": "executor:item-created",
+      "kind": "executor",
+      "name": "item-created",
+      "source": {
+        "file": "executors/item-created.ts",
+      },
+    },
+    {
+      "id": "machineUser:main-auth/worker",
+      "kind": "machineUser",
+      "name": "worker",
+      "parent": "auth:main-auth",
+    },
+    {
+      "attrs": {
+        "operation": "mutation",
+      },
+      "id": "resolver:api/saveItem",
+      "kind": "resolver",
+      "name": "saveItem",
+      "parent": "resolverNamespace:api",
+      "source": {
+        "file": "resolvers/save-item.ts",
+      },
+    },
+    {
+      "id": "resolverNamespace:api",
+      "kind": "resolverNamespace",
+      "name": "api",
+    },
+    {
+      "attrs": {
+        "declared": true,
+      },
+      "id": "secret:vault/api-key",
+      "kind": "secret",
+      "name": "api-key",
+      "parent": "secretVault:vault",
+    },
+    {
+      "id": "secretVault:vault",
+      "kind": "secretVault",
+      "name": "vault",
+    },
+    {
+      "attrs": {
+        "gqlOperations": "create,update,delete,read",
+      },
+      "id": "tailordb:main",
+      "kind": "tailordb",
+      "name": "main",
+    },
+    {
+      "attrs": {
+        "gqlOperations": "create,update,delete,read",
+      },
+      "id": "tailordbType:main/Item",
+      "kind": "tailordbType",
+      "name": "Item",
+      "parent": "tailordb:main",
+    },
+    {
+      "id": "workflow:fulfillment",
+      "kind": "workflow",
+      "name": "fulfillment",
+      "source": {
+        "file": "workflows/fulfillment.ts",
+      },
+    },
+    {
+      "id": "workflowJob:pack-item",
+      "kind": "workflowJob",
+      "name": "pack-item",
+      "parent": "workflow:fulfillment",
+      "source": {
+        "file": "workflows/fulfillment.ts",
+      },
+    },
+    {
+      "id": "workflowJob:ship-item",
+      "kind": "workflowJob",
+      "name": "ship-item",
+      "parent": "workflow:fulfillment",
+      "source": {
+        "file": "workflows/fulfillment.ts",
+      },
+    },
+  ],
+  "version": 1,
+}
+`;

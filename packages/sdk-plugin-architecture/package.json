@@ -1,0 +1,70 @@
+{
+  "name": "@tailor-platform/sdk-plugin-architecture",
+  "version": "0.0.0",
+  "description": "Tailor CLI plugin providing the `tailor architecture` commands (application architecture graph)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tailor-platform/sdk.git",
+    "directory": "packages/sdk-plugin-architecture"
+  },
+  "bin": {
+    "tailor-architecture": "./bin/cli.mjs"
+  },
+  "files": [
+    "bin",
+    "CHANGELOG.md",
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown && politty generate-shim --entry ../dist/cli.js",
+    "lint": "oxlint --type-aware .",
+    "lint:fix": "oxlint --type-aware . --fix",
+    "knip": "knip",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest",
+    "prepack": "pnpm run build",
+    "publint": "publint --strict"
+  },
+  "dependencies": {
+    "@politty/zod": "0.7.8",
+    "chokidar": "5.0.0",
+    "open": "11.0.4",
+    "pathe": "2.0.3",
+    "pkg-types": "2.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailor-platform/sdk": "workspace:^",
+    "@tailor-platform/shared": "workspace:^",
+    "@types/node": "26.6.11",
+    "lucide-static": "1.83.0",
+    "oxlint": "1.95.0",
+    "tsdown": "0.23.7",
+    "tsrs": "0.25.0-ts7.1.0-beta",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "@tailor-platform/sdk": "workspace:^"
+  },
+  "engines": {
+    "bun": ">=1.2.0",
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "tailorUi": {
+    "id": "architecture",
+    "title": "Architecture",
+    "kind": "module",
+    "entry": "./dist/ui.js"
+  }
+}

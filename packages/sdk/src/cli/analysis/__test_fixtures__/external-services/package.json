@@ -1,0 +1,5 @@
+{
+  "name": "external-services",
+  "private": true,
+  "type": "module"
+}

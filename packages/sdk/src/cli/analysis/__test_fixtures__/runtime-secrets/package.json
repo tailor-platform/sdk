@@ -1,0 +1,5 @@
+{
+  "name": "runtime-secrets",
+  "private": true,
+  "type": "module"
+}

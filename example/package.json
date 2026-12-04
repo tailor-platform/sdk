@@ -36,6 +36,7 @@
     "@connectrpc/connect": "2.3.0",
     "@connectrpc/connect-node": "2.3.0",
     "@electric-sql/pglite": "0.6.1",
+    "@tailor-platform/sdk-plugin-architecture": "workspace:^",
     "@tailor-platform/sdk-plugin-seed": "workspace:^",
     "@tailor-platform/sdk-plugin-tailordb-erd": "workspace:^",
     "@types/node": "26.6.11",

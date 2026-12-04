@@ -10,6 +10,7 @@ packages/
 ├── create-sdk/               # Project scaffolding (npm create @tailor-platform/sdk)
 ├── eslint-plugin-sdk/        # Lint rules for SDK applications
 ├── sdk-codemod/              # Codemod runner for SDK upgrades
+├── sdk-plugin-architecture/  # CLI plugin: tailor architecture
 ├── sdk-plugin-frontend/      # SDK plugin: builds and uploads frontend assets on deploy
 ├── sdk-plugin-seed/          # CLI plugin: tailor seed
 ├── sdk-plugin-setup/         # CLI plugin: tailor setup

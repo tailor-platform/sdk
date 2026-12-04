@@ -1,0 +1,57 @@
+# @tailor-platform/sdk-plugin-architecture
+
+Tailor CLI plugin that provides the `tailor architecture` commands: export or serve the architecture of your application, meaning its resources and how they use each other, as JSON or as an HTML viewer. It also adds an Architecture tab to `tailor studio`.
+
+> [!NOTE]
+> This package is a **CLI plugin**: it ships an external `tailor-architecture` executable that the Tailor CLI dispatches to when you run `tailor architecture`.
+
+## Installation
+
+Install it next to `@tailor-platform/sdk` in your project:
+
+```bash
+npm install -D @tailor-platform/sdk-plugin-architecture
+```
+
+The Tailor CLI discovers the plugin automatically from `node_modules/.bin` (or your `PATH`). Run `tailor plugin list` to confirm it resolves.
+
+## Usage
+
+```bash
+# Print the architecture graph as JSON
+tailor architecture export
+
+# Write the graph to a file
+tailor architecture export -o architecture.json
+
+# Write a self-contained HTML viewer that needs no server
+tailor architecture export --html -o architecture.html
+
+# Serve the viewer locally; it updates when project files change
+tailor architecture serve --open
+
+# Show the viewer as a tab of the local web UI (requires @tailor-platform/sdk-plugin-studio)
+tailor studio
+
+# Use a specific config file
+tailor architecture export -c path/to/tailor.config.ts
+```
+
+The JSON output has a `version`, the `app` it describes, and its `nodes` and `edges`.
+
+`serve` listens on `127.0.0.1` (`--port`, a free port by default) and re-analyzes the project whenever a file under the directory of `tailor.config.ts` changes (`node_modules`, `.git` and `.tailor` are ignored); the open viewer picks up the result by itself. When the analysis fails, for example because a function does not bundle, the viewer shows the error with the file it comes from, and `Retry` loads it again.
+
+In `tailor studio`, the Architecture tab analyzes the project each time it is opened or `Refresh` is pressed, and a TailorDB type links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
+
+## What the graph shows
+
+The graph is the **local definition**, read from your `tailor.config.ts` and function code. It is not the deployed state of a workspace: no command of this plugin contacts a workspace.
+
+- Lines declared in the config (which resolvers an application exposes, what triggers an executor, which IdP an auth service uses, and so on) are drawn solid.
+- Lines found in function code are dashed: TailorDB tables read or written through Kysely, secrets read through `secretmanager`, and workflows or jobs started. Only references with a literal table or secret name, or a name held in a constant string variable, are found; a name passed as a parameter or built at run time is listed on the function as unresolved instead.
+- Code in installed dependencies (`node_modules`) is not analyzed; code in the project and in the workspace packages it imports is.
+- Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the viewer marks them as not analyzed.
+- Direct GraphQL access by clients to TailorDB types is not shown as lines; the viewer only notes which TailorDB services allow it.
+- A `tailor.config.ts` defined with `defineWorkspace()` or `defineApp()` (Beta) is not supported yet: the commands stop with `CONFIG_KIND_UNSUPPORTED`.
+
+Run `tailor architecture <command> --help` for the full option reference.
