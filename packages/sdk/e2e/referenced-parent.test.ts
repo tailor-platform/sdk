@@ -2,10 +2,10 @@
  * E2E coverage for removing or changing a parent that an array field, or a
  * field inside a nested object, still points at.
  *
- * Each case runs the same migration script against PGlite (the schema
- * `migration script` writes) and against the platform, and the script itself
- * asserts that the write is refused. A refused write aborts the transaction, so
- * every case runs in a migration of its own, with the refused write last.
+ * One deploy builds the schema. Each case then runs the same statements against
+ * PGlite (the schema `migration script` writes) and against the platform through
+ * `tailor function run`, and the statements themselves assert that the write is
+ * refused. Every case owns its IDs, so the cases can share the deployment.
  */
 
 import * as fs from "node:fs";
@@ -16,21 +16,15 @@ import { getMigrationFilePath } from "../src/cli/commands/tailordb/migrate/snaps
 import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-helpers/typescript-module";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
 import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
-import { GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS, MigrationWorkspace } from "./migration-workspace";
+import { MigrationWorkspace } from "./migration-workspace";
 
-const PARENT_ID = "70000000-0000-4000-8000-000000000001";
-const SECOND_ID = "70000000-0000-4000-8000-000000000002";
-
-const REFUSED_WRITE_TIMEOUT_MS = cliTestTimeout(
-  CLI_BUDGET_MS.local,
-  CLI_BUDGET_MS.local,
-  CLI_BUDGET_MS.migratingDeploy,
-);
+const CASE_TEST_TIMEOUT_MS = cliTestTimeout(CLI_BUDGET_MS.script);
 
 describe("E2E: parent referenced from an array or nested value", { concurrent: false }, () => {
   const ws = new MigrationWorkspace("parent");
   ws.register();
-  let markerCount = 0;
+  let pgliteSchema = "";
+  let caseCount = 0;
 
   function writeOrderType(markers: number): void {
     const markerFields = Array.from(
@@ -57,10 +51,19 @@ export type order = typeof order;
     );
   }
 
-  function parentAndOrder(order: string, email: string): string {
+  function nextIds(): { parent: string; second: string } {
+    caseCount += 1;
+    const suffix = String(caseCount).padStart(10, "0");
+    return {
+      parent: `70000000-0000-4000-8000-${suffix}01`,
+      second: `70000000-0000-4000-8000-${suffix}02`,
+    };
+  }
+
+  function parentAndOrder(id: string, order: string, email: string): string {
     return `  await trx
     .insertInto("User")
-    .values({ id: "${PARENT_ID}", name: "Parent", email: "${email}" })
+    .values({ id: "${id}", name: "Parent", email: "${email}" })
     .execute();
   await trx.insertInto("Order").values(${order}).execute();`;
   }
@@ -71,11 +74,8 @@ export type order = typeof order;
       .join("\n");
   }
 
-  function refusedWriteScript(setup: string, refused: string): string {
-    return `import type { Transaction } from "./db";
-
-export async function main(trx: Transaction): Promise<void> {
-${setup}
+  function refusedWriteBody(setup: string, refused: string): string {
+    return `${setup}
 
   let message: string | null = null;
   try {
@@ -89,34 +89,34 @@ ${setup}
   if (!/foreign key/i.test(message)) {
     throw new Error("unexpected error: " + message);
   }
-}
-`;
+  return "refused";`;
   }
 
-  async function runOnPglite(migrationNumber: number): Promise<void> {
-    const schemaPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "pgliteSchema");
-    const scriptPath = getMigrationFilePath(ws.migrationsDir, migrationNumber, "migrate");
-    const { pgliteSchema } = await importTypeScriptFile(schemaPath);
+  async function runOnPglite(body: string): Promise<unknown> {
+    const scriptPath = path.join(ws.tempDir, "cases", `case-${caseCount}.ts`);
+    fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
+    fs.writeFileSync(
+      scriptPath,
+      `export async function main(trx: any): Promise<string> {\n${body}\n}\n`,
+    );
     const { main } = await importTypeScriptFile(scriptPath);
     const pglite = new PGlite();
     const db = createKyselyPGlite(pglite);
     try {
-      await pglite.exec(pgliteSchema[ws.tailordbName]);
-      await db.transaction().execute(main);
+      await pglite.exec(pgliteSchema);
+      return await db.transaction().execute(main);
     } finally {
       await db.destroy();
     }
   }
 
-  async function migrateWithScript(script: string, signal: AbortSignal) {
-    markerCount += 1;
-    writeOrderType(markerCount);
-    await ws.runGenerate(signal);
-    const migrationNumber = ws.latestMigrationNumber();
-    await ws.runScript(migrationNumber, signal);
-    ws.overwriteMigrationScript(migrationNumber, script);
-    await runOnPglite(migrationNumber);
-    return ws.tryDeploy(signal);
+  async function runCase(
+    body: string,
+    signal: AbortSignal,
+  ): Promise<{ pglite: unknown; platform: unknown }> {
+    const pglite = await runOnPglite(body);
+    const platform = await ws.runTailorDBScript(`  const trx = db;\n${body}`, signal);
+    return { pglite, platform };
   }
 
   test(
@@ -129,127 +129,138 @@ ${setup}
       expect(await ws.getTailorDBTypeFields("Order")).toEqual(
         expect.arrayContaining(["ownerIDs", "emails", "siblingIDs", "info"]),
       );
+
+      writeOrderType(1);
+      await ws.runGenerate(signal);
+      const migrationNumber = ws.latestMigrationNumber();
+      await ws.runScript(migrationNumber, signal);
+      const { pgliteSchema: schemas } = await importTypeScriptFile(
+        getMigrationFilePath(ws.migrationsDir, migrationNumber, "pgliteSchema"),
+      );
+      pgliteSchema = schemas[ws.tailordbName];
+      expect(pgliteSchema).toContain("Order");
     },
-    GENERATE_AND_DEPLOY_TEST_TIMEOUT_MS,
+    cliTestTimeout(
+      CLI_BUDGET_MS.local,
+      CLI_BUDGET_MS.deploy,
+      CLI_BUDGET_MS.local,
+      CLI_BUDGET_MS.local,
+    ),
   );
 
   test(
     "refuses to delete a parent that an element of an array field points at",
     async ({ signal }) => {
-      const deploy = await migrateWithScript(
-        refusedWriteScript(
-          parentAndOrder(`{ ownerIDs: ["${PARENT_ID}"] }`, "array@example.com"),
-          `trx.deleteFrom("User").where("id", "=", "${PARENT_ID}").execute()`,
+      const { parent } = nextIds();
+      const outcome = await runCase(
+        refusedWriteBody(
+          parentAndOrder(parent, `{ ownerIDs: ["${parent}"] }`, "array@example.com"),
+          `trx.deleteFrom("User").where("id", "=", "${parent}").execute()`,
         ),
         signal,
       );
-
-      expect(deploy).toMatchObject({ ok: true });
+      expect(outcome).toEqual({ pglite: "refused", platform: "refused" });
     },
-    REFUSED_WRITE_TIMEOUT_MS,
+    CASE_TEST_TIMEOUT_MS,
   );
 
   test(
     "refuses to delete a parent that a nested value points at",
     async ({ signal }) => {
-      const deploy = await migrateWithScript(
-        refusedWriteScript(
-          parentAndOrder(`{ info: { ownerID: "${PARENT_ID}" } }`, "nested@example.com"),
-          `trx.deleteFrom("User").where("id", "=", "${PARENT_ID}").execute()`,
+      const { parent } = nextIds();
+      const outcome = await runCase(
+        refusedWriteBody(
+          parentAndOrder(parent, `{ info: { ownerID: "${parent}" } }`, "nested@example.com"),
+          `trx.deleteFrom("User").where("id", "=", "${parent}").execute()`,
         ),
         signal,
       );
-
-      expect(deploy).toMatchObject({ ok: true });
+      expect(outcome).toEqual({ pglite: "refused", platform: "refused" });
     },
-    REFUSED_WRITE_TIMEOUT_MS,
+    CASE_TEST_TIMEOUT_MS,
   );
 
   test(
     "refuses to delete a parent that an array field points at by another key",
     async ({ signal }) => {
-      const deploy = await migrateWithScript(
-        refusedWriteScript(
-          parentAndOrder(`{ emails: ["keyed@example.com"] }`, "keyed@example.com"),
-          `trx.deleteFrom("User").where("id", "=", "${PARENT_ID}").execute()`,
+      const { parent } = nextIds();
+      const outcome = await runCase(
+        refusedWriteBody(
+          parentAndOrder(parent, `{ emails: ["keyed@example.com"] }`, "keyed@example.com"),
+          `trx.deleteFrom("User").where("id", "=", "${parent}").execute()`,
         ),
         signal,
       );
-
-      expect(deploy).toMatchObject({ ok: true });
+      expect(outcome).toEqual({ pglite: "refused", platform: "refused" });
     },
-    REFUSED_WRITE_TIMEOUT_MS,
+    CASE_TEST_TIMEOUT_MS,
   );
 
   test(
     "refuses to change the key a parent is pointed at by",
     async ({ signal }) => {
-      const deploy = await migrateWithScript(
-        refusedWriteScript(
-          parentAndOrder(`{ emails: ["renamed@example.com"] }`, "renamed@example.com"),
-          `trx.updateTable("User").set({ email: "other@example.com" }).where("id", "=", "${PARENT_ID}").execute()`,
+      const { parent } = nextIds();
+      const outcome = await runCase(
+        refusedWriteBody(
+          parentAndOrder(parent, `{ emails: ["renamed@example.com"] }`, "renamed@example.com"),
+          `trx.updateTable("User").set({ email: "other@example.com" }).where("id", "=", "${parent}").execute()`,
         ),
         signal,
       );
-
-      expect(deploy).toMatchObject({ ok: true });
+      expect(outcome).toEqual({ pglite: "refused", platform: "refused" });
     },
-    REFUSED_WRITE_TIMEOUT_MS,
+    CASE_TEST_TIMEOUT_MS,
   );
 
   test(
     "refuses to delete a row whose array points at the row itself",
     async ({ signal }) => {
-      const deploy = await migrateWithScript(
-        refusedWriteScript(
-          `${orders(`{ id: "${PARENT_ID}" }`)}
-  await trx.updateTable("Order").set({ siblingIDs: ["${PARENT_ID}"] }).where("id", "=", "${PARENT_ID}").execute();`,
-          `trx.deleteFrom("Order").where("id", "=", "${PARENT_ID}").execute()`,
+      const { parent } = nextIds();
+      const outcome = await runCase(
+        refusedWriteBody(
+          `${orders(`{ id: "${parent}" }`)}
+  await trx.updateTable("Order").set({ siblingIDs: ["${parent}"] }).where("id", "=", "${parent}").execute();`,
+          `trx.deleteFrom("Order").where("id", "=", "${parent}").execute()`,
         ),
         signal,
       );
-
-      expect(deploy).toMatchObject({ ok: true });
+      expect(outcome).toEqual({ pglite: "refused", platform: "refused" });
     },
-    REFUSED_WRITE_TIMEOUT_MS,
+    CASE_TEST_TIMEOUT_MS,
   );
 
   test(
     "refuses to delete in one statement two rows that point at each other",
     async ({ signal }) => {
-      const deploy = await migrateWithScript(
-        refusedWriteScript(
-          orders(`{ id: "${SECOND_ID}" }`, `{ id: "${PARENT_ID}", siblingIDs: ["${SECOND_ID}"] }`),
-          `trx.deleteFrom("Order").where("id", "in", ["${PARENT_ID}", "${SECOND_ID}"]).execute()`,
+      const { parent, second } = nextIds();
+      const outcome = await runCase(
+        refusedWriteBody(
+          orders(`{ id: "${second}" }`, `{ id: "${parent}", siblingIDs: ["${second}"] }`),
+          `trx.deleteFrom("Order").where("id", "in", ["${parent}", "${second}"]).execute()`,
         ),
         signal,
       );
-
-      expect(deploy).toMatchObject({ ok: true });
+      expect(outcome).toEqual({ pglite: "refused", platform: "refused" });
     },
-    REFUSED_WRITE_TIMEOUT_MS,
+    CASE_TEST_TIMEOUT_MS,
   );
 
   test(
     "deletes a row that pointed at itself once its reference is cleared",
     async ({ signal }) => {
-      const deploy = await migrateWithScript(
-        `import type { Transaction } from "./db";
-
-export async function main(trx: Transaction): Promise<void> {
-${orders(`{ id: "${PARENT_ID}" }`)}
-  await trx.updateTable("Order").set({ siblingIDs: ["${PARENT_ID}"] }).where("id", "=", "${PARENT_ID}").execute();
-  await trx.updateTable("Order").set({ siblingIDs: null }).where("id", "=", "${PARENT_ID}").execute();
-  await trx.deleteFrom("Order").where("id", "=", "${PARENT_ID}").execute();
-  const rest = await trx.selectFrom("Order").select("id").execute();
+      const { parent } = nextIds();
+      const outcome = await runCase(
+        `${orders(`{ id: "${parent}" }`)}
+  await trx.updateTable("Order").set({ siblingIDs: ["${parent}"] }).where("id", "=", "${parent}").execute();
+  await trx.updateTable("Order").set({ siblingIDs: null }).where("id", "=", "${parent}").execute();
+  await trx.deleteFrom("Order").where("id", "=", "${parent}").execute();
+  const rest = await trx.selectFrom("Order").select("id").where("id", "=", "${parent}").execute();
   if (rest.length !== 0) throw new Error("the row was not deleted");
-}
-`,
+  return "deleted";`,
         signal,
       );
-
-      expect(deploy).toMatchObject({ ok: true });
+      expect(outcome).toEqual({ pglite: "deleted", platform: "deleted" });
     },
-    REFUSED_WRITE_TIMEOUT_MS,
+    CASE_TEST_TIMEOUT_MS,
   );
 });
