@@ -53,7 +53,7 @@ const SOLVER_DISALLOWED_TOOLS = [
   "ListAgents",
   "Workflow",
 ];
-const USAGE = `usage: node run.ts <problem> [--sdk-ref <ref>] [--overlay <dir>] [--model <id>] [--effort <level>] [--max-seconds <n>]`;
+const USAGE = `usage: node run.ts <problem> [--sdk-ref <ref>] [--overlay <dir>] [--model <id>] [--effort <level>] [--max-seconds <n>] [--solution <dir>]`;
 
 export const CLAUDE_CODE_VERSION = "2.1.285";
 
@@ -61,6 +61,7 @@ type RunOptions = {
   problem: string;
   sdkRef: string;
   overlay: string | undefined;
+  solution: string | undefined;
   model: string;
   effort: string;
   maxSeconds: number;
@@ -115,8 +116,9 @@ export function parseRunArgs(
     options: {
       "sdk-ref": { type: "string", default: "HEAD" },
       overlay: { type: "string" },
-      model: { type: "string", default: "claude-opus-5-5" },
-      effort: { type: "string", default: "xhigh" },
+      solution: { type: "string" },
+      model: { type: "string" },
+      effort: { type: "string" },
       "max-seconds": { type: "string", default: "7200" },
     },
   });
@@ -136,12 +138,21 @@ export function parseRunArgs(
   if (!/^[1-9]\d*$/.test(values["max-seconds"])) {
     throw new Error("--max-seconds must be a positive integer");
   }
+  if (
+    values.solution !== undefined &&
+    (values.model !== undefined || values.effort !== undefined)
+  ) {
+    throw new Error("--model and --effort do not apply to --solution, which runs no solver");
+  }
+  const resolve = (dir: string | undefined) =>
+    dir === undefined ? undefined : path.resolve(cwd, dir);
   return {
     problem,
     sdkRef: values["sdk-ref"],
-    overlay: values.overlay === undefined ? undefined : path.resolve(cwd, values.overlay),
-    model: values.model,
-    effort: values.effort,
+    overlay: resolve(values.overlay),
+    solution: resolve(values.solution),
+    model: values.model ?? "claude-opus-5-5",
+    effort: values.effort ?? "xhigh",
     maxSeconds: Number(values["max-seconds"]),
   };
 }
@@ -279,7 +290,10 @@ export async function resolveTailorCredentials(file: string): Promise<TailorCred
 }
 
 function redact(text: string, secrets: readonly string[]): string {
-  return secrets.reduce((redacted, secret) => redacted.replaceAll(secret, REDACTED), text);
+  return secrets.reduce(
+    (redacted, secret) => (secret === "" ? redacted : redacted.replaceAll(secret, REDACTED)),
+    text,
+  );
 }
 
 export async function redactTree(directory: string, secrets: readonly string[]): Promise<void> {
@@ -518,7 +532,7 @@ export async function runChallenge(
   const container = `llm-challenge-${runId.toLowerCase()}`;
   const target = path.join(results, runId);
   const startedAt = Date.now();
-  let solverStartedAt: number | undefined;
+  let attemptStartedAt: number | undefined;
   const record: RunRecord = { runId, ...options, claudeCodeVersion: CLAUDE_CODE_VERSION };
   const secrets = tailor === undefined ? [token] : [token, tailor.clientSecret];
   const warn = (message: string) => {
@@ -619,26 +633,47 @@ export async function runChallenge(
       await exec(shellSteps(COMMIT_STEPS));
     }
 
-    console.error(`${runId}: solving (up to ${options.maxSeconds}s)`);
-    solverStartedAt = Date.now();
-    const solver = await exec(
-      [
-        "sh",
-        "-c",
-        `exec "$@" > ${OUT_DIR}/stream.jsonl 2> ${OUT_DIR}/stderr.log`,
-        "solver",
-        ...solverCommand(options),
-      ],
-      { [TOKEN_ENV]: token, ...workspaceEnv },
-      { input: await readFile(path.join(problem, "prompt.md")), allowFailure: true },
-    );
-    record.exitCode = solver.exitCode;
-    record.durationMs = Date.now() - solverStartedAt;
-    record.timedOut = isTimeout({
-      exitCode: solver.exitCode,
-      durationMs: record.durationMs,
-      maxSeconds: options.maxSeconds,
-    });
+    attemptStartedAt = Date.now();
+    let attempt: Output | undefined;
+    if (options.solution === undefined) {
+      console.error(`${runId}: solving (up to ${options.maxSeconds}s)`);
+      attempt = await exec(
+        [
+          "sh",
+          "-c",
+          `exec "$@" > ${OUT_DIR}/stream.jsonl 2> ${OUT_DIR}/stderr.log`,
+          "solver",
+          ...solverCommand(options),
+        ],
+        { [TOKEN_ENV]: token, ...workspaceEnv },
+        { input: await readFile(path.join(problem, "prompt.md")), allowFailure: true },
+      );
+    } else {
+      console.error(`${runId}: applying ${options.solution}`);
+      await docker("cp", `${options.solution}/.`, `${container}:/workspace/`);
+      await own();
+      if (await exists(path.join(options.solution, "solve.sh"))) {
+        await exec(["mv", "/workspace/solve.sh", "/tmp/solve.sh"]);
+        attempt = await exec(
+          withTimeout(options.maxSeconds, [
+            "sh",
+            "-c",
+            `sh /tmp/solve.sh > ${OUT_DIR}/solve.log 2>&1`,
+          ]),
+          workspaceEnv,
+          { allowFailure: true },
+        );
+      }
+    }
+    if (attempt !== undefined) {
+      record.exitCode = attempt.exitCode;
+      record.durationMs = Date.now() - attemptStartedAt;
+      record.timedOut = isTimeout({
+        exitCode: attempt.exitCode,
+        durationMs: record.durationMs,
+        maxSeconds: options.maxSeconds,
+      });
+    }
 
     warnOnFailure(
       "copy check.sh",
@@ -688,7 +723,7 @@ export async function runChallenge(
     }
   }
 
-  if (solverStartedAt !== undefined) {
+  if (attemptStartedAt !== undefined) {
     try {
       await run("docker", ["exec", container, "rm", "-rf", "/workspace/node_modules"], {
         allowFailure: true,
@@ -696,7 +731,7 @@ export async function runChallenge(
       });
       record.missing = await collectOutput({
         sources: [
-          { from: SESSION_DIR, to: "session" },
+          ...(options.solution === undefined ? [{ from: SESSION_DIR, to: "session" }] : []),
           { from: OUT_DIR, to: "out" },
           { from: "/workspace", to: "workspace" },
         ],
@@ -730,10 +765,26 @@ async function main() {
     problems,
     cwd: process.env.INIT_CWD ?? process.cwd(),
   });
-  if (options.overlay !== undefined && !(await stat(options.overlay)).isDirectory()) {
-    throw new Error(`--overlay is not a directory: ${options.overlay}`);
+  for (const [option, dir] of [
+    ["--overlay", options.overlay],
+    ["--solution", options.solution],
+  ] as const) {
+    if (dir !== undefined && !(await stat(dir)).isDirectory()) {
+      throw new Error(`${option} is not a directory: ${dir}`);
+    }
   }
-  const token = await resolveToken(process.env, TOKEN_FILE);
+  if (options.solution !== undefined) {
+    const runOwned = [];
+    for (const name of [".git", "node_modules", "tailor-platform-sdk.tgz"]) {
+      if (await exists(path.join(options.solution, name))) runOwned.push(name);
+    }
+    if (runOwned.length > 0) {
+      throw new Error(
+        `--solution holds ${runOwned.join(", ")}, which would replace the run's own: ${options.solution}`,
+      );
+    }
+  }
+  const token = options.solution === undefined ? await resolveToken(process.env, TOKEN_FILE) : "";
   delete process.env[TOKEN_ENV];
   const tailor = (await exists(path.join(ROOT, "problems", options.problem, "prepare.sh")))
     ? await resolveTailorCredentials(TAILOR_CREDENTIALS_FILE)
@@ -745,9 +796,20 @@ async function main() {
   const record = await runChallenge(options, { token, tailor, results: RESULTS });
   console.log(path.join(RESULTS, record.runId, "run.json"));
   for (const warning of record.warnings ?? []) console.error(`warning: ${warning}`);
+  const timedOut = record.timedOut ? " (timed out)" : "";
+  const attempt =
+    options.solution === undefined
+      ? `solver exit ${record.exitCode}${timedOut}`
+      : record.exitCode === undefined
+        ? "no solve.sh"
+        : `solve.sh exit ${record.exitCode}${timedOut}`;
+  const usage =
+    options.solution === undefined
+      ? `, ${record.turns ?? "?"} turns, $${record.costUsd?.toFixed(2) ?? "?"}`
+      : "";
   console.error(
     record.failure === undefined
-      ? `solver exit ${record.exitCode}${record.timedOut ? " (timed out)" : ""}, check exit ${record.checkExitCode}, ${record.turns ?? "?"} turns, $${record.costUsd?.toFixed(2) ?? "?"}`
+      ? `${attempt}, check exit ${record.checkExitCode}${usage}`
       : `failed: ${record.failure}`,
   );
   if (record.failure !== undefined) process.exitCode = 1;

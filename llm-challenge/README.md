@@ -10,7 +10,7 @@ There is no score. A run is judged by `problems/<id>/acceptance.md` and by its s
 2. Give the solver a token: run `claude setup-token` in your own terminal and save it to `~/.config/llm-challenge/claude-oauth-token` (mode `0600`), or set `CLAUDE_CODE_OAUTH_TOKEN`.
 3. For a problem with `prepare.sh`, create a folder and a machine user once, as [Workspaces](#workspaces) describes.
 
-A run makes real model calls on that account, for up to `--max-seconds`.
+A run makes real model calls on that account, for up to `--max-seconds`, except with `--solution`.
 
 ## Run
 
@@ -20,13 +20,15 @@ pnpm -C llm-challenge challenge tool-library
 
 `tool-library` deploys to a workspace, so it needs the setup in [Workspaces](#workspaces).
 
-Options: `--sdk-ref <ref>` (default `HEAD`; uncommitted changes are not included), `--overlay <dir>` (files laid over the workspace, such as `AGENTS.md` or a guide), `--model` (default `claude-opus-5-5`), `--effort` (default `xhigh`), `--max-seconds` (default `7200`).
+Options: `--sdk-ref <ref>` (default `HEAD`; uncommitted changes are not included), `--overlay <dir>` (files laid over the workspace, such as `AGENTS.md` or a guide), `--model` (default `claude-opus-5-5`), `--effort` (default `xhigh`), `--max-seconds` (default `7200`), `--solution <dir>` (below).
 
-The SDK is packed from the ref and cached in `.cache/`. The container gets the workspace, the overlay, and the packed SDK by copy, mounts nothing from the host, and is removed at the end. Only the solver receives the Claude token. The workspace is cleaned of ignored files before the agent starts. Interrupting a run (Ctrl-C) still collects what the solver wrote. Claude Code's version is pinned in `run.ts` on purpose: changing it changes what is measured. Dependencies without a lockfile, such as the workspace's, can drift between runs. The network is open, and web tools are disallowed but a shell command is not stopped from fetching a page.
+`--solution <dir>` runs a known answer in place of the solver, to check `check.sh` against it. Where the solver would start, after the setup and `prepare.sh`, the directory is laid over the workspace. A `solve.sh` at its top is then moved out of the workspace and run with `sh` in `/workspace`, with the variables the solver gets except the Claude token, for up to `--max-seconds`; its output goes to `out/solve.log`. Deploying the answer is up to `solve.sh`: without one, `check.sh` checks the answer's files against the starting deployment. An empty directory checks the untouched workspace. No Claude token is needed, and `--model` and `--effort` are refused, as is a directory holding `.git`, `node_modules`, or `tailor-platform-sdk.tgz`, which would replace the run's own.
+
+The SDK is packed from the ref and cached in `.cache/`. The container gets the workspace, the overlay, the solution, and the packed SDK by copy, mounts nothing from the host, and is removed at the end. Only the solver receives the Claude token. The workspace is cleaned of ignored files before the agent starts. Interrupting a run (Ctrl-C) still collects what the solver wrote. Claude Code's version is pinned in `run.ts` on purpose: changing it changes what is measured. Dependencies without a lockfile, such as the workspace's, can drift between runs. The network is open, and web tools are disallowed but a shell command is not stopped from fetching a page.
 
 ## Workspaces
 
-A problem with `prepare.sh` runs against a Tailor workspace of its own. The run creates the workspace in a folder of yours, runs `prepare.sh` in the container to deploy the problem's starting state, gives the solver and `check.sh` a platform machine user, and deletes the workspace at the end. Each run also deletes every workspace in the folder older than a day, so the ones a run could not delete, or that a solver created, do not pile up: keep nothing else in that folder.
+A problem with `prepare.sh` runs against a Tailor workspace of its own. The run creates the workspace in a folder of yours, runs `prepare.sh` in the container to deploy the problem's starting state, gives the solver or `solve.sh` and `check.sh` a platform machine user, and deletes the workspace at the end. Each run also deletes every workspace in the folder older than a day, so the ones a run could not delete, or that a solver created, do not pile up: keep nothing else in that folder.
 
 The machine user has the editor role on that folder only. It can create, deploy to, and delete workspaces there, and reaches nothing outside it. The solver receives its client secret, so runs that share the folder can see, deploy to, and delete each other's workspaces.
 
@@ -56,11 +58,11 @@ file=~/.config/llm-challenge/tailor-machine-user.json
 
 `results/<run-id>/`:
 
-- `run.json`: options, `problemTree`, SDK commit, exit codes, `timedOut`, turns, usage, cost, and the models that answered in the main session (`servedModels` differs from `model` when the API substituted one). `missing` says what could not be collected, and `failure` why a run stopped. A run with `failure` exits 1. A run with a workspace adds `workspaceId` and `workspaceDeleted`. `warnings` lists each step that failed without stopping the run, such as copying `check.sh`, the prune, a login, or the delete.
+- `run.json`: options, `problemTree`, SDK commit, exit codes, `timedOut`, turns, usage, cost, and the models that answered in the main session (`servedModels` differs from `model` when the API substituted one). `missing` says what could not be collected, and `failure` why a run stopped. A run with `failure` exits 1. A run with a workspace adds `workspaceId` and `workspaceDeleted`. `warnings` lists each step that failed without stopping the run, such as copying `check.sh`, the prune, a login, or the delete. A run with `--solution` records the directory as `solution`; its exit code and `timedOut` are those of `solve.sh`, and its `model`, `effort`, and `servedModels` describe no session.
   - `problemTree` is the Git tree id of `problems/<id>/` when the run started. Uncommitted files count, and so do files that only the repository's root `.gitignore` ignores, such as a `tailor.d.ts` generated in the workspace. A version with none of these has the id that `git rev-parse <ref>:llm-challenge/problems/<id>` prints. `git diff <id-a> <id-b>` shows how the problem differs between two runs. An id of uncommitted files works in this clone until Git prunes it, two weeks by default.
-- `session/`: Claude Code's session log, `<project>/<session>.jsonl`, with subagents below `<session>/subagents/`.
-- `out/`: `stream.jsonl`, `stderr.log`, and `check.log` from `problems/<id>/check.sh`.
-- `workspace/`: the final workspace without `node_modules`. The first Git commit is the workspace before the solver: the problem, the overlay, the generated files and lockfile of the setup, and what `prepare.sh` wrote.
+- `session/`: Claude Code's session log, `<project>/<session>.jsonl`, with subagents below `<session>/subagents/`. A run with `--solution` has none.
+- `out/`: the solver's `stream.jsonl` and `stderr.log`, or `solve.log` from `solve.sh`, and `check.log` from `problems/<id>/check.sh`.
+- `workspace/`: the final workspace without `node_modules`. The first Git commit is the workspace before the solver or the solution: the problem, the overlay, the generated files and lockfile of the setup, and what `prepare.sh` wrote.
 
 The Claude token and the machine user's client secret are redacted in text and binary files, except in `.git` objects, which are compressed. The machine user's access tokens, which expire after an hour, are not.
 
@@ -89,6 +91,13 @@ Create `problems/<id>/` with `prompt.md` (what the agent sees), `acceptance.md` 
 - Prefer a composite problem close to a real project, but invent the business: this repository is public.
 - State outcomes in the prompt, not the steps or the APIs.
 - Verify every SDK fact an acceptance item states against the docs or the source.
-- Confirm that `check.sh` fails on the untouched workspace and on a wrong answer.
+- Confirm with `--solution` that `check.sh` fails on the untouched workspace (an empty directory) and on wrong answers, and passes on a reference answer. Keep the reference out of this repository: it is public.
 - Do not let dependency updates edit the workspace: it is a baseline. `renovate.json` excludes it.
-- For a problem that needs a deployed app, add `prepare.sh` (hidden). It runs in `/workspace` after the setup, so with the overlay and the SDK under test, to deploy the starting state, such as `tailor deploy --yes` and seed rows. `TAILOR_PLATFORM_WORKSPACE_ID`, `TAILOR_PLATFORM_MACHINE_USER_CLIENT_ID`, and `TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET` are set for it, for the solver, and for `check.sh`. What it writes lands in the first Git commit, so it must not write the client secret to a file. Its output is not kept, except its end in `failure` when it fails. To hand data to `check.sh`, such as the rows it loaded, write it to `/var/lib/llm-challenge`: the solver cannot read that directory. Say in `prompt.md` that the app is deployed to the workspace in `TAILOR_PLATFORM_WORKSPACE_ID`. The solver starts logged in as the machine user, and a login lasts an hour: `tailor login --machine-user` logs in again.
+- For a problem that needs a deployed app, add `prepare.sh` (hidden). It runs in `/workspace` after the setup, so with the overlay and the SDK under test, to deploy the starting state, such as `tailor deploy --yes` and seed rows. `TAILOR_PLATFORM_WORKSPACE_ID`, `TAILOR_PLATFORM_MACHINE_USER_CLIENT_ID`, and `TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET` are set for it, for the solver or `solve.sh`, and for `check.sh`. What it writes lands in the first Git commit, so it must not write the client secret to a file. Its output is not kept, except its end in `failure` when it fails. To hand data to `check.sh`, such as the rows it loaded, write it to `/var/lib/llm-challenge`: the solver cannot read that directory. Say in `prompt.md` that the app is deployed to the workspace in `TAILOR_PLATFORM_WORKSPACE_ID`. The solver starts logged in as the machine user, and a login lasts an hour: `tailor login --machine-user` logs in again.
+- Fit the problem to these limits, measured while building `studio-booking`:
+  - `prepare.sh` gets 30 minutes and `check.sh` 15 (`PREPARE_SECONDS` and `CHECK_SECONDS` in `run.ts`).
+  - One command-line argument in the container holds at most 128 KiB (131,071 bytes work, 131,072 fail with `E2BIG`): pass long SQL to `tailor query` in a file with `-f`.
+  - A function run fails once it uses more than 32 MB (`used 33.3 MB of 32.0 MB limit`): a resolver reads 40,000 rows of four columns in one query, but not 200,000.
+  - An SQL `INSERT` of 2,000 rows took about 1.8 s on a table with no indexes and about 4.2 s on `studio-booking`'s `Booking`; its `prepare.sh` sends four statements at a time. One such statement failed once with a bare `internal error` and went through when sent again.
+  - The Platform sorts text case-insensitively, with spaces counted (`kana Ito`, `Kana mori`, `Kana Mori`, `Kanako Abe`, `Ken Ito`), unlike JavaScript's byte order and Postgres's `en_US`, which skips spaces: choose names whose graded orders agree under each.
+  - A generated list query returns rows oldest first, so a check that reads one page sees the rows inserted first.

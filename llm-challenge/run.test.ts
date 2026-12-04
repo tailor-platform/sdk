@@ -48,15 +48,29 @@ test("parses defaults", () => {
     problem: "tool-library",
     sdkRef: "HEAD",
     overlay: undefined,
+    solution: undefined,
     model: "claude-opus-5-5",
     effort: "xhigh",
     maxSeconds: 7200,
   });
 });
 
-test("resolves --overlay from the caller's directory", () => {
+test("resolves --overlay and --solution from the caller's directory", () => {
   assert.equal(parse("tool-library", "--overlay", "agents").overlay, "/work/agents");
   assert.equal(parse("tool-library", "--overlay", "/abs").overlay, "/abs");
+  assert.equal(parse("tool-library", "--solution", "answer").solution, "/work/answer");
+  assert.equal(parse("tool-library", "--solution", "/abs").solution, "/abs");
+});
+
+test("rejects solver options with --solution, which runs no solver", () => {
+  const solver = parse("tool-library", "--model", "m", "--effort", "e");
+  assert.deepEqual([solver.model, solver.effort], ["m", "e"]);
+  for (const option of ["--model=m", "--effort=e"]) {
+    assert.throws(
+      () => parse("tool-library", "--solution", "answer", option),
+      /--model and --effort do not apply to --solution/,
+    );
+  }
 });
 
 test("rejects unknown problems, unsafe refs, and bad numbers", () => {
@@ -66,7 +80,7 @@ test("rejects unknown problems, unsafe refs, and bad numbers", () => {
   for (const value of ["0", "-1", "1.5", "abc"]) {
     assert.throws(() => parse("tool-library", `--max-seconds=${value}`), /--max-seconds/);
   }
-  for (const option of ["overlay", "sdk-ref", "model", "effort", "max-seconds"]) {
+  for (const option of ["overlay", "solution", "sdk-ref", "model", "effort", "max-seconds"]) {
     assert.throws(() => parse("tool-library", `--${option}=`), /must not be empty/);
   }
   assert.throws(() => parse(), /usage/i);
@@ -395,7 +409,9 @@ async function challenge(
     solverExitCode = 0,
     solverMs = 0,
     pack = async () => ({ commit: "abc", tarball: "/sdk.tgz" }),
+    token = secret,
   }: {
+    token?: string;
     fail?: (line: string) => boolean;
     reject?: (line: string) => Error | undefined;
     pack?: () => Promise<{ commit: string; tarball: string }>;
@@ -419,7 +435,7 @@ async function challenge(
     uninterruptible: boolean;
   }[] = [];
   const record = await runChallenge(runOptions, {
-    token: secret,
+    token,
     tailor: withTailor,
     results,
     pack,
@@ -675,6 +691,73 @@ test("deploys a problem with prepare.sh to a workspace of its own, and deletes i
   assert.equal(record.workspaceId, "ws-1");
   assert.equal(record.workspaceDeleted, true);
   assert.equal(record.warnings, undefined);
+});
+
+test("lays a solution over the prepared workspace in place of the solver, runs its solve.sh, and checks it", async (t) => {
+  const solveLine = `docker exec --interactive --env ${ID} --env ${SECRET} --env ${WORKSPACE} C timeout --kill-after=30 60 sh -c sh /tmp/solve.sh > /home/node/out/solve.log 2>&1`;
+  const cases: { name: string; files: string[]; fails: boolean; exitCode?: number }[] = [
+    { name: "solve.sh", files: ["solve.sh", "src/a.ts"], fails: false, exitCode: 0 },
+    { name: "failing solve.sh", files: ["solve.sh"], fails: true, exitCode: 1 },
+    { name: "empty directory", files: [], fails: false, exitCode: undefined },
+  ];
+  for (const { name, files, fails, exitCode } of cases) {
+    const solution = await temporaryDirectory(t);
+    for (const file of files) {
+      await mkdir(path.dirname(path.join(solution, file)), { recursive: true });
+      await writeFile(path.join(solution, file), "");
+    }
+    const { record, steps, lines, directory } = await challenge(t, {
+      with: { ...options, solution },
+      withTailor: tailor,
+      token: "",
+      session: false,
+      fail: (line) => fails && line === solveLine,
+    });
+
+    const committed = lines.indexOf(
+      "docker exec --interactive C sh -ec git add -A && git commit -qm 'Initial workspace'",
+    );
+    const checked = lines.indexOf("docker cp ROOT/problems/tool-library/check.sh C:/tmp/check.sh");
+    assert.deepEqual(
+      lines.slice(committed + 1, checked),
+      [
+        `docker cp ${solution}/. C:/workspace/`,
+        "docker exec --user root C chown -R node:node /workspace",
+        ...(files.includes("solve.sh")
+          ? ["docker exec --interactive C mv /workspace/solve.sh /tmp/solve.sh", solveLine]
+          : []),
+      ],
+      name,
+    );
+    assert.ok(
+      lines.some((line) => line.includes("sh /tmp/check.sh >")),
+      name,
+    );
+    assert.ok(
+      lines.every((line) => !line.includes(" claude -p ") && !line.includes("/.claude/")),
+      name,
+    );
+    assert.ok(
+      steps.every(({ envNames }) => !envNames.includes("CLAUDE_CODE_OAUTH_TOKEN")),
+      name,
+    );
+    if (exitCode !== undefined) {
+      assert.deepEqual(steps.find(({ line }) => line === solveLine)!.env, {
+        [ID]: "cpmu_1",
+        [SECRET]: "cpmu-secret",
+        [WORKSPACE]: "ws-1",
+      });
+    }
+    assert.equal(record.failure, undefined, name);
+    assert.equal(record.solution, solution, name);
+    assert.equal(record.exitCode, exitCode, name);
+    assert.equal(
+      await readFile(path.join(directory, "out", "stream.jsonl"), "utf8"),
+      JSON.stringify({ type: "result", num_turns: 3 }),
+      name,
+    );
+    assert.deepEqual((await readdir(directory)).toSorted(), ["out", "run.json", "workspace"], name);
+  }
 });
 
 test("deletes the workspace when prepare.sh fails, when hiding it fails, or when interrupted", async (t) => {
