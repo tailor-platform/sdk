@@ -99,7 +99,9 @@ function interpolationKind(
   const name = calleeName(value) ?? "";
   if (name === "lit") return "literal";
   if (REFERENCE_FUNCTIONS.has(name)) return "sql";
-  if (calledFunction(value) !== null || arithmeticOperands(context, value) !== null) return "sql";
+  const fnCall = name === "distinct" ? unwrapExpression(callReceiver(value)) : value;
+  if (fnCall?.type === "CallExpression" && calledFunction(fnCall) !== null) return "sql";
+  if (arithmeticOperands(context, value) !== null) return "sql";
   return SQL_TEXT_METHODS.has(name) && imports.importedAs(callReceiver(value), "sql")
     ? "sql"
     : "parameter";

@@ -196,7 +196,7 @@ function listItems(text: string): string[] {
   return items.map((item) => item.trim());
 }
 
-/** The text of each clause with where it sits; the context places the text before the first one. */
+/** Each clause's text with where it sits; the context places the text before the first keyword. */
 function clauses(text: string, context: SqlTextContext): [ClausePlacement, string][] {
   const placed: [ClausePlacement, string][] = [];
   let keyword: string | null = null;

@@ -528,6 +528,17 @@ export const CASES = {
         .orderBy("grp")
         .execute(),
   },
+  havingAggregateLiteral: {
+    platform: "accepts",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("grp")
+        .groupBy("grp")
+        .having((eb) => eb.fn.sum(eb("qty", "*", eb.lit(2))), ">", 1)
+        .orderBy("grp")
+        .execute(),
+  },
   updateSetArithmetic: {
     platform: "accepts",
     run: (db) =>
