@@ -14,7 +14,7 @@ Demonstrates static website configuration with authentication and identity provi
 
 ```bash
 pnpm install
-pnpm deploy
+pnpm run deploy
 ```
 
 After deployment, the static website URL will be available in the deployment output.
