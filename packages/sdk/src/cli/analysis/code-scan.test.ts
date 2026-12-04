@@ -60,6 +60,14 @@ describe("scanBundle", () => {
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "leftJoin"]);
   });
 
+  test("a helper function declared inside a subquery callback does not count as a returned value", () => {
+    const r = scanBundle(
+      `db.selectFrom("Order").leftJoin((eb) => { function limit() { return input.limit; } return eb.selectFrom("Item").limit(limit()).as("i"); }, (j) => j.onTrue());`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Order", "Item"]);
+    expect(r.unresolved).toEqual([]);
+  });
+
   test("a call that returns a name is still unresolved", () => {
     const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);

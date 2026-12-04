@@ -101,13 +101,15 @@ export function scanBundle(code: string): ScanResult {
 
   const isFunction = (node: ASTNode) =>
     node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
+  const isFunctionScope = (node: ASTNode) =>
+    isFunction(node) || node.type === "FunctionDeclaration";
 
   const returnedValues = (fn: ASTNode): ASTNode[] => {
     const body = fn.body as ASTNode;
     if (body.type !== "BlockStatement") return [body];
     const values: ASTNode[] = [];
     walkAst(body, (node, parents) => {
-      if (node.type !== "ReturnStatement" || parents.some(isFunction)) return;
+      if (node.type !== "ReturnStatement" || parents.some(isFunctionScope)) return;
       values.push(node.argument as ASTNode);
     });
     return values;
