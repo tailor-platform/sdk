@@ -3139,9 +3139,12 @@ describe("applyTailorDB migration label reconciliation", () => {
       }),
     ).rejects.toMatchObject({
       code: "MIGRATION_SCHEMA_CHECK_FAILED",
-      suggestion: expect.stringMatching(generate),
+      suggestion: expect.stringMatching(
+        /^Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create migration files\.$/,
+      ),
     });
     expect(stderr.output).toMatch(generate);
+    expect(stderr.output).not.toContain("--no-schema-check");
     const result = await runValidation(client, planResult);
 
     expect(result.pendingMigrations).toEqual([]);
