@@ -1,12 +1,6 @@
 export const VECTOR_FUNCTION = "vector_similarity";
-const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
-  "avg",
-  "count",
-  "max",
-  "min",
-  "sum",
-  VECTOR_FUNCTION,
-]);
+const AGGREGATE_FUNCTIONS: ReadonlySet<string> = new Set(["avg", "count", "max", "min", "sum"]);
+const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([...AGGREGATE_FUNCTIONS, VECTOR_FUNCTION]);
 // Words that precede a parenthesis without calling a function.
 const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "and",
@@ -55,19 +49,30 @@ const UNTYPED_LEFT_PATTERN = new RegExp(
     .join("|")})`,
   "gi",
 );
-// The last of these before a `vector_similarity(` is the clause it sits in.
+// Each of these starts a clause that runs up to the next one.
 const CLAUSE_KEYWORD =
-  /\b(?:select|from|where|group\s+by|having|order\s+by|limit|offset|returning|set|values|on)\b/gi;
+  /\b(?:select|from|where|group\s+by|having|order\s+by|limit|offset|returning|set|values|on|for)\b/gi;
 const CHECKED_STATEMENT = /^[\s(]*(?:select|insert|update|delete|with)\b/i;
+const AGGREGATE_CALL = String.raw`\b(?:${[...AGGREGATE_FUNCTIONS].join("|")})\s*\(`;
+const ORDER_BY_ITEM =
+  /^(?:(?:_|[a-z_]\w*)(?:\s*\.\s*(?:_|[a-z_]\w*))?|vector_similarity\s*\([^()]*\))(?:\s+(?:asc|desc))?$/i;
+const IS_OPERAND = /\bis\s+(?:not\s+)?(\$\d+|\w+|\S)/gi;
+const CONFLICT_WITHOUT_TARGET = /\bon\s+conflict(?!\s*\()/i;
 
 /** The constructs TailorDB rejects, as messages name them. */
 export const UNSUPPORTED_SQL = {
+  aggregateExpression: "an aggregate as part of an expression in the select list",
   asNameParenthesis: "`AS` and a name followed by `(`",
   case: "`CASE`",
+  cast: "a `::` cast",
   conflict: "`ON CONFLICT` on several columns",
+  conflictTarget: "`ON CONFLICT` without a target column",
   distinct: "`SELECT DISTINCT`",
+  isOther: "`IS` other than `IS NULL` or `IS NOT NULL`",
   nulls: "`NULLS FIRST` or `NULLS LAST`",
+  orderBy: "an `ORDER BY` item other than a column or `vector_similarity(column, value)`",
   parenthesizedLimit: "a parenthesized `LIMIT` or `OFFSET`",
+  scalarParameter: "a parameter in the select list, in `RETURNING`, or in an aggregate's argument",
   subquery: "a subquery",
   union: "`UNION`",
   untypedLeft: "a parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`",
@@ -91,20 +96,20 @@ const TEXT_CONSTRUCTS: readonly [RegExp, string][] = [
 /** How the value behind a `$n` placeholder reaches the SQL: a parameter, a literal, or SQL text. */
 export type SqlValueKind = "parameter" | "literal" | "sql";
 
-/** Where a `vector_similarity(` sits when no clause keyword precedes it in the text. */
-export type UnclausedVectorPlacement = "orderBy" | "elsewhere" | "outsideQuery";
+/** Where text that no clause keyword precedes sits in a query. */
+export type UnclausedPlacement = "orderBy" | "selectList" | "elsewhere" | "outsideQuery";
 
 /** What the text alone does not say about the SQL it stands for. */
 export interface SqlTextContext {
   /** The kind of the value behind the `$n` placeholder. */
   placeholderKind: (index: number) => SqlValueKind;
-  /** Where a `vector_similarity(` that no clause keyword precedes sits; outside a query it is left alone. */
-  unclausedVectorPlacement: () => UnclausedVectorPlacement;
+  /** Where the text before the first clause keyword sits; outside a query, it goes unchecked. */
+  unclausedPlacement: () => UnclausedPlacement;
 }
 
 const STATEMENT: SqlTextContext = {
   placeholderKind: () => "parameter",
-  unclausedVectorPlacement: () => "outsideQuery",
+  unclausedPlacement: () => "outsideQuery",
 };
 
 export function functionConstruct(name: string): string {
@@ -113,6 +118,10 @@ export function functionConstruct(name: string): string {
 
 export function isSupportedFunction(name: string): boolean {
   return SUPPORTED_FUNCTIONS.has(name.toLowerCase());
+}
+
+export function isAggregateFunction(name: string): boolean {
+  return AGGREGATE_FUNCTIONS.has(name.toLowerCase());
 }
 
 export function unsupportedSqlMessage(construct: string): string {
@@ -136,7 +145,7 @@ function isRawValue(text: string, context: SqlTextContext): boolean {
 function vectorMisuse(text: string, context: SqlTextContext): boolean {
   for (const match of text.matchAll(/\b(vector_similarity)\s*\(([^()]*)\)/gi)) {
     const clause = [...text.slice(0, match.index).matchAll(CLAUSE_KEYWORD)].at(-1)?.[0];
-    const placement = clause === undefined ? context.unclausedVectorPlacement() : null;
+    const placement = clause === undefined ? context.unclausedPlacement() : null;
     if (placement === "outsideQuery") continue;
     const inOrderBy =
       placement === null ? /^order\s+by$/i.test(clause ?? "") : placement === "orderBy";
@@ -154,6 +163,108 @@ function vectorMisuse(text: string, context: SqlTextContext): boolean {
   return false;
 }
 
+function hasPlaceholder(text: string, context: SqlTextContext, kind: SqlValueKind): boolean {
+  return [...text.matchAll(/\$(\d+)/g)].some(
+    ([, index = ""]) => context.placeholderKind(Number(index)) === kind,
+  );
+}
+
+/** The index of the `)` that closes the `(` at `open`, or the text's length when none does. */
+function closingParenthesis(text: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < text.length; index++) {
+    if (text[index] === "(") depth++;
+    else if (text[index] === ")" && --depth === 0) return index;
+  }
+  return text.length;
+}
+
+/** The items of a comma-separated list, split at commas outside parentheses. */
+function listItems(text: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === "(") depth++;
+    else if (text[index] === ")") depth--;
+    else if (text[index] === "," && depth === 0) {
+      items.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  items.push(text.slice(start));
+  return items.map((item) => item.trim());
+}
+
+/** The text of each clause, with where it sits: a select list, `ORDER BY`, or elsewhere. */
+function clauses(text: string, context: SqlTextContext): [UnclausedPlacement, string][] {
+  const placed: [UnclausedPlacement, string][] = [];
+  let keyword: string | null = null;
+  let start = 0;
+  const place = (end: number) => {
+    const body = text.slice(start, end);
+    if (keyword === null) {
+      placed.push([context.unclausedPlacement(), body]);
+    } else if (/^(?:select|returning)$/i.test(keyword)) {
+      placed.push(["selectList", body]);
+    } else {
+      placed.push([/^order\s+by$/i.test(keyword) ? "orderBy" : "elsewhere", body]);
+    }
+  };
+  for (const match of text.matchAll(CLAUSE_KEYWORD)) {
+    place(match.index);
+    keyword = match[0];
+    start = match.index + match[0].length;
+  }
+  place(text.length);
+  return placed;
+}
+
+/** Whether a select-list item holds an aggregate other than as the whole item, alias aside. */
+function isAggregateInExpression(item: string): boolean {
+  if (!new RegExp(AGGREGATE_CALL, "i").test(item)) return false;
+  const leading = new RegExp(`^${AGGREGATE_CALL}`, "i").exec(item);
+  if (leading === null) return true;
+  const rest = item.slice(closingParenthesis(item, leading[0].length - 1) + 1);
+  return !/^\s*(?:as\s+(?:_|\w+))?\s*$/i.test(rest);
+}
+
+function aggregateArguments(text: string): string[] {
+  return [...text.matchAll(new RegExp(AGGREGATE_CALL, "gi"))].map((match) => {
+    const open = match.index + match[0].length - 1;
+    return text.slice(open + 1, closingParenthesis(text, open));
+  });
+}
+
+function isOtherOperand(text: string, context: SqlTextContext): boolean {
+  return [...text.matchAll(IS_OPERAND)].some(([, operand = ""]) =>
+    operand.startsWith("$")
+      ? hasPlaceholder(operand, context, "parameter")
+      : operand.toLowerCase() !== "null",
+  );
+}
+
+function clauseConstruct(text: string, context: SqlTextContext): string | null {
+  const placed = clauses(text, context);
+  const bodies = (placement: UnclausedPlacement) =>
+    placed.flatMap(([where, body]) => (where === placement ? [body] : []));
+  const orderByItems = bodies("orderBy").flatMap(listItems);
+  if (
+    orderByItems.some((item) => !hasPlaceholder(item, context, "sql") && !ORDER_BY_ITEM.test(item))
+  ) {
+    return UNSUPPORTED_SQL.orderBy;
+  }
+  const selectList = bodies("selectList");
+  if (selectList.flatMap(listItems).some(isAggregateInExpression)) {
+    return UNSUPPORTED_SQL.aggregateExpression;
+  }
+  const scalars = [...selectList, ...aggregateArguments(text)];
+  if (scalars.some((body) => hasPlaceholder(body, context, "parameter"))) {
+    return UNSUPPORTED_SQL.scalarParameter;
+  }
+  return null;
+}
+
 function blankedConstruct(text: string, context: SqlTextContext): string | null {
   const construct = TEXT_CONSTRUCTS.find(([pattern]) => pattern.test(text));
   if (construct !== undefined) return construct[1];
@@ -166,7 +277,10 @@ function blankedConstruct(text: string, context: SqlTextContext): string | null 
       return functionConstruct(name);
     }
   }
-  return null;
+  if (text.includes("::")) return UNSUPPORTED_SQL.cast;
+  if (isOtherOperand(text, context)) return UNSUPPORTED_SQL.isOther;
+  if (CONFLICT_WITHOUT_TARGET.test(text)) return UNSUPPORTED_SQL.conflictTarget;
+  return clauseConstruct(text, context);
 }
 
 /**

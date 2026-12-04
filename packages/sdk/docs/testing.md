@@ -150,7 +150,7 @@ Within one `mockTailordb()` instance, use either `onQuery()` matchers or a direc
 
 Pass `{ onUnhandled: "error" }` to make an unmatched query fail instead of returning an empty result.
 
-Every TailorDB mock (`mockTailordb`, `mockTailordbWithPGlite`, `createKyselyMock`, and `createKyselyPGlite`) throws on a `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `WITH` statement that uses SQL TailorDB rejects, as the query would fail at runtime: the constructs the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports, such as `SELECT DISTINCT`, `CASE`, or a subquery. The query reaches neither staged responses nor PGlite, and `executedQueries` does not record it. Other SQL TailorDB rejects, such as a `::text` cast, still passes the mocks.
+Every TailorDB mock (`mockTailordb`, `mockTailordbWithPGlite`, `createKyselyMock`, and `createKyselyPGlite`) throws on a `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `WITH` statement that uses SQL TailorDB rejects, as the query would fail at runtime: the constructs the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports, such as `SELECT DISTINCT`, `CASE`, or a subquery. The query reaches neither staged responses nor PGlite, and `executedQueries` does not record it. Other SQL TailorDB rejects still passes the mocks.
 
 #### Real SQL execution with PGlite (`mockTailordbWithPGlite`)
 
