@@ -746,6 +746,9 @@ or `@tailor-platform/sdk/kysely`, and reports the first one it finds. A value in
 template counts as a parameter unless it is a `ref()`, `table()`, or `lit()` call, a `sql.id()`,
 `sql.raw()`, or `sql.join()` call, another `` sql`...` `` template, or a `const` holding one.
 
+From `@tailor-platform/sdk` 2.54.0, the TailorDB mocks in `@tailor-platform/sdk/vitest` throw on the same
+constructs when a test runs the query, including a query built where this rule cannot follow it.
+
 Incorrect:
 
 ```ts

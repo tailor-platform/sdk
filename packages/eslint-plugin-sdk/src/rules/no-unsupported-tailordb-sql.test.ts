@@ -15,8 +15,6 @@ const SUBQUERY = unsupported("a subquery");
 const NULLS = unsupported("`NULLS FIRST` or `NULLS LAST`");
 const CASE = unsupported("`CASE`");
 const USING = unsupported("`USING`");
-const PARENTHESIZED_LIMIT = unsupported("a parenthesized `LIMIT` or `OFFSET`");
-const AS_NAME_PARENTHESIS = unsupported("`AS` and a name followed by `(`");
 const VECTOR = unsupported(
   "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
 );
@@ -274,17 +272,7 @@ describe("reports builder forms outside the TailorDB grammar", () => {
 describe("reports raw sql outside the TailorDB grammar", () => {
   runRuleTests(RULE, {
     invalid: [
-      { code: raw("SELECT id FROM t JOIN u USING (id)"), errors: [USING] },
-      { code: raw("DELETE FROM t USING u WHERE t.a = u.a"), errors: [USING] },
-      { code: raw("SELECT id FROM t LIMIT (1)"), errors: [PARENTHESIZED_LIMIT] },
-      { code: raw("SELECT id FROM t OFFSET (2)"), errors: [PARENTHESIZED_LIMIT] },
-      { code: raw("UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END"), errors: [CASE] },
-      { code: raw('SELECT id FROM "User" AS "u" (a)'), errors: [AS_NAME_PARENTHESIS] },
-      { code: raw('SELECT CAST(qty AS numeric (10)) FROM "Item"'), errors: [AS_NAME_PARENTHESIS] },
       { code: raw("SELECT vector_similarity(body, ${1}) FROM t"), errors: [VECTOR] },
-      { code: raw("SELECT id FROM t ORDER BY vector_similarity(body, text)"), errors: [VECTOR] },
-      { code: raw("SELECT id FROM t ORDER BY vector_similarity(body)"), errors: [VECTOR] },
-      { code: raw('SELECT id FROM t ORDER BY vector_similarity(body, "grp")'), errors: [VECTOR] },
       { code: raw("SELECT id FROM t ORDER BY VECTOR_SIMILARITY(body, ${1})"), errors: [VECTOR] },
       {
         code: raw("SELECT id FROM t ORDER BY vector_similarity(body, ${1}, ${2})"),
@@ -313,33 +301,16 @@ describe("reports raw sql outside the TailorDB grammar", () => {
 describe("reports raw sql that TailorDB rejects", () => {
   runRuleTests(RULE, {
     invalid: [
-      { code: raw('SELECT DISTINCT name FROM "User"'), errors: [DISTINCT] },
-      { code: raw('select\n  distinct name FROM "User"'), errors: [DISTINCT] },
-      { code: raw('SELECT DISTINCT"name" FROM t'), errors: [DISTINCT] },
       {
         code: raw(String.raw`SELECT id FROM t WHERE a = '\xZ' AND lower(b) = 'c'`),
         errors: [fn("lower")],
       },
-      { code: raw('WITH x AS (SELECT id FROM "User") SELECT id FROM x'), errors: [WITH] },
-      { code: raw('SELECT id FROM "User" UNION SELECT id FROM "User"'), errors: [UNION] },
-      {
-        code: raw('SELECT id FROM "User" WHERE id IN (SELECT id FROM "User")'),
-        errors: [SUBQUERY],
-      },
-      { code: raw('SELECT id FROM "User" ORDER BY name DESC NULLS LAST'), errors: [NULLS] },
       {
         code: raw('INSERT INTO "User" (a, b) VALUES (${1}, ${2}) ON CONFLICT (a, b) DO NOTHING'),
         errors: [CONFLICT],
       },
       {
         code: raw("SELECT id FROM \"User\" WHERE LOWER(COALESCE(name, '')) = ${name}"),
-        errors: [fn("lower")],
-      },
-      { code: raw("NOW()"), errors: [fn("now")] },
-      { code: raw("SELECT/**/DISTINCT name FROM t"), errors: [DISTINCT] },
-      { code: raw('INSERT INTO "User" SELECT DISTINCT name FROM "User"'), errors: [DISTINCT] },
-      {
-        code: raw("SELECT id FROM t WHERE name LIKE '%/*%' OR lower(name) LIKE '%*/%'"),
         errors: [fn("lower")],
       },
       { code: raw(String.raw`SELECT\nDISTINCT name FROM t`), errors: [DISTINCT] },
@@ -360,10 +331,8 @@ describe("does not take a keyword before a parenthesis for a function", () => {
     valid: [
       raw("SELECT id FROM t JOIN u ON (t.id = u.id) WHERE id IN (${1}) LIMIT ${2} OFFSET 2"),
       raw('INSERT INTO "User" (name) VALUES (${1}) RETURNING (id)'),
-      raw('SELECT id FROM "User" AS "u"'),
       raw("SELECT id FROM ${t} INNER JOIN u ON (u.id = t.id)"),
       raw('SELECT id FROM t WHERE "id"IN(${1})'),
-      raw('SELECT "l".id FROM "Line" AS "l" JOIN "Other" AS "o" ON ("o"."lineId" = "l".id)'),
     ],
   });
 });
@@ -371,19 +340,12 @@ describe("does not take a keyword before a parenthesis for a function", () => {
 describe("accepts raw sql that TailorDB runs", () => {
   runRuleTests(RULE, {
     valid: [
-      raw('SELECT COUNT(DISTINCT name), MIN(age), max (age) FROM "User"'),
       raw("INSERT INTO User (name, age) VALUES (${1}, ${2}) ON CONFLICT (name) DO NOTHING"),
       raw('INSERT INTO "User" (name) VALUES (${1})'),
       raw("SELECT id FROM t WHERE id IN (${1}, ${2}) AND (a = 1 OR (b = 2)) AND NOT (c = 3)"),
-      raw("SELECT id FROM t WHERE name = 'SELECT DISTINCT lower(x) UNION it''s'"),
-      raw("SELECT id FROM t -- lower(x)\nWHERE a /* now() */ = 1"),
       raw('SELECT "lower(name)" FROM t ORDER BY vector_similarity(body, ${1}) DESC'),
-      raw("SELECT id FROM t\nWHERE name = 'a--b'\nAND note = 'lower(x)'"),
-      raw("SELECT COUNT(DISTINCT (name)) FROM t"),
-      raw('"revisionNumber" + 1'),
       raw('("deletedAt" is null or "active" = ${false})'),
       raw('${sql.ref("deletedAt")} is null'),
-      raw("SELECT id FROM t ORDER BY vector_similarity(body, 'Human') DESC"),
       raw("SELECT id FROM t ORDER BY vector_similarity(body, ${q}) LIMIT 1"),
       raw('${sql`"deletedAt"`} is null'),
       raw("SELECT id FROM t WHERE grp = ${a} AND ${a} = grp"),

@@ -40,6 +40,22 @@ describe("mock", () => {
       expect(db.createdClients).toMatchObject([{ namespace: "test", ended: true }]);
     });
 
+    test("rejects a query TailorDB does not accept, keeping the staged rows for the next query", async () => {
+      using db = mockTailordb();
+      db.enqueueResult({ id: "1" });
+      const client = new (globalThis as any).tailordb.Client({});
+      const distinct = 'select distinct "id" from "User"';
+      const message =
+        "mockTailordb: TailorDB does not accept `SELECT DISTINCT`, so this query fails at runtime.";
+
+      await expect(client.queryObject(distinct)).rejects.toThrow(message);
+      await expect(client.createTransaction("t").queryObject(distinct)).rejects.toThrow(message);
+      expect(db.executedQueries).toEqual([]);
+      const result = await client.queryObject('select "id" from "User"');
+      expect(result.rows).toEqual([{ id: "1" }]);
+      expect(db.queryObject).toHaveBeenCalledWith('select "id" from "User"');
+    });
+
     test("results carry an empty column list so a decimal client can read them", async () => {
       using db = mockTailordb();
       db.onQuery(/FROM items/).returnsRows([{ price: "1.5" }]);

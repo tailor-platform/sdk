@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import { toQueryFields } from "../pglite-decimal";
 import { deserializeTemporalRows, serializeTemporalParams } from "../pglite-temporal";
+import { assertTailordbAccepts } from "../tailordb-sql";
 import { tailordbRoot, withDispose } from "./shared";
 import type { PGliteClient, PGliteQueryResult } from "../pglite-kysely";
 
@@ -90,8 +91,11 @@ function toQueryObjectResult(result: PGliteQueryResult, temporal: boolean) {
  * Create the tables a test needs up front: run the script `kyselyTypePlugin`
  * writes when `pgliteSchemaPath` is set, or your own `CREATE TABLE`
  * statements matching the generated Kysely types. PGlite runs full PostgreSQL
- * while TailorDB supports a subset of it, so a statement passing here can
- * still be rejected by the platform.
+ * while TailorDB supports a subset of it: a query that uses SQL the
+ * `no-unsupported-tailordb-sql` lint rule reports, such as `SELECT DISTINCT`
+ * or `CASE`, throws here as it fails on the platform, but other SQL the
+ * platform rejects still runs. Run SQL that only the test needs on the PGlite
+ * instance itself, which the mock does not check.
  *
  * Transactions on a shared instance are serialized: while one is open,
  * queries from other `getDB` instances on the same PGlite instance wait for
@@ -186,6 +190,7 @@ export function mockTailordbWithPGlite(options: MockTailordbPGliteOptions) {
 
     const queryObject = async (query: string, params?: unknown[]) => {
       if (record.ended) throwEnded();
+      assertTailordbAccepts("mockTailordbWithPGlite", query);
       if (BEGIN_PATTERN.test(query)) {
         if (lock.holds(self)) {
           throw new Error(

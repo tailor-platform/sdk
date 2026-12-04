@@ -1,0 +1,191 @@
+export const VECTOR_FUNCTION = "vector_similarity";
+const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
+  "avg",
+  "count",
+  "max",
+  "min",
+  "sum",
+  VECTOR_FUNCTION,
+]);
+// Words that precede a parenthesis without calling a function.
+const SQL_KEYWORDS: ReadonlySet<string> = new Set([
+  "and",
+  "as",
+  "between",
+  "by",
+  "conflict",
+  "distinct",
+  "else",
+  "from",
+  "having",
+  "ilike",
+  "in",
+  "into",
+  "like",
+  "not",
+  "on",
+  "or",
+  "returning",
+  "select",
+  "then",
+  "values",
+  "when",
+  "where",
+]);
+export const UNTYPED_LEFT_OPERATORS: ReadonlySet<string> = new Set([
+  "!~",
+  "!~*",
+  "ilike",
+  "in",
+  "is",
+  "is not",
+  "like",
+  "not ilike",
+  "not in",
+  "not like",
+  "~",
+  "~*",
+]);
+const UNTYPED_LEFT_PATTERN = new RegExp(
+  String.raw`\$(\d+)\s*(?:${[...UNTYPED_LEFT_OPERATORS, "between", "not between"]
+    .map((operator) => {
+      const pattern = operator.replaceAll("*", String.raw`\*`).replaceAll(" ", String.raw`\s+`);
+      return /\w$/.test(operator) ? String.raw`${pattern}\b` : pattern;
+    })
+    .join("|")})`,
+  "gi",
+);
+// The last of these before a `vector_similarity(` is the clause it sits in.
+const CLAUSE_KEYWORD =
+  /\b(?:select|from|where|group\s+by|having|order\s+by|limit|offset|returning|set|values|on)\b/gi;
+const CHECKED_STATEMENT = /^[\s(]*(?:select|insert|update|delete|with)\b/i;
+
+/** The constructs TailorDB rejects, as messages name them. */
+export const UNSUPPORTED_SQL = {
+  asNameParenthesis: "`AS` and a name followed by `(`",
+  case: "`CASE`",
+  conflict: "`ON CONFLICT` on several columns",
+  distinct: "`SELECT DISTINCT`",
+  nulls: "`NULLS FIRST` or `NULLS LAST`",
+  parenthesizedLimit: "a parenthesized `LIMIT` or `OFFSET`",
+  subquery: "a subquery",
+  union: "`UNION`",
+  untypedLeft: "a parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`",
+  using: "`USING`",
+  vector: "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
+  with: "`WITH`",
+};
+const TEXT_CONSTRUCTS: readonly [RegExp, string][] = [
+  [/\bselect\s+distinct\b/i, UNSUPPORTED_SQL.distinct],
+  [/^\s*with\b/i, UNSUPPORTED_SQL.with],
+  [/\bunion\b/i, UNSUPPORTED_SQL.union],
+  [/\(\s*select\b/i, UNSUPPORTED_SQL.subquery],
+  [/\bnulls\s+(first|last)\b/i, UNSUPPORTED_SQL.nulls],
+  [/\bon\s+conflict\s*\([^)]*,/i, UNSUPPORTED_SQL.conflict],
+  [/\bcase\b/i, UNSUPPORTED_SQL.case],
+  [/\busing\b/i, UNSUPPORTED_SQL.using],
+  [/\b(?:limit|offset)\s*\(/i, UNSUPPORTED_SQL.parenthesizedLimit],
+  [/\bas\s+\w*\s+\(/i, UNSUPPORTED_SQL.asNameParenthesis],
+];
+
+/** How the value behind a `$n` placeholder reaches the SQL: a parameter, a literal, or SQL text. */
+export type SqlValueKind = "parameter" | "literal" | "sql";
+
+/** Where a `vector_similarity(` sits when no clause keyword precedes it in the text. */
+export type UnclausedVectorPlacement = "orderBy" | "elsewhere" | "outsideQuery";
+
+/** What the text alone does not say about the SQL it stands for. */
+export interface SqlTextContext {
+  /** The kind of the value behind the `$n` placeholder. */
+  placeholderKind: (index: number) => SqlValueKind;
+  /** Where a `vector_similarity(` that no clause keyword precedes sits; outside a query it is left alone. */
+  unclausedVectorPlacement: () => UnclausedVectorPlacement;
+}
+
+const STATEMENT: SqlTextContext = {
+  placeholderKind: () => "parameter",
+  unclausedVectorPlacement: () => "outsideQuery",
+};
+
+export function functionConstruct(name: string): string {
+  return `the \`${name.toLowerCase()}\` function`;
+}
+
+export function isSupportedFunction(name: string): boolean {
+  return SUPPORTED_FUNCTIONS.has(name.toLowerCase());
+}
+
+export function unsupportedSqlMessage(construct: string): string {
+  return `TailorDB does not accept ${construct}, so this query fails at runtime.`;
+}
+
+function blankSql(sql: string): string {
+  return sql
+    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, (blanked) =>
+      blanked.startsWith('"') ? " _ " : " ",
+    )
+    .replaceAll(/\binto\s+\w+(?=\s*\()/gi, "into");
+}
+
+function isRawValue(text: string, context: SqlTextContext): boolean {
+  const placeholder = /^\$(\d+)$/.exec(text);
+  if (placeholder !== null) return context.placeholderKind(Number(placeholder[1])) !== "sql";
+  return /^(?:[+-]?\d+(?:\.\d+)?|true|false|null|)$/i.test(text);
+}
+
+function vectorMisuse(text: string, context: SqlTextContext): boolean {
+  for (const match of text.matchAll(/\b(vector_similarity)\s*\(([^()]*)\)/gi)) {
+    const clause = [...text.slice(0, match.index).matchAll(CLAUSE_KEYWORD)].at(-1)?.[0];
+    const placement = clause === undefined ? context.unclausedVectorPlacement() : null;
+    if (placement === "outsideQuery") continue;
+    const inOrderBy =
+      placement === null ? /^order\s+by$/i.test(clause ?? "") : placement === "orderBy";
+    const [, value, ...extra] = (match[2] ?? "").split(",");
+    if (
+      match[1] !== VECTOR_FUNCTION ||
+      !inOrderBy ||
+      value === undefined ||
+      extra.length > 0 ||
+      !isRawValue(value.trim(), context)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function blankedConstruct(text: string, context: SqlTextContext): string | null {
+  const construct = TEXT_CONSTRUCTS.find(([pattern]) => pattern.test(text));
+  if (construct !== undefined) return construct[1];
+  for (const [, index = ""] of text.matchAll(UNTYPED_LEFT_PATTERN)) {
+    if (context.placeholderKind(Number(index)) === "parameter") return UNSUPPORTED_SQL.untypedLeft;
+  }
+  if (vectorMisuse(text, context)) return UNSUPPORTED_SQL.vector;
+  for (const [, name = ""] of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
+    if (!SQL_KEYWORDS.has(name.toLowerCase()) && !isSupportedFunction(name)) {
+      return functionConstruct(name);
+    }
+  }
+  return null;
+}
+
+/**
+ * The first construct TailorDB rejects in SQL text, a whole statement or a fragment of one.
+ * @param sql - SQL text with `$n` placeholders
+ * @param context - What the placeholders and the text's position stand for
+ * @returns The construct as messages name it, or `null` when the text has none
+ */
+export function unsupportedSqlConstruct(sql: string, context: SqlTextContext): string | null {
+  return blankedConstruct(blankSql(sql), context);
+}
+
+/**
+ * The first construct TailorDB rejects in a statement about to run, whose `$n` placeholders are all
+ * parameters. Only `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and `WITH` statements are checked.
+ * @param sql - The statement
+ * @returns The construct as messages name it, or `null` when the statement has none or is not checked
+ */
+export function unsupportedStatementConstruct(sql: string): string | null {
+  const text = blankSql(sql);
+  return CHECKED_STATEMENT.test(text) ? blankedConstruct(text, STATEMENT) : null;
+}

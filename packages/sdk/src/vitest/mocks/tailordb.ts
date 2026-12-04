@@ -1,5 +1,6 @@
 import { isEqual } from "es-toolkit/predicate";
 import { vi } from "vitest";
+import { assertTailordbAccepts } from "../tailordb-sql";
 import { tailordbRoot, withDispose } from "./shared";
 
 type QueryResolver = (query: string, params: unknown[]) => unknown[] | undefined;
@@ -101,9 +102,11 @@ class MockQueryResult {
 
 /**
  * Acquire a disposable mock for TailorDB operations. Installs a mock
- * `tailordb.Client` whose `queryObject` is a shared `vi.fn()` (so query
- * responses can be staged before the client is constructed). Restored on
- * dispose.
+ * `tailordb.Client` whose `queryObject` calls a shared `vi.fn()` (so query
+ * responses can be staged before the client is constructed). A query that
+ * uses SQL the `no-unsupported-tailordb-sql` lint rule reports, such as
+ * `SELECT DISTINCT` or `CASE`, throws as it fails on TailorDB, before the
+ * `vi.fn()` sees it. Restored on dispose.
  *
  * **Beta:** This API may change in future releases.
  * @param options - Query fallback behavior
@@ -170,6 +173,10 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
   }
 
   const queryObject = vi.fn(defaultQuery);
+  const checkedQueryObject = async (...args: Parameters<typeof defaultQuery>) => {
+    assertTailordbAccepts("mockTailordb", args[0]);
+    return queryObject(...args);
+  };
   const defaultConnect = async (): Promise<void> => {};
   const connect = vi.fn(defaultConnect);
   const createdClients: CreatedClient[] = [];
@@ -197,7 +204,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
     this.end = vi.fn(async (): Promise<void> => {
       record.ended = true;
     });
-    this.queryObject = queryObject;
+    this.queryObject = checkedQueryObject;
     this.createTransaction = (name: string) => {
       if (!name) {
         throw new Error("Transaction name must be a non-empty string");
@@ -206,7 +213,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
         begin: async (): Promise<void> => {},
         commit: async (): Promise<void> => {},
         rollback: async (): Promise<void> => {},
-        queryObject,
+        queryObject: checkedQueryObject,
       };
     };
   };
