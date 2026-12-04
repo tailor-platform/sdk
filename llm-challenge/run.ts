@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   access,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -495,7 +496,11 @@ async function packSdk(sdkRef: string): Promise<{ commit: string; tarball: strin
   return { commit, tarball: cached };
 }
 
-export async function problemTree(problem: string, run: RunCommand = runCommand): Promise<string> {
+export async function snapshotProblem(
+  problem: string,
+  into: string,
+  run: RunCommand = runCommand,
+): Promise<string> {
   const temporary = await mkdtemp(path.join(os.tmpdir(), "llm-challenge-index-"));
   try {
     const options = {
@@ -504,6 +509,7 @@ export async function problemTree(problem: string, run: RunCommand = runCommand)
     };
     await run("git", ["add", "."], options);
     const { stdout } = await run("git", ["write-tree"], options);
+    await run("git", ["checkout-index", "--all", `--prefix=${into}/`], options);
     return stdout.trim();
   } finally {
     await rm(temporary, { recursive: true, force: true });
@@ -526,7 +532,7 @@ export async function runChallenge(
     pack?: typeof packSdk;
   },
 ): Promise<RunRecord> {
-  const problem = path.join(ROOT, "problems", options.problem);
+  const source = path.join(ROOT, "problems", options.problem);
   const suffix = randomBytes(2).toString("hex");
   const runId = `${options.problem}-${new Date().toISOString().replaceAll(/[:.]/g, "-")}-${suffix}`;
   const container = `llm-challenge-${runId.toLowerCase()}`;
@@ -560,9 +566,21 @@ export async function runChallenge(
   const tailorCli = (args: string[], execOptions: RunCommandOptions = {}) =>
     exec(withTimeout(TAILOR_SECONDS, ["pnpm", "exec", "tailor", ...args]), loginEnv, execOptions);
 
+  let snapshot: string | undefined;
   try {
     await mkdir(results, { recursive: true });
-    record.problemTree = await problemTree(problem, run);
+    const into = await mkdtemp(path.join(os.tmpdir(), "llm-challenge-snapshot-"));
+    snapshot = into;
+    const problem = path.join(into, "problem");
+    record.problemTree = await snapshotProblem(source, problem, run);
+    const copied = async (name: string, from: string | undefined) => {
+      if (from === undefined) return undefined;
+      const to = path.join(into, name);
+      await cp(from, to, { recursive: true, verbatimSymlinks: true });
+      return to;
+    };
+    const overlay = await copied("overlay", options.overlay);
+    const solution = await copied("solution", options.solution);
     const sdk = await pack(options.sdkRef);
     record.sdkCommit = sdk.commit;
     await run(
@@ -575,8 +593,8 @@ export async function runChallenge(
     const own = () => asRoot(["chown", "-R", "node:node", "/workspace"]);
     await own();
     await exec(["sh", "-ec", "git init -q && git clean -ffdXq"]);
-    if (options.overlay !== undefined) {
-      await docker("cp", `${options.overlay}/.`, `${container}:/workspace/`);
+    if (overlay !== undefined) {
+      await docker("cp", `${overlay}/.`, `${container}:/workspace/`);
     }
     await docker("cp", sdk.tarball, `${container}:/workspace/tailor-platform-sdk.tgz`);
     await own();
@@ -635,7 +653,7 @@ export async function runChallenge(
 
     attemptStartedAt = Date.now();
     let attempt: Output | undefined;
-    if (options.solution === undefined) {
+    if (solution === undefined) {
       console.error(`${runId}: solving (up to ${options.maxSeconds}s)`);
       attempt = await exec(
         [
@@ -650,9 +668,9 @@ export async function runChallenge(
       );
     } else {
       console.error(`${runId}: applying ${options.solution}`);
-      await docker("cp", `${options.solution}/.`, `${container}:/workspace/`);
+      await docker("cp", `${solution}/.`, `${container}:/workspace/`);
       await own();
-      if (await exists(path.join(options.solution, "solve.sh"))) {
+      if (await exists(path.join(solution, "solve.sh"))) {
         await exec(["mv", "/workspace/solve.sh", "/tmp/solve.sh"]);
         attempt = await exec(
           withTimeout(options.maxSeconds, [
@@ -748,6 +766,13 @@ export async function runChallenge(
       Object.assign(record, summarizeStream(stream));
     } catch (error) {
       record.failure ??= describeError(error, secrets);
+    }
+  }
+  if (snapshot !== undefined) {
+    try {
+      await rm(snapshot, { recursive: true, force: true });
+    } catch (error) {
+      warn(`could not remove the snapshot ${snapshot}: ${describeError(error)}`);
     }
   }
   record.totalMs = Date.now() - startedAt;
