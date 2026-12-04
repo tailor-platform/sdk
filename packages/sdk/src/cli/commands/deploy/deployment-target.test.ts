@@ -95,14 +95,6 @@ describe("assertHttpAdaptersHaveOneApplication", () => {
 });
 
 describe("buildDeploymentTargets for a workspace config", () => {
-  // Inside the package, so the config's imports resolve `@tailor-platform/sdk`.
-  function packageTempDir(): Disposable & { readonly dir: string } {
-    const dir = fs.realpathSync(
-      fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-target-")),
-    );
-    return { dir, [Symbol.dispose]: () => fs.rmSync(dir, { recursive: true, force: true }) };
-  }
-
   function buildTargets(dir: string, configPath: string) {
     return buildDeploymentTargets({
       configPaths: [configPath],
@@ -114,7 +106,8 @@ describe("buildDeploymentTargets for a workspace config", () => {
   }
 
   test("builds one target for the whole workspace with its applications and env overrides", async () => {
-    using workspace = packageTempDir();
+    // Inside the package, so the config's imports resolve `@tailor-platform/sdk`.
+    using workspace = tempDir(".workspace-target-", { parent: import.meta.dirname });
     const { dir } = workspace;
     writeWorkspaceTables(
       dir,
@@ -175,7 +168,7 @@ ${brandedDefault(
   });
 
   test("rejects HTTP adapters in a workspace config with several applications", async () => {
-    using workspace = packageTempDir();
+    using workspace = tempDir(".workspace-target-", { parent: import.meta.dirname });
     const { dir } = workspace;
     fs.mkdirSync(path.join(dir, "adapters"));
     fs.writeFileSync(

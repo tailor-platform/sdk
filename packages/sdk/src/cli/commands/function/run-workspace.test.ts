@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { executeScriptReportingStart } from "#/cli/shared/script-executor";
@@ -37,7 +38,7 @@ describe("function run with a workspace config", () => {
   let scriptPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-run-")));
+    dir = tempDirForTest(".workspace-run-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     scriptPath = path.join(dir, "fn.js");
     fs.writeFileSync(scriptPath, "export default async function main() { return {}; }");
@@ -58,7 +59,6 @@ describe("function run with a workspace config", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   const run = (...argv: string[]) =>

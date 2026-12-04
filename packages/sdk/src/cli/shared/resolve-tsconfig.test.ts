@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { makeTempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
@@ -17,7 +17,7 @@ describe("resolveTSConfigWithFallback", () => {
   // finds nothing while walking up baseDir's own ancestry.
   function makeIsolatedBaseDir(prefix: string): string {
     const root = tempDirForTest(`${prefix}-root-`);
-    return fs.mkdtempSync(path.join(root, "no-tsconfig-"));
+    return makeTempDir("no-tsconfig-", { parent: root });
   }
 
   test("resolves the tsconfig from baseDir when one exists there", async () => {

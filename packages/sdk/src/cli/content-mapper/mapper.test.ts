@@ -28,19 +28,10 @@ export default defineConfig({ name: "app", env: { stage: "dev" } });
 
 // Inside the package, so the project's `@tailor-platform/sdk` imports resolve to its build.
 function project(): Disposable & { dir: string; config: string; tsconfig: string } {
-  const dir = fs.realpathSync(
-    fs.mkdtempSync(path.join(import.meta.dirname, ".sdk-content-mapper-")),
-  );
-  const config = path.join(dir, "tailor.config.ts");
+  const tmp = tempDir(".sdk-content-mapper-", { parent: import.meta.dirname });
+  const config = path.join(tmp.dir, "tailor.config.ts");
   fs.writeFileSync(config, CONFIG);
-  return {
-    dir,
-    config,
-    tsconfig: path.join(dir, "tsconfig.json"),
-    [Symbol.dispose]() {
-      fs.rmSync(dir, { recursive: true, force: true });
-    },
-  };
+  return { ...tmp, config, tsconfig: path.join(tmp.dir, "tsconfig.json") };
 }
 
 const DB_FILE = "/node_modules/@tailor-platform/sdk/dist/plugin/builtin/kysely-type/db.tailor";

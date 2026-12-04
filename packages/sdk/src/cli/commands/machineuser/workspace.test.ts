@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { MachineUserSummarySchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import * as path from "pathe";
@@ -100,9 +101,7 @@ describe("machineuser with a workspace config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(
-      fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-machineuser-")),
-    );
+    dir = tempDirForTest(".workspace-machineuser-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
@@ -113,7 +112,6 @@ describe("machineuser with a workspace config", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   describe("list", () => {

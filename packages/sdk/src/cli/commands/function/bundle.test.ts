@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
@@ -18,8 +18,6 @@ vi.mock("pkg-types", async (importOriginal) => {
   return { ...original, resolveTSConfig: vi.fn(async () => undefined) };
 });
 
-const TEST_BASE = path.join(__dirname, "__test_bundler__");
-
 const defaultMachineUser: ResolvedMachineUser = {
   name: "test-machine-user",
   id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -33,8 +31,7 @@ describe("bundleForRun", () => {
   let testDir: string;
 
   aroundEach(async (runTest) => {
-    testDir = path.join(TEST_BASE, `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-    fs.mkdirSync(testDir, { recursive: true });
+    testDir = tempDirForTest(".function-bundle-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -42,11 +39,6 @@ describe("bundleForRun", () => {
   aroundAll(async (runSuite) => {
     await runSuite();
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-    try {
-      fs.rmSync(TEST_BASE, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
   });
 
   function bundle(

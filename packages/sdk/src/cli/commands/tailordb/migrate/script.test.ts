@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/shared/config-loader";
 import { canPrompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
@@ -39,17 +39,6 @@ vi.mock("#/cli/shared/prompt", async (importOriginal) => ({
   canPrompt: vi.fn(() => false),
 }));
 
-const TEST_MIGRATIONS_BASE = path.join(__dirname, "__test_migrations_script__");
-
-function makeTestDir(prefix: string): string {
-  const dir = path.join(
-    TEST_MIGRATIONS_BASE,
-    `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  );
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
 function writeDiffFile(baseDir: string, migrationNumber: number, diff: MigrationDiff): string {
   const migDir = path.join(baseDir, formatMigrationNumber(migrationNumber));
   fs.mkdirSync(migDir, { recursive: true });
@@ -82,19 +71,11 @@ function writeInexpressibleInitialSchema(baseDir: string): void {
   });
 }
 
-afterAll(() => {
-  try {
-    fs.rmSync(TEST_MIGRATIONS_BASE, { recursive: true, force: true });
-  } catch {
-    // best-effort cleanup
-  }
-});
-
 describe("addMigrationScriptFiles", () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = makeTestDir("add");
+    testDir = tempDirForTest(".migrate-script-add-", { parent: import.meta.dirname });
   });
 
   function setupMigration(diffOverrides: Partial<MigrationDiff> = {}): void {
@@ -735,7 +716,7 @@ describe("markMigrationScriptSkipped", () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = makeTestDir("test");
+    testDir = tempDirForTest(".migrate-script-test-", { parent: import.meta.dirname });
   });
 
   test("writes scriptSkipped with reason and timestamp into diff.json", () => {
@@ -876,7 +857,7 @@ describe("script command with an existing migrate.ts", () => {
 
   beforeEach(() => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    testDir = makeTestDir("command");
+    testDir = tempDirForTest(".migrate-script-command-", { parent: import.meta.dirname });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {
@@ -995,7 +976,7 @@ describe("script command results", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     vi.stubEnv("EDITOR", "");
     vi.stubEnv("VISUAL", "");
-    testDir = makeTestDir("json");
+    testDir = tempDirForTest(".migrate-script-json-", { parent: import.meta.dirname });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {

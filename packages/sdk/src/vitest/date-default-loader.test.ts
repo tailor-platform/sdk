@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { makeTempDir, tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, describe, expect, test } from "vitest";
 import { runWithTsHook } from "#/cli/shared/test-helpers/ts-hook-child";
 import { definePlugins } from "#/configure/config/index";
@@ -257,7 +257,7 @@ describe("loadConfigDefaultsFromConfig: kysely temporal", { timeout: 60_000 }, (
   });
 
   const run = (config: string): boolean => {
-    const dir = mkdtempSync(join(tmpDir, "case-"));
+    const dir = makeTempDir("case-", { parent: tmpDir });
     const configPath = join(dir, "tailor.config.ts");
     writeFileSync(configPath, config, "utf8");
     return (

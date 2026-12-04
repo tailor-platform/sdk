@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import {
@@ -31,7 +31,7 @@ describe("plugin-generated resolvers", () => {
   let externalOutputDir: string;
 
   aroundEach(async (runTest) => {
-    baseDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".plugin-resolvers-")));
+    baseDir = tempDirForTest(".plugin-resolvers-", { parent: import.meta.dirname });
     using tmp = tempDir("plugin-resolvers-");
     externalOutputDir = tmp.dir;
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(baseDir, ".tailor"));
@@ -40,7 +40,6 @@ describe("plugin-generated resolvers", () => {
       await runTest();
     } finally {
       vi.unstubAllEnvs();
-      fs.rmSync(baseDir, { recursive: true, force: true });
     }
   });
 
