@@ -738,7 +738,8 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 - A parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`:
   `eb(eb.val(x), "is", null)`, `eb.parens(eb.val(x), "is", null)`, and `eb.between(eb.val(x), ...)`.
   TailorDB cannot tell the parameter's type there.
-- In raw SQL only: a parenthesized `LIMIT` or `OFFSET`, and a column alias list such as `AS "u" (a)`
+- In raw SQL only: a parenthesized `LIMIT` or `OFFSET`, and `AS` and a name followed by `(`, such as the
+  column alias list in `AS "u" (a)`
 
 It also looks for these in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
 or `@tailor-platform/sdk/kysely`, and reports the first one it finds. A value interpolated into the

@@ -105,7 +105,7 @@ const CLAUSE_KEYWORD =
   /\b(?:select|from|where|group\s+by|having|order\s+by|limit|offset|returning|set|values|on)\b/gi;
 
 const CONSTRUCTS = {
-  aliasList: "a column alias list",
+  asNameParenthesis: "`AS` and a name followed by `(`",
   case: "`CASE`",
   conflict: "`ON CONFLICT` on several columns",
   distinct: "`SELECT DISTINCT`",
@@ -128,7 +128,7 @@ const RAW_CONSTRUCTS: readonly [RegExp, string][] = [
   [/\bcase\b/i, CONSTRUCTS.case],
   [/\busing\b/i, CONSTRUCTS.using],
   [/\b(?:limit|offset)\s*\(/i, CONSTRUCTS.parenthesizedLimit],
-  [/\bas\s+\w*\s+\(/i, CONSTRUCTS.aliasList],
+  [/\bas\s+\w*\s+\(/i, CONSTRUCTS.asNameParenthesis],
 ];
 
 function functionConstruct(name: string): string {

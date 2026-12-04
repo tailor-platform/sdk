@@ -16,7 +16,7 @@ const NULLS = unsupported("`NULLS FIRST` or `NULLS LAST`");
 const CASE = unsupported("`CASE`");
 const USING = unsupported("`USING`");
 const PARENTHESIZED_LIMIT = unsupported("a parenthesized `LIMIT` or `OFFSET`");
-const ALIAS_LIST = unsupported("a column alias list");
+const AS_NAME_PARENTHESIS = unsupported("`AS` and a name followed by `(`");
 const VECTOR = unsupported(
   "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
 );
@@ -279,7 +279,8 @@ describe("reports raw sql outside the TailorDB grammar", () => {
       { code: raw("SELECT id FROM t LIMIT (1)"), errors: [PARENTHESIZED_LIMIT] },
       { code: raw("SELECT id FROM t OFFSET (2)"), errors: [PARENTHESIZED_LIMIT] },
       { code: raw("UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END"), errors: [CASE] },
-      { code: raw('SELECT id FROM "User" AS "u" (a)'), errors: [ALIAS_LIST] },
+      { code: raw('SELECT id FROM "User" AS "u" (a)'), errors: [AS_NAME_PARENTHESIS] },
+      { code: raw('SELECT CAST(qty AS numeric (10)) FROM "Item"'), errors: [AS_NAME_PARENTHESIS] },
       { code: raw("SELECT vector_similarity(body, ${1}) FROM t"), errors: [VECTOR] },
       { code: raw("SELECT id FROM t ORDER BY vector_similarity(body, text)"), errors: [VECTOR] },
       { code: raw("SELECT id FROM t ORDER BY vector_similarity(body)"), errors: [VECTOR] },
