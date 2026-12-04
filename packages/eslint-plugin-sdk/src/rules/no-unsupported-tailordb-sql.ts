@@ -91,10 +91,15 @@ function interpolationKind(
 ): SqlValueKind {
   const value = resolveValue(context, node);
   if (value?.type === "TaggedTemplateExpression") return "sql";
+  if (value?.type === "ConditionalExpression") {
+    const kind = interpolationKind(context, imports, value.consequent);
+    return interpolationKind(context, imports, value.alternate) === kind ? kind : "parameter";
+  }
   if (value?.type !== "CallExpression") return "parameter";
   const name = calleeName(value) ?? "";
   if (name === "lit") return "literal";
   if (REFERENCE_FUNCTIONS.has(name)) return "sql";
+  if (calledFunction(value) !== null || arithmeticOperands(context, value) !== null) return "sql";
   return SQL_TEXT_METHODS.has(name) && imports.importedAs(callReceiver(value), "sql")
     ? "sql"
     : "parameter";

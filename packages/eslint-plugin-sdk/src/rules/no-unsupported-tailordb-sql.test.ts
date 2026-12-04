@@ -392,6 +392,7 @@ describe("reports parameters where TailorDB reads a scalar expression", () => {
       'db.insertInto("User").values(v).returning((eb) => [eb("qty", "*", 2).as("d")])',
       `${SELECT}.$if(c, (qb) => qb.select((eb) => eb("qty", "+", 1).as("v")))`,
       `${SELECT}.select(sql\`qty + \${n}\`.as("v"))`,
+      `${SELECT}.select(sql\`qty * \${flag ? sql.lit(2) : n}\`.as("v"))`,
     ].map((code) => ({ code: query(`async () => ${code};`), errors: [SCALAR_PARAMETER] })),
   });
 });
@@ -482,7 +483,7 @@ describe("reports raw sql TailorDB rejects in clauses", () => {
   });
 });
 
-describe("accepts scalar expressions, aggregates, ORDER BY, ON CONFLICT, and IS that TailorDB runs", () => {
+describe("accepts scalar expressions, aggregates, ORDER BY, ON CONFLICT, and IS that TailorDB runs, and calls outside a query", () => {
   runRuleTests(RULE, {
     valid: [
       `${SELECT}.select((eb) => eb("qty", "+", eb.lit(1)).as("v"))`,
@@ -508,6 +509,9 @@ describe("accepts scalar expressions, aggregates, ORDER BY, ON CONFLICT, and IS 
       `${SELECT}.orderBy(sql\`\${sql.ref(c)} \${sql.raw(d)}\`)`,
       `${SELECT}.where(sql\`"deletedAt" is \${sql.raw(n)}\`)`,
       `${SELECT}.select(sql\`qty + \${sql.lit(1)}\`.as("v"))`,
+      `${SELECT}.select((eb) => sql\`\${eb.fn.sum("qty")}\`.as("s"))`,
+      `${SELECT}.select((eb) => sql\`\${eb("qty", "+", eb.lit(1))} * 2\`.as("v"))`,
+      `${SELECT}.orderBy(sql\`\${flag ? sql.ref("a") : sql.ref("b")} desc\`)`,
       `${SELECT}.where(sql\`qty + \${n} > 2\`)`,
       'calc("qty", "+", 1)',
       '(eb) => eb("qty", "+", 1)',
@@ -528,7 +532,7 @@ describe("accepts scalar expressions, aggregates, ORDER BY, ON CONFLICT, and IS 
         query(
           `import { scaled } from "./helper";\nasync () => ${SELECT}.select((eb) => eb.fn.sum(scaled(eb, "*", 2)).as("v"));`,
         ),
-        raw("SELECT qty + 1 AS v, count(*) AS n FROM t GROUP BY qty ORDER BY n DESC FOR UPDATE"),
+        raw("SELECT qty + 1 AS v, count(*) AS n FROM t GROUP BY qty ORDER BY n DESC"),
         raw("UPDATE t SET qty = qty + ${n} WHERE id = ${id} RETURNING qty"),
         raw("SELECT id FROM t WHERE a IS NULL AND b IS NOT NULL"),
       ]),

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
+  type ClausePlacement,
   type SqlTextContext,
   type SqlValueKind,
   UNSUPPORTED_SQL,
-  type UnclausedPlacement,
   unsupportedSqlConstruct,
   unsupportedStatementConstruct,
 } from "./tailordb-sql";
@@ -87,7 +87,7 @@ describe("unsupportedSqlConstruct", () => {
     expect(unsupportedSqlConstruct(sql, parameters)).toBeNull();
   });
 
-  test.each<[UnclausedPlacement, string | null]>([
+  test.each<[ClausePlacement, string | null]>([
     ["orderBy", null],
     ["selectList", UNSUPPORTED_SQL.vector],
     ["elsewhere", UNSUPPORTED_SQL.vector],
@@ -100,7 +100,7 @@ describe("unsupportedSqlConstruct", () => {
     },
   );
 
-  test.each<[UnclausedPlacement, string, string | null]>([
+  test.each<[ClausePlacement, string, string | null]>([
     ["orderBy", "count(*)", UNSUPPORTED_SQL.orderBy],
     ["orderBy", "qty + 1", UNSUPPORTED_SQL.orderBy],
     ["orderBy", "$1", UNSUPPORTED_SQL.orderBy],
@@ -117,7 +117,7 @@ describe("unsupportedSqlConstruct", () => {
     expect(unsupportedSqlConstruct(sql, context)).toBe(construct);
   });
 
-  test.each<[UnclausedPlacement, string, SqlValueKind, string | null]>([
+  test.each<[ClausePlacement, string, SqlValueKind, string | null]>([
     ["selectList", "qty + $1", "literal", null],
     ["selectList", "qty + $1", "sql", null],
     ["elsewhere", "sum(qty * $1)", "literal", null],
