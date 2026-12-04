@@ -1,8 +1,8 @@
 import { existsSync, writeFileSync } from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { join } from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { findUndefinedReferences } from "#/cli/shared/free-variables";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { db } from "#/configure/services/tailordb/schema";
 import { getPrecompiledScriptExpr } from "#/parser/service/tailordb/hooks-validate-precompiled-expr";
 import {

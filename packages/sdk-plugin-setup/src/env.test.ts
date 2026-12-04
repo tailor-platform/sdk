@@ -1,4 +1,5 @@
 import { logger } from "@tailor-platform/sdk/cli";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test, vi } from "vitest";
 import { isMap, parseDocument } from "yaml";
 import {
@@ -27,7 +28,6 @@ import {
 } from "./templates";
 import { autofixLockEntry, renderAutofixFor } from "./test-helpers/autofix";
 import { envTarget as target } from "./test-helpers/env-target";
-import { tempDir } from "./test-helpers/temp-dir";
 import type { GhRunner } from "./gh";
 
 const lockOf = (...targets: LockTarget[]): LockFile => ({ version: LOCK_VERSION, targets });

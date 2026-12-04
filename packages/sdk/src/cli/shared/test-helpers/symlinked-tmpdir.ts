@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
+import { makeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { vi } from "vitest";
-import { makeTempDir } from "./temp-dir";
 
 /**
  * Points the OS temp directory at a symlink to a fresh real directory for the

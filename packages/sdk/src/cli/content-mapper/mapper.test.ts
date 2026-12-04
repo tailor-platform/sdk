@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { precompileTailorDBTypeScripts } from "#/cli/services/tailordb/hooks-validate-bundler";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   brandedDefault,
   WORKSPACE_DB_SOURCE,

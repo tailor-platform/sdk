@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseYAML, stringifyYAML } from "confbox";
 import * as path from "pathe";
 import { describe, expect, test, vi, beforeEach, afterEach, afterAll, beforeAll } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { findAccessTokenSource } from "./client";
 import {
   fetchLatestToken,

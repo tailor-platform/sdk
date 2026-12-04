@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import {
@@ -11,7 +12,6 @@ import { createGenerationManager } from "#/cli/commands/generate/service";
 import { logger } from "#/cli/shared/logger";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
 import { defineConfig } from "#/configure/config/index";

@@ -6,10 +6,10 @@ import {
   GLOBAL_VALUE_FLAGS,
   GLOBAL_VALUE_OPTIONS,
 } from "@tailor-platform/shared/global-options";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { commonArgs, createCommonArgs } from "./args";
 import { defineAppCommand } from "./command";
 

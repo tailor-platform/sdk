@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/shared/config-loader";
@@ -7,7 +8,6 @@ import { canPrompt, prompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { generate, generateCommand } from "./generate";
 import { analyzeMigrationScriptSource, countUnresolvedTodos } from "./script-form";
 import { getNextMigrationNumber, loadDiff, reconstructSnapshotFromMigrations } from "./snapshot";

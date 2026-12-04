@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { extractSourceScriptHash } from "#/parser/service/tailordb/type-script";
 import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import { loadDiff, loadSnapshot } from "./snapshot-files";

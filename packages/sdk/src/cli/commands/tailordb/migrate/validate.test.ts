@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
@@ -18,7 +19,6 @@ import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import {
   parsedType,
   remoteType,

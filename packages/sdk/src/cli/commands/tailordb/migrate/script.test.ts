@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/shared/config-loader";
 import { canPrompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
 import {
   addMigrationScriptFiles,

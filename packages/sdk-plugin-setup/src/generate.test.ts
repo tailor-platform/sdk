@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as vm from "node:vm";
 import { logger } from "@tailor-platform/sdk/cli";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseYAML } from "confbox";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -32,7 +33,6 @@ import {
   type RenderTagParams,
 } from "./templates";
 import { autofixLockEntry } from "./test-helpers/autofix";
-import { tempDir } from "./test-helpers/temp-dir";
 
 const NO_MARKER = /__[A-Z_]+__/;
 const BRANCH_TEMPLATE = fs.readFileSync(

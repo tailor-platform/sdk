@@ -22,6 +22,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { create } from "@bufbuild/protobuf";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   AuthInvokerSchema,
   type AuthInvoker,
@@ -34,7 +35,6 @@ import { initOperatorClient, type OperatorClient } from "../src/cli/shared/clien
 import { loadAccessToken } from "../src/cli/shared/context";
 import { executeScript, type ScriptExecutionResult } from "../src/cli/shared/script-executor";
 import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
-import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,

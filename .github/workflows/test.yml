@@ -153,6 +153,11 @@ jobs:
         run: pnpm --filter @tailor-platform/sdk exec vitest run --project unit-windows
         shell: bash
 
+      - name: Run Windows temp-dir helper tests
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @tailor-platform/shared exec vitest run src/test-helpers/temp-dir.test.ts
+        shell: bash
+
   test-summary:
     name: test-summary # required status check context (ruleset status_check_main) — keep equal to the job id
     needs: [changes, test, unit-windows]

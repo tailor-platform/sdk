@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { injectMocks } from "#/vitest/mock";
 import { bundleForRun, type ResolvedMachineUser } from "./bundle";

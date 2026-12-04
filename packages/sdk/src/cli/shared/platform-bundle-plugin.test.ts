@@ -1,10 +1,10 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TraceMap } from "@jridgewell/trace-mapping";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { build } from "rolldown";
 import { describe, expect, test } from "vitest";
 import { originalPositionAt } from "#/cli/shared/test-helpers/sourcemap";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import {
   createPlatformBundleDefinePlugin,

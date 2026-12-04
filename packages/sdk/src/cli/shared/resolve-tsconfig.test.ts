@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { expectRemovalInFutureMajor } from "#/cli/shared/test-helpers/removal-version";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { resolveTSConfigWithFallback } from "./resolve-tsconfig";
 
 describe("resolveTSConfigWithFallback", () => {
