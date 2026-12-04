@@ -9,14 +9,18 @@ export const resolver = createResolver({
   operation: "query",
   output: t.string(),
   body: (context) => {
-    const [organizationId, teamId] = context.caller?.attributeList ?? [];
-    return organizationId ?? teamId ?? "";
+    if (context.caller?.type === "machine_user") {
+      const [organizationId, teamId] = context.caller.attributeList;
+      return organizationId ?? teamId ?? "";
+    }
+    return "";
   },
 });
 
 export const member = db.table("Member", {
   organizationId: db.uuid({ optional: true }).hooks({
-    create: ({ invoker }) => invoker?.attributeList[0] ?? null,
+    create: ({ invoker }) =>
+      invoker?.type === "machine_user" ? (invoker.attributeList[0] ?? null) : null,
   }),
 });
 

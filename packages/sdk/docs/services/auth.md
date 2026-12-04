@@ -123,7 +123,7 @@ userProfile: {
 
 ## Attribute List
 
-In addition to `attributes` (key-value map), you can configure `attributeList` to expose UUID-type fields as an ordered list. This is useful for referencing related records by their IDs.
+In addition to `attributes` (key-value map), you can configure `attributeList` to expose UUID-type fields as a list of UUIDs. This is useful for referencing related records by their IDs. Only machine users receive UUIDs through it: the ones set in their [`attributeList`](#machine-users). A logged-in user's list (`type: "user"`) holds none of these fields' values.
 
 ```typescript
 userProfile: {
@@ -134,7 +134,7 @@ userProfile: {
 },
 ```
 
-**attributeList**: An array of field names from the TailorDB table. These fields will be exposed as an ordered list of UUIDs. Only UUID-type fields (non-array) can be included in the attribute list.
+**attributeList**: An array of field names from the TailorDB table. Only UUID-type fields (non-array) can be included in the attribute list.
 
 Example TailorDB table with UUID fields for attribute list:
 
@@ -151,17 +151,20 @@ export const user = db.table("User", {
 });
 ```
 
-The `attributeList` values are accessible via the runtime principal's `attributeList`, typed as `string[]`:
+The `attributeList` values are accessible via the runtime principal's `attributeList`, typed as `string[]`. For a machine user, the list is the machine user's [`attributeList`](#machine-users), in the order of `userProfile.attributeList`. Read the list by position only for a machine user:
 
 ```typescript
 // In a resolver
 body: (context) => {
-  const [organizationId, teamId] = context.caller?.attributeList ?? [];
+  if (context.caller?.type === "machine_user") {
+    const [organizationId, teamId] = context.caller.attributeList;
+  }
 },
 
 // In a TailorDB field hook
 organizationId: db.uuid({ optional: true }).hooks({
-  create: ({ invoker }) => invoker?.attributeList[0] ?? null, // First UUID from list
+  create: ({ invoker }) =>
+    invoker?.type === "machine_user" ? (invoker.attributeList[0] ?? null) : null, // First UUID from a machine user's list
 }),
 ```
 
@@ -258,14 +261,7 @@ machineUsers: {
 },
 ```
 
-These values are accessible via the runtime principal's `attributeList`:
-
-```typescript
-// In a resolver
-body: (context) => {
-  const [organizationId, teamId] = context.caller?.attributeList ?? [];
-},
-```
+These values are accessible via the runtime principal's `attributeList`, as the [Attribute List](#attribute-list) examples show.
 
 Machine users are useful for:
 
