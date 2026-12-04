@@ -731,9 +731,18 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 - `NULLS FIRST` and `NULLS LAST`: `.nullsFirst()` and `.nullsLast()` in `.orderBy()`
 - Functions other than `count`, `sum`, `avg`, `min`, `max`, and `vector_similarity`: `fn("lower", ...)`
   and `fn.coalesce(...)`
+- `vector_similarity` anywhere but `ORDER BY vector_similarity(column, value)`: in `.select()`, with a
+  column (a string or `ref()`) as its second argument, or spelled in upper case
+- `CASE`: `eb.case()`
+- `USING`: `.using()` on a `deleteFrom()` query, and `JOIN ... USING (...)` in raw SQL
+- A parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`: `eb(eb.val(x), "is", null)`
+  and `eb.between(eb.val(x), ...)`. TailorDB cannot tell the parameter's type there.
+- In raw SQL only: a parenthesized `LIMIT` or `OFFSET`, and a column alias list such as `AS "u" (a)`
 
 It also looks for these in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
-or `@tailor-platform/sdk/kysely`, and reports the first one it finds.
+or `@tailor-platform/sdk/kysely`, and reports the first one it finds. A value interpolated into the
+template counts as a parameter unless it is a `sql.ref()`, `sql.id()`, `sql.table()`, `sql.raw()`,
+`sql.join()`, or `sql.lit()` call, another `` sql`...` `` template, or a `const` holding one.
 
 Incorrect:
 
@@ -770,6 +779,20 @@ await db
   .select((eb) => eb.fn.coalesce("note", eb.val("")).as("note"))
   .execute();
 await sql`SELECT DISTINCT note FROM "Item"`.execute(db);
+await db
+  .selectFrom("Item")
+  .select("id")
+  .orderBy((eb) => eb.fn("vector_similarity", ["embedding", "title"]), "desc")
+  .execute();
+await db
+  .selectFrom("Item")
+  .select((eb) => eb.case().when("stock", "=", 0).then("out").else("in").end().as("status"))
+  .execute();
+await db
+  .selectFrom("Item")
+  .select("id")
+  .where((eb) => eb.or([eb(eb.val(note), "is", null), eb("note", "=", eb.val(note))]))
+  .execute();
 ```
 
 Correct:
@@ -798,10 +821,20 @@ await db
   .execute();
 await db.selectFrom("Item").select("id").where("note", "ilike", "draft%").execute();
 await sql`SELECT COUNT(DISTINCT note) FROM "Item"`.execute(db);
+await db
+  .selectFrom("Item")
+  .select("id")
+  .orderBy((eb) => eb.fn("vector_similarity", ["embedding", eb.val(query)]), "desc")
+  .execute();
+await db
+  .selectFrom("Item")
+  .select("id")
+  .$if(note !== null, (qb) => qb.where("note", "=", note))
+  .execute();
 ```
 
 To combine rows as `UNION` or `WITH` would, run each query on its own and merge the results in the
-function.
+function. Compute what a `CASE` would return in the function as well.
 
 Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()` or `.union()`
 called on a callback's parameter, such as inside `.$if()`. Turn the rule off in an override for files

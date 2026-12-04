@@ -13,10 +13,20 @@ const WITH = unsupported("`WITH`");
 const UNION = unsupported("`UNION`");
 const SUBQUERY = unsupported("a subquery");
 const NULLS = unsupported("`NULLS FIRST` or `NULLS LAST`");
+const CASE = unsupported("`CASE`");
+const USING = unsupported("`USING`");
+const PARENTHESIZED_LIMIT = unsupported("a parenthesized `LIMIT` or `OFFSET`");
+const ALIAS_LIST = unsupported("a column alias list");
+const VECTOR = unsupported(
+  "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
+);
+const UNTYPED_LEFT = unsupported(
+  "a parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`",
+);
 const fn = (name: string) => unsupported(`the \`${name}\` function`);
 
 const query = (code: string) =>
-  `import { getDB } from "./generated/db";\nconst db = getDB("main");\n${code}`;
+  `import { sql } from "kysely";\nimport { getDB } from "./generated/db";\nconst db = getDB("main");\n${code}`;
 const raw = (text: string) => `import { sql } from "kysely";\nsql\`${text}\`.execute(db);`;
 
 const SELECT = 'db.selectFrom("User").select("id")';
@@ -126,7 +136,7 @@ describe("reports each construct once, on its method name", () => {
       },
       {
         code: query('db\n  .selectFrom("User")\n  .select("id")\n  .distinct();'),
-        errors: [{ message: DISTINCT, line: 6 }],
+        errors: [{ message: DISTINCT, line: 7 }],
       },
     ],
   });
@@ -137,7 +147,27 @@ describe("accepts queries that TailorDB runs", () => {
     valid: [
       `${SELECT}.select((eb) => eb.fn.count("name").distinct().as("n"))`,
       `${SELECT}.select((eb) => [eb.fn.max("age").as("m"), eb.fn("sum", ["age"]).as("s")])`,
-      `${SELECT}.orderBy((eb) => eb.fn("vector_similarity", ["body", "text"]), "desc")`,
+      `${SELECT}.orderBy((eb) => eb.fn("vector_similarity", ["body", eb.val(v)]), "desc")`,
+      `${SELECT}.orderBy(({ fn, val }) => fn("vector_similarity", ["body", val(v)]), "desc")`,
+      `${SELECT}.orderBy((eb) => eb.fn("vector_similarity", args), "desc")`,
+      `${SELECT}.$if(c, (qb) => qb.orderBy((eb) => eb.fn("vector_similarity", ["body", eb.val(v)]), "desc"))`,
+      `${SELECT}.orderBy(sql\`vector_similarity(body, \${v})\`, "desc")`,
+      `${SELECT}.orderBy(sql\`vector_similarity("body", \${sql.lit(v)})\`, "desc")`,
+      `${SELECT}.where((eb) => eb("deletedAt", "is", null))`,
+      `${SELECT}.where((eb) => eb("grp", "=", eb.val(x)))`,
+      `${SELECT}.where((eb) => eb.between("qty", eb.val(1), eb.val(2)))`,
+      `${SELECT}.where((eb) => eb(eb.val(x), "=", eb.ref("grp")))`,
+      `${SELECT}.where((eb) => eb(other.val(x), "is", null))`,
+      `${SELECT}.where((eb) => eb(eb.ref("deletedAt"), "is", null))`,
+      `${SELECT}.where((eb) => eb.parens(eb.val(x), "=", eb.ref("grp")))`,
+      `${SELECT}.where((eb) => helper.compare(ctx.eb.val(x), "is", null))`,
+      `${SELECT}.where((eb) => eb.between(other.val(x), "a", "b"))`,
+      `${SELECT}.where(sql\`\${x} = grp\`)`,
+      `${SELECT}.where(sql\`\${sql.lit(1)} in (qty)\`)`,
+      `helper(sql\`vector_similarity(body, \${v})\`)`,
+      'fn("vector_similarity", ["body", "text"])',
+      '(eb) => eb(eb.val(x), "is", null)',
+      "resource.using(handle)",
       'db.insertInto("User").values(v).onConflict((oc) => oc.columns(["email"]).doNothing())',
       'db.insertInto("User").values(v).onConflict((oc) => oc.column("email").doUpdateSet(v))',
       'db.insertInto("User").columns(["a", "b"]).values(v)',
@@ -168,11 +198,112 @@ describe("accepts queries that TailorDB runs", () => {
   });
 });
 
+describe("reports builder forms outside the TailorDB grammar", () => {
+  runRuleTests(RULE, {
+    invalid: [
+      {
+        code: `${SELECT}.orderBy((eb) => eb.fn("vector_similarity", ["body", "text"]), "desc")`,
+        errors: [VECTOR],
+      },
+      {
+        code: `${SELECT}.select((eb) => eb.fn("vector_similarity", ["body", eb.val(v)]).as("s"))`,
+        errors: [VECTOR],
+      },
+      {
+        code: `${SELECT}.orderBy((eb) => eb.fn("vector_similarity", ["body", eb.ref("grp")]), "desc")`,
+        errors: [VECTOR],
+      },
+      {
+        code: `${SELECT}.orderBy((eb) => eb.fn("vector_similarity", ["body"]), "desc")`,
+        errors: [VECTOR],
+      },
+      {
+        code: `${SELECT}.orderBy((eb) => eb.fn("VECTOR_SIMILARITY", ["body", eb.val(v)]), "desc")`,
+        errors: [VECTOR],
+      },
+      {
+        code: `${SELECT}.select(sql\`vector_similarity(body, \${v})\`.as("s"))`,
+        errors: [VECTOR],
+      },
+      {
+        code: `${SELECT}.$if(c, (qb) => qb.where(sql\`vector_similarity(body, \${v}) > 0.5\`))`,
+        errors: [VECTOR],
+      },
+      {
+        code: `${SELECT}.orderBy(({ fn, ref }) => fn("vector_similarity", ["body", ref("grp")]), "desc")`,
+        errors: [VECTOR],
+      },
+      { code: 'db.deleteFrom("User").using("Other").where("a", "=", 1)', errors: [USING] },
+      {
+        code: `${SELECT}.select((eb) => eb.case().when("a", "=", 1).then(1).else(0).end().as("c"))`,
+        errors: [CASE],
+      },
+      ...[
+        "is",
+        "is not",
+        "in",
+        "not in",
+        "like",
+        "not like",
+        "ilike",
+        "not ilike",
+        "~",
+        "~*",
+        "!~",
+        "!~*",
+      ].map((operator) => ({
+        code: `${SELECT}.where((e) => e(e.val(x), "${operator}", y))`,
+        errors: [UNTYPED_LEFT],
+      })),
+      {
+        code: `${SELECT}.where((eb) => eb.between(eb.val(x), "a", "b"))`,
+        errors: [UNTYPED_LEFT],
+      },
+    ].map(({ code, errors }) => ({ code: query(`async () => ${code};`), errors })),
+  });
+});
+
+describe("reports raw sql outside the TailorDB grammar", () => {
+  runRuleTests(RULE, {
+    invalid: [
+      { code: raw("SELECT id FROM t JOIN u USING (id)"), errors: [USING] },
+      { code: raw("DELETE FROM t USING u WHERE t.a = u.a"), errors: [USING] },
+      { code: raw("SELECT id FROM t LIMIT (1)"), errors: [PARENTHESIZED_LIMIT] },
+      { code: raw("SELECT id FROM t OFFSET (2)"), errors: [PARENTHESIZED_LIMIT] },
+      { code: raw("UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END"), errors: [CASE] },
+      { code: raw('SELECT id FROM "User" AS "u" (a)'), errors: [ALIAS_LIST] },
+      { code: raw("SELECT vector_similarity(body, ${1}) FROM t"), errors: [VECTOR] },
+      { code: raw("SELECT id FROM t ORDER BY vector_similarity(body, text)"), errors: [VECTOR] },
+      { code: raw("SELECT id FROM t ORDER BY vector_similarity(body)"), errors: [VECTOR] },
+      { code: raw('SELECT id FROM t ORDER BY vector_similarity(body, "grp")'), errors: [VECTOR] },
+      { code: raw("SELECT id FROM t ORDER BY VECTOR_SIMILARITY(body, ${1})"), errors: [VECTOR] },
+      {
+        code: raw("SELECT id FROM t ORDER BY vector_similarity(body, ${1}, ${2})"),
+        errors: [VECTOR],
+      },
+      {
+        code: raw('SELECT id FROM t ORDER BY vector_similarity(body, ${sql.ref("v")})'),
+        errors: [VECTOR],
+      },
+      { code: raw("(${a} is null or ${b} = ${false})"), errors: [UNTYPED_LEFT] },
+      { code: raw("SELECT id FROM t WHERE ${a} not in (b, c)"), errors: [UNTYPED_LEFT] },
+      { code: raw("SELECT id FROM t WHERE ${a} ilike b"), errors: [UNTYPED_LEFT] },
+      { code: raw("SELECT id FROM t WHERE ${sql.val(a)} between b and c"), errors: [UNTYPED_LEFT] },
+      { code: raw("SELECT id FROM t WHERE ${a} ~ b"), errors: [UNTYPED_LEFT] },
+      { code: raw("SELECT id FROM t WHERE ${a}!~*b"), errors: [UNTYPED_LEFT] },
+    ],
+  });
+});
+
 describe("reports raw sql that TailorDB rejects", () => {
   runRuleTests(RULE, {
     invalid: [
       { code: raw('SELECT DISTINCT name FROM "User"'), errors: [DISTINCT] },
       { code: raw('select\n  distinct name FROM "User"'), errors: [DISTINCT] },
+      {
+        code: raw(String.raw`SELECT id FROM t WHERE a = '\xZ' AND lower(b) = 'c'`),
+        errors: [fn("lower")],
+      },
       { code: raw('WITH x AS (SELECT id FROM "User") SELECT id FROM x'), errors: [WITH] },
       { code: raw('SELECT id FROM "User" UNION SELECT id FROM "User"'), errors: [UNION] },
       {
@@ -211,9 +342,12 @@ describe("reports raw sql that TailorDB rejects", () => {
 describe("does not take a keyword before a parenthesis for a function", () => {
   runRuleTests(RULE, {
     valid: [
-      raw("SELECT id FROM t JOIN u USING (id) LIMIT (1) OFFSET (2)"),
-      raw("UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END"),
-      raw('SELECT id FROM "User" AS "u" (a)'),
+      raw("SELECT id FROM t JOIN u ON (t.id = u.id) WHERE id IN (${1}) LIMIT ${2} OFFSET 2"),
+      raw('INSERT INTO "User" (name) VALUES (${1}) RETURNING (id)'),
+      raw('SELECT id FROM "User" AS "u"'),
+      raw("SELECT count(*) AS n FROM t"),
+      raw('SELECT "l".id FROM "Line" AS "l" JOIN "Other" AS "o" ON ("o"."lineId" = "l".id)'),
+      raw('SELECT "l".grp FROM "Line" AS "l" GROUP BY grp HAVING (count(*) > 1)'),
     ],
   });
 });
@@ -231,7 +365,13 @@ describe("accepts raw sql that TailorDB runs", () => {
       raw("SELECT id FROM t\nWHERE name = 'a--b'\nAND note = 'lower(x)'"),
       raw("SELECT COUNT(DISTINCT (name)) FROM t"),
       raw('"revisionNumber" + 1'),
-      raw("(${a} is null or ${b} = ${false})"),
+      raw('("deletedAt" is null or "active" = ${false})'),
+      raw('${sql.ref("deletedAt")} is null'),
+      raw("SELECT id FROM t ORDER BY vector_similarity(body, 'Human') DESC"),
+      raw("SELECT id FROM t ORDER BY vector_similarity(body, ${q}) LIMIT 1"),
+      raw('${sql`"deletedAt"`} is null'),
+      raw("SELECT id FROM t WHERE grp = ${a} AND ${a} = grp"),
+      'import { sql } from "kysely";\nconst column = sql.ref("deletedAt");\nsql`${column} is null`;',
       'import { sql } from "another-library";\nsql`SELECT DISTINCT name FROM t`;',
       "const sql = String.raw;\nsql`SELECT DISTINCT name FROM t`;",
     ],

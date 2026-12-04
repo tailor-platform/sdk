@@ -33,13 +33,14 @@ const SET_METHODS: ReadonlySet<string> = new Set([
 const TERMINAL_METHOD = /^(compile|execute)/;
 const WITH_METHODS: ReadonlySet<string> = new Set(["with", "withRecursive"]);
 const NULLS_METHODS: ReadonlySet<string> = new Set(["nullsFirst", "nullsLast"]);
+const VECTOR_FUNCTION = "vector_similarity";
 const SUPPORTED_FUNCTIONS: ReadonlySet<string> = new Set([
   "avg",
   "count",
   "max",
   "min",
   "sum",
-  "vector_similarity",
+  VECTOR_FUNCTION,
 ]);
 // Words that precede a parenthesis without calling a function.
 const SQL_KEYWORDS: ReadonlySet<string> = new Set([
@@ -49,32 +50,52 @@ const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "by",
   "conflict",
   "distinct",
-  "else",
   "from",
   "having",
   "ilike",
   "in",
   "into",
   "like",
-  "limit",
   "not",
-  "offset",
   "on",
   "or",
+  "returning",
   "select",
-  "then",
-  "using",
   "values",
-  "when",
   "where",
 ]);
+// Calls whose result Kysely inlines into the SQL as an identifier or SQL text.
+const SQL_FRAGMENT_METHODS: ReadonlySet<string> = new Set(["id", "join", "raw", "ref", "table"]);
+const UNTYPED_LEFT_OPERATORS: ReadonlySet<string> = new Set([
+  "!~",
+  "!~*",
+  "ilike",
+  "in",
+  "is",
+  "is not",
+  "like",
+  "not ilike",
+  "not in",
+  "not like",
+  "~",
+  "~*",
+]);
+// The last of these before a `vector_similarity(` is the clause it sits in.
+const CLAUSE_KEYWORD =
+  /\b(?:select|from|where|group\s+by|having|order\s+by|limit|offset|returning|set|values|on)\b/gi;
 
 const CONSTRUCTS = {
+  aliasList: "a column alias list",
+  case: "`CASE`",
   conflict: "`ON CONFLICT` on several columns",
   distinct: "`SELECT DISTINCT`",
   nulls: "`NULLS FIRST` or `NULLS LAST`",
+  parenthesizedLimit: "a parenthesized `LIMIT` or `OFFSET`",
   subquery: "a subquery",
   union: "`UNION`",
+  untypedLeft: "a parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`",
+  using: "`USING`",
+  vector: "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
   with: "`WITH`",
 };
 const RAW_CONSTRUCTS: readonly [RegExp, string][] = [
@@ -84,6 +105,10 @@ const RAW_CONSTRUCTS: readonly [RegExp, string][] = [
   [/\(\s*select\b/i, CONSTRUCTS.subquery],
   [/\bnulls\s+(first|last)\b/i, CONSTRUCTS.nulls],
   [/\bon\s+conflict\s*\([^)]*,/i, CONSTRUCTS.conflict],
+  [/\bcase\b/i, CONSTRUCTS.case],
+  [/\busing\b/i, CONSTRUCTS.using],
+  [/\b(?:limit|offset)\s*\(/i, CONSTRUCTS.parenthesizedLimit],
+  [/\bas\s+\w*\s+\(/i, CONSTRUCTS.aliasList],
 ];
 
 function functionConstruct(name: string): string {
@@ -94,14 +119,78 @@ function isSupportedFunction(name: string): boolean {
   return SUPPORTED_FUNCTIONS.has(name.toLowerCase());
 }
 
-function rawSqlConstruct(template: AstTaggedTemplate): string | null {
-  const text = template.quasi.quasis
-    .map((quasi) => quasi.value.cooked ?? quasi.value.raw)
-    .join("$1")
-    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, " ")
+/** How Kysely puts an interpolated value into the SQL: a `$n` parameter, a literal, or SQL text. */
+function interpolationKind(
+  context: Rule.RuleContext,
+  node: AstNode | null | undefined,
+): "parameter" | "literal" | "sql" {
+  const value = resolveValue(context, node);
+  if (value?.type === "TaggedTemplateExpression") return "sql";
+  if (value?.type !== "CallExpression") return "parameter";
+  const method = methodName(value) ?? "";
+  if (method === "lit") return "literal";
+  return SQL_FRAGMENT_METHODS.has(method) ? "sql" : "parameter";
+}
+
+type InterpolationKind = (index: number) => ReturnType<typeof interpolationKind>;
+
+function isRawValue(text: string, kind: InterpolationKind): boolean {
+  const placeholder = /^\$(\d+)$/.exec(text);
+  if (placeholder !== null) return kind(Number(placeholder[1])) !== "sql";
+  return /^(?:[+-]?\d+(?:\.\d+)?|true|false|null|)$/i.test(text);
+}
+
+/**
+ * Whether a `vector_similarity(` in the text is misused. A fragment with no clause keyword before
+ * it sits where the call receiving the template puts it; outside a query it is left alone.
+ */
+function rawVectorMisuse(
+  context: Rule.RuleContext,
+  template: AstTaggedTemplate,
+  text: string,
+  kind: InterpolationKind,
+): boolean {
+  for (const match of text.matchAll(/\b(vector_similarity)\s*\(([^()]*)\)/gi)) {
+    const clause = [...text.slice(0, match.index).matchAll(CLAUSE_KEYWORD)].at(-1)?.[0];
+    if (clause === undefined && receivingQueryMethod(context, template) === null) continue;
+    const inOrderBy =
+      clause === undefined
+        ? nearestReceivingMethod(template) === "orderBy"
+        : /^order\s+by$/i.test(clause);
+    const [, value, ...extra] = (match[2] ?? "").split(",");
+    if (
+      match[1] !== VECTOR_FUNCTION ||
+      !inOrderBy ||
+      value === undefined ||
+      extra.length > 0 ||
+      !isRawValue(value.trim(), kind)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function rawSqlConstruct(context: Rule.RuleContext, template: AstTaggedTemplate): string | null {
+  const { expressions, quasis } = template.quasi;
+  const kind: InterpolationKind = (index) => interpolationKind(context, expressions[index - 1]);
+  const text = quasis
+    .map(
+      (quasi, index) => `${index === 0 ? "" : `$${index}`}${quasi.value.cooked ?? quasi.value.raw}`,
+    )
+    .join("")
+    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, (blanked) =>
+      blanked.startsWith('"') ? "_" : " ",
+    )
     .replaceAll(/\binto\s+\w+(?=\s*\()/gi, "into");
   const construct = RAW_CONSTRUCTS.find(([pattern]) => pattern.test(text));
   if (construct !== undefined) return construct[1];
+  for (const [, index = ""] of text.matchAll(
+    /\$(\d+)(?:\s+(?:is|(?:not\s+)?(?:in|between|i?like))\b|\s*!?~)/gi,
+  )) {
+    if (kind(Number(index)) === "parameter") return CONSTRUCTS.untypedLeft;
+  }
+  if (rawVectorMisuse(context, template, text, kind)) return CONSTRUCTS.vector;
   for (const [, name = ""] of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
     if (!SQL_KEYWORDS.has(name.toLowerCase()) && !isSupportedFunction(name)) {
       return functionConstruct(name);
@@ -138,6 +227,12 @@ function* receivingCalls(node: AstNode): Generator<AstCallExpression> {
   }
 }
 
+/** The method of the call that receives a node, or an inline function around it, first. */
+function nearestReceivingMethod(node: AstNode): string | null {
+  const [call] = receivingCalls(node);
+  return call === undefined ? null : methodName(call);
+}
+
 function receivingQueryMethod(context: Rule.RuleContext, node: AstNode): string | null {
   for (const call of receivingCalls(node)) {
     const methods = queryMethods(context, call);
@@ -168,13 +263,70 @@ function calledFunction(call: AstCallExpression): string | null {
   return ownerName === "fn" ? name : null;
 }
 
+function identifierName(node: AstNode | null | undefined): string | null {
+  const value = unwrapExpression(node);
+  return value?.type === "Identifier" ? value.name : null;
+}
+
+/** Whether `node` is `<builder>.val(...)` on the expression builder named `builder`. */
+function isValueOf(builder: string | null, node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  return (
+    builder !== null &&
+    value?.type === "CallExpression" &&
+    methodName(value) === "val" &&
+    identifierName(callReceiver(value)) === builder
+  );
+}
+
+/** A grammar construct the query builder emits through an expression builder `eb`. */
+function expressionConstruct(call: AstCallExpression): string | null {
+  const method = methodName(call);
+  const [left, operator] = call.arguments;
+  const comparison =
+    UNTYPED_LEFT_OPERATORS.has(staticString(operator) ?? "") &&
+    isValueOf(identifierName(call.callee), left);
+  const between = method === "between" && isValueOf(identifierName(callReceiver(call)), left);
+  if (comparison || between) return CONSTRUCTS.untypedLeft;
+  return method === "case" ? CONSTRUCTS.case : null;
+}
+
+/** Whether a `fn()` argument names a column: a string, which Kysely reads as a reference, or `ref()`. */
+function isColumnArgument(node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  if (staticString(value) !== null) return true;
+  if (value?.type !== "CallExpression") return false;
+  return (methodName(value) ?? identifierName(value.callee)) === "ref";
+}
+
+/** Whether `fn("vector_similarity", args)` is anything but `ORDER BY vector_similarity(column, value)`. */
+function isVectorMisuse(call: AstCallExpression, called: string): boolean {
+  const args = literalElements(call.arguments[1]);
+  return (
+    called !== VECTOR_FUNCTION ||
+    nearestReceivingMethod(call) !== "orderBy" ||
+    (args !== null && (args.length !== 2 || isColumnArgument(args[1])))
+  );
+}
+
 function builderConstruct(context: Rule.RuleContext, call: AstCallExpression): string | null {
   const called = calledFunction(call);
+  if (called?.toLowerCase() === VECTOR_FUNCTION) {
+    if (receivingQueryMethod(context, call) === null) return null;
+    return isVectorMisuse(call, called) ? CONSTRUCTS.vector : null;
+  }
   if (called !== null && !isSupportedFunction(called)) {
     return receivingQueryMethod(context, call) === null ? null : functionConstruct(called);
   }
+  const expression = expressionConstruct(call);
+  if (expression !== null) {
+    return receivingQueryMethod(context, call) === null ? null : expression;
+  }
   const method = methodName(call);
   if (method === null) return null;
+  if (method === "using" && queryMethods(context, call).includes("deleteFrom")) {
+    return CONSTRUCTS.using;
+  }
   if (DISTINCT_METHODS.has(method) && queryMethods(context, call).includes("selectFrom")) {
     return CONSTRUCTS.distinct;
   }
@@ -257,7 +409,7 @@ const rule = {
         }
         for (const template of templates) {
           if (!imports.importedAs(template.tag, "sql")) continue;
-          const construct = rawSqlConstruct(template);
+          const construct = rawSqlConstruct(context, template);
           if (construct !== null) report(template, construct);
         }
       },
