@@ -59,13 +59,13 @@ type ResolverReturn<
  * with `resolverExecutedTrigger`. If explicitly set to false while an executor uses this
  * resolver, an error will be thrown during apply.
  *
- * `permission` declares the resolver's access requirement, checked against `context.user` (the
- * original caller, unaffected by `authInvoker`) and `input` before `body` runs. Omitted (default):
- * unchanged, anonymous callers can reach the resolver. `"allowAnonymous"`: explicitly documents
- * that anonymous callers are allowed. An array of `{ conditions, permit }` policies (in the same
- * style as TailorDB's `.permission()`) rejects non-matching callers: at least one `permit: true`
- * policy is required (denied unless it matches), and a matching `permit: false` policy always
- * overrides that grant.
+ * `permission` declares the resolver's access requirement, checked against `context.caller` (the
+ * original caller, unaffected by the `invoker` option) and `input` before `body` runs. Omitted
+ * (default): unchanged, anonymous callers can reach the resolver. `"allowAnonymous"`: explicitly
+ * documents that anonymous callers are allowed. An array of `{ conditions, permit }` policies (in
+ * the same style as TailorDB's `.permission()`) rejects non-matching callers: at least one
+ * `permit: true` policy is required (denied unless it matches), and a matching `permit: false`
+ * policy always overrides that grant.
  * @template Input
  * @template Output
  * @param config - Resolver configuration

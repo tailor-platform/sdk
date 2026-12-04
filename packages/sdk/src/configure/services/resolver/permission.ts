@@ -85,8 +85,8 @@ export type ResolverPermissionPolicy<User extends object = InferredAttributes, I
 
 /**
  * Access requirement for a resolver, evaluated against the original caller
- * (`context.user`) and the resolver's input before `body` runs — unaffected
- * by `authInvoker`.
+ * (`context.caller`) and the resolver's input before `body` runs — unaffected
+ * by the `invoker` option.
  *
  * At least one `permit: true` policy is required: a caller is granted only by
  * a matching `permit: true` policy (deny by default), and a matching
