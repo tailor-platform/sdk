@@ -85,6 +85,14 @@ describe("scanBundle", () => {
     expect(r.unresolved.map((h) => h.call)).toEqual(["leftJoin", "selectFrom"]);
   });
 
+  test("a subquery is proven at its base selectFrom even when the client comes from a call", () => {
+    const r = scanBundle(
+      `db.selectFrom(getDB("main").selectFrom("Item").where("a", "=", 1).as("i")); db.selectFrom(getDB("main").selectFrom(name).as("j"));`,
+    );
+    expect(r.reads.map((h) => h.table)).toEqual(["Item"]);
+    expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);
+  });
+
   test("a call that returns a name is still unresolved", () => {
     const r = scanBundle(`db.selectFrom(tableOf(kind)); db.selectFrom(names.get(kind));`);
     expect(r.unresolved.map((h) => h.call)).toEqual(["selectFrom", "selectFrom"]);
