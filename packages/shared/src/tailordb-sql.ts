@@ -58,6 +58,7 @@ const ORDER_BY_ITEM =
   /^(?:(?:_|[a-z_]\w*)(?:\s*\.\s*(?:_|[a-z_]\w*))?|vector_similarity\s*\([^()]*\))(?:\s+(?:asc|desc))?$/i;
 const IS_OPERAND = /\bis\s+(?:not\s+)?(\$\d+|\w+|\S)/gi;
 const CONFLICT_WITHOUT_TARGET = /\bon\s+conflict(?!\s*\()/i;
+const ROW_VALUE_FOLLOWER = /\s*(?:[<>=!]|(?:not\s+)?in\b)/iy;
 
 /** The constructs TailorDB rejects, as messages name them. */
 export const UNSUPPORTED_SQL = {
@@ -72,6 +73,7 @@ export const UNSUPPORTED_SQL = {
   nulls: "`NULLS FIRST` or `NULLS LAST`",
   orderBy: "an `ORDER BY` item other than a column or `vector_similarity(column, value)`",
   parenthesizedLimit: "a parenthesized `LIMIT` or `OFFSET`",
+  rowValue: "a row value such as `(a, b)`",
   scalarParameter: "a parameter in the select list, in `RETURNING`, or in an aggregate's argument",
   subquery: "a subquery",
   union: "`UNION`",
@@ -265,6 +267,19 @@ function clauseConstruct(text: string, context: SqlTextContext): string | null {
   return null;
 }
 
+/** Whether a parenthesized list sits beside a comparison operator or before `IN`. */
+function hasRowValue(text: string): boolean {
+  for (const match of text.matchAll(/\(/g)) {
+    let before = match.index - 1;
+    while (before >= 0 && /\s/.test(text[before] ?? "")) before--;
+    const close = closingParenthesis(text, match.index);
+    ROW_VALUE_FOLLOWER.lastIndex = close + 1;
+    const besideOperator = "<>=".includes(text[before] ?? "_") || ROW_VALUE_FOLLOWER.test(text);
+    if (besideOperator && listItems(text.slice(match.index + 1, close)).length > 1) return true;
+  }
+  return false;
+}
+
 function blankedConstruct(text: string, context: SqlTextContext): string | null {
   const construct = TEXT_CONSTRUCTS.find(([pattern]) => pattern.test(text));
   if (construct !== undefined) return construct[1];
@@ -277,6 +292,7 @@ function blankedConstruct(text: string, context: SqlTextContext): string | null 
       return functionConstruct(name);
     }
   }
+  if (hasRowValue(text)) return UNSUPPORTED_SQL.rowValue;
   if (text.includes("::")) return UNSUPPORTED_SQL.cast;
   if (isOtherOperand(text, context)) return UNSUPPORTED_SQL.isOther;
   if (CONFLICT_WITHOUT_TARGET.test(text)) return UNSUPPORTED_SQL.conflictTarget;

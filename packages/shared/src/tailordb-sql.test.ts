@@ -62,6 +62,10 @@ describe("unsupportedSqlConstruct", () => {
       UNSUPPORTED_SQL.scalarParameter,
     ],
     ["UPDATE t SET qty = $1 RETURNING qty * $2", UNSUPPORTED_SQL.scalarParameter],
+    ["SELECT id FROM t WHERE (name, id) > ($1, $2) ORDER BY name, id", UNSUPPORTED_SQL.rowValue],
+    ["SELECT id FROM t WHERE (a, b) IN (($1, $2), ($3, $4))", UNSUPPORTED_SQL.rowValue],
+    ["SELECT id FROM t WHERE (a, b) NOT IN (($1, $2))", UNSUPPORTED_SQL.rowValue],
+    ["SELECT id FROM t WHERE a = 1 AND $1 < (b, c)", UNSUPPORTED_SQL.rowValue],
   ])("reports %j", (sql, construct) => {
     expect(unsupportedSqlConstruct(sql, parameters)).toBe(construct);
   });
@@ -127,6 +131,7 @@ describe("unsupportedSqlConstruct", () => {
     ["elsewhere", "a IS $1", "sql", null],
     ["elsewhere", "a IS $1", "literal", null],
     ["elsewhere", "a IS $1", "parameter", UNSUPPORTED_SQL.isOther],
+    ["elsewhere", "(a, b) > $1", "sql", UNSUPPORTED_SQL.rowValue],
   ])("reads %s text %j whose placeholders are %s values", (placement, sql, kind, construct) => {
     const context: SqlTextContext = {
       placeholderKind: () => kind,
@@ -178,6 +183,14 @@ describe("unsupportedStatementConstruct", () => {
       UNSUPPORTED_SQL.scalarParameter,
     ],
     ['select "id" from "User" where $1 is true', UNSUPPORTED_SQL.untypedLeft],
+    [
+      'select "id" from "Member" where ("name", "id") > ($1, $2) order by "name", "id"',
+      UNSUPPORTED_SQL.rowValue,
+    ],
+    [
+      'select "id" from "Member" where ("name", "id") in (($1, $2), ($3, $4))',
+      UNSUPPORTED_SQL.rowValue,
+    ],
   ])("reports %j", (sql, construct) => {
     expect(unsupportedStatementConstruct(sql)).toBe(construct);
   });
@@ -193,6 +206,8 @@ describe("unsupportedStatementConstruct", () => {
     'select "qty" from "Line" order by "qty" for update',
     'update "Line" set "qty" = "qty" + $1 where "id" = $2 returning "qty"',
     'select "qty" from "Line" where "grp" is null or "grp" is not null',
+    'select "id" from "Member" where ("name" > $1 or ("name" = $2 and "id" > $3)) order by "name", "id"',
+    'insert into "User" ("id", "name") values ($1, $2), ($3, $4)',
   ])("accepts %j", (sql) => {
     expect(unsupportedStatementConstruct(sql)).toBeNull();
   });

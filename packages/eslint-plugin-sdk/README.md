@@ -750,6 +750,8 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 - A parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`:
   `eb(eb.val(x), "is", null)`, `eb.parens(eb.val(x), "is", null)`, and `eb.between(eb.val(x), ...)`.
   TailorDB cannot tell the parameter's type there.
+- A row value such as `(a, b)`: `eb.refTuple()` and `eb.tuple()`, and in raw SQL a parenthesized list
+  beside a comparison operator, `IN`, or `NOT IN`, such as `("title", "id") > ($1, $2)`
 - In raw SQL only: a parenthesized `LIMIT` or `OFFSET`, `AS` and a name followed by `(`, such as the
   column alias list in `AS "u" (a)`, and a `::` cast
 
@@ -831,6 +833,13 @@ await db
   .select("id")
   .where((eb) => eb.or([eb(eb.val(note), "is", null), eb("note", "=", eb.val(note))]))
   .execute();
+await db
+  .selectFrom("Item")
+  .select("id")
+  .where((eb) => eb(eb.refTuple("title", "id"), ">", eb.tuple(title, id)))
+  .orderBy("title")
+  .orderBy("id")
+  .execute();
 ```
 
 Correct:
@@ -879,11 +888,21 @@ await db
   .select("id")
   .$if(note !== null, (qb) => qb.where("note", "=", note))
   .execute();
+await db
+  .selectFrom("Item")
+  .select("id")
+  .where((eb) =>
+    eb.or([eb("title", ">", title), eb.and([eb("title", "=", title), eb("id", ">", id)])]),
+  )
+  .orderBy("title")
+  .orderBy("id")
+  .execute();
 ```
 
 To combine rows as `UNION` or `WITH` would, run each query on its own and merge the results in the
 function. Compute what a `CASE` would return in the function as well, and arithmetic over aggregates
-from each aggregate selected on its own.
+from each aggregate selected on its own. Write a comparison of several columns, such as a keyset
+after `(title, id)`, with `OR` and `AND` over each column.
 
 Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()`,
 `.union()`, or `.using()` called on a callback's parameter, such as inside `.$if()`. Turn the rule
