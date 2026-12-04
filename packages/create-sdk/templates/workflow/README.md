@@ -14,7 +14,7 @@ Demonstrates workflow patterns with job chaining, start testing, and dependency 
 ```bash
 pnpm install
 pnpm generate
-pnpm deploy
+pnpm run deploy
 ```
 
 ## Testing

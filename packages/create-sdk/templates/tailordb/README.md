@@ -19,7 +19,7 @@ Comprehensive TailorDB table definitions demonstrating all features of `db.table
 ```bash
 pnpm install
 pnpm generate
-pnpm deploy
+pnpm run deploy
 ```
 
 ## Testing
