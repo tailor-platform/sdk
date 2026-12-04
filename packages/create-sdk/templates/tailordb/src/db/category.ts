@@ -1,5 +1,5 @@
 import { db } from "@tailor-platform/sdk";
-import { allPermission, allGqlPermission } from "./permission";
+import { allPermission, roleGqlPermission } from "./permission";
 
 export const category = db
   .table("Category", "Task category with hierarchical structure", {
@@ -12,4 +12,4 @@ export const category = db
     }),
   })
   .permission(allPermission)
-  .gqlPermission(allGqlPermission);
+  .gqlPermission(roleGqlPermission);

@@ -9,6 +9,7 @@ import {
 import {
   type ConditionTuple,
   conditionTuples,
+  RESOLVER_PERMISSION_OPERATORS,
   operand,
   policyPermit,
 } from "../lib/resolver-permission.js";
@@ -71,7 +72,7 @@ function checkConditions(context: Rule.RuleContext, node: AstNode): ConditionTup
     context.report({ node: value, messageId: "emptyConditions" });
     return [];
   }
-  const { tuples } = conditionTuples(context, value, elements);
+  const { tuples } = conditionTuples(context, value, elements, RESOLVER_PERMISSION_OPERATORS);
   for (const tuple of tuples) checkCondition(context, tuple);
   return tuples;
 }

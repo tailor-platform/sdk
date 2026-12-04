@@ -10,7 +10,8 @@ import {
 import { resolveValue } from "./sdk-bindings.js";
 import type { Rule } from "eslint";
 
-const OPERATORS = new Set(["=", "!="]);
+/** The operators a resolver permission accepts. */
+export const RESOLVER_PERMISSION_OPERATORS: ReadonlySet<string> = new Set(["=", "!="]);
 
 type Operand =
   | { kind: "user"; key: string | null }
@@ -33,12 +34,16 @@ export function operand(context: Rule.RuleContext, node: AstNode): Operand {
   return { kind: "user", key: staticString(resolveValue(context, user.value)) };
 }
 
-function isConditionTuple(context: Rule.RuleContext, elements: readonly AstNode[]): boolean {
+function isConditionTuple(
+  context: Rule.RuleContext,
+  elements: readonly AstNode[],
+  operators: ReadonlySet<string>,
+): boolean {
   const operator = elements[1];
   return (
     elements.length === 3 &&
     operator !== undefined &&
-    OPERATORS.has(staticString(resolveValue(context, operator)) ?? "")
+    operators.has(staticString(resolveValue(context, operator)) ?? "")
   );
 }
 
@@ -49,14 +54,15 @@ export function conditionTuples(
   context: Rule.RuleContext,
   value: AstNode,
   elements: readonly AstNode[],
+  operators: ReadonlySet<string>,
 ): { tuples: ConditionTuple[]; complete: boolean } {
-  if (isConditionTuple(context, elements)) {
+  if (isConditionTuple(context, elements, operators)) {
     return { tuples: [{ node: value, elements }], complete: true };
   }
   const tuples = elements.flatMap((element) => {
     const tuple = resolveValue(context, element);
     const tupleElements = literalElements(tuple);
-    return tuple && tupleElements !== null && isConditionTuple(context, tupleElements)
+    return tuple && tupleElements !== null && isConditionTuple(context, tupleElements, operators)
       ? [{ node: tuple, elements: tupleElements }]
       : [];
   });
@@ -91,7 +97,12 @@ export function permissionInputFields(
     const conditions = resolveValue(context, property.value);
     const elements = literalElements(conditions);
     if (conditions === null || conditions === undefined || elements === null) return null;
-    const { tuples, complete } = conditionTuples(context, conditions, elements);
+    const { tuples, complete } = conditionTuples(
+      context,
+      conditions,
+      elements,
+      RESOLVER_PERMISSION_OPERATORS,
+    );
     if (!complete) return null;
     for (const tuple of tuples) {
       for (const side of [tuple.elements[0], tuple.elements[2]]) {

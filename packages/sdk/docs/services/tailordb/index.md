@@ -774,6 +774,8 @@ db.table("User", {
   ]);
 ```
 
+A condition on `{ user: "_loggedIn" }` alone admits every logged-in user. The [`no-unconditional-permit`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unconditional-permit-warning) lint rule reports a `.gqlPermission()` policy that lets every logged-in user write records when the `.permission()` of the same definition leaves those writes open too. It also reports such a policy in an exported constant, since other files may use it.
+
 #### Sharing a Permission Between Tables
 
 To use one permission for several tables, annotate it with `TailorTypePermission`. The second type argument lists the record fields its conditions read; without it, `record`, `oldRecord`, and `newRecord` operands accept only `id`. The first type argument is `Attributes`, the attributes of your Auth service that `{ user: ... }` operands can name:

@@ -12,5 +12,6 @@ export default createExecutor({
     kind: "workflow",
     workflow: cleanupWorkflow,
     args: () => ({ daysOld: 30 }),
+    invoker: "admin",
   },
 });

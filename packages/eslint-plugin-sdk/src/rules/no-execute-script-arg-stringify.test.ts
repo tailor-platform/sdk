@@ -49,6 +49,14 @@ describe("rejects a stringified arg in a constant options object", () => {
   });
 });
 
+describe("ignores other JSON methods", () => {
+  runRuleTests(RULE, {
+    valid: [
+      'import { executeScript } from "@tailor-platform/sdk/cli";\nexecuteScript({ arg: JSON.parse(payload) });',
+    ],
+  });
+});
+
 describe("rejects a stringified arg through a transitive const alias of the options object", () => {
   runRuleTests(RULE, {
     invalid: [

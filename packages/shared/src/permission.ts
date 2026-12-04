@@ -1,5 +1,15 @@
 type NormalizedPermit = "allow" | "deny";
 
+/** TailorDB's permission operators and the names its normalized conditions use. */
+export const TAILORDB_PERMISSION_OPERATORS = {
+  "=": "eq",
+  "!=": "ne",
+  in: "in",
+  "not in": "nin",
+  hasAny: "hasAny",
+  "not hasAny": "nhasAny",
+} as const;
+
 export interface NormalizedActionPermission<Condition> {
   conditions: Condition[];
   permit: NormalizedPermit;
@@ -106,7 +116,23 @@ export function createPermissionNormalizer<Operator extends string, Condition>(
     };
   }
 
-  return { normalizeConditions, normalizeActionPermission };
+  /**
+   * Normalize a GraphQL policy's conditions and permit. Its `conditions` is always a list, and an
+   * omitted `permit` denies.
+   * @param policy - A raw GraphQL permission policy
+   * @returns The policy's normalized conditions and permit
+   */
+  function normalizeGqlPolicy(policy: {
+    conditions: readonly RawCondition[];
+    permit?: boolean | undefined;
+  }): Pick<NormalizedActionPermission<Condition>, "conditions" | "permit"> {
+    return {
+      conditions: normalizeConditions(policy.conditions),
+      permit: policy.permit ? "allow" : "deny",
+    };
+  }
+
+  return { normalizeConditions, normalizeActionPermission, normalizeGqlPolicy };
 }
 
 /**
@@ -122,4 +148,35 @@ export function createPermissionNormalizer<Operator extends string, Condition>(
  */
 export function hasOmittedPermit(rule: unknown): boolean {
   return isObjectPermissionFormat(rule) && rule.permit === undefined;
+}
+
+function isLoggedInOperand(operand: unknown): boolean {
+  return (
+    typeof operand === "object" &&
+    operand !== null &&
+    "user" in operand &&
+    operand.user === "_loggedIn"
+  );
+}
+
+/**
+ * The value a normalized condition that reads only `_loggedIn` takes for a logged-in user.
+ * @param condition - A normalized condition
+ * @returns The condition's value for a logged-in user; null for any other condition
+ */
+export function loggedInValue(condition: readonly unknown[]): boolean | null {
+  const [left, operator, right] = condition;
+  const other = isLoggedInOperand(left) ? right : isLoggedInOperand(right) ? left : undefined;
+  switch (operator) {
+    case "eq":
+      return typeof other === "boolean" ? other : null;
+    case "ne":
+      return typeof other === "boolean" ? !other : null;
+    case "in":
+      return isLoggedInOperand(left) && Array.isArray(right) ? right.includes(true) : null;
+    case "nin":
+      return isLoggedInOperand(left) && Array.isArray(right) ? !right.includes(true) : null;
+    default:
+      return null;
+  }
 }

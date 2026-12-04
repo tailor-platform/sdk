@@ -1,4 +1,5 @@
-import { type AstCallExpression, type AstNode, memberName, unwrapExpression } from "../lib/ast.js";
+import { type AstCallExpression, type AstNode, unwrapExpression } from "../lib/ast.js";
+import { callReceiver, methodName } from "../lib/chain.js";
 import { configureImportTracker, constInitializer } from "../lib/sdk-bindings.js";
 import { hasAncestor, workflowJobDefinition } from "../lib/workflow.js";
 import type { Rule } from "eslint";
@@ -30,12 +31,8 @@ const rule = {
           if (body) bodies.add(body.value);
         }
         for (const call of calls) {
-          const callee = unwrapExpression(call.callee);
-          if (callee?.type !== "MemberExpression" && callee?.type !== "OptionalMemberExpression") {
-            continue;
-          }
-          if (memberName(callee) !== "start") continue;
-          const job = unwrapExpression(callee.object);
+          if (methodName(call) !== "start") continue;
+          const job = unwrapExpression(callReceiver(call));
           if (job?.type !== "Identifier") continue;
           const target = unwrapExpression(constInitializer(context, job));
           if (

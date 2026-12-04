@@ -39,6 +39,10 @@ describe("ignores start calls through a const alias, which the build never rewri
   });
 });
 
+describe("ignores other methods of a job", () => {
+  runRuleTests(RULE, { valid: [`${CHILD}export const result = child.toString();`] });
+});
+
 describe("accepts start calls lexically inside a job body", () => {
   runRuleTests(RULE, {
     valid: [

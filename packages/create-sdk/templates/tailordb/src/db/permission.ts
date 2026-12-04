@@ -21,14 +21,6 @@ export const rolePermission: TailorTypePermission = {
   delete: [isAdmin],
 };
 
-export const allGqlPermission: TailorTypeGqlPermission = [
-  {
-    conditions: [loggedIn],
-    actions: "all",
-    permit: true,
-  },
-];
-
 export const roleGqlPermission: TailorTypeGqlPermission = [
   {
     conditions: [isAdmin],

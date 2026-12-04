@@ -1,4 +1,5 @@
 import { type AstCallExpression, type AstNode, memberName, unwrapExpression } from "../lib/ast.js";
+import { callReceiver, methodName } from "../lib/chain.js";
 import { type ImportTracker, isLocalBinding, runtimeImportTracker } from "../lib/sdk-bindings.js";
 import type { Rule } from "eslint";
 
@@ -43,12 +44,8 @@ const rule = {
       CallExpression: (node) => calls.push(node),
       "Program:exit"() {
         for (const call of calls) {
-          const callee = unwrapExpression(call.callee);
-          if (callee?.type !== "MemberExpression" && callee?.type !== "OptionalMemberExpression") {
-            continue;
-          }
-          if (memberName(callee) !== "execJobFunction") continue;
-          if (!isWorkflowRuntime(context, imports, callee.object)) continue;
+          if (methodName(call) !== "execJobFunction") continue;
+          if (!isWorkflowRuntime(context, imports, callReceiver(call))) continue;
           context.report({ node: call, messageId: "directCall" });
         }
       },

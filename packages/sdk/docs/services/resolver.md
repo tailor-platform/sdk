@@ -331,9 +331,13 @@ Define actual resolver logic in the `body` function. Function arguments include:
 
 An `input` field that `body` never reads still appears in the GraphQL schema, so a caller may expect it to take effect. The [`no-unused-resolver-input`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unused-resolver-input-warning) lint rule reports such a field; a field that `permission` compares with the caller, or that declares a `validate`, counts as used.
 
+A top-level input declared with `optional: true` is `undefined` when the client omits the argument, and `null` when the client sends `null` or leaves a variable it passes for the argument unset. To tell whether the client sent a value, check for both, for example with `input.note != null`. The [`no-undefined-only-input-check`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-undefined-only-input-check-warning) lint rule reports a comparison with `undefined` alone.
+
 ### Using Kysely for Database Access
 
 If you configure `kyselyTypePlugin`, you can use `getDB` to execute typed queries. Import it from the types file `tailor generate` writes at the plugin's `distPath`, or, when you set `contentMapper: true` instead of `distPath`, from `@tailor-platform/sdk/plugin/kysely-type/db`, whose `createScopedGetDB` also narrows `getDB` to some namespaces (see [Plugins](../configuration.md#plugins-beta)). By default, `date`/`datetime`/`time` columns come back as `Date`/`string`; configure `kyselyTypePlugin({ temporal: true })` to get `Temporal.PlainDate`/`Temporal.Instant` for date/datetime fields and `Temporal.PlainTime` for top-level time fields. Time fields inside nested objects remain strings.
+
+TailorDB accepts [a subset of SQL](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax), which leaves out `SELECT DISTINCT`, subqueries, and `WITH`, among others. A query outside it passes type checking and fails when it runs; the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports common cases.
 
 ```typescript
 import { getDB } from "../generated/tailordb";

@@ -1,10 +1,7 @@
 import {
   type AstCallExpression,
-  type AstFunctionExpression,
   type AstIdentifier,
   type AstNode,
-  type AstProperty,
-  isFunctionExpression,
   isTypePosition,
   literalProperties,
   literalProperty,
@@ -15,7 +12,9 @@ import {
   staticString,
   unwrapExpression,
 } from "../lib/ast.js";
+import { methodName } from "../lib/chain.js";
 import { permissionInputFields } from "../lib/resolver-permission.js";
+import { type AstFunction, bodyFunction } from "../lib/resolver.js";
 import {
   configureImportTracker,
   constInitializer,
@@ -27,22 +26,8 @@ import type { Rule } from "eslint";
 
 class Undetermined extends Error {}
 
-type AstFunction = AstFunctionExpression | Extract<AstNode, { type: "FunctionDeclaration" }>;
 type AstObjectPattern = Extract<AstNode, { type: "ObjectPattern" }>;
 type Usage = { kind: "member"; member: AstNode; key: string } | { kind: "alias"; binding: AstNode };
-
-function bodyFunction(context: Rule.RuleContext, property: AstProperty): AstFunction | null {
-  if (property.kind !== "init") return null;
-  const value = resolveValue(context, property.value);
-  if (isFunctionExpression(value)) return value;
-  if (value?.type !== "Identifier") return null;
-  const variable = findVariable(context.sourceCode, value);
-  const [definition] = variable?.defs ?? [];
-  if (variable?.defs.length !== 1 || variable.references.some((reference) => reference.isWrite())) {
-    return null;
-  }
-  return definition?.type === "FunctionName" ? (definition.node as AstFunction) : null;
-}
 
 function mayValidate(context: Rule.RuleContext, imports: ImportTracker, field: AstNode): boolean {
   const seen = new Set<AstNode>();
@@ -58,7 +43,7 @@ function mayValidate(context: Rule.RuleContext, imports: ImportTracker, field: A
       }
       case "CallExpression":
         return (
-          memberName(unwrapExpression(value.callee)) === "validate" ||
+          methodName(value) === "validate" ||
           visit(value.callee) ||
           value.arguments.some((argument) =>
             visit(argument.type === "SpreadElement" ? argument.argument : argument),

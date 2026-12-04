@@ -8,15 +8,20 @@ export const user = db
     ...db.fields.timestamps(),
   })
   .permission({
-    create: [[{ user: "_loggedIn" }, "=", true]],
+    create: [[{ user: "role" }, "=", "ADMIN"]],
     read: [[{ user: "_loggedIn" }, "=", true]],
-    update: [[{ user: "_loggedIn" }, "=", true]],
-    delete: [[{ user: "_loggedIn" }, "=", true]],
+    update: [[{ user: "role" }, "=", "ADMIN"]],
+    delete: [[{ user: "role" }, "=", "ADMIN"]],
   })
   .gqlPermission([
     {
-      conditions: [[{ user: "_loggedIn" }, "=", true]],
+      conditions: [[{ user: "role" }, "=", "ADMIN"]],
       actions: "all",
+      permit: true,
+    },
+    {
+      conditions: [[{ user: "_loggedIn" }, "=", true]],
+      actions: ["read"],
       permit: true,
     },
   ]);

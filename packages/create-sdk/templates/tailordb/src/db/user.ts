@@ -1,5 +1,5 @@
 import { db } from "@tailor-platform/sdk";
-import { allPermission, allGqlPermission } from "./permission";
+import { allPermission, roleGqlPermission } from "./permission";
 
 export const user = db
   .table("User", {
@@ -16,4 +16,4 @@ export const user = db
   .files({ avatar: "Profile image" })
   .indexes({ fields: ["role", "createdAt"], unique: false })
   .permission(allPermission)
-  .gqlPermission(allGqlPermission);
+  .gqlPermission(roleGqlPermission);

@@ -1,5 +1,5 @@
 import { db } from "@tailor-platform/sdk";
-import { allPermission, allGqlPermission } from "./permission";
+import { allPermission, roleGqlPermission } from "./permission";
 import { task } from "./task";
 import { user } from "./user";
 
@@ -25,4 +25,4 @@ export const comment = db
   })
   .indexes({ fields: ["taskId", "createdAt"], unique: false })
   .permission(allPermission)
-  .gqlPermission(allGqlPermission);
+  .gqlPermission(roleGqlPermission);

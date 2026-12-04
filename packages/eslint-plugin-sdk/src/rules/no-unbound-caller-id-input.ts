@@ -14,9 +14,11 @@ import {
 import {
   type ConditionTuple,
   conditionTuples,
+  RESOLVER_PERMISSION_OPERATORS,
   operand,
   policyPermit,
 } from "../lib/resolver-permission.js";
+import { inputFields } from "../lib/resolver.js";
 import {
   configureImportTracker,
   type ImportTracker,
@@ -73,7 +75,12 @@ function policyBinding(
   const conditions = resolveValue(context, literalProperty(policy, "conditions")?.value);
   const elements = literalElements(conditions);
   if (conditions === null || conditions === undefined || elements === null) return "unknown";
-  const { tuples, complete } = conditionTuples(context, conditions, elements);
+  const { tuples, complete } = conditionTuples(
+    context,
+    conditions,
+    elements,
+    RESOLVER_PERMISSION_OPERATORS,
+  );
   const bindings = tuples.map((tuple) => tupleBinding(context, tuple, field));
   if (bindings.includes("bound")) return "bound";
   return complete && !bindings.includes("unknown") ? "unbound" : "unknown";
@@ -96,17 +103,6 @@ function unboundReason(
     );
   });
   return unbound ? "unboundPolicy" : null;
-}
-
-function inputFields(context: Rule.RuleContext, input: AstProperty | null): AstProperty[] {
-  const value = unwrapExpression(resolveValue(context, input?.value));
-  if (value?.type !== "ObjectExpression") return [];
-  const lastSpread = value.properties.findLastIndex(
-    (property) => property.type === "SpreadElement",
-  );
-  return value.properties
-    .slice(lastSpread + 1)
-    .filter((property): property is AstProperty => property.type === "Property");
 }
 
 function checkResolver(
