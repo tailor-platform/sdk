@@ -1,5 +1,5 @@
-import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import {
@@ -25,13 +25,15 @@ function failureText(result: FailureTextResult): string {
   return [error.message, error.details, error.suggestion].filter(Boolean).join("\n");
 }
 
-const xdgTempDir = vi.hoisted(() => `/tmp/sdk-login-test-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 const openMock = vi.hoisted(() => vi.fn());
 const getAuthorizeUriMock = vi.hoisted(() => vi.fn());
 const getTokenFromCodeRedirectMock = vi.hoisted(() => vi.fn());
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("open", () => ({
@@ -77,9 +79,9 @@ async function fetchCallbackResponse(
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 
 aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
+  using tmp = tempDir("sdk-login-test-");
+  xdg.dir = tmp.dir;
   await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 describe("login --profile", () => {
