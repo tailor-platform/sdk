@@ -564,18 +564,16 @@ export async function executeSingleMigrationPrePhase(
         !processedTables.created.has(tableKey(tableName))
       );
     });
-    if (missingTypeCreates.length > 0) {
-      for (const create of missingTypeCreates) {
-        const tableName = create.request.tailordbType?.name;
-        if (!tableName) continue;
-        const snapshotType = buildSnapshotTypeManifest(migration, tableName, phaseSettings);
-        if (!snapshotType) continue;
-        processedTables.created.add(tableKey(tableName));
-        attemptedTables.add(tableName);
-        const clonedRequest = structuredClone(create.request);
-        clonedRequest.tailordbType = snapshotType;
-        await client.createTailorDBType(clonedRequest);
-      }
+    for (const create of missingTypeCreates) {
+      const tableName = create.request.tailordbType?.name;
+      if (!tableName) continue;
+      const snapshotType = buildSnapshotTypeManifest(migration, tableName, phaseSettings);
+      if (!snapshotType) continue;
+      processedTables.created.add(tableKey(tableName));
+      attemptedTables.add(tableName);
+      const clonedRequest = structuredClone(create.request);
+      clonedRequest.tailordbType = snapshotType;
+      await client.createTailorDBType(clonedRequest);
     }
     for (const create of gqlPermissionCreatesForNamespace) {
       gqlPermissionUndo.set(create.name, {});

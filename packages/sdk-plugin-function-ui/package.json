@@ -39,7 +39,7 @@
     "@croct/json5-parser": "0.2.2",
     "@politty/zod": "0.7.8",
     "open": "11.0.4",
-    "oxfmt": "0.80.0",
+    "oxfmt": "0.81.0",
     "pathe": "2.0.3",
     "pkg-types": "2.4.0",
     "zod": "4.6.7"
@@ -61,7 +61,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "codemirror": "6.0.2",
-    "oxlint": "1.95.0",
+    "oxlint": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tsdown": "0.23.7",
