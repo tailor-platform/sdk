@@ -255,17 +255,17 @@ export function createSeedSchemaType(type: TailorAnyDBType, options: SeedSchemaT
 
 /**
  * Creates the standard schema definition used to validate seed rows.
- * Runs the hook, then the table's own `validate`, and the field schema only when
- * that reported nothing, so both levels of validation report as issues rather
- * than by throwing. When the table is given, a key the row carries that the table
- * does not declare is reported as an issue as well, including keys inside nested
- * objects, so a row that no longer matches the table fails here instead of when
- * it is applied.
+ * Runs the hook, then the field schema, and the table's own `validate` only when
+ * that reported nothing, so the table's `validate` sees the field types it declares
+ * and both levels of validation report as issues rather than by throwing. When the
+ * table is given, a key the row carries that the table does not declare is reported
+ * as an issue as well, including keys inside nested objects, so a row that no
+ * longer matches the table fails here instead of when it is applied.
  * @template T - The output type after validation
  * @param schemaType - TailorDB field schema for validation
  * @param hook - Hook function to transform data before validation
- * @param type - TailorDB table definition; runs its table-level `validate` and
- *   rejects fields it does not declare
+ * @param type - TailorDB table definition; runs its table-level `validate` on rows
+ *   that pass the field schema, and rejects fields it does not declare
  * @returns Schema object with ~standard section for defineSchema
  */
 export function createStandardSchema<T = Record<string, unknown>>(
@@ -275,10 +275,6 @@ export function createStandardSchema<T = Record<string, unknown>>(
   type?: TailorAnyDBType,
 ) {
   const validateHooked = (hooked: Partial<T>): StandardSchemaV1.Result<T> => {
-    const issues = typeLevelIssues(type, hooked);
-    if (issues.length > 0) {
-      return { issues };
-    }
     const result = schemaType.parse({
       value: hooked,
       data: hooked,
@@ -286,6 +282,10 @@ export function createStandardSchema<T = Record<string, unknown>>(
     });
     if (result.issues) {
       return result;
+    }
+    const issues = typeLevelIssues(type, hooked);
+    if (issues.length > 0) {
+      return { issues };
     }
     return { value: hooked as T };
   };
