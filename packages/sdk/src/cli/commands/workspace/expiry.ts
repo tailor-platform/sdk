@@ -88,6 +88,9 @@ export function readWorkspaceExpiry(
     : { state: "pending", expiresAt };
 }
 
+/** What reading a workspace's expiry produced: its state, or the error that prevented reading it. */
+export type WorkspaceExpiryRead = { expiry: WorkspaceExpiry } | { error: Error };
+
 /**
  * Fetch one workspace's expiry state.
  *
@@ -103,7 +106,7 @@ export async function fetchWorkspaceExpiry(
   client: MetadataLabelClient,
   workspaceId: string,
   now: Date,
-): Promise<{ expiry: WorkspaceExpiry } | { error: Error }> {
+): Promise<WorkspaceExpiryRead> {
   try {
     const response = await client.getMetadata({ trn: workspaceTrn(workspaceId) });
     return { expiry: readWorkspaceExpiry(response.metadata?.labels, now) };
@@ -164,9 +167,7 @@ export type ReportedExpiry = string | null | "invalid" | "unavailable";
  * @param result - What reading the expiry produced
  * @returns The value to report
  */
-export function reportedExpiry(
-  result: { expiry: WorkspaceExpiry } | { error: Error },
-): ReportedExpiry {
+export function reportedExpiry(result: WorkspaceExpiryRead): ReportedExpiry {
   if ("error" in result) return "unavailable";
   switch (result.expiry.state) {
     case "unset":

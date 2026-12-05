@@ -6,7 +6,7 @@ import { confirmationArgs } from "#/cli/shared/args";
 import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
 import { defineAppCommand } from "#/cli/shared/command";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError, errorSummary, indentContinuation } from "#/cli/shared/errors";
+import { CLIError, errorSummary, indentContinuation, internalError } from "#/cli/shared/errors";
 import { formatTimestamp } from "#/cli/shared/format";
 import { logger } from "#/cli/shared/logger";
 import { profileNameSchema } from "#/cli/shared/profile-name";
@@ -15,6 +15,7 @@ import { assertWritable } from "#/cli/shared/readonly-guard";
 import ml from "#/utils/multiline";
 import { ageArg, parseAge } from "./age";
 import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "./expiry";
+import { isPruneCandidate } from "./expiry-deletion";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import {
   workspaceDisplayName,
@@ -193,24 +194,27 @@ async function partitionByExpiry(
 
   const partition: ExpiryPartition = { expired: [], pending: [], unset: [], unreadable: [] };
   for (const { workspace, result } of results) {
+    if (isPruneCandidate(result)) {
+      partition.expired.push(workspace);
+      continue;
+    }
     if ("error" in result) {
       partition.unreadable.push({ workspace, reason: errorSummary(result.error) });
       continue;
     }
-    recordExpiryState(partition, workspace, result.expiry);
+    recordKeptExpiryState(partition, workspace, result.expiry);
   }
   return partition;
 }
 
-function recordExpiryState(
+function recordKeptExpiryState(
   partition: ExpiryPartition,
   workspace: Workspace,
   expiry: WorkspaceExpiry,
 ): void {
   switch (expiry.state) {
     case "expired":
-      partition.expired.push(workspace);
-      return;
+      throw internalError(`Workspace ${workspace.id} has an expired expiry but was kept.`);
     case "pending":
       partition.pending.push(workspace);
       return;
@@ -541,8 +545,7 @@ export const pruneCommand = defineAppCommand({
           ) {
             throw recheck.error;
           }
-          const state = "error" in recheck ? "unreadable" : recheck.expiry.state;
-          if (state !== "expired") {
+          if (!isPruneCandidate(recheck)) {
             result.skipped.expiryChanged.push(displayName);
             logger.info(
               `Skipped ${displayName} (${workspace.id}): its recorded expiry no longer selects it.`,
