@@ -1,5 +1,11 @@
 # @tailor-platform/sdk-codemod
 
+## 0.16.4
+
+### Patch Changes
+
+- [#3460](https://github.com/tailor-platform/sdk/pull/3460) [`230e062`](https://github.com/tailor-platform/sdk/commit/230e0629eaf3ea97782de0fb9323ba790ebcde9b) Thanks [@dqn](https://github.com/dqn)! - The note on migrating the `@tailor-platform/sdk/test` global mocks, which `tailor upgrade` prints, now says `WORKFLOW_TEST_ENV_KEY` and `unauthenticatedTailorUser` are removed instead of listing `unauthenticatedTailorUser` as unchanged.
+
 ## 0.16.3
 
 ### Patch Changes

@@ -1,6 +1,0 @@
----
-"@tailor-platform/sdk": patch
-"@tailor-platform/sdk-plugin-architecture": patch
----
-
-Close detection gaps and harden `tailor architecture serve` in the architecture analysis. `analyzeApplication` now follows a platform service destructured from the global, such as `const { secretmanager } = globalThis.tailor`, including when the bundled function declares it with `let`. A subquery used as the table of `selectFrom` or a join no longer produces an unresolved warning for the outer call when the subquery is a literal table read, and each element of a table array is judged on its own. Lateral joins, `updateTable().from()` and `deleteFrom().using()` are not traced, because the Platform rejects them. `tailor architecture serve` answers only requests addressed to the local host, so another site cannot read the graph, and it watches shared code outside the config directory, including files that are deleted and recreated. An occupied port now ends the command instead of leaving a watcher running, and a `console.log` in a user module no longer breaks the analysis. The viewer keeps a code-found edge next to a config edge between the same endpoints and shows the parent next to a search result's name.

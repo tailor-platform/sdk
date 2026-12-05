@@ -1,5 +1,13 @@
 # @tailor-platform/sdk-plugin-setup
 
+## 0.20.4
+
+### Patch Changes
+
+- [#3449](https://github.com/tailor-platform/sdk/pull/3449) [`d831197`](https://github.com/tailor-platform/sdk/commit/d83119706e404c8438d2e99cd29a3b24e89e8a83) Thanks [@renovate](https://github.com/apps/renovate)! - chore(deps): update dependency anthropics/claude-code-action to v1.0.294
+- Updated dependencies [[`230e062`](https://github.com/tailor-platform/sdk/commit/230e0629eaf3ea97782de0fb9323ba790ebcde9b), [`dd0848b`](https://github.com/tailor-platform/sdk/commit/dd0848b1477a4e90ea1be1ce50ebbdb642e56b31), [`fd2f239`](https://github.com/tailor-platform/sdk/commit/fd2f2394013993343366d154922ced4a9fdf4207), [`b47ecbb`](https://github.com/tailor-platform/sdk/commit/b47ecbb1c7c95e0fd6a7483428218e47e22f4414), [`b4fe72b`](https://github.com/tailor-platform/sdk/commit/b4fe72b9902f77057ff2e1b76b306eefda156129), [`8aa9e16`](https://github.com/tailor-platform/sdk/commit/8aa9e1689358b8cfcae49f530159b537e95dd9f3), [`adafc86`](https://github.com/tailor-platform/sdk/commit/adafc86df7619fe12903ab7c72209ac5894aabcb), [`1298348`](https://github.com/tailor-platform/sdk/commit/1298348c2cb0777e5bbd6518041d54d90f14dd98)]:
+  - @tailor-platform/sdk@2.54.0
+
 ## 0.20.3
 
 ### Patch Changes
