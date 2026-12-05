@@ -61,7 +61,7 @@ export async function getWorkspace(
 
   const [details, expiry] = await Promise.all([
     workspaceDetailsWithFolderName(client, response.workspace),
-    fetchWorkspaceExpiry(client, workspaceId, new Date()),
+    fetchWorkspaceExpiry(client, workspaceId),
   ]);
 
   return { ...details, expiresAt: reportedExpiry(expiry) };

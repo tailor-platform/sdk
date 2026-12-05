@@ -7,7 +7,9 @@ import {
   expiresAtLabelKey,
   fetchWorkspaceExpiry,
   readWorkspaceExpiry,
+  reportedExpiry,
   workspaceTrn,
+  type WorkspaceExpiryRead,
 } from "./expiry";
 import { readWorkspaceExpiryExamples } from "./test-helpers/expiry";
 
@@ -55,27 +57,17 @@ describe("decodeExpiresAt", () => {
 });
 
 describe("readWorkspaceExpiry", () => {
-  test("reports an elapsed expiry as expired", () => {
-    const labels = { [expiresAtLabelKey]: encodeExpiresAt(new Date(NOW.getTime() - 1000)) };
+  test("reads the recorded instant as written, whether or not it has passed", () => {
+    const past = new Date(NOW.getTime() - 1000);
+    const future = new Date(NOW.getTime() + 1000);
 
-    expect(readWorkspaceExpiry(labels, NOW)).toEqual({
-      state: "expired",
-      expiresAt: new Date(NOW.getTime() - 1000),
+    expect(readWorkspaceExpiry({ [expiresAtLabelKey]: encodeExpiresAt(past) })).toEqual({
+      state: "recorded",
+      expiresAt: past,
     });
-  });
-
-  test("treats an expiry exactly at the reference time as expired", () => {
-    const labels = { [expiresAtLabelKey]: encodeExpiresAt(NOW) };
-
-    expect(readWorkspaceExpiry(labels, NOW)).toEqual({ state: "expired", expiresAt: NOW });
-  });
-
-  test("reports a future expiry as pending", () => {
-    const labels = { [expiresAtLabelKey]: encodeExpiresAt(new Date(NOW.getTime() + 1000)) };
-
-    expect(readWorkspaceExpiry(labels, NOW)).toEqual({
-      state: "pending",
-      expiresAt: new Date(NOW.getTime() + 1000),
+    expect(readWorkspaceExpiry({ [expiresAtLabelKey]: encodeExpiresAt(future) })).toEqual({
+      state: "recorded",
+      expiresAt: future,
     });
   });
 
@@ -84,13 +76,13 @@ describe("readWorkspaceExpiry", () => {
     ["other labels only", { "sdk-name": "app" }],
     ["an empty value", { [expiresAtLabelKey]: "" }],
   ])("reports %s as unset", ([, labels]) => {
-    expect(readWorkspaceExpiry(labels as Record<string, string> | undefined, NOW)).toEqual({
+    expect(readWorkspaceExpiry(labels as Record<string, string> | undefined)).toEqual({
       state: "unset",
     });
   });
 
   test("reports a value this CLI could not have written as invalid", () => {
-    expect(readWorkspaceExpiry({ [expiresAtLabelKey]: "yesterday" }, NOW)).toEqual({
+    expect(readWorkspaceExpiry({ [expiresAtLabelKey]: "yesterday" })).toEqual({
       state: "invalid",
       value: "yesterday",
     });
@@ -108,11 +100,11 @@ describe("fetchWorkspaceExpiry", () => {
       setMetadata: {},
     });
 
-    const result = await fetchWorkspaceExpiry(client, "ws-1", NOW);
+    const result = await fetchWorkspaceExpiry(client, "ws-1");
 
     expect(client.getMetadata).toHaveBeenCalledWith({ trn: "trn:v1:workspace:ws-1" });
     expect(result).toEqual({
-      expiry: { state: "expired", expiresAt: new Date(NOW.getTime() - 1000) },
+      expiry: { state: "recorded", expiresAt: new Date(NOW.getTime() - 1000) },
     });
   });
 
@@ -122,17 +114,32 @@ describe("fetchWorkspaceExpiry", () => {
       setMetadata: {},
     });
 
-    const result = await fetchWorkspaceExpiry(client, "ws-1", NOW);
+    const result = await fetchWorkspaceExpiry(client, "ws-1");
 
     expect(result).toEqual({ error: new Error("permission denied") });
     expect(result).not.toHaveProperty("expiry");
   });
 });
 
+describe("reportedExpiry", () => {
+  test.for([
+    ["a recorded expiry", { expiry: { state: "recorded", expiresAt: NOW } }, NOW.toISOString()],
+    ["no recorded expiry", { expiry: { state: "unset" } }, null],
+    [
+      "a value this CLI could not have written",
+      { expiry: { state: "invalid", value: "x" } },
+      "invalid",
+    ],
+    ["a failed read", { error: new Error("permission denied") }, "unavailable"],
+  ] as const)("reports %s as %s", ([, read, expected]) => {
+    expect(reportedExpiry(read as WorkspaceExpiryRead)).toBe(expected);
+  });
+});
+
 describe("readWorkspaceExpiry examples", () => {
   test("answers as every example row says", async () => {
     const outcome = await c.test(readWorkspaceExpiryExamples, (input) => ({
-      result: readWorkspaceExpiry(input.labels === "absent" ? undefined : input.values, input.now),
+      result: readWorkspaceExpiry(input.labels === "absent" ? undefined : input.values),
       effects: [],
     }));
 

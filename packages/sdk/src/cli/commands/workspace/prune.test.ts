@@ -24,13 +24,13 @@ import {
   type OperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
-import { isPruneCandidate } from "./expiry-deletion";
+import { decidePruneVerdict } from "./expiry-deletion";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
 import type { RunResult } from "@politty/zod";
 
 vi.mock("./expiry-deletion", async (importOriginal) => {
-  const original = await importOriginal<{ isPruneCandidate: typeof isPruneCandidate }>();
-  return { ...original, isPruneCandidate: vi.fn(original.isPruneCandidate) };
+  const original = await importOriginal<{ decidePruneVerdict: typeof decidePruneVerdict }>();
+  return { ...original, decidePruneVerdict: vi.fn(original.decidePruneVerdict) };
 });
 
 vi.mock("#/cli/shared/client", async (importOriginal) => ({
@@ -1028,10 +1028,43 @@ describe("workspace prune command", () => {
       expect(client.deleteWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: expired.id });
     });
 
-    test("deletes nothing when the decision keeps a workspace whose expiry has passed", async () => {
+    test("deletes nothing the decision keeps, even when the expiry has passed", async () => {
       const expired = workspace("ws-expired", { createdAt: hoursAgo(1) });
       const client = stubClient([expired], { [expired.id]: hoursAgo(1) });
-      vi.mocked(isPruneCandidate).mockReturnValueOnce(false);
+      vi.mocked(decidePruneVerdict).mockReturnValueOnce({ verdict: "keep", reason: "notExpired" });
+
+      const result = await runCommand(pruneCommand, [
+        "--expired",
+        "--organization-root",
+        ORG_A,
+        "--yes",
+      ]);
+
+      expect(result.success).toBe(true);
+      expect(decidePruneVerdict).toHaveBeenCalledTimes(1);
+      expect(client.deleteWorkspace).not.toHaveBeenCalled();
+    });
+
+    test.for([
+      ["notExpired", "1 workspace(s) have not expired and 0 record no expiry"],
+      ["unset", "0 workspace(s) have not expired and 1 record no expiry"],
+    ] as const)(
+      "counts a workspace the decision keeps as %s by the reason it gives",
+      async ([reason, expected]) => {
+        const target = workspace("ws-counted", { createdAt: hoursAgo(1) });
+        stubClient([target], { [target.id]: hoursAgo(1) });
+        vi.mocked(decidePruneVerdict).mockReturnValueOnce({ verdict: "keep", reason });
+
+        await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A, "--yes"]);
+
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining(expected));
+      },
+    );
+
+    test("stops rather than misreport a workspace whose kept reason does not fit its read", async () => {
+      const target = workspace("ws-misfit", { createdAt: hoursAgo(1) });
+      const client = stubClient([target], { [target.id]: hoursAgo(1) });
+      vi.mocked(decidePruneVerdict).mockReturnValueOnce({ verdict: "keep", reason: "invalid" });
 
       const result = await runCommand(pruneCommand, [
         "--expired",
@@ -1041,6 +1074,25 @@ describe("workspace prune command", () => {
       ]);
 
       expect(result.success).toBe(false);
+      expect(client.deleteWorkspace).not.toHaveBeenCalled();
+    });
+
+    test("asks the decision again just before deleting, and obeys a keep", async () => {
+      const target = workspace("ws-asked-twice", { createdAt: hoursAgo(1) });
+      const client = stubClient([target], { [target.id]: hoursAgo(1) });
+      vi.mocked(decidePruneVerdict)
+        .mockReturnValueOnce({ verdict: "candidate" })
+        .mockReturnValueOnce({ verdict: "keep", reason: "notExpired" });
+
+      const result = await runCommand(pruneCommand, [
+        "--expired",
+        "--organization-root",
+        ORG_A,
+        "--yes",
+      ]);
+
+      expect(result.success).toBe(true);
+      expect(decidePruneVerdict).toHaveBeenCalledTimes(2);
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
     });
 
