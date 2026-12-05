@@ -158,4 +158,67 @@ describe("query-bundler", () => {
       expect(await runSqlScript(queryResult)).toStrictEqual(expected);
     });
   });
+
+  describe("GraphQL query script", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function runGqlScript(status: number, body: string): Promise<unknown> {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(body, { status })),
+      );
+      const main = await importBundleMain({
+        dir: process.env.TAILOR_BUILD_OUTPUT_DIR!,
+        code: await bundleQueryScript("gql", __dirname),
+      });
+      return await main({
+        endpoint: "https://app.example.com/query",
+        accessToken: "t",
+        query: "{ a }",
+      });
+    }
+
+    const gatewayError = (message: string) =>
+      JSON.stringify({ errors: [{ type: "request", message }] });
+
+    test.each<[string, number, string, string]>([
+      [
+        "a forbidden introspection query",
+        403,
+        gatewayError("Invalid GraphQL request: introspection query is not allowed"),
+        "Invalid GraphQL request: introspection query is not allowed",
+      ],
+      [
+        "validation errors ending in a newline",
+        400,
+        gatewayError(
+          'Invalid GraphQL request: input:1:3: Cannot query field "a".\ninput:1:5: Cannot query field "b".\n',
+        ),
+        'Invalid GraphQL request: input:1:3: Cannot query field "a".\ninput:1:5: Cannot query field "b".',
+      ],
+      [
+        "a top-level message beside errors",
+        400,
+        JSON.stringify({ message: "bad request", errors: [{ message: "unknown field" }] }),
+        "bad request; unknown field",
+      ],
+      [
+        "entries without a usable message",
+        400,
+        JSON.stringify({
+          message: null,
+          errors: [null, "text", { message: 1 }, { message: " " }, { message: "unknown field" }],
+        }),
+        "unknown field",
+      ],
+      ["a body that is not JSON", 502, "bad gateway", "HTTP 502"],
+    ])("builds the failure message from %s", async (_label, status, body, expected) => {
+      await expect(runGqlScript(status, body)).rejects.toHaveProperty(
+        "message",
+        `GraphQL request failed: ${expected}`,
+      );
+    });
+  });
 });
