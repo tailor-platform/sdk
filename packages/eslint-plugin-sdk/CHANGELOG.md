@@ -1,5 +1,11 @@
 # @tailor-platform/eslint-plugin-sdk
 
+## 0.6.1
+
+### Patch Changes
+
+- [#3454](https://github.com/tailor-platform/sdk/pull/3454) [`83d3df1`](https://github.com/tailor-platform/sdk/commit/83d3df107821c1b55418a62047ecf5f9a21acc1b) Thanks [@dqn](https://github.com/dqn)! - `no-unsupported-tailordb-sql` now also reports `CASE`, `USING`, `vector_similarity` anywhere but `ORDER BY vector_similarity(column, value)`, a parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`, and, in raw SQL, a parenthesized `LIMIT` or `OFFSET` and `AS` and a name followed by `(`, so an existing setup may report more. It no longer reports `RETURNING (expr)` in raw SQL as a function.
+
 ## 0.6.0
 
 ### Minor Changes
