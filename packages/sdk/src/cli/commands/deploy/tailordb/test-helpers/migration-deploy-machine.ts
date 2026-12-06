@@ -7,7 +7,8 @@ type Mutation =
   | "no-relax"
   | "script-after-commit"
   | "relax-enum-before-only"
-  | "script-keeps-records";
+  | "script-keeps-records"
+  | "fresh-ignored";
 
 export type MaintenanceMode = "DuringMigrations" | "DuringDeploy" | "Off";
 
@@ -455,10 +456,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     ]);
   };
   const same = (value: any) => Object.fromEntries(TABLES.map((table) => [table, value]));
+  const startsEmpty = (state: any) =>
+    config.mutation === "fresh-ignored" ? state.n.$lt(0) : state.fresh.$eq(true);
   const derive = {
     tables: (state: any) =>
       c.choose(
-        state.fresh.$eq(true),
+        startsEmpty(state),
         same(noSlot),
         atCheckpoint(
           state,
@@ -469,7 +472,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       ),
     records: (state: any) =>
       c.choose(
-        state.fresh.$eq(true),
+        startsEmpty(state),
         same(noHeld),
         atCheckpoint(
           state,

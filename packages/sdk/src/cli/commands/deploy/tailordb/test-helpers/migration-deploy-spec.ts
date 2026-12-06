@@ -87,6 +87,16 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
           );
         }),
       ),
+      invariant<any>("freshWorkspaceStartsEmpty", (state) =>
+        implies(
+          state.fresh.$eq(true).$and(state.step.$eq("Start")),
+          all(
+            config.tables.map((table) =>
+              state.tables[table].here.$eq(false).$and(state.records[table].rec.$eq(false)),
+            ),
+          ),
+        ),
+      ),
       invariant<any>("tablesKeepRecords", (state) =>
         all(
           config.tables.map((table) =>

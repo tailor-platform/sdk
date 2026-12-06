@@ -22,6 +22,7 @@ const MUTATIONS: readonly Mutation[] = [
   "script-after-commit",
   "relax-enum-before-only",
   "script-keeps-records",
+  "fresh-ignored",
 ];
 const RELAX_MUTATIONS: readonly Mutation[] = [
   "relax-required-or",
