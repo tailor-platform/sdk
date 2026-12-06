@@ -1,0 +1,100 @@
+import { checkMachine } from "@toiroakr/chisel/verification";
+import { describe, expect, test } from "vitest";
+import {
+  type DeployMachineConfig,
+  keepsFields,
+  keepsRecords,
+  makeRelax,
+  type MaintenanceMode,
+  scriptSlot,
+  SHAPES,
+  shapeName,
+  takesValues,
+} from "./test-helpers/migration-deploy-machine";
+import { deploySpecification } from "./test-helpers/migration-deploy-spec";
+
+type Mutation = NonNullable<DeployMachineConfig["mutation"]>;
+
+const MODES: readonly MaintenanceMode[] = ["DuringMigrations", "DuringDeploy", "Off"];
+const MUTATIONS: readonly Mutation[] = [
+  "relax-required-or",
+  "no-relax",
+  "script-after-commit",
+  "relax-enum-before-only",
+  "script-keeps-records",
+];
+const RELAX_MUTATIONS: readonly Mutation[] = [
+  "relax-required-or",
+  "no-relax",
+  "relax-enum-before-only",
+];
+
+const ABSENT = { here: false, fp: false, fr: false, fu: false, ex: false, ey: false };
+const SLOTS = [ABSENT, ...SHAPES.map((shape) => ({ here: true, ...shape }))];
+
+/**
+ * Count the (before, after) pairs of table slots whose script-time shape a script cannot use: one it
+ * cannot read the records of the schema before the migration from, or write the values of the schema
+ * after it to.
+ * @param mutation - A change to the relaxed shape, or none
+ * @returns How many of the pairs fail, and the first failing pair
+ */
+function failingRelaxPairs(mutation?: Mutation) {
+  const relax = makeRelax(mutation);
+  let failing = 0;
+  let first = "";
+  for (const before of SLOTS) {
+    for (const after of SLOTS) {
+      const shown = scriptSlot(relax, before, after);
+      const reads =
+        !before.here || (shown.here && keepsFields(shown, before) && keepsRecords(shown, before));
+      const writes = !after.here || (shown.here && takesValues(shown, after));
+      if (reads && writes) continue;
+      failing++;
+      first ||= `before ${before.here ? shapeName(before) : "absent"}, after ${after.here ? shapeName(after) : "absent"}`;
+    }
+  }
+  return { pairs: SLOTS.length ** 2, failing, first };
+}
+
+function check(config: DeployMachineConfig, options: Parameters<typeof checkMachine>[1] = {}) {
+  const report = checkMachine(deploySpecification(config), {
+    maxStates: 10_000_000,
+    ...options,
+  });
+  return { status: report.status, states: report.states, reason: report.counterexample?.reason };
+}
+
+const SMALL: DeployMachineConfig = { tables: ["A"], maxMigrations: 1, maintenance: MODES };
+const FULL: DeployMachineConfig = {
+  tables: ["A", "B", "C"],
+  maxMigrations: 4,
+  maintenance: MODES,
+};
+const SAMPLE = { sampleStarts: 1000, seed: 1 };
+
+describe("deploy flow machine", () => {
+  test("a relaxed shape serves a script for every shape before and after a migration", () => {
+    expect(failingRelaxPairs()).toEqual({ pairs: 441, failing: 0, first: "" });
+  });
+
+  test.each(RELAX_MUTATIONS)("%s leaves a script a shape it cannot use", (mutation) => {
+    expect(failingRelaxPairs(mutation).failing).toBeGreaterThan(0);
+  });
+
+  test("one table with one migration keeps every invariant in every reachable state", () => {
+    expect(check(SMALL).status).toBe("held");
+  });
+
+  test.each(MUTATIONS)("%s breaks an invariant of one table with one migration", (mutation) => {
+    expect(check({ ...SMALL, mutation }).status).toBe("broken");
+  });
+
+  test("three tables with four migrations keep every invariant on a sample of starts", () => {
+    expect(check(FULL, SAMPLE).status).not.toBe("broken");
+  });
+
+  test.each(MUTATIONS)("%s breaks an invariant on a sample of starts", (mutation) => {
+    expect(check({ ...FULL, mutation }, SAMPLE).status).toBe("broken");
+  });
+});

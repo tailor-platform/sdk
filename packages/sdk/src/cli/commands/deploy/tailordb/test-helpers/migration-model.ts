@@ -1,15 +1,9 @@
-import { spawnSync } from "node:child_process";
-import * as fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { Code, ConnectError } from "@connectrpc/connect";
-import * as path from "pathe";
-import { assert } from "vitest";
 import { stableStringify } from "#/cli/commands/deploy/compare";
 import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/commands/tailordb/migrate/snapshot-manifest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { snapshotTable } from "./migration-apply";
 import type {
@@ -25,7 +19,7 @@ import type {
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
 /** A table's string field `f` and enum field `e`, each of which a table may lack. */
-interface ModelShape {
+export interface ModelShape {
   f: { tag: "Absent" } | { tag: "Present"; value: { required: boolean; unique: boolean } };
   e: { tag: "NoEnum" } | { tag: "Values"; value: ReadonlySet<string> };
 }
@@ -34,7 +28,7 @@ interface ModelShape {
 type ModelSchema = ReadonlyMap<string, ModelShape>;
 
 /** The values a table's schema exposes: none, or values valid under a shape. */
-type ModelRecords = { tag: "Empty" } | { tag: "Holds"; value: ModelShape };
+export type ModelRecords = { tag: "Empty" } | { tag: "Holds"; value: ModelShape };
 
 type Maintenance = "DuringMigrations" | "DuringDeploy" | "Off";
 
@@ -60,106 +54,6 @@ export interface ModelTrace {
   checkpoint: number;
   maintenance: Maintenance;
   states: ModelState[];
-}
-
-function decodeItf(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(decodeItf);
-  if (typeof value !== "object" || value === null) return value;
-  const record = value as Record<string, unknown>;
-  if (typeof record["#bigint"] === "string") return Number(record["#bigint"]);
-  if (Array.isArray(record["#map"])) {
-    return new Map(
-      (record["#map"] as unknown[][]).map(([key, entry]) => [decodeItf(key), decodeItf(entry)]),
-    );
-  }
-  if (Array.isArray(record["#set"])) return new Set(record["#set"].map(decodeItf));
-  if (Array.isArray(record["#tup"])) return record["#tup"].map(decodeItf);
-  return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, decodeItf(entry)]));
-}
-
-function readModelTraces(dir: string): ModelTrace[] {
-  const traces = new Map<string, ModelTrace>();
-  for (const file of fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith(".itf.json"))
-    .toSorted()) {
-    const itf = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as { states: unknown[] };
-    const states = itf.states.map((state) => decodeItf(state) as Record<string, unknown>);
-    const first = states[0];
-    const doneAt = states.findIndex((state) => (state.step as ModelStep).tag === "Done");
-    assert(first && doneAt >= 0, `${file} ends before the deploy is done`);
-    const trace: ModelTrace = {
-      file,
-      history: first.history as ModelSchema[],
-      scripted: first.scripted as ReadonlySet<number>,
-      fresh: first.fresh as boolean,
-      checkpoint: first.checkpoint as number,
-      maintenance: (first.maintenance as { tag: Maintenance }).tag,
-      states: states.slice(0, doneAt + 1).map((state) => ({
-        step: state.step as ModelStep,
-        tables: state.tables as ModelSchema,
-        restricted: state.restricted as boolean,
-        records: state.records as ReadonlyMap<string, ModelRecords>,
-      })),
-    };
-    const scenario = describeScenario(trace);
-    if (!traces.has(scenario)) traces.set(scenario, trace);
-  }
-  return [...traces.values()];
-}
-
-const QUINT_CLI = fileURLToPath(import.meta.resolve("@informalsystems/quint/dist/src/cli.js"));
-const MODEL_SPEC = path.join(import.meta.dirname, "migration-deploy.qnt");
-const QUINT_TIMEOUT_MS = 180_000;
-
-/**
- * Longer than all of `simulateModelTraces`' Quint runs together, each of which stops at
- * `QUINT_TIMEOUT_MS`.
- */
-export const SIMULATION_TIMEOUT_MS = 3 * QUINT_TIMEOUT_MS;
-
-function runQuint(seed: string, args: readonly string[]) {
-  return spawnSync(
-    process.execPath,
-    [
-      QUINT_CLI,
-      "run",
-      MODEL_SPEC,
-      "--step=advance",
-      `--seed=${seed}`,
-      "--backend=typescript",
-      ...args,
-    ],
-    { encoding: "utf8", timeout: QUINT_TIMEOUT_MS },
-  );
-}
-
-function assertQuintPassed(run: ReturnType<typeof runQuint>): void {
-  assert(run.status === 0, `quint run failed:\n${run.stdout}${run.stderr}${run.error ?? ""}`);
-}
-
-/**
- * Check the invariants of `migration-deploy.qnt` with Quint, simulate it, and read the traces.
- * @param samples - Number of traces to simulate
- * @param seed - Quint's random seed
- * @returns One trace per distinct starting scenario, up to the first `Done` state
- */
-export function simulateModelTraces(samples: number, seed: string): ModelTrace[] {
-  assertQuintPassed(
-    runQuint(seed, ["--max-steps=0", "--max-samples=1", "--invariant=relaxServesScripts"]),
-  );
-  const sampling = ["--max-steps=12", `--max-samples=${samples}`];
-  using tmp = tempDir("migration-model-");
-  const run = runQuint(seed, [
-    ...sampling,
-    `--n-traces=${samples}`,
-    `--out-itf=${path.join(tmp.dir, "t{seq}.itf.json")}`,
-  ]);
-  // Asked for many traces, Quint does not name a violated invariant, so a run that exits with a
-  // failure runs it again.
-  if (run.status !== 0 && run.error === undefined) assertQuintPassed(runQuint(seed, sampling));
-  assertQuintPassed(run);
-  return readModelTraces(tmp.dir);
 }
 
 /**
@@ -342,7 +236,7 @@ function manifestShape(type: TableManifest): ModelShape {
   };
 }
 
-// `keepsRecords` and `dropMissing` follow the definitions of the same names in migration-deploy.qnt.
+// `keepsRecords` and `dropMissing` follow the definitions of the same names in migration-deploy-machine.ts.
 function keepsRecords(s: ModelShape, d: ModelShape): boolean {
   const required = (shape: ModelShape) => shape.f.tag === "Present" && shape.f.value.required;
   const unique = (shape: ModelShape) => shape.f.tag === "Present" && shape.f.value.unique;
