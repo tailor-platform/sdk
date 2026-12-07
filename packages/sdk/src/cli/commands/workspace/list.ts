@@ -79,7 +79,6 @@ export async function listWorkspacesWithExpiry(
   const expiries = await fetchReportedExpiries(
     client,
     workspaces.map(({ id }) => id),
-    new Date(),
   );
   return {
     items: workspaces.map((workspace, index) => {

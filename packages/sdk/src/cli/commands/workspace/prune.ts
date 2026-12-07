@@ -14,8 +14,8 @@ import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
 import ml from "#/utils/multiline";
 import { ageArg, parseAge } from "./age";
-import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "./expiry";
-import { isPruneCandidate } from "./expiry-deletion";
+import { fetchWorkspaceExpiry, type WorkspaceExpiryRead } from "./expiry";
+import { decidePruneVerdict } from "./expiry-deletion";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import {
   workspaceDisplayName,
@@ -188,45 +188,41 @@ async function partitionByExpiry(
   const results = await Promise.all(
     workspaces.map(async (workspace) => ({
       workspace,
-      result: await limit(() => fetchWorkspaceExpiry(client, workspace.id, now)),
+      result: await limit(() => fetchWorkspaceExpiry(client, workspace.id)),
     })),
   );
 
   const partition: ExpiryPartition = { expired: [], pending: [], unset: [], unreadable: [] };
   for (const { workspace, result } of results) {
-    if (isPruneCandidate(result)) {
+    const verdict = decidePruneVerdict(result, now);
+    if (verdict.verdict === "candidate") {
       partition.expired.push(workspace);
       continue;
     }
-    if ("error" in result) {
-      partition.unreadable.push({ workspace, reason: errorSummary(result.error) });
-      continue;
+    switch (verdict.reason) {
+      case "notExpired":
+        partition.pending.push(workspace);
+        break;
+      case "unset":
+        partition.unset.push(workspace);
+        break;
+      case "readFailed":
+      case "invalid":
+        partition.unreadable.push({ workspace, reason: unreadableReason(result) });
+        break;
     }
-    recordKeptExpiryState(partition, workspace, result.expiry);
   }
   return partition;
 }
 
-function recordKeptExpiryState(
-  partition: ExpiryPartition,
-  workspace: Workspace,
-  expiry: WorkspaceExpiry,
-): void {
-  switch (expiry.state) {
-    case "expired":
-      throw internalError(`Workspace ${workspace.id} has an expired expiry but was kept.`);
-    case "pending":
-      partition.pending.push(workspace);
-      return;
-    case "unset":
-      partition.unset.push(workspace);
-      return;
-    case "invalid":
-      partition.unreadable.push({
-        workspace,
-        reason: `recorded expiry "${expiry.value}" is not a value this CLI wrote`,
-      });
+function unreadableReason(read: WorkspaceExpiryRead): string {
+  if ("error" in read) return errorSummary(read.error);
+  if (read.expiry.state === "invalid") {
+    return `recorded expiry "${read.expiry.value}" is not a value this CLI wrote`;
   }
+  throw internalError(
+    `The prune decision kept a workspace as unreadable, but its expiry read is ${read.expiry.state}.`,
+  );
 }
 
 async function fetchAllWorkspaces(client: OperatorClient): Promise<Workspace[]> {
@@ -537,7 +533,7 @@ export const pruneCommand = defineAppCommand({
           continue;
         }
         if (args.expired) {
-          const recheck = await fetchWorkspaceExpiry(client, workspace.id, new Date());
+          const recheck = await fetchWorkspaceExpiry(client, workspace.id);
           if (
             "error" in recheck &&
             recheck.error instanceof ConnectError &&
@@ -545,7 +541,7 @@ export const pruneCommand = defineAppCommand({
           ) {
             throw recheck.error;
           }
-          if (!isPruneCandidate(recheck)) {
+          if (decidePruneVerdict(recheck, new Date()).verdict !== "candidate") {
             result.skipped.expiryChanged.push(displayName);
             logger.info(
               `Skipped ${displayName} (${workspace.id}): its recorded expiry no longer selects it.`,
@@ -554,6 +550,8 @@ export const pruneCommand = defineAppCommand({
           }
         }
         profileCleanupIds.add(workspace.id);
+        // The expiry recheck above and this delete are one step; the delete API takes only a workspace id,
+        // so a change between the two calls cannot be excluded.
         await client.deleteWorkspace({ workspaceId: workspace.id });
         result.deleted.push(workspace);
         logger.success(`Deleted ${displayName} (${workspace.id}).`);
