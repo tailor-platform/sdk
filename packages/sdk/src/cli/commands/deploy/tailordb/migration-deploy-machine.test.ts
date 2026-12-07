@@ -6,6 +6,10 @@ import {
   keepsRecords,
   makeRelax,
   type MaintenanceMode,
+  EMPTYING_MUTATIONS,
+  type Mutation,
+  MUTATIONS,
+  RELAX_MUTATIONS,
   scriptSlot,
   SHAPES,
   shapeName,
@@ -13,23 +17,7 @@ import {
 } from "./test-helpers/migration-deploy-machine";
 import { deploySpecification } from "./test-helpers/migration-deploy-spec";
 
-type Mutation = NonNullable<DeployMachineConfig["mutation"]>;
-
 const MODES: readonly MaintenanceMode[] = ["DuringMigrations", "DuringDeploy", "Off"];
-const MUTATIONS: readonly Mutation[] = [
-  "relax-required-or",
-  "no-relax",
-  "script-after-commit",
-  "relax-enum-before-only",
-  "script-keeps-records",
-  "fresh-ignored",
-];
-const EMPTYING_MUTATIONS: readonly Mutation[] = ["recreate-survivors"];
-const RELAX_MUTATIONS: readonly Mutation[] = [
-  "relax-required-or",
-  "no-relax",
-  "relax-enum-before-only",
-];
 
 const ABSENT = { here: false, fp: false, fr: false, fu: false, ex: false, ey: false };
 const SLOTS = [ABSENT, ...SHAPES.map((shape) => ({ here: true, ...shape }))];
