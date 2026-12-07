@@ -116,6 +116,7 @@ export const FAILURE_MUTATIONS = [
   "rollback-never-restores",
   "rollback-keeps-dropped-records",
   "rollback-empties-kept-records",
+  "rollback-empties-written-records",
 ] as const;
 export type Mutation =
   | (typeof MUTATIONS)[number]
@@ -295,6 +296,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       tables: Schema;
       restricted: Truth;
       records: Records;
+      prev?: Records;
     }
     const branches: { when: Truth; next: Next; rollback?: true }[] = [];
     const recreate = (records: Records, before: Schema, after: Schema): Records =>
@@ -399,6 +401,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           next: {
             step: "RolledBack",
             idx: null,
+            prev: source,
             tables: rolled,
             restricted: and(
               not(mode("Off")),
@@ -422,7 +425,11 @@ export function buildDeployMachine(config: DeployMachineConfig) {
                       carry(before, current, source, rolled),
                       (table) => before[table]!.here,
                     )
-                  : carry(before, current, source, rolled),
+                  : config.mutation === "rollback-empties-written-records"
+                    ? dropWhere(carry(before, current, source, rolled), (table) =>
+                        and(before[table]!.here, not(held[table]!.rec)),
+                      )
+                    : carry(before, current, source, rolled),
           },
         });
       }
@@ -456,7 +463,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       records: byTable((table) => flags(["rec", ...SHAPE_KEYS], after.records[table]!)),
       ...(config.emptyRecords
         ? {
-            prev: byTable((table) => emit(held[table]!.rec)),
+            prev: byTable((table) => emit((after.prev ?? held)[table]!.rec)),
             prevStep: at(state, "step"),
           }
         : {}),

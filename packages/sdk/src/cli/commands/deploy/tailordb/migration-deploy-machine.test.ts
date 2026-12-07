@@ -158,6 +158,7 @@ describe("deploy flow machine", () => {
     ["rollback-never-restores", "rollbackRestoresWhatTheRecordsAllow"],
     ["rollback-keeps-dropped-records", "rollbackDropsTheRecordsOfADroppedTable"],
     ["rollback-empties-kept-records", "rollbackKeepsRecordsOfKeptTables"],
+    ["rollback-empties-written-records", "rollbackKeepsRecordsOfKeptTables"],
   ] as const)(
     "%s breaks %s with one table and one migration",
     { timeout: 120_000 },
