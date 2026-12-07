@@ -2,7 +2,7 @@
  * E2E coverage for how far the PGlite test setup matches TailorDB's SQL.
  *
  * The same cases run on a deployed namespace and on PGlite loaded with the
- * kysely-type plugin's `pgliteSchemaPath` script, through both
+ * kysely-type plugin's `pgliteSchemaPath` script and `stubVectorSimilarity`, through both
  * `mockTailordbWithPGlite` and `createKyselyPGlite`. A case TailorDB accepts
  * must read the same types and values on PGlite, and one it rejects must be
  * rejected by the mocks' SQL check, apart from the known gaps listed below.
@@ -19,6 +19,7 @@ import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-
 import { Decimal } from "../src/runtime";
 import { mockTailordbWithPGlite } from "../src/vitest/mocks/tailordb-pglite";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
+import { stubVectorSimilarity } from "../src/vitest/pglite-vector-similarity";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   CASES,
@@ -51,7 +52,10 @@ const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
   priceTimesTwo: DECIMAL_RESULT_SCALE,
   qtyTimesDecimalLiteral: DECIMAL_LITERAL,
   avgQtyTimesDecimalLiteral: DECIMAL_LITERAL,
-  vectorOrderBy: "PGlite has no vector_similarity function",
+  vectorNonVectorField: "the TailorDB test mocks do not know which fields are vector fields",
+  vectorGrouped: "the TailorDB test mocks accept ORDER BY vector_similarity in a grouped query",
+  vectorParameterColumn:
+    "the TailorDB test mocks accept a vector_similarity whose column is not a name",
   castOperator: MOCKS_ACCEPT,
   selectListParameter: MOCKS_ACCEPT,
   orderByAggregate: MOCKS_ACCEPT,
@@ -90,6 +94,7 @@ describe("E2E: SQL parity between PGlite and TailorDB", { concurrent: false }, (
     const pglite = new PGlite();
     try {
       await pglite.exec(schema);
+      await stubVectorSimilarity(pglite);
       return await run(pglite);
     } finally {
       await pglite.close();
