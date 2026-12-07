@@ -1,14 +1,22 @@
 import { describe, expect, test } from "vitest";
 import {
   type ClausePlacement,
+  type RejectedSql,
+  rejectedSqlText,
   type SqlTextContext,
   type SqlValueKind,
   UNSUPPORTED_SQL,
+  type UnsupportedSqlConstruct,
   unsupportedSqlConstruct,
   unsupportedStatementConstruct,
 } from "./tailordb-sql";
 
 const fn = (name: string) => `the \`${name}\` function`;
+
+function statementConstruct(sql: string): string | null {
+  const rejected = unsupportedStatementConstruct(sql, {});
+  return rejected === null ? null : rejectedSqlText(rejected);
+}
 
 const parameters: SqlTextContext = {
   placeholderKind: () => "parameter",
@@ -192,7 +200,7 @@ describe("unsupportedStatementConstruct", () => {
       UNSUPPORTED_SQL.rowValue,
     ],
   ])("reports %j", (sql, construct) => {
-    expect(unsupportedStatementConstruct(sql)).toBe(construct);
+    expect(statementConstruct(sql)).toBe(construct);
   });
 
   test.each([
@@ -209,7 +217,7 @@ describe("unsupportedStatementConstruct", () => {
     'select "id" from "Member" where ("name" > $1 or ("name" = $2 and "id" > $3)) order by "name", "id"',
     'insert into "User" ("id", "name") values ($1, $2), ($3, $4)',
   ])("accepts %j", (sql) => {
-    expect(unsupportedStatementConstruct(sql)).toBeNull();
+    expect(unsupportedStatementConstruct(sql, {})).toBeNull();
   });
 
   test.each([
@@ -218,6 +226,71 @@ describe("unsupportedStatementConstruct", () => {
     'alter table "User" add column "n" numeric(10, 2)',
     'merge into "User" using "Other" on ("Other"."id" = "User"."id") when matched then do nothing',
   ])("does not check %j", (sql) => {
-    expect(unsupportedStatementConstruct(sql)).toBeNull();
+    expect(unsupportedStatementConstruct(sql, {})).toBeNull();
+  });
+});
+
+describe("unsupportedStatementConstruct with allowed SQL", () => {
+  const allowedConstructs: Record<
+    UnsupportedSqlConstruct,
+    [sql: string, whenAllowed: RejectedSql | null]
+  > = {
+    aggregateExpression: ['select sum("qty") / count("qty") as "v" from "Line"', null],
+    asNameParenthesis: ['select "id" from "User" as "u" ("a")', null],
+    case: ['update "User" set "name" = case when "a" = $1 then $2 end', null],
+    cast: ['select "qty"::float8 as "v" from "Line"', null],
+    conflict: [
+      'insert into "User" ("a", "b") values ($1, $2) on conflict ("a", "b") do nothing',
+      null,
+    ],
+    conflictTarget: ['insert into "Line" ("id") values ($1) on conflict do nothing', null],
+    distinct: ['select distinct "name" from "User"', null],
+    isOther: ['select "qty" from "Line" where "flag" is true', null],
+    nulls: ['select "id" from "User" order by "name" desc nulls last', null],
+    orderBy: ['select "grp" from "Line" group by "grp" order by count(*) desc', null],
+    parenthesizedLimit: ['select "id" from "User" limit (1) offset (2)', null],
+    rowValue: ['select "id" from "Member" where ("name", "id") > ($1, $2)', null],
+    scalarParameter: ['select "qty" + $1 as "v" from "Line"', null],
+    subquery: ['select "id" from "User" where "id" in (select "id" from "Admin")', null],
+    union: ['select "id" from "A" union select "id" from "B"', null],
+    untypedLeft: ['select "id" from "User" where $1 is null', null],
+    using: ['select "id" from "A" join "B" using ("id")', null],
+    vector: ['select "id" from "Item" where vector_similarity("body", $1) > 0.5', null],
+    with: ['with "x" as (select "id" from "User") select * from "x"', { construct: "subquery" }],
+  };
+
+  test.each(Object.entries(allowedConstructs))(
+    "lets %j through when allowed",
+    (construct, [sql, whenAllowed]) => {
+      expect(unsupportedStatementConstruct(sql, {})).toEqual({ construct });
+      expect(
+        unsupportedStatementConstruct(sql, { allow: [construct as UnsupportedSqlConstruct] }),
+      ).toEqual(whenAllowed);
+    },
+  );
+
+  test.each([
+    ['select coalesce("a", 0) as "v" from "t"', "coalesce"],
+    ['select COALESCE("a", 0) as "v" from "t"', "coalesce"],
+    ['select coalesce("a", 0) as "v" from "t"', "COALESCE"],
+    ['select "id" from "t" where round("qty", 2) >= $1', "round"],
+  ])("lets %j through when %j is allowed", (sql, name) => {
+    expect(unsupportedStatementConstruct(sql, {})).toEqual({ function: expect.any(String) });
+    expect(unsupportedStatementConstruct(sql, { allowFunctions: [name] })).toBeNull();
+  });
+
+  test.each([
+    ['select "f"("a") as "v" from "t"', { function: "_" }],
+    ['select "id" from "t" as u (a)', { function: "u" }],
+  ])("reports %j with asNameParenthesis allowed", (sql, rejected) => {
+    expect(unsupportedStatementConstruct(sql, { allow: ["asNameParenthesis"] })).toEqual(rejected);
+  });
+
+  test("reports a function that is not allowed", () => {
+    expect(
+      unsupportedStatementConstruct('select lower("a") as "v" from "t"', {
+        allowFunctions: ["coalesce"],
+      }),
+    ).toEqual({ function: "lower" });
   });
 });

@@ -152,6 +152,8 @@ Pass `{ onUnhandled: "error" }` to make an unmatched query fail instead of retur
 
 Every TailorDB mock (`mockTailordb`, `mockTailordbWithPGlite`, `createKyselyMock`, and `createKyselyPGlite`) throws on a `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `WITH` statement that uses SQL TailorDB rejects, as the query would fail at runtime: the constructs the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports, such as `SELECT DISTINCT`, `CASE`, or a subquery. The query reaches neither staged responses nor PGlite, and `executedQueries` does not record it. Other SQL TailorDB rejects still passes the mocks.
 
+If TailorDB has since started accepting one of these, pass the name the error gives to the mock's `allow` option, such as `createKyselyMock({ allow: ["scalarParameter"] })`, or a function's name to `allowFunctions`, such as `mockTailordb({ allowFunctions: ["coalesce"] })`. The rest of the check still runs, so SQL that also uses another construct, such as the subquery in a `WITH` query, needs that one allowed too. The option also lets the code under test send that SQL, and the lint rule still reports it.
+
 #### Real SQL execution with PGlite (`mockTailordbWithPGlite`)
 
 Instead of staging responses, back TailorDB with [`@electric-sql/pglite`](https://pglite.dev/) — an in-memory PostgreSQL (install it as a devDependency) — so the queries a resolver, executor, or workflow job issues through `getDB()` execute against real data. `getDB(namespace)` needs no test-side swap: acquire the mock, and each namespace you list resolves to its PGlite instance.

@@ -56,6 +56,16 @@ describe("mock", () => {
       expect(db.queryObject).toHaveBeenCalledWith('select "id" from "User"');
     });
 
+    test("passes a query whose constructs and functions are allowed", async () => {
+      using db = mockTailordb({ allow: ["distinct"], allowFunctions: ["lower"] });
+      const client = new (globalThis as any).tailordb.Client({});
+      const query = 'select distinct lower("name") as "n" from "User"';
+
+      await client.queryObject(query);
+
+      expect(db.queryObject).toHaveBeenCalledWith(query);
+    });
+
     test("results carry an empty column list so a decimal client can read them", async () => {
       using db = mockTailordb();
       db.onQuery(/FROM items/).returnsRows([{ price: "1.5" }]);

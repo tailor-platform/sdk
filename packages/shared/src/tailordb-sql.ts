@@ -16,12 +16,15 @@ const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "in",
   "into",
   "like",
+  "limit",
   "not",
+  "offset",
   "on",
   "or",
   "returning",
   "select",
   "then",
+  "using",
   "values",
   "when",
   "where",
@@ -55,7 +58,7 @@ const CLAUSE_KEYWORD =
 const CHECKED_STATEMENT = /^[\s(]*(?:select|insert|update|delete|with)\b/i;
 const AGGREGATE_CALL = String.raw`\b(?:${[...AGGREGATE_FUNCTIONS].join("|")})\s*\(`;
 const ORDER_BY_ITEM =
-  /^(?:(?:_|[a-z_]\w*)(?:\s*\.\s*(?:_|[a-z_]\w*))?|vector_similarity\s*\([^()]*\))(?:\s+(?:asc|desc))?$/i;
+  /^(?:(?:_|[a-z_]\w*)(?:\s*\.\s*(?:_|[a-z_]\w*))?|vector_similarity\s*\([^()]*\))(?:\s+(?:asc|desc))?(?:\s+nulls\s+(?:first|last))?$/i;
 const IS_OPERAND = /\bis\s+(?:not\s+)?(\$\d+|\w+|\S)/gi;
 const CONFLICT_WITHOUT_TARGET = /\bon\s+conflict(?!\s*\()/i;
 const ROW_VALUE_FOLLOWER = /\s*(?:[<>=!]|(?:not\s+)?in\b)/iy;
@@ -82,17 +85,30 @@ export const UNSUPPORTED_SQL = {
   vector: "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
   with: "`WITH`",
 };
-const TEXT_CONSTRUCTS: readonly [RegExp, string][] = [
-  [/\bselect\s+distinct\b/i, UNSUPPORTED_SQL.distinct],
-  [/^\s*with\b/i, UNSUPPORTED_SQL.with],
-  [/\bunion\b/i, UNSUPPORTED_SQL.union],
-  [/\(\s*select\b/i, UNSUPPORTED_SQL.subquery],
-  [/\bnulls\s+(first|last)\b/i, UNSUPPORTED_SQL.nulls],
-  [/\bon\s+conflict\s*\([^)]*,/i, UNSUPPORTED_SQL.conflict],
-  [/\bcase\b/i, UNSUPPORTED_SQL.case],
-  [/\busing\b/i, UNSUPPORTED_SQL.using],
-  [/\b(?:limit|offset)\s*\(/i, UNSUPPORTED_SQL.parenthesizedLimit],
-  [/\bas\s+\w*\s+\(/i, UNSUPPORTED_SQL.asNameParenthesis],
+
+export type UnsupportedSqlConstruct = keyof typeof UNSUPPORTED_SQL;
+
+/** What TailorDB rejects in SQL: a construct by its key, or a function by its lowercase name. */
+export type RejectedSql = { construct: UnsupportedSqlConstruct } | { function: string };
+
+/** The SQL to let through the statement check. */
+export interface AllowedSql {
+  allow?: readonly UnsupportedSqlConstruct[];
+  /** Function names, matched in any case. */
+  allowFunctions?: readonly string[];
+}
+
+const TEXT_CONSTRUCTS: readonly [RegExp, UnsupportedSqlConstruct][] = [
+  [/\bselect\s+distinct\b/i, "distinct"],
+  [/^\s*with\b/i, "with"],
+  [/\bunion\b/i, "union"],
+  [/\(\s*select\b/i, "subquery"],
+  [/\bnulls\s+(first|last)\b/i, "nulls"],
+  [/\bon\s+conflict\s*\([^)]*,/i, "conflict"],
+  [/\bcase\b/i, "case"],
+  [/\busing\b/i, "using"],
+  [/\b(?:limit|offset)\s*\(/i, "parenthesizedLimit"],
+  [/\bas\s+\w*\s+\(/i, "asNameParenthesis"],
 ];
 
 /** How the value behind a `$n` placeholder reaches the SQL: a parameter, a literal, or SQL text. */
@@ -128,6 +144,13 @@ export function isAggregateFunction(name: string): boolean {
 
 export function unsupportedSqlMessage(construct: string): string {
   return `TailorDB does not accept ${construct}, so this query fails at runtime.`;
+}
+
+/** The rejected SQL as messages name it. */
+export function rejectedSqlText(rejected: RejectedSql): string {
+  return "function" in rejected
+    ? functionConstruct(rejected.function)
+    : UNSUPPORTED_SQL[rejected.construct];
 }
 
 function blankSql(sql: string): string {
@@ -251,22 +274,47 @@ function isOtherOperand(text: string, context: SqlTextContext): boolean {
   );
 }
 
-function clauseConstruct(text: string, context: SqlTextContext, placed: Clause[]): string | null {
+type Check = readonly [UnsupportedSqlConstruct, () => boolean];
+
+function clauseChecks(text: string, context: SqlTextContext, placed: Clause[]): Check[] {
   const bodies = (placement: ClausePlacement) =>
     placed.flatMap((clause) => (clause.placement === placement ? [clause.body] : []));
-  const orderByItems = bodies("orderBy").flatMap(listItems);
-  if (
-    orderByItems.some((item) => !hasPlaceholder(item, context, "sql") && !ORDER_BY_ITEM.test(item))
-  ) {
-    return UNSUPPORTED_SQL.orderBy;
-  }
   const selectList = bodies("selectList");
-  if (selectList.flatMap(listItems).some(isAggregateInExpression)) {
-    return UNSUPPORTED_SQL.aggregateExpression;
-  }
-  const scalars = [...selectList, ...aggregateArguments(text)];
-  if (scalars.some((body) => hasPlaceholder(body, context, "parameter"))) {
-    return UNSUPPORTED_SQL.scalarParameter;
+  return [
+    [
+      "orderBy",
+      () =>
+        bodies("orderBy")
+          .flatMap(listItems)
+          .some((item) => !hasPlaceholder(item, context, "sql") && !ORDER_BY_ITEM.test(item)),
+    ],
+    ["aggregateExpression", () => selectList.flatMap(listItems).some(isAggregateInExpression)],
+    [
+      "scalarParameter",
+      () =>
+        [...selectList, ...aggregateArguments(text)].some((body) =>
+          hasPlaceholder(body, context, "parameter"),
+        ),
+    ],
+  ];
+}
+
+function hasUntypedLeft(text: string, context: SqlTextContext): boolean {
+  return [...text.matchAll(UNTYPED_LEFT_PATTERN)].some(
+    ([, index = ""]) => context.placeholderKind(Number(index)) === "parameter",
+  );
+}
+
+/** The lowercase name of the first function called that TailorDB rejects and is not allowed. */
+function rejectedFunction(text: string, allowFunctions: readonly string[]): string | null {
+  const allowed = new Set(allowFunctions.map((name) => name.toLowerCase()));
+  for (const match of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
+    const lower = (match[1] ?? "").toLowerCase();
+    // An alias list such as `AS "u" (a)`, which `asNameParenthesis` covers.
+    if (lower === "_" && /\bas\s+$/i.test(text.slice(0, match.index))) continue;
+    if (!SQL_KEYWORDS.has(lower) && !isSupportedFunction(lower) && !allowed.has(lower)) {
+      return lower;
+    }
   }
   return null;
 }
@@ -276,6 +324,10 @@ function hasRowValue(text: string): boolean {
   for (const match of text.matchAll(/\(/g)) {
     let before = match.index - 1;
     while (before >= 0 && /\s/.test(text[before] ?? "")) before--;
+    let nameStart = before;
+    while (nameStart >= 0 && /\w/.test(text[nameStart] ?? "")) nameStart--;
+    const name = text.slice(nameStart + 1, before + 1).toLowerCase();
+    if (name !== "" && !SQL_KEYWORDS.has(name)) continue;
     const close = closingParenthesis(text, match.index);
     ROW_VALUE_FOLLOWER.lastIndex = close + 1;
     const besideOperator = "<>=".includes(text[before] ?? "_") || ROW_VALUE_FOLLOWER.test(text);
@@ -284,24 +336,41 @@ function hasRowValue(text: string): boolean {
   return false;
 }
 
-function blankedConstruct(text: string, context: SqlTextContext): string | null {
-  const construct = TEXT_CONSTRUCTS.find(([pattern]) => pattern.test(text));
-  if (construct !== undefined) return construct[1];
-  for (const [, index = ""] of text.matchAll(UNTYPED_LEFT_PATTERN)) {
-    if (context.placeholderKind(Number(index)) === "parameter") return UNSUPPORTED_SQL.untypedLeft;
-  }
-  const placed = clauses(text, context);
-  if (vectorMisuse(text, context, placed)) return UNSUPPORTED_SQL.vector;
-  for (const [, name = ""] of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
-    if (!SQL_KEYWORDS.has(name.toLowerCase()) && !isSupportedFunction(name)) {
-      return functionConstruct(name);
-    }
-  }
-  if (hasRowValue(text)) return UNSUPPORTED_SQL.rowValue;
-  if (text.includes("::")) return UNSUPPORTED_SQL.cast;
-  if (isOtherOperand(text, context)) return UNSUPPORTED_SQL.isOther;
-  if (CONFLICT_WITHOUT_TARGET.test(text)) return UNSUPPORTED_SQL.conflictTarget;
-  return clauseConstruct(text, context, placed);
+function blankedConstruct(
+  text: string,
+  context: SqlTextContext,
+  allowed: AllowedSql,
+): RejectedSql | null {
+  const firstRejected = (checks: readonly Check[]): RejectedSql | null => {
+    const found = checks.find(
+      ([construct, check]) => !allowed.allow?.includes(construct) && check(),
+    );
+    return found === undefined ? null : { construct: found[0] };
+  };
+  let placed: Clause[] | undefined;
+  const placedClauses = () => (placed ??= clauses(text, context));
+  const rejectedName = () => {
+    const name = rejectedFunction(text, allowed.allowFunctions ?? []);
+    return name === null ? null : { function: name };
+  };
+  return (
+    firstRejected([
+      ...TEXT_CONSTRUCTS.map(([pattern, construct]): Check => [
+        construct,
+        () => pattern.test(text),
+      ]),
+      ["untypedLeft", () => hasUntypedLeft(text, context)],
+      ["vector", () => vectorMisuse(text, context, placedClauses())],
+    ]) ??
+    rejectedName() ??
+    firstRejected([
+      ["rowValue", () => hasRowValue(text)],
+      ["cast", () => text.includes("::")],
+      ["isOther", () => isOtherOperand(text, context)],
+      ["conflictTarget", () => CONFLICT_WITHOUT_TARGET.test(text)],
+      ...clauseChecks(text, context, placedClauses()),
+    ])
+  );
 }
 
 /**
@@ -311,16 +380,21 @@ function blankedConstruct(text: string, context: SqlTextContext): string | null 
  * @returns The construct as messages name it, or `null` when the text has none
  */
 export function unsupportedSqlConstruct(sql: string, context: SqlTextContext): string | null {
-  return blankedConstruct(blankSql(sql), context);
+  const rejected = blankedConstruct(blankSql(sql), context, {});
+  return rejected === null ? null : rejectedSqlText(rejected);
 }
 
 /**
- * The first construct TailorDB rejects in a statement about to run, whose `$n` placeholders are all
+ * The first SQL TailorDB rejects in a statement about to run, whose `$n` placeholders are all
  * parameters. Only `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and `WITH` statements are checked.
  * @param sql - The statement
- * @returns The construct as messages name it, or `null` when the statement has none or is not checked
+ * @param allowed - Constructs and functions to let through
+ * @returns The rejected SQL, or `null` when the statement has none or is not checked
  */
-export function unsupportedStatementConstruct(sql: string): string | null {
+export function unsupportedStatementConstruct(
+  sql: string,
+  allowed: AllowedSql,
+): RejectedSql | null {
   const text = blankSql(sql);
-  return CHECKED_STATEMENT.test(text) ? blankedConstruct(text, STATEMENT) : null;
+  return CHECKED_STATEMENT.test(text) ? blankedConstruct(text, STATEMENT, allowed) : null;
 }

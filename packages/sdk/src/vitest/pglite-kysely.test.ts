@@ -139,6 +139,24 @@ describe("createKyselyPGlite", () => {
     expect(queries).toEqual([]);
   });
 
+  test("runs a query whose constructs and functions are allowed", async () => {
+    const { client, queries } = createStubClient();
+    const db = createKyselyPGlite<Database>(client, {
+      allow: ["distinct"],
+      allowFunctions: ["lower"],
+    });
+
+    await db
+      .selectFrom("User")
+      .select((eb) => eb.fn<string>("lower", ["email"]).as("e"))
+      .distinct()
+      .execute();
+
+    expect(queries.map((query) => query.sql)).toEqual([
+      'select distinct lower("email") as "e" from "User"',
+    ]);
+  });
+
   describe("on PGlite", { timeout: 30_000 }, () => {
     test("runs a query issued while a transaction is open after the transaction commits", async () => {
       const db = createKyselyPGlite<Database>(new PGlite());
