@@ -11,4 +11,4 @@ registries:
 packages:
   - name: zizmorcore/zizmor@v1.33.1
   - name: suzuki-shunsuke/ghalint@v1.6.0
-  - name: bufbuild/buf@v1.75.0
+  - name: bufbuild/buf@v1.76.0
