@@ -411,56 +411,41 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     }
     settle(stepIs("Held"), "Done", false);
 
-    const pick = (leaf: (next: Next) => unknown, keep: unknown): unknown => {
-      let out = keep;
-      for (const branch of branches.toReversed()) {
-        if (branch.when === false) continue;
-        const value = leaf(branch.next);
-        out = branch.when === true ? value : c.choose(branch.when, value, out);
-      }
-      return out;
-    };
-    const pickBool = (get: (next: Next) => Truth, keep: unknown) =>
-      pick((next) => emit(get(next)), keep);
-    const next: Record<string, unknown> = {
-      n: at(state, "n"),
-      cp: at(state, "cp"),
-      maintenance: at(state, "maintenance"),
-      step: pick((n) => n.step, at(state, "step")),
-      idx: pick((n) => (n.idx === null ? at(state, "idx") : n.idx), at(state, "idx")),
-      restricted: pickBool((n) => n.restricted, at(state, "restricted")),
-      fresh: at(state, "fresh"),
+    const flags = (keys: readonly string[], of: Record<string, Truth>) =>
+      Object.fromEntries(keys.map((key) => [key, emit(of[key]!)]));
+    const unchanged = Object.fromEntries(
+      [
+        "n",
+        "cp",
+        "maintenance",
+        "fresh",
+        ...Array.from({ length: N + 1 }, (_, i) => `h${i}`),
+        ...Array.from({ length: N }, (_, i) => `opt${i + 1}`),
+      ].map((key) => [key, at(state, key)]),
+    );
+    const stateAfter = (after: Next): unknown => ({
+      ...unchanged,
+      step: after.step,
+      idx: after.idx === null ? at(state, "idx") : after.idx,
+      restricted: emit(after.restricted),
       tables: Object.fromEntries(
-        TABLES.map((table) => [
-          table,
-          Object.fromEntries(
-            ["here", ...SHAPE_KEYS].map((key) => [
-              key,
-              pickBool(
-                (n) => n.tables[table]![key as ShapeKey | "here"],
-                at(state, "tables", table, key),
-              ),
-            ]),
-          ),
-        ]),
+        TABLES.map((table) => [table, flags(["here", ...SHAPE_KEYS], after.tables[table]!)]),
       ),
       records: Object.fromEntries(
-        TABLES.map((table) => [
-          table,
-          Object.fromEntries(
-            ["rec", ...SHAPE_KEYS].map((key) => [
-              key,
-              pickBool(
-                (n) => n.records[table]![key as ShapeKey | "rec"],
-                at(state, "records", table, key),
-              ),
-            ]),
-          ),
-        ]),
+        TABLES.map((table) => [table, flags(["rec", ...SHAPE_KEYS], after.records[table]!)]),
       ),
-    };
-    for (let i = 0; i <= N; i++) next[`h${i}`] = at(state, `h${i}`);
-    for (let i = 1; i <= N; i++) next[`opt${i}`] = at(state, `opt${i}`);
+    });
+    const next = branches
+      .toReversed()
+      .reduce<unknown>(
+        (otherwise, { when, next: after }) =>
+          when === false
+            ? otherwise
+            : when === true
+              ? stateAfter(after)
+              : c.choose(when, stateAfter(after), otherwise),
+        state,
+      );
     return { state: next } as unknown as c.MachineCommand<DeployState, DeployCommand>;
   };
 
