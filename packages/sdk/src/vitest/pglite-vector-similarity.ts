@@ -10,7 +10,8 @@ import type { PGliteClient } from "./pglite-kysely";
  *
  * The stand-in returns the same score for every row and search value, so it does not rank rows as
  * TailorDB does: do not assert on the order such a query returns, and test vector ranking with E2E
- * tests.
+ * tests. With the stand-in, PGlite also runs some orderings TailorDB rejects, such as by a string
+ * field without `.vector()`, or in a query with `GROUP BY`.
  * @param client - A `PGlite` instance from `@electric-sql/pglite`
  * @returns Resolves once the function exists on the instance
  * @example
