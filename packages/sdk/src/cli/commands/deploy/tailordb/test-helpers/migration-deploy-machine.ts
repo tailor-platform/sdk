@@ -47,24 +47,15 @@ export interface DeployMachineConfig {
 
 const isConst = (value: Truth): value is boolean => typeof value === "boolean";
 
-export const and = (...values: Truth[]): Truth => {
-  let acc = true as Truth;
-  for (const value of values) {
-    if (value === false || acc === false) return false;
-    if (value === true) continue;
-    acc = acc === true ? value : acc.$and(value);
-  }
-  return acc;
-};
-const or = (...values: Truth[]): Truth => {
-  let acc = false as Truth;
-  for (const value of values) {
-    if (value === true || acc === true) return true;
-    if (value === false) continue;
-    acc = acc === false ? value : acc.$or(value);
-  }
-  return acc;
-};
+const join =
+  (absorbing: boolean, op: "$and" | "$or") =>
+  (...values: Truth[]): Truth => {
+    const rest = values.filter((value) => value !== !absorbing);
+    if (rest.includes(absorbing)) return absorbing;
+    return rest.length === 0 ? !absorbing : (rest as Condition[]).reduce((a, b) => a[op](b));
+  };
+export const and = join(false, "$and");
+const or = join(true, "$or");
 const not = (value: Truth): Truth => (isConst(value) ? !value : value.$not());
 export const implies = (a: Truth, b: Truth): Truth => or(not(a), b);
 const iff = (a: Truth, b: Truth): Truth => and(implies(a, b), implies(b, a));
