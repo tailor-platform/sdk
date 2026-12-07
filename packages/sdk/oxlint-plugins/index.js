@@ -3,6 +3,7 @@
 // packages/sdk/.oxlintrc.json `jsPlugins`.
 
 import path from "node:path";
+import { importBoundaries } from "./import-boundaries.js";
 
 function jsdocBlockBefore(sourceCode, node) {
   const comments = sourceCode.getCommentsBefore(node);
@@ -155,62 +156,10 @@ function importedPath(context, spec) {
   return resolved.replaceAll("\\", "/").replace(/\.[cm]?[jt]s$/, "");
 }
 
-// The CLI command a path under the last `src/cli/commands/` belongs to:
-// `deploy` for `src/cli/commands/deploy/label`, `remove` for `src/cli/commands/remove.ts`.
-function commandOf(file) {
-  return /^(?:.*\/)?src\/cli\/commands\/([^/]+?)(?:\.[cm]?[jt]s)?(?:\/|$)/.exec(file)?.[1];
-}
-
-// Visitors calling `check` with the source of each import, re-export, `import()`,
-// and `import("...")` type: a string literal, or `null` or another expression for a
-// local export or a computed `import()`.
-function importSourceVisitors(check) {
-  return {
-    ImportDeclaration: (node) => check(node.source),
-    ExportNamedDeclaration: (node) => check(node.source),
-    ExportAllDeclaration: (node) => check(node.source),
-    ImportExpression: (node) => check(node.source),
-    TSImportType: (node) => check(node.source),
-  };
-}
-
-// The CLI layers, lowest first, keyed by the first segment of a path under
-// `src/cli/` (a directory, or a file's name without its extension). A segment
-// no layer lists belongs to the feature layer.
-const CLI_LAYERS = [
-  {
-    name: "foundation",
-    segments: [
-      "args",
-      "crashreport",
-      "errors",
-      "platform",
-      "process",
-      "telemetry",
-      "ts-hook",
-      "ui",
-    ],
-  },
-  { name: "project", segments: ["bundler", "cache", "config", "services"] },
-  { name: "feature", segments: [] },
-  { name: "command", segments: ["commands"] },
-  { name: "entry point", segments: ["lib", "main"] },
-];
-const FEATURE_LAYER = CLI_LAYERS.findIndex((layer) => layer.name === "feature");
-
-// The layer index and first segment of a path under the last `src/cli/`, or
-// undefined for a path outside it.
-function cliLayerOf(file) {
-  const rest = /^(?:.*\/)?src\/cli\/(.+)$/.exec(file)?.[1];
-  if (rest === undefined) return undefined;
-  const segment = rest.split("/")[0].replace(/\.[cm]?[jt]s$/, "");
-  const listed = CLI_LAYERS.findIndex((layer) => layer.segments.includes(segment));
-  return { index: listed === -1 ? FEATURE_LAYER : listed, segment };
-}
-
 export default {
   meta: { name: "local" },
   rules: {
+    "import-boundaries": importBoundaries,
     // CLI modules must fail through CLIError({ code, ... }) so `--json`
     // output carries a stable code, or through internalError() for SDK
     // invariant violations. A bare `new Error()` surfaces as UNEXPECTED_ERROR.
@@ -803,67 +752,6 @@ export default {
             }
           },
         };
-      },
-    },
-    "no-cross-command-imports": {
-      meta: {
-        type: "problem",
-        docs: {
-          description:
-            "Ban importing a module of a CLI command from outside that command, so commands do not depend on each other.",
-        },
-        messages: {
-          crossCommand:
-            "This import reaches into the `{{command}}` command. Move the code other modules use out of cli/commands/ into cli/{{command}}/.",
-        },
-        schema: [],
-      },
-      create(context) {
-        const ownCommand = commandOf(context.filename.replaceAll("\\", "/"));
-        function check(source) {
-          if (typeof source?.value !== "string") return;
-          const imported = importedPath(context, source.value);
-          const command = imported === undefined ? undefined : commandOf(imported);
-          if (command !== undefined && command !== ownCommand) {
-            context.report({ node: source, messageId: "crossCommand", data: { command } });
-          }
-        }
-        return importSourceVisitors(check);
-      },
-    },
-    "cli-layers": {
-      meta: {
-        type: "problem",
-        docs: {
-          description:
-            "Ban importing a module of a higher CLI layer, so foundation and project-loading code do not depend on features, and features not on commands or entry points.",
-        },
-        messages: {
-          upward:
-            "cli/{{from}} is in the {{fromLayer}} layer and must not import cli/{{to}} from the higher {{toLayer}} layer. Move the code both need into a layer both may import.",
-        },
-        schema: [],
-      },
-      create(context) {
-        const own = cliLayerOf(context.filename.replaceAll("\\", "/"));
-        function check(source) {
-          if (own === undefined || typeof source?.value !== "string") return;
-          const target = cliLayerOf(importedPath(context, source.value) ?? "");
-          if (target === undefined || target.index <= own.index) return;
-          // local/no-cross-command-imports reports imports into cli/commands/.
-          if (target.segment === "commands") return;
-          context.report({
-            node: source,
-            messageId: "upward",
-            data: {
-              from: own.segment,
-              fromLayer: CLI_LAYERS[own.index].name,
-              to: target.segment,
-              toLayer: CLI_LAYERS[target.index].name,
-            },
-          });
-        }
-        return importSourceVisitors(check);
       },
     },
   },

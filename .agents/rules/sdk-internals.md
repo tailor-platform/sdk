@@ -36,7 +36,9 @@ The SDK enforces strict module boundaries to maintain a clean architecture:
    - Performs transform, bundle, apply operations
    - Uses parser module to process user configurations
 
-**Import Restrictions (enforced by oxlint `no-restricted-imports`):**
+**Import Restrictions (declared in the options of the oxlint rule `local/import-boundaries` in `packages/sdk/.oxlintrc.json`; see [Import Boundaries](../../docs/architecture.md#import-boundaries)):**
+
+Change a boundary in that declaration, never in an `overrides` entry: an override's options replace the whole declaration for the files it matches. Restrictions that point an import to the SDK's wrapper (`node:path` to `pathe`, `styleText` to the CLI logger) stay in `no-restricted-imports`.
 
 1. **Configure Module** (`src/configure/**/*.ts`):
    - ❌ Cannot import from `cli` module
@@ -50,8 +52,8 @@ The SDK enforces strict module boundaries to maintain a clean architecture:
 3. **CLI Module** (`src/cli/**/*.ts`):
    - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**
    - Uses parser module to process user configurations
-   - ❌ Cannot import a command's module (`cli/commands/<name>/**`, `cli/commands/<name>.ts`) from outside that command (`local/no-cross-command-imports`; `cli/main.ts`, `cli/lib.ts`, tests, test helpers, and test fixtures are exempt). Put code another module uses in `cli/<name>/`, or in a lower layer when a project or foundation module uses it — see [CLI Command Boundaries](../../docs/architecture.md#cli-command-boundaries)
-   - ❌ Cannot import a module of a higher CLI layer (`local/cli-layers`; tests, test helpers, and test fixtures are exempt) — see [CLI Layers](../../docs/architecture.md#cli-layers) for the layers and the directories in each
+   - ❌ Cannot import a command's module (`cli/commands/<name>/**`, `cli/commands/<name>.ts`) from outside that command (`private` in `local/import-boundaries`; `cli/main.ts`, `cli/lib.ts`, tests, test helpers, and test fixtures are exempt). Put code another module uses in `cli/<name>/`, or in a lower layer when a project or foundation module uses it — see [CLI Command Boundaries](../../docs/architecture.md#cli-command-boundaries)
+   - ❌ Cannot import a module of a higher CLI layer (`layers` in `local/import-boundaries`; tests, test helpers, and test fixtures are exempt) — see [CLI Layers](../../docs/architecture.md#cli-layers) for the layers and the directories in each
 
 4. **Plugin Module** (`src/plugin/**/*.ts`):
    - ❌ Cannot import from `cli` module
@@ -104,7 +106,6 @@ re-exported by `plugin/types.ts`).
 
 - Always use type-only imports for consistency: `import type { Foo } from "..."` or `import { type Foo } from "..."`
 - Prefer inline type imports: `import { type Foo } from "..."`
-- **Special case for `export type`**: Even when `allowTypeImports: true` is configured, `export type` statements will still trigger ESLint errors. In such cases, you may use `eslint-disable` comments for the export line
 
 ## Preventing Bundling Issues with Zod and Type-Only Dependencies
 
