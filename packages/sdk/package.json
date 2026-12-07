@@ -252,6 +252,7 @@
     "@informalsystems/quint": "0.35.0",
     "@tailor-platform/shared": "workspace:^",
     "@tailor-platform/tailor-proto": "workspace:^",
+    "@toiroakr/chisel": "0.4.5",
     "@types/mime-types": "3.0.1",
     "@types/node": "26.6.11",
     "@types/semver": "7.8.0",
