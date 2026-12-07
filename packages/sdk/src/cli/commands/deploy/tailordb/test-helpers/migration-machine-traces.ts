@@ -2,7 +2,6 @@
 import { invariant, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
 import { assertDefined } from "#/utils/assert";
 import {
-  asNode,
   at,
   buildDeployMachine,
   type DeployMachineConfig,
@@ -141,7 +140,7 @@ function seedOf(modelSeed: string, run: number): number {
 export function simulateMachineTraces(count: number, modelSeed: string): ModelTrace[] {
   const machine = buildDeployMachine(MODEL_CONFIG);
   const reachesDone = specifyMachine(machine, {
-    invariants: [invariant<unknown>("neverDone", (state) => at(asNode(state), "step").$ne("Done"))],
+    invariants: [invariant<unknown>("neverDone", (state) => at(state, "step").$ne("Done"))],
   });
   const traces = new Map<string, ModelTrace>();
   for (let run = 0; run < count; run++) {
