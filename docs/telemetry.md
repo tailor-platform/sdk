@@ -196,6 +196,6 @@ in principle — a large backfill widens it arbitrarily.
 | `packages/sdk/src/cli/telemetry/config.ts`      | Parse `OTEL_EXPORTER_OTLP_ENDPOINT` environment variable   |
 | `packages/sdk/src/cli/telemetry/index.ts`       | `initTelemetry()`, `shutdownTelemetry()`, `withSpan()`     |
 | `packages/sdk/src/cli/telemetry/interceptor.ts` | Connect-RPC interceptor for automatic RPC tracing          |
-| `packages/sdk/src/cli/args.ts`                  | Telemetry lifecycle (init in handler, shutdown in finally) |
-| `packages/sdk/src/cli/client.ts`                | Tracing interceptor registration                           |
+| `packages/sdk/src/cli/main.ts`                  | Shutdown in cleanup; init in each traced command's handler |
+| `packages/sdk/src/cli/shared/client.ts`         | Tracing interceptor registration                           |
 | `packages/sdk/src/cli/deploy/`                  | `withSpan()` instrumentation of deploy phases              |
