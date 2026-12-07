@@ -247,7 +247,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@ark/attest": "0.58.1",
+    "@ark/attest": "0.59.3",
     "@electric-sql/pglite": "0.6.1",
     "@informalsystems/quint": "0.35.0",
     "@tailor-platform/shared": "workspace:^",
