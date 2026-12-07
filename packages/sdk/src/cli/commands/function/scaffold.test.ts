@@ -2,12 +2,10 @@ import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { fetchRemoteSchemaSnapshot } from "#/cli/commands/tailordb/migrate/schema-checks";
 import {
-  SCHEMA_SNAPSHOT_VERSION,
-  normalizeSchemaSnapshot,
-  type SchemaSnapshot,
-} from "#/cli/commands/tailordb/migrate/snapshot";
+  SCRIPT_DB_TYPES_FILE_NAME,
+  SCRIPT_SNAPSHOT_FILE_NAME,
+} from "#/cli/function/script-scaffold";
 import { initOperatorClient } from "#/cli/shared/client";
 import { loadConfigFile } from "#/cli/shared/config-loader";
 import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
@@ -18,8 +16,13 @@ import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
 import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
+import {
+  SCHEMA_SNAPSHOT_VERSION,
+  normalizeSchemaSnapshot,
+  type SchemaSnapshot,
+} from "#/cli/tailordb/migrate/snapshot";
 import { scaffoldCommand } from "./scaffold";
-import { SCRIPT_DB_TYPES_FILE_NAME, SCRIPT_SNAPSHOT_FILE_NAME } from "./script-scaffold";
 import { functionCommand } from "./index";
 
 vi.mock("#/cli/shared/config-loader", () => ({
@@ -39,7 +42,7 @@ vi.mock("#/cli/shared/tailordb-namespaces", () => ({
   loadTailorDBNamespaces: vi.fn(),
 }));
 
-vi.mock("#/cli/commands/tailordb/migrate/schema-checks", async (importActual) => {
+vi.mock("#/cli/tailordb/migrate/schema-checks", async (importActual) => {
   const actual = await importActual<object>();
   return { ...actual, fetchRemoteSchemaSnapshot: vi.fn() };
 });

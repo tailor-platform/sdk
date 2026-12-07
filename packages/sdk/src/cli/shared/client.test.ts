@@ -1582,7 +1582,7 @@ describe("retryInterceptor", () => {
       "CreateFunctionRegistry", // client-streaming: bypasses the retry loop
     ]);
 
-    const used = clientMethodsCalledIn("../commands/deploy")
+    const used = clientMethodsCalledIn("../deploy")
       .map(({ name }) => name)
       .filter((name) => name.startsWith("Create"));
 

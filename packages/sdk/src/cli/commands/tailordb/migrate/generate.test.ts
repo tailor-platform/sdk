@@ -8,12 +8,23 @@ import { canPrompt, prompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import {
+  analyzeMigrationScriptSource,
+  countUnresolvedTodos,
+} from "#/cli/tailordb/migrate/script-form";
+import {
+  getNextMigrationNumber,
+  loadDiff,
+  reconstructSnapshotFromMigrations,
+} from "#/cli/tailordb/migrate/snapshot";
+import {
+  parsedType,
+  snapshotType,
+  writeInitialSchema,
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { generate, generateCommand } from "./generate";
-import { analyzeMigrationScriptSource, countUnresolvedTodos } from "./script-form";
-import { getNextMigrationNumber, loadDiff, reconstructSnapshotFromMigrations } from "./snapshot";
-import { parsedType, snapshotType, writeInitialSchema } from "./test-helpers/schema-fixtures";
 import type { MigrateGenerateResult } from "#/cli/lib";
-import type * as SnapshotModule from "./snapshot";
+import type * as SnapshotModule from "#/cli/tailordb/migrate/snapshot";
 
 interface TestNamespace {
   namespace: string;
@@ -36,7 +47,7 @@ vi.mock("#/cli/shared/prompt", () => ({
 }));
 
 // A real history reaching 9999 takes too long to write in a unit test.
-vi.mock("./snapshot", async (importOriginal) => {
+vi.mock("#/cli/tailordb/migrate/snapshot", async (importOriginal) => {
   const actual = await importOriginal<typeof SnapshotModule>();
   return { ...actual, getNextMigrationNumber: vi.fn(actual.getNextMigrationNumber) };
 });

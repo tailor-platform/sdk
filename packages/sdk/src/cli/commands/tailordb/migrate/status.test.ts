@@ -11,14 +11,14 @@ import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
-import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "./diff-calculator";
-import { statusCommand } from "./status";
-import { migrationDbConfig } from "./test-helpers/migration-config";
+import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   writeDiff,
   writeInitialSchema,
   writeRebaselineMarker,
-} from "./test-helpers/schema-fixtures";
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { statusCommand } from "./status";
+import { migrationDbConfig } from "./test-helpers/migration-config";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",

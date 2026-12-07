@@ -1,7 +1,7 @@
 # Adding a Deploy-Managed Resource Type
 
-`PlannedDeployment` (`cli/commands/deploy/apply-phases.ts`) names the plan kinds `deploy`
-manages, and `ManagedResourceType` (`cli/commands/deploy/managed-resource-type.ts`) names the
+`PlannedDeployment` (`cli/deploy/apply-phases.ts`) names the plan kinds `deploy`
+manages, and `ManagedResourceType` (`cli/deploy/managed-resource-type.ts`) names the
 resource types their change sets hold. A new change set or plan kind needs an entry in each
 consumer below; the guard named with it fails while one is missing.
 

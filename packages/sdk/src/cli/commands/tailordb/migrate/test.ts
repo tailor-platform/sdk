@@ -1,6 +1,5 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { ttlArg, ttlLimit } from "#/cli/commands/workspace/age";
 import {
   deploymentArgs,
   durationArg,
@@ -14,23 +13,24 @@ import { CLIError, formatCommandHint } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { parseOptions } from "#/cli/shared/parse-options";
 import { assertWritable } from "#/cli/shared/readonly-guard";
-import { assertDefined } from "#/utils/assert";
 import {
   assertCloneTargetRegion,
   assertTargetWorkspaceDiffers,
   createMigrationTestDependencies,
-} from "./test-runtime";
+} from "#/cli/tailordb/migrate/test-runtime";
+import { ttlArg, ttlLimit } from "#/cli/workspace/age";
+import { assertDefined } from "#/utils/assert";
 import type {
   MigrationTestDependencies,
   MigrationTestOptions,
   MigrationTestResult,
-} from "./test-types";
+} from "#/cli/tailordb/migrate/test-types";
 export type {
   MigrationTestDependencies,
   MigrationTestOptions,
   MigrationTestResult,
   PreparedMigrationTest,
-} from "./test-types";
+} from "#/cli/tailordb/migrate/test-types";
 
 const DEFAULT_WORKSPACE_TTL = "24h";
 

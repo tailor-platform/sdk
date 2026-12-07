@@ -46,10 +46,16 @@ const sdkSourceAliases = Object.entries(packageJson.exports)
 const e2eHelperTestIncludes = ["e2e/cli.test.ts"];
 
 // Shared with the "integration" project definition below.
-const integrationTestIncludes = [
-  "src/cli/commands/deploy/__test_fixtures__/**/*.test.ts",
-  "src/plugin/compat.test.ts",
-];
+const integrationTestIncludes = ["src/cli/deploy/__test_fixtures__/**/*.test.ts"];
+
+const unmatchedIntegrationIncludes = integrationTestIncludes.filter(
+  (pattern) => globSync(pattern, { cwd: import.meta.dirname }).length === 0,
+);
+if (unmatchedIntegrationIncludes.length > 0) {
+  throw new Error(
+    `integrationTestIncludes matches no file: ${unmatchedIntegrationIncludes.join(", ")}`,
+  );
+}
 
 // Tests whose behavior differs on Windows get their own project ("unit-windows",
 // which the `unit*` glob still picks up on Linux) that the Windows CI job runs

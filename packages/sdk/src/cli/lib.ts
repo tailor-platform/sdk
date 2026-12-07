@@ -25,10 +25,10 @@ export {
   loadEnvFilesFromArgv,
   type CommonArgsType,
 } from "./shared/args";
-export { deploy, deploy as apply } from "./commands/deploy/deploy";
-export type { DeployOptions, DeployOptions as ApplyOptions } from "./commands/deploy/deploy";
-export type { BundledScripts } from "./commands/deploy/function-registry";
-export { ensureConfigId } from "./commands/deploy/config-id-injector";
+export { deploy, deploy as apply } from "./deploy/deploy";
+export type { DeployOptions, DeployOptions as ApplyOptions } from "./deploy/deploy";
+export type { BundledScripts } from "./deploy/function-registry";
+export { ensureConfigId } from "./deploy/config-id-injector";
 export {
   TAILOR_LOCK_FILENAME,
   TAILOR_LOCK_VERSION,
@@ -50,13 +50,13 @@ export {
   type PlanAppIdsParams,
   type RemoveAdoptedConfigIdsResult,
   type ResolveAppIdParams,
-} from "./commands/deploy/app-id-lock";
+} from "./deploy/app-id-lock";
 export { generate } from "./commands/generate/service";
 export type { GenerateOptions } from "./commands/generate/options";
 export { listProfileInfos } from "./commands/profile/list";
 export { createProfile, type CreateProfileOptions } from "./commands/profile/create";
 export { listLoggedInUsers } from "./commands/user/list";
-export type { ProfileInfo } from "./commands/profile/types";
+export type { ProfileInfo } from "./profile/types";
 export {
   loadConfig,
   loadConfigFile,
@@ -78,7 +78,7 @@ export {
 export {
   deployStaticWebsite,
   type DeployResult as StaticWebsiteDeployResult,
-} from "./commands/staticwebsite/deploy";
+} from "./staticwebsite/deploy";
 export { assertWritable } from "./shared/readonly-guard";
 export { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
 export { relationKindByType } from "#/parser/service/tailordb/relation";
@@ -118,16 +118,12 @@ export type {
   Relation,
   SourceRef,
 } from "./analysis/graph";
-export { createWorkspace, type CreateWorkspaceOptions } from "./commands/workspace/create";
-export {
-  listWorkspaces,
-  listWorkspacesOfUser,
-  type ListWorkspacesOptions,
-} from "./commands/workspace/list";
+export { createWorkspace, type CreateWorkspaceOptions } from "./workspace/create";
+export { listWorkspaces, listWorkspacesOfUser, type ListWorkspacesOptions } from "./workspace/list";
 export { deleteWorkspace, type DeleteWorkspaceOptions } from "./commands/workspace/delete";
 export { getWorkspace, type GetWorkspaceOptions } from "./commands/workspace/get";
 export { restoreWorkspace, type RestoreWorkspaceOptions } from "./commands/workspace/restore";
-export type { WorkspaceInfo, WorkspaceDetails } from "./commands/workspace/transform";
+export type { WorkspaceInfo, WorkspaceDetails } from "./workspace/transform";
 export { listUsers, type ListUsersOptions } from "./commands/workspace/user/list";
 export { inviteUser, type InviteUserOptions } from "./commands/workspace/user/invite";
 export { updateUser, type UpdateUserOptions } from "./commands/workspace/user/update";
@@ -142,11 +138,7 @@ export type { AppInfo, AppHealthInfo } from "./commands/workspace/app/transform"
 export { getFunctionRegistry, type GetFunctionRegistryOptions } from "./commands/function/get";
 export { runFunctionWatch, type RunFunctionWatchOptions } from "./commands/function/run-watch";
 export { settleCredentialRefreshes } from "./shared/context";
-export type {
-  FunctionRunRecord,
-  FunctionRunWatch,
-  FunctionRunWatchEvent,
-} from "./commands/function/watch";
+export type { FunctionRunRecord, FunctionRunWatch, FunctionRunWatchEvent } from "./function/watch";
 export {
   listFunctionRegistries,
   type ListFunctionRegistriesOptions,
@@ -166,14 +158,14 @@ export { getOAuth2Client, type GetOAuth2ClientOptions } from "./commands/oauth2c
 export { listOAuth2Clients, type ListOAuth2ClientsOptions } from "./commands/oauth2client/list";
 export type { OAuth2ClientInfo, OAuth2ClientCredentials } from "./commands/oauth2client/transform";
 export { listWorkflows, type ListWorkflowsOptions } from "./commands/workflow/list";
-export { getWorkflow, type GetWorkflowTypedOptions } from "./commands/workflow/get";
+export { getWorkflow, type GetWorkflowTypedOptions } from "./workflow/get";
 export type { MachineUserName } from "@tailor-platform/sdk";
 export {
   startWorkflow,
   type StartWorkflowTypedOptions,
   type StartWorkflowResultWithWait,
   type WaitOptions,
-} from "./commands/workflow/start";
+} from "./workflow/start";
 export {
   listWorkflowExecutions,
   getWorkflowExecution,
@@ -181,9 +173,9 @@ export {
   type GetWorkflowExecutionOptions,
   type GetWorkflowExecutionResult,
   type WorkflowExecutionWaitInfo,
-} from "./commands/workflow/executions";
+} from "./workflow/executions";
 export { waitWorkflowExecution, type WorkflowWaitOutput } from "./commands/workflow/wait";
-export type { WaitWorkflowExecutionOptions, WorkflowWaitResult } from "./commands/workflow/waiter";
+export type { WaitWorkflowExecutionOptions, WorkflowWaitResult } from "./workflow/waiter";
 export {
   resumeWorkflow,
   type ResumeWorkflowOptions,
@@ -196,7 +188,7 @@ export type {
   WorkflowJobExecutionInfo,
   WorkflowJobExecutionKindInfo,
   WorkflowJobExecutionPositionInfo,
-} from "./commands/workflow/transform";
+} from "./workflow/transform";
 export type { FunctionLogEntryInfo } from "./shared/function-execution";
 export {
   triggerExecutor,
@@ -262,18 +254,18 @@ export {
   getLatestMigrationNumber,
   getMigrationFiles,
   compareLocalTypesWithSnapshot,
-} from "./commands/tailordb/migrate/snapshot";
+} from "./tailordb/migrate/snapshot";
 export {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,
-} from "./commands/tailordb/migrate/config";
+} from "./tailordb/migrate/config";
 export {
   hasChanges,
   formatMigrationDiff,
   formatDiffSummary,
   type MigrationDiff,
   type BreakingChangeInfo,
-} from "./commands/tailordb/migrate/diff-calculator";
+} from "./tailordb/migrate/diff-calculator";
 export {
   SCHEMA_FILE_NAME,
   DIFF_FILE_NAME,
@@ -289,8 +281,8 @@ export {
   type NormalizedSchemaSnapshot,
   type TailorDBSnapshotType,
   type SnapshotFieldConfig,
-} from "./commands/tailordb/migrate/snapshot";
-export { MIGRATION_LABEL_KEY } from "./commands/tailordb/migrate/types";
+} from "./tailordb/migrate/snapshot";
+export { MIGRATION_LABEL_KEY } from "./tailordb/migrate/types";
 
 // Seed exports
 export {
@@ -312,12 +304,12 @@ export {
   type SeedBundleBuildOptions,
   type SeedBundleResult,
   type SeedDumpBundleResult,
-} from "./commands/generate/seed/bundler";
+} from "./generate/seed/bundler";
 export { buildOptionsOf } from "./shared/build-options";
 export {
   bundleMigrationScriptOfAnyForm as bundleMigrationScript,
   type MigrationBundleResult,
-} from "./commands/tailordb/migrate/bundler";
+} from "./tailordb/migrate/bundler";
 export {
   executeScript,
   waitForExecution,

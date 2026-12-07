@@ -1,10 +1,10 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { waitForCloneApplicationData } from "#/cli/commands/tailordb/migrate/test-runtime";
 import { initOperatorClient } from "#/cli/shared/client";
 import { defineAppCommand } from "#/cli/shared/command";
 import { loadAccessToken } from "#/cli/shared/context";
 import { logger } from "#/cli/shared/logger";
+import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
 import {
   cloneWorkspaceArgs,
   formatElapsed,

@@ -1,6 +1,6 @@
 import * as path from "pathe";
-import { generatePluginExecutorFiles } from "#/cli/commands/generate/plugin-executor-generator";
-import { generatePluginTableFiles } from "#/cli/commands/generate/plugin-table-generator";
+import { generatePluginExecutorFiles } from "#/cli/generate/plugin-executor-generator";
+import { generatePluginTableFiles } from "#/cli/generate/plugin-table-generator";
 import { bundleAuthHooks } from "#/cli/services/auth/bundler";
 import { createAuthService, type AuthService } from "#/cli/services/auth/service";
 import { bundleExecutors } from "#/cli/services/executor/bundler";
@@ -81,7 +81,7 @@ import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
 import { readSecretEntry } from "#/utils/secret-entry";
 import { getScopedWaitPoints } from "#/utils/wait-point-registry";
 import type { BundleCache } from "#/cli/cache/bundle-cache";
-import type { BundledScripts } from "#/cli/commands/deploy/function-registry-types";
+import type { BundledScripts } from "#/cli/deploy/function-registry-types";
 import type { FunctionBundleSettings } from "#/cli/services/function-bundle";
 import type { SdkBuilderAnnotationCache } from "#/cli/shared/sdk-builder-pure-plugin";
 import type { TailorDBServiceInput } from "#/configure/services/tailordb/types";

@@ -6,19 +6,22 @@
 
 import * as fs from "node:fs/promises";
 import {
+  DECIMAL_MIGRATION_FILE_VERSION,
+  SCHEMA_SNAPSHOT_VERSION,
+} from "#/cli/tailordb/migrate/diff-calculator";
+import { buildPreMigrationSnapshot } from "#/cli/tailordb/migrate/pre-migration-schema";
+import { getMigrationFilePath } from "#/cli/tailordb/migrate/snapshot";
+import {
   dropUnresolvableReferences,
   generatePgliteSchemaModule,
   type DDLTableConfig,
 } from "#/utils/tailordb-ddl";
 import { writeDbTypesFile } from "./db-types-generator";
-import { DECIMAL_MIGRATION_FILE_VERSION, SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
-import { buildPreMigrationSnapshot } from "./pre-migration-schema";
-import { getMigrationFilePath } from "./snapshot";
+import type { MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
+import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
+import type { SchemaSnapshot, TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot-types";
 import type { EffectiveDateDefault } from "#/runtime/types";
 import type { ColumnTypeOptions } from "#/utils/field-column-type";
-import type { MigrationDiff } from "./diff-calculator";
-import type { ExpandContractPlan } from "./expand-contract";
-import type { SchemaSnapshot, TailorDBSnapshotType } from "./snapshot-types";
 
 function toDDLTable(table: TailorDBSnapshotType): DDLTableConfig {
   return { name: table.name, fields: table.fields, indexes: table.indexes };

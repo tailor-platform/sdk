@@ -12,16 +12,16 @@ import { logger } from "#/cli/shared/logger";
 import { profileNameSchema } from "#/cli/shared/profile-name";
 import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
-import ml from "#/utils/multiline";
-import { ageArg, parseAge } from "./age";
-import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "./expiry";
-import { removeProfilesForWorkspaces } from "./profile-cleanup";
+import { ageArg, parseAge } from "#/cli/workspace/age";
+import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "#/cli/workspace/expiry";
 import {
   workspaceDisplayName,
   workspaceInfosWithFolderNames,
   workspaceNameTransformer,
   type WorkspaceInfo,
-} from "./transform";
+} from "#/cli/workspace/transform";
+import ml from "#/utils/multiline";
+import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import type { Workspace } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
 // "" (an unset CI secret) is kept distinct from an omitted option so the run can refuse it

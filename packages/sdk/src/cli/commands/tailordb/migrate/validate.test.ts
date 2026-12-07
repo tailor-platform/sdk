@@ -8,17 +8,17 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import {
-  bundleMigrationScript,
-  bundleMigrationSteps,
-  bundleSingleStepMigration,
-} from "#/cli/commands/tailordb/migrate/bundler";
 import { initOperatorClient } from "#/cli/shared/client";
 import { loadConfigFile } from "#/cli/shared/config-loader";
 import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import {
+  bundleMigrationScript,
+  bundleMigrationSteps,
+  bundleSingleStepMigration,
+} from "#/cli/tailordb/migrate/bundler";
 import {
   parsedType,
   remoteType,
@@ -27,7 +27,7 @@ import {
   writeDiff,
   writeInitialSchema,
   writeRebaselineMarker,
-} from "./test-helpers/schema-fixtures";
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { validateCommand } from "./validate";
 import type { CLIError } from "#/cli/shared/errors";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -65,7 +65,7 @@ vi.mock("#/cli/shared/client", async (importOriginal) => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/commands/tailordb/migrate/bundler", () => ({
+vi.mock("#/cli/tailordb/migrate/bundler", () => ({
   bundleMigrationScript: vi.fn(async () => ({ bundledCode: "" })),
   bundleMigrationSteps: vi.fn(async () => ({ bundledCode: "" })),
   bundleSingleStepMigration: vi.fn(async () => ({ bundledCode: "" })),

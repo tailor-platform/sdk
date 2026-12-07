@@ -23,7 +23,7 @@ import {
   mockOperatorClient,
   type OperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
-import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
+import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
 import type { RunResult } from "@politty/zod";
 

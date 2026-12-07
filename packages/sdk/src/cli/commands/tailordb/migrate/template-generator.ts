@@ -11,13 +11,6 @@
 
 import * as fs from "node:fs/promises";
 import { CLIError } from "#/cli/shared/errors";
-import { columnTypeClientOptions, type ColumnTypeOptions } from "#/utils/field-column-type";
-import {
-  collectForeignKeyReferences,
-  collectForeignKeyTargets,
-  type ForeignKeyTargetField,
-} from "#/utils/foreign-key-targets";
-import { isMigrationStepName } from "#/utils/migration-steps";
 import {
   addsForeignKey,
   becomesRequired,
@@ -26,22 +19,28 @@ import {
   generateUniqueDedupeScript,
   scaffoldFieldChange,
   UNIQUE_ADDED_REASON,
-} from "./field-change-rules";
+} from "#/cli/tailordb/migrate/field-change-rules";
 import {
   formatFieldShape,
   isSingleValueToArrayChange,
   narrowsDecimalScale,
-} from "./field-type-change";
-import { collectNestedMemberChanges } from "./nested-members";
-import { writeMigrationTypeFiles } from "./pglite-schema-generator";
+} from "#/cli/tailordb/migrate/field-type-change";
+import { collectNestedMemberChanges } from "#/cli/tailordb/migrate/nested-members";
 import {
   getMigrationDirPath,
   getMigrationFilePath,
   isBreakingIndexChange,
   type SchemaSnapshot,
-} from "./snapshot";
-import { collectBreakingNestedMemberChanges } from "./snapshot-comparison";
-import type { EffectiveDateDefault } from "#/runtime/types";
+} from "#/cli/tailordb/migrate/snapshot";
+import { collectBreakingNestedMemberChanges } from "#/cli/tailordb/migrate/snapshot-comparison";
+import { columnTypeClientOptions, type ColumnTypeOptions } from "#/utils/field-column-type";
+import {
+  collectForeignKeyReferences,
+  collectForeignKeyTargets,
+  type ForeignKeyTargetField,
+} from "#/utils/foreign-key-targets";
+import { isMigrationStepName } from "#/utils/migration-steps";
+import { writeMigrationTypeFiles } from "./pglite-schema-generator";
 import type {
   MigrationDiff,
   BreakingChangeInfo,
@@ -49,9 +48,10 @@ import type {
   FieldModifiedChange,
   FieldRenamedChange,
   TableRenamedChange,
-} from "./diff-calculator";
-import type { ExpandContractPlan } from "./expand-contract";
-import type { MigrationScriptForm } from "./script-form";
+} from "#/cli/tailordb/migrate/diff-calculator";
+import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
+import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
+import type { EffectiveDateDefault } from "#/runtime/types";
 
 /**
  * Check if a file exists

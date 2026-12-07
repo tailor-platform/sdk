@@ -14,7 +14,7 @@ import { buildStartContext } from "#/cli/shared/start-context";
 import { createTsconfigLookupCache } from "#/cli/shared/tsconfig-paths-plugin";
 import { assertUniqueDefinitionNames } from "#/cli/shared/validation-errors";
 import { workflowRunJobFunctionName } from "#/cli/shared/workflow-run-labels";
-import type { FunctionRunTarget } from "../function/run-function";
+import type { FunctionRunTarget } from "#/cli/function/run-function";
 
 interface BundleWorkflowRunJobsParams {
   /** File and application config of the run */

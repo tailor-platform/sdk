@@ -1,27 +1,27 @@
 ---
 paths:
-  - "packages/sdk/src/cli/commands/deploy/apply-phases.ts"
-  - "packages/sdk/src/cli/commands/deploy/apply-phases.test.ts"
-  - "packages/sdk/src/cli/commands/deploy/managed-resource-type.ts"
-  - "packages/sdk/src/cli/commands/deploy/test-helpers/plan-results.ts"
+  - "packages/sdk/src/cli/deploy/apply-phases.ts"
+  - "packages/sdk/src/cli/deploy/apply-phases.test.ts"
+  - "packages/sdk/src/cli/deploy/managed-resource-type.ts"
+  - "packages/sdk/src/cli/deploy/test-helpers/plan-results.ts"
   - "packages/sdk/src/cli/commands/remove.ts"
   - "packages/sdk/src/cli/commands/remove.test.ts"
-  - "packages/sdk/src/cli/commands/deploy/deploy.ts"
-  - "packages/sdk/src/cli/commands/deploy/deploy.test.ts"
-  - "packages/sdk/src/cli/commands/deploy/plan-report.ts"
-  - "packages/sdk/src/cli/commands/deploy/validate-plan.ts"
-  - "packages/sdk/src/cli/commands/deploy/validate-plan.test.ts"
-  - "packages/sdk/src/cli/commands/deploy/managed-resources.ts"
-  - "packages/sdk/src/cli/commands/deploy/managed-resources.test.ts"
-  - "packages/sdk/src/cli/commands/deploy/resources-in-use.ts"
-  - "packages/sdk/src/cli/commands/deploy/label-refresh.test.ts"
-  - "packages/sdk/src/cli/commands/deploy/drift-check-coverage.test.ts"
+  - "packages/sdk/src/cli/deploy/deploy.ts"
+  - "packages/sdk/src/cli/deploy/deploy.test.ts"
+  - "packages/sdk/src/cli/deploy/plan-report.ts"
+  - "packages/sdk/src/cli/deploy/validate-plan.ts"
+  - "packages/sdk/src/cli/deploy/validate-plan.test.ts"
+  - "packages/sdk/src/cli/deploy/managed-resources.ts"
+  - "packages/sdk/src/cli/deploy/managed-resources.test.ts"
+  - "packages/sdk/src/cli/deploy/resources-in-use.ts"
+  - "packages/sdk/src/cli/deploy/label-refresh.test.ts"
+  - "packages/sdk/src/cli/deploy/drift-check-coverage.test.ts"
 ---
 
 # Adding a Deploy-Managed Resource Type
 
-`PlannedDeployment` (`cli/commands/deploy/apply-phases.ts`) names the plan kinds `deploy`
-manages, and `ManagedResourceType` (`cli/commands/deploy/managed-resource-type.ts`) names the
+`PlannedDeployment` (`cli/deploy/apply-phases.ts`) names the plan kinds `deploy`
+manages, and `ManagedResourceType` (`cli/deploy/managed-resource-type.ts`) names the
 resource types their change sets hold. A new change set or plan kind needs an entry in each
 consumer below; the guard named with it fails while one is missing.
 

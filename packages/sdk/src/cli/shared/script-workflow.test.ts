@@ -11,7 +11,7 @@ import {
   sdkManagedLabelValue,
   sdkNameLabelKey,
   writeMetadataLabelsDirect,
-} from "#/cli/commands/deploy/label";
+} from "#/cli/deploy/label";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { logger } from "./logger";
@@ -33,7 +33,7 @@ vi.mock(import("#/cli/shared/logger"), async (importOriginal) => {
   return { ...actual, logger: logger as unknown as typeof actual.logger };
 });
 
-vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
+vi.mock("#/cli/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),
   writeMetadataLabelsDirect: vi.fn(),
 }));

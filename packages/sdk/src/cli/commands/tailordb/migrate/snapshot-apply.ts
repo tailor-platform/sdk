@@ -6,8 +6,8 @@ import {
   generateAllTypeManifestsFromSnapshot,
   protoGqlPermission,
   type GenerateAllManifestsOptions,
-} from "./snapshot-manifest";
-import type { SchemaSnapshot } from "./snapshot-types";
+} from "#/cli/tailordb/migrate/snapshot-manifest";
+import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
 import type { TailorDBType as ProtoTailorDBType } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
 type RemoteGqlPermission = Awaited<

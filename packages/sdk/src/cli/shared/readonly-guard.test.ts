@@ -70,7 +70,6 @@ const READ_OR_LOCAL_COMMAND_PATHS = new Set([
   // because it runs under a machine user via `execScript` whose own
   // permissions gate any application-data effects.
   "function/index.ts",
-  "function/bundle.ts",
   "function/get.ts",
   "function/list.ts",
   "function/logs.ts",

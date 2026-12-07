@@ -545,6 +545,25 @@
       }
     },
     {
+      "files": ["src/**/*.ts"],
+      "rules": {
+        "local/no-cross-command-imports": "error"
+      }
+    },
+    {
+      "files": [
+        "src/cli/main.ts",
+        "src/cli/lib.ts",
+        "src/**/*.test.ts",
+        "src/**/*.test-d.ts",
+        "src/**/test-helpers/**",
+        "src/**/__test_fixtures__/**"
+      ],
+      "rules": {
+        "local/no-cross-command-imports": "off"
+      }
+    },
+    {
       "files": ["**/*.test.ts"],
       "rules": {
         "no-restricted-imports": "off",

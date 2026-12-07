@@ -10,7 +10,7 @@ import {
 } from "#/cli/shared/context";
 import { CLIError, profileNotFoundError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
-import type { ProfileInfo } from "./types";
+import type { ProfileInfo } from "#/cli/profile/types";
 
 export const updateCommand = defineAppCommand({
   name: "update",

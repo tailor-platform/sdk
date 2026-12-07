@@ -4,7 +4,7 @@ import { readPlatformConfig } from "#/cli/shared/context";
 import { logger } from "#/cli/shared/logger";
 import { assertDefined } from "#/utils/assert";
 import ml from "#/utils/multiline";
-import type { ProfileInfo } from "./types";
+import type { ProfileInfo } from "#/cli/profile/types";
 
 /**
  * Read every profile of the platform configuration.

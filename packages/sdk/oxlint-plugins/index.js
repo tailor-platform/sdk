@@ -145,6 +145,22 @@ function resolveVariable(context, node, name) {
   return undefined;
 }
 
+// The path a `#/` or relative import specifier names, without its extension:
+// `src/...` for `#/`, absolute for a relative one, undefined for a package.
+function importedPath(context, spec) {
+  let resolved;
+  if (spec.startsWith("#/")) resolved = `src/${spec.slice(2)}`;
+  else if (spec.startsWith(".")) resolved = path.resolve(path.dirname(context.filename), spec);
+  else return undefined;
+  return resolved.replaceAll("\\", "/").replace(/\.[cm]?[jt]s$/, "");
+}
+
+// The CLI command a path under the last `src/cli/commands/` belongs to:
+// `deploy` for `src/cli/commands/deploy/label`, `remove` for `src/cli/commands/remove.ts`.
+function commandOf(file) {
+  return /^(?:.*\/)?src\/cli\/commands\/([^/]+?)(?:\.[cm]?[jt]s)?(?:\/|$)/.exec(file)?.[1];
+}
+
 export default {
   meta: { name: "local" },
   rules: {
@@ -632,13 +648,11 @@ export default {
             : undefined;
         }
         function isLoggerModule(spec) {
-          let resolved;
-          if (spec.startsWith("#/")) resolved = `src/${spec.slice(2)}`;
-          else if (spec.startsWith("."))
-            resolved = path.resolve(path.dirname(context.filename), spec);
-          else return false;
-          const normalized = resolved.replaceAll("\\", "/").replace(/\.[cm]?[jt]s$/, "");
-          return normalized === loggerModule || normalized.endsWith(`/${loggerModule}`);
+          const imported = importedPath(context, spec);
+          return (
+            imported !== undefined &&
+            (imported === loggerModule || imported.endsWith(`/${loggerModule}`))
+          );
         }
         return {
           CallExpression(node) {
@@ -741,6 +755,38 @@ export default {
               context.report({ node, messageId: "mkdtemp" });
             }
           },
+        };
+      },
+    },
+    "no-cross-command-imports": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban importing a module of a CLI command from outside that command, so commands do not depend on each other.",
+        },
+        messages: {
+          crossCommand:
+            "This import reaches into the `{{command}}` command. Move the code other modules use out of cli/commands/ into cli/{{command}}/.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const ownCommand = commandOf(context.filename.replaceAll("\\", "/"));
+        function check(source) {
+          if (typeof source?.value !== "string") return;
+          const imported = importedPath(context, source.value);
+          const command = imported === undefined ? undefined : commandOf(imported);
+          if (command !== undefined && command !== ownCommand) {
+            context.report({ node: source, messageId: "crossCommand", data: { command } });
+          }
+        }
+        return {
+          ImportDeclaration: (node) => check(node.source),
+          ExportNamedDeclaration: (node) => check(node.source),
+          ExportAllDeclaration: (node) => check(node.source),
+          ImportExpression: (node) => check(node.source),
+          TSImportType: (node) => check(node.source),
         };
       },
     },

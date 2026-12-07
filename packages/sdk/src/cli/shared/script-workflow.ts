@@ -13,7 +13,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { applicationOwner, type DeployOwner } from "#/cli/commands/deploy/label";
+import { applicationOwner, type DeployOwner } from "#/cli/deploy/label";
 import { recoveryContextArgs } from "#/cli/shared/args";
 import { CLIError, formatCommandHint } from "#/cli/shared/errors";
 import { joinFunctionLogMessages } from "#/cli/shared/function-execution";

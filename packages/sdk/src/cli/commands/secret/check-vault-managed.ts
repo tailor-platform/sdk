@@ -6,7 +6,7 @@ import {
   sdkNameLabelKey,
   sdkVersionLabelKey,
   writeMetadataLabels,
-} from "#/cli/commands/deploy/label";
+} from "#/cli/deploy/label";
 import { logger } from "#/cli/shared/logger";
 import type { OperatorClient } from "#/cli/shared/client";
 

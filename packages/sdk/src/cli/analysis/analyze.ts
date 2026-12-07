@@ -1,6 +1,6 @@
 import * as path from "pathe";
 import { createProjectCacheManager } from "#/cli/cache/manager";
-import { authHookFunctionName } from "#/cli/commands/deploy/function-registry";
+import { authHookFunctionName } from "#/cli/deploy/function-registry";
 import { loadApplication, type Application } from "#/cli/services/application";
 import {
   configKindUnsupportedError,
@@ -14,7 +14,7 @@ import { PluginManager } from "#/plugin/manager";
 import { mergeCodeGraph, type FunctionBundle } from "./code-graph";
 import { buildConfigGraph } from "./config-graph";
 import { nodeId, type AppGraph } from "./graph";
-import type { BundledScripts } from "#/cli/commands/deploy/function-registry-types";
+import type { BundledScripts } from "#/cli/deploy/function-registry-types";
 
 /**
  * Options of `analyzeApplication`.

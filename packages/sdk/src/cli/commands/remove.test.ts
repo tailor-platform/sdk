@@ -7,9 +7,14 @@ import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_r
 import * as path from "pathe";
 import { beforeEach, describe, expect, type Mock, onTestFinished, test, vi } from "vitest";
 import {
+  emptyPlanResults,
+  plannedDeleteLists,
+  PLANNED_ITEM,
+} from "#/cli/deploy/test-helpers/plan-results";
+import {
   applyWorkflowJobFunctionExecutionPolicy,
   planWorkflowJobFunctionExecutionPolicy,
-} from "#/cli/commands/deploy/workflow-execution-policy";
+} from "#/cli/deploy/workflow-execution-policy";
 import { defineApplication } from "#/cli/services/application";
 import { initOperatorClient, type OperatorClient } from "#/cli/shared/client";
 import { loadConfigFile } from "#/cli/shared/config-loader";
@@ -22,14 +27,9 @@ import {
 } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
-import {
-  emptyPlanResults,
-  plannedDeleteLists,
-  PLANNED_ITEM,
-} from "./deploy/test-helpers/plan-results";
 import { removeCommand } from "./remove";
+import type { PlanResults } from "#/cli/deploy/apply-phases";
 import type * as ConfigLoader from "#/cli/shared/config-loader";
-import type { PlanResults } from "./deploy/apply-phases";
 
 const mocks = vi.hoisted(() => ({
   plans: undefined as unknown as PlanResults,
@@ -47,56 +47,56 @@ const mocks = vi.hoisted(() => ({
   applyWorkflow: vi.fn(),
 }));
 
-vi.mock("#/cli/commands/deploy/aigateway", () => ({
+vi.mock("#/cli/deploy/aigateway", () => ({
   planAIGateway: async () => mocks.plans.aiGateway,
   applyAIGateway: mocks.applyAIGateway,
 }));
-vi.mock("#/cli/commands/deploy/tailordb-replication", () => ({
+vi.mock("#/cli/deploy/tailordb-replication", () => ({
   planTailorDBReplication: async () => mocks.plans.tailorDBReplication,
   applyTailorDBReplication: mocks.applyTailorDBReplication,
 }));
-vi.mock("#/cli/commands/deploy/application", () => ({
+vi.mock("#/cli/deploy/application", () => ({
   planApplication: async () => mocks.plans.app,
   applyApplication: mocks.applyApplication,
 }));
-vi.mock("#/cli/commands/deploy/auth", () => ({
+vi.mock("#/cli/deploy/auth", () => ({
   planAuth: async () => mocks.plans.auth,
   applyAuth: mocks.applyAuth,
 }));
-vi.mock("#/cli/commands/deploy/executor", () => ({
+vi.mock("#/cli/deploy/executor", () => ({
   planExecutor: async () => mocks.plans.executor,
   applyExecutor: mocks.applyExecutor,
 }));
-vi.mock("#/cli/commands/deploy/function-registry", () => ({
+vi.mock("#/cli/deploy/function-registry", () => ({
   planFunctionRegistry: async () => mocks.plans.functionRegistry,
   applyFunctionRegistry: mocks.applyFunctionRegistry,
 }));
-vi.mock("#/cli/commands/deploy/idp", () => ({
+vi.mock("#/cli/deploy/idp", () => ({
   planIdP: async () => mocks.plans.idp,
   applyIdP: mocks.applyIdP,
 }));
-vi.mock("#/cli/commands/deploy/resolver", () => ({
+vi.mock("#/cli/deploy/resolver", () => ({
   planPipeline: async () => mocks.plans.pipeline,
   applyPipeline: mocks.applyPipeline,
 }));
-vi.mock("#/cli/commands/deploy/secret-manager", () => ({
+vi.mock("#/cli/deploy/secret-manager", () => ({
   planSecretManager: async () => mocks.plans.secretManager,
   applySecretManager: mocks.applySecretManager,
 }));
-vi.mock("#/cli/commands/deploy/staticwebsite", async (importOriginal) => ({
+vi.mock("#/cli/deploy/staticwebsite", async (importOriginal) => ({
   ...(await importOriginal()),
   planStaticWebsite: async () => mocks.plans.staticWebsite,
   applyStaticWebsite: mocks.applyStaticWebsite,
 }));
-vi.mock("#/cli/commands/deploy/tailordb/index", () => ({
+vi.mock("#/cli/deploy/tailordb/index", () => ({
   planTailorDB: async () => mocks.plans.tailorDB,
   applyTailorDB: mocks.applyTailorDB,
 }));
-vi.mock("#/cli/commands/deploy/workflow", () => ({
+vi.mock("#/cli/deploy/workflow", () => ({
   planWorkflow: async () => mocks.plans.workflow,
   applyWorkflow: mocks.applyWorkflow,
 }));
-vi.mock(import("#/cli/commands/deploy/workflow-execution-policy"), async (original) => {
+vi.mock(import("#/cli/deploy/workflow-execution-policy"), async (original) => {
   const actual = await original();
   return {
     ...actual,

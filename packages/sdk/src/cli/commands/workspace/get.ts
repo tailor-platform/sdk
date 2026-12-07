@@ -6,12 +6,12 @@ import { humanizeRelativeTime } from "#/cli/shared/format";
 import { logger } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { parseOptions } from "#/cli/shared/parse-options";
-import { fetchWorkspaceExpiry, reportedExpiry, type ReportedExpiry } from "./expiry";
+import { fetchWorkspaceExpiry, reportedExpiry, type ReportedExpiry } from "#/cli/workspace/expiry";
 import {
   workspaceDetailsWithFolderName,
   workspaceNameTransformer,
   type WorkspaceDetails,
-} from "./transform";
+} from "#/cli/workspace/transform";
 
 // strip unknown keys
 const getWorkspaceOptionsSchema = z.object({

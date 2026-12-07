@@ -24,35 +24,35 @@ import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { printMutationResult } from "#/cli/shared/mutation-result";
 import { canPrompt } from "#/cli/shared/prompt";
-import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
-import { assertDefined } from "#/utils/assert";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
   type NamespaceWithMigrations,
-} from "./config";
-import { parseMigrationNumberArg } from "./migration-number";
-import {
-  generateMigrationPgliteSchema,
-  tryWritePgliteSchemaFile,
-  writeMigrationTypeFiles,
-} from "./pglite-schema-generator";
-import { analyzeMigrationScript } from "./script-form";
+} from "#/cli/tailordb/migrate/config";
+import { parseMigrationNumberArg } from "#/cli/tailordb/migrate/migration-number";
+import { analyzeMigrationScript } from "#/cli/tailordb/migrate/script-form";
 import {
   formatMigrationNumber,
   getMigrationFilePath,
   loadDiff,
   reconstructSnapshotFromMigrations,
   INITIAL_SCHEMA_NUMBER,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
+import { assertDefined } from "#/utils/assert";
+import {
+  generateMigrationPgliteSchema,
+  tryWritePgliteSchemaFile,
+  writeMigrationTypeFiles,
+} from "./pglite-schema-generator";
 import {
   generateMigrationPgliteTestScript,
   generateMigrationScript,
   generateMigrationTestScript,
 } from "./template-generator";
+import type { ScriptSkippedInfo } from "#/cli/tailordb/migrate/diff-calculator";
 import type { EffectiveDateDefault } from "#/runtime/types";
 import type { ColumnTypeOptions } from "#/utils/field-column-type";
-import type { ScriptSkippedInfo } from "./diff-calculator";
 
 interface ScriptOptions {
   configPath?: string | undefined;
