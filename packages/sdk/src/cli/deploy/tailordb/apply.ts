@@ -103,6 +103,7 @@ import {
   type MigrationRestrictionState,
   type RestrictedTables,
 } from "./migration-execution";
+import { settlePreFailure } from "./migration-machine";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
@@ -1408,31 +1409,33 @@ async function runPreMigrationPhase(
       );
     }
   } catch (error) {
-    const shouldKeepPreMigrationSchema =
-      isMigrationOutcomeUnknown(error) ||
-      (rollsBackOnFailure
-        ? !isRollbackSafe(error, inProgress)
-        : inProgress || isMigrationPartiallyApplied(error));
-    if (shouldKeepPreMigrationSchema) {
-      runLog.partial.set(migration.namespace, migration);
-      throw error;
-    }
-    const recordMayExist = inProgress || isMigrationPartiallyApplied(error);
-    throw await rollbackMigration(flow, attempt, restoration, runLog, error, recordMayExist);
+    let raised: unknown = error;
+    await settlePreFailure(
+      {
+        rollsBackOnFailure,
+        inProgress,
+        outcomeUnknown: isMigrationOutcomeUnknown(error),
+        partiallyApplied: isMigrationPartiallyApplied(error),
+        runEnded: isMigrationRunEnded(error),
+      },
+      {
+        keepSchema: () => {
+          runLog.partial.set(migration.namespace, migration);
+        },
+        rollback: async ({ recordMayExist }) => {
+          raised = await rollbackMigration(
+            flow,
+            attempt,
+            restoration,
+            runLog,
+            error,
+            recordMayExist,
+          );
+        },
+      },
+    );
+    throw raised;
   }
-}
-
-/**
- * Whether a failure of a migration that asked to be rolled back leaves no step writing. A resumed
- * migration's earlier workflow execution is only known to have ended when the runner observed it,
- * so a failure that happened before the runner (a Pre-phase or bundling error) does not count.
- * @param error - The failure of the Pre-phase or the script
- * @param inProgress - Whether an earlier deploy left the migration in progress
- * @returns True when rolling back cannot race a running step
- */
-function isRollbackSafe(error: unknown, inProgress: boolean): boolean {
-  if (isMigrationRunEnded(error)) return true;
-  return !inProgress && !isMigrationPartiallyApplied(error);
 }
 
 async function runPostMigrationPhase(
