@@ -48,7 +48,7 @@ jobs:
       - name: Build ERD plugin
         run: pnpm --filter @tailor-platform/sdk-plugin-tailordb-erd run build
 
-      - uses: tailor-platform/actions/erd-schema-export@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
+      - uses: tailor-platform/actions/erd-schema-export@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:
           namespace: ${{ matrix.namespace }}
           package-manager: pnpm
@@ -91,7 +91,7 @@ jobs:
       - name: Build ERD plugin
         run: pnpm --filter @tailor-platform/sdk-plugin-tailordb-erd run build
 
-      - uses: tailor-platform/actions/erd-schema-preview@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
+      - uses: tailor-platform/actions/erd-schema-preview@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:
           namespace: ${{ matrix.namespace }}
           package-manager: pnpm
@@ -131,7 +131,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: tailor-platform/actions/erd-schema-comment@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
+      - uses: tailor-platform/actions/erd-schema-comment@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:
           base-ref: ${{ github.event.pull_request.base.ref }}
           github-token: ${{ github.token }}
