@@ -8,7 +8,8 @@ const packageRoot = path.resolve(import.meta.dirname, "../..");
 const oxlintBin = path.join(packageRoot, "node_modules/.bin/oxlint");
 const pluginPath = path.join(packageRoot, "oxlint-plugins/index.js");
 
-type Diagnostic = { code: string; message: string; labels: { span: { line: number } }[] };
+// A JS plugin that throws is reported as a diagnostic with no code and no labels.
+type Diagnostic = { code?: string; message: string; labels: { span: { line: number } }[] };
 
 type LintWithLocalRuleParams = {
   /** Rule name without the `local/` prefix. */
@@ -55,8 +56,11 @@ export function lintMessagesWithLocalRule(
   expect(result.error).toBeUndefined();
   expect(result.stderr).toBe("");
   const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: Diagnostic[] };
+  expect(
+    diagnostics.filter(({ code }) => code === undefined).map(({ message }) => message),
+  ).toEqual([]);
   return diagnostics.map((diagnostic) => ({
-    rule: diagnostic.code,
+    rule: diagnostic.code ?? "",
     line: diagnostic.labels[0]?.span.line ?? 0,
     message: diagnostic.message,
   }));

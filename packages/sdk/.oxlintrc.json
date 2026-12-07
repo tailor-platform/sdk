@@ -547,7 +547,8 @@
     {
       "files": ["src/**/*.ts"],
       "rules": {
-        "local/no-cross-command-imports": "error"
+        "local/no-cross-command-imports": "error",
+        "local/cli-layers": "error"
       }
     },
     {
@@ -560,7 +561,8 @@
         "src/**/__test_fixtures__/**"
       ],
       "rules": {
-        "local/no-cross-command-imports": "off"
+        "local/no-cross-command-imports": "off",
+        "local/cli-layers": "off"
       }
     },
     {
