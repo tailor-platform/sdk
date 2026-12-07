@@ -1,7 +1,33 @@
-// oxlint-disable typescript/no-explicit-any, typescript/no-non-null-assertion -- A chisel expression over fields named at run time has no static type.
+// oxlint-disable typescript/no-non-null-assertion -- Every table name read comes from `config.tables`.
 import * as c from "@toiroakr/chisel/runtime";
 
-type Truth = boolean | any;
+type Condition = ReturnType<c.TermOf<boolean>["$eq"]>;
+export type Truth = boolean | Condition;
+
+/** A part of the machine's state as an expression, whose fields are named at run time. */
+export interface StateNode {
+  $eq(other: boolean | number | string): Condition;
+  $ne(other: boolean | number | string): Condition;
+  $lt(other: number | StateNode): Condition;
+  $gt(other: number | StateNode): Condition;
+  $gte(other: number | StateNode): Condition;
+}
+
+/**
+ * Read a state or command that chisel hands over as an expression.
+ * @param term - The expression
+ * @returns The same expression, typed by what the machine reads of it
+ */
+export const asNode = (term: unknown) => term as StateNode;
+
+/**
+ * Follow field names down a state expression.
+ * @param node - The expression to start from
+ * @param keys - The field names to follow, outermost first
+ * @returns The expression of the field
+ */
+export const at = (node: StateNode, ...keys: readonly string[]) =>
+  keys.reduce((here, key) => (here as unknown as Record<string, StateNode>)[key]!, node);
 type Mutation =
   | "relax-required-or"
   | "no-relax"
@@ -9,6 +35,10 @@ type Mutation =
   | "relax-enum-before-only"
   | "script-keeps-records"
   | "fresh-ignored";
+
+/** What the machine's state and command are to the types: their fields are named at run time. */
+type DeployState = Record<string, unknown>;
+type DeployCommand = Record<string, unknown>;
 
 export type MaintenanceMode = "DuringMigrations" | "DuringDeploy" | "Off";
 
@@ -23,8 +53,8 @@ export interface DeployMachineConfig {
 
 const isConst = (value: Truth): value is boolean => typeof value === "boolean";
 
-const and = (...values: Truth[]): Truth => {
-  let acc: Truth = true;
+export const and = (...values: Truth[]): Truth => {
+  let acc = true as Truth;
   for (const value of values) {
     if (value === false || acc === false) return false;
     if (value === true) continue;
@@ -33,7 +63,7 @@ const and = (...values: Truth[]): Truth => {
   return acc;
 };
 const or = (...values: Truth[]): Truth => {
-  let acc: Truth = false;
+  let acc = false as Truth;
   for (const value of values) {
     if (value === true || acc === true) return true;
     if (value === false) continue;
@@ -42,11 +72,11 @@ const or = (...values: Truth[]): Truth => {
   return acc;
 };
 const not = (value: Truth): Truth => (isConst(value) ? !value : value.$not());
-const implies = (a: Truth, b: Truth): Truth => or(not(a), b);
+export const implies = (a: Truth, b: Truth): Truth => or(not(a), b);
 const iff = (a: Truth, b: Truth): Truth => and(implies(a, b), implies(b, a));
 const ite = (condition: Truth, yes: Truth, no: Truth): Truth =>
   or(and(condition, yes), and(not(condition), no));
-const emit = (value: Truth): any => (isConst(value) ? value : c.choose(value, true, false));
+const emit = (value: Truth) => (isConst(value) ? value : c.choose(value, true, false));
 
 /** A shape as five booleans: field present, required, unique; enum value X, enum value Y. */
 export const SHAPE_KEYS = ["fp", "fr", "fu", "ex", "ey"] as const;
@@ -55,8 +85,8 @@ export type Shape = Record<ShapeKey, Truth>;
 export type Slot = Shape & { here: Truth };
 type Held = Shape & { rec: Truth };
 
-const readShape = (state: any): Shape =>
-  Object.fromEntries(SHAPE_KEYS.map((key) => [key, state[key].$eq(true)])) as Shape;
+const readShape = (state: StateNode): Shape =>
+  Object.fromEntries(SHAPE_KEYS.map((key) => [key, at(state, key).$eq(true)])) as Shape;
 const mapShape = (f: (key: ShapeKey) => Truth): Shape =>
   Object.fromEntries(SHAPE_KEYS.map((key) => [key, f(key)])) as Shape;
 
@@ -75,7 +105,7 @@ export const shapeName = (shape: Record<ShapeKey, boolean>) => `s${bits(shape)}`
 const SHAPE_NAMES = SHAPES.map(shapeName) as [string, ...string[]];
 const SLOT_NAMES = ["absent", ...SHAPE_NAMES] as [string, ...string[]];
 
-const shapeOfName = (name: any): Shape =>
+const shapeOfName = (name: StateNode): Shape =>
   Object.fromEntries(
     SHAPE_KEYS.map((key) => [
       key,
@@ -83,9 +113,9 @@ const shapeOfName = (name: any): Shape =>
     ]),
   ) as Shape;
 
-const decodeSlot = (state: any, slot: "enum" | "pair"): Slot =>
+export const decodeSlot = (state: StateNode, slot: "enum" | "pair"): Slot =>
   slot === "pair"
-    ? { here: state.here.$eq(true), ...shapeOfName(state.shape) }
+    ? { here: at(state, "here").$eq(true), ...shapeOfName(at(state, "shape")) }
     : { here: state.$ne("absent"), ...shapeOfName(state) };
 
 const hasEnum = (shape: Shape) => or(shape.ex, shape.ey);
@@ -162,8 +192,8 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const Bool = c.boolean();
   const SlotSchema = c.object({ here: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
   const HeldSchema = c.object({ rec: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
-  const perTable = (schema: any) =>
-    c.object(Object.fromEntries(TABLES.map((table) => [table, schema])) as Record<string, any>);
+  const perTable = (schema: c.Schema<unknown>) =>
+    c.object(Object.fromEntries(TABLES.map((table) => [table, schema])));
   const HistorySchema =
     slotMode === "pair"
       ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES) }))
@@ -189,24 +219,24 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     records: perTable(HeldSchema),
     ...historyFields,
     ...optionalFields,
-  } as any);
+  }) as unknown as c.Schema<DeployState>;
 
   type Schema = Record<string, Slot>;
   type Records = Record<string, Held>;
-  const readSchema = (state: any): Schema =>
+  const readSchema = (state: StateNode): Schema =>
     Object.fromEntries(
       TABLES.map((table) => [
         table,
-        { here: state[table].here.$eq(true), ...readShape(state[table]) },
+        { here: at(state, table, "here").$eq(true), ...readShape(at(state, table)) },
       ]),
     );
-  const readHistory = (state: any): Schema =>
-    Object.fromEntries(TABLES.map((table) => [table, decodeSlot(state[table], slotMode)]));
-  const readRecords = (state: any): Records =>
+  const readHistory = (state: StateNode): Schema =>
+    Object.fromEntries(TABLES.map((table) => [table, decodeSlot(at(state, table), slotMode)]));
+  const readRecords = (state: StateNode): Records =>
     Object.fromEntries(
       TABLES.map((table) => [
         table,
-        { rec: state[table].rec.$eq(true), ...readShape(state[table]) },
+        { rec: at(state, table, "rec").$eq(true), ...readShape(at(state, table)) },
       ]),
     );
 
@@ -262,22 +292,24 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       }),
     );
 
-  const update = (state: any) => {
-    const history: Schema[] = Array.from({ length: N + 1 }, (_, i) => readHistory(state[`h${i}`]));
-    const current = readSchema(state.tables);
-    const held = readRecords(state.records);
-    const mode = (name: string) => state.maintenance.$eq(name);
-    const stepIs = (name: string) => state.step.$eq(name);
+  const update = (state: StateNode) => {
+    const history: Schema[] = Array.from({ length: N + 1 }, (_, i) =>
+      readHistory(at(state, `h${i}`)),
+    );
+    const current = readSchema(at(state, "tables"));
+    const held = readRecords(at(state, "records"));
+    const mode = (name: string) => at(state, "maintenance").$eq(name);
+    const stepIs = (name: string) => at(state, "step").$eq(name);
     const scripted = (i: number): Truth =>
       or(
-        state[`opt${i}`].$eq(true),
+        at(state, `opt${i}`).$eq(true),
         sameSchema(history[i - 1]!, history[i]!),
         breaking(history[i - 1]!, history[i]!),
       );
     const lastOf = (): Schema => {
       let acc = history[N]!;
       for (let i = N - 1; i >= 1; i--) {
-        const selected: Truth = state.n.$eq(i);
+        const selected: Truth = at(state, "n").$eq(i);
         acc = Object.fromEntries(
           TABLES.map((table) => [
             table,
@@ -345,7 +377,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     };
 
     for (let i = 1; i <= N; i++) {
-      enter(and(stepIs("Start"), state.cp.$eq(i - 1)), i);
+      enter(and(stepIs("Start"), at(state, "cp").$eq(i - 1)), i);
       const before = history[i - 1]!;
       const after = history[i]!;
       const shown = atCommit(before, after);
@@ -360,25 +392,27 @@ export function buildDeployMachine(config: DeployMachineConfig) {
         }),
       );
       branches.push({
-        when: and(stepIs("Script"), state.idx.$eq(i)),
+        when: and(stepIs("Script"), at(state, "idx").$eq(i)),
         next: {
           step: "Commit",
           idx: null,
           tables: shown,
-          restricted: state.restricted.$eq(true),
+          restricted: at(state, "restricted").$eq(true),
           records:
             config.mutation === "script-keeps-records" ? carry(after, shown, held, shown) : written,
         },
       });
-      if (i < N) enter(and(stepIs("Commit"), state.idx.$eq(i), state.n.$gt(i)), i + 1);
-      const isLast = and(stepIs("Commit"), state.idx.$eq(i), state.n.$eq(i));
+      if (i < N) {
+        enter(and(stepIs("Commit"), at(state, "idx").$eq(i), at(state, "n").$gt(i)), i + 1);
+      }
+      const isLast = and(stepIs("Commit"), at(state, "idx").$eq(i), at(state, "n").$eq(i));
       settle(and(isLast, mode("DuringDeploy")), "Held", true);
       settle(and(isLast, not(mode("DuringDeploy"))), "Done", false);
     }
     settle(stepIs("Held"), "Done", false);
 
-    const pick = (leaf: (next: Next) => any, keep: any): any => {
-      let out: any = keep;
+    const pick = (leaf: (next: Next) => unknown, keep: unknown): unknown => {
+      let out = keep;
       for (const branch of branches.toReversed()) {
         if (branch.when === false) continue;
         const value = leaf(branch.next);
@@ -386,23 +420,26 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       }
       return out;
     };
-    const pickBool = (get: (next: Next) => Truth, keep: any) =>
+    const pickBool = (get: (next: Next) => Truth, keep: unknown) =>
       pick((next) => emit(get(next)), keep);
-    const next: any = {
-      n: state.n,
-      cp: state.cp,
-      maintenance: state.maintenance,
-      step: pick((n) => n.step, state.step),
-      idx: pick((n) => (n.idx === null ? state.idx : n.idx), state.idx),
-      restricted: pickBool((n) => n.restricted, state.restricted),
-      fresh: state.fresh,
+    const next: Record<string, unknown> = {
+      n: at(state, "n"),
+      cp: at(state, "cp"),
+      maintenance: at(state, "maintenance"),
+      step: pick((n) => n.step, at(state, "step")),
+      idx: pick((n) => (n.idx === null ? at(state, "idx") : n.idx), at(state, "idx")),
+      restricted: pickBool((n) => n.restricted, at(state, "restricted")),
+      fresh: at(state, "fresh"),
       tables: Object.fromEntries(
         TABLES.map((table) => [
           table,
           Object.fromEntries(
             ["here", ...SHAPE_KEYS].map((key) => [
               key,
-              pickBool((n) => (n.tables[table] as any)[key], state.tables[table][key]),
+              pickBool(
+                (n) => n.tables[table]![key as ShapeKey | "here"],
+                at(state, "tables", table, key),
+              ),
             ]),
           ),
         ]),
@@ -413,15 +450,18 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           Object.fromEntries(
             ["rec", ...SHAPE_KEYS].map((key) => [
               key,
-              pickBool((n) => (n.records[table] as any)[key], state.records[table][key]),
+              pickBool(
+                (n) => n.records[table]![key as ShapeKey | "rec"],
+                at(state, "records", table, key),
+              ),
             ]),
           ),
         ]),
       ),
     };
-    for (let i = 0; i <= N; i++) next[`h${i}`] = state[`h${i}`];
-    for (let i = 1; i <= N; i++) next[`opt${i}`] = state[`opt${i}`];
-    return { state: next };
+    for (let i = 0; i <= N; i++) next[`h${i}`] = at(state, `h${i}`);
+    for (let i = 1; i <= N; i++) next[`opt${i}`] = at(state, `opt${i}`);
+    return { state: next } as unknown as c.MachineCommand<DeployState, DeployCommand>;
   };
 
   const literal = (value: boolean | number | string) => c.literal(value as never);
@@ -440,58 +480,76 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     records: perTable(HeldSchema),
     ...historyFields,
     ...optionalFields,
-  } as any);
-  const atCheckpoint = (state: any, pick: (history: any) => any, none: any) => {
-    let acc: any = none;
-    for (let i = N - 1; i >= 0; i--) acc = c.choose(state.cp.$eq(i), pick(state[`h${i}`]), acc);
+  }) as unknown as c.Schema<DeployState>;
+  const atCheckpoint = (
+    state: StateNode,
+    pick: (history: StateNode) => unknown,
+    none: unknown,
+  ): unknown => {
+    let acc = none;
+    for (let i = N - 1; i >= 0; i--) {
+      acc = c.choose(at(state, "cp").$eq(i), pick(at(state, `h${i}`)), acc);
+    }
     return acc;
   };
   const noSlot = Object.fromEntries(["here", ...SHAPE_KEYS].map((key) => [key, false]));
   const noHeld = Object.fromEntries(["rec", ...SHAPE_KEYS].map((key) => [key, false]));
-  const viewOf = (slot: any, flag: string) => {
+  const viewOf = (slot: StateNode, flag: string) => {
     const decoded = decodeSlot(slot, slotMode);
     return Object.fromEntries([
       [flag, emit(decoded.here)],
       ...SHAPE_KEYS.map((key) => [key, emit(decoded[key])]),
     ]);
   };
-  const same = (value: any) => Object.fromEntries(TABLES.map((table) => [table, value]));
-  const startsEmpty = (state: any) =>
-    config.mutation === "fresh-ignored" ? state.n.$lt(0) : state.fresh.$eq(true);
-  const derive = {
-    tables: (state: any) =>
+  const same = (value: unknown) => Object.fromEntries(TABLES.map((table) => [table, value]));
+  const startsEmpty = (state: StateNode) =>
+    config.mutation === "fresh-ignored" ? at(state, "n").$lt(0) : at(state, "fresh").$eq(true);
+  const derive: Record<string, (state: StateNode) => unknown> = {
+    tables: (state) =>
       c.choose(
         startsEmpty(state),
         same(noSlot),
         atCheckpoint(
           state,
           (history) =>
-            Object.fromEntries(TABLES.map((table) => [table, viewOf(history[table], "here")])),
+            Object.fromEntries(TABLES.map((table) => [table, viewOf(at(history, table), "here")])),
           same(noSlot),
         ),
       ),
-    records: (state: any) =>
+    records: (state) =>
       c.choose(
         startsEmpty(state),
         same(noHeld),
         atCheckpoint(
           state,
           (history) =>
-            Object.fromEntries(TABLES.map((table) => [table, viewOf(history[table], "rec")])),
+            Object.fromEntries(TABLES.map((table) => [table, viewOf(at(history, table), "rec")])),
           same(noHeld),
         ),
       ),
   };
-  const where = (state: any): any => {
-    const parts: any[] = [state.cp.$lt(state.n), state.fresh.$eq(false).$or(state.cp.$eq(0))];
-    for (let i = 1; i <= N; i++) parts.push(state[`opt${i}`].$eq(false).$or(state.n.$gte(i)));
+  const where = (state: StateNode) => {
+    const parts = [
+      at(state, "cp").$lt(at(state, "n")),
+      at(state, "fresh").$eq(false).$or(at(state, "cp").$eq(0)),
+    ];
+    for (let i = 1; i <= N; i++) {
+      parts.push(at(state, `opt${i}`).$eq(false).$or(at(state, "n").$gte(i)));
+    }
     return parts.reduce((a, b) => a.$and(b));
   };
 
-  return c.machine("migration deploy", {
-    state: StateSchema as any,
-    command: c.enum(["advance"] as const),
-    initialFrom: { schema: InitialSchema as any, derive: derive as any, where },
-    update: update as any,
+  const command = c.enum(["advance"] as const) as unknown as c.Schema<DeployCommand>;
+  return c.machine<DeployState, DeployCommand>("migration deploy", {
+    state: StateSchema,
+    command,
+    initialFrom: {
+      schema: InitialSchema,
+      derive: Object.fromEntries(
+        Object.entries(derive).map(([key, from]) => [key, (drawn: unknown) => from(asNode(drawn))]),
+      ),
+      where: (drawn) => where(asNode(drawn)),
+    },
+    update: (state) => update(asNode(state)),
   });
 }

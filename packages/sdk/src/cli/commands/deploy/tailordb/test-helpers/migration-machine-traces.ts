@@ -1,7 +1,9 @@
-// oxlint-disable typescript/no-explicit-any, typescript/no-non-null-assertion -- A chisel expression over fields named at run time has no static type.
+// oxlint-disable typescript/no-non-null-assertion -- Every table read comes from `MODEL_TABLES`, and a string iterated by code point has one at 0.
 import { invariant, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
 import { assertDefined } from "#/utils/assert";
 import {
+  asNode,
+  at,
   buildDeployMachine,
   type DeployMachineConfig,
   SHAPES,
@@ -29,6 +31,20 @@ const MODEL_CONFIG: DeployMachineConfig = {
 
 const STEPS_PER_RUN = 12;
 
+/** A state of the machine as a value; the history and optional-script fields are named by number. */
+interface MachineState {
+  readonly n: number;
+  readonly cp: number;
+  readonly maintenance: string;
+  readonly step: string;
+  readonly idx: number;
+  readonly restricted: boolean;
+  readonly fresh: boolean;
+  readonly tables: Record<string, Record<string, boolean>>;
+  readonly records: Record<string, Record<string, boolean>>;
+  readonly [field: string]: unknown;
+}
+
 function shapeOf(bits: Record<string, boolean>): ModelShape {
   const values = [bits.ex ? "X" : undefined, bits.ey ? "Y" : undefined].filter(
     (value): value is string => value !== undefined,
@@ -48,9 +64,9 @@ function bitsOfName(name: string): Record<string, boolean> {
   );
 }
 
-function stepOf(state: Record<string, any>): ModelState["step"] {
+function stepOf(state: MachineState): ModelState["step"] {
   const tag = state.step as ModelState["step"]["tag"];
-  if (tag === "Script" || tag === "Commit") return { tag, value: state.idx as number };
+  if (tag === "Script" || tag === "Commit") return { tag, value: state.idx };
   return { tag };
 }
 
@@ -59,21 +75,18 @@ function stepOf(state: Record<string, any>): ModelState["step"] {
  * @param state - The machine's state
  * @returns The tables, records, restriction, and step it shows
  */
-function modelStateOf(state: Record<string, any>): ModelState {
+function modelStateOf(state: MachineState): ModelState {
   const tables = new Map<string, ModelShape>();
   const records = new Map<string, ModelRecords>();
   for (const table of MODEL_TABLES) {
-    if (state.tables[table].here) tables.set(table, shapeOf(state.tables[table]));
-    if (state.tables[table].here) {
-      records.set(
-        table,
-        state.records[table].rec
-          ? { tag: "Holds", value: shapeOf(state.records[table]) }
-          : { tag: "Empty" },
-      );
+    const shown = state.tables[table]!;
+    const held = state.records[table]!;
+    if (shown.here) tables.set(table, shapeOf(shown));
+    if (shown.here) {
+      records.set(table, held.rec ? { tag: "Holds", value: shapeOf(held) } : { tag: "Empty" });
     }
   }
-  return { step: stepOf(state), tables, restricted: state.restricted as boolean, records };
+  return { step: stepOf(state), tables, restricted: state.restricted, records };
 }
 
 /**
@@ -84,29 +97,28 @@ function modelStateOf(state: Record<string, any>): ModelState {
  * @returns The trace
  */
 function modelTraceOf(
-  start: Record<string, any>,
-  states: readonly Record<string, any>[],
+  start: MachineState,
+  states: readonly MachineState[],
   file: string,
 ): ModelTrace {
-  const history = Array.from({ length: (start.n as number) + 1 }, (_, i) => {
+  const history = Array.from({ length: start.n + 1 }, (_, i) => {
     const schema = new Map<string, ModelShape>();
     for (const table of MODEL_TABLES) {
-      const slot = start[`h${i}`][table] as { here: boolean; shape: string };
+      const slot = (start[`h${i}`] as Record<string, { here: boolean; shape: string }>)[table]!;
       if (slot.here) schema.set(table, shapeOf(bitsOfName(slot.shape)));
     }
     return schema;
   });
-  const scripted = new Set(
-    states.flatMap((state) => (state.step === "Script" ? [state.idx as number] : [])),
-  );
+  const scripted = new Set(states.flatMap((state) => (state.step === "Script" ? [state.idx] : [])));
+  const modelStates = [start, ...states].map(modelStateOf);
   return {
     file,
     history,
     scripted,
-    fresh: start.fresh as boolean,
-    checkpoint: start.cp as number,
+    fresh: start.fresh,
+    checkpoint: start.cp,
     maintenance: start.maintenance as ModelTrace["maintenance"],
-    states: [start, ...states].map(modelStateOf),
+    states: modelStates,
   };
 }
 
@@ -128,8 +140,8 @@ function seedOf(modelSeed: string, run: number): number {
  */
 export function simulateMachineTraces(count: number, modelSeed: string): ModelTrace[] {
   const machine = buildDeployMachine(MODEL_CONFIG);
-  const reachesDone = specifyMachine(machine as never, {
-    invariants: [invariant<any>("neverDone", (state) => state.step.$ne("Done"))],
+  const reachesDone = specifyMachine(machine, {
+    invariants: [invariant<unknown>("neverDone", (state) => at(asNode(state), "step").$ne("Done"))],
   });
   const traces = new Map<string, ModelTrace>();
   for (let run = 0; run < count; run++) {
@@ -141,8 +153,8 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
     const trace = report.counterexample;
     if (report.status !== "broken" || !trace) continue;
     const modelTrace = modelTraceOf(
-      trace.start as Record<string, any>,
-      trace.steps.map((step) => step.after as Record<string, any>),
+      trace.start as MachineState,
+      trace.steps.map((step) => step.after as MachineState),
       `run-${run}`,
     );
     const scenario = describeScenario(modelTrace);
