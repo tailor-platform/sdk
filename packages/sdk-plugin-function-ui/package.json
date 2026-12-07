@@ -53,7 +53,7 @@
     "@enlumine/html": "0.1.0",
     "@enlumine/json": "0.1.2",
     "@enlumine/react": "0.1.0",
-    "@tailor-platform/app-shell": "1.21.0",
+    "@tailor-platform/app-shell": "1.23.0",
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.11",
