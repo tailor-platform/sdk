@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { build } from "rolldown";
 import { describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { createVirtualEntry } from "./virtual-entry";
 
 describe("createVirtualEntry", () => {

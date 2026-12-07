@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, test, expect } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { firstErrorLocation, physicalLineOfRecord } from "./record-lines";
 import type { ValidationErrorDetail } from "lines-db";
 

@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { deployCommand } from "#/cli/commands/deploy/index";
 import { commonArgs } from "#/cli/shared/args";
 import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 const mocks = vi.hoisted(() => ({
   assertWritable: vi.fn(),

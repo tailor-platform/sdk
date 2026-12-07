@@ -1,9 +1,9 @@
 import * as fs from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import ts from "typescript";
 import { describe, expect, test, aroundEach } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { runMigrationSteps } from "#/vitest/migration-steps";
 import { createKyselyPGlite } from "#/vitest/pglite-kysely";
 import { DECIMAL_MIGRATION_FILE_VERSION, SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";

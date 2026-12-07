@@ -5,7 +5,14 @@ import { CLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { parseBoolean } from "#/cli/shared/parse-boolean";
 import { assertDefined } from "#/utils/assert";
-import type { CallExpression, ObjectExpression, ObjectProperty } from "@oxc-project/types";
+import type {
+  CallExpression,
+  ObjectExpression,
+  ObjectMethodProperty,
+  ObjectProperty,
+} from "@oxc-project/types";
+
+type IdProperty = ObjectProperty | ObjectMethodProperty;
 
 const SEPARATE_APP_HINT = "To use this config for a separate app, delete it.";
 
@@ -73,8 +80,8 @@ function findDefineConfigCalls(node: unknown, results: ConfigCallSite[]): void {
   }
 }
 
-function findIdProperties(obj: ObjectExpression): ObjectProperty[] {
-  const found: ObjectProperty[] = [];
+function findIdProperties(obj: ObjectExpression): IdProperty[] {
+  const found: IdProperty[] = [];
   for (const prop of obj.properties) {
     if (prop.type !== "Property") continue;
     const keyName =
@@ -88,7 +95,7 @@ function findIdProperties(obj: ObjectExpression): ObjectProperty[] {
   return found;
 }
 
-function findIdProperty(obj: ObjectExpression): ObjectProperty | null {
+function findIdProperty(obj: ObjectExpression): IdProperty | null {
   return findIdProperties(obj)[0] ?? null;
 }
 
@@ -324,11 +331,7 @@ function insertIdProperty(source: string, configObj: ObjectExpression, id: strin
   return source.slice(0, openBracePos) + insertion + source.slice(openBracePos);
 }
 
-function removeIdProperty(
-  source: string,
-  configObj: ObjectExpression,
-  prop: ObjectProperty,
-): string {
+function removeIdProperty(source: string, configObj: ObjectExpression, prop: IdProperty): string {
   const edited = removeIdPropertyText(source, prop);
   if (configObj.properties.length > 1) return edited;
   // The object became empty: collapse it unless it still holds a user comment.
@@ -339,7 +342,7 @@ function removeIdProperty(
     : edited;
 }
 
-function removeIdPropertyText(source: string, prop: ObjectProperty): string {
+function removeIdPropertyText(source: string, prop: IdProperty): string {
   let end = prop.end;
   const trailingComma = /^[\t ]*,/.exec(source.slice(end));
   if (trailingComma) end += trailingComma[0].length;

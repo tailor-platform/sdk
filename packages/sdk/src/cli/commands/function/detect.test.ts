@@ -1,28 +1,16 @@
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { runWithTsHook } from "#/cli/shared/test-helpers/ts-hook-child";
 import { detectFunctionType } from "./detect";
-
-const TEST_BASE = path.join(__dirname, "__test_detect__");
 
 describe("detectFunctionType", () => {
   let testDir: string;
 
-  aroundEach(async (runTest) => {
-    testDir = path.join(TEST_BASE, `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-    fs.mkdirSync(testDir, { recursive: true });
-    await runTest();
-  });
-
-  aroundAll(async (runSuite) => {
-    await runSuite();
-    try {
-      fs.rmSync(TEST_BASE, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
+  beforeEach(() => {
+    testDir = tempDirForTest(".function-detect-", { parent: import.meta.dirname });
   });
 
   const writeFile = (fileName: string, contents: string) => {

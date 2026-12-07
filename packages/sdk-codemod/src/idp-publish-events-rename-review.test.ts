@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { runCodemods } from "./runner";
@@ -138,33 +138,27 @@ describe("idp-publish-events-rename review findings", () => {
   });
 
   test("does not warn that a migrated shorthand option was left unmigrated", async () => {
-    const projectDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "idp-publish-events-"));
+    const projectDir = tempDirForTest("idp-publish-events-");
 
-    try {
-      await fs.promises.writeFile(
-        path.join(projectDir, "tailor.config.ts"),
-        [
-          'import { defineIdp } from "@tailor-platform/sdk";',
-          "",
-          "const publishUserEvents = true;",
-          'export const idp = defineIdp("my-idp", { clients: ["c"], publishUserEvents });',
-          "",
-        ].join("\n"),
-        "utf-8",
-      );
+    await fs.promises.writeFile(
+      path.join(projectDir, "tailor.config.ts"),
+      [
+        'import { defineIdp } from "@tailor-platform/sdk";',
+        "",
+        "const publishUserEvents = true;",
+        'export const idp = defineIdp("my-idp", { clients: ["c"], publishUserEvents });',
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
 
-      const result = await runCodemods([runnableCodemod(CODEMOD_ID)], projectDir, false);
+    const result = await runCodemods([runnableCodemod(CODEMOD_ID)], projectDir, false);
 
-      // The rewrite keeps reading the same local, so the legacy name survives on
-      // purpose. Matching it as a residual reports every success as a failure.
-      await expect(
-        fs.promises.readFile(path.join(projectDir, "tailor.config.ts"), "utf-8"),
-      ).resolves.toContain("publishEvents: publishUserEvents");
-      expect(result.warnings.filter((w) => w.includes("was not migrated automatically"))).toEqual(
-        [],
-      );
-    } finally {
-      await fs.promises.rm(projectDir, { recursive: true, force: true });
-    }
+    // The rewrite keeps reading the same local, so the legacy name survives on
+    // purpose. Matching it as a residual reports every success as a failure.
+    await expect(
+      fs.promises.readFile(path.join(projectDir, "tailor.config.ts"), "utf-8"),
+    ).resolves.toContain("publishEvents: publishUserEvents");
+    expect(result.warnings.filter((w) => w.includes("was not migrated automatically"))).toEqual([]);
   });
 });

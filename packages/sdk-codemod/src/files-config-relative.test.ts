@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { getApplicableCodemods } from "./registry";
@@ -18,12 +18,9 @@ describe("files patterns -> config-relative migration", () => {
   let root: string;
 
   aroundEach(async (runTest) => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "files-config-relative-")));
-    try {
-      await runTest();
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    using tmp = tempDir("files-config-relative-");
+    root = tmp.dir;
+    await runTest();
   });
 
   function writeFile(relativePath: string, content: string): void {

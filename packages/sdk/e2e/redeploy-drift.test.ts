@@ -7,12 +7,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, describe, expect, test } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { initOperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
-import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,

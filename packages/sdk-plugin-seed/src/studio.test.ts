@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -48,7 +48,7 @@ beforeEach(() => {
   stop = new AbortController();
   exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
   vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
-  distPath = mkdtempSync(path.join(tmpdir(), "seed-studio-command-"));
+  distPath = tempDirForTest("seed-studio-command-");
   dataDir = path.join(distPath, "data");
   cogs = path.join(dataDir, "cogs");
   mkdirSync(cogs, { recursive: true });
@@ -80,7 +80,6 @@ beforeEach(() => {
 afterEach(() => {
   exit.mockRestore();
   vi.unstubAllEnvs();
-  rmSync(distPath, { recursive: true, force: true });
 });
 
 function runStudio(args: string[]) {

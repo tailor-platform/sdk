@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { create } from "@bufbuild/protobuf";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_resource_pb";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import * as path from "pathe";
@@ -20,7 +21,6 @@ import {
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
 import {
   emptyPlanResults,

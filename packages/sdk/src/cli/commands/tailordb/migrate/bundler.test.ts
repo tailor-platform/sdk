@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { describe, expect, test, aroundEach, aroundAll, vi } from "vitest";
@@ -18,7 +19,6 @@ vi.mock("pkg-types", async (importOriginal) => {
   return { ...original, resolveTSConfig: vi.fn(async () => undefined) };
 });
 
-const TEST_BUNDLER_BASE = path.join(__dirname, "__test_bundler__");
 const DB_TS = `export type Transaction = any;\n`;
 const DB_TS_WITH_CONTEXT = `${DB_TS}export type MigrationContext = { env: Record<string, string | number | boolean> };\n`;
 
@@ -76,19 +76,10 @@ describe("migration-bundler", () => {
     await runSuite();
     // Clean up environment variable
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-    try {
-      fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
   });
 
   aroundEach(async (runTest) => {
-    testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    testDir = tempDirForTest(".migrate-bundler-", { parent: import.meta.dirname });
     // Set TAILOR_BUILD_OUTPUT_DIR to testDir so bundled output goes into test directory
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
@@ -283,15 +274,10 @@ describe("bundleMigrationSteps", () => {
   aroundAll(async (runSuite) => {
     await runSuite();
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-    fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
   });
 
   aroundEach(async (runTest) => {
-    testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `steps-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    testDir = tempDirForTest(".migrate-bundler-steps-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -499,15 +485,10 @@ describe("bundleSingleStepMigration", () => {
   aroundAll(async (runSuite) => {
     await runSuite();
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-    fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
   });
 
   aroundEach(async (runTest) => {
-    testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `single-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    testDir = tempDirForTest(".migrate-bundler-single-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -605,15 +586,10 @@ describe("bundleMigrationScriptOfAnyForm", () => {
   aroundAll(async (runSuite) => {
     await runSuite();
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-    fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
   });
 
   aroundEach(async (runTest) => {
-    testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `any-form-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    testDir = tempDirForTest(".migrate-bundler-any-form-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -819,7 +795,10 @@ export const steps = {
     }
     let dir = testDir;
     if ("throughSymlink" in row) {
-      dir = `${testDir}-link`;
+      dir = path.join(
+        tempDirForTest(".migrate-bundler-link-", { parent: import.meta.dirname }),
+        "link",
+      );
       fs.symlinkSync(testDir, dir);
     }
     const [script = ""] = Object.keys(row.files);

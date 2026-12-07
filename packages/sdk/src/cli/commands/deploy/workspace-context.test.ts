@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { loadWorkspaceContext, saveWorkspaceContext } from "./workspace-context";
 
 // getDistDir() memoizes its result across calls in the same worker; pin it

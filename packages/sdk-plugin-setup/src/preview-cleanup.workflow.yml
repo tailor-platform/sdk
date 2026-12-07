@@ -33,16 +33,16 @@ jobs:
         with:
           persist-credentials: false
       - id: tailor-setup
-        uses: tailor-platform/actions/setup@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
+        uses: tailor-platform/actions/setup@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:
           package-manager: __PACKAGE_MANAGER__
       - id: tailor-install
-        uses: tailor-platform/actions/install@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
+        uses: tailor-platform/actions/install@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:
           package-manager: __PACKAGE_MANAGER__
       # __ENV_CHECK__
       - id: tailor-preview-cleanup
-        uses: tailor-platform/actions/preview-cleanup@d4022ad9ea9d2b50f5c9c74dfa10a021960955f6 # v2.10.1
+        uses: tailor-platform/actions/preview-cleanup@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:
           workspace-name-prefix: __WORKSPACE_NAME__
           prune-expired: "true"

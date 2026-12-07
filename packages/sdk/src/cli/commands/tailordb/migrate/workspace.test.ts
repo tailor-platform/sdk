@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand, type AnyCommand } from "@politty/zod";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   TailorDBGQLPermissionSchema,
   TailorDBTypeSchema,
@@ -9,7 +10,7 @@ import {
   type TailorDBType,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, aroundAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { resourceTrn } from "#/cli/commands/deploy/label";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
@@ -139,9 +140,6 @@ function stubProjectEnv(dir: string): void {
   vi.stubEnv("VISUAL", undefined);
 }
 
-const tempProjectDir = () =>
-  fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-migration-")));
-
 describe("tailordb migration commands with a workspace config", () => {
   let template: string;
   let dir: string;
@@ -150,8 +148,13 @@ describe("tailordb migration commands with a workspace config", () => {
   let remote: ReturnType<typeof fakePlatform>;
   let logs: Disposable;
 
+  aroundAll(async (runSuite) => {
+    using tmp = tempDir(".workspace-migration-", { parent: import.meta.dirname });
+    template = tmp.dir;
+    await runSuite();
+  });
+
   beforeAll(async () => {
-    template = tempProjectDir();
     const templateConfig = writeWorkspaceProject(template, {
       db: `{
     "customer-db": { files: ["./db/customer/*.ts"] },
@@ -168,12 +171,8 @@ describe("tailordb migration commands with a workspace config", () => {
     vi.unstubAllEnvs();
   });
 
-  afterAll(() => {
-    fs.rmSync(template, { recursive: true, force: true });
-  });
-
   beforeEach(() => {
-    dir = tempProjectDir();
+    dir = tempDirForTest(".workspace-migration-", { parent: import.meta.dirname });
     fs.cpSync(template, dir, { recursive: true });
     configPath = path.join(dir, "tailor.config.ts");
     migrationsDir = path.join(dir, "migrations", "ledger");
@@ -186,7 +185,6 @@ describe("tailordb migration commands with a workspace config", () => {
   afterEach(() => {
     logs[Symbol.dispose]();
     vi.unstubAllEnvs();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   async function run(command: AnyCommand, args: string[]): Promise<void> {

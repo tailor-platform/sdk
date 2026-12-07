@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const sdkRoot = resolve(here, "..");
 const srcRoot = join(sdkRoot, "src");
 
-const EXCLUDED_DIR_NAMES = new Set(["__test_fixtures__", "__test_bundler__", "node_modules"]);
+const EXCLUDED_DIR_NAMES = new Set(["__test_fixtures__", "node_modules"]);
 
 function listSourceFiles(dir: string): string[] {
   const files: string[] = [];

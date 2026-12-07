@@ -2,10 +2,10 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import ts from "typescript";
 import { expect } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
 const sdkDir = path.resolve(import.meta.dirname, "../../../..");

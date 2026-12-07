@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { defineWorkspace } from "#/configure/config/workspace";
 import { functionEnv } from "./function-env";
 import { loadedWorkspace } from "./test-helpers/workspace-config";

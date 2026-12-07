@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { expectRemovalInFutureMajor } from "#/cli/shared/test-helpers/removal-version";
-import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { loadFilesWithIgnores } from "./file-loader";
 
 // Delegates to the real implementation by default, so only the one test

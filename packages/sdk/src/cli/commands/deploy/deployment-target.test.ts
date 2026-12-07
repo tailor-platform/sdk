@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   brandedDefault,
   WORKSPACE_DB_SOURCE,
@@ -95,14 +95,6 @@ describe("assertHttpAdaptersHaveOneApplication", () => {
 });
 
 describe("buildDeploymentTargets for a workspace config", () => {
-  // Inside the package, so the config's imports resolve `@tailor-platform/sdk`.
-  function packageTempDir(): Disposable & { readonly dir: string } {
-    const dir = fs.realpathSync(
-      fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-target-")),
-    );
-    return { dir, [Symbol.dispose]: () => fs.rmSync(dir, { recursive: true, force: true }) };
-  }
-
   function buildTargets(dir: string, configPath: string) {
     return buildDeploymentTargets({
       configPaths: [configPath],
@@ -114,7 +106,8 @@ describe("buildDeploymentTargets for a workspace config", () => {
   }
 
   test("builds one target for the whole workspace with its applications and env overrides", async () => {
-    using workspace = packageTempDir();
+    // Inside the package, so the config's imports resolve `@tailor-platform/sdk`.
+    using workspace = tempDir(".workspace-target-", { parent: import.meta.dirname });
     const { dir } = workspace;
     writeWorkspaceTables(
       dir,
@@ -175,7 +168,7 @@ ${brandedDefault(
   });
 
   test("rejects HTTP adapters in a workspace config with several applications", async () => {
-    using workspace = packageTempDir();
+    using workspace = tempDir(".workspace-target-", { parent: import.meta.dirname });
     const { dir } = workspace;
     fs.mkdirSync(path.join(dir, "adapters"));
     fs.writeFileSync(

@@ -173,8 +173,6 @@ test("every tailor command that the sources and docs name exists", async () => {
 
 describe("isExcludedFile", () => {
   test.each([
-    "packages/sdk/src/cli/commands/tailordb/migrate/__test_migrations_script__/add-1/0001/db.ts",
-    "packages/sdk/src/cli/commands/generate/seed/__test_bundler__/upsert-1/main-tailordb.mjs",
     "packages/sdk/src/cli/commands/deploy/__test_fixtures__/tailor.config.ts",
     "packages/sdk/src/cli/shared/test-helpers/cli-plugin-packages.ts",
   ])("excludes %s", (file) => {

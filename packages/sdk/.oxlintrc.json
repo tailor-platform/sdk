@@ -568,18 +568,6 @@
       }
     },
     {
-      "files": ["**/*.test.ts", "**/test-helpers/**/*.ts", "e2e/**/*.ts"],
-      "rules": {
-        "local/no-tmpdir-mkdtemp": "error"
-      }
-    },
-    {
-      "files": ["src/cli/shared/test-helpers/temp-dir.ts"],
-      "rules": {
-        "local/no-tmpdir-mkdtemp": "off"
-      }
-    },
-    {
       "files": ["e2e/**/*.ts"],
       "rules": {
         "no-restricted-imports": [

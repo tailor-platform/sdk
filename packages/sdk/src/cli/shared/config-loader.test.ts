@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { invalidPluginsExports } from "#/plugin/test-helpers/invalid-plugins-exports";
 import { PluginValidationError } from "#/utils/plugin-validation-error";
 import { atConfigSource, loadConfig, loadConfigFile } from "./config-loader";

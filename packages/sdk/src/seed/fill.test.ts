@@ -1,9 +1,9 @@
 // oxlint-disable typescript/no-deprecated -- Verify the deprecated seed subpath still works until it is removed.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { ok } from "lines-db";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { fillSeedData } from "./index";
 import type * as LinesDb from "lines-db";
 
