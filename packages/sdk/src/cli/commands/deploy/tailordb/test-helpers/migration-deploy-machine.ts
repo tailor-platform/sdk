@@ -61,6 +61,14 @@ export const implies = (a: Truth, b: Truth): Truth => or(not(a), b);
 const iff = (a: Truth, b: Truth): Truth => and(implies(a, b), implies(b, a));
 const ite = (condition: Truth, yes: Truth, no: Truth): Truth =>
   or(and(condition, yes), and(not(condition), no));
+const pick = <K extends string>(
+  when: Truth,
+  yes: Record<K, Truth>,
+  no: Record<K, Truth>,
+): Record<K, Truth> =>
+  Object.fromEntries(
+    (Object.keys(yes) as K[]).map((key) => [key, ite(when, yes[key], no[key])]),
+  ) as Record<K, Truth>;
 const emit = (value: Truth) => (isConst(value) ? value : c.choose(value, true, false));
 
 /** A shape as five booleans: field present, required, unique; enum value X, enum value Y. */
@@ -171,13 +179,8 @@ export function scriptSlot(
   before: Slot,
   after: Slot,
 ): Slot {
-  const relaxed = relax(before, after);
-  return {
-    here: or(before.here, after.here),
-    ...mapShape((key) =>
-      ite(not(after.here), before[key], ite(not(before.here), after[key], relaxed[key])),
-    ),
-  };
+  const kept = { ...relax(before, after), here: true };
+  return pick(not(after.here), before, pick(not(before.here), after, kept));
 }
 
 /**
@@ -259,13 +262,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
         ),
       ),
     );
-  const slotOf = (f: (key: ShapeKey) => Truth, here: Truth): Slot => ({ here, ...mapShape(f) });
   const duringScript = (before: Schema, after: Schema): Schema =>
     byTable((table) => scriptSlot(relax, before[table]!, after[table]!));
   const atCommit = (before: Schema, after: Schema): Schema =>
     byTable((table) => {
       const [b, a] = [before[table]!, after[table]!];
-      return slotOf((key) => ite(a.here, a[key], b[key]), or(b.here, a.here));
+      return { ...pick(a.here, a, b), here: or(b.here, a.here) };
     });
   const carry = (before: Schema, current: Schema, held: Records, shown: Schema): Records =>
     byTable((table) => {
@@ -301,12 +303,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       for (let i = N - 1; i >= 1; i--) {
         const selected: Truth = at(state, "n").$eq(i);
         const [chosen, rest] = [history[i]!, acc];
-        acc = byTable((table) =>
-          slotOf(
-            (key) => ite(selected, chosen[table]![key], rest[table]![key]),
-            ite(selected, chosen[table]!.here, rest[table]!.here),
-          ),
-        );
+        acc = byTable((table) => pick(selected, chosen[table]!, rest[table]!));
       }
       return acc;
     };
