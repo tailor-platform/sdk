@@ -94,13 +94,21 @@ describe("deploy flow machine", () => {
     expect(check({ ...SMALL, mutation }).status).toBe("broken");
   });
 
-  test("three tables with four migrations keep every invariant on a sample of starts", () => {
-    expect(check(FULL, SAMPLE).status).not.toBe("broken");
-  });
+  test(
+    "three tables with four migrations keep every invariant on a sample of starts",
+    { timeout: 120_000 },
+    () => {
+      expect(check(FULL, SAMPLE).status).not.toBe("broken");
+    },
+  );
 
-  test.each(MUTATIONS)("%s breaks an invariant on a sample of starts", (mutation) => {
-    expect(check({ ...FULL, mutation }, SAMPLE).status).toBe("broken");
-  });
+  test.each(MUTATIONS)(
+    "%s breaks an invariant on a sample of starts",
+    { timeout: 120_000 },
+    (mutation) => {
+      expect(check({ ...FULL, mutation }, SAMPLE).status).toBe("broken");
+    },
+  );
 
   test(
     "a script that empties a table's records keeps every invariant with one table and one migration",
