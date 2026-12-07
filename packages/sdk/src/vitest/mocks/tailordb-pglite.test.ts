@@ -222,6 +222,25 @@ describe("mockTailordbWithPGlite", () => {
     },
   );
 
+  test("runs a query whose constructs and functions are allowed", async () => {
+    const fake = createFakePGlite();
+    using _mock = mockTailordbWithPGlite({
+      namespaces: { main: fake.client },
+      allow: ["distinct"],
+      allowFunctions: ["lower"],
+    });
+
+    await getDB("main")
+      .selectFrom("User")
+      .select((eb) => eb.fn<string>("lower", ["email"]).as("e"))
+      .distinct()
+      .execute();
+
+    expect(fake.queries.map((query) => query.query)).toEqual([
+      'select distinct lower("email") as "e" from "User"',
+    ]);
+  });
+
   test("rejects a query TailorDB does not accept without waiting for another client's transaction", async () => {
     const fake = createFakePGlite();
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });

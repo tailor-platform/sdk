@@ -7,7 +7,9 @@ import {
 } from "kysely";
 import { assertType, describe, expectTypeOf, test } from "vitest";
 import type { ArrayColumnType, Generated, Timestamp } from "#/kysely/index";
-import type { Unmigrated } from "./pglite-kysely";
+import type { CreateKyselyPGliteOptions, Unmigrated } from "./pglite-kysely";
+import type { TailordbSqlConstruct } from "./tailordb-sql";
+import type { UnsupportedSqlConstruct } from "@tailor-platform/shared/tailordb-sql";
 
 // Mirrors what the migration generator writes to db.ts: `updatedAt`, `role`,
 // and `holidays` are made required by the migration, so their select slot
@@ -159,5 +161,22 @@ describe("Unmigrated", () => {
   test("hands the migration script a transaction typed against the strict schema", () => {
     const db = {} as Kysely<Staged>;
     expectTypeOf(db.transaction().execute((trx) => main(trx))).toEqualTypeOf<Promise<void>>();
+  });
+});
+
+describe("CreateKyselyPGliteOptions", () => {
+  test("allows only the constructs the TailorDB mocks reject, by name", () => {
+    assertType<CreateKyselyPGliteOptions>({
+      allow: ["scalarParameter"],
+      allowFunctions: ["coalesce"],
+    });
+    // @ts-expect-error a name that is not a construct is rejected
+    assertType<CreateKyselyPGliteOptions>({ allow: ["selectListParameter"] });
+  });
+});
+
+describe("TailordbSqlConstruct", () => {
+  test("names every construct the TailorDB mocks reject", () => {
+    expectTypeOf<TailordbSqlConstruct>().toEqualTypeOf<UnsupportedSqlConstruct>();
   });
 });

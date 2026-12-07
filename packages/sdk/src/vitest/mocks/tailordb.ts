@@ -1,16 +1,16 @@
 import { isEqual } from "es-toolkit/predicate";
 import { vi } from "vitest";
-import { assertTailordbAccepts } from "../tailordb-sql";
+import { assertTailordbAccepts, type TailordbSqlCheckOptions } from "../tailordb-sql";
 import { tailordbRoot, withDispose } from "./shared";
 
 type QueryResolver = (query: string, params: unknown[]) => unknown[] | undefined;
 
 /**
- * Controls how unmatched TailorDB queries are handled.
+ * Controls how unmatched TailorDB queries are handled, and which SQL TailorDB rejects to let through.
  *
  * **Beta:** This API may change in future releases.
  */
-export interface MockTailordbOptions {
+export interface MockTailordbOptions extends TailordbSqlCheckOptions {
   /** Return an empty result or throw when no configured query behavior matches. */
   onUnhandled?: "fallback" | "error";
 }
@@ -109,7 +109,7 @@ class MockQueryResult {
  * `vi.fn()` sees it. Restored on dispose.
  *
  * **Beta:** This API may change in future releases.
- * @param options - Query fallback behavior
+ * @param options - Query fallback behavior and SQL to let through
  * @returns Disposable TailorDB mock control object
  * @example
  * ```typescript
@@ -174,7 +174,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
 
   const queryObject = vi.fn(defaultQuery);
   const checkedQueryObject = async (...args: Parameters<typeof defaultQuery>) => {
-    assertTailordbAccepts("mockTailordb", args[0]);
+    assertTailordbAccepts("mockTailordb", args[0], options);
     return queryObject(...args);
   };
   const defaultConnect = async (): Promise<void> => {};

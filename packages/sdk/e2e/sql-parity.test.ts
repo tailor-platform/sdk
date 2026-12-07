@@ -42,7 +42,6 @@ const DECIMAL_AVG_SCALE = "TailorDB rounds a decimal AVG to the column's scale";
 const DECIMAL_RESULT_SCALE =
   "TailorDB returns decimal SUM, MIN, MAX, and arithmetic results with six decimal places";
 const DECIMAL_LITERAL = "TailorDB reads a decimal literal in the select list as a float";
-const MOCKS_ACCEPT = "the TailorDB test mocks accept SQL that TailorDB rejects";
 
 const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
   avgPrice: DECIMAL_AVG_SCALE,
@@ -56,12 +55,7 @@ const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
   vectorGrouped: "the TailorDB test mocks accept ORDER BY vector_similarity in a grouped query",
   vectorParameterColumn:
     "the TailorDB test mocks accept a vector_similarity whose column is not a name",
-  castOperator: MOCKS_ACCEPT,
-  selectListParameter: MOCKS_ACCEPT,
-  orderByAggregate: MOCKS_ACCEPT,
-  doNothingWithoutTarget: MOCKS_ACCEPT,
-  aggregateArithmetic: MOCKS_ACCEPT,
-  isDistinctFrom: MOCKS_ACCEPT,
+  returningLiteral: "TailorDB returns NULL for an expression in RETURNING",
 };
 
 const LOCAL_PATHS = ["mockTailordbWithPGlite", "createKyselyPGlite"] as const;
