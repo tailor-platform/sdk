@@ -16,7 +16,7 @@ import type { Executor } from "#/types/executor.generated";
 /**
  * Information about a plugin-generated executor converted to Executor format
  */
-export interface PluginExecutor {
+interface PluginExecutor {
   /** The executor in standard Executor format */
   executor: Executor;
   /** Plugin ID that generated this executor */
