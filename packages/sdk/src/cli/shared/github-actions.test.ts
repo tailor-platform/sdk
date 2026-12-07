@@ -1,8 +1,8 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { color } from "@tailor-platform/shared/color";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { withErrorDiagnostics } from "./error-diagnostics";
 import { CLIError } from "./errors";
 import {

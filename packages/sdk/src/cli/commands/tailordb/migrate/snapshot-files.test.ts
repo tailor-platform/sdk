@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { describe, expect, test, aroundEach, aroundAll } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import {
   DECIMAL_MIGRATION_FILE_VERSION,
   MAX_SUPPORTED_MIGRATION_FILE_VERSION,
@@ -17,35 +18,15 @@ import {
   type SchemaSnapshot,
 } from "./snapshot";
 import { generateSchemaFile } from "./template-generator";
-import {
-  cleanupTestMigrationsBase,
-  writeDiffToDir,
-  writeSchemaToDir,
-} from "./test-helpers/snapshot-test";
+import { writeDiffToDir, writeSchemaToDir } from "./test-helpers/snapshot-test";
 import type { MigrationDiff } from "./diff-calculator";
-
-const TEST_MIGRATIONS_BASE = path.join(
-  __dirname,
-  "__test_migrations__",
-  path.basename(import.meta.filename),
-);
 
 describe("snapshot", () => {
   const namespace = "tailordb";
   let testDir: string;
 
-  aroundAll(async (runSuite) => {
-    await runSuite();
-    cleanupTestMigrationsBase(TEST_MIGRATIONS_BASE);
-  });
-
-  aroundEach(async (runTest) => {
-    testDir = path.join(
-      TEST_MIGRATIONS_BASE,
-      `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
-    await runTest();
+  beforeEach(() => {
+    testDir = tempDirForTest(".snapshot-files-", { parent: import.meta.dirname });
   });
 
   // ==========================================================================

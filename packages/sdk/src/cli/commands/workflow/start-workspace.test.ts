@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
@@ -32,7 +32,7 @@ describe("workflow start with a workspace config", () => {
   }
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-start-")));
+    dir = tempDirForTest(".workspace-start-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
@@ -45,7 +45,6 @@ describe("workflow start with a workspace config", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   const invokerOf = () => mock.startWorkflow.mock.calls[0]?.[0].authInvoker;

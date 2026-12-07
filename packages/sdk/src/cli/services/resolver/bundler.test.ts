@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -7,7 +8,6 @@ import { createCacheStore } from "#/cli/cache/store";
 import { type ProjectSourcesFilter } from "#/cli/shared/sourcemap-sources";
 import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
 import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { bundleResolvers } from "./bundler";
 import type * as pkgTypes from "pkg-types";

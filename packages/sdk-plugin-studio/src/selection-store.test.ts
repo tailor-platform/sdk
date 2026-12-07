@@ -1,17 +1,13 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { createSelectionStore } from "./selection-store";
 
 let project: string;
 
 beforeEach(() => {
-  project = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-studio-store-"));
-});
-
-afterEach(() => {
-  fs.rmSync(project, { recursive: true, force: true });
+  project = tempDirForTest("tailor-studio-store-");
 });
 
 describe("createSelectionStore", () => {
@@ -32,10 +28,9 @@ describe("createSelectionStore", () => {
   });
 
   test("keeps the projects apart", () => {
-    const other = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-studio-store-"));
+    const other = tempDirForTest("tailor-studio-store-");
     createSelectionStore(project).save("test");
     expect(createSelectionStore(other).load()).toBeUndefined();
-    fs.rmSync(other, { recursive: true, force: true });
   });
 
   test("treats a corrupt file as nothing remembered", () => {

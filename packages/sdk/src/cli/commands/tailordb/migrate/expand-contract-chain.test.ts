@@ -1,6 +1,6 @@
 import * as path from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { planExpandContract } from "./expand-contract";
 import {

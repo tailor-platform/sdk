@@ -99,9 +99,11 @@ export type PluginRecord = { id: string } & Record<string, unknown>;
  * @example
  * ```typescript
  * // executors/on-create.ts
- * import { withPluginContext } from "@tailor-platform/sdk/plugin";
- * import { createExecutor, recordCreatedTrigger } from "@tailor-platform/sdk";
- * import { getDB } from "@tailor-platform/function-kysely-tailordb";
+ * import { createExecutor, recordCreatedTrigger, type TailorAnyDBType } from "@tailor-platform/sdk";
+ * import { createGetDB } from "@tailor-platform/sdk/kysely";
+ * import { withPluginContext, type PluginDBSchema } from "@tailor-platform/sdk/plugin";
+ *
+ * const getDB = createGetDB<Record<string, PluginDBSchema>>();
  *
  * interface MyContext {
  *   sourceTable: TailorAnyDBType;

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
@@ -12,7 +13,7 @@ describe("function scaffold with a workspace config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-script-")));
+    dir = tempDirForTest(".workspace-script-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
@@ -20,7 +21,6 @@ describe("function scaffold with a workspace config", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("scaffolds a script from the local tables of a namespace no application lists", async () => {

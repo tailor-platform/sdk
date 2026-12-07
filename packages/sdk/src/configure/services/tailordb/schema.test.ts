@@ -1,7 +1,7 @@
 // oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
 import { describe, expectTypeOf, expect, test } from "vitest";
 import { t } from "#/configure/types/index";
-import { db, type TailorAnyDBField, type TailorDBType } from "./schema";
+import { db, type TailorAnyDBField, type TailorAnyDBType, type TailorDBType } from "./schema";
 import type { FieldOptions, FieldValidateInput } from "#/configure/types/field.types";
 import type { TailorPrincipal } from "#/runtime/types";
 import type { output, TypeLevelError } from "#/types/helpers";
@@ -853,6 +853,11 @@ describe("TailorDBType type consistency tests", () => {
       id: string;
       name: string;
     }>();
+  });
+
+  test("a table with erased field names has only id in its output", () => {
+    expectTypeOf<output<TailorAnyDBType>>().toEqualTypeOf<{ id: string }>();
+    expectTypeOf<output<TailorDBType>>().toEqualTypeOf<{ id: string }>();
   });
 });
 

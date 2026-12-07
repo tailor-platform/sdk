@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { describe, expect, test } from "vitest";
 
 const workflowLines = readFileSync(
   new URL("../.github/workflows/migration-model-seeds.yml", import.meta.url),
@@ -40,14 +40,8 @@ const SHA = "3bfc05dc1dbd10e627719c4038a70af191aff737";
 const RUN_URL = "https://github.com/tailor-platform/sdk/actions/runs/45842673313";
 
 describe("migration model seeds workflow", () => {
-  let dir;
-  afterEach(() => {
-    if (dir) rmSync(dir, { recursive: true, force: true });
-    dir = undefined;
-  });
-
   function notify(outcome) {
-    dir = mkdtempSync(join(tmpdir(), "model-seeds-slack-"));
+    const dir = tempDirForTest("model-seeds-slack-");
     writeFileSync(join(dir, "curl"), '#!/bin/sh\nprintf "%s\\n" "$*" >&2\ncat\n');
     chmodSync(join(dir, "curl"), 0o755);
     const result = spawnSync("bash", ["-e", "-c", stepScript("Notify Slack on failure")], {

@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, expectTypeOf, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { db } from "#/configure/services/tailordb/index";
 import { _clearCacheForTesting } from "./get-generated-table";
 import { invalidPluginsExports } from "./test-helpers/invalid-plugins-exports";

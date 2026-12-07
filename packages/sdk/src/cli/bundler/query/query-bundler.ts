@@ -68,16 +68,14 @@ function createGqlEntry(): string {
         }),
       });
       if (!response.ok) {
-        let message = \`HTTP \${response.status}\`;
-        try {
-          const errorJson = await response.json();
-          if (errorJson && typeof errorJson === "object" && "message" in errorJson) {
-            message = String(errorJson.message);
-          }
-        } catch {
-          // Keep default HTTP status message when response body is not JSON.
-        }
-        throw new Error(\`GraphQL request failed: \${message}\`);
+        const body = await response.json().catch(() => undefined);
+        const reason =
+          [body]
+            .concat(body?.errors)
+            .map((entry) => (typeof entry?.message === "string" ? entry.message.trim() : ""))
+            .filter(Boolean)
+            .join("; ") || \`HTTP \${response.status}\`;
+        throw new Error(\`GraphQL request failed: \${reason}\`);
       }
 
       const json = await response.json();

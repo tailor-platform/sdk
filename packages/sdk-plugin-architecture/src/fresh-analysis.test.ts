@@ -1,16 +1,14 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { analyzeInChildProcess } from "./fresh-analysis";
 
 describe("analyzeInChildProcess", () => {
   let tempDir: string;
 
-  aroundEach(async (runTest) => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-analysis-"));
-    await runTest();
-    fs.rmSync(tempDir, { recursive: true, force: true });
+  beforeEach(() => {
+    tempDir = tempDirForTest("architecture-analysis-");
   });
 
   function script(name: string, source: string): string {

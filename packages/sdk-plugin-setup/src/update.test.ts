@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { logger, withSourceLocation } from "@tailor-platform/sdk/cli";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { setupAutofix, type AutofixSetupInputs } from "./autofix";
@@ -21,7 +22,6 @@ import {
 } from "./lock";
 import { AUTOFIX_WORKFLOW_FILE, TEMPLATE_VERSION } from "./templates";
 import { autofixSetupOptions } from "./test-helpers/autofix";
-import { tempDir } from "./test-helpers/temp-dir";
 import { planUpdate, setupUpdate } from "./update";
 
 const common = { force: false, outputDir: "/repo" };

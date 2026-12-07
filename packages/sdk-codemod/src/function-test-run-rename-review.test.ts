@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { runCodemods } from "./runner";
@@ -8,16 +8,12 @@ import { runnableCodemod } from "./test-helpers/codemods";
 const entry = runnableCodemod("v3/function-test-run-rename");
 
 async function run(relativePath: string, source: string) {
-  const projectDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "function-test-run-"));
-  try {
-    const file = path.join(projectDir, relativePath);
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    await fs.promises.writeFile(file, source, "utf-8");
-    const result = await runCodemods([entry], projectDir, false);
-    return { result, output: await fs.promises.readFile(file, "utf-8") };
-  } finally {
-    await fs.promises.rm(projectDir, { recursive: true, force: true });
-  }
+  using tmp = tempDir("function-test-run-");
+  const file = path.join(tmp.dir, relativePath);
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  await fs.promises.writeFile(file, source, "utf-8");
+  const result = await runCodemods([entry], tmp.dir, false);
+  return { result, output: await fs.promises.readFile(file, "utf-8") };
 }
 
 describe("function test-run rename", () => {

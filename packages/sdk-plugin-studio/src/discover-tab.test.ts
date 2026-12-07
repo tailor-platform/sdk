@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { discoverTab } from "./discover-tab";
 import { DEFAULT_TABS } from "./serve";
 
@@ -10,11 +10,7 @@ const SPEC = { id: "fake", title: "Fake", packageName: "@scope/sdk-plugin-fake" 
 let project: string;
 
 beforeEach(() => {
-  project = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-studio-"));
-});
-
-afterEach(() => {
-  fs.rmSync(project, { recursive: true, force: true });
+  project = tempDirForTest("tailor-studio-");
 });
 
 function install(packageJson: Record<string, unknown>, files: Record<string, string> = {}) {

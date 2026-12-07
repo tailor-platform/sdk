@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { allCodemods } from "./registry";
@@ -29,7 +29,7 @@ async function createTestProject(
   fileName: string,
   content: string,
 ): Promise<{ tmpDir: string; filePath: string }> {
-  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-test-"));
+  const tmpDir = tempDirForTest("runner-test-");
   const filePath = path.join(tmpDir, fileName);
   await fs.promises.writeFile(filePath, content, "utf-8");
   return { tmpDir, filePath };
@@ -56,15 +56,6 @@ function makeCodemod(
 }
 
 describe("runCodemods", () => {
-  let tmpDir: string;
-
-  aroundEach(async (runTest) => {
-    await runTest();
-    if (tmpDir) {
-      await fs.promises.rm(tmpDir, { recursive: true, force: true });
-    }
-  });
-
   test.each([
     'import { file } from "@tailor-platform/sdk/runtime"; await file.upload(ns, table, field, id, text);',
     'import { file as storage } from "@tailor-platform/sdk/runtime"; await storage.upload(ns, table, field, id, text);',
@@ -74,7 +65,6 @@ describe("runCodemods", () => {
     const codemod = allCodemods.find((entry) => entry.id === "v3/file-upload-encoding");
     if (!codemod) throw new Error("file upload encoding migration missing");
     const { tmpDir: dir } = await createTestProject("upload.ts", source);
-    tmpDir = dir;
 
     const result = await runCodemods([{ codemod }], dir, true);
 
@@ -150,7 +140,6 @@ describe("runCodemods", () => {
   ])("reports manual migration for %s: %s", async (name, source) => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { tmpDir: dir } = await createTestProject("tailor.config.ts", source);
-    tmpDir = dir;
     const result = await runCodemods([runnableCodemod(`v2/${name}`)], dir, true);
     expect(result.warnings.length + result.llmReviews.length).toBeGreaterThan(0);
   });
@@ -166,7 +155,6 @@ describe("runCodemods", () => {
     "function local() { const generators = definePlugins(); return generators; }",
   ])("does not report canonical or unexported plugin bindings: %s", async (source) => {
     const { tmpDir: dir } = await createTestProject("tailor.config.ts", source);
-    tmpDir = dir;
     const result = await runCodemods(
       [runnableCodemod("v2/plugin-export-name-normalize")],
       dir,
@@ -184,7 +172,6 @@ describe("runCodemods", () => {
         "tailor.config.ts",
         'import { defineGenerators } from "@tailor-platform/sdk"; export const generator = defineGenerators();',
       );
-      tmpDir = dir;
       await fs.promises.writeFile(
         path.join(dir, "a-consumer.ts"),
         'import { generator } from "./tailor.config";',
@@ -201,7 +188,6 @@ describe("runCodemods", () => {
     "reports indirect consumer re-exports: %s",
     async (source) => {
       const { tmpDir: dir } = await createTestProject("consumer.ts", source);
-      tmpDir = dir;
       const result = await runCodemods(
         [runnableCodemod("v2/plugin-export-name-normalize")],
         dir,
@@ -213,7 +199,6 @@ describe("runCodemods", () => {
 
   test("passes the absolute target directory to transforms and detectors", async () => {
     const { tmpDir: dir } = await createTestProject("config.ts", "const target = null;\n");
-    tmpDir = dir;
     const scriptPath = path.join(dir, "probe.mjs");
     await fs.promises.writeFile(
       scriptPath,
@@ -243,11 +228,14 @@ describe("runCodemods", () => {
 
   describe("chained transforms in dry-run", () => {
     // Transform A: renames "oldFunc" → "midFunc"
-    const transformAPath = path.join(os.tmpdir(), "transform-a.ts");
+    let transformAPath: string;
     // Transform B: renames "midFunc" → "newFunc" (depends on A's output)
-    const transformBPath = path.join(os.tmpdir(), "transform-b.ts");
+    let transformBPath: string;
 
     aroundEach(async (runTest) => {
+      const scriptsDir = tempDirForTest("runner-transforms-");
+      transformAPath = path.join(scriptsDir, "transform-a.ts");
+      transformBPath = path.join(scriptsDir, "transform-b.ts");
       await fs.promises.writeFile(
         transformAPath,
         `export default function transformA(source) {
@@ -265,13 +253,10 @@ describe("runCodemods", () => {
         "utf-8",
       );
       await runTest();
-      await fs.promises.rm(transformAPath, { force: true });
-      await fs.promises.rm(transformBPath, { force: true });
     });
 
     test("should chain transforms so B sees A's output in dry-run", async () => {
       const { tmpDir: dir } = await createTestProject("test.ts", 'const oldFunc = "hello";');
-      tmpDir = dir;
 
       // Suppress stderr (diff output) during test
       using _stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
@@ -281,7 +266,7 @@ describe("runCodemods", () => {
           { codemod: makeCodemod("test/a", transformAPath), scriptPath: transformAPath },
           { codemod: makeCodemod("test/b", transformBPath), scriptPath: transformBPath },
         ],
-        tmpDir,
+        dir,
         true, // dry-run
       );
 
@@ -290,13 +275,12 @@ describe("runCodemods", () => {
       expect(result.filesModified).toHaveLength(1);
 
       // Original file should be unchanged (dry-run)
-      const onDisk = await fs.promises.readFile(path.join(tmpDir, "test.ts"), "utf-8");
+      const onDisk = await fs.promises.readFile(path.join(dir, "test.ts"), "utf-8");
       expect(onDisk).toBe('const oldFunc = "hello";');
     });
 
     test("should produce diff showing final result (oldFunc → newFunc) in dry-run", async () => {
       const { tmpDir: dir } = await createTestProject("test.ts", 'const oldFunc = "hello";');
-      tmpDir = dir;
 
       const stderrOutput: string[] = [];
       using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
@@ -309,7 +293,7 @@ describe("runCodemods", () => {
           { codemod: makeCodemod("test/a", transformAPath), scriptPath: transformAPath },
           { codemod: makeCodemod("test/b", transformBPath), scriptPath: transformBPath },
         ],
-        tmpDir,
+        dir,
         true,
       );
 
@@ -325,14 +309,13 @@ describe("runCodemods", () => {
         "test.ts",
         'const oldFunc = "hello";',
       );
-      tmpDir = dir;
 
       await runCodemods(
         [
           { codemod: makeCodemod("test/a", transformAPath), scriptPath: transformAPath },
           { codemod: makeCodemod("test/b", transformBPath), scriptPath: transformBPath },
         ],
-        tmpDir,
+        dir,
         false, // actual run
       );
 
@@ -342,14 +325,13 @@ describe("runCodemods", () => {
 
     test("should skip transform B if A produces no match for B", async () => {
       const { tmpDir: dir } = await createTestProject("test.ts", 'const something = "hello";');
-      tmpDir = dir;
 
       const result = await runCodemods(
         [
           { codemod: makeCodemod("test/a", transformAPath), scriptPath: transformAPath },
           { codemod: makeCodemod("test/b", transformBPath), scriptPath: transformBPath },
         ],
-        tmpDir,
+        dir,
         true,
       );
 
@@ -360,10 +342,11 @@ describe("runCodemods", () => {
   });
 
   describe("review detection across chained transforms", () => {
-    const detectLegacyKeyPath = path.join(os.tmpdir(), "transform-detect-legacy-key.ts");
-    const detectNewKeyPath = path.join(os.tmpdir(), "transform-detect-new-key.ts");
-    const renameLegacyKeyPath = path.join(os.tmpdir(), "transform-rename-legacy-key.ts");
-    const selfFixLegacyKeyPath = path.join(os.tmpdir(), "transform-self-fix-legacy-key.ts");
+    let scriptsDir: string;
+    let detectLegacyKeyPath: string;
+    let detectNewKeyPath: string;
+    let renameLegacyKeyPath: string;
+    let selfFixLegacyKeyPath: string;
 
     function detectorScript(key: string): string {
       return `export default function transform() {
@@ -384,6 +367,11 @@ describe("runCodemods", () => {
     }
 
     aroundEach(async (runTest) => {
+      scriptsDir = tempDirForTest("runner-transforms-");
+      detectLegacyKeyPath = path.join(scriptsDir, "transform-detect-legacy-key.ts");
+      detectNewKeyPath = path.join(scriptsDir, "transform-detect-new-key.ts");
+      renameLegacyKeyPath = path.join(scriptsDir, "transform-rename-legacy-key.ts");
+      selfFixLegacyKeyPath = path.join(scriptsDir, "transform-self-fix-legacy-key.ts");
       await fs.promises.writeFile(detectLegacyKeyPath, detectorScript("legacyKey"), "utf-8");
       await fs.promises.writeFile(detectNewKeyPath, detectorScript("newKey"), "utf-8");
       await fs.promises.writeFile(
@@ -408,10 +396,6 @@ describe("runCodemods", () => {
         "utf-8",
       );
       await runTest();
-      await fs.promises.rm(detectLegacyKeyPath, { force: true });
-      await fs.promises.rm(detectNewKeyPath, { force: true });
-      await fs.promises.rm(renameLegacyKeyPath, { force: true });
-      await fs.promises.rm(selfFixLegacyKeyPath, { force: true });
     });
 
     test("keeps an earlier detector's findings when a later transform rewrites the key", async () => {
@@ -419,7 +403,6 @@ describe("runCodemods", () => {
         "model.ts",
         'const config = { legacyKey: "user" };\n',
       );
-      tmpDir = dir;
 
       const result = await runCodemods(
         [
@@ -462,7 +445,6 @@ describe("runCodemods", () => {
         "model.ts",
         "const config = { legacyKey: value };\n",
       );
-      tmpDir = dir;
 
       const result = await runCodemods(
         [
@@ -491,7 +473,7 @@ describe("runCodemods", () => {
     });
 
     test("remaps finding lines to the final file when a later transform shifts lines", async () => {
-      const prependLinesPath = path.join(os.tmpdir(), "transform-prepend-lines.ts");
+      const prependLinesPath = path.join(scriptsDir, "transform-prepend-lines.ts");
       await fs.promises.writeFile(
         prependLinesPath,
         `export default function transform(source) {
@@ -500,50 +482,45 @@ describe("runCodemods", () => {
         }`,
         "utf-8",
       );
-      try {
-        const { tmpDir: dir } = await createTestProject(
-          "model.ts",
-          'const config = { legacyKey: "user" };\n',
-        );
-        tmpDir = dir;
+      const { tmpDir: dir } = await createTestProject(
+        "model.ts",
+        'const config = { legacyKey: "user" };\n',
+      );
 
-        const result = await runCodemods(
-          [
+      const result = await runCodemods(
+        [
+          {
+            codemod: makeCodemod("test/detect", detectLegacyKeyPath, ["**/*.ts"], undefined, {
+              prompt: "Review remaining legacyKey usages.",
+            }),
+            scriptPath: detectLegacyKeyPath,
+          },
+          {
+            codemod: makeCodemod("test/prepend", prependLinesPath, ["**/*.ts"]),
+            scriptPath: prependLinesPath,
+          },
+        ],
+        dir,
+        false,
+      );
+
+      expect(result.llmReviews).toEqual([
+        expect.objectContaining({
+          codemodId: "test/detect",
+          findings: [
             {
-              codemod: makeCodemod("test/detect", detectLegacyKeyPath, ["**/*.ts"], undefined, {
-                prompt: "Review remaining legacyKey usages.",
-              }),
-              scriptPath: detectLegacyKeyPath,
-            },
-            {
-              codemod: makeCodemod("test/prepend", prependLinesPath, ["**/*.ts"]),
-              scriptPath: prependLinesPath,
+              file: "model.ts",
+              line: 3,
+              message: "Review legacyKey usage.",
+              excerpt: 'const config = { legacyKey: "user" };',
             },
           ],
-          dir,
-          false,
-        );
-
-        expect(result.llmReviews).toEqual([
-          expect.objectContaining({
-            codemodId: "test/detect",
-            findings: [
-              {
-                file: "model.ts",
-                line: 3,
-                message: "Review legacyKey usage.",
-                excerpt: 'const config = { legacyKey: "user" };',
-              },
-            ],
-          }),
-        ]);
-      } finally {
-        await fs.promises.rm(prependLinesPath, { force: true });
-      }
+        }),
+      ]);
     });
 
     test("keeps a finding's relative position inside a multi-line rewrite hunk", async () => {
-      const rewriteBlockPath = path.join(os.tmpdir(), "transform-rewrite-block.ts");
+      const rewriteBlockPath = path.join(scriptsDir, "transform-rewrite-block.ts");
       await fs.promises.writeFile(
         rewriteBlockPath,
         `export default function transform(source) {
@@ -552,55 +529,50 @@ describe("runCodemods", () => {
         }`,
         "utf-8",
       );
-      try {
-        const { tmpDir: dir } = await createTestProject(
-          "model.ts",
-          [
-            "const a = 1;",
-            'const pad1 = "x";',
-            'const config = { legacyKey: "user" };',
-            'const pad2 = "x";',
-            "const b = 2;",
-            "",
-          ].join("\n"),
-        );
-        tmpDir = dir;
+      const { tmpDir: dir } = await createTestProject(
+        "model.ts",
+        [
+          "const a = 1;",
+          'const pad1 = "x";',
+          'const config = { legacyKey: "user" };',
+          'const pad2 = "x";',
+          "const b = 2;",
+          "",
+        ].join("\n"),
+      );
 
-        const result = await runCodemods(
-          [
-            {
-              codemod: makeCodemod("test/detect", detectLegacyKeyPath, ["**/*.ts"], undefined, {
-                prompt: "Review remaining legacyKey usages.",
-              }),
-              scriptPath: detectLegacyKeyPath,
-            },
-            {
-              codemod: makeCodemod("test/rewrite-block", rewriteBlockPath, ["**/*.ts"]),
-              scriptPath: rewriteBlockPath,
-            },
+      const result = await runCodemods(
+        [
+          {
+            codemod: makeCodemod("test/detect", detectLegacyKeyPath, ["**/*.ts"], undefined, {
+              prompt: "Review remaining legacyKey usages.",
+            }),
+            scriptPath: detectLegacyKeyPath,
+          },
+          {
+            codemod: makeCodemod("test/rewrite-block", rewriteBlockPath, ["**/*.ts"]),
+            scriptPath: rewriteBlockPath,
+          },
+        ],
+        dir,
+        false,
+      );
+
+      expect(result.llmReviews).toEqual([
+        expect.objectContaining({
+          codemodId: "test/detect",
+          findings: [
+            expect.objectContaining({
+              file: "model.ts",
+              line: 3,
+            }),
           ],
-          dir,
-          false,
-        );
-
-        expect(result.llmReviews).toEqual([
-          expect.objectContaining({
-            codemodId: "test/detect",
-            findings: [
-              expect.objectContaining({
-                file: "model.ts",
-                line: 3,
-              }),
-            ],
-          }),
-        ]);
-      } finally {
-        await fs.promises.rm(rewriteBlockPath, { force: true });
-      }
+        }),
+      ]);
     });
 
     test("clamps a remapped finding line when a later transform deletes trailing lines", async () => {
-      const deleteKeyLinePath = path.join(os.tmpdir(), "transform-delete-key-line.ts");
+      const deleteKeyLinePath = path.join(scriptsDir, "transform-delete-key-line.ts");
       await fs.promises.writeFile(
         deleteKeyLinePath,
         `export default function transform(source) {
@@ -612,44 +584,39 @@ describe("runCodemods", () => {
         }`,
         "utf-8",
       );
-      try {
-        const { tmpDir: dir } = await createTestProject(
-          "model.ts",
-          'const a = 1;\nconst config = { legacyKey: "user" };\n',
-        );
-        tmpDir = dir;
+      const { tmpDir: dir } = await createTestProject(
+        "model.ts",
+        'const a = 1;\nconst config = { legacyKey: "user" };\n',
+      );
 
-        const result = await runCodemods(
-          [
-            {
-              codemod: makeCodemod("test/detect", detectLegacyKeyPath, ["**/*.ts"], undefined, {
-                prompt: "Review remaining legacyKey usages.",
-              }),
-              scriptPath: detectLegacyKeyPath,
-            },
-            {
-              codemod: makeCodemod("test/delete-line", deleteKeyLinePath, ["**/*.ts"]),
-              scriptPath: deleteKeyLinePath,
-            },
+      const result = await runCodemods(
+        [
+          {
+            codemod: makeCodemod("test/detect", detectLegacyKeyPath, ["**/*.ts"], undefined, {
+              prompt: "Review remaining legacyKey usages.",
+            }),
+            scriptPath: detectLegacyKeyPath,
+          },
+          {
+            codemod: makeCodemod("test/delete-line", deleteKeyLinePath, ["**/*.ts"]),
+            scriptPath: deleteKeyLinePath,
+          },
+        ],
+        dir,
+        false,
+      );
+
+      expect(result.llmReviews).toEqual([
+        expect.objectContaining({
+          codemodId: "test/detect",
+          findings: [
+            expect.objectContaining({
+              file: "model.ts",
+              line: 1,
+            }),
           ],
-          dir,
-          false,
-        );
-
-        expect(result.llmReviews).toEqual([
-          expect.objectContaining({
-            codemodId: "test/detect",
-            findings: [
-              expect.objectContaining({
-                file: "model.ts",
-                line: 1,
-              }),
-            ],
-          }),
-        ]);
-      } finally {
-        await fs.promises.rm(deleteKeyLinePath, { force: true });
-      }
+        }),
+      ]);
     });
 
     test("runs a codemod's detector on its own transform's output", async () => {
@@ -657,7 +624,6 @@ describe("runCodemods", () => {
         "model.ts",
         'const config = { legacyKey: "user" };\n',
       );
-      tmpDir = dir;
 
       const result = await runCodemods(
         [
@@ -676,8 +642,8 @@ describe("runCodemods", () => {
     });
 
     test("runs a codemod's before-transform detector on its own transform's input", async () => {
-      const renameOldKeyPath = path.join(os.tmpdir(), "transform-rename-old-key.ts");
-      const reviewInputPath = path.join(os.tmpdir(), "transform-review-input.ts");
+      const renameOldKeyPath = path.join(scriptsDir, "transform-rename-old-key.ts");
+      const reviewInputPath = path.join(scriptsDir, "transform-review-input.ts");
       await fs.promises.writeFile(
         renameOldKeyPath,
         `export default function transform(source) {
@@ -701,49 +667,43 @@ describe("runCodemods", () => {
         }`,
         "utf-8",
       );
-      try {
-        const { tmpDir: dir } = await createTestProject(
-          "model.ts",
-          'const a = 1;\nconst config = { oldKey: "user" };\n',
-        );
-        tmpDir = dir;
+      const { tmpDir: dir } = await createTestProject(
+        "model.ts",
+        'const a = 1;\nconst config = { oldKey: "user" };\n',
+      );
 
-        const result = await runCodemods(
-          [
+      const result = await runCodemods(
+        [
+          {
+            codemod: makeCodemod("test/rename-old", renameOldKeyPath, ["**/*.ts"]),
+            scriptPath: renameOldKeyPath,
+          },
+          {
+            codemod: makeCodemod("test/review-input", reviewInputPath, ["**/*.ts"], undefined, {
+              prompt: "Review legacyKey usages.",
+            }),
+            scriptPath: reviewInputPath,
+          },
+        ],
+        dir,
+        false,
+      );
+
+      expect(result.llmReviews).toEqual([
+        {
+          codemodId: "test/review-input",
+          prompt: "Review legacyKey usages.",
+          files: ["model.ts"],
+          findings: [
             {
-              codemod: makeCodemod("test/rename-old", renameOldKeyPath, ["**/*.ts"]),
-              scriptPath: renameOldKeyPath,
-            },
-            {
-              codemod: makeCodemod("test/review-input", reviewInputPath, ["**/*.ts"], undefined, {
-                prompt: "Review legacyKey usages.",
-              }),
-              scriptPath: reviewInputPath,
+              file: "model.ts",
+              line: 3,
+              message: "Review legacyKey usage.",
+              excerpt: 'const config = { legacyKey: "user" };',
             },
           ],
-          dir,
-          false,
-        );
-
-        expect(result.llmReviews).toEqual([
-          {
-            codemodId: "test/review-input",
-            prompt: "Review legacyKey usages.",
-            files: ["model.ts"],
-            findings: [
-              {
-                file: "model.ts",
-                line: 3,
-                message: "Review legacyKey usage.",
-                excerpt: 'const config = { legacyKey: "user" };',
-              },
-            ],
-          },
-        ]);
-      } finally {
-        await fs.promises.rm(renameOldKeyPath, { force: true });
-        await fs.promises.rm(reviewInputPath, { force: true });
-      }
+        },
+      ]);
     });
 
     test("runs a later detector on earlier transforms' output", async () => {
@@ -751,7 +711,6 @@ describe("runCodemods", () => {
         "model.ts",
         'const config = { legacyKey: "user" };\n',
       );
-      tmpDir = dir;
 
       const result = await runCodemods(
         [
@@ -789,10 +748,13 @@ describe("runCodemods", () => {
   });
 
   describe("filePatterns filtering", () => {
-    const transformPath = path.join(os.tmpdir(), "transform-upper.ts");
-    const throwingTransformPath = path.join(os.tmpdir(), "transform-throw.ts");
+    let transformPath: string;
+    let throwingTransformPath: string;
 
     aroundEach(async (runTest) => {
+      const scriptsDir = tempDirForTest("runner-transforms-");
+      transformPath = path.join(scriptsDir, "transform-upper.ts");
+      throwingTransformPath = path.join(scriptsDir, "transform-throw.ts");
       await fs.promises.writeFile(
         transformPath,
         `export default function transform(source) {
@@ -808,13 +770,10 @@ describe("runCodemods", () => {
         "utf-8",
       );
       await runTest();
-      await fs.promises.rm(transformPath, { force: true });
-      await fs.promises.rm(throwingTransformPath, { force: true });
     });
 
     test("should only apply transform to files matching filePatterns", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-pattern-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-pattern-test-");
       await fs.promises.writeFile(path.join(dir, "config.ts"), "hello", "utf-8");
       await fs.promises.writeFile(path.join(dir, "data.json"), "world", "utf-8");
       using readFileSpy = vi.spyOn(fs.promises, "readFile");
@@ -845,8 +804,7 @@ describe("runCodemods", () => {
     });
 
     test("should not run transforms whose filePatterns do not match a matched file", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-pattern-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-pattern-test-");
       await fs.promises.writeFile(path.join(dir, "data.json"), "world", "utf-8");
 
       const result = await runCodemods(
@@ -871,8 +829,7 @@ describe("runCodemods", () => {
     });
 
     test("should apply transforms to matching files under dot directories", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-dot-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-dot-test-");
       const workflowPath = path.join(dir, ".github/workflows/test.yml");
       await fs.promises.mkdir(path.dirname(workflowPath), { recursive: true });
       await fs.promises.writeFile(workflowPath, "hello", "utf-8");
@@ -893,8 +850,7 @@ describe("runCodemods", () => {
     });
 
     test("should skip unapproved tool dot directories", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-dot-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-dot-test-");
       const workflowPath = path.join(dir, ".github/workflows/test.yml");
       const agentPackagePath = path.join(dir, ".agent/worktrees/demo/package.json");
       const nextYamlPath = path.join(dir, ".next/cache/workflow.yml");
@@ -930,7 +886,7 @@ describe("runCodemods", () => {
   });
 
   describe("legacy pattern warnings", () => {
-    const partialTransformPath = path.join(os.tmpdir(), "transform-partial.ts");
+    let partialTransformPath: string;
     const renameBin = allCodemods.find((codemod) => codemod.id === "v2/rename-bin");
     if (!renameBin) throw new Error("rename-bin codemod missing");
 
@@ -944,12 +900,13 @@ describe("runCodemods", () => {
       codemod: CodemodPackage;
     }) {
       const { tmpDir: dir } = await createTestProject(fileName, source);
-      tmpDir = dir;
       const result = await runCodemods([{ codemod, scriptPath: codemod.scriptPath }], dir, true);
       return { dir, result };
     }
 
     aroundEach(async (runTest) => {
+      const scriptsDir = tempDirForTest("runner-transforms-");
+      partialTransformPath = path.join(scriptsDir, "transform-partial.ts");
       await fs.promises.writeFile(
         partialTransformPath,
         `export default function transform(source) {
@@ -958,7 +915,6 @@ describe("runCodemods", () => {
         "utf-8",
       );
       await runTest();
-      await fs.promises.rm(partialTransformPath, { force: true });
     });
 
     test("warns when legacy patterns remain after a partial migration", async () => {
@@ -1415,8 +1371,7 @@ describe("runCodemods", () => {
     });
 
     test("flags files matching a suspicious pattern for LLM review", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-test-");
       await fs.promises.writeFile(path.join(dir, "a.ts"), "executeScript({ arg: payload });\n");
       await fs.promises.writeFile(path.join(dir, "b.ts"), "const x = 1;\n");
 
@@ -1445,8 +1400,7 @@ describe("runCodemods", () => {
 
     test("flags runtime subpath imports left after conservative skips", async () => {
       const { codemod, scriptPath } = runnableCodemod("v2/runtime-subpath-namespace");
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-runtime-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-runtime-test-");
       await fs.promises.writeFile(
         path.join(dir, "exports.ts"),
         [
@@ -1656,8 +1610,7 @@ describe("runCodemods", () => {
 
     test("flags unresolved auth connection token helper usages for LLM review", async () => {
       const { codemod, scriptPath } = runnableCodemod("v2/auth-connection-token-helper");
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-auth-token-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-auth-token-test-");
       await fs.promises.writeFile(
         path.join(dir, "migrated.ts"),
         [
@@ -1803,8 +1756,7 @@ describe("runCodemods", () => {
     });
 
     test("suppresses LLM review when a superseding codemod is selected", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-superseded-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-superseded-");
       await fs.promises.writeFile(
         path.join(dir, "a.ts"),
         "createResolver({ authInvoker: auth.invoker(machineUserName) });\n",
@@ -1840,8 +1792,7 @@ describe("runCodemods", () => {
     });
 
     test("AND-group suspicious pattern flags only when every substring co-occurs", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-and-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-and-test-");
       await fs.promises.writeFile(
         path.join(dir, "unresolved.ts"),
         "const serialized = JSON.stringify(payload);\nawait executeScript({ arg: serialized });\n",
@@ -1879,8 +1830,7 @@ describe("runCodemods", () => {
     });
 
     test("AND-group suspicious pattern supports regex members", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-regex-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-regex-test-");
       await fs.promises.writeFile(
         path.join(dir, "spaced-colon.ts"),
         "const serialized = JSON.stringify(payload);\nawait executeScript({ arg : serialized });\n",
@@ -1914,8 +1864,7 @@ describe("runCodemods", () => {
     });
 
     test("does not flag for LLM review without a prompt", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-noprompt-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-noprompt-test-");
       await fs.promises.writeFile(path.join(dir, "a.ts"), "executeScript({ arg: payload });\n");
 
       const result = await runCodemods(
@@ -1935,8 +1884,7 @@ describe("runCodemods", () => {
     });
 
     test("ignores source comments, strings, and the string type keyword for LLM review patterns", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-source-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-source-test-");
       await fs.promises.writeFile(
         path.join(dir, "a.ts"),
         [
@@ -1965,10 +1913,7 @@ describe("runCodemods", () => {
     });
 
     test("flags source strings matching source-string suspicious patterns for LLM review", async () => {
-      const dir = await fs.promises.mkdtemp(
-        path.join(os.tmpdir(), "runner-llm-source-string-test-"),
-      );
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-source-string-test-");
       const embeddedCode = [
         'const client = new tailor.idp.Client({ namespace: "default" });',
         "const C = tailor.idp.Client;",
@@ -2047,8 +1992,7 @@ describe("runCodemods", () => {
     });
 
     test("keeps LLM review patterns inside template substitutions", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-source-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-source-test-");
       await fs.promises.writeFile(
         path.join(dir, "a.ts"),
         "const message = `${executeScript({ arg: payload })}`;\n",
@@ -2078,8 +2022,7 @@ describe("runCodemods", () => {
     });
 
     test("keeps LLM review patterns after nested template substitutions", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-source-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-source-test-");
       await fs.promises.writeFile(
         path.join(dir, "a.ts"),
         "const message = `${`prefix ${foo}`.toString(executeScript())}`;\n",
@@ -2114,8 +2057,7 @@ describe("runCodemods", () => {
       ["a template substitution", "run(`tailor deploy ${file} --flag x`);\n"],
       ["a nested template substitution", "run(`tailor deploy ${`${dir}/a.ts`} --flag x`);\n"],
     ])("keeps a string command whole across %s", async (_name, source) => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-source-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-source-test-");
       await fs.promises.writeFile(path.join(dir, "a.ts"), source);
 
       const result = await runCodemods(
@@ -2140,8 +2082,7 @@ describe("runCodemods", () => {
         json: string,
         extra: Pick<TestCodemodExtra, "suspiciousPatterns" | "jsonStringSuspiciousPatterns">,
       ): Promise<string[]> {
-        const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-json-test-"));
-        tmpDir = dir;
+        const dir = tempDirForTest("runner-llm-json-test-");
         await fs.promises.writeFile(path.join(dir, "a.json"), json);
 
         const result = await runCodemods(
@@ -2260,8 +2201,7 @@ describe("runCodemods", () => {
       ["a hex escape", 'run("tailor dep\\x6coy");\n', /tailor dep[^\0 ]oy/],
       ["an escaped dollar sign", 'run("curl \\$PLATFORM_URL");\n', "PLATFORM_URL"],
     ])("keeps a string command readable with %s", async (_name, source, pattern) => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-source-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-source-test-");
       await fs.promises.writeFile(path.join(dir, "a.ts"), source);
 
       const result = await runCodemods(
@@ -2282,8 +2222,7 @@ describe("runCodemods", () => {
     });
 
     test("keeps LLM review patterns after regex literals with escaped slashes", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-llm-source-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-llm-source-test-");
       await fs.promises.writeFile(
         path.join(dir, "a.ts"),
         "const re = /https?:\\/\\//; executeScript({ arg: payload });\n",
@@ -2313,8 +2252,7 @@ describe("runCodemods", () => {
     });
 
     test("emits a blanket LLM review for a codemod-less manual entry", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-manual-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-manual-test-");
       await fs.promises.writeFile(path.join(dir, "a.ts"), "const x = 1;\n");
 
       const result = await runCodemods(
@@ -2337,8 +2275,7 @@ describe("runCodemods", () => {
     });
 
     test("does not emit a blanket review for a legacy-pattern entry with a prompt", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-legacy-prompt-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-legacy-prompt-test-");
       await fs.promises.writeFile(path.join(dir, "a.ts"), "const x = 1;\n");
 
       const result = await runCodemods(
@@ -2359,8 +2296,7 @@ describe("runCodemods", () => {
     });
 
     test("AND-group legacy pattern warns only when every substring co-occurs", async () => {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-and-group-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-and-group-test-");
       await fs.promises.writeFile(
         path.join(dir, "both.ts"),
         "executeScript({ arg: payload });\nconst s = JSON.stringify(x);\n",
@@ -2395,11 +2331,16 @@ describe("runCodemods", () => {
   });
 
   describe("project transforms", () => {
-    const renamePath = path.join(os.tmpdir(), "transform-project-rename.ts");
-    const projectPath = path.join(os.tmpdir(), "transform-project-merge.ts");
-    const findingPath = path.join(os.tmpdir(), "transform-project-finding.ts");
+    let scriptsDir: string;
+    let renamePath: string;
+    let projectPath: string;
+    let findingPath: string;
 
     aroundEach(async (runTest) => {
+      scriptsDir = tempDirForTest("runner-transforms-");
+      renamePath = path.join(scriptsDir, "transform-project-rename.ts");
+      projectPath = path.join(scriptsDir, "transform-project-merge.ts");
+      findingPath = path.join(scriptsDir, "transform-project-finding.ts");
       await fs.promises.writeFile(
         renamePath,
         `export default function transform(source) {
@@ -2429,21 +2370,17 @@ describe("runCodemods", () => {
         "utf-8",
       );
       await runTest();
-      for (const file of [renamePath, projectPath, findingPath]) {
-        await fs.promises.rm(file, { force: true });
-      }
     });
 
     async function project(files: Record<string, string>): Promise<string> {
-      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "runner-project-test-"));
-      tmpDir = dir;
+      const dir = tempDirForTest("runner-project-test-");
       for (const [file, content] of Object.entries(files)) {
         await fs.promises.writeFile(path.join(dir, file), content, "utf-8");
       }
       return dir;
     }
 
-    const merge = [
+    const merge = () => [
       { codemod: makeCodemod("test/rename", renamePath), scriptPath: renamePath },
       {
         codemod: makeCodemod("test/merge", projectPath, undefined, ["oldFunc"]),
@@ -2454,7 +2391,7 @@ describe("runCodemods", () => {
     test("reads per-file results, creates and deletes files", async () => {
       const dir = await project({ "a.ts": "oldFunc();\n", "c.ts": "oldFunc(2);\n" });
 
-      const result = await runCodemods(merge, dir, false);
+      const result = await runCodemods(merge(), dir, false);
 
       expect(await fs.promises.readFile(path.join(dir, "merged/b.ts"), "utf-8")).toBe(
         "newFunc();\nnewFunc(2);\n",
@@ -2477,7 +2414,7 @@ describe("runCodemods", () => {
         return true;
       });
 
-      const result = await runCodemods(merge, dir, true);
+      const result = await runCodemods(merge(), dir, true);
 
       expect(fs.readdirSync(dir).toSorted()).toEqual(["a.ts", "c.ts"]);
       expect(await fs.promises.readFile(path.join(dir, "c.ts"), "utf-8")).toBe("oldFunc(2);\n");
@@ -2531,8 +2468,8 @@ describe("runCodemods", () => {
     });
 
     test("reports the findings on a merged file at the line its code moved to", async () => {
-      const detectorPath = path.join(os.tmpdir(), "transform-project-detector.ts");
-      const movePath = path.join(os.tmpdir(), "transform-project-move.ts");
+      const detectorPath = path.join(scriptsDir, "transform-project-detector.ts");
+      const movePath = path.join(scriptsDir, "transform-project-move.ts");
       await fs.promises.writeFile(
         detectorPath,
         `export default function transform() { return null; }
@@ -2579,8 +2516,6 @@ describe("runCodemods", () => {
         dir,
         true,
       );
-      await fs.promises.rm(detectorPath, { force: true });
-      await fs.promises.rm(movePath, { force: true });
 
       expect(result.llmReviews).toEqual([
         {
@@ -2613,7 +2548,7 @@ describe("runCodemods", () => {
         calls.push(`rm ${path.relative(dir, String(file))}`);
       });
 
-      await runCodemods(merge, dir, false);
+      await runCodemods(merge(), dir, false);
 
       expect(calls).toEqual(["write a.ts", "write merged/b.ts", "rm c.ts"]);
     });

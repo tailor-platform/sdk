@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
 import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { orderAndLimitCrashReports } from "./list";
 
 vi.mock("std-env", () => ({

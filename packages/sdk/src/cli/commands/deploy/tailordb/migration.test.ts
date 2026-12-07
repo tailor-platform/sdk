@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
@@ -30,7 +31,6 @@ import {
   mockOperatorClient,
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { withMetadataWriteBatch } from "../label";
 import { labelCountRejection } from "../test-helpers/label-count-rejection";

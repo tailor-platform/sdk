@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { initOperatorClient } from "#/cli/shared/client";
@@ -10,7 +11,6 @@ import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "./diff-calculator";
 import { statusCommand } from "./status";
 import { migrationDbConfig } from "./test-helpers/migration-config";

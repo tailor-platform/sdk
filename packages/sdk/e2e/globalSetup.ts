@@ -5,6 +5,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { removeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { resolveWorkspaceCreationLocation } from "../src/cli/commands/workspace/create";
 import { writeWorkspaceExpiry } from "../src/cli/commands/workspace/expiry";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
@@ -134,9 +135,7 @@ export async function teardown(): Promise<void> {
     for (const file of files) {
       try {
         const tempDir = fs.readFileSync(path.join(TEMPDIR_TRACKING_DIR, file), "utf-8");
-        if (fs.existsSync(tempDir)) {
-          fs.rmSync(tempDir, { recursive: true, force: true });
-        }
+        removeTempDir(tempDir);
       } catch {
         // ignore
       }
