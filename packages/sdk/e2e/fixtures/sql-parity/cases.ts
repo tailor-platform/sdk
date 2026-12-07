@@ -372,6 +372,37 @@ export const CASES = {
     platform: "rejects",
     run: (db) => raw(db, sql`select qty from "Line" order by vector_similarity(body, grp) desc`),
   },
+  vectorNonVectorField: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .where("grp", "=", "a")
+        .orderBy(sql`vector_similarity(grp, ${"apple"})`, "desc")
+        .execute(),
+  },
+  vectorGrouped: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("body")
+        .where("grp", "=", "a")
+        .groupBy("body")
+        .orderBy(sql`vector_similarity(body, ${"apple"})`, "desc")
+        .execute(),
+  },
+  vectorParameterColumn: {
+    platform: "rejects",
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select("qty")
+        .where("grp", "=", "a")
+        .orderBy(sql`vector_similarity(${"body"}, ${"apple"})`, "desc")
+        .execute(),
+  },
   castOperator: {
     platform: "rejects",
     run: (db) => raw(db, sql`select count(*)::int as n from "Line"`),
