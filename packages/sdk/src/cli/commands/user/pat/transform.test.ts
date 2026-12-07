@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
+import { logger } from "#/cli/ui/logger";
 import { printCreatedToken } from "./transform";
 
 function captureStdout(fn: () => void): string {

@@ -4,15 +4,15 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { watch } from "chokidar";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { CLIError } from "#/cli/shared/errors";
-import { executeScriptReportingStart } from "#/cli/shared/script-executor";
-import { captureStderr, captureStdoutStream } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
-import { beginUserModuleRun } from "#/cli/shared/user-modules";
-import { syntaxInvalidError } from "#/cli/shared/validation-errors";
+import { beginUserModuleRun } from "#/cli/config/user-modules";
+import { CLIError } from "#/cli/errors/errors";
+import { syntaxInvalidError } from "#/cli/errors/validation-errors";
+import { executeScriptReportingStart } from "#/cli/function/script-executor";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { assertDefined } from "#/utils/assert";
 import { bundleForRun } from "./bundle";
 import { detectFunctionType } from "./detect";
@@ -25,8 +25,8 @@ import {
 import type { FunctionRunTarget } from "./run-function";
 
 vi.mock("chokidar", () => ({ watch: vi.fn() }));
-vi.mock("#/cli/shared/script-executor", () => ({ executeScriptReportingStart: vi.fn() }));
-vi.mock("#/cli/shared/user-modules", () => ({ beginUserModuleRun: vi.fn() }));
+vi.mock("#/cli/function/script-executor", () => ({ executeScriptReportingStart: vi.fn() }));
+vi.mock("#/cli/config/user-modules", () => ({ beginUserModuleRun: vi.fn() }));
 vi.mock("./detect", () => ({ detectFunctionType: vi.fn() }));
 vi.mock("./bundle", () => ({ bundleForRun: vi.fn() }));
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { importUserModule } from "#/cli/shared/user-modules";
+import { importUserModule } from "#/cli/config/user-modules";
 import { ExecutorSchema } from "#/parser/service/executor/index";
 import { isSdkBranded } from "#/utils/brand";
 import type { Executor } from "#/types/executor.generated";

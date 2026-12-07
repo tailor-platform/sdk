@@ -10,18 +10,8 @@ import {
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
 import { assert, describe, test, expect, vi, aroundEach } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError } from "#/cli/shared/errors";
-import { symbols } from "#/cli/shared/logger";
-import { namespacedNames } from "#/cli/shared/publish-events";
-import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
-import { createConcurrencyProbe } from "#/cli/shared/test-helpers/concurrency-probe";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-  withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError } from "#/cli/errors/errors";
 import { bundleMigrationScript } from "#/cli/tailordb/migrate/bundler";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
@@ -37,6 +27,16 @@ import {
 } from "#/cli/tailordb/migrate/snapshot";
 import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { namespacedNames } from "#/cli/tailordb/publish-events";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
+import {
+  mockOperatorClient,
+  type OperatorClientMocks,
+  withOperatorClientMocks,
+} from "#/cli/test-helpers/operator-client";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { symbols } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { applicationOwner, resourceTrn, sdkNameLabelKey } from "../label";
 import { tailorDBPlanResultContext } from "../test-helpers/plan-results";
@@ -55,11 +55,11 @@ import {
   preflightTailorDB,
   validateAndDetectMigrations,
 } from ".";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { ExecutorService } from "#/cli/services/executor/service";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type {
   FieldDiffChange,
   IndexDiffChange,
@@ -77,7 +77,7 @@ import type {
   TailorDBType_TypeSettingSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

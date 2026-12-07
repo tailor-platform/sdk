@@ -19,16 +19,16 @@ import {
   type IdPPermissionOperandSchema as ProtoIdPPermissionOperandSchema,
   type IdPPermissionPolicySchema as ProtoIdPPermissionPolicySchema,
 } from "@tailor-platform/tailor-proto/idp_resource_pb";
+import { CLIError, internalError } from "#/cli/errors/errors";
 import {
   fetchAllTolerant,
   getOrNull,
   isNotFoundError,
   resolveStaticWebsiteUrls,
   type OperatorClient,
-} from "#/cli/shared/client";
-import { CLIError, internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { publishEventsConflict, resolvePublishEvents } from "#/cli/shared/publish-events";
+} from "#/cli/platform/client";
+import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
+import { logger } from "#/cli/ui/logger";
 import { requestFieldViolations } from "#/parser/proto-rules";
 import { ALL_EMAIL_DOMAINS, hasImplicitAllEmailDomains } from "#/parser/service/idp/email-domains";
 import {

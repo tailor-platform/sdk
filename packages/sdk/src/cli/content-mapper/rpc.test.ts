@@ -114,7 +114,7 @@ describe("serveJsonRpc startup cost", () => {
     const errors = vi.fn(() => ({
       errorSummary: (error: unknown) => `summary of ${String(error)}`,
     }));
-    vi.doMock("#/cli/shared/errors", errors);
+    vi.doMock("#/cli/errors/errors", errors);
     const { serveJsonRpc: serve } = await import("./rpc");
     expect(errors).not.toHaveBeenCalled();
 
@@ -149,6 +149,6 @@ describe("serveJsonRpc startup cost", () => {
     expect(parseFrames(Buffer.concat(failed))).toEqual([
       { jsonrpc: "2.0", id: 2, error: { code: -32603, message: "summary of Error: boom" } },
     ]);
-    vi.doUnmock("#/cli/shared/errors");
+    vi.doUnmock("#/cli/errors/errors");
   });
 });

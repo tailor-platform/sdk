@@ -5,20 +5,20 @@ import {
   Subgraph_ServiceType,
 } from "@tailor-platform/tailor-proto/application_resource_pb";
 import { z } from "zod";
-import { appArg, deploymentArgs, formatConfigArg, recoveryContextArgs } from "#/cli/shared/args";
-import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { appArg, deploymentArgs, formatConfigArg, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
 import {
   type ConfigApplication,
   type ConfigApplications,
   configApplications,
   requireApplication,
   selectApplication,
-} from "#/cli/shared/config-applications";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+} from "#/cli/config/config-applications";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { formatCommandHint } from "#/cli/errors/errors";
+import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import {
   createWorkspaceNameTransformer,
   resolveWorkspaceFolderName,

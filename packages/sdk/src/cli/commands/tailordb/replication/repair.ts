@@ -1,14 +1,14 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { confirmationArgs, recoveryContextArgs, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { confirmationArgs, recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { replicationNotFoundError } from "./status";
 
 export const repairCommand = defineAppCommand({

@@ -214,9 +214,9 @@ export default {
         },
         messages: {
           throwingParse:
-            "Use safeParse() and throw CLIError({ code, ... }) for user input (see cli/shared/validation-errors.ts), or internalError() for SDK or Platform data; a ZodError is reported as UNEXPECTED_ERROR under --json.",
+            "Use safeParse() and throw CLIError({ code, ... }) for user input (see cli/errors/validation-errors.ts), or internalError() for SDK or Platform data; a ZodError is reported as UNEXPECTED_ERROR under --json.",
           rethrow:
-            "Wrap the issues in CLIError({ code, ... }) (see cli/shared/validation-errors.ts) or internalError() instead of rethrowing the ZodError.",
+            "Wrap the issues in CLIError({ code, ... }) (see cli/errors/validation-errors.ts) or internalError() instead of rethrowing the ZodError.",
         },
         schema: [],
       },
@@ -640,7 +640,7 @@ export default {
         schema: [],
       },
       create(context) {
-        const loggerModule = "src/cli/shared/logger";
+        const loggerModule = "src/cli/ui/logger";
         function specifier(node) {
           const literal = node?.type === "ImportExpression" ? node.source : node;
           return literal?.type === "Literal" && typeof literal.value === "string"
@@ -690,7 +690,7 @@ export default {
         },
         messages: {
           handBuilt:
-            "Append the run's env files, workspace, and profile with recoveryContextArgs() from #/cli/shared/args, so a suggested command keeps all of them.",
+            "Append the run's env files, workspace, and profile with recoveryContextArgs() from #/cli/args/args, so a suggested command keeps all of them.",
         },
         schema: [],
       },

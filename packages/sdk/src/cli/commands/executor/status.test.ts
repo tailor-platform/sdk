@@ -4,7 +4,7 @@ import {
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { describe, expect, test } from "vitest";
-import { protoEnumNames } from "#/cli/shared/proto-enum";
+import { protoEnumNames } from "#/cli/platform/proto-enum";
 import {
   classifyExecutorJobStatus,
   executorTargetTypeToString,

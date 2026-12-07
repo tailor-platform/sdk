@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, aroundAll, describe, expect, test, vi } from "vitest";
-import { logger, resetSecretRegistry } from "#/cli/shared/logger";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { logger, resetSecretRegistry } from "#/cli/ui/logger";
 import { buildCrashReport, type ErrorType } from "./report";
 
 const xdg = vi.hoisted(() => ({ dir: "" }));

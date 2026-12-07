@@ -1,8 +1,8 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
-import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
-import { createConcurrencyProbe } from "#/cli/shared/test-helpers/concurrency-probe";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
+import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
   applyFunctionRegistry,
   authHookFunctionName,
@@ -15,15 +15,15 @@ import {
   workflowJobFunctionName,
 } from "./function-registry";
 import { resourceTrn, sdkNameLabelKey } from "./label";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { CollectedJob } from "#/cli/services/workflow/service";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { BundledScripts, FunctionEntry } from "./function-registry";
 import type { DeployOwner } from "./label";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionRegistrySchema } from "@tailor-platform/tailor-proto/function_registry_pb";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

@@ -4,8 +4,8 @@ import {
   AuthOAuth2Client_GrantType,
   type AuthOAuth2ClientSummary,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
-import { logger } from "#/cli/shared/logger";
-import { protoEnumLookup } from "#/cli/shared/proto-enum";
+import { protoEnumLookup } from "#/cli/platform/proto-enum";
+import { logger } from "#/cli/ui/logger";
 
 const GRANT_TYPE_LABEL = {
   [AuthOAuth2Client_GrantType.UNSPECIFIED]: "unknown",

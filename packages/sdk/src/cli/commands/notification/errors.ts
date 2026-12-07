@@ -1,5 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 
 /**
  * Throw the CLI's not-found error for notifications the platform refused to return.

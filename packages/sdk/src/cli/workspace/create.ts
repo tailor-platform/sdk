@@ -1,20 +1,20 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { initOperatorClient, type OperatorClient } from "#/cli/shared/client";
+import { parseOptions } from "#/cli/args/parse-options";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError } from "#/cli/errors/errors";
+import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
 import {
   loadAccessToken,
   loadPlatformClientConfig,
   loadUserWorkspaceDefaults,
   readEnvironmentToken,
   type UserWorkspaceDefaults,
-} from "#/cli/shared/context";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { profileNameSchema } from "#/cli/shared/profile-name";
-import { workspaceNameSchema } from "#/cli/shared/workspace-name";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
+import { profileNameSchema } from "#/cli/workspace/profile-name";
+import { workspaceNameSchema } from "#/cli/workspace/workspace-name";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { parseAge, ttlArg } from "./age";
@@ -291,4 +291,4 @@ export function pointAtUserDefaults(error: unknown, defaults: UserWorkspaceDefau
   }
 }
 
-export { validateWorkspaceName } from "#/cli/shared/workspace-name";
+export { validateWorkspaceName } from "#/cli/workspace/workspace-name";

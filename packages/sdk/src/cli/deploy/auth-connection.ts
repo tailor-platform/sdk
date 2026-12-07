@@ -4,9 +4,9 @@ import {
   AuthConnection_Type,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { partition } from "es-toolkit";
+import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { type AuthService } from "#/cli/services/auth/service";
-import { fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
-import { logger } from "#/cli/shared/logger";
+import { logger } from "#/cli/ui/logger";
 import { createChangeSet } from "./change-set";
 import {
   buildMetaRequest,

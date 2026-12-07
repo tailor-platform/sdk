@@ -1,19 +1,16 @@
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { getWorkspace } from "./get";
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn(),
   loadWorkspaceId: vi.fn(),

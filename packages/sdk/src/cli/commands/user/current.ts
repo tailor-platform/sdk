@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { recoveryContextArgs, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
+import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
 import {
   hasUserTokenEntry,
   platformConfigFromProfile,
   readPlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError, profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 
 export const currentCommand = defineAppCommand({
   name: "current",

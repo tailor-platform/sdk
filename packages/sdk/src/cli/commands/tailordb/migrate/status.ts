@@ -1,22 +1,20 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import { resourceTrn } from "#/cli/deploy/label";
 import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migration-validation";
-import { deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
 import {
   CLIError,
   errorSummary,
   formatCommandHint,
   indentContinuation,
   isCLIError,
-} from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+} from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
@@ -51,6 +49,8 @@ import {
   MIGRATION_FILE_VERSION_UNSUPPORTED,
   type RebaselineMarker,
 } from "#/cli/tailordb/migrate/snapshot";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
 import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 
 interface StatusOptions {

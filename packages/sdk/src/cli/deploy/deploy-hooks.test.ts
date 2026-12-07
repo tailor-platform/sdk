@@ -1,11 +1,11 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { captureStderr, captureStdoutStream } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { defineStaticWebSite } from "#/configure/services/staticwebsite/index";
 import {
   applicationLabelRejection,
@@ -43,7 +43,7 @@ vi.mock(import("./deployment-target"), async (original) => ({
   ],
   buildDeploymentTargets: async () => [mocks.target],
 }));
-vi.mock("#/cli/shared/package-json", () => ({
+vi.mock("#/cli/process/package-json", () => ({
   readPackageJson: async () => ({ version: "1.2.3" }),
 }));
 const client = mockOperatorClient({

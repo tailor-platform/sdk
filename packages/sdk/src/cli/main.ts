@@ -6,6 +6,12 @@ import { withSkillCommand } from "@politty/zod/skill";
 import { dirname, resolve } from "pathe";
 import { resolvePackageJSON } from "pkg-types";
 import { z } from "zod";
+import {
+  commonArgs,
+  globalArgsApplied,
+  loadEnvFilesFromArgv,
+  resolveEarlyFailure,
+} from "./args/args";
 import { apiCommand } from "./commands/api";
 import { authCommand } from "./commands/auth";
 import { authconnectionCommand } from "./commands/authconnection";
@@ -28,6 +34,7 @@ import { profileCommand } from "./commands/profile";
 import { removeCommand } from "./commands/remove";
 import { secretCommand } from "./commands/secret";
 import { showCommand } from "./commands/show";
+import { findSkillsRoot, withAgentsCommand } from "./commands/skills/agents-md";
 import { staticwebsiteCommand } from "./commands/staticwebsite";
 import { tailordbCommand } from "./commands/tailordb";
 import { upgradeCommand } from "./commands/upgrade";
@@ -35,22 +42,15 @@ import { userCommand } from "./commands/user";
 import { workflowCommand } from "./commands/workflow";
 import { workspaceCommand } from "./commands/workspace";
 import { initCrashReporting } from "./crashreport";
+import { serializeError } from "./errors/error-json";
+import { errorSuggestion, isCLIError, locatedMessage } from "./errors/errors";
 import { printNotificationBanner, startNotificationLookup } from "./notification-banner/index";
+import { dispatchPluginWithInstallHint } from "./plugin/plugin";
+import { readPackageJson } from "./process/package-json";
+import { registerTsHook } from "./process/register-ts-hook";
 import { queryCommand } from "./query";
-import { findSkillsRoot, withAgentsCommand } from "./shared/agents-md";
-import {
-  commonArgs,
-  globalArgsApplied,
-  loadEnvFilesFromArgv,
-  resolveEarlyFailure,
-} from "./shared/args";
-import { serializeError } from "./shared/error-json";
-import { errorSuggestion, isCLIError, locatedMessage } from "./shared/errors";
-import { annotateTerminalError } from "./shared/github-actions";
-import { JSON_OUTPUT_ENV_VAR, logger, setJsonDefaultAgent, styles } from "./shared/logger";
-import { readPackageJson } from "./shared/package-json";
-import { dispatchPluginWithInstallHint } from "./shared/plugin";
-import { registerTsHook } from "./shared/register-ts-hook";
+import { annotateTerminalError } from "./ui/github-actions";
+import { JSON_OUTPUT_ENV_VAR, logger, setJsonDefaultAgent, styles } from "./ui/logger";
 
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 

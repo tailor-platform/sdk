@@ -5,9 +5,9 @@ import { format } from "oxfmt";
 import { join, normalize } from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { commonArgs } from "./args/args";
 import { mainCommand } from "./main";
-import { commonArgs } from "./shared/args";
-import { extractFrontmatter } from "./shared/test-helpers/frontmatter";
+import { extractFrontmatter } from "./test-helpers/frontmatter";
 
 async function mdFormatter(content: string): Promise<string> {
   const result = await format("file.md", content);

@@ -1,13 +1,13 @@
 import { IdPLang, IdPPermissionPermit } from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { planIdP } from "./idp";
 import { applicationOwner, resourceTrn } from "./label";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -18,7 +18,7 @@ import type {
   IdPUserAuthPolicySchema,
 } from "@tailor-platform/tailor-proto/idp_resource_pb";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

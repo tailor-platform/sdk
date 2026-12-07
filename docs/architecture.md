@@ -85,7 +85,7 @@ The CLI module cannot import from configure directly (except configure pure type
 
 ### CLI Plugin Dispatch
 
-`main.ts` wires politty's `onUnknownSubcommand` to `dispatchPluginWithInstallHint` (`packages/sdk/src/cli/shared/plugin.ts`); [CLI Plugins](../packages/sdk/docs/cli-reference.md#cli-plugins-beta) describes what users see.
+`main.ts` wires politty's `onUnknownSubcommand` to `dispatchPluginWithInstallHint` (`packages/sdk/src/cli/plugin/plugin.ts`); [CLI Plugins](../packages/sdk/docs/cli-reference.md#cli-plugins-beta) describes what users see.
 
 - politty calls `onUnknownSubcommand` for a top-level name (`tailor seed`) before `runMain`'s `setup` and for a nested one (`tailor tailordb erd`) after it, and in neither case runs the effects of `globalArgs` (such as `--verbose`) first, so host-side preparation for a plugin belongs in the dispatcher.
 - The dispatcher reads `--env-file` and `--profile` from the forwarded args itself, before the plugin parses them. A first-party plugin that passes options to `createCommonArgs()` needs the same options in `KNOWN_PLUGIN_COMMON_ARGS_OPTIONS`, and one that changes how it parses `--profile` needs the same change in `explicitProfileFromArgs`.

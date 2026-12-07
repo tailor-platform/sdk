@@ -1,15 +1,15 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { fetchAll, initOperatorClient, platformConfigFromEnv } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { fetchAll, initOperatorClient, platformConfigFromEnv } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   readPlatformConfig,
   withPlatformConfigLock,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 import type { ProfileInfo } from "#/cli/profile/types";
 
 function assertProfileAvailable(

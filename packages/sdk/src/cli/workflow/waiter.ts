@@ -3,12 +3,12 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { type initOperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { spinner } from "#/cli/shared/spinner";
-import { formatWaitError, isRetryableWaitError } from "#/cli/shared/wait-error";
+import { CLIError } from "#/cli/errors/errors";
+import { type initOperatorClient } from "#/cli/platform/client";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
+import { logger, styles } from "#/cli/ui/logger";
+import { spinner } from "#/cli/ui/spinner";
 import {
   classifyWorkflowExecutionStatus,
   hasReachedWorkflowWaitTarget,

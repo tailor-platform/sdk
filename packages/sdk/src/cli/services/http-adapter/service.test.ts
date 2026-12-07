@@ -2,9 +2,9 @@ import * as fs from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { logger } from "#/cli/shared/logger";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import { createHttpAdapterService } from "./service";
 
 describe("createHttpAdapterService.loadAdapters", () => {

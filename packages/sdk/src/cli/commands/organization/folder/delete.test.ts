@@ -1,37 +1,37 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { logger } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { initOperatorClient } from "#/cli/platform/client";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { deleteCommand } from "./delete";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
     confirm: vi.fn(),
   },
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     success: vi.fn(),

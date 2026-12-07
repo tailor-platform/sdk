@@ -1,19 +1,19 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchPaged, initOperatorClient } from "#/cli/shared/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { fetchPaged, initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { webhookCommand } from "./webhook";
 import { executorCommand } from ".";
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   fetchPaged: vi.fn(),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn(),
   loadWorkspaceId: vi.fn(),
 }));

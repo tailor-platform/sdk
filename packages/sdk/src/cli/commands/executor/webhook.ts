@@ -6,13 +6,13 @@ import {
   recoveryContextArgs,
   toPageDirection,
   workspaceArgs,
-} from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { formatCommandHint } from "#/cli/shared/errors";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { formatCommandHint } from "#/cli/errors/errors";
+import { fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger, styles } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 
 export interface WebhookExecutorInfo {

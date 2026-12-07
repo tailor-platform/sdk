@@ -3,13 +3,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
-import { loadConfig, loadConfigFile } from "#/cli/shared/config-loader";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { errorToJson } from "#/cli/shared/error-json";
-import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
-import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { brandedDefault, loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
+import { loadConfig, loadConfigFile } from "#/cli/config/config-loader";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
+import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { importBundleMain } from "#/cli/test-helpers/consumer-project";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { brandedDefault, loadedWorkspace } from "#/cli/test-helpers/workspace-config";
 import { defineConfig, definePlugins } from "#/configure/config/index";
 import { defineApp, defineWorkspace } from "#/configure/config/workspace";
 import { defineAIGateway } from "#/configure/services/aigateway/index";
@@ -29,7 +29,7 @@ import {
   loadWorkspace,
 } from "./application";
 import type { BundleCache } from "#/cli/cache/bundle-cache";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 
 describe("defineWorkspaceServices", () => {
   test("defines every namespace the workspace declares, including one no application lists", () => {

@@ -3,16 +3,16 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchAll, initOAuth2Client, initOperatorClient } from "#/cli/shared/client";
-import { fetchLatestToken, readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { writeHeldConfigLock } from "#/cli/shared/test-helpers/config-lock";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { fetchAll, initOAuth2Client, initOperatorClient } from "#/cli/platform/client";
+import { fetchLatestToken, readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { updateCommand } from "./update";
-import type * as ContextModule from "#/cli/shared/context";
+import type * as ContextModule from "#/cli/platform/context";
 
 function writeProfiles(profiles: Parameters<typeof writePlatformConfig>[0]["profiles"]) {
   writePlatformConfig({
@@ -42,7 +42,7 @@ vi.mock("@napi-rs/keyring", () => ({
   },
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOAuth2Client: vi.fn(),
   initOperatorClient: vi.fn(),
@@ -51,7 +51,7 @@ vi.mock("#/cli/shared/client", async (importOriginal) => ({
 
 // Mock fetchLatestToken without disturbing readPlatformConfig / writePlatformConfig,
 // which the run handler also uses and which we want to round-trip on disk.
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   fetchLatestToken: vi.fn(),
 }));
@@ -176,7 +176,7 @@ describe("profile update --permission", () => {
   });
 
   test("keeps the updated profile in authentication failure recovery", async () => {
-    const context = await vi.importActual<typeof ContextModule>("#/cli/shared/context");
+    const context = await vi.importActual<typeof ContextModule>("#/cli/platform/context");
     vi.mocked(fetchLatestToken).mockImplementationOnce(context.fetchLatestToken);
 
     await expect(
@@ -194,7 +194,7 @@ describe("profile update --permission", () => {
 
   test("keeps the token refreshed while validating the workspace", async () => {
     using _logger = silenceLogger("out", "success");
-    const context = await vi.importActual<typeof ContextModule>("#/cli/shared/context");
+    const context = await vi.importActual<typeof ContextModule>("#/cli/platform/context");
     vi.mocked(fetchLatestToken).mockImplementationOnce(context.fetchLatestToken);
     const newUUID = "abcdef12-3456-4abc-8def-abcdef123456";
     const refreshedExpiresAt = Date.now() + 3600 * 1000;
@@ -232,7 +232,7 @@ describe("profile update --permission", () => {
   });
 
   test("fails when another process removed the profile while the token was refreshed", async () => {
-    const context = await vi.importActual<typeof ContextModule>("#/cli/shared/context");
+    const context = await vi.importActual<typeof ContextModule>("#/cli/platform/context");
     vi.mocked(fetchLatestToken).mockImplementationOnce(context.fetchLatestToken);
     vi.mocked(initOAuth2Client).mockReturnValue({
       refreshToken: vi.fn().mockResolvedValue({

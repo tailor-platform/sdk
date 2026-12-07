@@ -3,7 +3,7 @@ import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { apiCommand } from "./index";
 
 const apiCallMock = vi.hoisted(() => vi.fn());

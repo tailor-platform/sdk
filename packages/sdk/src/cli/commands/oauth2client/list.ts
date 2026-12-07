@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { deploymentArgs, type Order, paginationArgs, toPageDirection } from "#/cli/shared/args";
-import { listAcrossAuthNamespaces, listedAuthNamespaces } from "#/cli/shared/auth-applications";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { deploymentArgs, type Order, paginationArgs, toPageDirection } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { listAcrossAuthNamespaces, listedAuthNamespaces } from "#/cli/config/auth-applications";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { type OAuth2ClientInfo, toOAuth2ClientInfo } from "./transform";
 
 export interface ListOAuth2ClientsOptions {

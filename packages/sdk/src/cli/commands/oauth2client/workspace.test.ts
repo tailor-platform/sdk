@@ -11,19 +11,19 @@ import {
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { getOAuth2Client } from "./get";
 import { listCommand, listOAuth2Clients } from "./list";
 import type { OAuth2ClientInfo } from "./transform";
 
 const client = vi.hoisted(() => ({ current: undefined as unknown }));
 
-vi.mock("#/cli/shared/operator-context", () => ({
+vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(async () => ({
     client: client.current,
     workspaceId: "workspace-id",

@@ -1,6 +1,6 @@
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
 
 const mocks = vi.hoisted(() => ({
   resolveDeployWorkspace: vi.fn(),

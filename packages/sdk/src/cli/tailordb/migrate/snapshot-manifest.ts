@@ -29,8 +29,8 @@ import {
   type TailorDBTypeSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as inflection from "inflection";
-import { CLIError, internalError } from "#/cli/shared/errors";
-import { publishEventsConflict, resolvePublishEvents } from "#/cli/shared/publish-events";
+import { CLIError, internalError } from "#/cli/errors/errors";
+import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
 import { buildTypeScripts } from "#/parser/service/tailordb/type-script";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { isSnapshotFieldRefOperand } from "./snapshot";

@@ -1,9 +1,9 @@
 import { runCommand } from "@politty/zod";
 import open from "open";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/shared/context";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/platform/context";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { openAuthConnectionCommand } from "./open";
 import type { ChildProcess } from "node:child_process";
 
@@ -11,7 +11,7 @@ vi.mock("open", () => ({
   default: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadConsoleBaseUrl: vi.fn(),
   loadWorkspaceId: vi.fn(),
 }));

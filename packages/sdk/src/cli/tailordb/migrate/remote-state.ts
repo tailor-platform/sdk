@@ -1,5 +1,5 @@
-import { getOrNull, type OperatorClient } from "#/cli/shared/client";
-import { CLIError, type CLIErrorNextAction, formatCommandHint } from "#/cli/shared/errors";
+import { CLIError, type CLIErrorNextAction, formatCommandHint } from "#/cli/errors/errors";
+import { getOrNull, type OperatorClient } from "#/cli/platform/client";
 import {
   migrationContextArgs,
   namespaceMigrationArgs,

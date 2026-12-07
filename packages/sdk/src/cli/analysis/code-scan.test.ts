@@ -5,7 +5,7 @@ import {
   type StartContext,
   type StartModuleBindings,
   type StartTarget,
-} from "#/cli/shared/start-context";
+} from "#/cli/services/workflow/start-context";
 import { transformStartCalls } from "../services/workflow/start-transformer";
 import { scanBundle } from "./code-scan";
 

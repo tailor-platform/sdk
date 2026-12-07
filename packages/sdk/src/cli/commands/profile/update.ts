@@ -1,15 +1,15 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { fetchAll, initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
+import { fetchAll, initOperatorClient } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   platformConfigFromProfile,
   readPlatformConfig,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError, profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 import type { ProfileInfo } from "#/cli/profile/types";
 
 export const updateCommand = defineAppCommand({

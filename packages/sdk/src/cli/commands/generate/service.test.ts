@@ -3,18 +3,18 @@ import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import * as path from "pathe";
 import { describe, expect, test, beforeEach, afterEach, vi, afterAll } from "vitest";
+import { errorToJson, serializeError } from "#/cli/errors/error-json";
+import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { defineApplication, defineWorkspaceServices } from "#/cli/services/application";
-import { errorToJson, serializeError } from "#/cli/shared/error-json";
-import { CLIError, isCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
+import { loadedWorkspace } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { defineWorkspace } from "#/configure/config/workspace";
 import { defineAuth } from "#/configure/services/auth/index";
 import { PluginManager } from "#/plugin/manager";
 import { createGenerationManager } from "./service";
+import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
 import type { Plugin } from "#/plugin/types";
 
@@ -30,7 +30,7 @@ vi.mock("node:fs", () => {
   };
 });
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => {
+vi.mock("#/cli/ui/logger", async (importOriginal) => {
   const actual = await importOriginal<{
     logger?: Record<string, unknown>;
     styles?: Record<string, unknown>;

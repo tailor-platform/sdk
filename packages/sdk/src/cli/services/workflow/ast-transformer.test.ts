@@ -3,15 +3,15 @@ import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/te
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { logger } from "#/cli/shared/logger";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import {
   buildStartContext,
   normalizeFilePath,
   type StartContext,
   type StartModuleBindings,
   type StartTarget,
-} from "#/cli/shared/start-context";
+} from "#/cli/services/workflow/start-context";
+import { logger } from "#/cli/ui/logger";
 import { createHookFailures } from "../hook-failures";
 import { findAllJobs } from "./job-detector";
 import { transformWorkflowSource } from "./source-transformer";

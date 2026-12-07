@@ -1,16 +1,16 @@
 import { describe, test, expect, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { symbols } from "#/cli/shared/logger";
-import { namespacedNames } from "#/cli/shared/publish-events";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { namespacedNames } from "#/cli/tailordb/publish-events";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { symbols } from "#/cli/ui/logger";
 import { deployApplicationOf } from "./deploy-application";
 import { applicationOwner, resourceTrn, sdkNameLabelKey } from "./label";
 import { applyPipeline, formatResolverChangeEntries, planPipeline } from "./resolver";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { ExecutorService } from "#/cli/services/executor/service";
 import type { ResolverService } from "#/cli/services/resolver/service";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { Resolver } from "#/types/resolver.generated";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -22,7 +22,7 @@ import type {
 
 const mockConfig = { path: "/test/tailor.config.ts" } as LoadedConfig;
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

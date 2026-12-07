@@ -1,7 +1,7 @@
 import * as path from "pathe";
 import { beforeAll, describe, expect, test } from "vitest";
+import { loadConfig } from "#/cli/config/config-loader";
 import { loadApplication, type Application } from "#/cli/services/application";
-import { loadConfig } from "#/cli/shared/config-loader";
 import { buildConfigGraph } from "./config-graph";
 import type { AppGraph, Relation } from "./graph";
 

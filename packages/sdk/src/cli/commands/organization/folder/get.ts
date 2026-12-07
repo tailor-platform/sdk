@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { folderArgs, organizationArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
+import { folderArgs, organizationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { CLIError } from "#/cli/errors/errors";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
+import { humanizeRelativeTime } from "#/cli/ui/format";
+import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
 
 // strip unknown keys

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { builtSdkDiagnostics } from "#/cli/shared/test-helpers/consumer-project";
+import { builtSdkDiagnostics } from "#/cli/test-helpers/consumer-project";
 
 type App = { name: string; defaultDecimalRepresentation?: "decimal" };
 

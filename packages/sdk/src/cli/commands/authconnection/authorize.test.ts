@@ -2,12 +2,12 @@ import * as http from "node:http";
 import * as net from "node:net";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { authorizeAuthConnectionCommand } from "./authorize";
-import type * as ClientModule from "#/cli/shared/client";
+import type * as ClientModule from "#/cli/platform/client";
 
 const fetchMock = vi.fn();
 const openMock = vi.hoisted(() => vi.fn());
@@ -17,7 +17,7 @@ const clientMocks = vi.hoisted(() => ({
 
 vi.mock("open", () => ({ default: openMock }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => {
+vi.mock("#/cli/platform/client", async (importOriginal) => {
   const actual = await importOriginal<typeof ClientModule>();
   return {
     ...actual,
@@ -25,12 +25,12 @@ vi.mock("#/cli/shared/client", async (importOriginal) => {
   };
 });
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("access-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("workspace-id"),
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn().mockResolvedValue(undefined),
 }));
 

@@ -5,24 +5,24 @@ import {
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/test-helpers/operator-client";
 import { triggerCommand, triggerExecutor } from "./trigger";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn(),
   loadWorkspaceId: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   fetchAll: async <T>(
     fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>,
   ): Promise<T[]> => {
@@ -32,7 +32,7 @@ vi.mock("#/cli/shared/client", () => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 

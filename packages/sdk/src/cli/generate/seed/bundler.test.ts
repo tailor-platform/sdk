@@ -2,7 +2,7 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { afterEach, aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
+import { importBundleMain } from "#/cli/test-helpers/consumer-project";
 import { bundleSeedDumpScript, bundleSeedScript } from "./bundler";
 import type * as pkgTypes from "pkg-types";
 

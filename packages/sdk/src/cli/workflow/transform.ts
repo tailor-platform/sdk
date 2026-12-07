@@ -3,7 +3,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { protoEnumName } from "#/cli/shared/proto-enum";
+import { protoEnumName } from "#/cli/platform/proto-enum";
 import type {
   Workflow,
   WorkflowExecution,

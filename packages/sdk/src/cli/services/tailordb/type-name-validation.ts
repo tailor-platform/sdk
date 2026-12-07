@@ -1,5 +1,5 @@
-import { fetchAll, isNotFoundError } from "#/cli/shared/client";
-import { assertUniqueDefinitionNames } from "#/cli/shared/validation-errors";
+import { assertUniqueDefinitionNames } from "#/cli/errors/validation-errors";
+import { fetchAll, isNotFoundError } from "#/cli/platform/client";
 import { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
 import type { TypeSourceInfo, TypeSourceInfoEntry } from "#/parser/service/tailordb/types";
 

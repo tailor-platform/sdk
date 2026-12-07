@@ -14,16 +14,9 @@ import {
   TailorDBGQLPermission_PolicySchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
-import { byName } from "#/cli/shared/apply-concurrency";
-import { fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import {
-  assertNoPublishEventsConflict,
-  namespacedNames,
-  type NamespacedNames,
-  publishEventsConflict,
-  subscribesToEvents,
-} from "#/cli/shared/publish-events";
+import { CLIError } from "#/cli/errors/errors";
+import { byName } from "#/cli/platform/apply-concurrency";
+import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { getNamespacesWithMigrations } from "#/cli/tailordb/migrate/config";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
@@ -36,6 +29,13 @@ import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
+import {
+  assertNoPublishEventsConflict,
+  namespacedNames,
+  type NamespacedNames,
+  publishEventsConflict,
+  subscribesToEvents,
+} from "#/cli/tailordb/publish-events";
 import { namesSharedAcrossNamespaces } from "#/utils/tailordb-type-names";
 import { createChangeSet } from "../change-set";
 import { defineRequestComparison, isRequestUnchanged } from "../compare";

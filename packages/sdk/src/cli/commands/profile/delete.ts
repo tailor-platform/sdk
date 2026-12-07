@@ -1,10 +1,10 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { defineAppCommand } from "#/cli/shared/command";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
+import { defineAppCommand } from "#/cli/args/command";
+import { profileNotFoundError } from "#/cli/errors/errors";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
 
 export const deleteCommand = defineAppCommand({
   name: "delete",

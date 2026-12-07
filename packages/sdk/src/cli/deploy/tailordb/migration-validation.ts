@@ -1,6 +1,5 @@
 import * as path from "pathe";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+import { CLIError } from "#/cli/errors/errors";
 import {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,
@@ -41,6 +40,7 @@ import {
   type RebaselineMarker,
   type TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { detectPendingMigrations } from "./migration";
 import {
@@ -50,8 +50,8 @@ import {
   settlingResolution,
   type MigrationRunStatus,
 } from "./migration-workflow";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { ServiceSettings } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type {
   MigrationCheckpointRepair,
   MigrationInProgress,

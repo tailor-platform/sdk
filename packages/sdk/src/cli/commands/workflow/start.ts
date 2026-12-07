@@ -1,8 +1,8 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { deploymentArgs, parseDuration, resolveMachineUserInputSource } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { logger } from "#/cli/shared/logger";
+import { deploymentArgs, parseDuration, resolveMachineUserInputSource } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { logger } from "#/cli/ui/logger";
 import { nameArgs, waitArgs } from "#/cli/workflow/args";
 import { startWorkflowByName } from "#/cli/workflow/start";
 import { printWorkflowWaitResult } from "#/cli/workflow/wait-output";

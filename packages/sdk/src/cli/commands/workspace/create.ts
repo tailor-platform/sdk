@@ -1,25 +1,23 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { locationIds, recoveryContextArgs } from "#/cli/shared/args";
+import { locationIds, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError } from "#/cli/errors/errors";
 import {
   getOAuth2ClientId,
   getPlatformBaseUrl,
   isDefaultPlatform,
   normalizeBaseUrl,
   type PlatformClientConfig,
-} from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+} from "#/cli/platform/client";
 import {
   platformConfigFromProfile,
   readPlatformConfig,
   resolveConfigUser,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { profileNameSchema } from "#/cli/shared/profile-name";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { workspaceNameSchema } from "#/cli/shared/workspace-name";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import {
   type CreatedWorkspaceInfo,
@@ -29,8 +27,10 @@ import {
   pointAtUserDefaults,
   prepareWorkspaceCreation,
 } from "#/cli/workspace/create";
+import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { KNOWN_WORKSPACE_REGIONS } from "#/cli/workspace/regions";
 import { workspaceDisplayName, workspaceNameTransformer } from "#/cli/workspace/transform";
+import { workspaceNameSchema } from "#/cli/workspace/workspace-name";
 import ml from "#/utils/multiline";
 import type { ProfileInfo } from "#/cli/profile/types";
 

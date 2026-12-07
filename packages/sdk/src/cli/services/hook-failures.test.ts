@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { createHookFailures } from "./hook-failures";
 
 const coded = (code: string) => CLIError({ code, message: code });

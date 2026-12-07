@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { BinaryReader, WireType } from "@bufbuild/protobuf/wire";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { SetMetadataRequestSchema } from "@tailor-platform/tailor-proto/metadata_pb";
-import { withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
+import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { requestFieldViolations } from "#/parser/proto-rules";
 import { formatMigrationNumber } from "./migration-number";
 import type { MigrationDiff } from "./diff-calculator";

@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { generateCommand } from "#/cli/commands/generate/index";
-import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 
 const CONFIG_SOURCE = `export default { name: "app" };\n`;
 

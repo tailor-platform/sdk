@@ -1,5 +1,5 @@
 import { RolldownMagicString } from "rolldown";
-import { internalError } from "#/cli/shared/errors";
+import { internalError } from "#/cli/errors/errors";
 import { assertDefined } from "#/utils/assert";
 import type {
   Expression,

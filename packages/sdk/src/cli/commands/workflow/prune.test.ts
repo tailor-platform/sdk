@@ -1,25 +1,25 @@
 import { runCommand as invoke } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { reclaimWorkflowRuns } from "#/cli/shared/workflow-run";
+import { initOperatorClient } from "#/cli/platform/client";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { reclaimWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { pruneCommand } from "./prune";
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
   readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
 }));
 
-vi.mock("#/cli/shared/client", async (importActual) => ({
+vi.mock("#/cli/platform/client", async (importActual) => ({
   ...(await importActual<object>()),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/workflow-run", async (importActual) => ({
+vi.mock("#/cli/workflow/workflow-run", async (importActual) => ({
   ...(await importActual<object>()),
   reclaimWorkflowRuns: vi.fn(),
 }));

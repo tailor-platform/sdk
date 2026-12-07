@@ -7,13 +7,8 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
 import { describe, expect, test, vi, aroundEach } from "vitest";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import {
-  mockOperatorClient,
-  withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError } from "#/cli/errors/errors";
 import {
   SCHEMA_SNAPSHOT_VERSION,
   type MigrationDiff,
@@ -31,6 +26,8 @@ import {
   MIGRATION_IN_PROGRESS_LABEL_KEY,
   MIGRATION_LABEL_KEY,
 } from "#/cli/tailordb/migrate/types";
+import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { withMetadataWriteBatch } from "../label";
 import { labelCountRejection } from "../test-helpers/label-count-rejection";
@@ -46,9 +43,9 @@ import {
   type MigrationContext,
 } from "./migration";
 import { MaintenanceTimeline } from "./migration-timing";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { NamespaceWithMigrations } from "#/cli/tailordb/migrate/config";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
@@ -57,7 +54,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
 
 // Mock logger to suppress output during tests
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     info: vi.fn(),
@@ -82,7 +79,7 @@ const spinnerMock = vi.hoisted(() => ({
   start: vi.fn(),
   text: "",
 }));
-vi.mock("#/cli/shared/spinner", () => ({
+vi.mock("#/cli/ui/spinner", () => ({
   spinner: () => ({ start: () => spinnerMock }),
 }));
 

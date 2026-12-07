@@ -3,8 +3,8 @@ import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/te
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
-import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
+import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { importBundleMain } from "#/cli/test-helpers/consumer-project";
 import { assertDefined } from "#/utils/assert";
 import { injectMocks } from "#/vitest/mock";
 import { bundleForRun, type ResolvedMachineUser } from "./bundle";

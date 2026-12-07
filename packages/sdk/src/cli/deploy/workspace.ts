@@ -1,21 +1,21 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { basename } from "pathe";
-import { recoveryContextArgs } from "#/cli/shared/args";
-import { getPlatformBaseUrl, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import {
-  loadAccessToken,
-  loadPlatformClientConfig,
-  tryLoadWorkspaceId,
-  type UserWorkspaceDefaults,
-} from "#/cli/shared/context";
+import { recoveryContextArgs } from "#/cli/args/args";
 import {
   CLIError,
   type CLIErrorNextAction,
   formatCommandHint,
   internalError,
-} from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { canPrompt, prompt } from "#/cli/shared/prompt";
+} from "#/cli/errors/errors";
+import { getPlatformBaseUrl, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import {
+  loadAccessToken,
+  loadPlatformClientConfig,
+  tryLoadWorkspaceId,
+  type UserWorkspaceDefaults,
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
+import { canPrompt, prompt } from "#/cli/ui/prompt";
 import {
   announceUserDefaults,
   createValidatedWorkspaceWithClient,

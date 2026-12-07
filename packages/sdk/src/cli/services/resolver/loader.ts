@@ -1,4 +1,4 @@
-import { importUserModule } from "#/cli/shared/user-modules";
+import { importUserModule } from "#/cli/config/user-modules";
 import { ResolverSchema } from "#/parser/service/resolver/index";
 import type { Resolver } from "#/types/resolver.generated";
 

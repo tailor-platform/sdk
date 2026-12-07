@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import {
   brandedDefault,
   WORKSPACE_DB_SOURCE,
   writeWorkspaceTables,
-} from "#/cli/shared/test-helpers/workspace-config";
+} from "#/cli/test-helpers/workspace-config";
 import { generate } from "./service";
 
 const TABLE = (name: string) =>

@@ -2,6 +2,10 @@ import * as fs from "node:fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
+import { loadConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import {
   assertPendingMigrationsRunnable,
   isScriptBundleFailure,
@@ -18,16 +22,10 @@ import {
   checkpointRepairInProgressConflict,
   type MigrationInProgressOutcome,
 } from "#/cli/deploy/tailordb/migration-validation";
+import { serializeError, type errorToJson } from "#/cli/errors/error-json";
+import { CLIError, errorSummary, isCLIError } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
-import { deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf, defineConfigFileServices } from "#/cli/shared/config-file";
-import { loadConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/shared/config-loader";
-import { serializeError, type errorToJson } from "#/cli/shared/error-json";
-import { CLIError, errorSummary, isCLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
@@ -74,9 +72,11 @@ import {
   loadDiff,
   reconstructSnapshotFromMigrations,
 } from "#/cli/tailordb/migrate/snapshot";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { ConfigServices, ServiceSettings } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type {
   MigrationInProgress,
   PendingMigration,

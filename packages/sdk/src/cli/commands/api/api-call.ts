@@ -1,6 +1,6 @@
-import { getPlatformBaseUrl, userAgent, type PlatformClientConfig } from "#/cli/shared/client";
-import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
+import { getPlatformBaseUrl, userAgent, type PlatformClientConfig } from "#/cli/platform/client";
+import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
 
 export interface ApiCallOptions {
   profile?: string | undefined;

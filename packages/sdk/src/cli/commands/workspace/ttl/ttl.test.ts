@@ -3,14 +3,14 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { writePlatformConfig } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { initOperatorClient } from "#/cli/platform/client";
+import { writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import { decodeExpiresAt, encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { clearCommand } from "./clear";
 import { setCommand } from "./set";
@@ -33,7 +33,7 @@ vi.mock("@napi-rs/keyring", () => ({
   },
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));

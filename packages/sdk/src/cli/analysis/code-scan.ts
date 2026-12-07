@@ -1,5 +1,5 @@
 import { parseSync } from "oxc-parser";
-import { internalError } from "#/cli/shared/errors";
+import { internalError } from "#/cli/errors/errors";
 import { walkAst } from "../services/workflow/ast-walk";
 import { analyzeBindings, literalString, memberName, type RuntimeMethod } from "./runtime-bindings";
 import type { ASTNode } from "../services/workflow/ast-utils";

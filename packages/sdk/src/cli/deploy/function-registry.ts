@@ -1,8 +1,8 @@
 import * as crypto from "node:crypto";
-import { createApplyLimiter } from "#/cli/shared/apply-concurrency";
-import { isNotFoundError, type OperatorClient } from "#/cli/shared/client";
-import { logger } from "#/cli/shared/logger";
-import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
+import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
+import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
+import { isNotFoundError, type OperatorClient } from "#/cli/platform/client";
+import { logger } from "#/cli/ui/logger";
 import { createChangeSet, type ChangeSet, type HasName } from "./change-set";
 import { applicationsListing } from "./deploy-application";
 import {
@@ -17,9 +17,9 @@ import {
 } from "./label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "./owned-resource";
 import type { ConfigServices } from "#/cli/services/application";
+import type { BundledScripts, FunctionEntry } from "#/cli/services/function-registry-types";
 import type { CollectedJob } from "#/cli/services/workflow/service";
 import type { ListingApplication } from "./deploy-application";
-import type { BundledScripts, FunctionEntry } from "./function-registry-types";
 import type { ApplyPhase } from "./phase";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -27,7 +27,7 @@ import type {
   UpdateFunctionRegistryRequestSchema,
 } from "@tailor-platform/tailor-proto/function_registry_pb";
 
-export type { BundledScripts, FunctionEntry } from "./function-registry-types";
+export type { BundledScripts, FunctionEntry } from "#/cli/services/function-registry-types";
 
 const CHUNK_SIZE = 64 * 1024; // 64KB
 

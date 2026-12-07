@@ -1,23 +1,23 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchMachineUserToken, initOperatorClient } from "#/cli/shared/client";
-import { loadConfigFile, type LoadedConfig } from "#/cli/shared/config-loader";
-import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/shared/context";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
+import { fetchMachineUserToken, initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { getMachineUserToken, tokenCommand } from "./token";
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn(),
   loadWorkspaceId: vi.fn(),
   loadMachineUserName: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
   fetchMachineUserToken: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 

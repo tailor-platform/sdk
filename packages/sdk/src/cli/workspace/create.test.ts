@@ -5,19 +5,16 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { createCommand } from "#/cli/commands/workspace/create";
-import { initOperatorClient } from "#/cli/shared/client";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { isCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
-import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { isCLIError } from "#/cli/errors/errors";
+import { initOperatorClient } from "#/cli/platform/client";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { createWorkspace } from "./create";
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
@@ -40,7 +37,7 @@ vi.mock("@napi-rs/keyring", () => ({
   },
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));

@@ -1,15 +1,15 @@
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { type PlatformClientConfig } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { profileNotFoundError } from "#/cli/errors/errors";
+import { type PlatformClientConfig } from "#/cli/platform/client";
 import {
   listUsersOnPlatform,
   platformConfigFromProfile,
   readPlatformConfig,
   resolveUserTokenKey,
-} from "#/cli/shared/context";
-import { profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 
 type PlatformConfig = Awaited<ReturnType<typeof readPlatformConfig>>;

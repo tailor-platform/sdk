@@ -1,20 +1,20 @@
 import * as path from "pathe";
+import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
 import { createProjectCacheManager } from "#/cli/cache/manager";
-import { authHookFunctionName } from "#/cli/deploy/function-registry";
-import { loadApplication, type Application } from "#/cli/services/application";
 import {
   configKindUnsupportedError,
   loadConfigFile,
   type LoadedConfig,
-} from "#/cli/shared/config-loader";
-import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
-import { safeRealpath } from "#/cli/shared/start-context";
-import { beginUserModuleRun } from "#/cli/shared/user-modules";
+} from "#/cli/config/config-loader";
+import { beginUserModuleRun } from "#/cli/config/user-modules";
+import { authHookFunctionName } from "#/cli/deploy/function-registry";
+import { loadApplication, type Application } from "#/cli/services/application";
+import { safeRealpath } from "#/cli/services/workflow/start-context";
 import { PluginManager } from "#/plugin/manager";
 import { mergeCodeGraph, type FunctionBundle } from "./code-graph";
 import { buildConfigGraph } from "./config-graph";
 import { nodeId, type AppGraph } from "./graph";
-import type { BundledScripts } from "#/cli/deploy/function-registry-types";
+import type { BundledScripts } from "#/cli/services/function-registry-types";
 
 /**
  * Options of `analyzeApplication`.

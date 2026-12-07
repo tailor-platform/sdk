@@ -1,21 +1,21 @@
 import { runCommand } from "@politty/zod";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 import { apiCall, apiCommand } from "./api";
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn(),
   loadPlatformClientConfig: vi.fn(),
   loadWorkspaceId: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 

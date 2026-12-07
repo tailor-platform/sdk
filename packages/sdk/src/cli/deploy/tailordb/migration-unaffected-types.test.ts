@@ -24,7 +24,7 @@ import {
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB } from "./index";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 
 vi.mock("./migration", async (importOriginal) => ({

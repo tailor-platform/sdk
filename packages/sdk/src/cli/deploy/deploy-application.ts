@@ -1,4 +1,4 @@
-import { getApplicationAuthNamespace } from "#/cli/shared/auth-namespace";
+import { getApplicationAuthNamespace } from "#/cli/deploy/auth-namespace";
 import type { Application, ConfigServices } from "#/cli/services/application";
 import type { ApplicationSettings } from "#/configure/config/types";
 import type { WorkspaceApplication } from "#/parser/app-config/types";

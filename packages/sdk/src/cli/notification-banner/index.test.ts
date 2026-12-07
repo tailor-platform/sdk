@@ -8,19 +8,16 @@ import {
 } from "@tailor-platform/tailor-proto/notification_resource_pb";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
+import { CLIError } from "#/cli/errors/errors";
+import { initOperatorClient } from "#/cli/platform/client";
 import {
   loadAccessToken,
   loadPlatformClientConfig,
   loadStoredAccessTokenWithoutRefresh,
   platformConfigExists,
-} from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { CIPromptError, logger, setJsonDefaultAgent } from "#/cli/shared/logger";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/platform/context";
+import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { CIPromptError, logger, setJsonDefaultAgent } from "#/cli/ui/logger";
 import { readBannerState, writeBannerState } from "./backoff";
 import {
   lookupSettledForTests,
@@ -39,12 +36,12 @@ vi.mock("std-env", async (importOriginal) => ({
   },
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn(),
   loadStoredAccessTokenWithoutRefresh: vi.fn(),

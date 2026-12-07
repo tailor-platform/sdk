@@ -15,8 +15,9 @@ import {
   type PipelineResolverSchema,
 } from "@tailor-platform/tailor-proto/pipeline_resource_pb";
 import * as inflection from "inflection";
+import { buildResolverOperationHookExpr } from "#/cli/bundler/runtime-exprs";
+import { type ApplicationEnv, fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { type ResolverService } from "#/cli/services/resolver/service";
-import { type ApplicationEnv, fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
 import {
   assertNoPublishEventsConflict,
   namespacedNames,
@@ -24,8 +25,7 @@ import {
   publishEventsConflict,
   resolvePublishEvents,
   subscribesToEvents,
-} from "#/cli/shared/publish-events";
-import { buildResolverOperationHookExpr } from "#/cli/shared/runtime-exprs";
+} from "#/cli/tailordb/publish-events";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { namesSharedAcrossNamespaces } from "#/utils/tailordb-type-names";

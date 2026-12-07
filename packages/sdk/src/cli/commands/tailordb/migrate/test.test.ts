@@ -3,9 +3,9 @@ import * as path from "node:path";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
+import { logger } from "#/cli/ui/logger";
 import {
   runMigrationTest,
   testCommand,
@@ -16,7 +16,7 @@ import type * as TestRuntime from "#/cli/tailordb/migrate/test-runtime";
 
 const mocks = vi.hoisted(() => ({ dependencies: undefined as unknown }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: vi.fn() }));
+vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("#/cli/tailordb/migrate/test-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof TestRuntime>()),
   createMigrationTestDependencies: () => mocks.dependencies,

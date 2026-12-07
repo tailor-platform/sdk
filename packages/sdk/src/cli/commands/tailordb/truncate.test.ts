@@ -1,7 +1,7 @@
 import { runCommand } from "@politty/zod";
 import { describe, test, expect, vi, aroundEach } from "vitest";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { truncate, truncateCommand, type TruncateOptions } from "./truncate";
 
 const client = mockOperatorClient({
@@ -14,21 +14,21 @@ const client = mockOperatorClient({
 });
 
 // Mock dependencies
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("mock-workspace-id"),
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn().mockImplementation(async () => client),
 }));
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn().mockResolvedValue({
     kind: "config",
     plugins: [],
@@ -41,7 +41,7 @@ vi.mock("#/cli/shared/config-loader", () => ({
   }),
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     success: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   symbols: {},
 }));
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
     confirm: vi.fn().mockResolvedValue(true),
     text: vi.fn().mockResolvedValue(""),
@@ -67,7 +67,7 @@ vi.mock("#/cli/shared/prompt", () => ({
 describe("truncate command", () => {
   aroundEach(async (runTest) => {
     // Re-setup default mock behavior after clearAllMocks
-    const { prompt } = await import("#/cli/shared/prompt");
+    const { prompt } = await import("#/cli/ui/prompt");
     vi.mocked(prompt.confirm).mockResolvedValue(true);
     await runTest();
     vi.restoreAllMocks();
@@ -103,7 +103,7 @@ describe("truncate command", () => {
     });
 
     test("rejects table names split between --tables and positional arguments", async () => {
-      const { initOperatorClient } = await import("#/cli/shared/client");
+      const { initOperatorClient } = await import("#/cli/platform/client");
 
       const result = await runCommand(truncateCommand, ["--tables", "User", "Order", "--yes"]);
 
@@ -119,7 +119,7 @@ describe("truncate command", () => {
       ["--namespace", ["--namespace", "tailordb"], "truncateTailorDBTypes"],
       ["table names", ["User"], "truncateTailorDBType"],
     ])("truncates after the prompt is accepted for %s", async (_, argv, rpc) => {
-      const { prompt } = await import("#/cli/shared/prompt");
+      const { prompt } = await import("#/cli/ui/prompt");
       vi.mocked(prompt.confirm).mockResolvedValue(true);
       client[rpc].mockClear();
 
@@ -139,7 +139,7 @@ describe("truncate command", () => {
       ["--namespace", ["--namespace", "tailordb"]],
       ["table names", ["User"]],
     ])("fails without truncating for %s", async (_, argv) => {
-      const { prompt } = await import("#/cli/shared/prompt");
+      const { prompt } = await import("#/cli/ui/prompt");
       vi.mocked(prompt.confirm).mockResolvedValue(false);
       client.truncateTailorDBTypes.mockClear();
       client.truncateTailorDBType.mockClear();
@@ -170,7 +170,7 @@ describe("truncate command", () => {
     });
 
     test("excludes external namespaces", async () => {
-      const { loadConfigFile } = await import("#/cli/shared/config-loader");
+      const { loadConfigFile } = await import("#/cli/config/config-loader");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({
         kind: "config",
         plugins: [],
@@ -192,8 +192,8 @@ describe("truncate command", () => {
     });
 
     test("warns and returns when only external namespaces exist", async () => {
-      const { loadConfigFile } = await import("#/cli/shared/config-loader");
-      const { logger } = await import("#/cli/shared/logger");
+      const { loadConfigFile } = await import("#/cli/config/config-loader");
+      const { logger } = await import("#/cli/ui/logger");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({
         kind: "config",
         plugins: [],
@@ -229,7 +229,7 @@ describe("truncate command", () => {
     });
 
     test("rejects external namespaces with a dedicated error", async () => {
-      const { loadConfigFile } = await import("#/cli/shared/config-loader");
+      const { loadConfigFile } = await import("#/cli/config/config-loader");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({
         kind: "config",
         plugins: [],
@@ -268,7 +268,7 @@ describe("truncate command", () => {
     });
 
     test("throws error when table not found in any namespace", async () => {
-      const { initOperatorClient } = await import("#/cli/shared/client");
+      const { initOperatorClient } = await import("#/cli/platform/client");
 
       vi.mocked(initOperatorClient).mockResolvedValueOnce(
         mockOperatorClient({
@@ -287,7 +287,7 @@ describe("truncate command", () => {
     });
 
     test("does not truncate when listing a namespace's tables fails", async () => {
-      const { initOperatorClient } = await import("#/cli/shared/client");
+      const { initOperatorClient } = await import("#/cli/platform/client");
       const listError = new Error("list failed");
       const client = mockOperatorClient({
         truncateTailorDBType: {},
@@ -331,8 +331,8 @@ describe("truncate command", () => {
         },
       ],
     ])("prints what was truncated for %s", async (_, argv, truncated) => {
-      const { initOperatorClient } = await import("#/cli/shared/client");
-      const { logger } = await import("#/cli/shared/logger");
+      const { initOperatorClient } = await import("#/cli/platform/client");
+      const { logger } = await import("#/cli/ui/logger");
       vi.mocked(initOperatorClient).mockResolvedValueOnce(
         mockOperatorClient({
           truncateTailorDBType: {},
@@ -357,8 +357,8 @@ describe("truncate command", () => {
     });
 
     test("reports no change when no owned namespace exists", async () => {
-      const { loadConfigFile } = await import("#/cli/shared/config-loader");
-      const { logger } = await import("#/cli/shared/logger");
+      const { loadConfigFile } = await import("#/cli/config/config-loader");
+      const { logger } = await import("#/cli/ui/logger");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({
         kind: "config",
         plugins: [],

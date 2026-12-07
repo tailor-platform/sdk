@@ -1,4 +1,4 @@
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 
 /**
  * Format migration number as 4-digit string.

@@ -1,26 +1,26 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
-import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
+import { initOperatorClient } from "#/cli/platform/client";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { deleteCommand } from "./delete";
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
   writePlatformConfig: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     info: vi.fn(),
@@ -30,13 +30,13 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   },
 }));
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
     text: vi.fn(),
   },
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 

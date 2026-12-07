@@ -1,13 +1,13 @@
 import { expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadAccessToken } from "#/cli/shared/context";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
 import { createPatOperatorClient } from "./user";
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn(),
 }));
 

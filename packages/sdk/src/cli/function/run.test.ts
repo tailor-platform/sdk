@@ -3,21 +3,24 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { bundleSettingsOf } from "#/cli/bundler/build-options";
+import {
+  awaitFunctionAsyncRun,
+  startFunctionAsyncRun,
+} from "#/cli/commands/function/function-async-run";
 import { functionCommand } from "#/cli/commands/function/index";
 import { runFunctionCommand } from "#/cli/commands/function/run";
-import { bundleSettingsOf } from "#/cli/shared/build-options";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadMachineUserName } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { awaitFunctionAsyncRun, startFunctionAsyncRun } from "#/cli/shared/function-async-run";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { executeScriptReportingStart } from "#/cli/shared/script-executor";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { sweepBeforeRun } from "#/cli/shared/workflow-run-sweep";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { executeScriptReportingStart } from "#/cli/function/script-executor";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadMachineUserName } from "#/cli/platform/context";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import { bundleForRun } from "./bundle";
@@ -26,34 +29,34 @@ import { resolveFunctionRunTarget } from "./run";
 import { loadScriptSchemaSnapshot, verifyScriptSchemaSnapshot } from "./script-scaffold";
 import { startFunctionRunWatch } from "./watch";
 
-vi.mock("#/cli/shared/config-loader", async (importOriginal) => ({
+vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/script-executor", () => ({
+vi.mock("#/cli/function/script-executor", () => ({
   executeScriptReportingStart: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/function-async-run", () => ({
+vi.mock("#/cli/commands/function/function-async-run", () => ({
   startFunctionAsyncRun: vi.fn(),
   awaitFunctionAsyncRun: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("#/cli/shared/workflow-run-sweep", () => ({
+vi.mock("#/cli/workflow/workflow-run-sweep", () => ({
   sweepBeforeRun: vi.fn(),
 }));
 

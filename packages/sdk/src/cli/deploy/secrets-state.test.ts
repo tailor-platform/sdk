@@ -18,7 +18,7 @@ const { dist, getDistDir } = vi.hoisted(() => {
   return { dist, getDistDir: vi.fn(() => dist.dir) };
 });
 
-vi.mock("#/cli/shared/dist-dir", () => ({ getDistDir }));
+vi.mock("#/cli/bundler/dist-dir", () => ({ getDistDir }));
 
 const scopeA = {
   workspaceId: "workspace-a",

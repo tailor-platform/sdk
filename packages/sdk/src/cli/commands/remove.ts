@@ -1,4 +1,17 @@
 import { z } from "zod";
+import {
+  confirmationArgs,
+  deploymentArgs,
+  formatConfigArg,
+  recoveryContextArgs,
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import {
+  configKindUnsupportedError,
+  loadConfigFile,
+  type LoadedConfig,
+} from "#/cli/config/config-loader";
 import { planAIGateway } from "#/cli/deploy/aigateway";
 import { findAppIdLock, resolveLockedAppIds } from "#/cli/deploy/app-id-lock";
 import { planApplication } from "#/cli/deploy/application";
@@ -22,27 +35,14 @@ import { planTailorDBReplication } from "#/cli/deploy/tailordb-replication";
 import { planTailorDB } from "#/cli/deploy/tailordb/index";
 import { planWorkflow } from "#/cli/deploy/workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "#/cli/deploy/workflow-execution-policy";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
+import { tryLoadWorkspaceId } from "#/cli/platform/context";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { type Application, defineApplication } from "#/cli/services/application";
-import {
-  confirmationArgs,
-  deploymentArgs,
-  formatConfigArg,
-  recoveryContextArgs,
-} from "#/cli/shared/args";
-import { type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import {
-  configKindUnsupportedError,
-  loadConfigFile,
-  type LoadedConfig,
-} from "#/cli/shared/config-loader";
-import { tryLoadWorkspaceId } from "#/cli/shared/context";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import ml from "#/utils/multiline";
 import type { ManagedResourceType } from "#/cli/deploy/managed-resource-type";
 import type { PlanContext } from "#/cli/deploy/types";

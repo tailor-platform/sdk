@@ -3,20 +3,16 @@ import * as fsPromises from "node:fs/promises";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import { resourceTrn } from "#/cli/deploy/label";
 import { updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
-import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf, defineConfigFileServices } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
 import { getNamespacesWithMigrations, selectTargetNamespace } from "#/cli/tailordb/migrate/config";
 import { formatMigrationDiff, hasChanges } from "#/cli/tailordb/migrate/diff-calculator";
 import { captureFileState, captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
@@ -54,6 +50,10 @@ import {
   type RebaselineMarker,
 } from "#/cli/tailordb/migrate/snapshot";
 import { createMigrationHistoryId } from "#/cli/tailordb/migrate/types";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { generateSchemaFile } from "./template-generator";
 
 interface RebaselineOptions {

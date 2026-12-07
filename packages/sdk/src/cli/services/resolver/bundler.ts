@@ -1,13 +1,13 @@
-import { buildFunctionBundle, type FunctionBundleSettings } from "#/cli/services/function-bundle";
-import { withBundleConcurrency } from "#/cli/shared/bundle-concurrency";
-import { logger, styles } from "#/cli/shared/logger";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
+import { withBundleConcurrency } from "#/cli/bundler/bundle-concurrency";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
 import {
   buildResolverResultSerialization,
   buildResolverValidatedInputExpr,
   INVOKER_EXPR,
   resolverRepresentations,
-} from "#/cli/shared/runtime-exprs";
+} from "#/cli/bundler/runtime-exprs";
+import { buildFunctionBundle, type FunctionBundleSettings } from "#/cli/services/function-bundle";
+import { logger, styles } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import { loadResolver } from "./loader";
 import type { Resolver } from "#/types/resolver.generated";

@@ -2,24 +2,24 @@ import { createRequire } from "node:module";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import * as rolldown from "rolldown";
-import { computeBundlerContextHash, withCache, type BundleCache } from "#/cli/cache/bundle-cache";
-import { createHookFailures } from "#/cli/services/hook-failures";
-import { withBundleConcurrency } from "#/cli/shared/bundle-concurrency";
-import { createBundleLog } from "#/cli/shared/bundle-log";
-import { createLogLevelTreeshakeOptions } from "#/cli/shared/bundle-log-level";
-import { CLIError } from "#/cli/shared/errors";
+import { withBundleConcurrency } from "#/cli/bundler/bundle-concurrency";
+import { createBundleLog } from "#/cli/bundler/bundle-log";
+import { createLogLevelTreeshakeOptions } from "#/cli/bundler/bundle-log-level";
 import {
   composeFunctionTreeshakeOptions,
   createUserTreeshakeOptions,
   FUNCTION_BUNDLE_COMMENT_OPTIONS,
-} from "#/cli/shared/function-treeshake";
-import { logger, styles } from "#/cli/shared/logger";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
+} from "#/cli/bundler/function-treeshake";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
 import {
   createTsconfigPathsPlugin,
   type TsconfigLookupCache,
-} from "#/cli/shared/tsconfig-paths-plugin";
-import { createVirtualEntry } from "#/cli/shared/virtual-entry";
+} from "#/cli/bundler/tsconfig-paths-plugin";
+import { createVirtualEntry } from "#/cli/bundler/virtual-entry";
+import { computeBundlerContextHash, withCache, type BundleCache } from "#/cli/cache/bundle-cache";
+import { CLIError } from "#/cli/errors/errors";
+import { createHookFailures } from "#/cli/services/hook-failures";
+import { logger, styles } from "#/cli/ui/logger";
 import { HTTP_METHODS, type HttpMethodKey } from "#/parser/service/http-adapter/index";
 import { getNodeBuiltinMessage, isNodeBuiltinImport } from "#/utils/node-builtins";
 import type { LogLevel, TreeshakeOptions } from "#/configure/config/types";

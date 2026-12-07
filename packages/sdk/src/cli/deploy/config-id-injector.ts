@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
 import { isCI } from "std-env";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseBoolean } from "#/cli/shared/parse-boolean";
+import { parseBoolean } from "#/cli/args/parse-boolean";
+import { CLIError } from "#/cli/errors/errors";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import type {
   CallExpression,

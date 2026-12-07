@@ -1,19 +1,19 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { createApplyLimiter } from "#/cli/shared/apply-concurrency";
-import { confirmationArgs } from "#/cli/shared/args";
-import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError, errorSummary, indentContinuation } from "#/cli/shared/errors";
-import { formatTimestamp } from "#/cli/shared/format";
-import { logger } from "#/cli/shared/logger";
-import { profileNameSchema } from "#/cli/shared/profile-name";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { confirmationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError, errorSummary, indentContinuation } from "#/cli/errors/errors";
+import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
+import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
+import { formatTimestamp } from "#/cli/ui/format";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { ageArg, parseAge } from "#/cli/workspace/age";
 import { fetchWorkspaceExpiry, type WorkspaceExpiry } from "#/cli/workspace/expiry";
+import { profileNameSchema } from "#/cli/workspace/profile-name";
 import {
   workspaceDisplayName,
   workspaceInfosWithFolderNames,

@@ -4,6 +4,9 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import { jsonlRecordLines } from "lines-db";
 import * as path from "pathe";
+import { type RecoveryContext } from "#/cli/args/args";
+import { buildOptionsOf } from "#/cli/bundler/build-options";
+import { configOf } from "#/cli/config/config-file";
 import { deployMigrationTestBaseline, deployMigrationTestTarget } from "#/cli/deploy/deploy";
 import { resourceTrn } from "#/cli/deploy/label";
 import {
@@ -14,19 +17,12 @@ import {
   type MigrationMachineUsers,
 } from "#/cli/deploy/tailordb/migration";
 import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migration-validation";
+import { CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
+import { executeScript } from "#/cli/function/script-executor";
 import { bundleSeedScript } from "#/cli/generate/seed/bundler";
-import { type RecoveryContext } from "#/cli/shared/args";
-import { buildOptionsOf } from "#/cli/shared/build-options";
-import { getOrNull, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import { configOf } from "#/cli/shared/config-file";
-import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/shared/context";
-import { effectiveDateDefault } from "#/cli/shared/date-default";
-import { CLIError, internalError, locatedCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { executeScript } from "#/cli/shared/script-executor";
-import { chunkSeedData, type SeedData } from "#/cli/shared/seed-chunker";
-import { loadSeedContext, type SeedContext } from "#/cli/shared/seed-context";
-import { loadConfigFileNamespaces } from "#/cli/shared/tailordb-namespaces";
+import { getOrNull, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
+import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   fetchRemoteSchemaSnapshot,
   PULL_LATEST_MIGRATIONS_SUGGESTION,
@@ -34,6 +30,10 @@ import {
   type TailorDBDeployInput,
   verifyRemoteSchema,
 } from "#/cli/tailordb/migrate/schema-checks";
+import { chunkSeedData, type SeedData } from "#/cli/tailordb/seed-chunker";
+import { loadSeedContext, type SeedContext } from "#/cli/tailordb/seed-context";
+import { loadConfigFileNamespaces } from "#/cli/tailordb/tailordb-namespaces";
+import { logger } from "#/cli/ui/logger";
 import { parseAge } from "#/cli/workspace/age";
 import { createValidatedWorkspaceWithClient } from "#/cli/workspace/create";
 import { writeWorkspaceExpiry } from "#/cli/workspace/expiry";
@@ -55,12 +55,12 @@ import {
   type SnapshotFieldConfig,
 } from "./snapshot";
 import { formatSchemaDrifts } from "./snapshot-remote";
-import type { ConfigServices } from "#/cli/services/application";
 import type {
   LoadedConfig,
   LoadedConfigFile,
   LoadedWorkspaceConfig,
-} from "#/cli/shared/config-loader";
+} from "#/cli/config/config-loader";
+import type { ConfigServices } from "#/cli/services/application";
 import type { Plugin, TailorDBNamespaceData } from "#/plugin/types";
 import type {
   MigrationTestDependencies,

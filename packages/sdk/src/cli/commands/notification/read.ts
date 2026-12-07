@@ -1,11 +1,11 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadConsoleBaseUrl } from "#/cli/shared/context";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { logger, styles } from "#/cli/shared/logger";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { loadConsoleBaseUrl } from "#/cli/platform/context";
+import { humanizeRelativeTime } from "#/cli/ui/format";
+import { logger, styles } from "#/cli/ui/logger";
 import { createNotificationClient } from "./client";
 import { isNotificationNotFound, notificationNotFound } from "./errors";
 import { transformNotificationDetail, type NotificationDetailInfo } from "./transform";

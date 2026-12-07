@@ -6,6 +6,7 @@ import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import * as path from "pathe";
 import { beforeEach, describe, expect, type Mock, onTestFinished, test, vi } from "vitest";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import {
   emptyPlanResults,
   plannedDeleteLists,
@@ -15,21 +16,20 @@ import {
   applyWorkflowJobFunctionExecutionPolicy,
   planWorkflowJobFunctionExecutionPolicy,
 } from "#/cli/deploy/workflow-execution-policy";
+import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
 import { defineApplication } from "#/cli/services/application";
-import { initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { logger } from "#/cli/shared/logger";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+} from "#/cli/test-helpers/operator-client";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { removeCommand } from "./remove";
+import type * as ConfigLoader from "#/cli/config/config-loader";
 import type { PlanResults } from "#/cli/deploy/apply-phases";
-import type * as ConfigLoader from "#/cli/shared/config-loader";
 
 const mocks = vi.hoisted(() => ({
   plans: undefined as unknown as PlanResults,
@@ -113,11 +113,11 @@ vi.mock("#/cli/services/application", () => ({
     authServices: [],
   })),
 }));
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));
-vi.mock("#/cli/shared/config-loader", async (importOriginal) => ({
+vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConfigFile: vi.fn(async () => ({
     kind: "config",
@@ -125,12 +125,12 @@ vi.mock("#/cli/shared/config-loader", async (importOriginal) => ({
     plugins: [],
   })),
 }));
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn(async () => "token"),
   loadWorkspaceId: vi.fn(async () => "workspace-id"),
 }));
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     info: vi.fn(),
@@ -151,7 +151,7 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => ({
     replace: "±",
   },
 }));
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: vi.fn() }));
+vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 
 // Removal desires no static website, so it plans no custom domain change.
 const DELETE_LISTS_REMOVAL_NEVER_PLANS = new Set([
@@ -505,7 +505,7 @@ describe("remove command", () => {
         `{ db: { "main-db": { files: [] } }, apps: { shop: { db: ["main-db"] } } }`,
       ),
     );
-    const actual = await vi.importActual<typeof ConfigLoader>("#/cli/shared/config-loader");
+    const actual = await vi.importActual<typeof ConfigLoader>("#/cli/config/config-loader");
     vi.mocked(loadConfigFile).mockImplementationOnce(actual.loadConfigFile);
     vi.mocked(initOperatorClient).mockClear();
 

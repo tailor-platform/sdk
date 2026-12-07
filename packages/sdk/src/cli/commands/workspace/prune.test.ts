@@ -7,32 +7,29 @@ import {
   type Workspace,
 } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { isCLIError } from "#/cli/errors/errors";
+import { initOperatorClient } from "#/cli/platform/client";
 import {
   loadAccessToken,
   loadPlatformClientConfig,
   loadUserWorkspaceDefaults,
   readPlatformConfig,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { isCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/platform/context";
+import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
 import type { RunResult } from "@politty/zod";
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadPlatformClientConfig: vi.fn().mockResolvedValue(undefined),
   loadUserWorkspaceDefaults: vi.fn().mockResolvedValue({
@@ -44,7 +41,7 @@ vi.mock("#/cli/shared/context", () => ({
 
 const loggerState = vi.hoisted(() => ({ jsonMode: false }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => {
+vi.mock("#/cli/ui/logger", async (importOriginal) => {
   return {
     ...(await importOriginal()),
     logger: {
@@ -61,13 +58,13 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => {
   };
 });
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
     confirm: vi.fn(),
   },
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 

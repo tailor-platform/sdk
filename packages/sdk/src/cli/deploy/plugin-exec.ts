@@ -1,5 +1,5 @@
 import { spawn, type StdioOptions } from "node:child_process";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import type { PluginExecOptions, PluginExecResult } from "#/plugin/types";
 
 const STDERR_TAIL_LINES = 20;

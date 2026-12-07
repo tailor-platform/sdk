@@ -1,12 +1,12 @@
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { logger, plainRedacted, symbols } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
-import { createConcurrencyProbe } from "#/cli/shared/test-helpers/concurrency-probe";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
+import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger, plainRedacted, symbols } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { collectHttpAdapterScripts, mergeBundledScripts } from "./bundled-scripts";
 import {
   adjustApplicationForMigrationTest,

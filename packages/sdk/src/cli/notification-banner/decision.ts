@@ -1,4 +1,4 @@
-import { parseBoolean } from "#/cli/shared/parse-boolean";
+import { parseBoolean } from "#/cli/args/parse-boolean";
 
 /** Environment variable that turns the post-command notification banner off (`off`, `0`, `false`). */
 const BANNER_ENV_VAR = "TAILOR_NOTIFICATION_BANNER";
@@ -35,7 +35,7 @@ const LOCAL_ONLY_EXCEPT: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["user", new Set(["pat"])],
 ]);
 
-// Global flags (shared/args.ts createCommonArgs and workspaceArgs) that take a value in the
+// Global flags (args/args.ts createCommonArgs and workspaceArgs) that take a value in the
 // next token when written without `=`.
 // oxlint-disable local/no-hand-built-context-args -- flags to parse, not to suggest
 const VALUE_FLAGS = new Set([

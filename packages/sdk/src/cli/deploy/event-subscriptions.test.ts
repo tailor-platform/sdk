@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { logger } from "#/cli/shared/logger";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { logger } from "#/cli/ui/logger";
 import {
   assertRecordableDependencies,
   collectDependentApps,

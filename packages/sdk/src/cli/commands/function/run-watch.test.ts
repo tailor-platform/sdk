@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { resolveFunctionRunTarget } from "#/cli/function/run";
 import { startFunctionRunWatch } from "#/cli/function/watch";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { runFunctionWatch } from "./run-watch";
 import type { FunctionRunTarget } from "#/cli/function/run-function";
 

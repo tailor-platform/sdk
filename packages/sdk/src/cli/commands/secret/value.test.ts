@@ -1,19 +1,19 @@
 import { Readable } from "node:stream";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { createSecretCommand } from "./create";
 import { updateSecretCommand } from "./update";
 import { MAX_PIPED_SECRET_KIB, resolveSecretValue } from "./value";
-import type * as LoggerModule from "#/cli/shared/logger";
+import type * as LoggerModule from "#/cli/ui/logger";
 
-vi.mock("#/cli/shared/operator-context", () => ({
+vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 
@@ -22,7 +22,7 @@ vi.mock("./check-vault-managed", () => ({
   releaseVaultOwnership: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => {
+vi.mock("#/cli/ui/logger", async (importOriginal) => {
   const original = await importOriginal<typeof LoggerModule>();
   return {
     ...original,

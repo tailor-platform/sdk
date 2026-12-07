@@ -114,8 +114,8 @@
   "overrides": [
     {
       "files": [
-        "src/cli/shared/config-loader.ts",
-        "src/cli/shared/client.ts",
+        "src/cli/config/config-loader.ts",
+        "src/cli/platform/client.ts",
         "src/cli/commands/api/**/*.ts"
       ],
       "excludeFiles": ["**/*.test.ts"],
@@ -423,26 +423,26 @@
               {
                 "name": "node:util",
                 "importNames": ["styleText"],
-                "message": "Use colors/symbols/logger from '#/cli/shared/logger' instead of styleText for consistent styling."
+                "message": "Use colors/symbols/logger from '#/cli/ui/logger' instead of styleText for consistent styling."
               },
               {
                 "name": "node:util",
                 "importNames": ["stripVTControlCharacters"],
-                "message": "Use plainRedacted from '#/cli/shared/logger' so registered secrets split by inline colors are still redacted."
+                "message": "Use plainRedacted from '#/cli/ui/logger' so registered secrets split by inline colors are still redacted."
               },
               {
                 "name": "util",
                 "importNames": ["stripVTControlCharacters"],
-                "message": "Use plainRedacted from '#/cli/shared/logger' so registered secrets split by inline colors are still redacted."
+                "message": "Use plainRedacted from '#/cli/ui/logger' so registered secrets split by inline colors are still redacted."
               },
               {
                 "name": "@tailor-platform/shared/color",
                 "importNames": ["renderFor"],
-                "message": "Use renderRedacted from '#/cli/shared/logger' so registered secrets split by inline colors are still redacted."
+                "message": "Use renderRedacted from '#/cli/ui/logger' so registered secrets split by inline colors are still redacted."
               },
               {
                 "name": "table",
-                "message": "Use formatTable/formatKeyValueTable/formatTableWithHeaders from '#/cli/shared/format' instead of table for consistent table styling."
+                "message": "Use formatTable/formatKeyValueTable/formatTableWithHeaders from '#/cli/ui/format' instead of table for consistent table styling."
               },
               {
                 "name": "path",
@@ -454,11 +454,11 @@
               },
               {
                 "name": "@inquirer/prompts",
-                "message": "Use 'prompt' from '#/cli/shared/prompt' instead of @inquirer/prompts directly."
+                "message": "Use 'prompt' from '#/cli/ui/prompt' instead of @inquirer/prompts directly."
               },
               {
                 "name": "@inquirer/core",
-                "message": "Use 'prompt' from '#/cli/shared/prompt' instead of @inquirer/core directly."
+                "message": "Use 'prompt' from '#/cli/ui/prompt' instead of @inquirer/core directly."
               }
             ],
             "patterns": [
@@ -512,7 +512,7 @@
       }
     },
     {
-      "files": ["src/cli/shared/logger.ts"],
+      "files": ["src/cli/ui/logger.ts"],
       "rules": {
         "no-restricted-imports": "off",
         "no-console": "off"
@@ -527,7 +527,7 @@
       }
     },
     {
-      "files": ["src/cli/shared/errors.ts"],
+      "files": ["src/cli/errors/errors.ts"],
       "rules": {
         "local/no-plain-error": "off"
       }

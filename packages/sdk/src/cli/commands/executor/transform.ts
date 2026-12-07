@@ -1,6 +1,6 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ExecutorJobStatus } from "@tailor-platform/tailor-proto/executor_resource_pb";
-import { protoEnumName } from "#/cli/shared/proto-enum";
+import { protoEnumName } from "#/cli/platform/proto-enum";
 import { executorTargetTypeToString, executorTriggerTypeToString } from "./status";
 import type {
   ExecutorExecutor,

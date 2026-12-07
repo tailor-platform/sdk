@@ -8,11 +8,11 @@ import * as fs from "node:fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { assertGeneratedTypeScript } from "#/cli/function/script-scaffold";
-import { recoveryContextArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
+import { logger, styles } from "#/cli/ui/logger";
 
 const MAIN_JOB_NAME = "main";
 

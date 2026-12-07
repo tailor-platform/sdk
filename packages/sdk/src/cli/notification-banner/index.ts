@@ -1,9 +1,9 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { xdgConfig } from "xdg-basedir";
-import { requestedJsonModeSource } from "#/cli/shared/args";
-import { isCLIError } from "#/cli/shared/errors";
-import { CIPromptError, interactiveTerminal, logger } from "#/cli/shared/logger";
-import { explicitProfileFromArgs } from "#/cli/shared/plugin";
+import { requestedJsonModeSource } from "#/cli/args/args";
+import { isCLIError } from "#/cli/errors/errors";
+import { explicitProfileFromArgs } from "#/cli/plugin/plugin";
+import { CIPromptError, interactiveTerminal, logger } from "#/cli/ui/logger";
 import { getBannerStatePath, inFailureBackoff, readBannerState, writeBannerState } from "./backoff";
 import { lookupSkipReason } from "./decision";
 import { formatNotificationBanner, type BannerNotification } from "./format";
@@ -141,7 +141,7 @@ async function runLookup(
   // Let the command's own start-up win the first turn of the event loop.
   await new Promise((resolve) => setImmediate(resolve));
 
-  const context = await import("#/cli/shared/context");
+  const context = await import("#/cli/platform/context");
   const envToken = context.readEnvironmentToken();
   // readPlatformConfig() creates the config file when it is missing; a background lookup
   // must not do that on a machine that has never logged in.
@@ -165,7 +165,7 @@ async function runLookup(
   }
 
   const [{ initOperatorClient }, { NotificationSeverity: Severity }] = await Promise.all([
-    import("#/cli/shared/client"),
+    import("#/cli/platform/client"),
     import("@tailor-platform/tailor-proto/notification_resource_pb"),
   ]);
   const client = await initOperatorClient(accessToken, platformConfig, { renewToken: false });

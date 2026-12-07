@@ -29,7 +29,7 @@ import {
   typeUnchanged,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB } from "./index";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 
 vi.mock("./migration", async (importOriginal) => ({

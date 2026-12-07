@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFile, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "pathe";
 import { z } from "zod";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { invalidDataError } from "#/cli/shared/validation-errors";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import { invalidDataError } from "#/cli/errors/validation-errors";
 import { hashValue } from "./secrets-state";
 
 // strip unknown keys

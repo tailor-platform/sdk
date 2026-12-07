@@ -1,5 +1,5 @@
 import * as path from "pathe";
-import { authNamespacesDefining } from "#/cli/shared/machine-user";
+import { authNamespacesDefining } from "#/cli/platform/machine-user";
 import { nodeId, type GraphEdge, type GraphNode, type NodeKind, type Relation } from "./graph";
 import type { Application } from "#/cli/services/application";
 import type { Executor } from "#/types/executor.generated";

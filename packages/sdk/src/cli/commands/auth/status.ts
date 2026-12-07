@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { recoveryContextArgs, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAuthStatus } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { loadAuthStatus } from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 
 export const statusCommand = defineAppCommand({
   name: "status",

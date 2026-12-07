@@ -5,10 +5,10 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runFunctionCommand } from "#/cli/commands/function/run";
-import { executeScriptReportingStart } from "#/cli/shared/script-executor";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { writeWorkspaceProject } from "#/cli/shared/test-helpers/workspace-config";
+import { executeScriptReportingStart } from "#/cli/function/script-executor";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 
 const MACHINE_USERS: Record<string, string[]> = {
   "corp-auth": ["admin", "seeder"],
@@ -17,18 +17,18 @@ const MACHINE_USERS: Record<string, string[]> = {
 
 const client = vi.hoisted(() => ({ current: undefined as unknown }));
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn(async () => "token"),
   loadWorkspaceId: vi.fn(async () => "12345678-1234-4abc-8def-123456789012"),
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(async () => client.current),
 }));
 
-vi.mock("#/cli/shared/script-executor", () => ({
+vi.mock("#/cli/function/script-executor", () => ({
   executeScriptReportingStart: vi.fn(async () => ({ success: true, logs: "", result: "{}" })),
 }));
 

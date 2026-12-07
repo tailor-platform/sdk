@@ -22,11 +22,9 @@ import {
   parseDuration,
   toPageDirection,
   workspaceArgs,
-} from "#/cli/shared/args";
-import { fetchAll, fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { formatKeyValueTable } from "#/cli/shared/format";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
 import {
   collectFunctionExecutionLogs,
   colorizeFunctionExecutionStatus,
@@ -34,12 +32,14 @@ import {
   functionExecutionStatusToString,
   type FunctionLogEntryInfo,
   isFunctionExecutionTerminalStatus,
-} from "#/cli/shared/function-execution";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { spinner } from "#/cli/shared/spinner";
-import { formatWaitError, isRetryableWaitError } from "#/cli/shared/wait-error";
+} from "#/cli/function/function-execution";
+import { fetchAll, fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
+import { formatKeyValueTable } from "#/cli/ui/format";
+import { logger, styles } from "#/cli/ui/logger";
+import { spinner } from "#/cli/ui/spinner";
 import { getWorkflowExecution } from "#/cli/workflow/executions";
 import { waitForExecution } from "#/cli/workflow/start";
 import {

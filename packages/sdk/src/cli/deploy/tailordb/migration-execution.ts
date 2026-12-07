@@ -1,9 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { type MessageInitShape } from "@bufbuild/protobuf";
-import { fetchAllTolerant, isNotFoundError, type OperatorClient } from "#/cli/shared/client";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError, toError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError, toError } from "#/cli/errors/errors";
+import { fetchAllTolerant, isNotFoundError, type OperatorClient } from "#/cli/platform/client";
 import {
   applyPreMigrationFieldAdjustments,
   applyPreMigrationIndexAdjustments,
@@ -25,15 +24,16 @@ import {
   protoGqlPermission,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { isRecreated, type NamespacedEntry, type TailorDBChangeSet } from "./plan";
-import type { NamespacedNames } from "#/cli/shared/publish-events";
 import type {
   FieldDiffChange,
   TableScriptsModifiedChange,
 } from "#/cli/tailordb/migrate/diff-calculator";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
+import type { NamespacedNames } from "#/cli/tailordb/publish-events";
 import type { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
 type MigrationTableSettings = {

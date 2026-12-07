@@ -12,7 +12,7 @@ import {
 } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { assertDefined } from "#/utils/assert";
 import { snapshotTable } from "./migration-apply";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type {
   SnapshotFieldConfig,
   SnapshotGqlPermission,

@@ -3,12 +3,12 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { TailorDBReplicationTableStatus_State as TableState } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { protoEnumName } from "#/cli/shared/proto-enum";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { protoEnumName } from "#/cli/platform/proto-enum";
+import { logger } from "#/cli/ui/logger";
 
 /**
  * Raise the error for a replication the workspace does not have.

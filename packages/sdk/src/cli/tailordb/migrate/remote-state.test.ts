@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, test } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
   assertNoMigrationInProgress,
   fetchRemoteMigrationState,
@@ -8,7 +8,7 @@ import {
   matchesLocalMigrationHistory,
   type RemoteMigrationState,
 } from "./remote-state";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { MigrationInProgress } from "./types";
 
 function clientWithLabels(labels: Record<string, string> | undefined): OperatorClient {

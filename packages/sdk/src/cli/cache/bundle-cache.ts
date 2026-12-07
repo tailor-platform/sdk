@@ -1,9 +1,9 @@
 import * as path from "pathe";
-import { logger, styles } from "#/cli/shared/logger";
+import { logger, styles } from "#/cli/ui/logger";
 import { createDepCollectorPlugin } from "./dep-collector-plugin";
 import { hashContent, hashFile, hashFiles } from "./hasher";
-import type { PackageRuntimeGlobals } from "#/cli/shared/forbidden-runtime-globals";
-import type { ProjectSourcesFilter } from "#/cli/shared/sourcemap-sources";
+import type { PackageRuntimeGlobals } from "#/cli/bundler/forbidden-runtime-globals";
+import type { ProjectSourcesFilter } from "#/cli/bundler/sourcemap-sources";
 import type { TreeshakeOptions } from "#/configure/config/types";
 import type { CacheStore } from "./store";
 import type { Plugin } from "rolldown";

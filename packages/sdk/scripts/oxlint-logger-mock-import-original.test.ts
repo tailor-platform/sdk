@@ -3,17 +3,17 @@ import { lintWithLocalRule } from "./test-helpers/local-rule";
 
 const fixture = [
   'import { vi } from "vitest";',
-  'vi.mock("#/cli/shared/logger", () => ({ logger: {} }));',
-  'vi.mock(import("#/cli/shared/logger"), () => ({ logger: {} }));',
-  'vi.doMock("#/cli/shared/logger", () => ({ logger: {} }));',
-  'vi.mock("#/cli/shared/logger", function () { return { logger: {} }; });',
-  'vi.mock("../shared/logger.ts", () => ({ logger: {} }));',
-  'vi.mock("../shared/logger", () => ({ logger: {} }));',
-  'vi.mock("#/cli/shared/logger", async (importOriginal) => ({ ...(await importOriginal()) }));',
-  'vi.mock("#/cli/shared/logger", async function (importOriginal) { return { ...(await importOriginal()) }; });',
-  'vi.mock("#/cli/shared/logger");',
-  'vi.mock("#/cli/shared/logger", { spy: true });',
-  'vi.mock("#/cli/shared/client", () => ({}));',
+  'vi.mock("#/cli/ui/logger", () => ({ logger: {} }));',
+  'vi.mock(import("#/cli/ui/logger"), () => ({ logger: {} }));',
+  'vi.doMock("#/cli/ui/logger", () => ({ logger: {} }));',
+  'vi.mock("#/cli/ui/logger", function () { return { logger: {} }; });',
+  'vi.mock("../ui/logger.ts", () => ({ logger: {} }));',
+  'vi.mock("../ui/logger", () => ({ logger: {} }));',
+  'vi.mock("#/cli/ui/logger", async (importOriginal) => ({ ...(await importOriginal()) }));',
+  'vi.mock("#/cli/ui/logger", async function (importOriginal) { return { ...(await importOriginal()) }; });',
+  'vi.mock("#/cli/ui/logger");',
+  'vi.mock("#/cli/ui/logger", { spy: true });',
+  'vi.mock("#/cli/platform/client", () => ({}));',
   'vi.mock("#/runtime/logger", () => ({}));',
   'vi.mock("./logger", () => ({}));',
   'vi.mock("node:fs", () => ({}));',
@@ -34,13 +34,13 @@ describe("local/logger-mock-import-original", () => {
   });
 
   test("resolves a relative specifier against the linted file", () => {
-    expect(lint("error", sibling, "src/cli/shared/store.test.ts")).toEqual([
+    expect(lint("error", sibling, "src/cli/ui/store.test.ts")).toEqual([
       { rule: "local(logger-mock-import-original)", line: 2 },
     ]);
   });
 
   test("reports nothing when disabled, so the fixtures themselves are clean", () => {
     expect(lint("off", fixture, "src/cli/commands/command.test.ts")).toEqual([]);
-    expect(lint("off", sibling, "src/cli/shared/store.test.ts")).toEqual([]);
+    expect(lint("off", sibling, "src/cli/ui/store.test.ts")).toEqual([]);
   });
 });

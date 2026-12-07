@@ -10,10 +10,10 @@ import {
   ConcurrencyPolicySchema,
   type WorkflowJobFunctionSummary,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { type OperatorClient, fetchAll } from "#/cli/shared/client";
-import { CLIError, toError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { publishEventsConflict, resolvePublishEvents } from "#/cli/shared/publish-events";
+import { CLIError, toError } from "#/cli/errors/errors";
+import { type OperatorClient, fetchAll } from "#/cli/platform/client";
+import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
+import { logger } from "#/cli/ui/logger";
 import { retryPolicyMessage } from "#/parser/service/workflow/retry-policy";
 import { assertDefined } from "#/utils/assert";
 import { createChangeSet, type ChangeSet, type HasName } from "./change-set";

@@ -1,7 +1,7 @@
+import type { OperatorClient } from "#/cli/platform/client";
 import type { ConfigServices, EnvOverrides, ServiceSettings } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { NamespacedNames } from "#/cli/shared/publish-events";
 import type { NormalizedSchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
+import type { NamespacedNames } from "#/cli/tailordb/publish-events";
 import type { DeployApplication } from "./deploy-application";
 import type { DeployOwner, DependentAppsByResource } from "./label";
 import type { ApplyPhase } from "./phase";

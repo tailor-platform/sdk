@@ -1,5 +1,5 @@
 // CLI API exports for programmatic usage
-import { registerTsHook } from "./shared/register-ts-hook";
+import { registerTsHook } from "./process/register-ts-hook";
 
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 
@@ -10,11 +10,11 @@ await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 // @politty/zod module-level registry, so registration and parsing must use
 // one @politty/zod copy.
 export { arg, defineCommand, runCommand, runMain } from "@politty/zod";
-export { logger, styles, type LogMode, type LogOptions, type OutOptions } from "./shared/logger";
-export { defineAppCommand } from "./shared/command";
-export { logBetaWarning } from "./shared/beta";
-export { prompt } from "./shared/prompt";
-export { WORKSPACE_NAME_MAX_LENGTH, workspaceNameSchema } from "./shared/workspace-name";
+export { logger, styles, type LogMode, type LogOptions, type OutOptions } from "./ui/logger";
+export { defineAppCommand } from "./args/command";
+export { logBetaWarning } from "./ui/beta";
+export { prompt } from "./ui/prompt";
+export { WORKSPACE_NAME_MAX_LENGTH, workspaceNameSchema } from "./workspace/workspace-name";
 export {
   createCommonArgs,
   workspaceArgs,
@@ -24,7 +24,7 @@ export {
   loadEnvFiles,
   loadEnvFilesFromArgv,
   type CommonArgsType,
-} from "./shared/args";
+} from "./args/args";
 export { deploy, deploy as apply } from "./deploy/deploy";
 export type { DeployOptions, DeployOptions as ApplyOptions } from "./deploy/deploy";
 export type { BundledScripts } from "./deploy/function-registry";
@@ -63,23 +63,23 @@ export {
   type LoadedConfig,
   type LoadedConfigFile,
   type LoadedWorkspaceConfig,
-} from "./shared/config-loader";
-export { extractOwnedNamespaces } from "./shared/config";
-export { errorToJson, serializeError, type ErrorToJsonOptions } from "./shared/error-json";
-export { annotateTerminalError, withSourceLocation } from "./shared/github-actions";
-export type { ErrorSourceLocation } from "./shared/error-diagnostics";
-export { generateUserTypes, generateWorkspaceUserTypes } from "./shared/type-generator";
+} from "./config/config-loader";
+export { extractOwnedNamespaces } from "./config/config";
+export { errorToJson, serializeError, type ErrorToJsonOptions } from "./errors/error-json";
+export { annotateTerminalError, withSourceLocation } from "./ui/github-actions";
+export type { ErrorSourceLocation } from "./errors/error-diagnostics";
+export { generateUserTypes, generateWorkspaceUserTypes } from "./generate/type-generator";
 export {
   loadTailorDBNamespaces,
   type TailorDBNamespaceSelector,
   type LoadTailorDBNamespacesOptions,
   type LoadedTailorDBNamespaces,
-} from "./shared/tailordb-namespaces";
+} from "./tailordb/tailordb-namespaces";
 export {
   deployStaticWebsite,
   type DeployResult as StaticWebsiteDeployResult,
 } from "./staticwebsite/deploy";
-export { assertWritable } from "./shared/readonly-guard";
+export { assertWritable } from "./args/readonly-guard";
 export { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
 export { relationKindByType } from "#/parser/service/tailordb/relation";
 export type {
@@ -137,7 +137,7 @@ export {
 export type { AppInfo, AppHealthInfo } from "./commands/workspace/app/transform";
 export { getFunctionRegistry, type GetFunctionRegistryOptions } from "./commands/function/get";
 export { runFunctionWatch, type RunFunctionWatchOptions } from "./commands/function/run-watch";
-export { settleCredentialRefreshes } from "./shared/context";
+export { settleCredentialRefreshes } from "./platform/context";
 export type { FunctionRunRecord, FunctionRunWatch, FunctionRunWatchEvent } from "./function/watch";
 export {
   listFunctionRegistries,
@@ -189,7 +189,7 @@ export type {
   WorkflowJobExecutionKindInfo,
   WorkflowJobExecutionPositionInfo,
 } from "./workflow/transform";
-export type { FunctionLogEntryInfo } from "./shared/function-execution";
+export type { FunctionLogEntryInfo } from "./function/function-execution";
 export {
   triggerExecutor,
   type TriggerExecutorTypedOptions,
@@ -235,7 +235,7 @@ export { getFolder, type GetFolderOptions } from "./commands/organization/folder
 export { createFolder, type CreateFolderOptions } from "./commands/organization/folder/create";
 export { updateFolder, type UpdateFolderOptions } from "./commands/organization/folder/update";
 export { deleteFolder, type DeleteFolderOptions } from "./commands/organization/folder/delete";
-export { loadAccessToken, loadWorkspaceId } from "./shared/context";
+export { loadAccessToken, loadWorkspaceId } from "./platform/context";
 export { apiCall, type ApiCallOptions, type ApiCallResult } from "./commands/api";
 export { query } from "./query";
 export { truncate, type TruncateOptions } from "./commands/tailordb/truncate";
@@ -291,13 +291,13 @@ export {
   type SeedContext,
   type SeedIdpUserContext,
   type SeedNamespaceConfig,
-} from "./shared/seed-context";
+} from "./tailordb/seed-context";
 export {
   chunkSeedData,
   type SeedChunk,
   type ChunkSeedDataOptions,
   type SeedData,
-} from "./shared/seed-chunker";
+} from "./tailordb/seed-chunker";
 export {
   bundleSeedScript,
   bundleSeedDumpScript,
@@ -305,7 +305,7 @@ export {
   type SeedBundleResult,
   type SeedDumpBundleResult,
 } from "./generate/seed/bundler";
-export { buildOptionsOf } from "./shared/build-options";
+export { buildOptionsOf } from "./bundler/build-options";
 export {
   bundleMigrationScriptOfAnyForm as bundleMigrationScript,
   type MigrationBundleResult,
@@ -317,19 +317,19 @@ export {
   type ScriptExecutionResult,
   type ScriptInvoker,
   type ExecutionWaitResult,
-} from "./shared/script-executor";
+} from "./function/script-executor";
 export {
   assertNoActiveScriptWorkflow,
   withScriptWorkflow,
   type RunScript,
   type ScriptWorkflowOptions,
-} from "./shared/script-workflow";
+} from "./workflow/script-workflow";
 export {
   platformConfigFromEnv,
   initOperatorClient,
   type OperatorClient,
   type OperatorClientOptions,
   type PlatformClientConfig,
-} from "./shared/client";
+} from "./platform/client";
 export type { AuthInvoker } from "@tailor-platform/tailor-proto/auth_resource_pb";
 export { CustomDomainStatus } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";

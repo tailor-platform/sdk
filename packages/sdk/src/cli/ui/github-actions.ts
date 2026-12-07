@@ -1,0 +1,209 @@
+import { realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "pathe";
+import { jsonFlagRequested } from "#/cli/args/args";
+import { parseBoolean } from "#/cli/args/parse-boolean";
+import {
+  getErrorDiagnostics,
+  withErrorDiagnostics,
+  type ErrorSourceLocation,
+} from "#/cli/errors/error-diagnostics";
+import { formattedReport, isCLIError, locatedMessage } from "#/cli/errors/errors";
+import { plainRedacted } from "./logger";
+
+/** Properties attached to a GitHub Actions annotation. */
+export interface AnnotationProperties {
+  /** Short heading shown above the annotation body. */
+  title?: string | undefined;
+  /** Path of the file the annotation points at, relative to the workspace. */
+  file?: string | undefined;
+  /** 1-based line number within `file`. */
+  line?: number | undefined;
+}
+
+/** Annotation severities supported by the GitHub Actions runner. */
+export type AnnotationLevel = "error" | "warning" | "notice";
+
+/**
+ * Escape a workflow command message body.
+ *
+ * The runner parses commands line by line, so a literal `%` and any line
+ * break must be percent-encoded or the remainder of the message is dropped.
+ * @param value - Raw message text
+ * @returns Escaped message safe to place after `::`
+ */
+function escapeData(value: string): string {
+  return value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+}
+
+/**
+ * Escape a workflow command property value.
+ *
+ * Property values additionally delimit on `:` and `,`, so both are encoded on
+ * top of the message-body escapes.
+ * @param value - Raw property value
+ * @returns Escaped value safe to place inside the property list
+ */
+function escapeProperty(value: string): string {
+  return escapeData(value).replaceAll(":", "%3A").replaceAll(",", "%2C");
+}
+
+/**
+ * Report whether workflow commands should be written.
+ *
+ * Read at emission time rather than at import time so values loaded from
+ * `--env-file` are honored.
+ * @param jsonMode - Whether the CLI is producing a JSON document
+ * @returns True when annotations should be emitted
+ */
+export function annotationsEnabled(jsonMode: boolean): boolean {
+  if (jsonMode || jsonFlagRequested(process.argv.slice(2))) return false;
+  if (process.env.GITHUB_ACTIONS !== "true") return false;
+  return parseBoolean(process.env.TAILOR_GITHUB_ACTIONS_ANNOTATIONS) !== false;
+}
+
+/**
+ * Resolve a path through any symlinks on the way to it.
+ *
+ * A runner can export `GITHUB_WORKSPACE` through a symlink while paths arrive
+ * already resolved, which leaves two spellings of one location. A path that
+ * does not exist keeps its lexical form.
+ * @param value - Path to resolve
+ * @returns Real path, or the resolved lexical path when it cannot be read
+ */
+function realPath(value: string): string {
+  try {
+    return realpathSync(resolve(value));
+  } catch {
+    return resolve(value);
+  }
+}
+
+/**
+ * Render a path the way GitHub Actions resolves annotation locations.
+ *
+ * Steps run with `working-directory` set, so a cwd-relative path points at the
+ * wrong file; the runner resolves annotation paths against the workspace root.
+ * Containment is decided by the relative path rather than a prefix match, so a
+ * sibling such as `/repo-other` is not read as living inside `/repo`, and both
+ * sides are resolved through symlinks so one location has one spelling.
+ * @param file - Absolute path to the file the failure points at
+ * @returns Workspace-relative path, or undefined when it lies outside
+ */
+export function workspaceRelativePath(file: string): string | undefined {
+  const workspace = process.env.GITHUB_WORKSPACE;
+  if (!workspace || !isAbsolute(file)) return undefined;
+  const rel = relative(realPath(workspace), realPath(file));
+  if (rel === "" || isAbsolute(rel)) return undefined;
+  const segments = rel.split(sep);
+  // A leading ".." segment means the file escapes the workspace; a directory
+  // merely named "..data" does not.
+  if (segments[0] === "..") return undefined;
+  return segments.join("/");
+}
+
+/**
+ * Render a GitHub Actions annotation command line.
+ *
+ * Colors are stripped unconditionally: the runner renders the annotation as
+ * text, and `FORCE_COLOR` keeps escapes alive even on a non-TTY stream.
+ * @param level - Annotation severity
+ * @param message - Annotation body
+ * @param properties - Optional title and source location
+ * @returns A single workflow command line, newline terminated
+ */
+export function formatAnnotation(
+  level: AnnotationLevel,
+  message: string,
+  properties: AnnotationProperties = {},
+): string {
+  const entries: string[] = [];
+  if (properties.title !== undefined) {
+    entries.push(`title=${escapeProperty(plainRedacted(properties.title))}`);
+  }
+  if (properties.file !== undefined) {
+    entries.push(`file=${escapeProperty(properties.file)}`);
+  }
+  if (properties.line !== undefined) {
+    entries.push(`line=${properties.line}`);
+  }
+  const propertyList = entries.length > 0 ? ` ${entries.join(",")}` : "";
+  return `::${level}${propertyList}::${escapeData(plainRedacted(message))}\n`;
+}
+
+/**
+ * Build the annotation body and title for a terminal CLI failure.
+ *
+ * Reuses the same text the CLI already prints so the annotation and the log
+ * cannot drift: a `CLIError` renders through its own `format()`, which already
+ * carries details, suggestion, help, and the next action.
+ * @param error - Failure that ended the command
+ * @param fallbackSuggestion - Suggestion shown for a plain error, when one exists
+ * @returns Annotation body and optional title
+ */
+export function describeTerminalError(
+  error: unknown,
+  fallbackSuggestion?: string,
+): { message: string; title?: string | undefined } {
+  if (isCLIError(error)) {
+    return { message: error.format(), title: error.code || "CLI_ERROR" };
+  }
+  if (error instanceof Error) {
+    // Commands outside this package (the seed plugin's validate report) throw a
+    // plain Error carrying its own `format()`, which holds the whole report.
+    const title = getErrorDiagnostics(error).code ?? (error.name || "Error");
+    const formatted = formattedReport(error);
+    if (formatted !== undefined) {
+      return { message: formatted, title };
+    }
+    const suggestion = fallbackSuggestion ? `\nSuggestion: ${fallbackSuggestion}` : "";
+    return { message: `${locatedMessage(error)}${suggestion}`, title };
+  }
+  return { message: `Unknown error: ${String(error)}`, title: "UNKNOWN_ERROR" };
+}
+
+/**
+ * Attach the source location a failure points at.
+ *
+ * The command's failure is annotated at it, and the CLI prints it before the
+ * error's message, unless the error is one the SDK did not create and has a
+ * `format()` that returns a string. The error object itself is unchanged.
+ * @param error - Failure to annotate
+ * @param location - Absolute file, and the 1-based line when known
+ * @returns The same error
+ */
+export function withSourceLocation<T extends Error>(error: T, location: ErrorSourceLocation): T {
+  return withErrorDiagnostics(error, { location });
+}
+
+/**
+ * Annotate the failure that ended the command, when running in GitHub Actions.
+ * @param error - Failure that ended the command
+ * @param options - JSON mode state and the suggestion shown for a plain error
+ * @param options.jsonMode - Whether the CLI is producing a JSON document
+ * @param options.suggestion - Suggestion shown for a plain error
+ */
+export function annotateTerminalError(
+  error: unknown,
+  options: { jsonMode: boolean; suggestion?: string | undefined },
+): void {
+  if (!annotationsEnabled(options.jsonMode)) return;
+  const { message, title } = describeTerminalError(error, options.suggestion);
+  process.stderr.write(formatAnnotation("error", message, { title, ...sourceLocation(error) }));
+}
+
+/**
+ * Read an error's source location as annotation properties.
+ *
+ * A location outside the workspace is dropped rather than guessed at, so the
+ * annotation still reports the failure without pointing at the wrong file.
+ * @param error - Failure that ended the command
+ * @returns `file`/`line` properties, or an empty object when unavailable
+ */
+function sourceLocation(error: unknown): { file?: string | undefined; line?: number | undefined } {
+  if (!(error instanceof Error)) return {};
+  const location = getErrorDiagnostics(error).location;
+  if (!location) return {};
+  const file = workspaceRelativePath(location.file);
+  if (file === undefined) return {};
+  return location.line === undefined ? { file } : { file, line: location.line };
+}

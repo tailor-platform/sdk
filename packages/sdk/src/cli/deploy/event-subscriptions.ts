@@ -1,14 +1,14 @@
 import * as path from "pathe";
+import { CLIError, locatedCLIError } from "#/cli/errors/errors";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
-import { CLIError, locatedCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
 import {
   eventSourceLabel,
   namespacedNames,
   publishEventsConflict,
   subscribesToEvents,
   type NamespacedNames,
-} from "#/cli/shared/publish-events";
+} from "#/cli/tailordb/publish-events";
+import { logger } from "#/cli/ui/logger";
 import { configAuthNamespaces } from "./deploy-application";
 import {
   authAccessTokenNamespace,

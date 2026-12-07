@@ -1,4 +1,4 @@
-import { CLIError, isCLIError, toError } from "../shared/errors";
+import { CLIError, isCLIError, toError } from "#/cli/errors/errors";
 import type { QueryEngine } from "./types";
 
 function toErrorMessage(error: unknown): string {

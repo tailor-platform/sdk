@@ -1,8 +1,8 @@
 import { NotificationSeverity } from "@tailor-platform/tailor-proto/notification_resource_pb";
-import { recoveryContextArgs } from "#/cli/shared/args";
-import { displayWidth } from "#/cli/shared/ascii-table";
-import { formatCommandHint } from "#/cli/shared/errors";
-import { sanitizeTerminalText, styles, symbols } from "#/cli/shared/logger";
+import { recoveryContextArgs } from "#/cli/args/args";
+import { formatCommandHint } from "#/cli/errors/errors";
+import { displayWidth } from "#/cli/ui/ascii-table";
+import { sanitizeTerminalText, styles, symbols } from "#/cli/ui/logger";
 
 /** The part of a notification the banner shows. */
 export interface BannerNotification {

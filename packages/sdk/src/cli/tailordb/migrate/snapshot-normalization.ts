@@ -1,5 +1,5 @@
 import * as inflection from "inflection";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import {
   type DiffChangeKind,
   MAX_SUPPORTED_MIGRATION_FILE_VERSION,

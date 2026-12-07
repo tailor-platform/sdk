@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { BUILTIN_COMMAND_NAMES } from "#/cli/shared/builtin-commands";
-import { defineAppCommand } from "#/cli/shared/command";
-import { logger } from "#/cli/shared/logger";
-import { readPackageJson } from "#/cli/shared/package-json";
-import { listPlugins } from "#/cli/shared/plugin";
+import { defineAppCommand } from "#/cli/args/command";
+import { BUILTIN_COMMAND_NAMES } from "#/cli/commands/plugin/builtin-commands";
+import { listPlugins } from "#/cli/plugin/plugin";
+import { readPackageJson } from "#/cli/process/package-json";
+import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 
 interface PluginListItem {

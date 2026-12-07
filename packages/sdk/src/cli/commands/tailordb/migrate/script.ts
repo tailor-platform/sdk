@@ -13,17 +13,12 @@ import * as fsPromises from "node:fs/promises";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { configArg } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { effectiveDateDefault } from "#/cli/shared/date-default";
-import { getConfiguredEditorCommand, openInConfiguredEditor } from "#/cli/shared/editor";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { canPrompt } from "#/cli/shared/prompt";
+import { configArg } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
@@ -38,6 +33,11 @@ import {
   reconstructSnapshotFromMigrations,
   INITIAL_SCHEMA_NUMBER,
 } from "#/cli/tailordb/migrate/snapshot";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { getConfiguredEditorCommand, openInConfiguredEditor } from "#/cli/ui/editor";
+import { logger, styles } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { canPrompt } from "#/cli/ui/prompt";
 import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
 import {

@@ -7,7 +7,7 @@
  */
 
 import { parseSync } from "oxc-parser";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { getExpandContractFieldChangeEligibility, hasFieldShapeChange } from "./field-type-change";
 import { isSnapshotFieldRefOperand } from "./snapshot-types";
 import type { BreakingChangeInfo, DiffChange, MigrationDiff } from "./diff-calculator";

@@ -2,8 +2,8 @@
  * Command hints for migration remediation
  */
 
-import { formatConfigArg, recoveryContextArgs, type RecoveryContext } from "#/cli/shared/args";
-import { formatCommandHint } from "#/cli/shared/errors";
+import { formatConfigArg, recoveryContextArgs, type RecoveryContext } from "#/cli/args/args";
+import { formatCommandHint } from "#/cli/errors/errors";
 import { formatMigrationNumber } from "./migration-number";
 
 export interface MigrationScriptCommandOptions {

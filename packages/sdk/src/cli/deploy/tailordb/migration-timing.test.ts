@@ -6,7 +6,7 @@ import {
   ScriptRunTimer,
 } from "./migration-timing";
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: { debug: vi.fn() },
 }));

@@ -2,19 +2,19 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { isCLIError } from "#/cli/errors/errors";
 import {
   closeConnectionPool,
   fetchPlatformMachineUserToken,
   fetchUserInfo,
   initOAuth2Client,
-} from "#/cli/shared/client";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { isCLIError } from "#/cli/shared/errors";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { resetKeyringState } from "#/cli/shared/token-store";
+} from "#/cli/platform/client";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { loginCommand } from "./login";
 
 type FailureTextResult = { error?: Error };
@@ -50,7 +50,7 @@ vi.mock("@napi-rs/keyring", () => ({
   },
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   closeConnectionPool: vi.fn(),
   fetchPlatformMachineUserToken: vi.fn(),

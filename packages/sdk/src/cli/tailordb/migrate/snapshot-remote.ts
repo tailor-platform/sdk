@@ -16,7 +16,7 @@ import {
   type TailorDBType_Permission_Operand,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as inflection from "inflection";
-import { internalError } from "#/cli/shared/errors";
+import { internalError } from "#/cli/errors/errors";
 import {
   computeSourceScriptHash,
   extractSourceScriptHash,

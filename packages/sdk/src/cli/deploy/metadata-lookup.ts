@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { GetMetadataResponseSchema } from "@tailor-platform/tailor-proto/metadata_pb";
-import { fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
+import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import {
   type DeployOwner,
   sdkAppIdLabelKey,

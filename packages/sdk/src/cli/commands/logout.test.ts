@@ -3,17 +3,17 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { initOAuth2Client } from "#/cli/shared/client";
+import { initOAuth2Client } from "#/cli/platform/client";
 import {
   loadAccessToken,
   readPlatformConfig,
   saveUserTokens,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { writeHeldConfigLock } from "#/cli/shared/test-helpers/config-lock";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { resetKeyringState } from "#/cli/shared/token-store";
+} from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { logoutCommand } from "./logout";
 
 const xdg = vi.hoisted(() => ({ dir: "" }));
@@ -45,7 +45,7 @@ vi.mock("@napi-rs/keyring", () => ({
   },
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOAuth2Client: vi.fn(() => ({
     revoke: revokeMock,
