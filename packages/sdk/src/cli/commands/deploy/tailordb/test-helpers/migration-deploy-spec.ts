@@ -150,6 +150,7 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
                 return implies(
                   or(
                     not(at(records, "rec").$eq(true)),
+                    not(before.here),
                     platformAcceptsRestore(before, readShape(records)),
                   ),
                   all([
@@ -180,6 +181,7 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
                 return implies(
                   and(
                     at(records, "rec").$eq(true),
+                    before.here,
                     not(platformAcceptsRestore(before, readShape(records))),
                   ),
                   all([

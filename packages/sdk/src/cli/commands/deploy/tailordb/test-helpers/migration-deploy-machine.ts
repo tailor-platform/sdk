@@ -441,7 +441,16 @@ export function buildDeployMachine(config: DeployMachineConfig) {
         const restores = (table: string): Truth =>
           config.mutation === "rollback-ignores-conflict"
             ? true
-            : or(not(source[table]!.rec), platformAcceptsRestore(before[table]!, source[table]!));
+            : or(
+                not(source[table]!.rec),
+                not(before[table]!.here),
+                platformAcceptsRestore(before[table]!, source[table]!),
+              );
+        const rolled = byTable((table) =>
+          config.mutation === "rollback-never-restores"
+            ? current[table]!
+            : (pick(restores(table), before[table]!, current[table]!) as Slot),
+        );
         branches.push({
           rollback: true,
           when: and(
@@ -453,16 +462,18 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           next: {
             step: "RolledBack",
             idx: null,
-            tables: byTable((table) =>
-              config.mutation === "rollback-never-restores"
-                ? current[table]!
-                : (pick(restores(table), before[table]!, current[table]!) as Slot),
+            tables: rolled,
+            restricted: and(
+              not(mode("Off")),
+              or(
+                ...(i === 1 ? [at(state, "fresh").$eq(true)] : []),
+                ...TABLES.map((table) => not(restores(table))),
+              ),
             ),
-            restricted: and(not(mode("Off")), or(...TABLES.map((table) => not(restores(table))))),
             records:
               config.mutation === "rollback-keeps-dropped-records"
                 ? source
-                : dropWhere(source, (table) => not(before[table]!.here)),
+                : carry(before, current, source, rolled),
           },
         });
       }

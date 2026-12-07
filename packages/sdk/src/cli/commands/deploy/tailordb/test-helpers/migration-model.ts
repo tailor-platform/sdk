@@ -36,6 +36,7 @@ type ModelStep =
   | { tag: "Start" }
   | { tag: "Script"; value: number }
   | { tag: "Commit"; value: number }
+  | { tag: "RolledBack"; value: number }
   | { tag: "Held" }
   | { tag: "Done" };
 
@@ -43,6 +44,8 @@ export interface ModelState {
   step: ModelStep;
   tables: ModelSchema;
   restricted: boolean;
+  /** Where only some tables stay restricted, as after a rollback that could not restore them all. */
+  restrictedTables?: ReadonlySet<string>;
   records: ReadonlyMap<string, ModelRecords>;
 }
 
@@ -56,6 +59,8 @@ export interface ModelTrace {
   checkpoint: number;
   maintenance: Maintenance;
   states: ModelState[];
+  /** The migration whose script fails, and whether it wrote its records first. */
+  failure?: { number: number; wrote: boolean };
 }
 
 /**
@@ -252,6 +257,12 @@ function keepsRecords(s: ModelShape, d: ModelShape): boolean {
   );
 }
 
+function acceptsRestore(s: ModelShape, d: ModelShape): boolean {
+  const required = (shape: ModelShape) => shape.f.tag === "Present" && shape.f.value.required;
+  const unique = (shape: ModelShape) => shape.f.tag === "Present" && shape.f.value.unique;
+  return (!required(s) || required(d)) && (!unique(s) || d.f.tag === "Absent" || unique(d));
+}
+
 function dropMissing(records: ModelRecords, shape: ModelShape): ModelRecords {
   if (records.tag === "Empty") return records;
   const { f, e } = records.value;
@@ -285,7 +296,7 @@ interface FakeWrite {
  * `violations`.
  * @param namespace - The namespace the fake holds
  * @param start - Tables the namespace starts with, each with the GraphQL permission it declares and its records
- * @returns The client overrides, the tables, every accepted table definition, every rejected write, every definition the records violate, and `runScript`
+ * @returns The client overrides, the tables, every accepted table definition, every rejected write, every definition the records violate, the tables whose update the records refused, and `runScript`
  */
 export function createFakeNamespace(namespace: string, start: ModelState) {
   const tables = new Map<string, FakeTable>(
@@ -301,6 +312,7 @@ export function createFakeNamespace(namespace: string, start: ModelState) {
   const writes: FakeWrite[] = [];
   const rejections: string[] = [];
   const violations: string[] = [];
+  const refusedUpdates: string[] = [];
   const reject = (code: Code, message: string): never => {
     rejections.push(message);
     throw new ConnectError(message, code);
@@ -338,8 +350,15 @@ export function createFakeNamespace(namespace: string, start: ModelState) {
     updateTailorDBType: async (request: Parameters<OperatorClient["updateTailorDBType"]>[0]) => {
       const name = tableOf(request.namespaceName, request.tailordbType?.name);
       const table = existing(request.namespaceName, name);
+      const shape = manifestShape(request.tailordbType ?? {});
+      if (table.records.tag === "Holds" && !acceptsRestore(shape, table.records.value)) {
+        refusedUpdates.push(name);
+        throw new ConnectError(
+          `${name} holds records the new definition rejects`,
+          Code.FailedPrecondition,
+        );
+      }
       table.type = structuredClone(request.tailordbType ?? {});
-      const shape = manifestShape(table.type);
       if (table.records.tag === "Holds" && !keepsRecords(shape, table.records.value)) {
         const records = describeShape(table.records.value);
         violations.push(`wrote ${describeShape(shape)} to ${name}, whose records hold ${records}`);
@@ -394,7 +413,7 @@ export function createFakeNamespace(namespace: string, start: ModelState) {
       if (table) table.records = { tag: "Empty" };
     }
   };
-  return { overrides, tables, writes, rejections, violations, runScript };
+  return { overrides, tables, writes, rejections, violations, refusedUpdates, runScript };
 }
 
 /** What the fake namespace shows of one table. */
@@ -482,10 +501,13 @@ export function compareTables(
       describeShape(want) === describeShape(got.shape)
         ? differences(got.manifest, comparableManifest(modelManifest(name, want)), name)
         : [`${name}: expected ${describeShape(want)}, got ${describeShape(got.shape)}`];
-    if (got.restricted !== expected.restricted) {
-      lines.push(`${name}: expected ${expected.restricted ? "restricted" : "unrestricted"}`);
+    const restricted = expected.restricted && (expected.restrictedTables?.has(name) ?? true);
+    if (got.restricted !== restricted) {
+      lines.push(`${name}: expected ${restricted ? "restricted" : "unrestricted"}`);
     }
-    lines.push(...differences(got.permission, modelPermission(name), `${name} permission`));
+    if (expected.step.tag !== "RolledBack") {
+      lines.push(...differences(got.permission, modelPermission(name), `${name} permission`));
+    }
     const wantRecords = describeRecords(expected.records.get(name));
     if (describeRecords(got.records) !== wantRecords) {
       lines.push(`${name}: expected records ${wantRecords}, got ${describeRecords(got.records)}`);
