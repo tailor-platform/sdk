@@ -145,8 +145,8 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const slotMode = config.slot ?? "enum";
   const relax = makeRelax(config.mutation);
   const Bool = c.boolean();
-  const SlotSchema = c.object({ here: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
-  const HeldSchema = c.object({ rec: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
+  const flagged = (lead: "here" | "rec") =>
+    c.object({ [lead]: Bool, ...Object.fromEntries(SHAPE_KEYS.map((key) => [key, Bool])) });
   const byTable = <T>(of: (table: string) => T): Record<string, T> =>
     Object.fromEntries(TABLES.map((table) => [table, of(table)]));
   const perTable = (schema: c.Schema<unknown>) => c.fields(byTable(() => schema));
@@ -172,8 +172,8 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       idx: c.int().min(0).max(N),
       restricted: Bool,
       fresh: Bool,
-      tables: perTable(SlotSchema),
-      records: perTable(HeldSchema),
+      tables: perTable(flagged("here")),
+      records: perTable(flagged("rec")),
       ...historyFields,
       ...optionalFields,
       ...own,
@@ -182,18 +182,15 @@ export function buildDeployMachine(config: DeployMachineConfig) {
 
   type Schema = Record<string, Slot>;
   type Records = Record<string, Held>;
-  const readSchema = (state: c.LooseTerm): Schema =>
+  const readFlagged = (lead: "here" | "rec", state: c.LooseTerm) =>
     byTable((table) => ({
-      here: at(state, table, "here").$eq(true),
+      [lead]: at(state, table, lead).$eq(true),
       ...readShape(at(state, table)),
     }));
+  const readSchema = (state: c.LooseTerm) => readFlagged("here", state) as Schema;
   const readHistory = (state: c.LooseTerm): Schema =>
     byTable((table) => decodeSlot(at(state, table), slotMode));
-  const readRecords = (state: c.LooseTerm): Records =>
-    byTable((table) => ({
-      rec: at(state, table, "rec").$eq(true),
-      ...readShape(at(state, table)),
-    }));
+  const readRecords = (state: c.LooseTerm) => readFlagged("rec", state) as Records;
 
   const sameSchema = (before: Schema, after: Schema): Truth =>
     and(
@@ -224,14 +221,8 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       const s = shown[table]!;
       const r = held[table]!;
       const rec = and(s.here, before[table]!.here, current[table]!.here, r.rec);
-      return {
-        rec,
-        fp: and(rec, s.fp, r.fp),
-        fr: and(rec, s.fp, r.fr),
-        fu: and(rec, s.fp, r.fu),
-        ex: and(rec, hasEnum(s), r.ex),
-        ey: and(rec, hasEnum(s), r.ey),
-      };
+      const scope = (key: ShapeKey) => (key === "ex" || key === "ey" ? hasEnum(s) : s.fp);
+      return { rec, ...mapShape((key) => and(rec, scope(key), r[key])) };
     });
 
   const update = (state: c.LooseTerm) => {
