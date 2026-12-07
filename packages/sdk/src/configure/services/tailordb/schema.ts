@@ -1280,7 +1280,7 @@ function createTailorDBType<
   const dbType: TailorDBType<Fields, User, DefinedDBTypeMetadata> = {
     name,
     fields: { ...fields },
-    _output: null as unknown as InferFieldsOutput<Fields>,
+    _output: null as never,
     _description,
 
     get metadata(): TailorDBTypeMetadata {

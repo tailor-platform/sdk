@@ -468,7 +468,9 @@ export type AuthConfigInput =
             type: {
               readonly name: string;
               readonly fields: any;
-              readonly _output: {};
+              readonly _output: {
+                id: string;
+              };
               readonly metadata: {
                 name: string;
                 description?: string;
