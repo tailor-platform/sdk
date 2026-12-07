@@ -533,7 +533,7 @@ The seed schema files `tailor generate` writes for tables with plugins attached 
 A plugin that adds soft delete functionality via `onTableLoaded`:
 
 ```typescript
-// plugins/soft-delete/plugin.ts
+// plugins/soft-delete/index.ts
 import { db } from "@tailor-platform/sdk";
 import type { Plugin, PluginTableProcessContext, TablePluginOutput } from "@tailor-platform/sdk";
 
