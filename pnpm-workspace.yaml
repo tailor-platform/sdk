@@ -10,8 +10,8 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeExclude:
   - "@tailor-platform/*"
-  # TODO: remove this exclusion once @toiroakr/chisel@0.4.5 is past minimumReleaseAge (2026-12-08 13:06 UTC)
-  - "@toiroakr/chisel@0.4.5"
+  # TODO: remove this exclusion once @toiroakr/chisel@0.4.6 is past minimumReleaseAge (2026-12-10 04:47 UTC)
+  - "@toiroakr/chisel@0.4.6"
 
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
