@@ -90,6 +90,12 @@ The CLI module cannot import from configure directly (except configure pure type
 - politty calls `onUnknownSubcommand` for a top-level name (`tailor seed`) before `runMain`'s `setup` and for a nested one (`tailor tailordb erd`) after it, and in neither case runs the effects of `globalArgs` (such as `--verbose`) first, so host-side preparation for a plugin belongs in the dispatcher.
 - The dispatcher reads `--env-file` and `--profile` from the forwarded args itself, before the plugin parses them. A first-party plugin that passes options to `createCommonArgs()` needs the same options in `KNOWN_PLUGIN_COMMON_ARGS_OPTIONS`, and one that changes how it parses `--profile` needs the same change in `explicitProfileFromArgs`.
 
+### CLI Command Boundaries
+
+A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in `cli/<name>/` instead: `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. `cli/<name>/` holds a command's code, while `cli/services/<service>/` loads and bundles the services a config defines. The `local/no-cross-command-imports` oxlint rule rejects an import, re-export, or string-literal `import()` of a command's module from outside that command; an `import()` of a computed specifier is left to review. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the programmatic API (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
+
+Keeping shared code out of `cli/commands/` lets a command change its options, output, and internal helpers without touching another command, and keeps the code shared between commands in a place that names it as shared.
+
 ### CLI Command Design: Flags Over Positionals
 
 politty's plugin dispatch ([CLI Plugin Dispatch](#cli-plugin-dispatch)) skips any command that defines `run`, regardless of whether that `run` parses a positional — so a command that both parses one and has `subCommands` (a "hybrid") leaves no way to tell an unrecognized first argument apart from a subcommand name.

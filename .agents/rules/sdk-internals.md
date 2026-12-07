@@ -50,6 +50,7 @@ The SDK enforces strict module boundaries to maintain a clean architecture:
 3. **CLI Module** (`src/cli/**/*.ts`):
    - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**
    - Uses parser module to process user configurations
+   - ❌ Cannot import a command's module (`cli/commands/<name>/**`, `cli/commands/<name>.ts`) from outside that command (`local/no-cross-command-imports`; `cli/main.ts`, `cli/lib.ts`, tests, test helpers, and test fixtures are exempt). Put code another module uses in `cli/<name>/` — see [CLI Command Boundaries](../../docs/architecture.md#cli-command-boundaries)
 
 4. **Plugin Module** (`src/plugin/**/*.ts`):
    - ❌ Cannot import from `cli` module
