@@ -144,17 +144,14 @@ function isRawValue(text: string, context: SqlTextContext): boolean {
   return /^(?:[+-]?\d+(?:\.\d+)?|true|false|null|)$/i.test(text);
 }
 
-function vectorMisuse(text: string, context: SqlTextContext): boolean {
+function vectorMisuse(text: string, context: SqlTextContext, placed: Clause[]): boolean {
   for (const match of text.matchAll(/\b(vector_similarity)\s*\(([^()]*)\)/gi)) {
-    const clause = [...text.slice(0, match.index).matchAll(CLAUSE_KEYWORD)].at(-1)?.[0];
-    const placement = clause === undefined ? context.unclausedPlacement() : null;
+    const placement = placed.findLast((clause) => clause.start <= match.index)?.placement;
     if (placement === "outsideQuery") continue;
-    const inOrderBy =
-      placement === null ? /^order\s+by$/i.test(clause ?? "") : placement === "orderBy";
     const [, value, ...extra] = (match[2] ?? "").split(",");
     if (
       match[1] !== VECTOR_FUNCTION ||
-      !inOrderBy ||
+      placement !== "orderBy" ||
       value === undefined ||
       extra.length > 0 ||
       !isRawValue(value.trim(), context)
@@ -198,19 +195,27 @@ function listItems(text: string): string[] {
   return items.map((item) => item.trim());
 }
 
-/** Each clause's text with where it sits; the context places the text before the first keyword. */
-function clauses(text: string, context: SqlTextContext): [ClausePlacement, string][] {
-  const placed: [ClausePlacement, string][] = [];
+interface Clause {
+  placement: ClausePlacement;
+  /** The index in the text where the clause's body starts, after its keyword. */
+  start: number;
+  body: string;
+}
+
+/** Each clause with where it sits; the context places the text before the first keyword. */
+function clauses(text: string, context: SqlTextContext): Clause[] {
+  const placed: Clause[] = [];
   let keyword: string | null = null;
   let start = 0;
   const place = (end: number) => {
     const body = text.slice(start, end);
     if (keyword === null) {
-      placed.push([context.unclausedPlacement(), body]);
+      placed.push({ placement: context.unclausedPlacement(), start, body });
     } else if (/^(?:select|returning)$/i.test(keyword)) {
-      placed.push(["selectList", body]);
+      placed.push({ placement: "selectList", start, body });
     } else {
-      placed.push([/^order\s+by$/i.test(keyword) ? "orderBy" : "elsewhere", body]);
+      const placement = /^order\s+by$/i.test(keyword) ? "orderBy" : "elsewhere";
+      placed.push({ placement, start, body });
     }
   };
   for (const match of text.matchAll(CLAUSE_KEYWORD)) {
@@ -246,10 +251,9 @@ function isOtherOperand(text: string, context: SqlTextContext): boolean {
   );
 }
 
-function clauseConstruct(text: string, context: SqlTextContext): string | null {
-  const placed = clauses(text, context);
+function clauseConstruct(text: string, context: SqlTextContext, placed: Clause[]): string | null {
   const bodies = (placement: ClausePlacement) =>
-    placed.flatMap(([where, body]) => (where === placement ? [body] : []));
+    placed.flatMap((clause) => (clause.placement === placement ? [clause.body] : []));
   const orderByItems = bodies("orderBy").flatMap(listItems);
   if (
     orderByItems.some((item) => !hasPlaceholder(item, context, "sql") && !ORDER_BY_ITEM.test(item))
@@ -286,7 +290,8 @@ function blankedConstruct(text: string, context: SqlTextContext): string | null 
   for (const [, index = ""] of text.matchAll(UNTYPED_LEFT_PATTERN)) {
     if (context.placeholderKind(Number(index)) === "parameter") return UNSUPPORTED_SQL.untypedLeft;
   }
-  if (vectorMisuse(text, context)) return UNSUPPORTED_SQL.vector;
+  const placed = clauses(text, context);
+  if (vectorMisuse(text, context, placed)) return UNSUPPORTED_SQL.vector;
   for (const [, name = ""] of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
     if (!SQL_KEYWORDS.has(name.toLowerCase()) && !isSupportedFunction(name)) {
       return functionConstruct(name);
@@ -296,7 +301,7 @@ function blankedConstruct(text: string, context: SqlTextContext): string | null 
   if (text.includes("::")) return UNSUPPORTED_SQL.cast;
   if (isOtherOperand(text, context)) return UNSUPPORTED_SQL.isOther;
   if (CONFLICT_WITHOUT_TARGET.test(text)) return UNSUPPORTED_SQL.conflictTarget;
-  return clauseConstruct(text, context);
+  return clauseConstruct(text, context, placed);
 }
 
 /**
