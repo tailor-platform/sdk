@@ -38,10 +38,10 @@ jobs:
         uses: $/.github/actions/install-tools
 
       - name: Run ghalint workflows
-        run: pnpm exec ghalint run
+        run: pnpm --config.verify-deps-before-run=false exec ghalint run
 
       - name: Run ghalint actions
-        run: pnpm exec ghalint run-action
+        run: pnpm --config.verify-deps-before-run=false exec ghalint run-action
 
       - name: Run zizmor
         uses: tailor-platform/actions/lint-github-actions@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1

@@ -109,7 +109,7 @@
       "groupName": "@bufbuild"
     },
     {
-      "description": "Wait for aqua-registry to catch up with a new tool release's signing format before updating",
+      "description": "Wait for the aqua registry to catch up with a new release of a CLI tool pinned through the aqua: protocol",
       "matchManagers": ["custom.regex"],
       "matchFileNames": ["package.json"],
       "minimumReleaseAge": "3 days"

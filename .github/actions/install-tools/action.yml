@@ -1,5 +1,5 @@
 name: Install tools
-description: Install the root-level CLI tools (ghalint, zizmor, buf) without building the workspace
+description: Install the root-level CLI tools without installing or building the rest of the workspace
 
 inputs:
   node-version:
