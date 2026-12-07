@@ -140,6 +140,19 @@ function recreateOnUpdate(overrides: FakeOverrides): FakeOverrides {
   };
 }
 
+class InjectedScriptFailure extends Error {
+  constructor() {
+    super("the script failed");
+  }
+}
+
+function causedByInjectedFailure(error: unknown): boolean {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    if (current instanceof InjectedScriptFailure) return true;
+  }
+  return false;
+}
+
 interface ReplayOptions {
   recreateOnUpdate?: boolean;
   permissionsAfterRollback?: boolean;
@@ -179,7 +192,7 @@ async function replay(trace: ModelTrace, options: ReplayOptions = {}): Promise<s
       const schema = assertDefined(history[migration.number], "every migration has a schema");
       if (trace.failure?.number === migration.number) {
         if (trace.failure.wrote) fake.runScript(schema);
-        throw new Error("the script failed");
+        throw new InjectedScriptFailure();
       }
       fake.runScript(schema, trace.emptied.get(migration.number));
     }
@@ -243,7 +256,7 @@ async function replay(trace: ModelTrace, options: ReplayOptions = {}): Promise<s
       failures.push(`steps ${visited.join(", ")}, expected ${expectedSteps.join(", ")}`);
     }
   } catch (error) {
-    if (trace.failure) {
+    if (trace.failure && causedByInjectedFailure(error)) {
       observe({ tag: "RolledBack", value: trace.failure.number });
       const expectedSteps = trace.states.slice(1).map((state) => stepLabel(state.step));
       if (visited.join() !== expectedSteps.join()) {
