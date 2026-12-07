@@ -25,7 +25,7 @@ const CAST = unsupported("a `::` cast");
 const IS_OTHER = unsupported("`IS` other than `IS NULL` or `IS NOT NULL`");
 const CONFLICT_TARGET = unsupported("`ON CONFLICT` without a target column");
 const ORDER_BY = unsupported(
-  "an `ORDER BY` item other than a column or `vector_similarity(column, value)`",
+  "an `ORDER BY` item other than a column, a select-list alias, or `vector_similarity(column, value)`",
 );
 const AGGREGATE_EXPRESSION = unsupported(
   "an aggregate as part of an expression in the select list",

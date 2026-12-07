@@ -74,7 +74,8 @@ export const UNSUPPORTED_SQL = {
   distinct: "`SELECT DISTINCT`",
   isOther: "`IS` other than `IS NULL` or `IS NOT NULL`",
   nulls: "`NULLS FIRST` or `NULLS LAST`",
-  orderBy: "an `ORDER BY` item other than a column or `vector_similarity(column, value)`",
+  orderBy:
+    "an `ORDER BY` item other than a column, a select-list alias, or `vector_similarity(column, value)`",
   parenthesizedLimit: "a parenthesized `LIMIT` or `OFFSET`",
   rowValue: "a row value such as `(a, b)`",
   scalarParameter: "a parameter in the select list, in `RETURNING`, or in an aggregate's argument",
