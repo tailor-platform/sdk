@@ -1,4 +1,6 @@
-import * as c from "@toiroakr/chisel/full";
+import * as c from "@toiroakr/chisel";
+import { internalError } from "#/cli/shared/errors";
+import type { WorkspaceExpiryRead } from "./expiry";
 
 const ExpiryRead = c.variants("state", {
   readFailed: c.object({}),
@@ -19,7 +21,7 @@ export const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   effects: c.variants("type", { none: c.object({}) }),
   ensures: (clause) => [
     clause.always("only an expired expiry yields a candidate", (read, answer) =>
-      read.state.$eq("expired").$or(answer.verdict.$eq("keep")),
+      c.or(c.eq(read.state, "expired"), c.eq(answer.verdict, "keep")),
     ),
   ],
 });
@@ -40,3 +42,23 @@ export const decideExpiryDeletionImplementation = c.implement(decideExpiryDeleti
   },
   controls: {},
 });
+
+/**
+ * Whether a workspace's expiry read makes it a candidate for `prune --expired`.
+ *
+ * Only an expiry that has passed does. A failed read, a missing expiry, a value this CLI
+ * could not have written, and an expiry still in the future all keep the workspace.
+ * @param read - What reading the workspace's expiry produced
+ * @returns True when the workspace may be deleted
+ */
+export function isPruneCandidate(read: WorkspaceExpiryRead): boolean {
+  const input = "error" in read ? ({ state: "readFailed" } as const) : read.expiry;
+  try {
+    return c.performSync(decideExpiryDeletionImplementation, input).result.verdict === "candidate";
+  } catch (error) {
+    throw internalError(
+      `The prune decision model rejected the expiry read: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+}
