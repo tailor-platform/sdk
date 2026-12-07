@@ -84,15 +84,15 @@ function stepOf(state: MachineState): ModelState["step"] {
 function modelStateOf(state: MachineState): ModelState {
   const tables = new Map<string, ModelShape>();
   const records = new Map<string, ModelRecords>();
+  const orphanRecords = new Map<string, ModelRecords>();
   for (const table of MODEL_TABLES) {
     const shown = state.tables[table]!;
     const held = state.records[table]!;
     if (shown.here) tables.set(table, shapeOf(shown));
-    if (shown.here) {
-      records.set(table, held.rec ? { tag: "Holds", value: shapeOf(held) } : { tag: "Empty" });
-    }
+    const kept: ModelRecords = held.rec ? { tag: "Holds", value: shapeOf(held) } : { tag: "Empty" };
+    (shown.here ? records : orphanRecords).set(table, kept);
   }
-  return { step: stepOf(state), tables, restricted: state.restricted, records };
+  return { step: stepOf(state), tables, restricted: state.restricted, records, orphanRecords };
 }
 
 /**

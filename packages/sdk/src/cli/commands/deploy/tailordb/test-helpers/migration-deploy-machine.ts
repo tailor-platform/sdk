@@ -409,7 +409,14 @@ export function buildDeployMachine(config: DeployMachineConfig) {
             ),
             records:
               config.mutation === "rollback-keeps-dropped-records"
-                ? source
+                ? byTable(
+                    (table) =>
+                      ite(
+                        before[table]!.here,
+                        carry(before, current, source, rolled)[table]!,
+                        source[table]!,
+                      ) as Held,
+                  )
                 : config.mutation === "rollback-empties-kept-records"
                   ? dropWhere(
                       carry(before, current, source, rolled),

@@ -47,6 +47,8 @@ export interface ModelState {
   /** Where only some tables stay restricted, as after a rollback that could not restore them all. */
   restrictedTables?: ReadonlySet<string>;
   records: ReadonlyMap<string, ModelRecords>;
+  /** Records the machine still holds for tables it no longer has; the Platform deletes them with the table. */
+  orphanRecords?: ReadonlyMap<string, ModelRecords>;
 }
 
 export interface ModelTrace {
@@ -480,15 +482,35 @@ export function observeTables(
   );
 }
 
+interface CompareOptions {
+  /** Compare permissions after a rollback too, which the model leaves unchecked. */
+  permissionsAfterRollback?: boolean;
+}
+
 /**
  * Compare what the fake namespace shows with what a model state expects.
  * @param actual - What the fake namespace shows
  * @param expected - Model state
+ * @param options - Which comparisons to add
  * @returns One line per mismatch
  */
 export function compareTables(
   actual: ReadonlyMap<string, ObservedTable>,
   expected: ModelState,
+  options: CompareOptions = {},
+): string[] {
+  const orphans = [...(expected.orphanRecords ?? [])].flatMap(([name, records]) =>
+    records.tag === "Holds"
+      ? [`${name}: expected no records, got ${describeRecords(records)}`]
+      : [],
+  );
+  return [...orphans, ...compareEachTable(actual, expected, options)];
+}
+
+function compareEachTable(
+  actual: ReadonlyMap<string, ObservedTable>,
+  expected: ModelState,
+  options: CompareOptions,
 ): string[] {
   return [...new Set([...actual.keys(), ...expected.tables.keys()])].toSorted().flatMap((name) => {
     const want = expected.tables.get(name);
@@ -505,7 +527,7 @@ export function compareTables(
     if (got.restricted !== restricted) {
       lines.push(`${name}: expected ${restricted ? "restricted" : "unrestricted"}`);
     }
-    if (expected.step.tag !== "RolledBack") {
+    if (expected.step.tag !== "RolledBack" || options.permissionsAfterRollback) {
       lines.push(...differences(got.permission, modelPermission(name), `${name} permission`));
     }
     const wantRecords = describeRecords(expected.records.get(name));

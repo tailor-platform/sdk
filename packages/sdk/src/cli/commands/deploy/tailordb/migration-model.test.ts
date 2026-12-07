@@ -142,6 +142,7 @@ function recreateOnUpdate(overrides: FakeOverrides): FakeOverrides {
 
 interface ReplayOptions {
   recreateOnUpdate?: boolean;
+  permissionsAfterRollback?: boolean;
 }
 
 async function replay(trace: ModelTrace, options: ReplayOptions = {}): Promise<string[]> {
@@ -164,7 +165,9 @@ async function replay(trace: ModelTrace, options: ReplayOptions = {}): Promise<s
       failures.push(`${label}: the model has no such step`);
       return;
     }
-    for (const line of compareTables(observeTables(fake.tables), expected)) {
+    for (const line of compareTables(observeTables(fake.tables), expected, {
+      permissionsAfterRollback: options.permissionsAfterRollback,
+    })) {
       failures.push(`${label}: ${line}`);
     }
   };
@@ -344,6 +347,19 @@ describe(`migration rollback model, MODEL_SEED=${MODEL_SEED}`, () => {
         failed: 0,
         first: [],
       });
+    },
+  );
+
+  test(
+    "known gap: a rollback deletes the GraphQL permission a migration created, which the model leaves unchecked",
+    { timeout: 180_000 },
+    async () => {
+      const lines: string[] = [];
+      for (const trace of traces) {
+        vi.clearAllMocks();
+        lines.push(...(await replay(trace, { permissionsAfterRollback: true })));
+      }
+      expect(lines.filter((line) => line.includes(" permission"))).not.toEqual([]);
     },
   );
 });
