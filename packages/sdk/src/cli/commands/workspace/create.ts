@@ -43,7 +43,7 @@ import {
   workspaceNameTransformer,
   type WorkspaceInfo,
 } from "./transform";
-import type { ProfileInfo } from "../profile";
+import type { ProfileInfo } from "../profile/types";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
 /**
