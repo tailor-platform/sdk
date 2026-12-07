@@ -55,8 +55,6 @@ export interface ModelTrace {
   file: string;
   history: ModelSchema[];
   scripted: ReadonlySet<number>;
-  /** The tables whose records a migration's script deletes, by migration number. */
-  emptied: ReadonlyMap<number, ReadonlySet<string>>;
   fresh: boolean;
   checkpoint: number;
   maintenance: Maintenance;
@@ -165,7 +163,6 @@ export function countModelCases(traces: readonly ModelTrace[]): Map<string, numb
         for (const change of shapeChanges(previous, shape)) count(`${kind} migration: ${change}`);
       }
     }
-    if (trace.emptied.size > 0) count("script empties a table's records");
     const atCheckpoint = assertDefined(history[checkpoint], "the checkpoint has a schema");
     if (atCheckpoint.size === 0) {
       count(fresh ? "fresh workspace with an empty baseline" : "checkpoint without tables");
@@ -294,7 +291,7 @@ interface FakeWrite {
  * permission that exists fails with `AlreadyExists`, and writing a missing one with `NotFound`.
  * Deleting a table also deletes its permission. Each table holds the values its schema exposes: a
  * created table has none, a definition without a field hides that field's values, and only
- * `runScript` writes values, and deletes the records of the tables it is told to empty. A definition those values violate is accepted and listed in
+ * `runScript` writes values. A definition those values violate is accepted and listed in
  * `violations`.
  * @param namespace - The namespace the fake holds
  * @param start - Tables the namespace starts with, each with the GraphQL permission it declares and its records
@@ -405,14 +402,10 @@ export function createFakeNamespace(namespace: string, start: ModelState) {
       return {};
     },
   };
-  const runScript = (schema: ModelSchema, emptied: ReadonlySet<string> = new Set()) => {
+  const runScript = (schema: ModelSchema) => {
     for (const [name, shape] of schema) {
       const table = tables.get(name);
       if (table) table.records = { tag: "Holds", value: shape };
-    }
-    for (const name of emptied) {
-      const table = tables.get(name);
-      if (table) table.records = { tag: "Empty" };
     }
   };
   return { overrides, tables, writes, rejections, violations, refusedUpdates, runScript };

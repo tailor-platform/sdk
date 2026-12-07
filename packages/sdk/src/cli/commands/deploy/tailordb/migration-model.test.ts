@@ -86,7 +86,6 @@ const COVERED_CASES = [
   ]),
   ...TIGHTENING_CHANGES.map((change) => `scripted migration: ${change}`),
   "data-only migration",
-  "script empties a table's records",
   "migration leaves no tables",
   "fresh workspace with an empty baseline",
   "checkpoint without tables",
@@ -115,31 +114,6 @@ function modelApplication(): Application {
   } as unknown as Application;
 }
 
-type FakeOverrides = ReturnType<typeof createFakeNamespace>["overrides"];
-
-/**
- * Make the client write each table it updates by deleting it and creating it again, which loses the
- * records of a table that survives the migration.
- * @param overrides - The fake namespace's client methods
- * @returns The methods with the update replaced
- */
-function recreateOnUpdate(overrides: FakeOverrides): FakeOverrides {
-  return {
-    ...overrides,
-    updateTailorDBType: async (request: Parameters<FakeOverrides["updateTailorDBType"]>[0]) => {
-      await overrides.deleteTailorDBType({
-        namespaceName: request.namespaceName,
-        tailordbTypeName: request.tailordbType?.name,
-      });
-      await overrides.createTailorDBType({
-        namespaceName: request.namespaceName,
-        tailordbType: request.tailordbType,
-      });
-      return {};
-    },
-  };
-}
-
 class InjectedScriptFailure extends Error {
   constructor() {
     super("the script failed");
@@ -154,7 +128,6 @@ function causedByInjectedFailure(error: unknown): boolean {
 }
 
 interface ReplayOptions {
-  recreateOnUpdate?: boolean;
   permissionsAfterRollback?: boolean;
 }
 
@@ -194,7 +167,7 @@ async function replay(trace: ModelTrace, options: ReplayOptions = {}): Promise<s
         if (trace.failure.wrote) fake.runScript(schema);
         throw new InjectedScriptFailure();
       }
-      fake.runScript(schema, trace.emptied.get(migration.number));
+      fake.runScript(schema);
     }
   });
   vi.mocked(migrationModule.updateMigrationLabel).mockImplementation(async (...args) => {
@@ -225,9 +198,7 @@ async function replay(trace: ModelTrace, options: ReplayOptions = {}): Promise<s
         ),
       ),
   );
-  const client = remoteCheckpoint.createMockClient(
-    options.recreateOnUpdate ? recreateOnUpdate(fake.overrides) : fake.overrides,
-  );
+  const client = remoteCheckpoint.createMockClient(fake.overrides);
   using _logger = silenceLogger("info", "success", "warn", "log", "newline");
 
   try {
@@ -320,19 +291,6 @@ describe(`migration deploy model, MODEL_SEED=${MODEL_SEED}`, () => {
       });
     },
   );
-
-  test(
-    "a deploy that deletes and creates a table it updates loses records the replay sees",
-    { timeout: 180_000 },
-    async () => {
-      const lines: string[] = [];
-      for (const trace of traces) {
-        vi.clearAllMocks();
-        lines.push(...(await replay(trace, { recreateOnUpdate: true })));
-      }
-      expect(lines.filter((line) => line.includes("expected records"))).not.toEqual([]);
-    },
-  );
 });
 
 describe(`migration rollback model, MODEL_SEED=${MODEL_SEED}`, () => {
@@ -373,27 +331,6 @@ describe(`migration rollback model, MODEL_SEED=${MODEL_SEED}`, () => {
         lines.push(...(await replay(trace, { permissionsAfterRollback: true })));
       }
       expect(lines.filter((line) => line.includes(" permission"))).not.toEqual([]);
-    },
-  );
-});
-
-describe("migration rollback model mutations", () => {
-  test.each([
-    "rollback-ignores-conflict",
-    "rollback-never-restores",
-    "rollback-keeps-dropped-records",
-    "rollback-empties-kept-records",
-    "rollback-empties-written-records",
-  ] as const)(
-    "the replay sees a deploy machine that %s",
-    { timeout: 180_000 },
-    async (mutation) => {
-      const lines: string[] = [];
-      for (const trace of simulateFailureTraces(FAILURE_TRACE_COUNT, MODEL_SEED, mutation)) {
-        vi.clearAllMocks();
-        lines.push(...(await replay(trace)));
-      }
-      expect(lines.filter((line) => line.includes("RolledBack"))).not.toEqual([]);
     },
   );
 });

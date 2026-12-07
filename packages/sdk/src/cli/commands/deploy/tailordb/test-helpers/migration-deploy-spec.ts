@@ -10,11 +10,11 @@ import {
   ite,
   keepsFields,
   keepsRecords,
-  makeRelax,
   mapShape,
   not,
-  platformAcceptsRestore,
   or,
+  platformAcceptsRestore,
+  relaxedShape,
   scriptSlot,
   takesValues,
   type Truth,
@@ -58,11 +58,9 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
     ? [
         {
           names: [...config.tables],
-          ...(config.emptyRecords ? { commands: ["table"] } : {}),
           keys: [
             "tables",
             "records",
-            ...(config.emptyRecords ? ["prev"] : []),
             ...Array.from({ length: config.maxMigrations + 1 }, (_, i) => `h${i}`),
           ],
         },
@@ -111,31 +109,6 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
           ),
         );
       }),
-      ...(config.emptyRecords
-        ? [
-            invariant<unknown>("recordsVanishOnlyWithAScriptOrARecreate", (term) => {
-              const state = at(term);
-              return all(
-                Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
-                  config.tables.map((table) => {
-                    const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
-                    const after = decodeSlot(at(state, `h${i}`, table), slot);
-                    return implies(
-                      all([
-                        at(state, "idx").$eq(i),
-                        at(state, "prev", table).$eq(true),
-                        at(state, "records", table, "rec").$eq(false),
-                        at(state, "prevStep").$ne("Script"),
-                        at(state, "tables", table, "here").$eq(true),
-                      ]),
-                      or(not(before.here), not(after.here)),
-                    );
-                  }),
-                ),
-              );
-            }),
-          ]
-        : []),
       ...(config.failure
         ? [
             invariant<unknown>("rollbackRestoresWhatTheRecordsAllow", (term) => {
@@ -168,13 +141,12 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
             }),
             invariant<unknown>("rollbackLeavesATableOnlyWhereRecordsConflict", (term) => {
               const state = at(term);
-              const relax = makeRelax(config.mutation);
               return forEachRolledBack(state, (i, table) => {
                 const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
                 const after = decodeSlot(at(state, `h${i}`, table), slot);
                 const shown = at(state, "tables", table);
                 const records = at(state, "records", table);
-                const left = scriptSlot(relax, before, after);
+                const left = scriptSlot(relaxedShape, before, after);
                 return implies(
                   and(
                     at(records, "rec").$eq(true),
@@ -188,29 +160,25 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
                 );
               });
             }),
-            ...(config.emptyRecords
-              ? [
-                  invariant<unknown>("rollbackKeepsRecordsOfKeptTables", (term) => {
-                    const state = at(term);
-                    return all(
-                      Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
-                        config.tables.map((table) => {
-                          const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
-                          return implies(
-                            all([
-                              at(state, "step").$eq("RolledBack"),
-                              at(state, "idx").$eq(i),
-                              before.here,
-                              at(state, "prev", table).$eq(true),
-                            ]),
-                            at(state, "records", table, "rec").$eq(true),
-                          );
-                        }),
-                      ),
+            invariant<unknown>("rollbackKeepsRecordsOfKeptTables", (term) => {
+              const state = at(term);
+              return all(
+                Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
+                  config.tables.map((table) => {
+                    const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
+                    return implies(
+                      all([
+                        at(state, "step").$eq("RolledBack"),
+                        at(state, "idx").$eq(i),
+                        before.here,
+                        at(state, "prev", table).$eq(true),
+                      ]),
+                      at(state, "records", table, "rec").$eq(true),
                     );
                   }),
-                ]
-              : []),
+                ),
+              );
+            }),
           ]
         : []),
       invariant<unknown>("tablesKeepRecords", (term) => {

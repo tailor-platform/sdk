@@ -26,7 +26,6 @@ const MODEL_CONFIG: DeployMachineConfig = {
   maxMigrations: MODEL_MAX_MIGRATIONS,
   maintenance: MODEL_MAINTENANCE,
   slot: "pair",
-  emptyRecords: true,
 };
 
 const STEPS_PER_RUN = 12;
@@ -133,23 +132,10 @@ function modelTraceOf(
         .map(([table]) => table),
     );
   }
-  const emptied = new Map<number, ReadonlySet<string>>();
-  modelStates.forEach((state, at) => {
-    const next = modelStates[at + 1];
-    if (state.step.tag !== "Script" || !next || next.step.tag === "RolledBack") return;
-    const schema = assertDefined(history[state.step.value], "every script has a schema");
-    const tables = [...state.tables.keys()].filter(
-      (table) =>
-        next.records.get(table)?.tag !== "Holds" &&
-        (schema.has(table) || state.records.get(table)?.tag === "Holds"),
-    );
-    if (tables.length > 0) emptied.set(state.step.value, new Set(tables));
-  });
   return {
     file,
     history,
     scripted,
-    emptied,
     fresh: start.fresh,
     checkpoint: start.cp,
     maintenance: start.maintenance as ModelTrace["maintenance"],
@@ -187,6 +173,7 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
       runs: 1,
       steps: STEPS_PER_RUN,
       seed: seedOf(modelSeed, run),
+      shrink: false,
     });
     const trace = report.counterexample;
     if (report.status !== "broken" || !trace) continue;
@@ -209,15 +196,10 @@ const FAILURE_CONFIG: DeployMachineConfig = { ...MODEL_CONFIG, failure: true };
  * until a script fails and the deploy rolls the migration back.
  * @param count - Number of runs
  * @param modelSeed - The seed that decides which scenarios the runs draw
- * @param mutation - A change to the machine that the replay is expected to catch
  * @returns One trace per distinct scenario the runs drew, each ending in `RolledBack`
  */
-export function simulateFailureTraces(
-  count: number,
-  modelSeed: string,
-  mutation?: DeployMachineConfig["mutation"],
-): ModelTrace[] {
-  const machine = buildDeployMachine({ ...FAILURE_CONFIG, mutation });
+export function simulateFailureTraces(count: number, modelSeed: string): ModelTrace[] {
+  const machine = buildDeployMachine(FAILURE_CONFIG);
   const neverRolledBack = specifyMachine(machine, {
     invariants: [
       invariant<unknown>("neverRolledBack", (state) => at(state, "step").$ne("RolledBack")),
