@@ -310,22 +310,6 @@
       }
     },
     {
-      "files": ["src/plugin/builtin/**/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Plugin builtin module should not import from cli module."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/plugin/**/*.ts"],
       "rules": {
         "no-restricted-imports": [
@@ -367,18 +351,146 @@
       }
     },
     {
-      "files": [
-        "src/parser/**/types.ts",
-        "src/configure/**/types.ts",
-        "src/configure/**/*.types.ts",
-        "src/plugin/types.ts",
-        "src/runtime/types.ts"
-      ],
+      "files": ["src/parser/**/types.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
+              {
+                "group": ["**/cli/**", "#/cli/**"],
+                "message": "Parser module should not import from cli module."
+              },
+              {
+                "group": [
+                  "**/configure/**",
+                  "#/configure/**",
+                  "!**/configure/**/types",
+                  "!#/configure/**/types",
+                  "!**/configure/**/*.types",
+                  "!#/configure/**/*.types"
+                ],
+                "message": "Parser module should not import from configure module. Pure type modules (configure/**/types.ts, configure/**/*.types.ts) are the exception."
+              },
+              {
+                "group": ["**"],
+                "allowTypeImports": true,
+                "message": "types.ts can import only types."
+              },
+              {
+                "group": ["zod", "zod/**"],
+                "message": "Pure type modules must not reference zod even type-only — derive types from zinfer output (src/types/*.generated.ts) instead."
+              },
+              {
+                "group": ["**/schema", "./schema", "../schema"],
+                "message": "Pure type modules must not import schema modules even type-only — schema-derived types come from zinfer output (src/types/*.generated.ts)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/configure/**/types.ts", "src/configure/**/*.types.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/cli/**", "#/cli/**"],
+                "message": "Configure module should not import from cli module."
+              },
+              {
+                "group": [
+                  "**/parser/**",
+                  "#/parser/**",
+                  "!**/parser/**/types",
+                  "!#/parser/**/types"
+                ],
+                "message": "Configure module should not import from parser module. Use #/types/ or a parser pure type module (parser/**/types.ts) instead."
+              },
+              {
+                "group": ["**/plugin/**", "#/plugin/**", "!**/plugin/types", "!#/plugin/types"],
+                "message": "Configure module should not import from plugin module. The plugin pure type module (plugin/types.ts) is the exception."
+              },
+              {
+                "group": ["**/utils/**", "#/utils/**"],
+                "message": "Pure type modules must not import from utils module."
+              },
+              {
+                "group": ["**"],
+                "allowTypeImports": true,
+                "message": "types.ts can import only types."
+              },
+              {
+                "group": ["zod", "zod/**"],
+                "message": "Pure type modules must not reference zod even type-only — derive types from zinfer output (src/types/*.generated.ts) instead."
+              },
+              {
+                "group": ["**/schema", "./schema", "../schema"],
+                "message": "Pure type modules must not import schema modules even type-only — schema-derived types come from zinfer output (src/types/*.generated.ts)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/plugin/types.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/cli/**", "#/cli/**"],
+                "message": "Plugin module should not import from cli module."
+              },
+              {
+                "group": [
+                  "**/configure/**",
+                  "#/configure/**",
+                  "!**/configure/**/types",
+                  "!#/configure/**/types",
+                  "!**/configure/**/*.types",
+                  "!#/configure/**/*.types"
+                ],
+                "message": "Plugin module should not import from configure module. Pure type modules (configure/**/types.ts, configure/**/*.types.ts) are the exception."
+              },
+              {
+                "group": ["**/plugin/builtin/**", "#/plugin/builtin/**"],
+                "message": "Plugin module should not import from builtin plugins. Built-in plugins are exported separately."
+              },
+              {
+                "group": ["**"],
+                "allowTypeImports": true,
+                "message": "types.ts can import only types."
+              },
+              {
+                "group": ["zod", "zod/**"],
+                "message": "Pure type modules must not reference zod even type-only — derive types from zinfer output (src/types/*.generated.ts) instead."
+              },
+              {
+                "group": ["**/schema", "./schema", "../schema"],
+                "message": "Pure type modules must not import schema modules even type-only — schema-derived types come from zinfer output (src/types/*.generated.ts)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/runtime/types.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/cli/**", "#/cli/**"],
+                "message": "Pure type modules must not import from cli module, even type-only."
+              },
               {
                 "group": ["**"],
                 "allowTypeImports": true,
@@ -496,7 +608,7 @@
       }
     },
     {
-      "files": ["src/plugin/manager.ts", "src/plugin/builtin/**/*.ts"],
+      "files": ["src/plugin/builtin/**/*.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -514,7 +626,6 @@
     {
       "files": ["src/cli/ui/logger.ts"],
       "rules": {
-        "no-restricted-imports": "off",
         "no-console": "off"
       }
     },

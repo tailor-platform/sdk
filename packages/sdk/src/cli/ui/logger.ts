@@ -1,4 +1,6 @@
+// eslint-disable-next-line no-restricted-imports -- the logger implements the redacting helpers the rule points to
 import { formatWithOptions, stripVTControlCharacters, type InspectOptions } from "node:util";
+// eslint-disable-next-line no-restricted-imports -- the logger implements the redacting helpers the rule points to
 import { color, renderFor } from "@tailor-platform/shared/color";
 import { isCI } from "std-env";
 import { parseBoolean } from "#/cli/args/parse-boolean";

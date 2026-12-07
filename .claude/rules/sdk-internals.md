@@ -64,7 +64,7 @@ The SDK enforces strict module boundaries to maintain a clean architecture:
 
 4. **Plugin Module** (`src/plugin/**/*.ts`):
    - ❌ Cannot import from `cli` module
-   - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**
+   - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**. Built-in plugins (`plugin/builtin/**`) may import `configure`, and `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, at runtime, to build plugin-generated tables) and `configure/services/tailordb/permission` (its permission types)
 
 5. **Types Module** (`src/types/**/*.ts`):
    - Contains only zinfer-generated types and `helpers.ts` (generic utilities)
@@ -81,6 +81,7 @@ boundaries — always type-only.
 Pure type module rules (enforced by oxlint):
 
 - All imports must be type-only (`import type`)
+- ❌ No `cli` imports, even type-only
 - ❌ No `zod` imports, even type-only
 - ❌ No `**/schema` imports, even type-only — schema-derived types must come
   from zinfer output (`src/types/*.generated.ts`)
