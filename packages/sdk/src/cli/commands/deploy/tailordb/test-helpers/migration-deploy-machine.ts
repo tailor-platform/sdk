@@ -185,7 +185,9 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     and(
       ...TABLES.flatMap((table) => [
         iff(before[table]!.here, after[table]!.here),
-        ...SHAPE_KEYS.map((key) => iff(before[table]![key], after[table]![key])),
+        ...SHAPE_KEYS.map((key) =>
+          implies(before[table]!.here, iff(before[table]![key], after[table]![key])),
+        ),
       ]),
     );
   const breaking = (before: Schema, after: Schema): Truth =>
