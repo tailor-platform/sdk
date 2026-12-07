@@ -1,6 +1,5 @@
 import {
   rejectedSqlText,
-  type UnsupportedSqlConstruct,
   unsupportedSqlMessage,
   unsupportedStatementConstruct,
 } from "@tailor-platform/shared/tailordb-sql";
@@ -11,13 +10,34 @@ type TailordbMockName =
   | "mockTailordb"
   | "mockTailordbWithPGlite";
 
+// Listed rather than aliased to the shared construct type, which runs the declaration build out of
+// heap; pglite-kysely.test-d.ts keeps the two equal.
 /**
  * The name of a construct the TailorDB mocks throw on, such as `"cast"` for a `::` cast or
  * `"scalarParameter"` for a parameter in the select list. A mock's error names the one to allow.
  *
  * **Beta:** This API may change in future releases.
  */
-export type TailordbSqlConstruct = UnsupportedSqlConstruct;
+export type TailordbSqlConstruct =
+  | "aggregateExpression"
+  | "asNameParenthesis"
+  | "case"
+  | "cast"
+  | "conflict"
+  | "conflictTarget"
+  | "distinct"
+  | "isOther"
+  | "nulls"
+  | "orderBy"
+  | "parenthesizedLimit"
+  | "rowValue"
+  | "scalarParameter"
+  | "subquery"
+  | "union"
+  | "untypedLeft"
+  | "using"
+  | "vector"
+  | "with";
 
 /**
  * SQL to let through the TailorDB mocks' check for SQL TailorDB rejects, for when TailorDB has
