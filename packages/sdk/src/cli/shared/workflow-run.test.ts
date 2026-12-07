@@ -6,7 +6,7 @@ import {
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { writeMetadataLabelsDirect } from "#/cli/commands/deploy/label";
+import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
 import { logger } from "./logger";
 import { createConcurrencyProbe } from "./test-helpers/concurrency-probe";
 import { mockOperatorClient } from "./test-helpers/operator-client";
@@ -31,7 +31,7 @@ vi.mock(import("#/cli/shared/logger"), async (importOriginal) => {
   return { ...actual, logger: logger as unknown as typeof actual.logger };
 });
 
-vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
+vi.mock("#/cli/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),
   writeMetadataLabelsDirect: vi.fn(),
 }));

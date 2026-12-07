@@ -3,16 +3,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { generateSchemaDDL } from "#/utils/tailordb-ddl";
-import { createKyselyPGlite } from "#/vitest/pglite-kysely";
-import { writeDbTypesFile } from "./db-types-generator";
-import { SCHEMA_SNAPSHOT_VERSION, type MigrationDiff } from "./diff-calculator";
 import {
-  buildPreMigrationTables,
-  generateMigrationPgliteSchema,
-  writePgliteSchemaFile,
-} from "./pglite-schema-generator";
-import { buildPreMigrationSnapshot } from "./pre-migration-schema";
+  SCHEMA_SNAPSHOT_VERSION,
+  type MigrationDiff,
+} from "#/cli/tailordb/migrate/diff-calculator";
+import { buildPreMigrationSnapshot } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
   DB_PGLITE_SCHEMA_FILE_NAME,
   formatMigrationNumber,
@@ -20,9 +15,17 @@ import {
   type SnapshotFieldConfig,
   type SnapshotIndexConfig,
   type TailorDBSnapshotType,
-} from "./snapshot";
-import { createMockMigrationDiff } from "./test-helpers/migration-diff";
-import { snapshotField } from "./test-helpers/schema-fixtures";
+} from "#/cli/tailordb/migrate/snapshot";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { snapshotField } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { generateSchemaDDL } from "#/utils/tailordb-ddl";
+import { createKyselyPGlite } from "#/vitest/pglite-kysely";
+import { writeDbTypesFile } from "./db-types-generator";
+import {
+  buildPreMigrationTables,
+  generateMigrationPgliteSchema,
+  writePgliteSchemaFile,
+} from "./pglite-schema-generator";
 
 function table(
   name: string,

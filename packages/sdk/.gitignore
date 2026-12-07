@@ -13,10 +13,10 @@ attest-changes.md
 .mootant/
 
 # Integration test fixtures output
-src/cli/commands/deploy/__test_fixtures__/dist/
-src/cli/commands/deploy/__test_fixtures__/generated/
-src/cli/commands/deploy/__test_fixtures__/generators-compat-out/
-src/cli/commands/deploy/__test_fixtures__/plugins-compat-out/
+src/cli/deploy/__test_fixtures__/dist/
+src/cli/deploy/__test_fixtures__/generated/
+src/cli/deploy/__test_fixtures__/generators-compat-out/
+src/cli/deploy/__test_fixtures__/plugins-compat-out/
 
 # Test output
 src/**/__test_*__/

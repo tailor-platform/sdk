@@ -6,10 +6,10 @@ import { defineAppCommand } from "#/cli/shared/command";
 import { CLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { waitArgs } from "./args";
-import { waitForExecution, type WaitOptions } from "./start";
-import { printWorkflowWaitResult } from "./wait-output";
-import { type WorkflowWaitResult } from "./waiter";
+import { waitArgs } from "#/cli/workflow/args";
+import { waitForExecution, type WaitOptions } from "#/cli/workflow/start";
+import { printWorkflowWaitResult } from "#/cli/workflow/wait-output";
+import { type WorkflowWaitResult } from "#/cli/workflow/waiter";
 
 export interface ResumeWorkflowOptions {
   executionId: string;

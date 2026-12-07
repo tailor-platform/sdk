@@ -1,7 +1,7 @@
 /**
  * E2E check that redeploying an unchanged config plans no changes, for the resources that the
  * Workspace Deploy Test's example/ does not configure: a tenant provider and an Auth connection.
- * src/cli/commands/deploy/drift-check-coverage.test.ts lists which config covers each resource type.
+ * src/cli/deploy/drift-check-coverage.test.ts lists which config covers each resource type.
  */
 
 import * as fs from "node:fs";

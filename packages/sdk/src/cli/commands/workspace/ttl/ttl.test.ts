@@ -11,7 +11,7 @@ import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
 import { resetKeyringState } from "#/cli/shared/token-store";
-import { decodeExpiresAt, encodeExpiresAt, expiresAtLabelKey } from "../expiry";
+import { decodeExpiresAt, encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { clearCommand } from "./clear";
 import { setCommand } from "./set";
 

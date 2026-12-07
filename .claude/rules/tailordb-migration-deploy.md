@@ -1,6 +1,6 @@
 ---
 paths:
-  - "packages/sdk/src/cli/commands/deploy/tailordb/**"
+  - "packages/sdk/src/cli/deploy/tailordb/**"
 ---
 
 # TailorDB Migration Deploy Flow

@@ -4,6 +4,15 @@ import { arg } from "@politty/zod";
 import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import * as path from "pathe";
 import { z } from "zod";
+import { detectFunctionType } from "#/cli/function/detect";
+import { resolveArgOptions, resolveRunMachineUser } from "#/cli/function/run";
+import {
+  argumentToSend,
+  executionRecord,
+  type FunctionRunTarget,
+  type PreparedFunction,
+  printExecutionDetails,
+} from "#/cli/function/run-function";
 import {
   configArg,
   durationArg,
@@ -36,15 +45,6 @@ import { sweepBeforeRun } from "#/cli/shared/workflow-run-sweep";
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { assertDefined } from "#/utils/assert";
-import { detectFunctionType } from "../function/detect";
-import { resolveArgOptions, resolveRunMachineUser } from "../function/run";
-import {
-  argumentToSend,
-  executionRecord,
-  type FunctionRunTarget,
-  type PreparedFunction,
-  printExecutionDetails,
-} from "../function/run-function";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 
 const PRUNE_COMMAND = "tailor workflow prune";

@@ -8,7 +8,7 @@
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
-import { composeExecutionErrorString } from "#/cli/commands/function/logs";
+import { composeExecutionErrorString } from "#/cli/function/logs";
 import { isNotFoundError } from "#/cli/shared/client";
 import {
   isFunctionExecutionTerminalStatus,

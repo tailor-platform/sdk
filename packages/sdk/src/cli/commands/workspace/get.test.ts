@@ -5,7 +5,7 @@ import {
   mockOperatorClient,
   type OperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
-import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
+import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { getWorkspace } from "./get";
 
 vi.mock("#/cli/shared/client", async (importOriginal) => ({

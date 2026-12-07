@@ -18,7 +18,7 @@ import * as path from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, test, expect, aroundAll, vi } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
-import { deploy } from "../src/cli/commands/deploy/deploy";
+import { deploy } from "../src/cli/deploy/deploy";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
 import { logger } from "../src/cli/shared/logger";

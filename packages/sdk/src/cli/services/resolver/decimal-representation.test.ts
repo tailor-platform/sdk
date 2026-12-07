@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { bundleForRun } from "#/cli/commands/function/bundle";
-import { detectFunctionType } from "#/cli/commands/function/detect";
+import { bundleForRun } from "#/cli/function/bundle";
+import { detectFunctionType } from "#/cli/function/detect";
 import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
 import { bundleResolvers } from "./bundler";
 

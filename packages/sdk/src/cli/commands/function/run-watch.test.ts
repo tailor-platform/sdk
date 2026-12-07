@@ -1,12 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
+import { resolveFunctionRunTarget } from "#/cli/function/run";
+import { startFunctionRunWatch } from "#/cli/function/watch";
 import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
-import { resolveFunctionRunTarget } from "./run";
 import { runFunctionWatch } from "./run-watch";
-import { startFunctionRunWatch } from "./watch";
-import type { FunctionRunTarget } from "./run-function";
+import type { FunctionRunTarget } from "#/cli/function/run-function";
 
-vi.mock("./run", () => ({ resolveFunctionRunTarget: vi.fn() }));
-vi.mock("./watch", () => ({ startFunctionRunWatch: vi.fn() }));
+vi.mock("#/cli/function/run", () => ({ resolveFunctionRunTarget: vi.fn() }));
+vi.mock("#/cli/function/watch", () => ({ startFunctionRunWatch: vi.fn() }));
 
 describe("runFunctionWatch", () => {
   test("watches the target selected by the options, reporting to onEvent without handling signals", async () => {

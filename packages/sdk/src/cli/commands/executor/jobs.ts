@@ -40,13 +40,13 @@ import { logger, styles } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { spinner } from "#/cli/shared/spinner";
 import { formatWaitError, isRetryableWaitError } from "#/cli/shared/wait-error";
-import { omitUndefined } from "#/utils/omit-undefined";
-import { getWorkflowExecution } from "../workflow/executions";
-import { waitForExecution } from "../workflow/start";
+import { getWorkflowExecution } from "#/cli/workflow/executions";
+import { waitForExecution } from "#/cli/workflow/start";
 import {
   type WorkflowJobExecutionKindInfo,
   workflowJobExecutionLabel,
-} from "../workflow/transform";
+} from "#/cli/workflow/transform";
+import { omitUndefined } from "#/utils/omit-undefined";
 import {
   classifyExecutorJobStatus,
   colorizeExecutorJobStatus,

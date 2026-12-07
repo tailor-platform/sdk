@@ -5,9 +5,9 @@
  * Usage: pnpm exec tsx scripts/check-workspace-regions.ts (needs `tailor login`)
  */
 
-import { KNOWN_WORKSPACE_REGIONS } from "../src/cli/commands/workspace/regions";
 import { initOperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken, loadPlatformClientConfig } from "../src/cli/shared/context";
+import { KNOWN_WORKSPACE_REGIONS } from "../src/cli/workspace/regions";
 
 const accessToken = await loadAccessToken({});
 const platformConfig = await loadPlatformClientConfig({});
@@ -18,7 +18,7 @@ if (regions.join(",") !== KNOWN_WORKSPACE_REGIONS.join(",")) {
   console.error(
     `Platform offers: ${regions.join(", ")}\n` +
       `KNOWN_WORKSPACE_REGIONS: ${KNOWN_WORKSPACE_REGIONS.join(", ")}\n` +
-      "Update src/cli/commands/workspace/regions.ts, then run `pnpm run docs:update`.",
+      "Update src/cli/workspace/regions.ts, then run `pnpm run docs:update`.",
   );
   process.exit(1);
 }

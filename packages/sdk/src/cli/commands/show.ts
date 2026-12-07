@@ -19,8 +19,11 @@ import { loadConfigFile } from "#/cli/shared/config-loader";
 import { formatCommandHint } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import {
+  createWorkspaceNameTransformer,
+  resolveWorkspaceFolderName,
+} from "#/cli/workspace/transform";
 import { assertDefined } from "#/utils/assert";
-import { createWorkspaceNameTransformer, resolveWorkspaceFolderName } from "./workspace/transform";
 import type { AuthOAuth2ClientSummary } from "@tailor-platform/tailor-proto/auth_resource_pb";
 
 export interface ShowOptions {

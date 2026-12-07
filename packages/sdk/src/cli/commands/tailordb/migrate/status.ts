@@ -1,8 +1,8 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { resourceTrn } from "#/cli/commands/deploy/label";
-import { checkpointRepairInProgressConflict } from "#/cli/commands/deploy/tailordb/migration-validation";
+import { resourceTrn } from "#/cli/deploy/label";
+import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migration-validation";
 import { deploymentArgs } from "#/cli/shared/args";
 import { logBetaWarning } from "#/cli/shared/beta";
 import { defineAppCommand } from "#/cli/shared/command";
@@ -17,8 +17,14 @@ import {
 } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { getNamespacesWithMigrations, migrationConfigNotFoundError } from "./config";
-import { migrationCommandContext, type MigrationCommandContext } from "./hints";
+import {
+  getNamespacesWithMigrations,
+  migrationConfigNotFoundError,
+} from "#/cli/tailordb/migrate/config";
+import {
+  migrationCommandContext,
+  type MigrationCommandContext,
+} from "#/cli/tailordb/migrate/hints";
 import {
   deployMaintenanceModeRelease,
   fetchRemoteMigrationState,
@@ -30,12 +36,12 @@ import {
   maintenanceModeReleaseAction,
   type MaintenanceModeRelease,
   type RemoteMigrationState,
-} from "./remote-state";
+} from "#/cli/tailordb/migrate/remote-state";
 import {
   locateRemoteCheckpoint,
   missingCheckpointRecoveryHints,
   type RemoteCheckpointLocation,
-} from "./schema-checks";
+} from "#/cli/tailordb/migrate/schema-checks";
 import {
   assertValidMigrationFiles,
   getMigrationFiles,
@@ -44,8 +50,8 @@ import {
   formatMigrationNumber,
   MIGRATION_FILE_VERSION_UNSUPPORTED,
   type RebaselineMarker,
-} from "./snapshot";
-import type { MigrationCheckpointRepair } from "./types";
+} from "#/cli/tailordb/migrate/snapshot";
+import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 
 interface StatusOptions {
   configPath?: string | undefined;

@@ -10,8 +10,6 @@ import { prompt } from "#/cli/shared/prompt";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { resolveCommand } from "./resolve";
-import { requiredFieldNullValuesError } from "./test-helpers/platform-errors";
 import {
   parsedType,
   remoteType,
@@ -20,7 +18,9 @@ import {
   writeDiff,
   writeInitialSchema,
   writeRebaselineMarker,
-} from "./test-helpers/schema-fixtures";
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { resolveCommand } from "./resolve";
+import { requiredFieldNullValuesError } from "./test-helpers/platform-errors";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -53,7 +53,7 @@ vi.mock("#/cli/shared/prompt", () => ({
   prompt: { confirm: vi.fn() },
 }));
 
-vi.mock("#/cli/commands/deploy/tailordb/migration-workflow", async (importOriginal) => ({
+vi.mock("#/cli/deploy/tailordb/migration-workflow", async (importOriginal) => ({
   ...(await importOriginal()),
   removeMigrationWorkflowResources: state.removeMigrationWorkflowResources,
   assertNoActiveMigrationExecution: state.assertNoActiveMigrationExecution,

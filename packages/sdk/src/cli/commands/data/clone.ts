@@ -1,7 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { waitForCloneApplicationData } from "#/cli/commands/tailordb/migrate/test-runtime";
 import {
   configArg,
   confirmationArgs,
@@ -18,6 +17,7 @@ import { logger } from "#/cli/shared/logger";
 import { printMutationResult } from "#/cli/shared/mutation-result";
 import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
+import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   cloneWorkspaceArgs,

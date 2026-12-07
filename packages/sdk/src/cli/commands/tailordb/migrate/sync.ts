@@ -1,12 +1,9 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { localTailorDBTriggerNamespace } from "#/cli/commands/deploy/executor";
-import { resourceTrn } from "#/cli/commands/deploy/label";
-import {
-  clearMaintenanceModeRecord,
-  updateMigrationLabel,
-} from "#/cli/commands/deploy/tailordb/migration";
+import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
+import { resourceTrn } from "#/cli/deploy/label";
+import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
 import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
 import { logBetaWarning } from "#/cli/shared/beta";
 import { defineAppCommand } from "#/cli/shared/command";
@@ -19,24 +16,23 @@ import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { prompt } from "#/cli/shared/prompt";
 import { subscribesToEvents } from "#/cli/shared/publish-events";
 import { assertWritable } from "#/cli/shared/readonly-guard";
-import { PluginManager } from "#/plugin/manager";
 import {
   getNamespacesWithMigrations,
   selectTargetNamespace,
   type NamespaceWithMigrations,
-} from "./config";
-import { formatMigrationDiff, hasChanges } from "./diff-calculator";
+} from "#/cli/tailordb/migrate/config";
+import { formatMigrationDiff, hasChanges } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   formatMigrationGenerateHint,
   migrationCommandContext,
   migrationContextArgs,
-} from "./hints";
-import { parseMigrationNumberArg } from "./migration-number";
+} from "#/cli/tailordb/migrate/hints";
+import { parseMigrationNumberArg } from "#/cli/tailordb/migrate/migration-number";
 import {
   assertLocalMigrationHistory,
   assertNoMigrationInProgress,
   fetchRemoteMigrationState,
-} from "./remote-state";
+} from "#/cli/tailordb/migrate/remote-state";
 import {
   assertMigrationNumberExists,
   assertValidMigrationFiles,
@@ -44,10 +40,11 @@ import {
   createSnapshotFromLocalTypes,
   formatMigrationNumber,
   reconstructSnapshotFromMigrations,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { PluginManager } from "#/plugin/manager";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
-import { handleOptionalToRequiredError } from "./types";
-import type { GenerateAllManifestsOptions } from "./snapshot-manifest";
+import type { GenerateAllManifestsOptions } from "#/cli/tailordb/migrate/snapshot-manifest";
 
 interface SyncOptions {
   configPath?: string | undefined;

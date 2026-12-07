@@ -11,16 +11,16 @@ import { prompt } from "#/cli/shared/prompt";
 import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
-import { rebaselineCommand } from "./rebaseline";
-import { migrationDbConfig } from "./test-helpers/migration-config";
+import { SCHEMA_SNAPSHOT_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   parsedType,
   snapshotType,
   writeDiff,
   writeInitialSchema,
   writeRebaselineMarker,
-} from "./test-helpers/schema-fixtures";
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { rebaselineCommand } from "./rebaseline";
+import { migrationDbConfig } from "./test-helpers/migration-config";
 import type { CLIError } from "#/cli/shared/errors";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";

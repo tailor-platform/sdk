@@ -173,7 +173,7 @@ test("every tailor command that the sources and docs name exists", async () => {
 
 describe("isExcludedFile", () => {
   test.each([
-    "packages/sdk/src/cli/commands/deploy/__test_fixtures__/tailor.config.ts",
+    "packages/sdk/src/cli/deploy/__test_fixtures__/tailor.config.ts",
     "packages/sdk/src/cli/shared/test-helpers/cli-plugin-packages.ts",
   ])("excludes %s", (file) => {
     expect(isExcludedFile(file)).toBe(true);

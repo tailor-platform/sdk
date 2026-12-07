@@ -6,6 +6,15 @@
  */
 
 import * as fs from "node:fs/promises";
+import { buildPreMigrationSnapshot } from "#/cli/tailordb/migrate/pre-migration-schema";
+import {
+  applyDiffToSnapshot,
+  getMigrationFilePath,
+  isBreakingIndexChange,
+  type SchemaSnapshot,
+  type SnapshotFieldConfig,
+  type TailorDBSnapshotType,
+} from "#/cli/tailordb/migrate/snapshot";
 import { assertDefined } from "#/utils/assert";
 import {
   COLUMN_TYPE_ALIASES,
@@ -14,17 +23,8 @@ import {
   isFilledOnCreate,
   mapFieldTypeToColumnType,
 } from "#/utils/field-column-type";
-import { buildPreMigrationSnapshot } from "./pre-migration-schema";
-import {
-  applyDiffToSnapshot,
-  getMigrationFilePath,
-  isBreakingIndexChange,
-  type SchemaSnapshot,
-  type SnapshotFieldConfig,
-  type TailorDBSnapshotType,
-} from "./snapshot";
-import type { MigrationDiff } from "./diff-calculator";
-import type { ExpandContractPlan } from "./expand-contract";
+import type { MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
+import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
 
 /**
  * Information about enum value changes

@@ -3,8 +3,8 @@ import * as fsPromises from "node:fs/promises";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { resourceTrn } from "#/cli/commands/deploy/label";
-import { updateMigrationLabel } from "#/cli/commands/deploy/tailordb/migration";
+import { resourceTrn } from "#/cli/deploy/label";
+import { updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
 import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
 import { logBetaWarning } from "#/cli/shared/beta";
@@ -17,27 +17,27 @@ import { printMutationResult } from "#/cli/shared/mutation-result";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
-import { getNamespacesWithMigrations, selectTargetNamespace } from "./config";
-import { formatMigrationDiff, hasChanges } from "./diff-calculator";
-import { captureFileState, captureMigrationFileState } from "./file-state";
+import { getNamespacesWithMigrations, selectTargetNamespace } from "#/cli/tailordb/migrate/config";
+import { formatMigrationDiff, hasChanges } from "#/cli/tailordb/migrate/diff-calculator";
+import { captureFileState, captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
 import {
   formatMigrationGenerateHint,
   formatNamespaceMigrationHint,
   migrationCommandContext,
   migrationContextArgs,
   type MigrationSubcommandArgs,
-} from "./hints";
+} from "#/cli/tailordb/migrate/hints";
 import {
   assertNoMaintenanceModeRecord,
   assertNoMigrationInProgress,
   fetchRemoteMigrationState,
   migrationHistoryMismatchError,
-} from "./remote-state";
+} from "#/cli/tailordb/migrate/remote-state";
 import {
   formatRemoteVerificationResults,
   toTailorDBDeployInput,
   verifyRemoteSchema,
-} from "./schema-checks";
+} from "#/cli/tailordb/migrate/schema-checks";
 import {
   assertValidMigrationFiles,
   compareLocalTypesWithSnapshot,
@@ -52,9 +52,9 @@ import {
   SCHEMA_SNAPSHOT_VERSION,
   type NormalizedSchemaSnapshot,
   type RebaselineMarker,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { createMigrationHistoryId } from "#/cli/tailordb/migrate/types";
 import { generateSchemaFile } from "./template-generator";
-import { createMigrationHistoryId } from "./types";
 
 interface RebaselineOptions {
   configPath?: string | undefined;

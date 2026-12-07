@@ -1,7 +1,7 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { deployFromCLI } from "#/cli/commands/deploy/deploy";
-import { parseMigrationSkipSteps } from "#/cli/commands/deploy/tailordb/migration-skip-steps";
+import { deployFromCLI } from "#/cli/deploy/deploy";
+import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
 import {
   confirmationArgs,
   locationIds,

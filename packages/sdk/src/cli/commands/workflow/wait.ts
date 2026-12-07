@@ -3,14 +3,14 @@ import { z } from "zod";
 import { parseDuration, workspaceArgs } from "#/cli/shared/args";
 import { defineAppCommand } from "#/cli/shared/command";
 import { logger } from "#/cli/shared/logger";
-import { workflowWaitControlArgs } from "./args";
-import { getWorkflowExecution, printExecutionWithLogs } from "./executions";
+import { workflowWaitControlArgs } from "#/cli/workflow/args";
+import { getWorkflowExecution, printExecutionWithLogs } from "#/cli/workflow/executions";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecutionById,
   type WaitWorkflowExecutionOptions,
   type WorkflowWaitResult,
-} from "./waiter";
+} from "#/cli/workflow/waiter";
 
 export interface WorkflowWaitOutput extends WorkflowWaitResult {
   jobDetails?:

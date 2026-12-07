@@ -73,7 +73,7 @@ describe("migration model seeds workflow", () => {
   test("a failed model test posts its seed, commit, and reproduce command", () => {
     expect(notify("failure")).toBe(
       `:rotating_light: Migration model test <${RUN_URL}|failed> with MODEL_SEED=${SEED} at 3bfc05dc1. ` +
-        `Reproduce at that commit in packages/sdk: \`MODEL_SEED=${SEED} pnpm test src/cli/commands/deploy/tailordb/migration-model.test.ts\``,
+        `Reproduce at that commit in packages/sdk: \`MODEL_SEED=${SEED} pnpm test src/cli/deploy/tailordb/migration-model.test.ts\``,
     );
   });
 

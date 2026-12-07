@@ -5,8 +5,8 @@ import { defineAppCommand } from "#/cli/shared/command";
 import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
 import { logger } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { type WorkflowListInfo, toWorkflowListInfo } from "#/cli/workflow/transform";
 import { omitUndefined } from "#/utils/omit-undefined";
-import { type WorkflowListInfo, toWorkflowListInfo } from "./transform";
 
 export interface ListWorkflowsOptions {
   workspaceId?: string | undefined;

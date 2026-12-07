@@ -1,5 +1,5 @@
 import { CLIError } from "./errors";
-import type { ManagedResourceType } from "#/cli/commands/deploy/managed-resource-type";
+import type { ManagedResourceType } from "#/cli/deploy/managed-resource-type";
 
 /** A resource name with the namespace that defines it. */
 export type NamespacedName = { namespace: string; name: string };

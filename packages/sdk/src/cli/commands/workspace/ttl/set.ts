@@ -7,8 +7,8 @@ import { printMutationResult } from "#/cli/shared/mutation-result";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { parseOptions } from "#/cli/shared/parse-options";
 import { assertWritable } from "#/cli/shared/readonly-guard";
-import { parseAge, ttlArg, ttlLimit } from "../age";
-import { recordedExpiresAt, writeWorkspaceExpiry } from "../expiry";
+import { parseAge, ttlArg, ttlLimit } from "#/cli/workspace/age";
+import { recordedExpiresAt, writeWorkspaceExpiry } from "#/cli/workspace/expiry";
 
 // strip unknown keys
 const setTtlOptionsSchema = z.object({

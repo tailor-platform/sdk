@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test, expect, beforeAll } from "vitest";
-import { getMigrationFilePath } from "../src/cli/commands/tailordb/migrate/snapshot";
+import { getMigrationFilePath } from "../src/cli/tailordb/migrate/snapshot";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import { MigrationWorkspace } from "./migration-workspace";
 

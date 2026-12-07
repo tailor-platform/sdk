@@ -19,12 +19,12 @@ import {
   resourceTrn,
   withExtraLabels,
   writeMetadataLabelsDirect,
-} from "#/cli/commands/deploy/label";
-import { isWorkflowExecutionFailureStatus } from "#/cli/commands/workflow/status";
+} from "#/cli/deploy/label";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/shared/client";
 import { CLIError, internalError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
 import { isRetryableWaitError } from "#/cli/shared/wait-error";
+import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
 import type { OperatorClient } from "#/cli/shared/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { CallOptions } from "@connectrpc/connect";

@@ -11,8 +11,8 @@ import { printMutationResult } from "#/cli/shared/mutation-result";
 import { parseOptions } from "#/cli/shared/parse-options";
 import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
+import { resolveWorkspaceFolderName, workspaceDisplayName } from "#/cli/workspace/transform";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
-import { resolveWorkspaceFolderName, workspaceDisplayName } from "./transform";
 
 // strip unknown keys
 const deleteWorkspaceOptionsSchema = z.object({

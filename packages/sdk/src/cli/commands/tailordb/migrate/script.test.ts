@@ -7,15 +7,8 @@ import { loadConfigFile } from "#/cli/shared/config-loader";
 import { canPrompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
-import {
-  addMigrationScriptFiles,
-  clearMigrationScriptSkipped,
-  isPgliteAvailable,
-  markMigrationScriptSkipped,
-  scriptCommand,
-} from "./script";
-import { analyzeMigrationScript } from "./script-form";
+import { SCHEMA_SNAPSHOT_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
+import { analyzeMigrationScript } from "#/cli/tailordb/migrate/script-form";
 import {
   formatMigrationNumber,
   loadDiff,
@@ -25,10 +18,20 @@ import {
   MIGRATE_FILE_NAME,
   MIGRATE_PGLITE_TEST_FILE_NAME,
   MIGRATE_TEST_FILE_NAME,
-} from "./snapshot";
-import { createMockMigrationDiff } from "./test-helpers/migration-diff";
-import { snapshotType, writeInitialSchema } from "./test-helpers/schema-fixtures";
-import type { MigrationDiff } from "./diff-calculator";
+} from "#/cli/tailordb/migrate/snapshot";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import {
+  snapshotType,
+  writeInitialSchema,
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import {
+  addMigrationScriptFiles,
+  clearMigrationScriptSkipped,
+  isPgliteAvailable,
+  markMigrationScriptSkipped,
+  scriptCommand,
+} from "./script";
+import type { MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
 
 vi.mock("#/cli/shared/config-loader", () => ({
   loadConfigFile: vi.fn(),

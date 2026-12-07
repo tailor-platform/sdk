@@ -10,15 +10,15 @@ import { prompt } from "#/cli/shared/prompt";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { syncCommand } from "./sync";
-import { migrationDbConfig } from "./test-helpers/migration-config";
 import {
   parsedType,
   snapshotType,
   writeDiff,
   writeInitialSchema,
   writeRebaselineMarker,
-} from "./test-helpers/schema-fixtures";
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { syncCommand } from "./sync";
+import { migrationDbConfig } from "./test-helpers/migration-config";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",

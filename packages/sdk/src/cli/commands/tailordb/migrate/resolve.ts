@@ -1,12 +1,12 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { resourceTrn } from "#/cli/commands/deploy/label";
+import { resourceTrn } from "#/cli/deploy/label";
 import {
   clearMaintenanceModeRecord,
   removeRunResources,
   updateMigrationLabel,
-} from "#/cli/commands/deploy/tailordb/migration";
+} from "#/cli/deploy/tailordb/migration";
 import {
   assertNoActiveMigrationExecution,
   formatMigrationExecutionsHint,
@@ -14,7 +14,7 @@ import {
   retryCommandActiveError,
   settlingResolution,
   type MigrationRunStatus,
-} from "#/cli/commands/deploy/tailordb/migration-workflow";
+} from "#/cli/deploy/tailordb/migration-workflow";
 import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
 import { logBetaWarning } from "#/cli/shared/beta";
 import { type OperatorClient } from "#/cli/shared/client";
@@ -31,13 +31,13 @@ import {
   getNamespacesWithMigrations,
   selectTargetNamespace,
   type NamespaceWithMigrations,
-} from "./config";
+} from "#/cli/tailordb/migrate/config";
 import {
   formatNamespaceMigrationHint,
   migrationCommandContext,
   migrationContextArgs,
   type MigrationCommandContext,
-} from "./hints";
+} from "#/cli/tailordb/migrate/hints";
 import {
   fetchRemoteMigrationState,
   formatMigrationResolveHint,
@@ -46,18 +46,21 @@ import {
   migrationHistoryMismatchError,
   type MigrationResolution,
   type RemoteMigrationState,
-} from "./remote-state";
-import { formatRemoteVerificationResults, verifyRemoteSchema } from "./schema-checks";
+} from "#/cli/tailordb/migrate/remote-state";
+import {
+  formatRemoteVerificationResults,
+  verifyRemoteSchema,
+} from "#/cli/tailordb/migrate/schema-checks";
 import {
   assertMigrationNumberExists,
   assertValidMigrationFiles,
   formatMigrationNumber,
   getLatestMigrationNumber,
   reconstructSnapshotFromMigrations,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
 import { assertMigrationsReproduceLocalTypes } from "./sync";
-import { handleOptionalToRequiredError } from "./types";
 
 type ResolveMode = MigrationResolution | "maintenance";
 

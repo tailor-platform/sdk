@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { writeMetadataLabelsDirect } from "#/cli/commands/deploy/label";
+import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
 import {
   awaitFunctionAsyncRun,
   type FunctionAsyncRunOutcome,
@@ -18,7 +18,7 @@ vi.mock(import("#/cli/shared/logger"), async (importOriginal) => {
   return { ...actual, logger: logger as unknown as typeof actual.logger };
 });
 
-vi.mock("#/cli/commands/deploy/label", async (importOriginal) => ({
+vi.mock("#/cli/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),
   writeMetadataLabelsDirect: vi.fn(),
 }));

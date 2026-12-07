@@ -7,17 +7,17 @@ import {
   isScriptBundleFailure,
   pendingMigrationsAfter,
   type MigrationMachineUsers,
-} from "#/cli/commands/deploy/tailordb/migration";
+} from "#/cli/deploy/tailordb/migration";
 import {
   noStepsToSkipError,
   parseMigrationSkipSteps,
   selectSkipStepsOfNamespaces,
-} from "#/cli/commands/deploy/tailordb/migration-skip-steps";
+} from "#/cli/deploy/tailordb/migration-skip-steps";
 import {
   checkMigrationInProgress,
   checkpointRepairInProgressConflict,
   type MigrationInProgressOutcome,
-} from "#/cli/commands/deploy/tailordb/migration-validation";
+} from "#/cli/deploy/tailordb/migration-validation";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import { deploymentArgs } from "#/cli/shared/args";
 import { logBetaWarning } from "#/cli/shared/beta";
@@ -28,25 +28,27 @@ import { serializeError, type errorToJson } from "#/cli/shared/error-json";
 import { CLIError, errorSummary, isCLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { assertDefined } from "#/utils/assert";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
   type NamespaceWithMigrations,
-} from "./config";
+} from "#/cli/tailordb/migrate/config";
 import {
   formatDiffSummary,
   formatMigrationDiff,
   type MigrationDiff,
   type WarningChangeInfo,
-} from "./diff-calculator";
+} from "#/cli/tailordb/migrate/diff-calculator";
 import {
   formatMigrationGenerateHint,
   formatMigrationScriptHint,
   migrationCommandContext,
   type MigrationCommandContext,
-} from "./hints";
-import { isStaleMigrationInProgress, type RemoteMigrationState } from "./remote-state";
+} from "#/cli/tailordb/migrate/hints";
+import {
+  isStaleMigrationInProgress,
+  type RemoteMigrationState,
+} from "#/cli/tailordb/migrate/remote-state";
 import {
   checkMigrationDiffs,
   logRebaselinePendingGuidance,
@@ -56,13 +58,13 @@ import {
   unsetCheckpointDriftHints,
   verifyRemoteSchema,
   type MigrationCheckResult,
-} from "./schema-checks";
+} from "#/cli/tailordb/migrate/schema-checks";
 import {
   analyzeMigrationScript,
   countUnresolvedTodosInFile,
   ignoredStepsWarning,
   UNRESOLVED_TODO_SUGGESTION,
-} from "./script-form";
+} from "#/cli/tailordb/migrate/script-form";
 import {
   assertValidMigrationFiles,
   formatMigrationNumber,
@@ -71,7 +73,8 @@ import {
   getMigrationFiles,
   loadDiff,
   reconstructSnapshotFromMigrations,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { assertDefined } from "#/utils/assert";
 import type { ConfigServices, ServiceSettings } from "#/cli/services/application";
 import type { OperatorClient } from "#/cli/shared/client";
 import type {
@@ -81,7 +84,7 @@ import type {
   RemoteSchemaVerificationResult,
   RemoteSchemaVerificationSkipReason,
   SchemaDrift,
-} from "./types";
+} from "#/cli/tailordb/migrate/types";
 
 interface ValidateOptions {
   configPath?: string | undefined;

@@ -22,9 +22,10 @@ import { CLIError } from "#/cli/shared/errors";
 import { logger, styles } from "#/cli/shared/logger";
 import { printMutationResult } from "#/cli/shared/mutation-result";
 import { canPrompt, prompt } from "#/cli/shared/prompt";
-import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
-import { assertDefined } from "#/utils/assert";
-import { getNamespacesWithMigrations, type NamespaceWithMigrations } from "./config";
+import {
+  getNamespacesWithMigrations,
+  type NamespaceWithMigrations,
+} from "#/cli/tailordb/migrate/config";
 import {
   formatMigrationDiff,
   formatBreakingChanges,
@@ -32,7 +33,7 @@ import {
   formatWarnings,
   hasChanges,
   type MigrationDiff,
-} from "./diff-calculator";
+} from "#/cli/tailordb/migrate/diff-calculator";
 import {
   canConvertField,
   fieldKey,
@@ -40,9 +41,9 @@ import {
   isExpandContractCandidate,
   planExpandContract,
   type ExpandContractPlan,
-} from "./expand-contract";
-import { formatFieldShape, hasFieldShapeChange } from "./field-type-change";
-import { formatMigrationScriptHint, formatRebaselineHint } from "./hints";
+} from "#/cli/tailordb/migrate/expand-contract";
+import { formatFieldShape, hasFieldShapeChange } from "#/cli/tailordb/migrate/field-type-change";
+import { formatMigrationScriptHint, formatRebaselineHint } from "#/cli/tailordb/migrate/hints";
 import {
   dropSpecApplies,
   findNestedMemberRenameCandidates,
@@ -67,8 +68,7 @@ import {
   type NestedMemberRenameSpec,
   type TypeDropSpec,
   type TypeRenameSpec,
-} from "./rename-detection";
-import { markMigrationScriptSkipped, resolveTargetNamespace } from "./script";
+} from "#/cli/tailordb/migrate/rename-detection";
 import {
   buildExpandDiff,
   buildIntermediateSnapshot,
@@ -82,7 +82,10 @@ import {
   MAX_MIGRATION_NUMBER,
   type NormalizedSchemaSnapshot,
   type SchemaSnapshot,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
+import { assertDefined } from "#/utils/assert";
+import { markMigrationScriptSkipped, resolveTargetNamespace } from "./script";
 import {
   generateSchemaFile,
   generateDiffFiles,

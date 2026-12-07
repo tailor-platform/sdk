@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { beginUserModuleRun } from "#/cli/shared/user-modules";
 import { bundleWorkflowRunJobs } from "./run-jobs";
-import type { FunctionRunTarget } from "../function/run-function";
+import type { FunctionRunTarget } from "#/cli/function/run-function";
 
 const WORKFLOW = `import { createWorkflowJob } from "@tailor-platform/sdk";
 

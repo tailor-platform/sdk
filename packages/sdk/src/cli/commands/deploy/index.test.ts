@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   initTelemetry: vi.fn(),
 }));
 
-vi.mock("#/cli/commands/deploy/deploy", () => ({ deployFromCLI: mocks.deployFromCLI }));
+vi.mock("#/cli/deploy/deploy", () => ({ deployFromCLI: mocks.deployFromCLI }));
 vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: mocks.assertWritable }));
 vi.mock("#/cli/telemetry/index", () => ({ initTelemetry: mocks.initTelemetry }));
 

@@ -9,22 +9,6 @@ import * as fs from "node:fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { fetchRemoteSchemaSnapshot } from "#/cli/commands/tailordb/migrate/schema-checks";
-import {
-  createSnapshotFromLocalTypes,
-  type NormalizedSchemaSnapshot,
-} from "#/cli/commands/tailordb/migrate/snapshot";
-import { workspaceArgs, configArg, formatConfigArg, recoveryContextArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf, declaredNamespaces, ownedNamespaces } from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { loadTailorDBNamespaces, loadWorkspaceNamespaces } from "#/cli/shared/tailordb-namespaces";
-import { KyselyGeneratorID, resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
-import { resolvePluginConfig } from "#/plugin/get-plugin-config";
-import { assertDefined } from "#/utils/assert";
 import {
   SCRIPT_DB_TYPES_FILE_NAME,
   SCRIPT_SNAPSHOT_FILE_NAME,
@@ -33,7 +17,23 @@ import {
   generateScriptSkeleton,
   isGeneratedScriptDbTypes,
   loadScriptSchemaSnapshot,
-} from "./script-scaffold";
+} from "#/cli/function/script-scaffold";
+import { workspaceArgs, configArg, formatConfigArg, recoveryContextArgs } from "#/cli/shared/args";
+import { defineAppCommand } from "#/cli/shared/command";
+import { configOf, declaredNamespaces, ownedNamespaces } from "#/cli/shared/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
+import { CLIError, formatCommandHint } from "#/cli/shared/errors";
+import { logger, styles } from "#/cli/shared/logger";
+import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { loadTailorDBNamespaces, loadWorkspaceNamespaces } from "#/cli/shared/tailordb-namespaces";
+import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
+import {
+  createSnapshotFromLocalTypes,
+  type NormalizedSchemaSnapshot,
+} from "#/cli/tailordb/migrate/snapshot";
+import { KyselyGeneratorID, resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
+import { resolvePluginConfig } from "#/plugin/get-plugin-config";
+import { assertDefined } from "#/utils/assert";
 import type { Plugin } from "#/plugin/types";
 
 export const scaffoldCommand = defineAppCommand({

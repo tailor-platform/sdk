@@ -4,6 +4,8 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { bundleForRun } from "#/cli/function/bundle";
+import { detectFunctionType } from "#/cli/function/detect";
 import { commonArgs } from "#/cli/shared/args";
 import { initOperatorClient } from "#/cli/shared/client";
 import { loadConfigFile } from "#/cli/shared/config-loader";
@@ -17,8 +19,6 @@ import {
   reclaimFinishedWorkflowRuns,
   startWorkflowRun,
 } from "#/cli/shared/workflow-run";
-import { bundleForRun } from "../function/bundle";
-import { detectFunctionType } from "../function/detect";
 import { assertJobSource, outcomeBundle, runCommand } from "./run";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 
@@ -47,11 +47,11 @@ vi.mock("#/cli/shared/workflow-run", async (importActual) => ({
 
 vi.mock("./run-jobs", () => ({ bundleWorkflowRunJobs: vi.fn() }));
 
-vi.mock("../function/detect", () => ({
+vi.mock("#/cli/function/detect", () => ({
   detectFunctionType: vi.fn(),
 }));
 
-vi.mock("../function/bundle", () => ({
+vi.mock("#/cli/function/bundle", () => ({
   bundleForRun: vi.fn(),
 }));
 

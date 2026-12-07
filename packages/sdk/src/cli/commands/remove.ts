@@ -1,27 +1,27 @@
 import { z } from "zod";
-import { planAIGateway } from "#/cli/commands/deploy/aigateway";
-import { findAppIdLock, resolveLockedAppIds } from "#/cli/commands/deploy/app-id-lock";
-import { planApplication } from "#/cli/commands/deploy/application";
-import { applyRemovalPlans, type PlanResults } from "#/cli/commands/deploy/apply-phases";
-import { planAuth } from "#/cli/commands/deploy/auth";
-import { warnMissingAppId } from "#/cli/commands/deploy/config-id-injector";
-import { deployApplicationOf } from "#/cli/commands/deploy/deploy-application";
-import { planExecutor } from "#/cli/commands/deploy/executor";
-import { planFunctionRegistry } from "#/cli/commands/deploy/function-registry";
-import { planIdP } from "#/cli/commands/deploy/idp";
-import { applicationOwner } from "#/cli/commands/deploy/label";
-import { MANAGED_RESOURCES } from "#/cli/commands/deploy/managed-resources";
-import { planPipeline } from "#/cli/commands/deploy/resolver";
-import { assertResourcesNotInUse } from "#/cli/commands/deploy/resources-in-use";
-import { planSecretManager } from "#/cli/commands/deploy/secret-manager";
+import { planAIGateway } from "#/cli/deploy/aigateway";
+import { findAppIdLock, resolveLockedAppIds } from "#/cli/deploy/app-id-lock";
+import { planApplication } from "#/cli/deploy/application";
+import { applyRemovalPlans, type PlanResults } from "#/cli/deploy/apply-phases";
+import { planAuth } from "#/cli/deploy/auth";
+import { warnMissingAppId } from "#/cli/deploy/config-id-injector";
+import { deployApplicationOf } from "#/cli/deploy/deploy-application";
+import { planExecutor } from "#/cli/deploy/executor";
+import { planFunctionRegistry } from "#/cli/deploy/function-registry";
+import { planIdP } from "#/cli/deploy/idp";
+import { applicationOwner } from "#/cli/deploy/label";
+import { MANAGED_RESOURCES } from "#/cli/deploy/managed-resources";
+import { planPipeline } from "#/cli/deploy/resolver";
+import { assertResourcesNotInUse } from "#/cli/deploy/resources-in-use";
+import { planSecretManager } from "#/cli/deploy/secret-manager";
 import {
   assertStaticWebsiteDeletesNotOffered,
   planStaticWebsite,
-} from "#/cli/commands/deploy/staticwebsite";
-import { planTailorDBReplication } from "#/cli/commands/deploy/tailordb-replication";
-import { planTailorDB } from "#/cli/commands/deploy/tailordb/index";
-import { planWorkflow } from "#/cli/commands/deploy/workflow";
-import { planWorkflowJobFunctionExecutionPolicy } from "#/cli/commands/deploy/workflow-execution-policy";
+} from "#/cli/deploy/staticwebsite";
+import { planTailorDBReplication } from "#/cli/deploy/tailordb-replication";
+import { planTailorDB } from "#/cli/deploy/tailordb/index";
+import { planWorkflow } from "#/cli/deploy/workflow";
+import { planWorkflowJobFunctionExecutionPolicy } from "#/cli/deploy/workflow-execution-policy";
 import { type Application, defineApplication } from "#/cli/services/application";
 import {
   confirmationArgs,
@@ -44,8 +44,8 @@ import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { prompt } from "#/cli/shared/prompt";
 import { assertWritable } from "#/cli/shared/readonly-guard";
 import ml from "#/utils/multiline";
-import type { ManagedResourceType } from "#/cli/commands/deploy/managed-resource-type";
-import type { PlanContext } from "#/cli/commands/deploy/types";
+import type { ManagedResourceType } from "#/cli/deploy/managed-resource-type";
+import type { PlanContext } from "#/cli/deploy/types";
 
 export interface RemoveOptions {
   workspaceId?: string | undefined;

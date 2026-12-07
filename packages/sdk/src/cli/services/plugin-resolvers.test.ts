@@ -2,13 +2,10 @@ import * as fs from "node:fs";
 import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import {
-  collectFunctionEntries,
-  planFunctionRegistry,
-} from "#/cli/commands/deploy/function-registry";
-import { applicationOwner } from "#/cli/commands/deploy/label";
-import { planPipeline } from "#/cli/commands/deploy/resolver";
 import { createGenerationManager } from "#/cli/commands/generate/service";
+import { collectFunctionEntries, planFunctionRegistry } from "#/cli/deploy/function-registry";
+import { applicationOwner } from "#/cli/deploy/label";
+import { planPipeline } from "#/cli/deploy/resolver";
 import { logger } from "#/cli/shared/logger";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";

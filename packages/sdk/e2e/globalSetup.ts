@@ -6,10 +6,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { removeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import { resolveWorkspaceCreationLocation } from "../src/cli/commands/workspace/create";
-import { writeWorkspaceExpiry } from "../src/cli/commands/workspace/expiry";
 import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
 import { loadAccessToken } from "../src/cli/shared/context";
+import { resolveWorkspaceCreationLocation } from "../src/cli/workspace/create";
+import { writeWorkspaceExpiry } from "../src/cli/workspace/expiry";
 
 // e2e must authenticate as the machine user from `tailor login --machine-user`,
 // never as the developer's locally configured profile.

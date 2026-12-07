@@ -198,4 +198,4 @@ in principle — a large backfill widens it arbitrarily.
 | `packages/sdk/src/cli/telemetry/interceptor.ts` | Connect-RPC interceptor for automatic RPC tracing          |
 | `packages/sdk/src/cli/args.ts`                  | Telemetry lifecycle (init in handler, shutdown in finally) |
 | `packages/sdk/src/cli/client.ts`                | Tracing interceptor registration                           |
-| `packages/sdk/src/cli/commands/deploy/`         | `withSpan()` instrumentation of deploy phases              |
+| `packages/sdk/src/cli/deploy/`                  | `withSpan()` instrumentation of deploy phases              |

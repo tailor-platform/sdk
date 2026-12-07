@@ -6,7 +6,7 @@ import { printMutationResult } from "#/cli/shared/mutation-result";
 import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
 import { parseOptions } from "#/cli/shared/parse-options";
 import { assertWritable } from "#/cli/shared/readonly-guard";
-import { clearWorkspaceExpiry } from "../expiry";
+import { clearWorkspaceExpiry } from "#/cli/workspace/expiry";
 
 // strip unknown keys
 const clearTtlOptionsSchema = z.object({
