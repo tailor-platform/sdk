@@ -548,6 +548,13 @@ interface SoftDeletePluginConfig {
   requireTableConfig?: boolean;
 }
 
+// Let .plugin() check the config a table passes to this plugin
+declare module "@tailor-platform/sdk" {
+  interface PluginConfigs<Fields extends string> {
+    "@example/soft-delete": SoftDeleteTableConfig;
+  }
+}
+
 function processSoftDelete(
   context: PluginTableProcessContext<SoftDeleteTableConfig, SoftDeletePluginConfig>,
 ): TablePluginOutput {
