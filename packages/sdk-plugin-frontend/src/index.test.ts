@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { frontendPlugin } from "./index";
@@ -16,12 +15,9 @@ import type {
 
 let root: string;
 aroundEach(async (runTest) => {
-  root = await mkdtemp(join(tmpdir(), "frontend-plugin-"));
-  try {
-    await runTest();
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  using tmp = tempDir("frontend-plugin-");
+  root = tmp.dir;
+  await runTest();
 });
 function context(frontends: FrontendDefinition[]) {
   const publish = vi.fn<(site: string, dir: string) => Promise<PublishStaticWebsiteResult>>(

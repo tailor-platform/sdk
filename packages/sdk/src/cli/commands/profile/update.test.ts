@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { fetchAll, initOAuth2Client, initOperatorClient } from "#/cli/shared/client";
@@ -23,10 +24,12 @@ function writeProfiles(profiles: Parameters<typeof writePlatformConfig>[0]["prof
   });
 }
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-profile-update-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -56,9 +59,9 @@ vi.mock("#/cli/shared/context", async (importOriginal) => ({
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 
 aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
+  using tmp = tempDir("tailor-profile-update-");
+  xdg.dir = tmp.dir;
   await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 aroundEach(async (runTest) => {
@@ -69,7 +72,7 @@ aroundEach(async (runTest) => {
 
   vi.unstubAllEnvs();
   // Clean up the on-disk config between tests so prior writes don't leak.
-  const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+  const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
   if (fs.existsSync(configPath)) fs.rmSync(configPath);
 });
 
@@ -252,7 +255,7 @@ describe("profile update --permission", () => {
       profiles: { rw: { user: "platform-user-sub", workspace_id: validUUID } },
       current_user: null,
     });
-    const lockPath = path.join(xdgTempDir, "tailor-platform", "config.yaml.lock");
+    const lockPath = path.join(xdg.dir, "tailor-platform", "config.yaml.lock");
     writeHeldConfigLock(lockPath);
     setTimeout(() => {
       void (async () => {
@@ -329,7 +332,7 @@ describe("profile update --platform", () => {
     await runTest();
 
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 

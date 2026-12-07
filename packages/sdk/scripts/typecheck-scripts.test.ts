@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 type Scripts = Record<string, string>;
 

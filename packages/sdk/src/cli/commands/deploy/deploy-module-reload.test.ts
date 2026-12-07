@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
 import {
@@ -9,7 +9,6 @@ import {
 import { deploy } from "./deploy";
 
 const configPath = "src/cli/commands/deploy/__test_fixtures__/reload/tailor.config.ts";
-const outputDir = path.join(path.dirname(configPath), "dist");
 
 type ReloadCounters = typeof globalThis & {
   __tailorReloadConfigCount?: number;
@@ -28,7 +27,10 @@ describe("repeated in-process deploy", () => {
   aroundEach(async (runTest) => {
     const registryMark = getRegisteredWaitPoints().length;
     const previousOutputDir = process.env.TAILOR_BUILD_OUTPUT_DIR;
-    process.env.TAILOR_BUILD_OUTPUT_DIR = outputDir;
+    using output = tempDir(".reload-dist-", {
+      parent: path.join(import.meta.dirname, "__test_fixtures__/reload"),
+    });
+    process.env.TAILOR_BUILD_OUTPUT_DIR = output.dir;
     try {
       await runTest();
     } finally {
@@ -41,7 +43,6 @@ describe("repeated in-process deploy", () => {
       const state = globalThis as ReloadCounters;
       delete state.__tailorReloadConfigCount;
       delete state.__tailorReloadWorkflowCount;
-      fs.rmSync(outputDir, { recursive: true, force: true });
     }
   });
 

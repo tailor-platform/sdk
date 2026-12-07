@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 
 const SDK_ROOT = join(import.meta.dirname, "..", "..");

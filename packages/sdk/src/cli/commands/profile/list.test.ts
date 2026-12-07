@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { writePlatformConfig } from "#/cli/shared/context";
@@ -9,10 +10,12 @@ import { resetKeyringState } from "#/cli/shared/token-store";
 import { listCommand } from "./list";
 import { profileCommand } from ".";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-profile-list-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -26,9 +29,9 @@ vi.mock("@napi-rs/keyring", () => ({
 }));
 
 aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
+  using tmp = tempDir("tailor-profile-list-");
+  xdg.dir = tmp.dir;
   await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 describe("profile list", () => {
@@ -44,7 +47,7 @@ describe("profile list", () => {
 
     await runTest();
 
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 

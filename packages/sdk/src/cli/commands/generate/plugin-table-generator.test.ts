@@ -1,7 +1,7 @@
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { generatePluginTableFiles } from "./plugin-table-generator";
 
 describe("generatePluginTableFiles", () => {

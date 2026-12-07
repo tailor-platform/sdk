@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { tailorRuntime } from "./index";
 
 describe("tailorRuntime", () => {

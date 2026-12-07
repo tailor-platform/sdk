@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { allCodemods } from "../registry";
 import { codemodFileMatcher, runCodemods } from "../runner";
@@ -73,10 +73,6 @@ export async function reviewThroughRunner(
   source: string,
   relativePath = "tailor.config.ts",
 ): Promise<{ transformed: string | null; findings: LlmReviewFinding[] }> {
-  const projectDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "codemod-review-"));
-  try {
-    return await reviewInProject(id, projectDir, source, relativePath);
-  } finally {
-    await fs.promises.rm(projectDir, { recursive: true, force: true });
-  }
+  using tmp = tempDir("codemod-review-");
+  return await reviewInProject(id, tmp.dir, source, relativePath);
 }

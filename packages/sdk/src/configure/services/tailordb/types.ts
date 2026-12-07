@@ -151,7 +151,8 @@ export interface TailorDBType<
 > {
   readonly name: string;
   readonly fields: Fields;
-  readonly _output: InferFieldsOutput<Fields>;
+  readonly _output: InferFieldsOutput<Fields> &
+    (string extends keyof Fields ? { id: string } : unknown);
   readonly metadata: TailorDBTypeMetadata;
   /** **Beta:** This API may change in future releases. */
   readonly plugins: PluginAttachment[];

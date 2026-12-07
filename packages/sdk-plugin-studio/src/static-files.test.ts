@@ -1,24 +1,20 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { serveStatic } from "./static-files";
 
 let root: string;
 let outside: string;
 
 beforeEach(() => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-studio-static-"));
+  const base = tempDirForTest("tailor-studio-static-");
   root = path.join(base, "client");
   outside = path.join(base, "secret.txt");
   fs.mkdirSync(path.join(root, "assets"), { recursive: true });
   fs.writeFileSync(path.join(root, "index.html"), "<html>shell</html>");
   fs.writeFileSync(path.join(root, "assets", "app.js"), "console.log(1)");
   fs.writeFileSync(outside, "secret");
-});
-
-afterEach(() => {
-  fs.rmSync(path.dirname(root), { recursive: true, force: true });
 });
 
 describe("serveStatic", () => {

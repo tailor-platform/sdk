@@ -1,18 +1,16 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { makeTempDir, tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, aroundAll, describe, expect, test, vi } from "vitest";
 import { createFunctionRun } from "./function-run";
 import type { RunEvent, RunHandle } from "./run-types";
 
 let base: string;
 
-beforeAll(() => {
-  base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "function-run-")));
-});
-
-afterAll(() => {
-  fs.rmSync(base, { recursive: true, force: true });
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("function-run-");
+  base = tmp.dir;
+  await runSuite();
 });
 
 function runExitingWhen(exited: Promise<void>): RunHandle {
@@ -46,7 +44,7 @@ function idleRun(): RunHandle {
 
 describe("close", () => {
   test("leaves the result file saying the watch stopped because the server shut down", async () => {
-    const projectDir = fs.mkdtempSync(path.join(base, "project-"));
+    const projectDir = makeTempDir("project-", { parent: base });
     const tab = await createFunctionRun({
       projectDir,
       watch: true,
@@ -74,7 +72,7 @@ describe("close", () => {
 
 describe("close waiting for the watch", () => {
   test("resolves only once the watch has exited, so the process does not end while it stores a refreshed login", async () => {
-    const projectDir = fs.mkdtempSync(path.join(base, "project-"));
+    const projectDir = makeTempDir("project-", { parent: base });
     let exit: () => void = () => {};
     const exited = new Promise<void>((resolve) => {
       exit = resolve;
@@ -103,7 +101,7 @@ describe("close waiting for the watch", () => {
 
 describe("a function file that is a symbolic link", () => {
   test("edits the file the link points to, so a save does not replace the link", async () => {
-    const projectDir = fs.mkdtempSync(path.join(base, "project-"));
+    const projectDir = makeTempDir("project-", { parent: base });
     const target = path.join(projectDir, "real", "fn.ts");
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, "export default 1;\n");
@@ -143,8 +141,8 @@ describe("a function file given as a relative path", () => {
   });
 
   test("is taken from the working directory, not from the project directory", async () => {
-    const projectDir = fs.mkdtempSync(path.join(base, "project-"));
-    const workDir = fs.mkdtempSync(path.join(base, "work-"));
+    const projectDir = makeTempDir("project-", { parent: base });
+    const workDir = makeTempDir("work-", { parent: base });
     fs.writeFileSync(path.join(workDir, "fn.ts"), "export default 1;\n");
     vi.spyOn(process, "cwd").mockReturnValue(workDir);
     const tab = await createFunctionRun({

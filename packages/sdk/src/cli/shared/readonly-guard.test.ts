@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { writePlatformConfig } from "./context";
@@ -176,10 +177,12 @@ function isRunnableCommandFile(source: string): boolean {
   return /\brun\s*[:(]/.test(source);
 }
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-readonly-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -193,9 +196,9 @@ vi.mock("@napi-rs/keyring", () => ({
 }));
 
 aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
+  using tmp = tempDir("tailor-readonly-");
+  xdg.dir = tmp.dir;
   await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";

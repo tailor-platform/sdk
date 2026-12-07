@@ -1,15 +1,20 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadAuthStatus, writePlatformConfig } from "#/cli/shared/context";
 import { isCLIError } from "#/cli/shared/errors";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { statusCommand } from "./status";
 import type * as TokenStoreModule from "#/cli/shared/token-store";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-auth-status-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
-vi.mock("xdg-basedir", () => ({ xdgConfig: xdgTempDir }));
+vi.mock("xdg-basedir", () => ({
+  get xdgConfig() {
+    return xdg.dir;
+  },
+}));
 vi.mock("#/cli/shared/token-store", async (importOriginal) => {
   const actual = await importOriginal<typeof TokenStoreModule>();
   return { ...actual, isKeyringAvailable: vi.fn().mockResolvedValue(false) };
@@ -52,16 +57,12 @@ function writeConfig(options?: WriteConfigOptions) {
 }
 
 beforeEach(() => {
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
+  xdg.dir = tempDirForTest("tailor-auth-status-");
   vi.unstubAllEnvs();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-afterAll(() => {
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 describe("auth status", () => {
@@ -96,7 +97,7 @@ describe("auth status", () => {
   });
 
   test("resolves an environment token when the config cannot be read", async () => {
-    fs.mkdirSync(`${xdgTempDir}/tailor-platform/config.yaml`, { recursive: true });
+    fs.mkdirSync(`${xdg.dir}/tailor-platform/config.yaml`, { recursive: true });
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "environment-secret");
 
     await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({

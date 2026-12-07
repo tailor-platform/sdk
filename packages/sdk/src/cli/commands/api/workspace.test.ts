@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
@@ -29,7 +30,7 @@ describe("api with a workspace config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-api-")));
+    dir = tempDirForTest(".workspace-api-", { parent: import.meta.dirname });
     configPath = path.join(dir, "tailor.config.ts");
     fs.writeFileSync(configPath, WORKSPACE_CONFIG);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
@@ -40,7 +41,6 @@ describe("api with a workspace config", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     apiCallMock.mockReset();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test.each([

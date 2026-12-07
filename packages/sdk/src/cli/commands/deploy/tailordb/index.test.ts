@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   TailorDBType_PermitAction,
   TailorDBType_TypeConfigSchema,
@@ -36,7 +37,6 @@ import {
   withOperatorClientMocks,
 } from "#/cli/shared/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { applicationOwner, resourceTrn, sdkNameLabelKey } from "../label";
 import { tailorDBPlanResultContext } from "../test-helpers/plan-results";

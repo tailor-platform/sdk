@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import type { ensureConfigIdForDeploy as EnsureConfigIdForDeploy } from "./config-id-injector";
 
 const configWithId = `import { defineConfig } from "@tailor-platform/sdk";

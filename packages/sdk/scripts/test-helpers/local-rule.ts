@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { expect } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 const packageRoot = path.resolve(import.meta.dirname, "../..");
 const oxlintBin = path.join(packageRoot, "node_modules/.bin/oxlint");

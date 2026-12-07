@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { datasetDumpDirectory, selectDatasets } from "./datasets";
 import type { SeedContext } from "@tailor-platform/sdk/cli";
 
@@ -37,13 +37,9 @@ function dataset(name: string, files: string[] = []): string {
 }
 
 beforeEach(() => {
-  distPath = mkdtempSync(path.join(tmpdir(), "seed-datasets-"));
+  distPath = tempDirForTest("seed-datasets-");
   dataDir = path.join(distPath, "data");
   mkdirSync(dataDir);
-});
-
-afterEach(() => {
-  rmSync(distPath, { recursive: true, force: true });
 });
 
 describe("selectDatasets", () => {

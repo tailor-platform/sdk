@@ -69,7 +69,7 @@ describe("changeset-check workflow", () => {
   test.each([
     "packages/sdk/src/cli/shared/logger.test.ts",
     "packages/sdk/src/cli/commands/deploy/compare.test-d.ts",
-    "packages/sdk/src/cli/shared/test-helpers/temp-dir.ts",
+    "packages/shared/src/test-helpers/temp-dir.ts",
     "packages/eslint-plugin-sdk/src/rules/test-helpers.ts",
     "packages/sdk/src/cli/commands/deploy/__test_fixtures__/prepare.ts",
     "packages/sdk-plugin-seed/src/__fixtures__/seed-target.ts",

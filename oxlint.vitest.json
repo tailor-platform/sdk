@@ -50,5 +50,28 @@
     "vitest/valid-expect-in-promise": "error",
     "vitest/valid-title": "error",
     "vitest/warn-todo": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "packages/**/*.test.ts",
+        "packages/**/test-helpers/**/*.ts",
+        "packages/**/test-helpers.ts",
+        "packages/*/vitest.global-setup.ts",
+        "packages/*/vitest.setup.ts",
+        "packages/sdk/e2e/**/*.ts",
+        "scripts/**/*.test.js"
+      ],
+      "rules": {
+        "local/no-direct-mkdtemp": "error"
+      }
+    },
+    {
+      "files": ["packages/shared/src/test-helpers/temp-dir.ts", "packages/create-sdk/templates/**"],
+      "rules": {
+        "local/no-direct-mkdtemp": "off"
+      }
+    }
+  ],
+  "jsPlugins": ["./packages/sdk/oxlint-plugins/index.js"]
 }

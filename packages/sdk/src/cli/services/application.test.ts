@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
 import { loadConfig, loadConfigFile } from "#/cli/shared/config-loader";
@@ -31,15 +32,6 @@ import type { BundleCache } from "#/cli/cache/bundle-cache";
 import type { OperatorClient } from "#/cli/shared/client";
 
 describe("defineWorkspaceServices", () => {
-  let tmpDir: string | undefined;
-
-  afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   test("defines every namespace the workspace declares, including one no application lists", () => {
     const corpAuth = defineAuth("corp-auth", { machineUserAttributes: {}, machineUsers: {} });
     const workspace = loadedWorkspace(
@@ -83,7 +75,7 @@ describe("defineWorkspaceServices", () => {
 
   test("defines one Auth service per auth, each resolving its user profile, and every IdP", async () => {
     // Inside the package, so the table files can resolve `@tailor-platform/sdk`.
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     fs.mkdirSync(path.join(tmpDir, "people"));
     for (const name of ["Employee", "Partner"]) {
       fs.writeFileSync(
@@ -963,23 +955,18 @@ describe("service config validation", () => {
 });
 
 describe("loadApplication wait point key check", () => {
-  let tmpDir: string | undefined;
   // The registry is process-wide, so the key this fixture declares would
   // otherwise reach the check another test file runs.
   const mark = getRegisteredWaitPoints().length;
 
   afterEach(() => {
     restoreWaitPointRegistry(mark);
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
   });
 
   test("rejects a key declared only by an executor, with no workflow files to load", async () => {
     // Place the fixture inside the SDK package so its dynamic import can
     // resolve `@tailor-platform/sdk` through the workspace node_modules tree.
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const executorFile = path.join(tmpDir, "executor.ts");
     fs.writeFileSync(
       executorFile,
@@ -1013,21 +1000,12 @@ export default createExecutor({
 });
 
 describe("loadApplication static website env resolution", () => {
-  let tmpDir: string | undefined;
-
-  afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   function makeClient(url: string): OperatorClient {
     return mockOperatorClient({ getStaticWebsite: { staticwebsite: { url } } });
   }
 
   test("resolves a name:url placeholder before bundling a workflow job", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const workflowFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       workflowFile,
@@ -1124,17 +1102,8 @@ export default createWorkflow({ name: "main-workflow", mainJob });
 });
 
 describe("loadApplication previous reuse", () => {
-  let tmpDir: string | undefined;
-
-  afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   test("rebundles only the workflow job that embeds env, reusing everything else", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const workflowFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       workflowFile,
@@ -1213,7 +1182,7 @@ export default createExecutor({
   });
 
   test("bundles through the bundle cache each load passes", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const workflowFile = path.join(tmpDir, "workflow.ts");
     fs.writeFileSync(
       workflowFile,
@@ -1257,7 +1226,7 @@ export default createExecutor({
   });
 
   test("rebundles with the bundle settings of the first load", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const libDir = path.join(tmpDir, "node_modules", "application-buffer-lib");
     fs.mkdirSync(libDir, { recursive: true });
     fs.writeFileSync(
@@ -1333,10 +1302,7 @@ describe("loadApplication kysely temporal", () => {
   let tmpDir: string | undefined;
 
   afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
+    tmpDir = undefined;
   });
 
   interface BundledExecutorOptions {
@@ -1344,7 +1310,7 @@ describe("loadApplication kysely temporal", () => {
   }
 
   async function bundledExecutor(options: BundledExecutorOptions): Promise<string> {
-    tmpDir ??= fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    tmpDir ??= tempDirForTest(".application-", { parent: import.meta.dirname });
     const executorFile = path.join(tmpDir, "executor.ts");
     fs.writeFileSync(
       executorFile,
@@ -1374,7 +1340,7 @@ export default createExecutor({
   }
 
   test("bundles getDB of @tailor-platform/sdk/plugin/kysely-type/db with the plugin's temporal option", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const executorFile = path.join(tmpDir, "executor.ts");
     fs.writeFileSync(
       executorFile,
@@ -1415,7 +1381,7 @@ export default createExecutor({
   });
 
   test("bundles decimal.js into getDB only when the plugin's decimal option is on", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const executorFile = path.join(tmpDir, "executor.ts");
     fs.writeFileSync(
       executorFile,
@@ -1466,15 +1432,6 @@ export default createExecutor({
 
 describe("loadApplication source text in inline sourcemaps", () => {
   const INSTALLED_MARKER = "APPLICATION_INSTALLED_LIB_SOURCE";
-  let tmpDir: string | undefined;
-
-  afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   function embeddedSourceText(code: string): string {
     const traceMap = extractInlineSourcemap(code);
     if (!traceMap) throw new Error("Expected the bundle to carry an inline sourcemap");
@@ -1482,7 +1439,7 @@ describe("loadApplication source text in inline sourcemaps", () => {
   }
 
   async function loadBundles(inlineSourcemapDependencySources: boolean | undefined) {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const libDir = path.join(tmpDir, "node_modules", "application-sourcemap-lib");
     fs.mkdirSync(libDir, { recursive: true });
     fs.writeFileSync(
@@ -1580,17 +1537,8 @@ export default createResolver({
 });
 
 describe("loadApplication workflow start rewriting", () => {
-  let tmpDir: string | undefined;
-
-  afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   function workflowConfig(callerBody: string) {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     fs.writeFileSync(
       path.join(tmpDir, "sync.ts"),
       `
@@ -1648,15 +1596,8 @@ async function runHook(dir: string, code: string | undefined): Promise<unknown> 
 describe("loadApplication before-login hook", () => {
   let tmpDir: string | undefined;
 
-  afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   async function writeConfig() {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     const configFile = path.join(tmpDir, "tailor.config.ts");
     fs.writeFileSync(
       configFile,
@@ -1724,15 +1665,8 @@ export default defineConfig({
 describe("loadWorkspace", () => {
   let tmpDir: string | undefined;
 
-  afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   async function writeWorkspace(kind: "workspace-config" | "app-config" = "workspace-config") {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     fs.writeFileSync(
       path.join(tmpDir, "workflow.ts"),
       `
@@ -1893,7 +1827,7 @@ ${brandedDefault(kind, workspace)}
   });
 
   test("names the only Auth service as the invoker of a workflow a resolver starts", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     fs.writeFileSync(
       path.join(tmpDir, "workflow.ts"),
       `
@@ -1943,7 +1877,7 @@ export default createResolver({
   });
 
   test("names the Auth service that defines the string invoker of a workflow a resolver starts", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     fs.writeFileSync(
       path.join(tmpDir, "workflow.ts"),
       `
@@ -1997,7 +1931,7 @@ export default createResolver({
   });
 
   test("asks for table names unique across the namespaces of an application", async () => {
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".application-")));
+    const tmpDir = tempDirForTest(".application-", { parent: import.meta.dirname });
     for (const namespace of ["customer", "ledger"]) {
       fs.mkdirSync(path.join(tmpDir, namespace));
       fs.writeFileSync(

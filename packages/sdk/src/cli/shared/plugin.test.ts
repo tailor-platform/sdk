@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cliPluginPackages } from "#/cli/shared/test-helpers/cli-plugin-packages";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { getOAuth2ClientId, getPlatformBaseUrl } from "./client";
 import { logger } from "./logger";
 import {

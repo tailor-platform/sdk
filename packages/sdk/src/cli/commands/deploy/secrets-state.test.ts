@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   getSecretsStatePath,
   hashValue,
@@ -12,9 +13,10 @@ import {
 import type { DeployOwner } from "./label";
 import type { SecretsStateScope } from "./secrets-state";
 
-const { getDistDir } = vi.hoisted(() => ({
-  getDistDir: vi.fn(() => "/tmp/tailor-test-secrets-state"),
-}));
+const { dist, getDistDir } = vi.hoisted(() => {
+  const dist = { dir: "" };
+  return { dist, getDistDir: vi.fn(() => dist.dir) };
+});
 
 vi.mock("#/cli/shared/dist-dir", () => ({ getDistDir }));
 
@@ -40,22 +42,9 @@ function scopeOf(owner: DeployOwner): SecretsStateScope {
   });
 }
 
-function removeStateFiles(): void {
-  const stateDirectory = path.dirname(getSecretsStatePath(scopeA));
-  if (existsSync(stateDirectory)) {
-    rmSync(stateDirectory, { recursive: true });
-  }
-  const legacyStatePath = "/tmp/tailor-sdk-test-secrets-state/secrets-state.json";
-  if (existsSync(legacyStatePath)) {
-    rmSync(legacyStatePath);
-  }
-}
-
 describe("secrets-state", () => {
-  aroundEach(async (runTest) => {
-    removeStateFiles();
-    await runTest();
-    removeStateFiles();
+  beforeEach(() => {
+    dist.dir = tempDirForTest("tailor-test-secrets-state-");
   });
 
   test("keeps the state of a workspace config apart from an application's in the same workspace", () => {
@@ -189,8 +178,7 @@ describe("secrets-state", () => {
   });
 
   test("legacy unscoped state is a cache miss", () => {
-    const statePath = "/tmp/tailor-sdk-test-secrets-state/secrets-state.json";
-    mkdirSync(path.dirname(statePath), { recursive: true });
+    const statePath = path.join(dist.dir, "secrets-state.json");
     writeFileSync(
       statePath,
       JSON.stringify({
@@ -269,10 +257,8 @@ describe("secrets-state", () => {
 });
 
 describe("withSecretsStateLock", () => {
-  aroundEach(async (runTest) => {
-    removeStateFiles();
-    await runTest();
-    removeStateFiles();
+  beforeEach(() => {
+    dist.dir = tempDirForTest("tailor-test-secrets-state-");
   });
 
   function lockPathFor(scope: SecretsStateScope): string {
