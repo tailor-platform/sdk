@@ -44,6 +44,10 @@ export interface DeployMachineConfig {
   slot?: "enum" | "pair";
   /** Lets a script empty the records of a table it chooses, and tracks the step before to say when records may vanish. */
   emptyRecords?: boolean;
+  /** Lets a script fail, which rolls the migration back; the checks on `prev` need `emptyRecords` too. */
+  failure?: boolean;
+  /** Holds a rollback to `keepsRecords` too, which the Platform does not enforce for an enum. */
+  strictRollback?: boolean;
   mutation?: Mutation;
 }
 
@@ -60,8 +64,8 @@ export const and = join(false, "$and");
 export const or = join(true, "$or");
 export const not = (value: Truth): Truth => (isConst(value) ? !value : value.$not());
 export const implies = (a: Truth, b: Truth): Truth => or(not(a), b);
-const iff = (a: Truth, b: Truth): Truth => and(implies(a, b), implies(b, a));
-const ite = (condition: Truth, yes: Truth, no: Truth): Truth =>
+export const iff = (a: Truth, b: Truth): Truth => and(implies(a, b), implies(b, a));
+export const ite = (condition: Truth, yes: Truth, no: Truth): Truth =>
   or(and(condition, yes), and(not(condition), no));
 const pick = <K extends string>(
   when: Truth,
@@ -122,6 +126,8 @@ export const keepsRecords = (s: Shape, d: Shape): Truth =>
     implies(and(s.fu, d.fp), d.fu),
     implies(and(hasEnum(s), hasEnum(d)), subset(d, s)),
   );
+export const platformAcceptsRestore = (s: Shape, d: Shape): Truth =>
+  and(implies(s.fr, d.fr), implies(and(s.fu, d.fp), d.fu));
 export const keepsFields = (s: Shape, d: Shape): Truth =>
   and(implies(d.fp, s.fp), implies(hasEnum(d), hasEnum(s)));
 export const takesValues = (s: Shape, d: Shape): Truth =>
@@ -156,7 +162,15 @@ export type RelaxMutation = keyof typeof RELAX_VARIANTS;
 export const RELAX_MUTATIONS = Object.keys(RELAX_VARIANTS) as RelaxMutation[];
 export const MUTATIONS = [...RELAX_MUTATIONS, ...FLOW_MUTATIONS] as const;
 export const EMPTYING_MUTATIONS = ["recreate-survivors"] as const;
-export type Mutation = (typeof MUTATIONS)[number] | (typeof EMPTYING_MUTATIONS)[number];
+export const FAILURE_MUTATIONS = [
+  "rollback-ignores-conflict",
+  "rollback-never-restores",
+  "rollback-keeps-dropped-records",
+] as const;
+export type Mutation =
+  | (typeof MUTATIONS)[number]
+  | (typeof EMPTYING_MUTATIONS)[number]
+  | (typeof FAILURE_MUTATIONS)[number];
 
 /**
  * The shape a table a migration keeps has while its script runs.
@@ -213,6 +227,14 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const optionalFields = Object.fromEntries(
     Array.from({ length: N }, (_, i) => [`opt${i + 1}`, Bool]),
   );
+  const stepNames = [
+    "Start",
+    "Script",
+    "Commit",
+    "Held",
+    "Done",
+    ...(config.failure ? ["RolledBack"] : []),
+  ] as [string, ...string[]];
   const stateOf = (own: Record<string, c.Schema<unknown>>) =>
     c.object({
       n: c.int().min(1).max(N),
@@ -221,7 +243,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
         .min(0)
         .max(N - 1),
       maintenance: c.enum(["DuringMigrations", "DuringDeploy", "Off"] as const),
-      step: c.enum(["Start", "Script", "Commit", "Held", "Done"] as const),
+      step: c.enum(stepNames),
       idx: c.int().min(0).max(N),
       restricted: Bool,
       fresh: Bool,
@@ -311,6 +333,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     );
     const current = readSchema(at(state, "tables"));
     const held = readRecords(at(state, "records"));
+    const failing: Truth = config.failure ? at(command, "op").$eq("fail") : false;
     const mode = (name: string) => at(state, "maintenance").$eq(name);
     const stepIs = (name: string) => at(state, "step").$eq(name);
     const scripted = (i: number): Truth =>
@@ -336,7 +359,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       restricted: Truth;
       records: Records;
     }
-    const branches: { when: Truth; next: Next }[] = [];
+    const branches: { when: Truth; next: Next; rollback?: true }[] = [];
     const recreate = (records: Records, before: Schema, after: Schema): Records =>
       config.mutation === "recreate-survivors"
         ? dropWhere(records, (table) => and(before[table]!.here, after[table]!.here))
@@ -405,6 +428,44 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           ),
         },
       });
+      if (config.failure) {
+        const wrote = and(failing, at(command, "wrote").$eq(true));
+        const scriptAccepts = and(
+          ...TABLES.map((table) =>
+            or(not(written[table]!.rec), keepsRecords(current[table]!, written[table]!)),
+          ),
+        );
+        const source: Records = byTable(
+          (table) => pick(wrote, written[table]!, held[table]!) as Held,
+        );
+        const restores = (table: string): Truth =>
+          config.mutation === "rollback-ignores-conflict"
+            ? true
+            : or(not(source[table]!.rec), platformAcceptsRestore(before[table]!, source[table]!));
+        branches.push({
+          rollback: true,
+          when: and(
+            failing,
+            stepIs("Script"),
+            at(state, "idx").$eq(i),
+            or(not(wrote), scriptAccepts),
+          ),
+          next: {
+            step: "RolledBack",
+            idx: null,
+            tables: byTable((table) =>
+              config.mutation === "rollback-never-restores"
+                ? current[table]!
+                : (pick(restores(table), before[table]!, current[table]!) as Slot),
+            ),
+            restricted: and(not(mode("Off")), or(...TABLES.map((table) => not(restores(table))))),
+            records:
+              config.mutation === "rollback-keeps-dropped-records"
+                ? source
+                : dropWhere(source, (table) => not(before[table]!.here)),
+          },
+        });
+      }
       if (i < N) {
         enter(and(stepIs("Commit"), at(state, "idx").$eq(i), at(state, "n").$gt(i)), i + 1);
       }
@@ -442,15 +503,14 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     });
     const next = branches
       .toReversed()
-      .reduce<unknown>(
-        (otherwise, { when, next: after }) =>
-          when === false
-            ? otherwise
-            : when === true
-              ? stateAfter(after)
-              : c.choose(when, stateAfter(after), otherwise),
-        state,
-      );
+      .reduce<unknown>((otherwise, { when: branchWhen, next: after, rollback }) => {
+        const when = rollback ? branchWhen : and(not(failing), branchWhen);
+        return when === false
+          ? otherwise
+          : when === true
+            ? stateAfter(after)
+            : c.choose(when, stateAfter(after), otherwise);
+      }, state);
     return { state: next } as unknown as c.MachineCommand<DeployState, DeployCommand>;
   };
 
@@ -521,10 +581,13 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     return parts.reduce((a, b) => a.$and(b));
   };
 
-  const command = (config.emptyRecords
+  const command = (config.emptyRecords || config.failure
     ? c.variants("op", {
         advance: c.object({}),
-        empty: c.object({ table: c.enum(TABLES as unknown as [string, ...string[]]) }),
+        ...(config.emptyRecords
+          ? { empty: c.object({ table: c.enum(TABLES as unknown as [string, ...string[]]) }) }
+          : {}),
+        ...(config.failure ? { fail: c.object({ wrote: Bool }) } : {}),
       })
     : c.enum(["advance"] as const)) as unknown as c.Schema<DeployCommand>;
   return c.machine<DeployState, DeployCommand>("migration deploy", {

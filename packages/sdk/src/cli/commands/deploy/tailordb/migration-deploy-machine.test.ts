@@ -7,6 +7,7 @@ import {
   makeRelax,
   type MaintenanceMode,
   EMPTYING_MUTATIONS,
+  FAILURE_MUTATIONS,
   type Mutation,
   MUTATIONS,
   RELAX_MUTATIONS,
@@ -63,6 +64,8 @@ const FULL: DeployMachineConfig = {
 };
 const EMPTYING_SMALL: DeployMachineConfig = { ...SMALL, emptyRecords: true };
 const EMPTYING_FULL: DeployMachineConfig = { ...FULL, emptyRecords: true };
+const FAILING_SMALL: DeployMachineConfig = { ...EMPTYING_SMALL, failure: true };
+const FAILING_FULL: DeployMachineConfig = { ...EMPTYING_FULL, failure: true };
 const SAMPLE = { sampleStarts: 1000, seed: 1 };
 
 describe("deploy flow machine", () => {
@@ -129,6 +132,54 @@ describe("deploy flow machine", () => {
     { timeout: 120_000 },
     (mutation) => {
       expect(check({ ...EMPTYING_FULL, mutation }, SAMPLE).status).toBe("broken");
+    },
+  );
+
+  test(
+    "a script that fails and rolls the migration back keeps every invariant with one table and one migration",
+    { timeout: 120_000 },
+    () => {
+      expect(check(FAILING_SMALL).status).toBe("held");
+    },
+  );
+
+  test(
+    "a rollback to a shape that drops an enum value the records hold leaves them unreadable until it stops narrowing the enum",
+    { timeout: 120_000 },
+    () => {
+      const report = check({ ...FAILING_SMALL, strictRollback: true });
+      expect(report.status).toBe("broken");
+      expect(report.reason).toContain("tablesKeepRecords");
+    },
+  );
+
+  test.each([
+    ["rollback-ignores-conflict", "rollbackLeavesATableOnlyWhereRecordsConflict"],
+    ["rollback-never-restores", "rollbackRestoresWhatTheRecordsAllow"],
+    ["rollback-keeps-dropped-records", "rollbackDropsTheRecordsOfADroppedTable"],
+  ] as const)(
+    "%s breaks %s with one table and one migration",
+    { timeout: 120_000 },
+    (mutation, invariant) => {
+      const report = check({ ...FAILING_SMALL, mutation });
+      expect(report.status).toBe("broken");
+      expect(report.reason).toContain(invariant);
+    },
+  );
+
+  test(
+    "a script that fails and rolls the migration back keeps every invariant on a sample of starts",
+    { timeout: 120_000 },
+    () => {
+      expect(check(FAILING_FULL, SAMPLE).status).not.toBe("broken");
+    },
+  );
+
+  test.each(FAILURE_MUTATIONS)(
+    "%s breaks an invariant of a failed script on a sample of starts",
+    { timeout: 120_000 },
+    (mutation) => {
+      expect(check({ ...FAILING_FULL, mutation }, SAMPLE).status).toBe("broken");
     },
   );
 });
