@@ -26,26 +26,23 @@ interface RecordArgs extends EventArgs {
   typeName: string;
 }
 
-type RecordOutput<T extends TailorDBType> = output<T> &
-  (string extends keyof T["fields"] ? { id: string } : unknown);
-
 export interface RecordCreatedArgs<T extends TailorDBType> extends RecordArgs {
   event: "created";
   rawEvent: "tailordb.type_record.created";
-  newRecord: RecordOutput<T>;
+  newRecord: output<T>;
 }
 
 export interface RecordUpdatedArgs<T extends TailorDBType> extends RecordArgs {
   event: "updated";
   rawEvent: "tailordb.type_record.updated";
-  newRecord: RecordOutput<T>;
-  oldRecord: RecordOutput<T>;
+  newRecord: output<T>;
+  oldRecord: output<T>;
 }
 
 export interface RecordDeletedArgs<T extends TailorDBType> extends RecordArgs {
   event: "deleted";
   rawEvent: "tailordb.type_record.deleted";
-  oldRecord: RecordOutput<T>;
+  oldRecord: output<T>;
 }
 
 /**

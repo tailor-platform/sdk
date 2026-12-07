@@ -498,12 +498,15 @@ describe("recordCreatedTrigger", () => {
     });
   });
 
-  test("records of a generic table stay assignable to its output", () => {
-    function onCreated<T extends TailorAnyDBType>(type: T, handle: (record: output<T>) => void) {
+  test("records of a generic table have id and stay assignable to its output", () => {
+    function onCreated<T extends TailorAnyDBType>(
+      type: T,
+      handle: (id: string, record: output<T>) => void,
+    ) {
       return recordCreatedTrigger({
         type,
         condition: (args) => {
-          handle(args.newRecord);
+          handle(args.newRecord.id, args.newRecord);
           return true;
         },
       });
