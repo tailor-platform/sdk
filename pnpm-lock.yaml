@@ -187,10 +187,10 @@ snapshots:
 		"linkWorkspacePackages": false,
 		"overrides": {
 			"zinfer@0.5.4>typescript": "-",
-			"brace-expansion@>=5.0.5 <5.0.8": "5.1.0",
+			"brace-expansion@>=5.0.5 <5.0.8": "5.1.2",
 			"esbuild@>=0.17.0 <0.28.1": "0.28.2",
 			"glob@>=9.0.0 <=14.0.1": "14.0.7",
-			"minimatch@<11.0.1": "11.0.9",
+			"minimatch@<11.0.1": "11.0.10",
 			"tar@<8.0.0": "8.0.2",
 		},
 		"packageExtensionsChecksum": "sha256-366VrvjFdE9dy97BTVh0uNx88UlDPie1VVU5Ft1WOd4=",
@@ -494,7 +494,7 @@ snapshots:
 				"date-fns": "4.4.0",
 				"eslint-plugin-zod": "5.4.0",
 				"graphql": "17.1.0",
-				"mootant": "0.2.0",
+				"mootant": "0.3.0",
 				"oxfmt": "0.81.0",
 				"oxlint": "1.96.0",
 				"sonda": "0.14.0",
@@ -6499,8 +6499,8 @@ snapshots:
 			"integrity": "sha512-m2fmM2dDm7GZQsY7KK2cme8agi+AAljILjQnof7p1ZMDe6dQ4bdnSMx0cPppudoeNv5hEFQirN6u+O4fDE0IWA==",
 		},
 
-		"mootant@0.2.0": {
-			"integrity": "sha512-sCOJwNHJVtTTCdR5DQPhO83lF9/ZWK5wvO3CGJ7wvv/IwOoqadr5jqrABbiAqXotGBzuniBDrQKfJ521YpVMiw==",
+		"mootant@0.3.0": {
+			"integrity": "sha512-lxgEfW0Rwsa7Y4hTem128suA9nvXQWxxJCD2kodqH6U3dotFA2xSRHBcxkCCDVw/MtxrfNCMPRd0ZbDJBOAymA==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
