@@ -29,6 +29,7 @@ import {
   resolveToken,
   runChallenge,
   runCommand,
+  runExitCode,
   setupCommand,
   snapshotProblem,
   solverCommand,
@@ -138,6 +139,15 @@ test("tells a timeout from another kill", () => {
   assert.equal(isTimeout({ exitCode: 137, durationMs: 60_000, maxSeconds: 60 }), true);
   assert.equal(isTimeout({ exitCode: 137, durationMs: 59_999, maxSeconds: 60 }), false);
   assert.equal(isTimeout({ exitCode: 0, durationMs: 60_000, maxSeconds: 60 }), false);
+});
+
+test("exits 1 when a run fails, or when check.sh fails with --solution", () => {
+  assert.equal(runExitCode({ solution: undefined, checkExitCode: 1 }), 0);
+  assert.equal(runExitCode({ solution: undefined, checkExitCode: 0, failure: "x" }), 1);
+  assert.equal(runExitCode({ solution: "/answer", checkExitCode: 0 }), 0);
+  assert.equal(runExitCode({ solution: "/answer", checkExitCode: 1 }), 1);
+  assert.equal(runExitCode({ solution: "/answer", checkExitCode: null }), 1);
+  assert.equal(runExitCode({ solution: "/answer", failure: "x" }), 1);
 });
 
 test("prefers the environment token, then the file, and names both when missing", async (t) => {

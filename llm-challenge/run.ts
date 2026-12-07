@@ -229,6 +229,14 @@ export function isTimeout({
   return exitCode === 124 || (exitCode === 137 && durationMs >= maxSeconds * 1000);
 }
 
+export function runExitCode({
+  solution,
+  checkExitCode,
+  failure,
+}: Pick<RunRecord, "solution" | "checkExitCode" | "failure">): number {
+  return failure !== undefined || (solution !== undefined && checkExitCode !== 0) ? 1 : 0;
+}
+
 export async function resolveToken(env: NodeJS.ProcessEnv, tokenFile: string): Promise<string> {
   const fromEnv = env[TOKEN_ENV]?.trim();
   if (fromEnv) {
@@ -849,7 +857,7 @@ async function main() {
       ? `${attempt}, check exit ${record.checkExitCode}${usage}`
       : `failed: ${record.failure}`,
   );
-  if (record.failure !== undefined) process.exitCode = 1;
+  process.exitCode = runExitCode(record);
 }
 
 if (import.meta.main) {
