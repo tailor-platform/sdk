@@ -283,15 +283,11 @@ export function buildDeployMachine(config: DeployMachineConfig) {
         sameSchema(history[i - 1]!, history[i]!),
         breaking(history[i - 1]!, history[i]!),
       );
-    const lastOf = (): Schema => {
-      let acc = history[N]!;
-      for (let i = N - 1; i >= 1; i--) {
-        const selected: Truth = at(state, "n").$eq(i);
-        const [chosen, rest] = [history[i]!, acc];
-        acc = byTable((table) => ite(selected, chosen[table]!, rest[table]!));
-      }
-      return acc;
-    };
+    const lastOf = (): Schema =>
+      c.select(
+        history.slice(1, N).map((entry, i) => [at(state, "n").$eq(i + 1), entry] as const),
+        history[N]!,
+      );
 
     interface Next {
       step: string;
