@@ -89,6 +89,9 @@ export const UNSUPPORTED_SQL = {
 
 export type UnsupportedSqlConstruct = keyof typeof UNSUPPORTED_SQL;
 
+/** What the check reads a quoted name as, so a call on one is rejected as this function name. */
+export const QUOTED_NAME = "_";
+
 /** What TailorDB rejects in SQL: a construct by its key, or a function by its lowercase name. */
 export type RejectedSql = { construct: UnsupportedSqlConstruct } | { function: string };
 
@@ -149,15 +152,16 @@ export function unsupportedSqlMessage(construct: string): string {
 
 /** The rejected SQL as messages name it. */
 export function rejectedSqlText(rejected: RejectedSql): string {
-  return "function" in rejected
-    ? functionConstruct(rejected.function)
-    : UNSUPPORTED_SQL[rejected.construct];
+  if (!("function" in rejected)) return UNSUPPORTED_SQL[rejected.construct];
+  return rejected.function === QUOTED_NAME
+    ? "a quoted name followed by `(`"
+    : functionConstruct(rejected.function);
 }
 
 function blankSql(sql: string): string {
   return sql
     .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, (blanked) =>
-      blanked.startsWith('"') ? " _ " : " ",
+      blanked.startsWith('"') ? ` ${QUOTED_NAME} ` : " ",
     )
     .replaceAll(/\binto\s+\w+(?=\s*\()/gi, "into");
 }
@@ -312,7 +316,7 @@ function rejectedFunction(text: string, allowFunctions: readonly string[]): stri
   for (const match of text.matchAll(/\b([a-z_]\w*)\s*\(/gi)) {
     const lower = (match[1] ?? "").toLowerCase();
     // An alias list such as `AS "u" (a)`, which `asNameParenthesis` covers.
-    if (lower === "_" && /\bas\s+$/i.test(text.slice(0, match.index))) continue;
+    if (lower === QUOTED_NAME && /\bas\s+$/i.test(text.slice(0, match.index))) continue;
     if (!SQL_KEYWORDS.has(lower) && !isSupportedFunction(lower) && !allowed.has(lower)) {
       return lower;
     }

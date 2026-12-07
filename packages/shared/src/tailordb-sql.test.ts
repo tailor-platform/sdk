@@ -46,6 +46,7 @@ describe("unsupportedSqlConstruct", () => {
     ['SELECT id FROM "User" ORDER BY name DESC NULLS LAST', UNSUPPORTED_SQL.nulls],
     ["NOW()", fn("now")],
     ["SELECT id FROM t WHERE name LIKE '%/*%' OR lower(name) LIKE '%*/%'", fn("lower")],
+    ['SELECT "lower"(name) FROM t', "a quoted name followed by `(`"],
     ["SELECT qty::float8 FROM t", UNSUPPORTED_SQL.cast],
     ["SELECT id FROM t WHERE grp IS DISTINCT FROM 'a'", UNSUPPORTED_SQL.isOther],
     ["SELECT id FROM t WHERE grp is not distinct from b", UNSUPPORTED_SQL.isOther],

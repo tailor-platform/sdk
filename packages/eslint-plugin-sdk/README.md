@@ -753,7 +753,8 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 - A row value such as `(a, b)`: `eb.refTuple()` and `eb.tuple()`, and in raw SQL a parenthesized list
   beside a comparison operator, or before `IN` or `NOT IN`, such as `("title", "id") > ($1, $2)`
 - In raw SQL only: a parenthesized `LIMIT` or `OFFSET`, `AS` and a name followed by `(`, such as the
-  column alias list in `AS "u" (a)`, and a `::` cast
+  column alias list in `AS "u" (a)`, a `::` cast, and a quoted name followed by `(`, such as
+  `"lower"(email)`
 
 It also looks for these in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
 or `@tailor-platform/sdk/kysely`, and reports the first one it finds. A value interpolated into the

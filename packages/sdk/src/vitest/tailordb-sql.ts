@@ -1,4 +1,5 @@
 import {
+  QUOTED_NAME,
   rejectedSqlText,
   unsupportedSqlMessage,
   unsupportedStatementConstruct,
@@ -66,8 +67,9 @@ export function assertTailordbAccepts(
   const rejected = unsupportedStatementConstruct(sql, options);
   if (rejected === null) return;
   const message = `${mock}: ${unsupportedSqlMessage(rejectedSqlText(rejected))}`;
-  // "_" stands for a quoted name followed by `(`, which is not a function name to allow.
-  if ("function" in rejected && rejected.function === "_") throw new Error(`${message}\n${sql}`);
+  if ("function" in rejected && rejected.function === QUOTED_NAME) {
+    throw new Error(`${message}\n${sql}`);
+  }
   const option =
     "function" in rejected
       ? `allowFunctions: ["${rejected.function}"]`

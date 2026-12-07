@@ -157,7 +157,7 @@ describe("createKyselyMock", () => {
       'createKyselyMock: TailorDB does not accept the `lower` function, so this query fails at runtime. If TailorDB has since started accepting it, pass `allowFunctions: ["lower"]` to createKyselyMock.',
     );
     await expect(sql`select "lower"("email") as "e" from "User"`.execute(mock.db)).rejects.toThrow(
-      /^createKyselyMock: TailorDB does not accept the `_` function, so this query fails at runtime\.\n/,
+      /^createKyselyMock: TailorDB does not accept a quoted name followed by `\(`, so this query fails at runtime\.\n/,
     );
     expect(mock.executedQueries).toEqual([]);
   });
