@@ -110,7 +110,6 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
                         at(state, "prev", table).$eq(true),
                         at(state, "records", table, "rec").$eq(false),
                         at(state, "prevStep").$ne("Script"),
-                        at(state, "tables", table, "here").$eq(true),
                       ]),
                       or(not(before.here), not(after.here)),
                     );
