@@ -353,6 +353,7 @@ describe("migration rollback model mutations", () => {
     "rollback-ignores-conflict",
     "rollback-never-restores",
     "rollback-keeps-dropped-records",
+    "rollback-empties-kept-records",
   ] as const)(
     "the replay sees a deploy machine that %s",
     { timeout: 180_000 },

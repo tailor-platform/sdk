@@ -120,16 +120,14 @@ function modelTraceOf(
   const scripted = new Set(states.flatMap((state) => (state.step === "Script" ? [state.idx] : [])));
   const modelStates = [start, ...states].map(modelStateOf);
   const rolledBack = modelStates.at(-1)!;
-  if (failedWrote !== undefined && rolledBack.step.tag === "RolledBack") {
-    const before = assertDefined(
-      history[rolledBack.step.value - 1],
-      "every migration has a schema",
-    );
+  const lastStep = rolledBack.step;
+  if (failedWrote !== undefined && lastStep.tag === "RolledBack") {
+    const before = assertDefined(history[lastStep.value - 1], "every migration has a schema");
     rolledBack.restrictedTables = new Set(
       [...rolledBack.tables]
         .filter(
           ([table, shape]) =>
-            (start.fresh && rolledBack.step.tag === "RolledBack" && rolledBack.step.value === 1) ||
+            (start.fresh && lastStep.value === 1) ||
             describeShapeOf(before.get(table)) !== describeShapeOf(shape),
         )
         .map(([table]) => table),

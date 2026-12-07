@@ -115,6 +115,7 @@ export const FAILURE_MUTATIONS = [
   "rollback-ignores-conflict",
   "rollback-never-restores",
   "rollback-keeps-dropped-records",
+  "rollback-empties-kept-records",
 ] as const;
 export type Mutation =
   | (typeof MUTATIONS)[number]
@@ -413,7 +414,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
             records:
               config.mutation === "rollback-keeps-dropped-records"
                 ? source
-                : carry(before, current, source, rolled),
+                : config.mutation === "rollback-empties-kept-records"
+                  ? dropWhere(
+                      carry(before, current, source, rolled),
+                      (table) => before[table]!.here,
+                    )
+                  : carry(before, current, source, rolled),
           },
         });
       }
