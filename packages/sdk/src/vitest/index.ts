@@ -104,6 +104,7 @@ export {
   type Unmigrated,
 } from "./pglite-kysely";
 export type { PGliteField } from "./pglite-temporal";
+export { stubVectorSimilarity } from "./pglite-vector-similarity";
 export {
   MigrationStepError,
   runMigrationSteps,

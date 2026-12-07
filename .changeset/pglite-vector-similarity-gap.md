@@ -1,5 +1,5 @@
 ---
-"@tailor-platform/sdk": patch
+"@tailor-platform/sdk": minor
 ---
 
-State in the testing guide that the PGlite schema script does not reproduce vector search: a query that orders by `vector_similarity(column, value)` fails on PGlite with `function vector_similarity(text, unknown) does not exist`, although TailorDB accepts it. The guide now recommends testing vector ranking with E2E tests, and shows a stand-in function that lets the rest of such code run locally without ranking rows as the platform does.
+Add `stubVectorSimilarity` to `@tailor-platform/sdk/vitest`: it creates a stand-in `vector_similarity` function on a PGlite instance, so code that orders rows by `vector_similarity(column, value)` runs in PGlite-backed tests, where it otherwise fails with `function vector_similarity(text, unknown) does not exist` although TailorDB accepts it. The stand-in returns the same score for every row, so it does not rank rows as the platform does. The testing guide now lists vector search among what the PGlite schema script does not reproduce, and recommends testing vector ranking with E2E tests.
