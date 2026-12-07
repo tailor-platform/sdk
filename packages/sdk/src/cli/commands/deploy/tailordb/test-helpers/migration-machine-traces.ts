@@ -148,6 +148,7 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
       runs: 1,
       steps: STEPS_PER_RUN,
       seed: seedOf(modelSeed, run),
+      shrink: false,
     });
     const trace = report.counterexample;
     if (report.status !== "broken" || !trace) continue;

@@ -1,6 +1,8 @@
+import { runMachine } from "@toiroakr/chisel/runtime";
 import { checkMachine } from "@toiroakr/chisel/verification";
 import { beforeAll, describe, expect, test } from "vitest";
 import {
+  buildDeployMachine,
   type DeployMachineConfig,
   keepsFields,
   keepsRecords,
@@ -77,6 +79,31 @@ describe("deploy flow machine", () => {
 
   test.each(RELAX_MUTATIONS)("%s leaves a script a shape it cannot use", (mutation) => {
     expect(failingRelaxPairs(mutation).failing).toBeGreaterThan(0);
+  });
+
+  test("a migration between two schemas that differ only in an absent table's drawn shape still runs its script", () => {
+    const flags = { fp: false, fr: false, fu: false, ex: false, ey: false };
+    const machine = buildDeployMachine({
+      tables: ["A"],
+      maxMigrations: 1,
+      maintenance: ["Off"],
+      slot: "pair",
+    });
+    const state = {
+      n: 1,
+      cp: 0,
+      maintenance: "Off",
+      step: "Start",
+      idx: 0,
+      restricted: false,
+      fresh: false,
+      tables: { A: { here: false, ...flags } },
+      records: { A: { rec: false, ...flags } },
+      h0: { A: { here: false, shape: "s00000" } },
+      h1: { A: { here: false, shape: "s00010" } },
+      opt1: false,
+    };
+    expect(runMachine(machine, state, "advance" as never).state).toMatchObject({ step: "Script" });
   });
 
   describe("one table with one migration", () => {
