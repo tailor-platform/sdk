@@ -1,15 +1,15 @@
-import { existsSync, rmSync } from "node:fs";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { applyAuthConnections, type planAuthConnections } from "./auth-connection";
 import { applySecretManager, type planSecretManager } from "./secret-manager";
 import { hashValue, loadSecretsState, type SecretsStateScope } from "./secrets-state";
 import type { Application } from "#/cli/services/application";
 
-const distDir = "/tmp/tailor-sdk-test-secrets-state-concurrency";
+const dist = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("#/cli/shared/dist-dir", () => ({
-  getDistDir: () => "/tmp/tailor-sdk-test-secrets-state-concurrency",
+  getDistDir: () => dist.dir,
 }));
 
 const stateScope = {
@@ -33,12 +33,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function removeStateDir(): void {
-  if (existsSync(distDir)) {
-    rmSync(distDir, { recursive: true });
-  }
 }
 
 function secretUpdate(secretName: string, value: string) {
@@ -82,10 +76,8 @@ function connectionPlanResult(updates: Array<ReturnType<typeof connectionUpdate>
 }
 
 describe("concurrent deploys to the same target", () => {
-  aroundEach(async (runTest) => {
-    removeStateDir();
-    await runTest();
-    removeStateDir();
+  beforeEach(() => {
+    dist.dir = tempDirForTest("tailor-sdk-test-secrets-state-concurrency-");
   });
 
   test("secret hash state matches the last remote write", async () => {

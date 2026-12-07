@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { createPatch, OMIT_HEADERS } from "diff";
 import * as path from "pathe";
 import { inc, major } from "semver";
@@ -35,12 +35,9 @@ describe.skipIf(codemods.length === 0)("next-major codemods on create-sdk templa
   let projectDir: string;
 
   aroundEach(async (runTest) => {
-    projectDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "create-sdk-template-"));
-    try {
-      await runTest();
-    } finally {
-      await fs.promises.rm(projectDir, { recursive: true, force: true });
-    }
+    using tmp = tempDir("create-sdk-template-");
+    projectDir = tmp.dir;
+    await runTest();
   });
 
   test.each(templateNames)("%s", async (template) => {

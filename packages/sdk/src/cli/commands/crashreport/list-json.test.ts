@@ -1,11 +1,11 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { parseCrashReportConfig } from "#/cli/crashreport/config";
 import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { listCommand } from "./list";
 import { crashReportCommand } from ".";
 

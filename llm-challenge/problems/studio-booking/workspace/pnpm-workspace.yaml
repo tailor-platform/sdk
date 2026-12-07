@@ -1,0 +1,9 @@
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+minimumReleaseAgeExclude:
+  - "@tailor-platform/*"
+
+allowBuilds:
+  "@swc/core": true
+  "@tailor-platform/sdk@file:tailor-platform-sdk.tgz": true
+  esbuild: true

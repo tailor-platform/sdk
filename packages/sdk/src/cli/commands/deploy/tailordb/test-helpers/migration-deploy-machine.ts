@@ -1,33 +1,10 @@
 // oxlint-disable typescript/no-non-null-assertion -- Every table name read comes from `config.tables`.
 import * as c from "@toiroakr/chisel/runtime";
 
-type Condition = ReturnType<c.TermOf<boolean>["$eq"]>;
-export type Truth = boolean | Condition;
-
-/** A part of the machine's state as an expression, whose fields are named at run time. */
-export interface StateNode {
-  $eq(other: boolean | number | string): Condition;
-  $ne(other: boolean | number | string): Condition;
-  $lt(other: number | StateNode): Condition;
-  $gt(other: number | StateNode): Condition;
-  $gte(other: number | StateNode): Condition;
-}
-
-/**
- * Read a state or command that chisel hands over as an expression.
- * @param term - The expression
- * @returns The same expression, typed by what the machine reads of it
- */
-export const asNode = (term: unknown) => term as StateNode;
-
-/**
- * Follow field names down a state expression.
- * @param node - The expression to start from
- * @param keys - The field names to follow, outermost first
- * @returns The expression of the field
- */
-export const at = (node: StateNode, ...keys: readonly string[]) =>
-  keys.reduce((here, key) => (here as unknown as Record<string, StateNode>)[key]!, node);
+export type Truth = c.Truth;
+export const { and, implies, at, or, not } = c;
+const { iff, ite } = c;
+const emit = (value: Truth) => c.choose(value, true, false);
 const FLOW_MUTATIONS = ["script-after-commit", "script-keeps-records", "fresh-ignored"] as const;
 
 /** What the machine's state and command are to the types: their fields are named at run time. */
@@ -47,43 +24,16 @@ export interface DeployMachineConfig {
   mutation?: Mutation;
 }
 
-const isConst = (value: Truth): value is boolean => typeof value === "boolean";
-
-const join =
-  (absorbing: boolean, op: "$and" | "$or") =>
-  (...values: Truth[]): Truth => {
-    const rest = values.filter((value) => value !== !absorbing);
-    if (rest.includes(absorbing)) return absorbing;
-    return rest.length === 0 ? !absorbing : (rest as Condition[]).reduce((a, b) => a[op](b));
-  };
-export const and = join(false, "$and");
-export const or = join(true, "$or");
-export const not = (value: Truth): Truth => (isConst(value) ? !value : value.$not());
-export const implies = (a: Truth, b: Truth): Truth => or(not(a), b);
-const iff = (a: Truth, b: Truth): Truth => and(implies(a, b), implies(b, a));
-const ite = (condition: Truth, yes: Truth, no: Truth): Truth =>
-  or(and(condition, yes), and(not(condition), no));
-const pick = <K extends string>(
-  when: Truth,
-  yes: Record<K, Truth>,
-  no: Record<K, Truth>,
-): Record<K, Truth> =>
-  Object.fromEntries(
-    (Object.keys(yes) as K[]).map((key) => [key, ite(when, yes[key], no[key])]),
-  ) as Record<K, Truth>;
-const emit = (value: Truth) => (isConst(value) ? value : c.choose(value, true, false));
-
 /** A shape as five booleans: field present, required, unique; enum value X, enum value Y. */
-export const SHAPE_KEYS = ["fp", "fr", "fu", "ex", "ey"] as const;
+const SHAPE_KEYS = ["fp", "fr", "fu", "ex", "ey"] as const;
 type ShapeKey = (typeof SHAPE_KEYS)[number];
 export type Shape = Record<ShapeKey, Truth>;
 export type Slot = Shape & { here: Truth };
 type Held = Shape & { rec: Truth };
 
-const readShape = (state: StateNode): Shape =>
-  Object.fromEntries(SHAPE_KEYS.map((key) => [key, at(state, key).$eq(true)])) as Shape;
-const mapShape = (f: (key: ShapeKey) => Truth): Shape =>
+export const mapShape = (f: (key: ShapeKey) => Truth): Shape =>
   Object.fromEntries(SHAPE_KEYS.map((key) => [key, f(key)])) as Shape;
+const readShape = (state: c.LooseTerm): Shape => mapShape((key) => at(state, key).$eq(true));
 
 const bits = (shape: Record<ShapeKey, boolean>) =>
   SHAPE_KEYS.map((key) => (shape[key] ? 1 : 0)).join("");
@@ -100,7 +50,7 @@ export const shapeName = (shape: Record<ShapeKey, boolean>) => `s${bits(shape)}`
 const SHAPE_NAMES = SHAPES.map(shapeName) as [string, ...string[]];
 const SLOT_NAMES = ["absent", ...SHAPE_NAMES] as [string, ...string[]];
 
-const shapeOfName = (name: StateNode): Shape =>
+const shapeOfName = (name: c.LooseTerm): Shape =>
   Object.fromEntries(
     SHAPE_KEYS.map((key) => [
       key,
@@ -108,7 +58,7 @@ const shapeOfName = (name: StateNode): Shape =>
     ]),
   ) as Shape;
 
-export const decodeSlot = (state: StateNode, slot: "enum" | "pair"): Slot =>
+export const decodeSlot = (state: c.LooseTerm, slot: "enum" | "pair"): Slot =>
   slot === "pair"
     ? { here: at(state, "here").$eq(true), ...shapeOfName(at(state, "shape")) }
     : { here: state.$ne("absent"), ...shapeOfName(state) };
@@ -183,7 +133,7 @@ export function scriptSlot(
   after: Slot,
 ): Slot {
   const kept = { ...relax(before, after), here: true };
-  return pick(not(after.here), before, pick(not(before.here), after, kept));
+  return ite(not(after.here), before, ite(not(before.here), after, kept));
 }
 
 /**
@@ -198,11 +148,11 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const slotMode = config.slot ?? "enum";
   const relax = makeRelax(config.mutation);
   const Bool = c.boolean();
-  const SlotSchema = c.object({ here: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
-  const HeldSchema = c.object({ rec: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
+  const flagged = (lead: "here" | "rec") =>
+    c.object({ [lead]: Bool, ...Object.fromEntries(SHAPE_KEYS.map((key) => [key, Bool])) });
   const byTable = <T>(of: (table: string) => T): Record<string, T> =>
     Object.fromEntries(TABLES.map((table) => [table, of(table)]));
-  const perTable = (schema: c.Schema<unknown>) => c.object(byTable(() => schema));
+  const perTable = (schema: c.Schema<unknown>) => c.fields(byTable(() => schema));
   const HistorySchema =
     slotMode === "pair"
       ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES) }))
@@ -214,7 +164,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     Array.from({ length: N }, (_, i) => [`opt${i + 1}`, Bool]),
   );
   const stateOf = (own: Record<string, c.Schema<unknown>>) =>
-    c.object({
+    c.fields({
       n: c.int().min(1).max(N),
       cp: c
         .int()
@@ -225,12 +175,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       idx: c.int().min(0).max(N),
       restricted: Bool,
       fresh: Bool,
-      tables: perTable(SlotSchema),
-      records: perTable(HeldSchema),
+      tables: perTable(flagged("here")),
+      records: perTable(flagged("rec")),
       ...historyFields,
       ...optionalFields,
       ...own,
-    }) as unknown as c.Schema<DeployState>;
+    });
   const StateSchema = stateOf(
     config.emptyRecords
       ? {
@@ -242,18 +192,15 @@ export function buildDeployMachine(config: DeployMachineConfig) {
 
   type Schema = Record<string, Slot>;
   type Records = Record<string, Held>;
-  const readSchema = (state: StateNode): Schema =>
+  const readFlagged = (lead: "here" | "rec", state: c.LooseTerm) =>
     byTable((table) => ({
-      here: at(state, table, "here").$eq(true),
+      [lead]: at(state, table, lead).$eq(true),
       ...readShape(at(state, table)),
     }));
-  const readHistory = (state: StateNode): Schema =>
+  const readSchema = (state: c.LooseTerm) => readFlagged("here", state) as Schema;
+  const readHistory = (state: c.LooseTerm): Schema =>
     byTable((table) => decodeSlot(at(state, table), slotMode));
-  const readRecords = (state: StateNode): Records =>
-    byTable((table) => ({
-      rec: at(state, table, "rec").$eq(true),
-      ...readShape(at(state, table)),
-    }));
+  const readRecords = (state: c.LooseTerm) => readFlagged("rec", state) as Records;
 
   const sameSchema = (before: Schema, after: Schema): Truth =>
     and(
@@ -277,21 +224,15 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const atCommit = (before: Schema, after: Schema): Schema =>
     byTable((table) => {
       const [b, a] = [before[table]!, after[table]!];
-      return { ...pick(a.here, a, b), here: or(b.here, a.here) };
+      return { ...ite(a.here, a, b), here: or(b.here, a.here) };
     });
   const carry = (before: Schema, current: Schema, held: Records, shown: Schema): Records =>
     byTable((table) => {
       const s = shown[table]!;
       const r = held[table]!;
       const rec = and(s.here, before[table]!.here, current[table]!.here, r.rec);
-      return {
-        rec,
-        fp: and(rec, s.fp, r.fp),
-        fr: and(rec, s.fp, r.fr),
-        fu: and(rec, s.fp, r.fu),
-        ex: and(rec, hasEnum(s), r.ex),
-        ey: and(rec, hasEnum(s), r.ey),
-      };
+      const scope = (key: ShapeKey) => (key === "ex" || key === "ey" ? hasEnum(s) : s.fp);
+      return { rec, ...mapShape((key) => and(rec, scope(key), r[key])) };
     });
 
   const dropWhere = (records: Records, lose: (table: string) => Truth): Records =>
@@ -301,7 +242,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       return { rec: and(r.rec, keep), ...mapShape((key) => and(r[key], keep)) };
     });
 
-  const update = (state: StateNode, command: StateNode) => {
+  const update = (state: c.LooseTerm, command: c.LooseTerm) => {
     const emptied = (table: string): Truth =>
       config.emptyRecords
         ? and(at(command, "op").$eq("empty"), at(command, "table").$eq(table))
@@ -324,7 +265,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       for (let i = N - 1; i >= 1; i--) {
         const selected: Truth = at(state, "n").$eq(i);
         const [chosen, rest] = [history[i]!, acc];
-        acc = byTable((table) => pick(selected, chosen[table]!, rest[table]!));
+        acc = byTable((table) => ite(selected, chosen[table]!, rest[table]!));
       }
       return acc;
     };
@@ -440,17 +381,10 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           }
         : {}),
     });
-    const next = branches
-      .toReversed()
-      .reduce<unknown>(
-        (otherwise, { when, next: after }) =>
-          when === false
-            ? otherwise
-            : when === true
-              ? stateAfter(after)
-              : c.choose(when, stateAfter(after), otherwise),
-        state,
-      );
+    const next = c.cond(
+      branches.map(({ when, next: after }) => [when, stateAfter(after)] as const),
+      state,
+    );
     return { state: next } as unknown as c.MachineCommand<DeployState, DeployCommand>;
   };
 
@@ -463,26 +397,27 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     ...(config.emptyRecords ? { prev: perTable(Bool), prevStep: literal("Start") } : {}),
   });
   const atCheckpoint = (
-    state: StateNode,
-    pick: (history: StateNode) => unknown,
+    state: c.LooseTerm,
+    pick: (history: c.LooseTerm) => unknown,
     none: unknown,
-  ): unknown => {
-    let acc = none;
-    for (let i = N - 1; i >= 0; i--) {
-      acc = c.choose(at(state, "cp").$eq(i), pick(at(state, `h${i}`)), acc);
-    }
-    return acc;
-  };
-  const viewOf = (slot: StateNode, flag: string) => {
+  ) =>
+    c.cond(
+      Array.from(
+        { length: N },
+        (_, i) => [at(state, "cp").$eq(i), pick(at(state, `h${i}`))] as const,
+      ),
+      none,
+    );
+  const viewOf = (slot: c.LooseTerm, flag: string) => {
     const decoded = decodeSlot(slot, slotMode);
     return Object.fromEntries([
       [flag, emit(decoded.here)],
       ...SHAPE_KEYS.map((key) => [key, emit(decoded[key])]),
     ]);
   };
-  const startsEmpty = (state: StateNode) =>
+  const startsEmpty = (state: c.LooseTerm) =>
     config.mutation === "fresh-ignored" ? at(state, "n").$lt(0) : at(state, "fresh").$eq(true);
-  const startingView = (flag: "here" | "rec") => (state: StateNode) => {
+  const startingView = (flag: "here" | "rec") => (state: c.LooseTerm) => {
     const none = byTable(() =>
       Object.fromEntries([flag, ...SHAPE_KEYS].map((key) => [key, false])),
     );
@@ -492,7 +427,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       atCheckpoint(state, (history) => byTable((table) => viewOf(at(history, table), flag)), none),
     );
   };
-  const derive: Record<string, (state: StateNode) => unknown> = {
+  const derive: Record<string, (state: c.LooseTerm) => unknown> = {
     tables: startingView("here"),
     records: startingView("rec"),
   };
@@ -510,16 +445,14 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       );
     derive.prevStep = () => "Start";
   }
-  const where = (state: StateNode) => {
-    const parts = [
+  const where = (state: c.LooseTerm) =>
+    and(
       at(state, "cp").$lt(at(state, "n")),
-      at(state, "fresh").$eq(false).$or(at(state, "cp").$eq(0)),
-    ];
-    for (let i = 1; i <= N; i++) {
-      parts.push(at(state, `opt${i}`).$eq(false).$or(at(state, "n").$gte(i)));
-    }
-    return parts.reduce((a, b) => a.$and(b));
-  };
+      or(at(state, "fresh").$eq(false), at(state, "cp").$eq(0)),
+      ...Array.from({ length: N }, (_, i) =>
+        or(at(state, `opt${i + 1}`).$eq(false), at(state, "n").$gte(i + 1)),
+      ),
+    );
 
   const command = (config.emptyRecords
     ? c.variants("op", {
@@ -532,11 +465,9 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     command,
     initialFrom: {
       schema: InitialSchema,
-      derive: Object.fromEntries(
-        Object.entries(derive).map(([key, from]) => [key, (drawn: unknown) => from(asNode(drawn))]),
-      ),
-      where: (drawn) => where(asNode(drawn)),
+      derive: Object.fromEntries(Object.entries(derive).map(([key, from]) => [key, from])),
+      where,
     },
-    update: (state, command) => update(asNode(state), asNode(command)),
+    update: (state, drawn) => update(state, drawn),
   });
 }

@@ -13,8 +13,8 @@ import tagTemplate from "./tag.workflow.yml";
 // Released template fingerprint: 0cb45314d8ea4ec5a87242ea222af3d33fd0eb4eaed6e48ee21dcb90702738e4
 const RELEASED_TEMPLATE_VERSION = 36;
 const TEMPLATE_CHANGED_SINCE_RELEASE = true;
-export const ACTIONS_SHA = "d4022ad9ea9d2b50f5c9c74dfa10a021960955f6";
-export const ACTIONS_VERSION = "v2.10.1";
+export const ACTIONS_SHA = "1be302caca016cdcbbc33beb3cd492300b8116e8";
+export const ACTIONS_VERSION = "v2.11.1";
 
 /** Template schema version, tracked per target in the lock file. */
 export const TEMPLATE_VERSION =

@@ -4,6 +4,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   FunctionErrorKind,
   FunctionExecution_Status,
@@ -25,7 +26,6 @@ import {
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { createRunId, functionRunResourceName } from "#/cli/shared/workflow-run-labels";
 import {
   composeExecutionErrorString,

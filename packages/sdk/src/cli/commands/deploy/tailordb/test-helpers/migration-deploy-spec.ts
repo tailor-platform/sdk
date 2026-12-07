@@ -1,7 +1,6 @@
 import { invariant, specifyMachine } from "@toiroakr/chisel/verification";
 import {
   and,
-  asNode,
   at,
   buildDeployMachine,
   decodeSlot,
@@ -9,17 +8,15 @@ import {
   implies,
   keepsFields,
   keepsRecords,
+  mapShape,
   not,
   or,
-  SHAPE_KEYS,
-  type Shape,
-  type StateNode,
   takesValues,
   type Truth,
 } from "./migration-deploy-machine";
+import type * as c from "@toiroakr/chisel/runtime";
 
-const readShape = (state: StateNode) =>
-  Object.fromEntries(SHAPE_KEYS.map((key) => [key, at(state, key).$eq(true)])) as Shape;
+const readShape = (state: c.LooseTerm) => mapShape((key) => at(state, key).$eq(true));
 const all = (values: readonly Truth[]) => and(...values);
 
 /**
@@ -33,9 +30,9 @@ const all = (values: readonly Truth[]) => and(...values);
 export function deploySpecification(config: DeployMachineConfig, symmetric = false) {
   const machine = buildDeployMachine(config);
   const slot = config.slot ?? "enum";
-  const inScript = (state: StateNode, i: number) =>
+  const inScript = (state: c.LooseTerm, i: number) =>
     and(at(state, "step").$eq("Script"), at(state, "idx").$eq(i));
-  const forEachScript = (state: StateNode, body: (i: number, table: string) => Truth) =>
+  const forEachScript = (state: c.LooseTerm, body: (i: number, table: string) => Truth) =>
     all(
       Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
         config.tables.map((table) => implies(inScript(state, i), body(i, table))),
@@ -59,7 +56,7 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
     ...(symmetry ? { symmetry } : {}),
     invariants: [
       invariant<unknown>("scriptReadsPreviousRecords", (term) => {
-        const state = asNode(term);
+        const state = at(term);
         return forEachScript(state, (i, table) => {
           const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
           const shown = at(state, "tables", table);
@@ -74,7 +71,7 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
         });
       }),
       invariant<unknown>("scriptWritesTargetRecords", (term) => {
-        const state = asNode(term);
+        const state = at(term);
         return forEachScript(state, (i, table) => {
           const target = decodeSlot(at(state, `h${i}`, table), slot);
           const shown = at(state, "tables", table);
@@ -85,7 +82,7 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
         });
       }),
       invariant<unknown>("freshWorkspaceStartsEmpty", (term) => {
-        const state = asNode(term);
+        const state = at(term);
         return implies(
           and(at(state, "fresh").$eq(true), at(state, "step").$eq("Start")),
           all(
@@ -101,7 +98,7 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
       ...(config.emptyRecords
         ? [
             invariant<unknown>("recordsVanishOnlyWithAScriptOrARecreate", (term) => {
-              const state = asNode(term);
+              const state = at(term);
               return all(
                 Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
                   config.tables.map((table) => {
@@ -124,7 +121,7 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
           ]
         : []),
       invariant<unknown>("tablesKeepRecords", (term) => {
-        const state = asNode(term);
+        const state = at(term);
         return all(
           config.tables.map((table) =>
             implies(

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
 import { linkSdk } from "#/cli/shared/test-helpers/consumer-project";
@@ -21,11 +22,9 @@ interface MapperProcess {
 }
 
 const started: ChildProcess[] = [];
-const projects: string[] = [];
 
 afterEach(() => {
   for (const child of started.splice(0)) child.kill();
-  for (const dir of projects.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
 function startMapper(): MapperProcess {
@@ -63,10 +62,7 @@ function startMapper(): MapperProcess {
 }
 
 function projectDir(): string {
-  const dir = fs.realpathSync(
-    fs.mkdtempSync(path.join(import.meta.dirname, ".sdk-content-mapper-process-")),
-  );
-  projects.push(dir);
+  const dir = tempDirForTest(".sdk-content-mapper-process-", { parent: import.meta.dirname });
   fs.writeFileSync(path.join(dir, "tsconfig.json"), "{}");
   return dir;
 }

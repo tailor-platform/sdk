@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { ensureConfigId, removeConfigId, warnMissingAppId } from "./config-id-injector";
 
 vi.mock("#/cli/shared/logger", async (importOriginal) => ({

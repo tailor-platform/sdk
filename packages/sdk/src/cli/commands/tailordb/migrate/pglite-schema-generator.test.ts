@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { generateSchemaDDL } from "#/utils/tailordb-ddl";
@@ -22,9 +23,6 @@ import {
 } from "./snapshot";
 import { createMockMigrationDiff } from "./test-helpers/migration-diff";
 import { snapshotField } from "./test-helpers/schema-fixtures";
-
-const TEST_BASE = path.join(__dirname, "__test_pglite_schema__");
-afterAll(() => fs.rmSync(TEST_BASE, { recursive: true, force: true }));
 
 function table(
   name: string,
@@ -617,9 +615,8 @@ describe("generateMigrationPgliteSchema", () => {
 });
 
 describe("writePgliteSchemaFile", () => {
-  const dir = path.join(TEST_BASE, `write-${process.pid}`);
-
   test("writes db.pglite.ts into the migration directory", async () => {
+    const dir = tempDirForTest(".pglite-schema-write-", { parent: import.meta.dirname });
     fs.mkdirSync(path.join(dir, formatMigrationNumber(1)), { recursive: true });
     const filePath = await writePgliteSchemaFile(snapshot(user), diff([]), dir, 1);
     expect(filePath).toBe(path.join(dir, formatMigrationNumber(1), DB_PGLITE_SCHEMA_FILE_NAME));
@@ -628,7 +625,6 @@ describe("writePgliteSchemaFile", () => {
 });
 
 describe("agreement with db.ts", { timeout: 30_000 }, () => {
-  const dir = path.join(TEST_BASE, `parity-${process.pid}`);
   const order = table("Order", {
     total: snapshotField("integer", { required: true }),
     memo: snapshotField("string"),
@@ -680,6 +676,7 @@ describe("agreement with db.ts", { timeout: 30_000 }, () => {
   const previous = snapshot(user, session);
 
   async function declaredTables(): Promise<Record<string, [column: string, type: string][]>> {
+    const dir = tempDirForTest(".pglite-schema-parity-", { parent: import.meta.dirname });
     fs.mkdirSync(path.join(dir, formatMigrationNumber(1)), { recursive: true });
     const dbTypes = fs.readFileSync(await writeDbTypesFile(previous, dir, 1, migration), "utf-8");
     return Object.fromEntries(

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
+import { makeTempDir, removeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { vi } from "vitest";
-import { makeTempDir } from "./temp-dir";
 
 /**
  * Points the OS temp directory at a symlink to a fresh real directory for the
@@ -26,7 +26,7 @@ export function symlinkedTmpdir(): Disposable & { readonly realDir: string } {
     [Symbol.dispose]() {
       vi.unstubAllEnvs();
       fs.unlinkSync(linkDir);
-      fs.rmSync(realDir, { recursive: true, force: true });
+      removeTempDir(realDir);
     },
   };
 }

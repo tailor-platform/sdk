@@ -1,11 +1,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
 import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import {
   runMigrationTest,
   testCommand,

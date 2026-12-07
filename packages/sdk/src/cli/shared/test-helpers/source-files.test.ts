@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { listSourceFiles } from "./source-files";
-import { tempDir } from "./temp-dir";
 
 describe("listSourceFiles", () => {
   test("lists non-test sources and skips the dot and __test_ trees other suites create", () => {

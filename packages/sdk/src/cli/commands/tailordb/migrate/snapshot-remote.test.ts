@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   TailorDBGQLPermission_Action,
   TailorDBGQLPermission_Permit,
@@ -7,7 +8,7 @@ import {
   type TailorDBType as ProtoTailorDBType,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
-import { describe, expect, test, aroundAll, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { buildTypeScripts } from "#/parser/service/tailordb/type-script";
 import {
   loadSnapshot,
@@ -22,21 +23,9 @@ import {
   type SchemaSnapshot,
 } from "./snapshot";
 import { generateTailorDBTypeManifestFromSnapshot } from "./snapshot-manifest";
-import { cleanupTestMigrationsBase } from "./test-helpers/snapshot-test";
-
-const TEST_MIGRATIONS_BASE = path.join(
-  __dirname,
-  "__test_migrations__",
-  path.basename(import.meta.filename),
-);
 
 describe("snapshot", () => {
   const namespace = "tailordb";
-
-  aroundAll(async (runSuite) => {
-    await runSuite();
-    cleanupTestMigrationsBase(TEST_MIGRATIONS_BASE);
-  });
 
   // ==========================================================================
   // compareRemoteWithSnapshot
@@ -1272,10 +1261,7 @@ describe("snapshot", () => {
       // user-authored form). compareRemoteWithSnapshot normalizes the snapshot
       // at entry so it becomes equivalent to a remote that has materialized
       // the platform-default scale of 6.
-      const testDir = path.join(
-        TEST_MIGRATIONS_BASE,
-        `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      );
+      const testDir = tempDirForTest(".snapshot-remote-", { parent: import.meta.dirname });
       const snapshotPath = path.join(testDir, "decimal-default", SCHEMA_FILE_NAME);
       fs.mkdirSync(path.dirname(snapshotPath), { recursive: true });
       fs.writeFileSync(

@@ -4,23 +4,21 @@ import { builtSdkDiagnostics } from "#/cli/shared/test-helpers/consumer-project"
 const documentedReads = `
 import { createResolver, db, t, type TailorPrincipal } from "@tailor-platform/sdk";
 
+const ADMIN_ROLE_ID = "00000000-0000-4000-8000-000000000001";
+
 export const resolver = createResolver({
-  name: "attributeIds",
+  name: "isAdmin",
   operation: "query",
-  output: t.string(),
+  output: t.bool(),
   body: (context) => {
-    if (context.caller?.type === "machine_user") {
-      const [organizationId, teamId] = context.caller.attributeList;
-      return organizationId ?? teamId ?? "";
-    }
-    return "";
+    const isAdmin = context.caller?.attributeList.includes(ADMIN_ROLE_ID) ?? false;
+    return isAdmin;
   },
 });
 
 export const member = db.table("Member", {
-  organizationId: db.uuid({ optional: true }).hooks({
-    create: ({ invoker }) =>
-      invoker?.type === "machine_user" ? (invoker.attributeList[0] ?? null) : null,
+  createdByAdmin: db.bool({ optional: true }).hooks({
+    create: ({ invoker }) => invoker?.attributeList.includes(ADMIN_ROLE_ID) ?? false,
   }),
 });
 

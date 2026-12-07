@@ -1,4 +1,4 @@
-import { tempDir } from "./temp-dir";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 
 /**
  * Creates a temporary directory with {@link tempDir} and switches the

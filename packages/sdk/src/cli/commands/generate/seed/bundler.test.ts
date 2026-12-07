@@ -1,7 +1,7 @@
-import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
-import { afterAll, afterEach, aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { afterEach, aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
 import { bundleSeedDumpScript, bundleSeedScript } from "./bundler";
 import type * as pkgTypes from "pkg-types";
@@ -12,8 +12,6 @@ vi.mock("pkg-types", async (importOriginal) => {
   const original = await importOriginal<PkgTypesModule>();
   return { ...original, resolveTSConfig: vi.fn(async () => undefined) };
 });
-
-const TEST_BUNDLER_BASE = path.join(__dirname, "__test_bundler__");
 
 type SeedInput = {
   data: Record<string, Record<string, unknown>[]>;
@@ -67,18 +65,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-afterAll(() => {
-  fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
-});
-
 describe("seed-bundler", () => {
   aroundEach(async (runTest) => {
     // Set TAILOR_BUILD_OUTPUT_DIR to test directory so bundled output goes into test directory
-    const testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    const testDir = tempDirForTest(".seed-bundler-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -86,11 +76,6 @@ describe("seed-bundler", () => {
   aroundAll(async (runSuite) => {
     await runSuite();
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-    try {
-      fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
   });
 
   describe("bundleSeedScript", () => {
@@ -119,8 +104,7 @@ describe("seed-bundler", () => {
     });
 
     test("resolves the tsconfig from the provided project directory", async () => {
-      const projectDir = path.join(TEST_BUNDLER_BASE, "project");
-      fs.mkdirSync(projectDir, { recursive: true });
+      const projectDir = tempDirForTest(".seed-bundler-project-", { parent: import.meta.dirname });
       vi.mocked(resolveTSConfig).mockClear();
 
       await bundleSeedScript("tailordb", ["User"], projectDir);
@@ -141,11 +125,7 @@ const loadMain = async (namespace: string, tableNames: string[]) => {
 
 describe("seed script upsert behavior", () => {
   aroundEach(async (runTest) => {
-    const testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `upsert-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    const testDir = tempDirForTest(".seed-bundler-upsert-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -574,11 +554,7 @@ describe("seed script transaction", () => {
   };
 
   aroundEach(async (runTest) => {
-    const testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `tx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    const testDir = tempDirForTest(".seed-bundler-tx-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -673,11 +649,7 @@ describe("seed dump script behavior", () => {
   };
 
   aroundEach(async (runTest) => {
-    const testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `dump-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    const testDir = tempDirForTest(".seed-bundler-dump-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });

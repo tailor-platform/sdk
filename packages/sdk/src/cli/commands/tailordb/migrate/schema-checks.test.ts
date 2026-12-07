@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import {
   computeSourceScriptHash,
   extractSourceScriptHash,

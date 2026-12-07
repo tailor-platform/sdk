@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
 import { isCLIError } from "#/cli/shared/errors";
 import { logger } from "#/cli/shared/logger";
@@ -11,10 +12,12 @@ import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
 import { resetKeyringState } from "#/cli/shared/token-store";
 import { updateCommand } from "./update";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-user-update-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -67,12 +70,10 @@ function errorCode(result: Awaited<ReturnType<typeof runUpdate>>) {
   return isCLIError(error) ? error.code : String(error);
 }
 
-beforeAll(() => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
-});
-
-afterAll(() => {
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("tailor-user-update-");
+  xdg.dir = tmp.dir;
+  await runSuite();
 });
 
 describe("user update", () => {
@@ -91,7 +92,7 @@ describe("user update", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 

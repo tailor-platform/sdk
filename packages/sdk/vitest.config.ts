@@ -59,7 +59,6 @@ const windowsTestIncludes = [
   "src/cli/shared/plugin.test.ts",
   "src/cli/shared/shell-quote.test.ts",
   "src/cli/shared/test-helpers/temp-cwd.test.ts",
-  "src/cli/shared/test-helpers/temp-dir.test.ts",
 ];
 
 const missingWindowsTests = windowsTestIncludes.filter(

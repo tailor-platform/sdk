@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { defineCommand, runCommand } from "@tailor-platform/sdk/cli";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
 import { setupSubCommands } from "./commands";
@@ -12,17 +13,15 @@ const setupCommand = defineCommand({
 });
 
 describe("setupRenovate", () => {
-  const testDir = path.join(
-    "/tmp",
-    `setup-renovate-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
-  const outsideDir = `${testDir}-outside`;
+  let testDir: string;
+  let outsideDir: string;
 
   aroundEach(async (runTest) => {
-    fs.mkdirSync(testDir, { recursive: true });
+    using tmp = tempDir("setup-renovate-");
+    testDir = path.join(tmp.dir, "repo");
+    outsideDir = path.join(tmp.dir, "outside");
+    fs.mkdirSync(testDir);
     await runTest();
-    fs.rmSync(testDir, { recursive: true, force: true });
-    fs.rmSync(outsideDir, { recursive: true, force: true });
   });
 
   test("generates a minimal root config extending the shared preset", async () => {

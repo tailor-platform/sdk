@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { createShellHandler, type Accounts, type Tab } from "./shell-handler";
@@ -380,7 +380,7 @@ describe("createShellHandler", () => {
   });
 
   test("serves the built client for everything outside /api and /plugins", async () => {
-    const clientDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-studio-client-"));
+    const clientDir = tempDirForTest("tailor-studio-client-");
     fs.writeFileSync(path.join(clientDir, "index.html"), "<html>client</html>");
     const handler = createShellHandler({
       tabs: [],
@@ -390,7 +390,6 @@ describe("createShellHandler", () => {
       clientDir,
     });
     expect(await (await get(handler, "/erd")).text()).toBe("<html>client</html>");
-    fs.rmSync(clientDir, { recursive: true });
   });
 
   test("reports a throwing plugin handler through onError", async () => {

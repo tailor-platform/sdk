@@ -1,11 +1,11 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initOperatorClient } from "#/cli/shared/client";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
 import { runMigrationTest } from "./test";
 import {
