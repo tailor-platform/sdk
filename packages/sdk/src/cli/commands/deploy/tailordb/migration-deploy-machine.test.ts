@@ -1,20 +1,22 @@
 import { checkMachine } from "@toiroakr/chisel/verification";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import {
   type DeployMachineConfig,
   keepsFields,
   keepsRecords,
-  makeRelax,
   type MaintenanceMode,
-  EMPTYING_MUTATIONS,
-  type Mutation,
-  MUTATIONS,
-  RELAX_MUTATIONS,
   scriptSlot,
   SHAPES,
   shapeName,
   takesValues,
 } from "./test-helpers/migration-deploy-machine";
+import {
+  DEPLOY_MUTANTS,
+  EMPTYING_MUTANTS,
+  makeRelax,
+  RELAX_MUTATIONS,
+  type RelaxMutation,
+} from "./test-helpers/migration-deploy-mutants";
 import { deploySpecification } from "./test-helpers/migration-deploy-spec";
 
 const MODES: readonly MaintenanceMode[] = ["DuringMigrations", "DuringDeploy", "Off"];
@@ -29,7 +31,7 @@ const SLOTS = [ABSENT, ...SHAPES.map((shape) => ({ here: true, ...shape }))];
  * @param mutation - A change to the relaxed shape, or none
  * @returns How many of the pairs fail, and the first failing pair
  */
-function failingRelaxPairs(mutation?: Mutation) {
+function failingRelaxPairs(mutation?: RelaxMutation) {
   const relax = makeRelax(mutation);
   let failing = 0;
   let first = "";
@@ -50,9 +52,18 @@ function failingRelaxPairs(mutation?: Mutation) {
 function check(config: DeployMachineConfig, options: Parameters<typeof checkMachine>[1] = {}) {
   const report = checkMachine(deploySpecification(config), {
     maxStates: 10_000_000,
+    mutants: DEPLOY_MUTANTS,
     ...options,
   });
-  return { status: report.status, states: report.states, reason: report.counterexample?.reason };
+  return {
+    status: report.status,
+    mutants: Object.fromEntries(
+      (report.mutants ?? []).map((item) => [item.description, item.status]),
+    ),
+    reasons: Object.fromEntries(
+      (report.mutants ?? []).map((item) => [item.description, item.reason ?? ""]),
+    ),
+  };
 }
 
 const SMALL: DeployMachineConfig = { tables: ["A"], maxMigrations: 1, maintenance: MODES };
@@ -74,61 +85,67 @@ describe("deploy flow machine", () => {
     expect(failingRelaxPairs(mutation).failing).toBeGreaterThan(0);
   });
 
-  test("one table with one migration keeps every invariant in every reachable state", () => {
-    expect(check(SMALL).status).toBe("held");
+  describe("one table with one migration", () => {
+    let result: ReturnType<typeof check>;
+    beforeAll(() => {
+      result = check(SMALL);
+    }, 120_000);
+
+    test("keeps every invariant in every reachable state", () => {
+      expect(result.status).toBe("held");
+    });
+
+    test.each(Object.keys(DEPLOY_MUTANTS))("%s breaks an invariant", (name) => {
+      expect(result.mutants[name]).toBe("killed");
+    });
   });
 
-  test.each(MUTATIONS)("%s breaks an invariant of one table with one migration", (mutation) => {
-    expect(check({ ...SMALL, mutation }).status).toBe("broken");
+  describe("three tables with four migrations", () => {
+    let result: ReturnType<typeof check>;
+    beforeAll(() => {
+      result = check(FULL, SAMPLE);
+    }, 240_000);
+
+    test("keep every invariant on a sample of starts", () => {
+      expect(result.status).not.toBe("broken");
+    });
+
+    test.each(Object.keys(DEPLOY_MUTANTS))(
+      "%s breaks an invariant on a sample of starts",
+      (name) => {
+        expect(result.mutants[name]).toBe("killed");
+      },
+    );
   });
 
-  test(
-    "three tables with four migrations keep every invariant on a sample of starts",
-    { timeout: 120_000 },
-    () => {
-      expect(check(FULL, SAMPLE).status).not.toBe("broken");
-    },
-  );
+  describe("a script that empties a table's records, with one table and one migration", () => {
+    let result: ReturnType<typeof check>;
+    beforeAll(() => {
+      result = check(EMPTYING_SMALL, { mutants: EMPTYING_MUTANTS });
+    }, 120_000);
 
-  test.each(MUTATIONS)(
-    "%s breaks an invariant on a sample of starts",
-    { timeout: 120_000 },
-    (mutation) => {
-      expect(check({ ...FULL, mutation }, SAMPLE).status).toBe("broken");
-    },
-  );
+    test("keeps every invariant", () => {
+      expect(result.status).toBe("held");
+    });
 
-  test(
-    "a script that empties a table's records keeps every invariant with one table and one migration",
-    { timeout: 120_000 },
-    () => {
-      expect(check(EMPTYING_SMALL).status).toBe("held");
-    },
-  );
+    test.each(Object.keys(EMPTYING_MUTANTS))("%s makes records vanish outside a script", (name) => {
+      expect(result.mutants[name]).toBe("killed");
+      expect(result.reasons[name]).toContain("recordsVanishOnlyWithAScriptOrARecreate");
+    });
+  });
 
-  test.each(EMPTYING_MUTATIONS)(
-    "%s makes records vanish outside a script with one table and one migration",
-    { timeout: 120_000 },
-    (mutation) => {
-      const report = check({ ...EMPTYING_SMALL, mutation });
-      expect(report.status).toBe("broken");
-      expect(report.reason).toContain("recordsVanishOnlyWithAScriptOrARecreate");
-    },
-  );
+  describe("a script that empties a table's records, on a sample of starts", () => {
+    let result: ReturnType<typeof check>;
+    beforeAll(() => {
+      result = check(EMPTYING_FULL, { ...SAMPLE, mutants: EMPTYING_MUTANTS });
+    }, 240_000);
 
-  test(
-    "a script that empties a table's records keeps every invariant on a sample of starts",
-    { timeout: 120_000 },
-    () => {
-      expect(check(EMPTYING_FULL, SAMPLE).status).not.toBe("broken");
-    },
-  );
+    test("keeps every invariant", () => {
+      expect(result.status).not.toBe("broken");
+    });
 
-  test.each(EMPTYING_MUTATIONS)(
-    "%s makes records vanish outside a script on a sample",
-    { timeout: 120_000 },
-    (mutation) => {
-      expect(check({ ...EMPTYING_FULL, mutation }, SAMPLE).status).toBe("broken");
-    },
-  );
+    test.each(Object.keys(EMPTYING_MUTANTS))("%s makes records vanish outside a script", (name) => {
+      expect(result.mutants[name]).toBe("killed");
+    });
+  });
 });
