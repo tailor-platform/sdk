@@ -1,5 +1,11 @@
 # @tailor-platform/create-sdk
 
+## 2.54.0
+
+### Patch Changes
+
+- [#3459](https://github.com/tailor-platform/sdk/pull/3459) [`15db712`](https://github.com/tailor-platform/sdk/commit/15db712d26d7b4925781ea07f2c51294769826f4) Thanks [@dqn](https://github.com/dqn)! - The Getting Started sections of the `executor`, `generators`, `resolver`, `static-web-site`, `tailordb`, and `workflow` template READMEs now run the deploy script with `pnpm run deploy`. On pnpm 10 and some later releases, or with an option such as `--workspace-id`, `pnpm deploy` runs pnpm's own `deploy` command and fails without deploying; in a project already created from one of these templates, run `pnpm run deploy`.
+
 ## 2.53.0
 
 ### Minor Changes

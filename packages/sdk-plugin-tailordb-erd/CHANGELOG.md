@@ -1,5 +1,13 @@
 # @tailor-platform/sdk-tailordb-erd-plugin
 
+## 0.7.1
+
+### Patch Changes
+
+- [#3489](https://github.com/tailor-platform/sdk/pull/3489) [`8ef505c`](https://github.com/tailor-platform/sdk/commit/8ef505c6aefd29c4c60342f2b1f5cce912c838e9) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.7.9
+- Updated dependencies [[`a3fab99`](https://github.com/tailor-platform/sdk/commit/a3fab99a9f40b9f0eaba9505076fca7028902b7c), [`95b3d0f`](https://github.com/tailor-platform/sdk/commit/95b3d0f4284b27d81c8662b0273794c978340d41), [`230e062`](https://github.com/tailor-platform/sdk/commit/230e0629eaf3ea97782de0fb9323ba790ebcde9b), [`634b894`](https://github.com/tailor-platform/sdk/commit/634b8940bbc305607993eb919c3441e32c094c9d), [`dd0848b`](https://github.com/tailor-platform/sdk/commit/dd0848b1477a4e90ea1be1ce50ebbdb642e56b31), [`fd2f239`](https://github.com/tailor-platform/sdk/commit/fd2f2394013993343366d154922ced4a9fdf4207), [`e52bde9`](https://github.com/tailor-platform/sdk/commit/e52bde9411b5351c0685c450a51c843717aa3427), [`b47ecbb`](https://github.com/tailor-platform/sdk/commit/b47ecbb1c7c95e0fd6a7483428218e47e22f4414), [`3ab4458`](https://github.com/tailor-platform/sdk/commit/3ab445891e1dc08ae8d169dc886b4d076efd4165), [`ecf1174`](https://github.com/tailor-platform/sdk/commit/ecf11743f7b3a882a9ccaa5cccdc658f18a7610f), [`afb3f9a`](https://github.com/tailor-platform/sdk/commit/afb3f9a9fd4920ad9bf6739ff7366376c0b3ae49), [`f850ced`](https://github.com/tailor-platform/sdk/commit/f850ced2ee0b92b76ff5bc7ec9449c70670ea1aa), [`8ef505c`](https://github.com/tailor-platform/sdk/commit/8ef505c6aefd29c4c60342f2b1f5cce912c838e9), [`b4fe72b`](https://github.com/tailor-platform/sdk/commit/b4fe72b9902f77057ff2e1b76b306eefda156129), [`d787018`](https://github.com/tailor-platform/sdk/commit/d787018389bb29bf678c55efe47ecb84b59fe059), [`8aa9e16`](https://github.com/tailor-platform/sdk/commit/8aa9e1689358b8cfcae49f530159b537e95dd9f3), [`adafc86`](https://github.com/tailor-platform/sdk/commit/adafc86df7619fe12903ab7c72209ac5894aabcb), [`1298348`](https://github.com/tailor-platform/sdk/commit/1298348c2cb0777e5bbd6518041d54d90f14dd98)]:
+  - @tailor-platform/sdk@2.54.0
+
 ## 0.7.0
 
 ### Minor Changes
