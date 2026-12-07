@@ -3,7 +3,7 @@
  *
  * Each rendered file is written to a temp directory and audited with
  * `zizmor --offline`. The audit suites are skipped when the `zizmor` binary is
- * not on PATH (e.g. a machine that has not run `aqua i`).
+ * not on PATH (e.g. a machine that has not run `pnpm install`).
  */
 
 import { spawnSync } from "node:child_process";

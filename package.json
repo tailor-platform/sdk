@@ -59,7 +59,9 @@
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.11",
+    "buf": "aqua:bufbuild/buf@1.76.0",
     "eslint-plugin-zod": "5.4.0",
+    "ghalint": "aqua:suzuki-shunsuke/ghalint@1.6.0",
     "knip": "6.49.0",
     "lefthook": "2.2.4",
     "madge": "8.0.0",
@@ -68,10 +70,11 @@
     "pkg-pr-new": "0.0.95",
     "publint": "0.3.25",
     "tsx": "4.23.15",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "zizmor": "aqua:zizmorcore/zizmor@1.33.1"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
-  "packageManager": "pnpm@12.25.1"
+  "packageManager": "pnpm@12.26.0"
 }

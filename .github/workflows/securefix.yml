@@ -32,7 +32,6 @@ jobs:
     outputs:
       generate: ${{ steps.filter_generate.outputs.generate }}
       skills: ${{ steps.others.outputs.skills }}
-      aqua: ${{ steps.others.outputs.aqua }}
       renovate: ${{ steps.renovate.outputs.is-renovate }}
     steps:
       - name: Checkout PR head
@@ -48,7 +47,7 @@ jobs:
         with:
           filters: .github/path-filters/generate.yml
 
-      - name: Detect skills and aqua changes
+      - name: Detect skills changes
         id: others
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -56,10 +55,6 @@ jobs:
             skills:
               - packages/sdk/agent-skills/**
               - .github/scripts/sync-skills.sh
-              - .github/workflows/securefix.yml
-            aqua:
-              - aqua.yaml
-              - aqua-checksums.json
               - .github/workflows/securefix.yml
 
       - name: Detect Renovate pull request
@@ -77,7 +72,6 @@ jobs:
     if: >-
       needs.plan.outputs.generate == 'true' ||
       needs.plan.outputs.skills == 'true' ||
-      needs.plan.outputs.aqua == 'true' ||
       needs.plan.outputs.renovate == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -97,13 +91,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Install aqua
-        if: needs.plan.outputs.aqua == 'true'
-        uses: $/.github/actions/install-aqua
-
       - name: Install deps
         if: needs.plan.outputs.generate == 'true' || needs.plan.outputs.renovate == 'true'
         uses: $/.github/actions/install-deps
+        env:
+          PNPM_CONFIG_FROZEN_LOCKFILE: ${{ needs.plan.outputs.renovate == 'true' && 'false' || 'true' }}
 
       - name: Generate code
         if: needs.plan.outputs.generate == 'true'
@@ -155,12 +147,6 @@ jobs:
       - name: Sync skills to root
         if: needs.plan.outputs.skills == 'true'
         run: bash .github/scripts/sync-skills.sh
-
-      - name: Update aqua-checksums.json
-        if: needs.plan.outputs.aqua == 'true'
-        env:
-          AQUA_GITHUB_TOKEN: ${{ github.token }}
-        run: aqua update-checksum -deep -prune
 
       - name: Check for existing changeset
         if: needs.plan.outputs.renovate == 'true'
@@ -293,7 +279,7 @@ jobs:
 
   push:
     name: Push fixed files
-    needs: regenerate
+    needs: [plan, regenerate]
     if: needs.regenerate.outputs.changed == 'true'
     runs-on: ubuntu-slim
     timeout-minutes: 10
@@ -316,13 +302,20 @@ jobs:
       # untrusted input. Lint and format fixes may rewrite any source file, so
       # the check is a denylist of what could change how CI or installs behave
       # (workflows, hooks, package manager and tool settings, manifests), plus
-      # the two files other than sources that the fixes write. Only plain
+      # the files other than sources that the fixes write: the changeset, and
+      # for a Renovate pull request the lockfile, which a bump of a tool pinned
+      # in package.json leaves stale. Only plain
       # file additions and edits are accepted: no symlinks, no new executables.
       - name: Check the patch
+        env:
+          IS_RENOVATE: ${{ needs.plan.outputs.renovate }}
         run: |
           set -euo pipefail
-          allowed='^(\.changeset/renovate-[0-9]+\.md|aqua-checksums\.json)$'
-          denied='^(\.github|\.claude|\.agents|\.husky|\.changeset|\.vscode|\.devcontainer)/|^(lefthook(-local)?\.yml|renovate\.json|aqua\.yaml|pnpm-lock\.yaml|\.gitattributes|\.gitignore|\.gitmodules|\.mcp\.json|\.nvmrc|\.node-version|\.tool-versions|CLAUDE\.md|AGENTS\.md|\.pnpmfile\..*|\.oxfmtrc.*|\.oxlintrc.*)$|(^|/)(package\.json|\.npmrc|pnpm-workspace\.yaml|\.pnpmfile\.[cm]?js|CLAUDE\.md|AGENTS\.md|tsconfig[^/]*\.json)$'
+          allowed='^\.changeset/renovate-[0-9]+\.md$'
+          if [ "$IS_RENOVATE" = "true" ]; then
+            allowed='^(\.changeset/renovate-[0-9]+\.md|pnpm-lock\.yaml)$'
+          fi
+          denied='^(\.github|\.claude|\.agents|\.husky|\.changeset|\.vscode|\.devcontainer)/|^(lefthook(-local)?\.yml|renovate\.json|pnpm-lock\.yaml|\.gitattributes|\.gitignore|\.gitmodules|\.mcp\.json|\.nvmrc|\.node-version|\.tool-versions|CLAUDE\.md|AGENTS\.md|\.pnpmfile\..*|\.oxfmtrc.*|\.oxlintrc.*)$|(^|/)(package\.json|\.npmrc|pnpm-workspace\.yaml|\.pnpmfile\.[cm]?js|CLAUDE\.md|AGENTS\.md|tsconfig[^/]*\.json)$'
           git apply --index "$RUNNER_TEMP/patch/regenerated.patch"
           git diff --cached --raw -z --no-renames > "$RUNNER_TEMP/changes.raw"
           bad=0

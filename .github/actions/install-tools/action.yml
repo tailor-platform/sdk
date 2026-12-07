@@ -1,0 +1,26 @@
+name: Install tools
+description: Install the root-level CLI tools (ghalint, zizmor, buf) without building the workspace
+
+inputs:
+  node-version:
+    description: "Node.js major version to install"
+    required: false
+    default: "24"
+
+runs:
+  using: composite
+  steps:
+    - name: Install pnpm + Node.js
+      uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      with:
+        runtime: node@${{ inputs.node-version }}
+        cache: true
+        install: false
+
+    - name: Disable global virtual store in CI
+      run: echo "PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=false" >> "$GITHUB_ENV"
+      shell: bash
+
+    - name: Install root dependencies
+      run: pnpm install --filter .
+      shell: bash

@@ -7,172 +7,172 @@ importers:
     configDependencies: {}
     packageManagerDependencies:
       pnpm:
-        specifier: 12.25.1
-        version: 12.25.1
+        specifier: 12.26.0
+        version: 12.26.0
 
 packages:
 
-  '@pnpm/exe.android-arm64@12.25.1':
-    resolution: {integrity: sha512-QHXIyWMsuntq05xq9twYS6upQZS2TYeJIfmBWDFw1Xyi8XQxiaD06DSTWwZYjR38GwOP/dveeMC2jk2Y68IAAg==}
+  '@pnpm/exe.android-arm64@12.26.0':
+    resolution: {integrity: sha512-OY1jWzRb3IfN1Z5+IyILgc9LW7M0z5PGGnqrSS3g5f28Eu1g1eKEVlS8wtBfpn4isxtmmYD8xCIfwXZNpdvsbw==}
     cpu: [arm64]
     os: [android]
 
-  '@pnpm/exe.android-x64@12.25.1':
-    resolution: {integrity: sha512-bOJZTzi5c0MrI8xn6qU+0QzYu3gHMUtwLxb8ZRzuk/by7u6XhGXpn+gfppw7BF3te+rxpqK/mSR2PXb40d/7kg==}
+  '@pnpm/exe.android-x64@12.26.0':
+    resolution: {integrity: sha512-RisG0x6N4iJ0GQ+48BjY83F9vrySNTOzVxvh0r5WMpDZZwvCVLVXYNvuiy/kbLT6Qdeyc6P2JWgWr6wFshY94Q==}
     cpu: [x64]
     os: [android]
 
-  '@pnpm/exe.darwin-arm64@12.25.1':
-    resolution: {integrity: sha512-NXG2kaXA7ui3T7aznhAmG8AwWZ/BmKkxqT9DIIQJ0jU1jLKkRhGce1gbyJ+RAeGKx0HcRHAJbRi38lcHgpCteA==}
+  '@pnpm/exe.darwin-arm64@12.26.0':
+    resolution: {integrity: sha512-pk0zRMEYZUf63PSn9sc9IQ8tLixHRpAGem34qyKAYtTKELcbufQ2X271MlS6EJbGiciFC21Wea3h3wWBra1vHQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@pnpm/exe.darwin-x64@12.25.1':
-    resolution: {integrity: sha512-cDnnUeocsg6ESvgjxTs9az5SUt9MEaINaMKGzAEqrfFMCRvaYgkC+0Ct7eYb/41i9WYPvd9DFv8H29LHECwcVA==}
+  '@pnpm/exe.darwin-x64@12.26.0':
+    resolution: {integrity: sha512-anyxq5Ew6iNpXYu2h+jW5WeZMPX/kv7TbHLm9k4rnRIb50MNJJfmaoTEKAdDUrO+ny9I2aF5pN/05RuzWPhdbQ==}
     cpu: [x64]
     os: [darwin]
 
-  '@pnpm/exe.freebsd-x64@12.25.1':
-    resolution: {integrity: sha512-LEDM+BE5BdYEetfEHKSD9f5IhOWmMAHix9bMqhds6dn3cMICNQeJZQaoimwUDeVVAR8yMtvaDwRZGuWXOq5gJw==}
+  '@pnpm/exe.freebsd-x64@12.26.0':
+    resolution: {integrity: sha512-IY70n6CTJv3Dv/pez7irOjAFaWWe+vzKqVbiPRnpEGCheIMwc/58as+jnYeRKlCqmyTncTaVRMhXj/JSUvhJFA==}
     cpu: [x64]
     os: [freebsd]
 
-  '@pnpm/exe.linux-arm64-musl@12.25.1':
-    resolution: {integrity: sha512-LtURUp1sJoS0ENQtKLk+oTI7oSlcEDHl3SOxxS8AUD/FTmP1AM1htwYwxi+91J+MTinOYqcUFrgb1f87Zn1Vfw==}
+  '@pnpm/exe.linux-arm64-musl@12.26.0':
+    resolution: {integrity: sha512-46GKcquLpXDdeE3SwEf9yg76fETb6EdA0k62+nGvJZTS4gzpSGn9Bkf956KusALiJvD+NFhyRn9dE5U+xH0XyA==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@pnpm/exe.linux-arm64@12.25.1':
-    resolution: {integrity: sha512-55Ni6+zebnL2zdvKq23tZCEWbtPSMKeQ1MwJAwqDqS/VjD/Z6hT0BlJSTFvHKUgrWOBxnH501iTIyQgLVD+Cfw==}
+  '@pnpm/exe.linux-arm64@12.26.0':
+    resolution: {integrity: sha512-UrKGXpcTmvm7S8nEMCcJk0nRq/GtuJU+bhYaXtjQ/9nKT9HEINmMLEZJeli9wfgfgr+cWP1hv4SPhgZAOERX/w==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@pnpm/exe.linux-loong64@12.25.1':
-    resolution: {integrity: sha512-52Fzal3IdcqsJ1kChNZC00JoFcwA9tDem/qTuZxpeJcc0KTALXTI5U/LbVF1+OXBfn72ADjS0Hxewkng7Q1iBA==}
+  '@pnpm/exe.linux-loong64@12.26.0':
+    resolution: {integrity: sha512-88idddQ+WUIjGX6ypUqci9ZQuDtDGkEyn76FiCYv1p1gtDj5IpuVDYahmOd2cUwyyXZFXs/UklpTjE4fOPLTTA==}
     cpu: [loong64]
     os: [linux]
     libc: [glibc]
 
-  '@pnpm/exe.linux-ppc64@12.25.1':
-    resolution: {integrity: sha512-x3b9VQyrmHi1IIejDGqZWrdmgbtTV/qgE3Sca0NVYmY6gT1cAvkKFq6tQvHJEgeEdny7hGKl+1sk6YkKRs1Sfg==}
+  '@pnpm/exe.linux-ppc64@12.26.0':
+    resolution: {integrity: sha512-viCV1LiKWKRKG0OXJV0Sgw6kQ5mm2LpAb2oymCSOP6ASM/AY8yBNYCQP9m9kToI7ajhxRNxqG3YZpuSuxs9/3A==}
     cpu: [ppc64]
     os: [linux]
     libc: [glibc]
 
-  '@pnpm/exe.linux-riscv64@12.25.1':
-    resolution: {integrity: sha512-lPQ5PjYog/N07VsOBEZr661GgZ7y39wQLRCviHcL4RfpMBpe4XeJKK3W7YKl9NJz6+5/nzMYYfTcvZPFLWuMvA==}
+  '@pnpm/exe.linux-riscv64@12.26.0':
+    resolution: {integrity: sha512-8t9RG7Hratl//OFCTYSsRWhykfnlMt+yYmpyr9waaZE9rl9YEJjjn4/OH+H3QxkhrAMfJI0DFdw1yWTXQ3CUfw==}
     cpu: [riscv64]
     os: [linux]
     libc: [glibc]
 
-  '@pnpm/exe.linux-s390x@12.25.1':
-    resolution: {integrity: sha512-5kdJeOXns1O/PYqdR2Zk/0ci/0mCz1LhaJDIA6NiqNdgFxwCC6ufRTBiu9u4FB/F2MWBLPDtyHxwzpcbBFCP9Q==}
+  '@pnpm/exe.linux-s390x@12.26.0':
+    resolution: {integrity: sha512-dnYk5INg16EfkVIP8+SxznEFmtvAHeZZ/bZauUMKUTicSqzq+9gaNZerNaqMImgcn7RwLRQBgq+YO9mWEDTeSw==}
     cpu: [s390x]
     os: [linux]
     libc: [glibc]
 
-  '@pnpm/exe.linux-x64-musl@12.25.1':
-    resolution: {integrity: sha512-GRsFj54bSmdhceZwrA+zReMfGJw6X6qpC4pJh6iLaUcy3p0fG7A7Zqr70AKmtzvW1Zm2VGkeeIzja6QSkN09Vw==}
+  '@pnpm/exe.linux-x64-musl@12.26.0':
+    resolution: {integrity: sha512-erYpcj7GU3NU7++XkszdcCmYSXfED7GqyNJB5Rsfy1vdkO3r82GnAbATibVNITHeLIeJWqcw2Ayf3G2QEiTJKg==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@pnpm/exe.linux-x64@12.25.1':
-    resolution: {integrity: sha512-Db2T6CtSNO8hjG6FISkOaZ2PW/OpynoXcT+jWEh44xDgSBt68rgbjGIbzjXSKJ+vH2mkoUxaUZCcLLusBVqelw==}
+  '@pnpm/exe.linux-x64@12.26.0':
+    resolution: {integrity: sha512-MZiMSTkC8buH3EGfkDootc2WvE/5tUzXhrM6hVcCgDWS7WbU7AefjLAp7hEjBw74E88JXglp7d+A0BSbRt91yA==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@pnpm/exe.netbsd-x64@12.25.1':
-    resolution: {integrity: sha512-2hU5yNM/C8FT5eqbrNzB+0yGw/SS3oMJ1afk8pXEDsGU4vWdiiWxSqQ0kM8GHIvCDa/qRyw9ns98XWu5KZxxiA==}
+  '@pnpm/exe.netbsd-x64@12.26.0':
+    resolution: {integrity: sha512-ujMZzueds7rfEMDbvexTaLpFTLBdU01H79yMN28RXfnyLb9rDe8uMGLq2QsvuCfFBL21riaEdK7Yolv93/y5aQ==}
     cpu: [x64]
     os: [netbsd]
 
-  '@pnpm/exe.win32-arm64@12.25.1':
-    resolution: {integrity: sha512-v7YduE+TgEid1AiIThVBmYBnF0dj6vtk3ymcCkcM5FvanAM8MXoZhSiQYayQruh8xDwTXf5n8Zgn1OOi8WtqDg==}
+  '@pnpm/exe.win32-arm64@12.26.0':
+    resolution: {integrity: sha512-CeNctRVkKRRVGGwJ3Nb9hoyh0P/+ULMBmLsfXUw6AE17hEH0kVSiwdbnZqgy7G0EhYmEuIRAEIUnwRUSX377Vw==}
     cpu: [arm64]
     os: [win32]
 
-  '@pnpm/exe.win32-x64@12.25.1':
-    resolution: {integrity: sha512-cMfLsOE4zxSYBZYWyK1tr6BvCKVDyC81CnZg953t/6MEL592D8gk0eGdHQilEcd+yO+o6Ey1W9LLQdjl7pglsQ==}
+  '@pnpm/exe.win32-x64@12.26.0':
+    resolution: {integrity: sha512-p0x3aUOh+4BHLQvvE8DTpCzOYWe9tWdbiqtUwljCSfkXk/OeWTKDlCqzTd3rxAsZhDQkTIULWeMitJZqkWGt6g==}
     cpu: [x64]
     os: [win32]
 
-  pnpm@12.25.1:
-    resolution: {integrity: sha512-psZ31wNNPXmvE28z2zPNbUEz1z+lZaBr1kqPCW0lN92HoI1o4Y/zd3cf9RwY4uwxvgO0RnDrGeJBiQ6uOu0Bag==}
+  pnpm@12.26.0:
+    resolution: {integrity: sha512-W05eCOcD3LyL/gkedH0c9ws0Sdlto5E3sFDLSQTz6qTOPPnkX7CaMpCmTwPY6LNw+VuQ75qTf9APs5+DNINFqQ==}
     engines: {node: '>=18'}
     hasBin: true
 
 snapshots:
 
-  '@pnpm/exe.android-arm64@12.25.1':
+  '@pnpm/exe.android-arm64@12.26.0':
     optional: true
 
-  '@pnpm/exe.android-x64@12.25.1':
+  '@pnpm/exe.android-x64@12.26.0':
     optional: true
 
-  '@pnpm/exe.darwin-arm64@12.25.1':
+  '@pnpm/exe.darwin-arm64@12.26.0':
     optional: true
 
-  '@pnpm/exe.darwin-x64@12.25.1':
+  '@pnpm/exe.darwin-x64@12.26.0':
     optional: true
 
-  '@pnpm/exe.freebsd-x64@12.25.1':
+  '@pnpm/exe.freebsd-x64@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-arm64-musl@12.25.1':
+  '@pnpm/exe.linux-arm64-musl@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-arm64@12.25.1':
+  '@pnpm/exe.linux-arm64@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-loong64@12.25.1':
+  '@pnpm/exe.linux-loong64@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-ppc64@12.25.1':
+  '@pnpm/exe.linux-ppc64@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-riscv64@12.25.1':
+  '@pnpm/exe.linux-riscv64@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-s390x@12.25.1':
+  '@pnpm/exe.linux-s390x@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-x64-musl@12.25.1':
+  '@pnpm/exe.linux-x64-musl@12.26.0':
     optional: true
 
-  '@pnpm/exe.linux-x64@12.25.1':
+  '@pnpm/exe.linux-x64@12.26.0':
     optional: true
 
-  '@pnpm/exe.netbsd-x64@12.25.1':
+  '@pnpm/exe.netbsd-x64@12.26.0':
     optional: true
 
-  '@pnpm/exe.win32-arm64@12.25.1':
+  '@pnpm/exe.win32-arm64@12.26.0':
     optional: true
 
-  '@pnpm/exe.win32-x64@12.25.1':
+  '@pnpm/exe.win32-x64@12.26.0':
     optional: true
 
-  pnpm@12.25.1:
+  pnpm@12.26.0:
     optionalDependencies:
-      '@pnpm/exe.android-arm64': 12.25.1
-      '@pnpm/exe.android-x64': 12.25.1
-      '@pnpm/exe.darwin-arm64': 12.25.1
-      '@pnpm/exe.darwin-x64': 12.25.1
-      '@pnpm/exe.freebsd-x64': 12.25.1
-      '@pnpm/exe.linux-arm64': 12.25.1
-      '@pnpm/exe.linux-arm64-musl': 12.25.1
-      '@pnpm/exe.linux-loong64': 12.25.1
-      '@pnpm/exe.linux-ppc64': 12.25.1
-      '@pnpm/exe.linux-riscv64': 12.25.1
-      '@pnpm/exe.linux-s390x': 12.25.1
-      '@pnpm/exe.linux-x64': 12.25.1
-      '@pnpm/exe.linux-x64-musl': 12.25.1
-      '@pnpm/exe.netbsd-x64': 12.25.1
-      '@pnpm/exe.win32-arm64': 12.25.1
-      '@pnpm/exe.win32-x64': 12.25.1
+      '@pnpm/exe.android-arm64': 12.26.0
+      '@pnpm/exe.android-x64': 12.26.0
+      '@pnpm/exe.darwin-arm64': 12.26.0
+      '@pnpm/exe.darwin-x64': 12.26.0
+      '@pnpm/exe.freebsd-x64': 12.26.0
+      '@pnpm/exe.linux-arm64': 12.26.0
+      '@pnpm/exe.linux-arm64-musl': 12.26.0
+      '@pnpm/exe.linux-loong64': 12.26.0
+      '@pnpm/exe.linux-ppc64': 12.26.0
+      '@pnpm/exe.linux-riscv64': 12.26.0
+      '@pnpm/exe.linux-s390x': 12.26.0
+      '@pnpm/exe.linux-x64': 12.26.0
+      '@pnpm/exe.linux-x64-musl': 12.26.0
+      '@pnpm/exe.netbsd-x64': 12.26.0
+      '@pnpm/exe.win32-arm64': 12.26.0
+      '@pnpm/exe.win32-x64': 12.26.0
 
 ---
 {
@@ -204,7 +204,9 @@ snapshots:
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.11",
+				"buf": "aqua:bufbuild/buf@1.76.0",
 				"eslint-plugin-zod": "5.4.0",
+				"ghalint": "aqua:suzuki-shunsuke/ghalint@1.6.0",
 				"knip": "6.49.0",
 				"lefthook": "2.2.4",
 				"madge": "8.0.0",
@@ -214,6 +216,7 @@ snapshots:
 				"publint": "0.3.25",
 				"tsx": "4.23.15",
 				"typescript": "6.0.3",
+				"zizmor": "aqua:zizmorcore/zizmor@1.33.1",
 			},
 		},
 
@@ -4777,6 +4780,140 @@ snapshots:
 			},
 		},
 
+		"buf@aqua:bufbuild/buf@1.76.0": {
+			"resolution": {
+				"type": "variations",
+				"variants": [
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"buf": "bin/buf",
+								"protoc-gen-buf-breaking": "bin/protoc-gen-buf-breaking",
+								"protoc-gen-buf-lint": "bin/protoc-gen-buf-lint",
+							},
+							"integrity": "sha256-Q41csYIRsxCYl+6ytWZcTjSmSWE8vsMF8wiEF6Tgfx0=",
+							"type": "binary",
+							"url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "linux",
+							},
+							{
+								"cpu": "x64",
+								"libc": "musl",
+								"os": "linux",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"buf": "bin/buf",
+								"protoc-gen-buf-breaking": "bin/protoc-gen-buf-breaking",
+								"protoc-gen-buf-lint": "bin/protoc-gen-buf-lint",
+							},
+							"integrity": "sha256-vxXOSGeTYPYpQjjmLSQUrmFE2V9zzMduK0jC7cPBBZU=",
+							"type": "binary",
+							"url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "linux",
+							},
+							{
+								"cpu": "arm64",
+								"libc": "musl",
+								"os": "linux",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"buf": "bin/buf",
+								"protoc-gen-buf-breaking": "bin/protoc-gen-buf-breaking",
+								"protoc-gen-buf-lint": "bin/protoc-gen-buf-lint",
+							},
+							"integrity": "sha256-SPqR+6jzwlLdyNNszaV8fjUh7/SWqe8dY+zE6GmYJBU=",
+							"type": "binary",
+							"url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-x86_64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "darwin",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"buf": "bin/buf",
+								"protoc-gen-buf-breaking": "bin/protoc-gen-buf-breaking",
+								"protoc-gen-buf-lint": "bin/protoc-gen-buf-lint",
+							},
+							"integrity": "sha256-B3MbDrAEMJQlXSXryYSZOtiTzn/T9vrW06MKO6ufLBM=",
+							"type": "binary",
+							"url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-arm64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "darwin",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "zip",
+							"bin": {
+								"buf": "buf/bin/buf.exe",
+								"protoc-gen-buf-breaking": "buf/bin/protoc-gen-buf-breaking.exe",
+								"protoc-gen-buf-lint": "buf/bin/protoc-gen-buf-lint.exe",
+							},
+							"integrity": "sha256-OD7RXoaH/I/e1mMpI8KUcjgPB1wYEmkehsMHQ6dMwvc=",
+							"type": "binary",
+							"url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-x86_64.zip",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "win32",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "zip",
+							"bin": {
+								"buf": "buf/bin/buf.exe",
+								"protoc-gen-buf-breaking": "buf/bin/protoc-gen-buf-breaking.exe",
+								"protoc-gen-buf-lint": "buf/bin/protoc-gen-buf-lint.exe",
+							},
+							"integrity": "sha256-4nvVYCiRteemPjNv9qGWRYdluI2TA4cwmBNpS+J4VIk=",
+							"type": "binary",
+							"url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-arm64.zip",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "win32",
+							},
+						],
+					},
+				],
+			},
+			"version": "1.76.0",
+			"hasBin": true,
+		},
+
 		"buffer@5.7.1": {
 			"integrity": "sha512-EHcyIPBQ4BSGlvjB16k5KgAJ27CIsHY/2JBmCRReo48y9rQ3MaUzWX3KVlBa4U7MyX02HdVj0K7C3WaB3ju7FQ==",
 			"dependencies": {
@@ -5692,6 +5829,128 @@ snapshots:
 			"dependencies": {
 				"resolve-pkg-maps": "1.0.0",
 			},
+		},
+
+		"ghalint@aqua:suzuki-shunsuke/ghalint@1.6.0": {
+			"resolution": {
+				"type": "variations",
+				"variants": [
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"ghalint": "ghalint",
+							},
+							"integrity": "sha256-7aGvecGkoxwt5YMc0TM61YL6b6cgFfjpwcRSXVUMHTU=",
+							"type": "binary",
+							"url": "https://github.com/suzuki-shunsuke/ghalint/releases/download/v1.6.0/ghalint_1.6.0_linux_amd64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "linux",
+							},
+							{
+								"cpu": "x64",
+								"libc": "musl",
+								"os": "linux",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"ghalint": "ghalint",
+							},
+							"integrity": "sha256-+djiCnXJNNIe5qsZZ+t5+hJSN+9WM8a/0DsnmZxqbNo=",
+							"type": "binary",
+							"url": "https://github.com/suzuki-shunsuke/ghalint/releases/download/v1.6.0/ghalint_1.6.0_linux_arm64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "linux",
+							},
+							{
+								"cpu": "arm64",
+								"libc": "musl",
+								"os": "linux",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"ghalint": "ghalint",
+							},
+							"integrity": "sha256-C1zto0dT10tv0CS6Ywb6MyzQPIVYAUML18vUSpRpIlI=",
+							"type": "binary",
+							"url": "https://github.com/suzuki-shunsuke/ghalint/releases/download/v1.6.0/ghalint_1.6.0_darwin_amd64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "darwin",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"ghalint": "ghalint",
+							},
+							"integrity": "sha256-QnrLhcts3aiCi/RmQ4JbR8tG5tLV0/pPYLe9/uGU0sc=",
+							"type": "binary",
+							"url": "https://github.com/suzuki-shunsuke/ghalint/releases/download/v1.6.0/ghalint_1.6.0_darwin_arm64.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "darwin",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "zip",
+							"bin": {
+								"ghalint": "ghalint.exe",
+							},
+							"integrity": "sha256-kRn6q3utMi8f44ldpFaEbXgOhMxemEBUk7joauA/IV8=",
+							"type": "binary",
+							"url": "https://github.com/suzuki-shunsuke/ghalint/releases/download/v1.6.0/ghalint_1.6.0_windows_amd64.zip",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "win32",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "zip",
+							"bin": {
+								"ghalint": "ghalint.exe",
+							},
+							"integrity": "sha256-Gsh/mDpJxOQkEhfut76ztc+art7o0759qJYjLo85ORw=",
+							"type": "binary",
+							"url": "https://github.com/suzuki-shunsuke/ghalint/releases/download/v1.6.0/ghalint_1.6.0_windows_arm64.zip",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "win32",
+							},
+						],
+					},
+				],
+			},
+			"version": "1.6.0",
+			"hasBin": true,
 		},
 
 		"glob-parent@6.0.2": {
@@ -8255,6 +8514,115 @@ snapshots:
 				"pathe": "2.0.3",
 				"typescript-native": "typescript@7.1.0-beta",
 			},
+		},
+
+		"zizmor@aqua:zizmorcore/zizmor@1.33.1": {
+			"resolution": {
+				"type": "variations",
+				"variants": [
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"zizmor": "zizmor",
+							},
+							"integrity": "sha256-PmowHHqCCiUBkV9anejASG2oK97Hll8GhHdTiph0PUM=",
+							"type": "binary",
+							"url": "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "linux",
+							},
+							{
+								"cpu": "x64",
+								"libc": "musl",
+								"os": "linux",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"zizmor": "zizmor",
+							},
+							"integrity": "sha256-qkh8eSp8u+huT43M07Zt4zs7UYE8CQqqCELX6gij/DU=",
+							"type": "binary",
+							"url": "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-unknown-linux-gnu.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "linux",
+							},
+							{
+								"cpu": "arm64",
+								"libc": "musl",
+								"os": "linux",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"zizmor": "zizmor",
+							},
+							"integrity": "sha256-i2CdOCQ8bdbd0pv5PQLYhutQc4P+RzWxzec+ZuTeTyk=",
+							"type": "binary",
+							"url": "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-apple-darwin.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "darwin",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "tarball",
+							"bin": {
+								"zizmor": "zizmor",
+							},
+							"integrity": "sha256-aFFtRXI6rDbpyHxH1W6EGACfy5GcbOtEUU2FudDBwBE=",
+							"type": "binary",
+							"url": "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-apple-darwin.tar.gz",
+						},
+						"targets": [
+							{
+								"cpu": "arm64",
+								"os": "darwin",
+							},
+						],
+					},
+					{
+						"resolution": {
+							"archive": "zip",
+							"bin": {
+								"zizmor": "zizmor.exe",
+							},
+							"integrity": "sha256-8C6+7fZR2kaLTeGdMfBgkFCvdOEb5B3EbYLjVc9E9os=",
+							"type": "binary",
+							"url": "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-pc-windows-msvc.zip",
+						},
+						"targets": [
+							{
+								"cpu": "x64",
+								"os": "win32",
+							},
+							{
+								"cpu": "arm64",
+								"os": "win32",
+							},
+						],
+					},
+				],
+			},
+			"version": "1.33.1",
+			"hasBin": true,
 		},
 
 		"zod@4.6.7": {

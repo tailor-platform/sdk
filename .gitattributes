@@ -27,5 +27,4 @@ packages/sdk/docs/cli/*.template.md -linguist-generated
 packages/sdk/docs/cli-reference.md linguist-generated
 
 # lockfiles
-aqua-checksums.json linguist-generated
 pnpm-lock.yaml linguist-generated

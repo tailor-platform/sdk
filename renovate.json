@@ -2,7 +2,6 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>tailor-inc/renovate-config",
-    "github>aquaproj/aqua-renovate-config#2.15.0",
     ":pinAllExceptPeerDependencies",
     ":disableDependencyDashboard"
   ],
@@ -17,6 +16,14 @@
     "ghActionsLock": "v0.5.1"
   },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update the CLI tools that package.json pins through the aqua: protocol",
+      "managerFilePatterns": ["/^package\\.json$/"],
+      "matchStrings": ["\"aqua:(?<depName>[\\w.-]+/[\\w.-]+)@(?<currentValue>\\d[\\w.-]*)\""],
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
     {
       "customType": "regex",
       "description": "Update the gh-actions-lock version that Renovate and the actions:lock:* scripts use for .github/workflows/actions.lock",
@@ -102,21 +109,15 @@
       "groupName": "@bufbuild"
     },
     {
+      "description": "Wait for aqua-registry to catch up with a new tool release's signing format before updating",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["package.json"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
       "description": "Group pnpm with the action that installs it, so the CI-pinned version and packageManager stay in sync",
       "matchPackageNames": ["pnpm", "pnpm/action-setup"],
       "groupName": "pnpm"
-    },
-    {
-      "description": "Group aquaproj tooling to reduce review overhead",
-      "matchPackageNames": ["aquaproj/*"],
-      "groupName": "aquaproj"
-    },
-    {
-      "description": "Wait for aqua-registry to catch up with a new tool release's signing format before updating",
-      "matchManagers": ["custom.regex"],
-      "matchFileNames": ["aqua.yaml"],
-      "matchDepNames": ["!aquaproj/aqua-registry"],
-      "minimumReleaseAge": "3 days"
     },
     {
       "description": "Keep llm-challenge baselines and the solver image fixed so runs stay comparable",
