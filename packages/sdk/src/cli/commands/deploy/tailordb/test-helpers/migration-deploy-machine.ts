@@ -28,13 +28,7 @@ export const asNode = (term: unknown) => term as StateNode;
  */
 export const at = (node: StateNode, ...keys: readonly string[]) =>
   keys.reduce((here, key) => (here as unknown as Record<string, StateNode>)[key]!, node);
-type Mutation =
-  | "relax-required-or"
-  | "no-relax"
-  | "script-after-commit"
-  | "relax-enum-before-only"
-  | "script-keeps-records"
-  | "fresh-ignored";
+const FLOW_MUTATIONS = ["script-after-commit", "script-keeps-records", "fresh-ignored"] as const;
 
 /** What the machine's state and command are to the types: their fields are named at run time. */
 type DeployState = Record<string, unknown>;
@@ -135,25 +129,42 @@ export const takesValues = (s: Shape, d: Shape): Truth =>
     implies(hasEnum(d), and(hasEnum(s), subset(d, s))),
   );
 
+const relaxedShape = (before: Shape, after: Shape): Shape => ({
+  fp: or(before.fp, after.fp),
+  fr: and(before.fr, or(not(after.fp), after.fr)),
+  fu: ite(before.fp, and(before.fu, or(not(after.fp), after.fu)), after.fu),
+  ex: or(before.ex, after.ex),
+  ey: or(before.ey, after.ey),
+});
+
+/** The ways to break the relaxed shape, each a change to `relaxedShape` that a test pins. */
+const RELAX_VARIANTS = {
+  "no-relax": (_before: Shape, after: Shape): Shape => after,
+  "relax-required-or": (before: Shape, after: Shape): Shape => ({
+    ...relaxedShape(before, after),
+    fr: or(before.fr, after.fr),
+  }),
+  "relax-enum-before-only": (before: Shape, after: Shape): Shape => ({
+    ...relaxedShape(before, after),
+    ex: before.ex,
+    ey: before.ey,
+  }),
+};
+
+export type RelaxMutation = keyof typeof RELAX_VARIANTS;
+export const RELAX_MUTATIONS = Object.keys(RELAX_VARIANTS) as RelaxMutation[];
+export const MUTATIONS = [...RELAX_MUTATIONS, ...FLOW_MUTATIONS] as const;
+export type Mutation = (typeof MUTATIONS)[number];
+
 /**
  * The shape a table a migration keeps has while its script runs.
  * @param mutation - A change that breaks the shape, to pin a test, or none
  * @returns The function from the shapes before and after the migration to the relaxed shape
  */
 export function makeRelax(mutation?: Mutation) {
-  return (before: Shape, after: Shape): Shape => {
-    if (mutation === "no-relax") return after;
-    return {
-      fp: or(before.fp, after.fp),
-      fr:
-        mutation === "relax-required-or"
-          ? or(before.fr, after.fr)
-          : and(before.fr, or(not(after.fp), after.fr)),
-      fu: ite(before.fp, and(before.fu, or(not(after.fp), after.fu)), after.fu),
-      ex: mutation === "relax-enum-before-only" ? before.ex : or(before.ex, after.ex),
-      ey: mutation === "relax-enum-before-only" ? before.ey : or(before.ey, after.ey),
-    };
-  };
+  return mutation && mutation in RELAX_VARIANTS
+    ? RELAX_VARIANTS[mutation as RelaxMutation]
+    : relaxedShape;
 }
 
 /**
@@ -192,8 +203,9 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const Bool = c.boolean();
   const SlotSchema = c.object({ here: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
   const HeldSchema = c.object({ rec: Bool, fp: Bool, fr: Bool, fu: Bool, ex: Bool, ey: Bool });
-  const perTable = (schema: c.Schema<unknown>) =>
-    c.object(Object.fromEntries(TABLES.map((table) => [table, schema])));
+  const byTable = <T>(of: (table: string) => T): Record<string, T> =>
+    Object.fromEntries(TABLES.map((table) => [table, of(table)]));
+  const perTable = (schema: c.Schema<unknown>) => c.object(byTable(() => schema));
   const HistorySchema =
     slotMode === "pair"
       ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES) }))
@@ -204,41 +216,40 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const optionalFields = Object.fromEntries(
     Array.from({ length: N }, (_, i) => [`opt${i + 1}`, Bool]),
   );
-  const StateSchema = c.object({
-    n: c.int().min(1).max(N),
-    cp: c
-      .int()
-      .min(0)
-      .max(N - 1),
-    maintenance: c.enum(["DuringMigrations", "DuringDeploy", "Off"] as const),
-    step: c.enum(["Start", "Script", "Commit", "Held", "Done"] as const),
-    idx: c.int().min(0).max(N),
-    restricted: Bool,
-    fresh: Bool,
-    tables: perTable(SlotSchema),
-    records: perTable(HeldSchema),
-    ...historyFields,
-    ...optionalFields,
-  }) as unknown as c.Schema<DeployState>;
+  const stateOf = (own: Record<string, c.Schema<unknown>>) =>
+    c.object({
+      n: c.int().min(1).max(N),
+      cp: c
+        .int()
+        .min(0)
+        .max(N - 1),
+      maintenance: c.enum(["DuringMigrations", "DuringDeploy", "Off"] as const),
+      step: c.enum(["Start", "Script", "Commit", "Held", "Done"] as const),
+      idx: c.int().min(0).max(N),
+      restricted: Bool,
+      fresh: Bool,
+      tables: perTable(SlotSchema),
+      records: perTable(HeldSchema),
+      ...historyFields,
+      ...optionalFields,
+      ...own,
+    }) as unknown as c.Schema<DeployState>;
+  const StateSchema = stateOf({});
 
   type Schema = Record<string, Slot>;
   type Records = Record<string, Held>;
   const readSchema = (state: StateNode): Schema =>
-    Object.fromEntries(
-      TABLES.map((table) => [
-        table,
-        { here: at(state, table, "here").$eq(true), ...readShape(at(state, table)) },
-      ]),
-    );
+    byTable((table) => ({
+      here: at(state, table, "here").$eq(true),
+      ...readShape(at(state, table)),
+    }));
   const readHistory = (state: StateNode): Schema =>
-    Object.fromEntries(TABLES.map((table) => [table, decodeSlot(at(state, table), slotMode)]));
+    byTable((table) => decodeSlot(at(state, table), slotMode));
   const readRecords = (state: StateNode): Records =>
-    Object.fromEntries(
-      TABLES.map((table) => [
-        table,
-        { rec: at(state, table, "rec").$eq(true), ...readShape(at(state, table)) },
-      ]),
-    );
+    byTable((table) => ({
+      rec: at(state, table, "rec").$eq(true),
+      ...readShape(at(state, table)),
+    }));
 
   const sameSchema = (before: Schema, after: Schema): Truth =>
     and(
@@ -259,38 +270,26 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     );
   const slotOf = (f: (key: ShapeKey) => Truth, here: Truth): Slot => ({ here, ...mapShape(f) });
   const duringScript = (before: Schema, after: Schema): Schema =>
-    Object.fromEntries(
-      TABLES.map((table) => [table, scriptSlot(relax, before[table]!, after[table]!)]),
-    );
+    byTable((table) => scriptSlot(relax, before[table]!, after[table]!));
   const atCommit = (before: Schema, after: Schema): Schema =>
-    Object.fromEntries(
-      TABLES.map((table) => [
-        table,
-        slotOf(
-          (key) => ite(after[table]!.here, after[table]![key], before[table]![key]),
-          or(before[table]!.here, after[table]!.here),
-        ),
-      ]),
-    );
+    byTable((table) => {
+      const [b, a] = [before[table]!, after[table]!];
+      return slotOf((key) => ite(a.here, a[key], b[key]), or(b.here, a.here));
+    });
   const carry = (before: Schema, current: Schema, held: Records, shown: Schema): Records =>
-    Object.fromEntries(
-      TABLES.map((table) => {
-        const s = shown[table]!;
-        const r = held[table]!;
-        const rec = and(s.here, before[table]!.here, current[table]!.here, r.rec);
-        return [
-          table,
-          {
-            rec,
-            fp: and(rec, s.fp, r.fp),
-            fr: and(rec, s.fp, r.fr),
-            fu: and(rec, s.fp, r.fu),
-            ex: and(rec, hasEnum(s), r.ex),
-            ey: and(rec, hasEnum(s), r.ey),
-          },
-        ];
-      }),
-    );
+    byTable((table) => {
+      const s = shown[table]!;
+      const r = held[table]!;
+      const rec = and(s.here, before[table]!.here, current[table]!.here, r.rec);
+      return {
+        rec,
+        fp: and(rec, s.fp, r.fp),
+        fr: and(rec, s.fp, r.fr),
+        fu: and(rec, s.fp, r.fu),
+        ex: and(rec, hasEnum(s), r.ex),
+        ey: and(rec, hasEnum(s), r.ey),
+      };
+    });
 
   const update = (state: StateNode) => {
     const history: Schema[] = Array.from({ length: N + 1 }, (_, i) =>
@@ -310,14 +309,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       let acc = history[N]!;
       for (let i = N - 1; i >= 1; i--) {
         const selected: Truth = at(state, "n").$eq(i);
-        acc = Object.fromEntries(
-          TABLES.map((table) => [
-            table,
-            slotOf(
-              (key) => ite(selected, history[i]![table]![key], acc[table]![key]),
-              ite(selected, history[i]![table]!.here, acc[table]!.here),
-            ),
-          ]),
+        const [chosen, rest] = [history[i]!, acc];
+        acc = byTable((table) =>
+          slotOf(
+            (key) => ite(selected, chosen[table]![key], rest[table]![key]),
+            ite(selected, chosen[table]!.here, rest[table]!.here),
+          ),
         );
       }
       return acc;
@@ -341,26 +338,16 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           : duringScript(before, after);
       const commit = atCommit(before, after);
       const restricted = not(mode("Off"));
-      branches.push({
-        when: and(guard, hasScript),
-        next: {
-          step: "Script",
-          idx: i,
-          tables: during,
-          restricted,
-          records: carry(before, current, held, during),
-        },
-      });
-      branches.push({
-        when: and(guard, not(hasScript)),
-        next: {
-          step: "Commit",
-          idx: i,
-          tables: commit,
-          restricted,
-          records: carry(before, current, held, commit),
-        },
-      });
+      const entered: [Truth, string, Schema][] = [
+        [hasScript, "Script", during],
+        [not(hasScript), "Commit", commit],
+      ];
+      for (const [when, step, tables] of entered) {
+        branches.push({
+          when: and(guard, when),
+          next: { step, idx: i, tables, restricted, records: carry(before, current, held, tables) },
+        });
+      }
     };
     const settle = (guard: Truth, step: string, restricted: Truth) => {
       const last = lastOf();
@@ -381,16 +368,11 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       const before = history[i - 1]!;
       const after = history[i]!;
       const shown = atCommit(before, after);
-      const written: Records = Object.fromEntries(
-        TABLES.map((table) => {
-          const a = after[table]!;
-          const r = held[table]!;
-          return [
-            table,
-            { rec: or(a.here, r.rec), ...mapShape((key) => ite(a.here, a[key], r[key])) },
-          ];
-        }),
-      );
+      const written: Records = byTable((table) => {
+        const a = after[table]!;
+        const r = held[table]!;
+        return { rec: or(a.here, r.rec), ...mapShape((key) => ite(a.here, a[key], r[key])) };
+      });
       branches.push({
         when: and(stepIs("Script"), at(state, "idx").$eq(i)),
         next: {
@@ -428,12 +410,8 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       step: after.step,
       idx: after.idx === null ? at(state, "idx") : after.idx,
       restricted: emit(after.restricted),
-      tables: Object.fromEntries(
-        TABLES.map((table) => [table, flags(["here", ...SHAPE_KEYS], after.tables[table]!)]),
-      ),
-      records: Object.fromEntries(
-        TABLES.map((table) => [table, flags(["rec", ...SHAPE_KEYS], after.records[table]!)]),
-      ),
+      tables: byTable((table) => flags(["here", ...SHAPE_KEYS], after.tables[table]!)),
+      records: byTable((table) => flags(["rec", ...SHAPE_KEYS], after.records[table]!)),
     });
     const next = branches
       .toReversed()
@@ -450,22 +428,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   };
 
   const literal = (value: boolean | number | string) => c.literal(value as never);
-  const InitialSchema = c.object({
-    n: c.int().min(1).max(N),
-    cp: c
-      .int()
-      .min(0)
-      .max(N - 1),
+  const InitialSchema = stateOf({
     maintenance: c.enum(config.maintenance as readonly [string, ...string[]]),
     step: literal("Start"),
     idx: literal(0),
     restricted: literal(false),
-    fresh: Bool,
-    tables: perTable(SlotSchema),
-    records: perTable(HeldSchema),
-    ...historyFields,
-    ...optionalFields,
-  }) as unknown as c.Schema<DeployState>;
+  });
   const atCheckpoint = (
     state: StateNode,
     pick: (history: StateNode) => unknown,
@@ -477,8 +445,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     }
     return acc;
   };
-  const noSlot = Object.fromEntries(["here", ...SHAPE_KEYS].map((key) => [key, false]));
-  const noHeld = Object.fromEntries(["rec", ...SHAPE_KEYS].map((key) => [key, false]));
   const viewOf = (slot: StateNode, flag: string) => {
     const decoded = decodeSlot(slot, slotMode);
     return Object.fromEntries([
@@ -486,33 +452,19 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       ...SHAPE_KEYS.map((key) => [key, emit(decoded[key])]),
     ]);
   };
-  const same = (value: unknown) => Object.fromEntries(TABLES.map((table) => [table, value]));
   const startsEmpty = (state: StateNode) =>
     config.mutation === "fresh-ignored" ? at(state, "n").$lt(0) : at(state, "fresh").$eq(true);
-  const derive: Record<string, (state: StateNode) => unknown> = {
-    tables: (state) =>
-      c.choose(
-        startsEmpty(state),
-        same(noSlot),
-        atCheckpoint(
-          state,
-          (history) =>
-            Object.fromEntries(TABLES.map((table) => [table, viewOf(at(history, table), "here")])),
-          same(noSlot),
-        ),
-      ),
-    records: (state) =>
-      c.choose(
-        startsEmpty(state),
-        same(noHeld),
-        atCheckpoint(
-          state,
-          (history) =>
-            Object.fromEntries(TABLES.map((table) => [table, viewOf(at(history, table), "rec")])),
-          same(noHeld),
-        ),
-      ),
+  const startingView = (flag: "here" | "rec") => (state: StateNode) => {
+    const none = byTable(() =>
+      Object.fromEntries([flag, ...SHAPE_KEYS].map((key) => [key, false])),
+    );
+    return c.choose(
+      startsEmpty(state),
+      none,
+      atCheckpoint(state, (history) => byTable((table) => viewOf(at(history, table), flag)), none),
+    );
   };
+  const derive = { tables: startingView("here"), records: startingView("rec") };
   const where = (state: StateNode) => {
     const parts = [
       at(state, "cp").$lt(at(state, "n")),
