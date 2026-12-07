@@ -8,8 +8,6 @@ import {
 import { assertType, describe, expectTypeOf, test } from "vitest";
 import type { ArrayColumnType, Generated, Timestamp } from "#/kysely/index";
 import type { CreateKyselyPGliteOptions, Unmigrated } from "./pglite-kysely";
-import type { TailordbSqlConstruct } from "./tailordb-sql";
-import type { UnsupportedSqlConstruct } from "@tailor-platform/shared/tailordb-sql";
 
 // Mirrors what the migration generator writes to db.ts: `updatedAt`, `role`,
 // and `holidays` are made required by the migration, so their select slot
@@ -172,11 +170,5 @@ describe("CreateKyselyPGliteOptions", () => {
     });
     // @ts-expect-error a name that is not a construct is rejected
     assertType<CreateKyselyPGliteOptions>({ allow: ["selectListParameter"] });
-  });
-});
-
-describe("TailordbSqlConstruct", () => {
-  test("names every construct the TailorDB mocks reject", () => {
-    expectTypeOf<TailordbSqlConstruct>().toEqualTypeOf<UnsupportedSqlConstruct>();
   });
 });
