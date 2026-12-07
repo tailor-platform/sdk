@@ -725,13 +725,11 @@ function copyMetadataToExtendedTable(
   }
 
   // Copy plugins (but don't re-process them)
-  if (original.plugins.length > 0) {
-    for (const plugin of original.plugins) {
-      // Use type assertion as plugin ID is dynamic at runtime
-      result = result.plugin({
-        [plugin.pluginId]: plugin.config,
-      });
-    }
+  for (const plugin of original.plugins) {
+    // Use type assertion as plugin ID is dynamic at runtime
+    result = result.plugin({
+      [plugin.pluginId]: plugin.config,
+    });
   }
 
   return result;
