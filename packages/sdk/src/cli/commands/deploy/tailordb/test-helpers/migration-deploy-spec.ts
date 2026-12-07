@@ -9,6 +9,8 @@ import {
   implies,
   keepsFields,
   keepsRecords,
+  not,
+  or,
   SHAPE_KEYS,
   type Shape,
   type StateNode,
@@ -43,9 +45,11 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
     ? [
         {
           names: [...config.tables],
+          ...(config.emptyRecords ? { commands: ["table"] } : {}),
           keys: [
             "tables",
             "records",
+            ...(config.emptyRecords ? ["prev"] : []),
             ...Array.from({ length: config.maxMigrations + 1 }, (_, i) => `h${i}`),
           ],
         },
@@ -94,6 +98,31 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
           ),
         );
       }),
+      ...(config.emptyRecords
+        ? [
+            invariant<unknown>("recordsVanishOnlyWithAScriptOrARecreate", (term) => {
+              const state = asNode(term);
+              return all(
+                Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
+                  config.tables.map((table) => {
+                    const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
+                    const after = decodeSlot(at(state, `h${i}`, table), slot);
+                    return implies(
+                      all([
+                        at(state, "idx").$eq(i),
+                        at(state, "prev", table).$eq(true),
+                        at(state, "records", table, "rec").$eq(false),
+                        at(state, "prevStep").$ne("Script"),
+                        at(state, "tables", table, "here").$eq(true),
+                      ]),
+                      or(not(before.here), not(after.here)),
+                    );
+                  }),
+                ),
+              );
+            }),
+          ]
+        : []),
       invariant<unknown>("tablesKeepRecords", (term) => {
         const state = asNode(term);
         return all(

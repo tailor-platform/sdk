@@ -24,6 +24,7 @@ const MUTATIONS: readonly Mutation[] = [
   "script-keeps-records",
   "fresh-ignored",
 ];
+const EMPTYING_MUTATIONS: readonly Mutation[] = ["recreate-survivors"];
 const RELAX_MUTATIONS: readonly Mutation[] = [
   "relax-required-or",
   "no-relax",
@@ -72,6 +73,8 @@ const FULL: DeployMachineConfig = {
   maxMigrations: 4,
   maintenance: MODES,
 };
+const EMPTYING_SMALL: DeployMachineConfig = { ...SMALL, emptyRecords: true };
+const EMPTYING_FULL: DeployMachineConfig = { ...FULL, emptyRecords: true };
 const SAMPLE = { sampleStarts: 1000, seed: 1 };
 
 describe("deploy flow machine", () => {
@@ -98,4 +101,38 @@ describe("deploy flow machine", () => {
   test.each(MUTATIONS)("%s breaks an invariant on a sample of starts", (mutation) => {
     expect(check({ ...FULL, mutation }, SAMPLE).status).toBe("broken");
   });
+
+  test(
+    "a script that empties a table's records keeps every invariant with one table and one migration",
+    { timeout: 120_000 },
+    () => {
+      expect(check(EMPTYING_SMALL).status).toBe("held");
+    },
+  );
+
+  test.each(EMPTYING_MUTATIONS)(
+    "%s makes records vanish outside a script with one table and one migration",
+    { timeout: 120_000 },
+    (mutation) => {
+      const report = check({ ...EMPTYING_SMALL, mutation });
+      expect(report.status).toBe("broken");
+      expect(report.reason).toContain("recordsVanishOnlyWithAScriptOrARecreate");
+    },
+  );
+
+  test(
+    "a script that empties a table's records keeps every invariant on a sample of starts",
+    { timeout: 120_000 },
+    () => {
+      expect(check(EMPTYING_FULL, SAMPLE).status).not.toBe("broken");
+    },
+  );
+
+  test.each(EMPTYING_MUTATIONS)(
+    "%s makes records vanish outside a script on a sample",
+    { timeout: 120_000 },
+    (mutation) => {
+      expect(check({ ...EMPTYING_FULL, mutation }, SAMPLE).status).toBe("broken");
+    },
+  );
 });

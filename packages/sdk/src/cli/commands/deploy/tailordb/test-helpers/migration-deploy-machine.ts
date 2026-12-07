@@ -34,7 +34,8 @@ type Mutation =
   | "script-after-commit"
   | "relax-enum-before-only"
   | "script-keeps-records"
-  | "fresh-ignored";
+  | "fresh-ignored"
+  | "recreate-survivors";
 
 /** What the machine's state and command are to the types: their fields are named at run time. */
 type DeployState = Record<string, unknown>;
@@ -48,6 +49,8 @@ export interface DeployMachineConfig {
   maintenance: readonly MaintenanceMode[];
   /** `pair` draws whether a table exists and its shape separately, so absent tables are common. */
   slot?: "enum" | "pair";
+  /** Lets a script empty the records of a table it chooses, and tracks the step before to say when records may vanish. */
+  emptyRecords?: boolean;
   mutation?: Mutation;
 }
 
@@ -62,7 +65,7 @@ export const and = (...values: Truth[]): Truth => {
   }
   return acc;
 };
-const or = (...values: Truth[]): Truth => {
+export const or = (...values: Truth[]): Truth => {
   let acc = false as Truth;
   for (const value of values) {
     if (value === true || acc === true) return true;
@@ -71,7 +74,7 @@ const or = (...values: Truth[]): Truth => {
   }
   return acc;
 };
-const not = (value: Truth): Truth => (isConst(value) ? !value : value.$not());
+export const not = (value: Truth): Truth => (isConst(value) ? !value : value.$not());
 export const implies = (a: Truth, b: Truth): Truth => or(not(a), b);
 const iff = (a: Truth, b: Truth): Truth => and(implies(a, b), implies(b, a));
 const ite = (condition: Truth, yes: Truth, no: Truth): Truth =>
@@ -219,6 +222,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     records: perTable(HeldSchema),
     ...historyFields,
     ...optionalFields,
+    ...(config.emptyRecords
+      ? {
+          prev: perTable(Bool),
+          prevStep: c.enum(["Start", "Script", "Commit", "Held", "Done"] as const),
+        }
+      : {}),
   }) as unknown as c.Schema<DeployState>;
 
   type Schema = Record<string, Slot>;
@@ -292,7 +301,20 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       }),
     );
 
-  const update = (state: StateNode) => {
+  const dropWhere = (records: Records, lose: (table: string) => Truth): Records =>
+    Object.fromEntries(
+      TABLES.map((table) => {
+        const r = records[table]!;
+        const keep = not(lose(table));
+        return [table, { rec: and(r.rec, keep), ...mapShape((key) => and(r[key], keep)) }];
+      }),
+    );
+
+  const update = (state: StateNode, command: StateNode) => {
+    const emptied = (table: string): Truth =>
+      config.emptyRecords
+        ? and(at(command, "op").$eq("empty"), at(command, "table").$eq(table))
+        : false;
     const history: Schema[] = Array.from({ length: N + 1 }, (_, i) =>
       readHistory(at(state, `h${i}`)),
     );
@@ -331,6 +353,10 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       records: Records;
     }
     const branches: { when: Truth; next: Next }[] = [];
+    const recreate = (records: Records, before: Schema, after: Schema): Records =>
+      config.mutation === "recreate-survivors"
+        ? dropWhere(records, (table) => and(before[table]!.here, after[table]!.here))
+        : records;
     const enter = (guard: Truth, i: number) => {
       const before = history[i - 1]!;
       const after = history[i]!;
@@ -348,7 +374,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           idx: i,
           tables: during,
           restricted,
-          records: carry(before, current, held, during),
+          records: recreate(carry(before, current, held, during), before, after),
         },
       });
       branches.push({
@@ -358,7 +384,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           idx: i,
           tables: commit,
           restricted,
-          records: carry(before, current, held, commit),
+          records: recreate(carry(before, current, held, commit), before, after),
         },
       });
     };
@@ -398,8 +424,10 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           idx: null,
           tables: shown,
           restricted: at(state, "restricted").$eq(true),
-          records:
+          records: dropWhere(
             config.mutation === "script-keeps-records" ? carry(after, shown, held, shown) : written,
+            emptied,
+          ),
         },
       });
       if (i < N) {
@@ -434,6 +462,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       records: Object.fromEntries(
         TABLES.map((table) => [table, flags(["rec", ...SHAPE_KEYS], after.records[table]!)]),
       ),
+      ...(config.emptyRecords
+        ? {
+            prev: Object.fromEntries(TABLES.map((table) => [table, emit(held[table]!.rec)])),
+            prevStep: at(state, "step"),
+          }
+        : {}),
     });
     const next = branches
       .toReversed()
@@ -465,6 +499,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     records: perTable(HeldSchema),
     ...historyFields,
     ...optionalFields,
+    ...(config.emptyRecords ? { prev: perTable(Bool), prevStep: literal("Start") } : {}),
   }) as unknown as c.Schema<DeployState>;
   const atCheckpoint = (
     state: StateNode,
@@ -513,6 +548,19 @@ export function buildDeployMachine(config: DeployMachineConfig) {
         ),
       ),
   };
+  const recordFlags = (state: StateNode) =>
+    c.choose(
+      startsEmpty(state),
+      same(false),
+      atCheckpoint(
+        state,
+        (history) =>
+          Object.fromEntries(
+            TABLES.map((table) => [table, emit(decodeSlot(at(history, table), slotMode).here)]),
+          ),
+        same(false),
+      ),
+    );
   const where = (state: StateNode) => {
     const parts = [
       at(state, "cp").$lt(at(state, "n")),
@@ -524,7 +572,17 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     return parts.reduce((a, b) => a.$and(b));
   };
 
-  const command = c.enum(["advance"] as const) as unknown as c.Schema<DeployCommand>;
+  if (config.emptyRecords) {
+    derive.prev = recordFlags;
+    derive.prevStep = () => "Start";
+  }
+
+  const command = (config.emptyRecords
+    ? c.variants("op", {
+        advance: c.object({}),
+        empty: c.object({ table: c.enum(TABLES as unknown as [string, ...string[]]) }),
+      })
+    : c.enum(["advance"] as const)) as unknown as c.Schema<DeployCommand>;
   return c.machine<DeployState, DeployCommand>("migration deploy", {
     state: StateSchema,
     command,
@@ -535,6 +593,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       ),
       where: (drawn) => where(asNode(drawn)),
     },
-    update: (state) => update(asNode(state)),
+    update: (state, command) => update(asNode(state), asNode(command)),
   });
 }

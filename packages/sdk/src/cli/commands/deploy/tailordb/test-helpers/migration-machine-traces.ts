@@ -27,6 +27,7 @@ const MODEL_CONFIG: DeployMachineConfig = {
   maxMigrations: MODEL_MAX_MIGRATIONS,
   maintenance: MODEL_MAINTENANCE,
   slot: "pair",
+  emptyRecords: true,
 };
 
 const STEPS_PER_RUN = 12;
@@ -111,10 +112,23 @@ function modelTraceOf(
   });
   const scripted = new Set(states.flatMap((state) => (state.step === "Script" ? [state.idx] : [])));
   const modelStates = [start, ...states].map(modelStateOf);
+  const emptied = new Map<number, ReadonlySet<string>>();
+  modelStates.forEach((state, at) => {
+    const next = modelStates[at + 1];
+    if (state.step.tag !== "Script" || !next) return;
+    const schema = assertDefined(history[state.step.value], "every script has a schema");
+    const tables = [...state.tables.keys()].filter(
+      (table) =>
+        next.records.get(table)?.tag !== "Holds" &&
+        (schema.has(table) || state.records.get(table)?.tag === "Holds"),
+    );
+    if (tables.length > 0) emptied.set(state.step.value, new Set(tables));
+  });
   return {
     file,
     history,
     scripted,
+    emptied,
     fresh: start.fresh,
     checkpoint: start.cp,
     maintenance: start.maintenance as ModelTrace["maintenance"],

@@ -81,6 +81,7 @@ const COVERED_CASES = [
   ]),
   ...TIGHTENING_CHANGES.map((change) => `scripted migration: ${change}`),
   "data-only migration",
+  "script empties a table's records",
   "migration leaves no tables",
   "fresh workspace with an empty baseline",
   "checkpoint without tables",
@@ -107,7 +108,36 @@ function modelApplication(): Application {
   } as unknown as Application;
 }
 
-async function replay(trace: ModelTrace): Promise<string[]> {
+type FakeOverrides = ReturnType<typeof createFakeNamespace>["overrides"];
+
+/**
+ * Make the client write each table it updates by deleting it and creating it again, which loses the
+ * records of a table that survives the migration.
+ * @param overrides - The fake namespace's client methods
+ * @returns The methods with the update replaced
+ */
+function recreateOnUpdate(overrides: FakeOverrides): FakeOverrides {
+  return {
+    ...overrides,
+    updateTailorDBType: async (request: Parameters<FakeOverrides["updateTailorDBType"]>[0]) => {
+      await overrides.deleteTailorDBType({
+        namespaceName: request.namespaceName,
+        tailordbTypeName: request.tailordbType?.name,
+      });
+      await overrides.createTailorDBType({
+        namespaceName: request.namespaceName,
+        tailordbType: request.tailordbType,
+      });
+      return {};
+    },
+  };
+}
+
+interface ReplayOptions {
+  recreateOnUpdate?: boolean;
+}
+
+async function replay(trace: ModelTrace, options: ReplayOptions = {}): Promise<string[]> {
   const failures: string[] = [];
   const { history, checkpoint, fresh } = trace;
   const lastNumber = history.length - 1;
@@ -135,7 +165,10 @@ async function replay(trace: ModelTrace): Promise<string[]> {
   vi.mocked(migrationModule.executeMigrations).mockImplementation(async (_context, migrations) => {
     for (const migration of migrations) {
       observe({ tag: "Script", value: migration.number });
-      fake.runScript(assertDefined(history[migration.number], "every migration has a schema"));
+      fake.runScript(
+        assertDefined(history[migration.number], "every migration has a schema"),
+        trace.emptied.get(migration.number),
+      );
     }
   });
   vi.mocked(migrationModule.updateMigrationLabel).mockImplementation(async (...args) => {
@@ -166,7 +199,9 @@ async function replay(trace: ModelTrace): Promise<string[]> {
         ),
       ),
   );
-  const client = remoteCheckpoint.createMockClient(fake.overrides);
+  const client = remoteCheckpoint.createMockClient(
+    options.recreateOnUpdate ? recreateOnUpdate(fake.overrides) : fake.overrides,
+  );
   using _logger = silenceLogger("info", "success", "warn", "log", "newline");
 
   try {
@@ -247,6 +282,19 @@ describe(`migration deploy model, MODEL_SEED=${MODEL_SEED}`, () => {
         failed: 0,
         first: [],
       });
+    },
+  );
+
+  test(
+    "a deploy that deletes and creates a table it updates loses records the replay sees",
+    { timeout: 180_000 },
+    async () => {
+      const lines: string[] = [];
+      for (const trace of traces) {
+        vi.clearAllMocks();
+        lines.push(...(await replay(trace, { recreateOnUpdate: true })));
+      }
+      expect(lines.filter((line) => line.includes("expected records"))).not.toEqual([]);
     },
   );
 });
