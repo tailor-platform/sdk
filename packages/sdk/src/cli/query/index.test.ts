@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { createPrompt } from "@toiroakr/read-multiline";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { withErrorDiagnostics } from "../shared/error-diagnostics";
 import { CLIError } from "../shared/errors";
@@ -19,10 +20,12 @@ import {
   resolveReplCommand,
 } from "./index";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-xdg-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("node:fs/promises", () => ({
@@ -84,6 +87,12 @@ vi.mock("./sql-type-extractor", () => ({
 vi.mock("./type-field-order", () => ({
   loadTypeFieldOrder: vi.fn(),
 }));
+
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("tailor-xdg-");
+  xdg.dir = tmp.dir;
+  await runSuite();
+});
 
 function sqlRowKeys(result: unknown): string[] {
   return Object.keys((result as { rows: Record<string, unknown>[] }).rows[0]!);
@@ -1170,7 +1179,7 @@ describe("getReplHistoryPath", () => {
     ],
   ])("resolves the path when %s (%s)", (_desc, engine, profile, workspaceId, expectedFile) => {
     expect(getReplHistoryPath(engine, profile, workspaceId)).toBe(
-      `${xdgTempDir}/tailor-platform/${expectedFile}`,
+      `${xdg.dir}/tailor-platform/${expectedFile}`,
     );
   });
 });

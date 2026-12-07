@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { defineWorkspace } from "#/configure/config/workspace";
@@ -9,7 +10,6 @@ import { defineSecretManager } from "#/configure/services/secrets/index";
 import { db } from "#/configure/services/tailordb/schema";
 import { t } from "#/configure/types/type";
 import { logger } from "./logger";
-import { tempDir } from "./test-helpers/temp-dir";
 import { loadedWorkspace } from "./test-helpers/workspace-config";
 import {
   extractAttributesFromConfig,

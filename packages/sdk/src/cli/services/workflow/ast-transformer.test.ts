@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
@@ -11,7 +12,6 @@ import {
   type StartModuleBindings,
   type StartTarget,
 } from "#/cli/shared/start-context";
-import { tempDir, tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { createHookFailures } from "../hook-failures";
 import { findAllJobs } from "./job-detector";
 import { transformWorkflowSource } from "./source-transformer";

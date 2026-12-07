@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { describe, expect, test, aroundEach, aroundAll } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { createKyselyPGlite } from "#/vitest/pglite-kysely";
 import { writeDbTypesFile } from "./db-types-generator";
 import { SCHEMA_SNAPSHOT_VERSION, type MigrationDiff } from "./diff-calculator";
@@ -16,8 +17,6 @@ import {
 import { createMockMigrationDiff } from "./test-helpers/migration-diff";
 import { getTypeScriptDiagnostics } from "./test-helpers/typescript-diagnostics";
 import { importTypeScriptFile } from "./test-helpers/typescript-module";
-
-const TEST_MIGRATIONS_BASE = path.join(__dirname, "__test_db_types__");
 
 function createMigrationDir(baseDir: string, migrationNumber: number): void {
   const migDir = getMigrationDirPath(baseDir, migrationNumber);
@@ -61,22 +60,8 @@ function createMockSnapshot(
 describe("db-types-generator", () => {
   let testDir: string;
 
-  aroundAll(async (runSuite) => {
-    await runSuite();
-    try {
-      fs.rmSync(TEST_MIGRATIONS_BASE, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
-  });
-
-  aroundEach(async (runTest) => {
-    testDir = path.join(
-      TEST_MIGRATIONS_BASE,
-      `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
-    await runTest();
+  beforeEach(() => {
+    testDir = tempDirForTest(".db-types-generator-", { parent: import.meta.dirname });
   });
 
   async function generateContent(

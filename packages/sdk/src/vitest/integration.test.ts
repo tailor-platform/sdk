@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const integrationDir = resolve(currentDir, "integration");

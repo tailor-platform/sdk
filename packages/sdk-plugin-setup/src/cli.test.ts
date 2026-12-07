@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 
@@ -32,9 +32,9 @@ function parseErrorEnvelope(stderr: string): unknown {
 }
 
 function throwingConfigDir(thrown: string) {
-  const dir = mkdtempSync(path.join(tmpdir(), "setup-throwing-config-"));
-  writeFileSync(path.join(dir, "tailor.config.ts"), `throw ${thrown};\n`);
-  return { dir, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) };
+  const tmp = tempDir("setup-throwing-config-");
+  writeFileSync(path.join(tmp.dir, "tailor.config.ts"), `throw ${thrown};\n`);
+  return tmp;
 }
 
 describe("setup CLI JSON errors", () => {

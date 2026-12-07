@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { writePlatformConfig } from "#/cli/shared/context";
@@ -8,10 +9,12 @@ import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { resetKeyringState } from "#/cli/shared/token-store";
 import { currentCommand } from "./current";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-user-current-${Date.now()}-${Math.random()}`);
+const xdg = vi.hoisted(() => ({ dir: "" }));
 
 vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
+  get xdgConfig() {
+    return xdg.dir;
+  },
 }));
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -27,9 +30,9 @@ vi.mock("@napi-rs/keyring", () => ({
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 
 aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
+  using tmp = tempDir("tailor-user-current-");
+  xdg.dir = tmp.dir;
   await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 describe("user current", () => {
@@ -53,7 +56,7 @@ describe("user current", () => {
     });
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
+    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
     if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 

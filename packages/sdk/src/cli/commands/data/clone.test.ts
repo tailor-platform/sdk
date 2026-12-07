@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import * as path from "pathe";
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { logger } from "#/cli/shared/logger";
 import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
 import { cloneCommand } from "./clone";
 import type * as ConfigLoader from "#/cli/shared/config-loader";

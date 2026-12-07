@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, onTestFinished, test } from "vitest";
 
@@ -39,10 +39,10 @@ function parseErrorEnvelope(stderr: string): unknown {
 }
 
 function throwingConfig(thrown = 'new Error("config is broken")') {
-  const dir = mkdtempSync(path.join(tmpdir(), "erd-throwing-config-"));
-  const configPath = path.join(dir, "tailor.config.ts");
+  const tmp = tempDir("erd-throwing-config-");
+  const configPath = path.join(tmp.dir, "tailor.config.ts");
   writeFileSync(configPath, `throw ${thrown};\n`);
-  return { configPath, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) };
+  return { configPath, [Symbol.dispose]: () => tmp[Symbol.dispose]() };
 }
 
 describe("tailordb-erd CLI JSON errors", () => {
@@ -158,7 +158,7 @@ interface ServeProcess {
 
 async function startServe(): Promise<ServeProcess> {
   assertBuilt();
-  const cwd = mkdtempSync(path.join(tmpdir(), "erd-serve-"));
+  const cwd = tempDirForTest("erd-serve-");
   const child = spawn(
     process.execPath,
     [cliEntry, "serve", "--config", serveConfigPath, "--port", "0"],
@@ -170,7 +170,6 @@ async function startServe(): Promise<ServeProcess> {
   );
   onTestFinished(() => {
     child.kill("SIGKILL");
-    rmSync(cwd, { recursive: true, force: true });
   });
   let stdout = "";
   let stderr = "";

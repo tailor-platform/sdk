@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
 import { loadTypeFieldOrder } from "./type-field-order";
@@ -8,15 +9,12 @@ describe("loadTypeFieldOrder", () => {
   let tmpDir: string | undefined;
 
   afterEach(() => {
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
+    tmpDir = undefined;
   });
 
   function writeTypeFile(name: string, source: string): string {
     if (!tmpDir) {
-      tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".type-order-")));
+      tmpDir = tempDirForTest(".type-order-", { parent: import.meta.dirname });
     }
     const file = path.join(tmpDir, name);
     fs.writeFileSync(file, source);

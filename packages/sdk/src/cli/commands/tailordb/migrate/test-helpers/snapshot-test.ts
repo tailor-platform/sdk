@@ -12,22 +12,6 @@ import {
 import type { ParsedField, TailorDBType } from "#/parser/service/tailordb/types";
 import type { MigrationDiff } from "../diff-calculator";
 
-export function cleanupTestMigrationsBase(baseDir: string): void {
-  fs.rmSync(baseDir, { recursive: true, force: true });
-  try {
-    fs.rmdirSync(path.dirname(baseDir));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      (error.code === "ENOENT" || error.code === "ENOTEMPTY")
-    ) {
-      return;
-    }
-    throw error;
-  }
-}
-
 // compareSnapshots takes normalized snapshots; tests build raw fixtures.
 export function compareRawSnapshots(
   previous: SchemaSnapshot,

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, describe, expect, test, vi } from "vitest";
 import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
 import { injectMocks } from "#/vitest/mock";
@@ -51,12 +52,12 @@ describe("deploy command integration tests", () => {
   };
 
   aroundAll(async (runSuite) => {
+    using output = tempDir(".fixture-dist-", { parent: import.meta.dirname });
+    outputDir = output.dir;
     vi.useFakeTimers();
     vi.setSystemTime(fixedSystemTime);
     using _mocks = injectMocks(globalThis);
-    const result = await prepareFixtures();
-    outputDir = result.outputDir;
-    bundledScripts = result.bundledScripts;
+    bundledScripts = await prepareFixtures(outputDir);
     await runSuite();
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
     vi.useRealTimers();

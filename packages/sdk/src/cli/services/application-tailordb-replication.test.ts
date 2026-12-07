@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { defineConfig } from "#/configure/config/index";
@@ -148,13 +149,12 @@ describe("loadApplication TailorDB replication tables", () => {
 
   aroundEach(async (runTest) => {
     // Inside the SDK package, so the table file resolves `@tailor-platform/sdk`.
-    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".replication-")));
+    tmpDir = tempDirForTest(".replication-", { parent: import.meta.dirname });
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(tmpDir, ".tailor"));
     try {
       await runTest();
     } finally {
       vi.unstubAllEnvs();
-      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 

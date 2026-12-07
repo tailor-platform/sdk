@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import migrateGenerators from "../codemods/v2/define-generators-to-plugins/scripts/transform";
@@ -75,19 +75,15 @@ describe("codemod transforms", () => {
     ["consumer.ts", "plugins as generator"],
     ["tailor.config.mts", "plugins"],
   ])("preserves the appropriate public export in %s", (fileName, exportSpecifier) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-local-reexport-"));
-    try {
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.ts"),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
-      );
-      const source = 'import { generator } from "./tailor.config.ts"; export { generator };';
-      expect(normalizePluginExport(source, path.join(dir, fileName))).toBe(
-        `import { plugins } from "./tailor.config.ts"; export { ${exportSpecifier} };`,
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-local-reexport-");
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.ts"),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
+    );
+    const source = 'import { generator } from "./tailor.config.ts"; export { generator };';
+    expect(normalizePluginExport(source, path.join(dir, fileName))).toBe(
+      `import { plugins } from "./tailor.config.ts"; export { ${exportSpecifier} };`,
+    );
   });
 
   test("adds the canonical plugin import beside an existing aliased import", () => {
@@ -160,20 +156,16 @@ export const generators = makeGenerators(["@tailor-platform/kysely-type", {}]);`
   });
 
   test("renames references inside JSX without rewriting expression syntax", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-tsx-consumer-"));
-    try {
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.ts"),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
-      );
-      const source =
-        'import { generator } from "./tailor.config"; export const view = <div>{generator}</div>;';
-      expect(normalizePluginExport(source, path.join(dir, "consumer.tsx"))).toBe(
-        'import { plugins } from "./tailor.config"; export const view = <div>{plugins}</div>;',
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-tsx-consumer-");
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.ts"),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
+    );
+    const source =
+      'import { generator } from "./tailor.config"; export const view = <div>{generator}</div>;';
+    expect(normalizePluginExport(source, path.join(dir, "consumer.tsx"))).toBe(
+      'import { plugins } from "./tailor.config"; export const view = <div>{plugins}</div>;',
+    );
   });
 
   test.each([
@@ -237,20 +229,16 @@ export const generators = makeGenerators(["@tailor-platform/kysely-type", {}]);`
   });
 
   test("preserves an unrelated exported alias when renaming a local import", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-exported-alias-"));
-    try {
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.ts"),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
-      );
-      const source =
-        'import { generator } from "./tailor.config"; const other = 1; export { other as generator }; console.log(generator);';
-      expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBe(
-        'import { plugins } from "./tailor.config"; const other = 1; export { other as generator }; console.log(plugins);',
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-exported-alias-");
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.ts"),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
+    );
+    const source =
+      'import { generator } from "./tailor.config"; const other = 1; export { other as generator }; console.log(generator);';
+    expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBe(
+      'import { plugins } from "./tailor.config"; const other = 1; export { other as generator }; console.log(plugins);',
+    );
   });
 
   test.each([
@@ -267,56 +255,44 @@ export const generators = makeGenerators(["@tailor-platform/kysely-type", {}]);`
     'import { generators } from "./other/tailor.config";',
     'import { definePlugins } from "@tailor-platform/sdk"; export const generators = definePlugins();',
   ])("skips competing new local bindings: %s", (otherBinding) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-target-collision-"));
-    try {
-      fs.mkdirSync(path.join(dir, "other"));
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.ts"),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
-      );
-      fs.writeFileSync(
-        path.join(dir, "other/tailor.config.ts"),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generators = definePlugins();',
-      );
-      const source = `import { generator } from "../tailor.config";\n${otherBinding.replace("./other/", "../other/")}`;
-      expect(normalizePluginExport(source, path.join(dir, "combined/tailor.config.ts"))).toBeNull();
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-target-collision-");
+    fs.mkdirSync(path.join(dir, "other"));
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.ts"),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
+    );
+    fs.writeFileSync(
+      path.join(dir, "other/tailor.config.ts"),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generators = definePlugins();',
+    );
+    const source = `import { generator } from "../tailor.config";\n${otherBinding.replace("./other/", "../other/")}`;
+    expect(normalizePluginExport(source, path.join(dir, "combined/tailor.config.ts"))).toBeNull();
   });
 
   test("resolves an explicitly named config before other extensions", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-explicit-config-"));
-    try {
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.ts"),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const plugins = definePlugins();',
-      );
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.mts"),
-        "export const generator = makeGenerator();",
-      );
-      const source = 'import { generator } from "./tailor.config.mts";';
-      expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBeNull();
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-explicit-config-");
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.ts"),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const plugins = definePlugins();',
+    );
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.mts"),
+      "export const generator = makeGenerator();",
+    );
+    const source = 'import { generator } from "./tailor.config.mts";';
+    expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBeNull();
   });
 
   test.each(["mts", "cts", "mjs", "cjs"])(
     "does not substitute a .ts config for a missing explicit .%s module",
     (extension) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-missing-config-"));
-      try {
-        fs.writeFileSync(
-          path.join(dir, "tailor.config.ts"),
-          'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
-        );
-        const source = `import { generator } from "./tailor.config.${extension}";`;
-        expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBeNull();
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
+      const dir = tempDirForTest("plugin-missing-config-");
+      fs.writeFileSync(
+        path.join(dir, "tailor.config.ts"),
+        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
+      );
+      const source = `import { generator } from "./tailor.config.${extension}";`;
+      expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBeNull();
     },
   );
 
@@ -324,37 +300,28 @@ export const generators = makeGenerators(["@tailor-platform/kysely-type", {}]);`
     ["mjs", "mts"],
     ["cjs", "cts"],
   ])("resolves .%s imports to .%s sources", (emittedExtension, sourceExtension) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-emitted-config-"));
-    try {
-      fs.writeFileSync(path.join(dir, "tailor.config.ts"), "export const generator = 1;");
-      fs.writeFileSync(
-        path.join(dir, `tailor.config.${sourceExtension}`),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
-      );
-      const source = `import { generator } from "./tailor.config.${emittedExtension}";`;
-      expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBe(
-        `import { plugins } from "./tailor.config.${emittedExtension}";`,
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-emitted-config-");
+    fs.writeFileSync(path.join(dir, "tailor.config.ts"), "export const generator = 1;");
+    fs.writeFileSync(
+      path.join(dir, `tailor.config.${sourceExtension}`),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
+    );
+    const source = `import { generator } from "./tailor.config.${emittedExtension}";`;
+    expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBe(
+      `import { plugins } from "./tailor.config.${emittedExtension}";`,
+    );
   });
 
   test("preserves an existing plugins import alias while renaming its remote name", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-import-alias-"));
-    try {
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.ts"),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
-      );
-      const source =
-        'import { generator as plugins } from "./tailor.config"; console.log(plugins);';
-      expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBe(
-        'import { plugins as plugins } from "./tailor.config"; console.log(plugins);',
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-import-alias-");
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.ts"),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();',
+    );
+    const source = 'import { generator as plugins } from "./tailor.config"; console.log(plugins);';
+    expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBe(
+      'import { plugins as plugins } from "./tailor.config"; console.log(plugins);',
+    );
   });
 
   test("preserves a plugin export already available through an exported alias", () => {
@@ -370,19 +337,15 @@ export const generators = makeGenerators(["@tailor-platform/kysely-type", {}]);`
   });
 
   test.each(["mts", "cts"])("renames imports from tailor.config.%s", (extension) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-export-extension-"));
-    try {
-      fs.writeFileSync(
-        path.join(dir, `tailor.config.${extension}`),
-        'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();\n',
-      );
-      const source = `import { generator } from "./tailor.config.${extension}";\nconsole.log(generator);\n`;
-      expect(normalizePluginExport(source, path.join(dir, `consumer.${extension}`))).toBe(
-        `import { plugins } from "./tailor.config.${extension}";\nconsole.log(plugins);\n`,
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-export-extension-");
+    fs.writeFileSync(
+      path.join(dir, `tailor.config.${extension}`),
+      'import { definePlugins } from "@tailor-platform/sdk"; export const generator = definePlugins();\n',
+    );
+    const source = `import { generator } from "./tailor.config.${extension}";\nconsole.log(generator);\n`;
+    expect(normalizePluginExport(source, path.join(dir, `consumer.${extension}`))).toBe(
+      `import { plugins } from "./tailor.config.${extension}";\nconsole.log(plugins);\n`,
+    );
   });
 
   test.each([
@@ -391,36 +354,28 @@ export const generators = makeGenerators(["@tailor-platform/kysely-type", {}]);`
     "const unrelated = makeGenerator(); export { unrelated as generator };",
     'export { generator } from "./other";',
   ])("preserves unrelated config exports: %s", (unrelatedExport) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-export-unrelated-"));
-    try {
-      fs.writeFileSync(
-        path.join(dir, "tailor.config.ts"),
-        `import { definePlugins } from "@tailor-platform/sdk"; export const plugins = definePlugins();\n${unrelatedExport}\n`,
-      );
-      const source = 'import { generator } from "./tailor.config";\nconsole.log(generator);\n';
-      expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBeNull();
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDirForTest("plugin-export-unrelated-");
+    fs.writeFileSync(
+      path.join(dir, "tailor.config.ts"),
+      `import { definePlugins } from "@tailor-platform/sdk"; export const plugins = definePlugins();\n${unrelatedExport}\n`,
+    );
+    const source = 'import { generator } from "./tailor.config";\nconsole.log(generator);\n';
+    expect(normalizePluginExport(source, path.join(dir, "consumer.ts"))).toBeNull();
   });
 
   test("preserves imports when multiple legacy exports prevent config normalization", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-export-normalize-"));
-    try {
-      const config = `import { definePlugins } from "@tailor-platform/sdk";
+    const dir = tempDirForTest("plugin-export-normalize-");
+    const config = `import { definePlugins } from "@tailor-platform/sdk";
 export const generator = definePlugins();
 export const generators = definePlugins();
 `;
-      const configPath = path.join(dir, "tailor.config.ts");
-      fs.writeFileSync(configPath, config);
-      expect(normalizePluginExport(config, configPath)).toBeNull();
-      const consumer = `import { generator } from "./tailor.config";
+    const configPath = path.join(dir, "tailor.config.ts");
+    fs.writeFileSync(configPath, config);
+    expect(normalizePluginExport(config, configPath)).toBeNull();
+    const consumer = `import { generator } from "./tailor.config";
 console.log(generator);
 `;
-      expect(normalizePluginExport(consumer, path.join(dir, "consumer.ts"))).toBeNull();
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    expect(normalizePluginExport(consumer, path.join(dir, "consumer.ts"))).toBeNull();
   });
 
   test.each([

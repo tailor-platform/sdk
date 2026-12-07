@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { assert } from "vitest";
 import { stableStringify } from "#/cli/commands/deploy/compare";
@@ -9,7 +10,6 @@ import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/commands/tailordb/migrate/snapshot-manifest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { assertDefined } from "#/utils/assert";
 import { snapshotTable } from "./migration-apply";
 import type {

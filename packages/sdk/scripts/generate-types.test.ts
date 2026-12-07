@@ -1,7 +1,7 @@
 import { readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { beforeEach, describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { preserveUnchangedMtimes } from "./generate-types";
 
 const PAST_ATIME_SECONDS = 1_000_000_001;

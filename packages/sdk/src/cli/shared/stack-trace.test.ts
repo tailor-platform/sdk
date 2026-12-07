@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { TraceMap } from "@jridgewell/trace-mapping";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, test, expect } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import {
   parseStackTrace,
   extractInlineSourcemap,

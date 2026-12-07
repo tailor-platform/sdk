@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
@@ -36,10 +37,7 @@ describe("createTailorDBService.loadTypes", () => {
 
   aroundEach(async (runTest) => {
     await runTest();
-    if (tmpDir) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
+    tmpDir = undefined;
   });
 
   beforeEach(() => {
@@ -48,9 +46,7 @@ describe("createTailorDBService.loadTypes", () => {
 
   function writeTypeFile(name: string, source: string): string {
     if (!tmpDir) {
-      tmpDir = fs.realpathSync(
-        fs.mkdtempSync(path.join(import.meta.dirname, ".tailordb-service-")),
-      );
+      tmpDir = tempDirForTest(".tailordb-service-", { parent: import.meta.dirname });
     }
     const file = path.join(tmpDir, name);
     fs.writeFileSync(file, source);

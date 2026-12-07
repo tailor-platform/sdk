@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import { JsonlReader, unwrap } from "lines-db";
 import * as path from "pathe";
@@ -8,7 +9,6 @@ import { verifyRemoteSchema } from "#/cli/commands/tailordb/migrate/schema-check
 import { errorToJson } from "#/cli/shared/error-json";
 import { logger } from "#/cli/shared/logger";
 import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { getNamespacesWithMigrations } from "./config";
 import { normalizeSchemaSnapshot } from "./snapshot";

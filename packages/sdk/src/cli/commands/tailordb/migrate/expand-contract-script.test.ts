@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { writeDbTypesFile } from "./db-types-generator";
 import { countUnresolvedTodos } from "./script-form";
 import { buildExpandDiff, buildIntermediateSnapshot } from "./snapshot-comparison";

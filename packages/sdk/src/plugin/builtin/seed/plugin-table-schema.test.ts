@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import ts from "typescript";
 import { aroundEach, beforeEach, describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { _clearCacheForTesting } from "#/plugin/get-generated-table";
 import { typeCheckDiagnostics } from "#/utils/test-helpers/type-check";
 import {

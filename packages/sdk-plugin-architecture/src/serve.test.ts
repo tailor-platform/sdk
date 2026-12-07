@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as http from "node:http";
-import * as os from "node:os";
 import * as path from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test, vi } from "vitest";
 import {
   createArchitectureServer,
@@ -324,29 +324,25 @@ describe("outsideSourceFiles", () => {
   });
 
   test("resolves against the real directory when the config directory is a symlink", () => {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-sources-")));
-    try {
-      fs.mkdirSync(path.join(root, "real/app"), { recursive: true });
-      fs.mkdirSync(path.join(root, "real/shared"), { recursive: true });
-      fs.symlinkSync(path.join(root, "real/app"), path.join(root, "alias"));
-      const files = outsideSourceFiles(
-        graph({
-          edges: [
-            {
-              from: "a",
-              to: "b",
-              relation: "read",
-              origin: "code",
-              source: { file: "../shared/q.ts" },
-            },
-          ],
-        }),
-        path.join(root, "alias"),
-      );
-      expect(files).toEqual([path.join(root, "real/shared/q.ts")]);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    const root = tempDirForTest("outside-sources-");
+    fs.mkdirSync(path.join(root, "real/app"), { recursive: true });
+    fs.mkdirSync(path.join(root, "real/shared"), { recursive: true });
+    fs.symlinkSync(path.join(root, "real/app"), path.join(root, "alias"));
+    const files = outsideSourceFiles(
+      graph({
+        edges: [
+          {
+            from: "a",
+            to: "b",
+            relation: "read",
+            origin: "code",
+            source: { file: "../shared/q.ts" },
+          },
+        ],
+      }),
+      path.join(root, "alias"),
+    );
+    expect(files).toEqual([path.join(root, "real/shared/q.ts")]);
   });
 
   test("returns nothing when every source is inside the project", () => {
@@ -371,7 +367,7 @@ describe("outsideSourceFiles", () => {
 
 describe("keepWatching", () => {
   test("keeps reporting a watched outside file after it is deleted and recreated", async () => {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-watch-")));
+    const root = tempDirForTest("outside-watch-");
     const projectDir = path.join(root, "app");
     const file = path.join(root, "shared", "q.ts");
     fs.mkdirSync(projectDir);
@@ -394,7 +390,6 @@ describe("keepWatching", () => {
       await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 5000 });
     } finally {
       await watcher.close();
-      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

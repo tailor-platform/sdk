@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { isContentMapperEnabled } from "./content-mapper-config";
-import { tempDir } from "./test-helpers/temp-dir";
 import type * as FindUp from "find-up-simple";
 
 vi.mock("find-up-simple", async (importOriginal) => {

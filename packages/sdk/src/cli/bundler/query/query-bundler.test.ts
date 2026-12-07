@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { afterEach, aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
@@ -15,15 +16,9 @@ vi.mock("pkg-types", async (importOriginal) => {
   return { ...original, resolveTSConfig: vi.fn(async () => undefined) };
 });
 
-const TEST_BUNDLER_BASE = path.join(__dirname, "__test_bundler__");
-
 describe("query-bundler", () => {
   aroundEach(async (runTest) => {
-    const testDir = path.join(
-      TEST_BUNDLER_BASE,
-      `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    fs.mkdirSync(testDir, { recursive: true });
+    const testDir = tempDirForTest(".query-bundler-", { parent: import.meta.dirname });
     process.env.TAILOR_BUILD_OUTPUT_DIR = testDir;
     await runTest();
   });
@@ -31,11 +26,6 @@ describe("query-bundler", () => {
   aroundAll(async (runSuite) => {
     await runSuite();
     delete process.env.TAILOR_BUILD_OUTPUT_DIR;
-    try {
-      fs.rmSync(TEST_BUNDLER_BASE, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup errors
-    }
   });
 
   describe("bundleQueryScript", () => {

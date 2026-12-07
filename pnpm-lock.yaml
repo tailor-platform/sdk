@@ -202,6 +202,7 @@ snapshots:
 				"@changesets/changelog-github": "2.0.0",
 				"@changesets/cli": "3.1.0",
 				"@tailor-platform/sdk": "workspace:^",
+				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.11",
 				"eslint-plugin-zod": "5.4.0",
 				"knip": "6.49.0",
@@ -562,6 +563,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@tailor-platform/sdk": "workspace:^",
+				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.11",
 				"oxlint": "1.95.0",
 				"tsdown": "0.23.7",
