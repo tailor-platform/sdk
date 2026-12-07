@@ -725,8 +725,8 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
 
 - `SELECT DISTINCT`: `.distinct()` and `.distinctOn()`. `COUNT(DISTINCT ...)` is accepted.
 - `ON CONFLICT` on several columns: `oc.columns()` with more than one column
-- `ON CONFLICT` without a target column: `oc.doNothing()` or `oc.doUpdateSet()` with no `oc.column()`,
-  `oc.columns()`, or `oc.expression()` before it, and `oc.constraint()`
+- `ON CONFLICT` without a target column: `oc.constraint()`, and `oc.doNothing()` or `oc.doUpdateSet()`
+  with no `oc.column()`, `oc.columns()`, or `oc.expression()` before it
 - `WITH`: `.with()` and `.withRecursive()`
 - `UNION`: `.union()` and `.unionAll()`
 - Subqueries: a query built inside another query's call, or passed to one as a `const`
