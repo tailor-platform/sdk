@@ -1406,3 +1406,39 @@ a.who-name:hover {
     gap: 6px;
   }
 }
+
+.inspector .untraced-list {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.inspector .untraced-list summary {
+  cursor: pointer;
+  color: var(--studio-warn);
+  font-weight: 600;
+}
+
+.inspector .untraced-list p {
+  margin: 8px 0;
+  color: var(--muted-foreground);
+}
+
+.inspector .untraced-list ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspector .untraced-list li {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.inspector .untraced-list .src {
+  font-family: var(--studio-font-mono);
+  overflow-wrap: anywhere;
+}

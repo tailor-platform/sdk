@@ -157,17 +157,18 @@ export function renderStatus(root: HTMLElement, spec: PageSpec, status: Status):
  * @param update - Re-renders the screen
  */
 export function keepScroll(root: HTMLElement, update: () => void): void {
-  const areas = [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map(
-    (el) => [el.dataset.scroll, el.scrollTop, el.scrollLeft] as const,
-  );
+  const known = scrolled.get(root) ?? new Map<string, readonly [number, number]>();
+  scrolled.set(root, known);
+  for (const el of root.querySelectorAll<HTMLElement>("[data-scroll]")) {
+    if (el.dataset.scroll !== undefined)
+      known.set(el.dataset.scroll, [el.scrollTop, el.scrollLeft]);
+  }
   update();
-  for (const [key, top, left] of areas) {
-    const el = [...root.querySelectorAll<HTMLElement>("[data-scroll]")].find(
-      (candidate) => candidate.dataset.scroll === key,
-    );
-    if (el) {
-      el.scrollTop = top;
-      el.scrollLeft = left;
-    }
+  for (const el of root.querySelectorAll<HTMLElement>("[data-scroll]")) {
+    const at = el.dataset.scroll === undefined ? undefined : known.get(el.dataset.scroll);
+    if (at) [el.scrollTop, el.scrollLeft] = at;
   }
 }
+
+/** Scroll positions by `data-scroll` key, kept while an area is off screen so it comes back. */
+const scrolled = new WeakMap<HTMLElement, Map<string, readonly [number, number]>>();

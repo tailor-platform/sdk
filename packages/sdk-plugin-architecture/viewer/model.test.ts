@@ -178,7 +178,11 @@ describe("buildView", () => {
             id: "executor:notify",
             kind: "executor",
             name: "notify",
-            attrs: { trigger: "workflowExecution", triggerDetail: "failed,wait_started" },
+            attrs: {
+              trigger: "workflow",
+              triggerDetail:
+                "workflow.workflow_execution.failed,workflow.workflow_execution.job_execution.wait_started",
+            },
           },
         ],
         edges: [
@@ -270,6 +274,25 @@ describe("buildView", () => {
     ]);
     expect(card(view, "tailordb:main")).toMatchObject({ undeclared: [], untraced: [] });
     expect(card(view, EXECUTORS_CARD)).toMatchObject({ undeclared: [], untraced: [] });
+  });
+
+  test("two jobs in one file that were not analyzed count as two", () => {
+    const view = buildView(
+      fixtureGraph({
+        nodes: [
+          { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },
+          ...["pack", "ship"].map((name): GraphNode => ({
+            id: `workflowJob:${name}`,
+            kind: "workflowJob",
+            name,
+            parent: "workflow:fulfil",
+            source: { file: "workflows/fulfil.ts" },
+            attrs: { analyzed: false },
+          })),
+        ],
+      }),
+    );
+    expect(card(view, WORKFLOWS_CARD).untraced).toHaveLength(2);
   });
 
   test("two files that read the same once shortened stay apart", () => {

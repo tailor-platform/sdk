@@ -651,7 +651,7 @@ function useRows(
     .flatMap((edge) => {
       const node = g.nodes.get(edge.to);
       if (!node) return [];
-      const source = sourceText(edge.source);
+      const source = sourceText(edge.source ?? (edge.origin === "config" ? fn.source : undefined));
       const row: FnRow = {
         kind: node.kind,
         name: node.name,
@@ -682,9 +682,7 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
   const workflow =
     fn.kind === "workflowJob" && fn.parent !== undefined ? g.nodes.get(fn.parent) : undefined;
   const jobTriggers = workflow
-    ? edgesIn(g, workflow.id, "trigger").filter(
-        (edge) => g.nodes.get(edge.from)?.attrs?.trigger === "workflowJobExecution",
-      )
+    ? edgesIn(g, workflow.id, "trigger").filter((edge) => onJobEvents(g.nodes.get(edge.from)))
     : [];
   const after = [...uniqueFrom([...edgesIn(g, fn.id, "trigger"), ...jobTriggers]).values()].flatMap(
     (edge): FnRow[] => {
@@ -692,10 +690,9 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
       if (!executor) return [];
       const source = sourceText(executor.source);
       const operation = executor.attrs?.operation;
-      const jobEvents =
-        executor.attrs?.trigger === "workflowJobExecution"
-          ? `on job ${eventsOf(executor).join(", ")} of ${workflow?.name ?? "the workflow"}`
-          : undefined;
+      const jobEvents = onJobEvents(executor)
+        ? `on job ${eventsOf(executor).join(", ")} of ${workflow?.name ?? "the workflow"}`
+        : undefined;
       const note = [
         typeof operation === "string" ? `Executor · ${operation}` : undefined,
         jobEvents,
@@ -738,9 +735,27 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
     label: detail === undefined ? KIND_LABELS[fn.kind] : `${KIND_LABELS[fn.kind]} · ${detail}`,
     ...(source !== undefined && { source }),
     sections,
-    missing: fn.attrs?.analyzed === false ? [] : missing,
+    missing: partlyKnown(fn) ? [] : missing,
     untraced: untracedOf([fn]),
   };
+}
+
+function onJobEvents(executor: GraphNode | undefined): boolean {
+  const detail = executor?.attrs?.triggerDetail;
+  return typeof detail === "string" && detail.includes(".job_execution.");
+}
+
+/**
+ * Whether what a function uses is only partly known: its code was not analyzed or does not run
+ * in a function (a GraphQL or webhook operation), or some references could not be followed.
+ * Then the absence of an edge says nothing.
+ * @param fn - Function node
+ * @returns True when "reads no table" and the like cannot be claimed
+ */
+function partlyKnown(fn: GraphNode): boolean {
+  return (
+    fn.attrs?.analyzed === false || fn.attrs?.runsCode === false || (fn.unresolved?.length ?? 0) > 0
+  );
 }
 
 /**

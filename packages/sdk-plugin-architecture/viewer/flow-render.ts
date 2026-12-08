@@ -170,6 +170,38 @@ function revealCurrent(root: HTMLElement): void {
 }
 
 /** Hide the rows whose name does not contain `query`, and the group titles left with none. */
+/** The row each list showed as current last time, so a filter is cleared only on navigation. */
+const shownCurrent = new Map<string, string | undefined>();
+
+/**
+ * Filter a list, but clear a saved filter that would hide a row the reader just navigated to.
+ * @param name - Which list this is
+ * @param list - The list
+ * @param search - Its filter input
+ * @param save - Keeps the filter for the next render
+ */
+function filterList(
+  name: string,
+  list: HTMLElement,
+  search: HTMLInputElement,
+  save: (query: string) => void,
+): void {
+  const apply = () => {
+    save(search.value);
+    hideUnmatched(list, search.value.trim().toLowerCase());
+  };
+  search.addEventListener("input", apply);
+  apply();
+  const current = list.querySelector<HTMLElement>('[aria-current="true"]');
+  const key = current?.textContent ?? undefined;
+  const moved = shownCurrent.has(name) && shownCurrent.get(name) !== key;
+  shownCurrent.set(name, key);
+  if (moved && current?.closest("li")?.hidden) {
+    search.value = "";
+    apply();
+  }
+}
+
 function hideUnmatched(list: HTMLElement, query: string): void {
   let title: HTMLElement | undefined;
   let shown = false;
@@ -234,13 +266,7 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
     "data-focus": "table-filter",
     value: tableFilter,
   });
-  const apply = () => {
-    tableFilter = search.value;
-    const query = tableFilter.trim().toLowerCase();
-    hideUnmatched(list, query);
-  };
-  search.addEventListener("input", apply);
-  apply();
+  filterList("tables", list, search as HTMLInputElement, (query) => (tableFilter = query));
   return h("nav", { class: "tables", "aria-label": "Tables" }, search, list);
 }
 
@@ -655,13 +681,7 @@ function functionList(view: FunctionsView, state: FlowHash): HTMLElement {
     "data-focus": "fn-filter",
     value: functionFilter,
   });
-  const apply = () => {
-    functionFilter = search.value;
-    const query = functionFilter.trim().toLowerCase();
-    hideUnmatched(list, query);
-  };
-  search.addEventListener("input", apply);
-  apply();
+  filterList("functions", list, search as HTMLInputElement, (query) => (functionFilter = query));
   return h("nav", { class: "tables", "aria-label": "Functions" }, search, list);
 }
 

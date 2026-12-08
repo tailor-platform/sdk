@@ -121,7 +121,7 @@ function legend(screen: Screen): HTMLElement[] {
               "Show all",
               h("kbd", {}, "Esc"),
             ),
-            () => screen.choose({ card: undefined, edge: undefined }),
+            () => screen.choose({ card: undefined, edge: undefined }, [`card:${chosen.id}`]),
           ),
         )
       : h("span", { class: "focus-hint" }, "Click a card to see what it connects to"),
@@ -371,6 +371,35 @@ function cardDetail(screen: Screen, card: CardView): HTMLElement {
           glyph(ExternalLink, "ext"),
         ),
     ),
+    card.untraced.length > 0 &&
+      h(
+        "details",
+        { class: "untraced-list" },
+        h(
+          "summary",
+          { "data-focus": `untraced:${card.id}` },
+          `${card.untraced.length} ${card.untraced.length === 1 ? "line" : "lines"} not traced`,
+        ),
+        h(
+          "p",
+          {},
+          "The analysis could not tell what these lines use, usually because a name is held in a variable.",
+        ),
+        h(
+          "ul",
+          {},
+          ...card.untraced.map((line) =>
+            h(
+              "li",
+              {},
+              h("span", { class: "src" }, line.source),
+              line.reason === "notAnalyzed"
+                ? "Not analyzed"
+                : `Reached from ${count(line.functions, "function")}`,
+            ),
+          ),
+        ),
+      ),
     links.length === 0
       ? h("p", { class: "empty" }, "Nothing connects to it.")
       : h(

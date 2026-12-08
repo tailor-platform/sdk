@@ -333,13 +333,16 @@ describe("buildFunctionsView", () => {
           id: "executor:kick",
           kind: "executor",
           name: "kick",
-          attrs: { trigger: "workflowExecution", triggerDetail: "started" },
+          attrs: { trigger: "workflow", triggerDetail: "workflow.workflow_execution.started" },
         },
         {
           id: "executor:job-watch",
           kind: "executor",
           name: "job-watch",
-          attrs: { trigger: "workflowJobExecution", triggerDetail: "failed" },
+          attrs: {
+            trigger: "workflow",
+            triggerDetail: "workflow.workflow_execution.job_execution.failed",
+          },
         },
       ],
       edges: [
@@ -370,6 +373,25 @@ describe("buildFunctionsView", () => {
         },
       ],
     });
+
+  test("a function that does not run code claims nothing it does not do", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        {
+          id: "executor:sync",
+          kind: "executor",
+          name: "sync",
+          attrs: { trigger: "record", operation: "graphql", runsCode: false },
+        },
+      ],
+    });
+    const view = buildFunctionsView(graph, {
+      byFunction: true,
+      fn: "executor:sync",
+      showAll: false,
+    });
+    expect(view.selected?.missing).toEqual([]);
+  });
 
   test("a workflow opens at the job no other job starts", () => {
     const view = buildFunctionsView(workflowGraph(), {

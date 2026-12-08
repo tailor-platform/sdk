@@ -124,11 +124,7 @@ export function untracedOf(nodes: GraphNode[]): Untraced[] {
     const refs = new Map(node.unresolved?.map((source) => [keyOf(source), source]));
     for (const [key, source] of refs) add(key, where(source), "name");
     if (node.attrs?.analyzed === false)
-      add(
-        node.source ? keyOf(node.source) : `node:${node.id}`,
-        node.source ? where(node.source) : node.name,
-        "notAnalyzed",
-      );
+      add(`node:${node.id}`, node.source ? where(node.source) : node.name, "notAnalyzed");
   }
   return [...lines.values()].toSorted(
     (a, b) => b.functions - a.functions || a.source.localeCompare(b.source),
