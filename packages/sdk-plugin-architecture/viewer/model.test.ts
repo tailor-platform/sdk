@@ -681,7 +681,7 @@ describe("buildView", () => {
         {
           tone: "warn",
           title: "3 functions were not analyzed",
-          body: "cleanup, getCustomer, pack",
+          body: "No workflow reaches these jobs, so they are not bundled: cleanup, pack\nThis function was not bundled: getCustomer",
         },
         {
           tone: "info",
@@ -693,7 +693,13 @@ describe("buildView", () => {
       expect(buildView(one, state()).panel.notices[0]).toEqual({
         tone: "warn",
         title: "1 function was not analyzed",
-        body: "cleanup",
+        body: "No workflow reaches this job, so it is not bundled: cleanup",
+      });
+      const resolver = fixtureGraph({ nodes: [notAnalyzed[3]!] });
+      expect(buildView(resolver, state()).panel.notices[0]).toEqual({
+        tone: "warn",
+        title: "1 function was not analyzed",
+        body: "This function was not bundled: getCustomer",
       });
     });
 

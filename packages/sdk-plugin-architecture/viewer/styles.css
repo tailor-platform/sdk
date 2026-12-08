@@ -508,6 +508,10 @@ div.row {
   font-variant-numeric: tabular-nums;
 }
 
+.panel .studio-notice span {
+  white-space: pre-line;
+}
+
 .panel .links {
   display: flex;
   flex-wrap: wrap;

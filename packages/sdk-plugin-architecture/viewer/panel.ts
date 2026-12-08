@@ -367,6 +367,30 @@ function notAnalyzedTitle(functions: GraphNode[]): string {
   } not analyzed`;
 }
 
+function notAnalyzedReasons(functions: GraphNode[]): string {
+  const lines: string[] = [];
+  const jobs = functions.filter((node) => node.kind === "workflowJob");
+  const others = functions.filter((node) => node.kind !== "workflowJob");
+  const names = (nodes: GraphNode[]) => nodes.map((node) => node.name).join(", ");
+  if (jobs.length > 0) {
+    lines.push(
+      `${
+        jobs.length === 1
+          ? "No workflow reaches this job, so it is not bundled"
+          : "No workflow reaches these jobs, so they are not bundled"
+      }: ${names(jobs)}`,
+    );
+  }
+  if (others.length > 0) {
+    lines.push(
+      `${
+        others.length === 1 ? "This function was not bundled" : "These functions were not bundled"
+      }: ${names(others)}`,
+    );
+  }
+  return lines.join("\n");
+}
+
 function unresolvedNotice(g: GraphIndex, may: string): PanelView["notices"] {
   const notices: PanelView["notices"] = [];
   for (const [functions, title] of [
@@ -398,7 +422,7 @@ function overviewPanel(g: GraphIndex): PanelView {
     notices.push({
       tone: "warn",
       title: notAnalyzedTitle(unanalyzed),
-      body: unanalyzed.map((node) => node.name).join(", "),
+      body: notAnalyzedReasons(unanalyzed),
     });
   }
   if (notices.length === 0) {
