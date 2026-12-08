@@ -56,7 +56,7 @@ export const resyncSecretCommand = defineAppCommand({
       throw error;
     }
 
-    const vault = await writeClientSecretToVault({ client, workspaceId, target, clientSecret });
+    const { vault } = await writeClientSecretToVault({ client, workspaceId, target, clientSecret });
     if (vault === "no-vault") {
       throw CLIError({
         code: "IDP_CLIENT_VAULT_NOT_FOUND",

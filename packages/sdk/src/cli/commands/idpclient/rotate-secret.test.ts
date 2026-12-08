@@ -33,6 +33,7 @@ function mockContextClient() {
     getSecretManagerVault: { vault: { name: "idp-my-idp-web" } },
     updateSecretManagerSecret: {},
     createSecretManagerSecret: {},
+    getIdPClient: { client: { name: "web", clientId: "client-id", clientSecret: "new-secret" } },
   });
   vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
   return client;
@@ -80,6 +81,37 @@ describe("idpclient rotate-secret command", () => {
     expect(client.createSecretManagerSecret).toHaveBeenCalledWith(
       expect.objectContaining({ secretmanagerSecretValue: "new-secret" }),
     );
+  });
+
+  test("writes the client's current secret when another rotation replaced it meanwhile", async () => {
+    const client = mockContextClient();
+    client.getIdPClient
+      .mockResolvedValueOnce({ client: { clientSecret: "newer-secret" } })
+      .mockResolvedValueOnce({ client: { clientSecret: "newer-secret" } });
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"]);
+
+    expect(result.success).toBe(true);
+    expect(client.updateSecretManagerSecret).toHaveBeenLastCalledWith(
+      expect.objectContaining({ secretmanagerSecretValue: "newer-secret" }),
+    );
+    expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "newer-secret" });
+  });
+
+  test("fails when the secret keeps changing while it is written", async () => {
+    const client = mockContextClient();
+    let n = 0;
+    client.getIdPClient.mockImplementation(async () => ({
+      client: { clientSecret: `changed-${n++}` },
+    }));
+
+    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_UPDATE_FAILED" });
+    expect(client.updateSecretManagerSecret).toHaveBeenCalledTimes(3);
   });
 
   test("only rotates a client that has no vault", async () => {

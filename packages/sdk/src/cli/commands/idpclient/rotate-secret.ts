@@ -15,7 +15,7 @@ import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 import { resolveIdPClientTarget } from "./resolve";
-import { writeClientSecretToVault, type VaultWriteResult } from "./vault";
+import { writeClientSecretToVault, type VaultWriteOutcome, type VaultWriteResult } from "./vault";
 
 interface RotatedIdPClientSecret {
   idpNamespace: string;
@@ -87,9 +87,9 @@ export const rotateSecretCommand = defineAppCommand({
     }
 
     const base = { idpNamespace: target.namespaceName, name: target.name, clientId, clientSecret };
-    let vault: VaultWriteResult;
+    let outcome: VaultWriteOutcome;
     try {
-      vault = await writeClientSecretToVault({ client, workspaceId, target, clientSecret });
+      outcome = await writeClientSecretToVault({ client, workspaceId, target, clientSecret });
     } catch (error) {
       logger.out(base);
       throw CLIError({
@@ -113,12 +113,21 @@ export const rotateSecretCommand = defineAppCommand({
     }
 
     logger.success(`Client secret of IdP client "${qualified}" rotated.`);
-    if (vault === "no-vault") {
+    if (outcome.clientSecret !== clientSecret) {
+      logger.warn(
+        `Another rotation replaced the secret of IdP client "${qualified}" while this one ran. The secret printed is the client's current one.`,
+      );
+    }
+    if (outcome.vault === "no-vault") {
       logger.warn(
         `IdP client "${qualified}" has no vault kept by tailor deploy, so only the client was updated. Update every consumer of the client with the new secret.`,
       );
     }
-    const result: RotatedIdPClientSecret = { ...base, vault };
+    const result: RotatedIdPClientSecret = {
+      ...base,
+      clientSecret: outcome.clientSecret,
+      vault: outcome.vault,
+    };
     logger.out(result);
   },
 });
