@@ -27,8 +27,8 @@ function embedded<T>(id: string): T | undefined {
   return text ? (JSON.parse(text) as T) : undefined;
 }
 
-async function fetchGraph(): Promise<AppGraph> {
-  const response = await fetch("graph.json", { cache: "no-store" });
+async function fetchGraph(fresh = false): Promise<AppGraph> {
+  const response = await fetch(fresh ? "graph.json?fresh=1" : "graph.json", { cache: "no-store" });
   if (response.ok) return (await response.json()) as AppGraph;
   const body: unknown = await response.json().catch(() => undefined);
   const message =
@@ -70,7 +70,7 @@ function showError(message: string): void {
     ...(fetched && {
       retry: () => {
         renderStatus(root, { kind: "loading" });
-        void load();
+        void load(true);
       },
     }),
   });
@@ -96,9 +96,9 @@ function showGraph(next: AppGraph): void {
   show();
 }
 
-async function load(): Promise<void> {
+async function load(fresh = false): Promise<void> {
   try {
-    showGraph(await fetchGraph());
+    showGraph(await fetchGraph(fresh));
   } catch (error) {
     showError(messageOf(error));
   }
@@ -128,7 +128,7 @@ const handlers: Handlers = {
   search(query) {
     update({ query });
   },
-  ...(fetched && { refresh: () => void load() }),
+  ...(fetched && { refresh: () => void load(true) }),
 };
 
 addEventListener("hashchange", () => update({ selected: selectionFromHash() }));

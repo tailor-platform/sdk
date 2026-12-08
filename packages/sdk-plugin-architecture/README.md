@@ -41,7 +41,9 @@ The JSON output has a `version`, the `app` it describes, and its `nodes` and `ed
 
 `serve` listens on `127.0.0.1` (`--port`, a free port by default) and re-analyzes the project whenever a file under the directory of `tailor.config.ts` changes (`node_modules`, `.git` and `.tailor` are ignored); the open viewer picks up the result by itself. When the analysis fails, for example because a function does not bundle, the viewer shows the error with the file it comes from, and `Retry` loads it again.
 
-In `tailor studio`, the Architecture tab analyzes the project each time it is opened or `Refresh` is pressed, and a TailorDB type links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
+In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Refresh`. If the analysis at start fails, the tab analyzes again when you open it.
+
+In `tailor studio`, a TailorDB type in the Architecture tab links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
 
 ## What the graph shows
 
