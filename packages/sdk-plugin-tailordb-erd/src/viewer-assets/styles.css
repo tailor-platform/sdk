@@ -404,7 +404,7 @@ button:hover {
   color: var(--foreground);
 }
 
-.table-card.is-related {
+.table-card.is-related:not(.is-selected) {
   border-color: var(--muted-foreground);
   color: var(--foreground);
 }
