@@ -22,7 +22,8 @@
     "./permission": "./src/permission.ts",
     "./export-failure": "./src/export-failure.ts",
     "./tailordb-sql": "./src/tailordb-sql.ts",
-    "./test-helpers/temp-dir": "./src/test-helpers/temp-dir.ts"
+    "./test-helpers/temp-dir": "./src/test-helpers/temp-dir.ts",
+    "./studio-theme": "./src/studio-theme.ts"
   },
   "scripts": {
     "lint": "oxlint --type-aware .",
