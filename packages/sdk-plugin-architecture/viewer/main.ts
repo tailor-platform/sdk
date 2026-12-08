@@ -1,6 +1,6 @@
 import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "./embedded-ids";
-import { buildFlowView, flowHash, parseFlowHash } from "./flow-model";
-import { DATA_FLOW_PAGE, renderFlow } from "./flow-render";
+import { buildFlowView, buildFunctionsView, flowHash, parseFlowHash } from "./flow-model";
+import { DATA_FLOW_PAGE, renderFlow, renderFunctions } from "./flow-render";
 import { buildView } from "./model";
 import { keepScroll, renderStatus, type Handlers } from "./page";
 import { ARCHITECTURE_PAGE, render } from "./render";
@@ -68,6 +68,10 @@ function draw(): void {
   try {
     if (dataFlow) {
       const state = parseFlowHash(location.hash);
+      if (state.byFunction === true) {
+        renderFunctions(root, buildFunctionsView(graph, state), state, flowHandlers);
+        return;
+      }
       renderFlow(
         root,
         buildFlowView(graph, {

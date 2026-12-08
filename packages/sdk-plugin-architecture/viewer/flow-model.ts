@@ -16,6 +16,10 @@ import type { AppGraph, GraphEdge, GraphNode, NodeKind } from "@tailor-platform/
 
 /** What the Data flow screen keeps in the URL hash. */
 export interface FlowHash {
+  /** List functions instead of tables. */
+  byFunction?: boolean;
+  /** Id of the function shown when listing functions, such as `resolver:orders/createOrder`. */
+  fn?: string;
   /** Table id without its `tailordbType:` prefix, such as `main/Order`. */
   table?: string;
   /** Overview card the list is narrowed to: a service id, or the executors or workflows card. */
@@ -363,6 +367,8 @@ export function usageSummary(row: TableRow): string {
  */
 export function flowHash(state: FlowHash): string {
   const params = new URLSearchParams();
+  if (state.byFunction === true) params.set("by", "function");
+  if (state.fn !== undefined) params.set("fn", state.fn);
   if (state.table !== undefined) params.set("table", state.table);
   if (state.scope !== undefined) params.set("scope", state.scope);
   if (state.showAll) params.set("all", "1");
@@ -379,9 +385,372 @@ export function parseFlowHash(hash: string): FlowHash {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const table = params.get("table") ?? undefined;
   const scope = params.get("scope") ?? undefined;
+  const fn = params.get("fn") ?? undefined;
   return {
+    ...(params.get("by") === "function" && { byFunction: true }),
+    ...(fn !== undefined && { fn }),
     ...(table !== undefined && { table }),
     ...(scope !== undefined && { scope }),
     showAll: params.get("all") === "1",
+  };
+}
+
+interface FunctionRow {
+  key: string;
+  name: string;
+  kind: NodeKind;
+  summary: string;
+  selected: boolean;
+}
+
+interface FunctionGroup {
+  title: string;
+  rows: FunctionRow[];
+}
+
+/** Something a step leads to; a table or function to open when it has a key. */
+export interface FnStep {
+  verb?: string;
+  kind: NodeKind;
+  name: string;
+  table?: string;
+  fn?: string;
+}
+
+export interface FnRow {
+  kind: NodeKind;
+  name: string;
+  note?: string;
+  source?: string;
+  table?: string;
+  fn?: string;
+  /** What happens next, one step further. */
+  next: FnStep[];
+  /** Said in place of `next` when nothing happens next. */
+  none?: string;
+}
+
+export interface FnSection {
+  title: string;
+  rows: FnRow[];
+}
+
+interface SelectedFunction {
+  key: string;
+  name: string;
+  kind: NodeKind;
+  label: string;
+  source?: string;
+  sections: FnSection[];
+  /** What it does not do, such as `writes no table`, said in one line. */
+  missing: string[];
+  untraced: Untraced[];
+}
+
+export interface FunctionsView {
+  app: string;
+  scope?: { key: string; label: string };
+  groups: FunctionGroup[];
+  count: number;
+  selected?: SelectedFunction;
+  untraced: Untraced[];
+}
+
+function functionScope(g: GraphIndex, key: string | undefined) {
+  if (key === EXECUTORS_CARD) return { label: "Executors", kinds: ["executor"] as NodeKind[] };
+  if (key === WORKFLOWS_CARD)
+    return { label: "Workflow jobs", kinds: ["workflowJob"] as NodeKind[] };
+  const node = key === undefined ? undefined : g.nodes.get(key);
+  if (node?.kind === "resolverNamespace") {
+    return {
+      label: `Resolvers in ${node.name}`,
+      kinds: ["resolver"] as NodeKind[],
+      namespace: node.id,
+    };
+  }
+  return undefined;
+}
+
+function distinctTargets(edges: GraphEdge[]): number {
+  return new Set(edges.map((edge) => edge.to)).size;
+}
+
+function functionSummary(g: GraphIndex, fn: GraphNode): string {
+  const writes = distinctTargets(edgesOut(g, fn.id, "write"));
+  const reads = distinctTargets(edgesOut(g, fn.id, "read"));
+  const starts = distinctTargets(edgesOut(g, fn.id, "start", "invoke"));
+  const parts = [
+    writes > 0 && count(writes, "write"),
+    reads > 0 && count(reads, "read"),
+    starts > 0 && `starts ${starts}`,
+  ].filter((part) => part !== false);
+  if (parts.length > 0) return parts.join(" · ");
+  return fn.attrs?.analyzed === false ? "Not analyzed" : "No table use found";
+}
+
+function sourceText(source: GraphEdge["source"] | undefined): string | undefined {
+  return source && where(source);
+}
+
+function eventsLabel(executor: GraphNode): string | undefined {
+  const events = eventsOf(executor);
+  const labels = EVENTS.filter(([event]) => events.includes(event)).map(([, label]) => label);
+  if (labels.length > 0) return `on ${labels.join(", ")}`;
+  return events.length > 0 ? `on ${events.join(", ")}` : undefined;
+}
+
+function fnTarget(g: GraphIndex, node: GraphNode): Pick<FnRow, "table" | "fn"> {
+  if (node.kind === "tailordbType") return { table: tableKey(node.id) };
+  if (node.kind === "resolver" || node.kind === "executor" || node.kind === "workflowJob") {
+    return { fn: node.id };
+  }
+  if (node.kind === "workflow") {
+    const [main] = childrenOf(g, node.id, "workflowJob");
+    return main ? { fn: main.id } : {};
+  }
+  return {};
+}
+
+function runsOn(g: GraphIndex, table: GraphNode): FnStep[] {
+  return [...uniqueFrom(edgesIn(g, table.id, "trigger")).values()].flatMap((edge) => {
+    const executor = g.nodes.get(edge.from);
+    if (!executor) return [];
+    const events = eventsLabel(executor);
+    return [
+      {
+        verb: events ? `runs ${events}` : "runs",
+        kind: executor.kind,
+        name: executor.name,
+        fn: executor.id,
+      },
+    ];
+  });
+}
+
+function stepsOf(g: GraphIndex, node: GraphNode): FnStep[] {
+  if (node.kind === "workflow") {
+    return childrenOf(g, node.id, "workflowJob").map((job) => ({
+      verb: "runs",
+      kind: job.kind,
+      name: job.name,
+      fn: job.id,
+    }));
+  }
+  const step =
+    (verb: string) =>
+    (edge: GraphEdge): FnStep[] => {
+      const to = g.nodes.get(edge.to);
+      return to ? [{ verb, kind: to.kind, name: to.name, ...fnTarget(g, to) }] : [];
+    };
+  return [
+    ...[...uniqueTo(edgesOut(g, node.id, "write")).values()].flatMap(step("writes")),
+    ...[...uniqueTo(edgesOut(g, node.id, "read")).values()].flatMap(step("reads")),
+    ...[...uniqueTo(edgesOut(g, node.id, "start", "invoke")).values()].flatMap(step("starts")),
+  ];
+}
+
+function uniqueTo(edges: GraphEdge[]): Map<string, GraphEdge> {
+  const first = new Map<string, GraphEdge>();
+  for (const edge of edges) if (!first.has(edge.to)) first.set(edge.to, edge);
+  return first;
+}
+
+function startedBy(g: GraphIndex, fn: GraphNode): FnRow[] {
+  const own = sourceText(fn.source);
+  if (fn.kind === "resolver") {
+    const namespace = fn.parent === undefined ? undefined : g.nodes.get(fn.parent);
+    const apps = namespace
+      ? edgesIn(g, namespace.id, "expose").flatMap((edge) => g.nodes.get(edge.from) ?? [])
+      : [];
+    const operation = typeof fn.attrs?.operation === "string" ? fn.attrs.operation : "GraphQL";
+    return (apps.length > 0 ? apps : [undefined]).map((app) => ({
+      kind: app?.kind ?? "resolverNamespace",
+      name: app?.name ?? namespace?.name ?? fn.name,
+      note: `GraphQL ${operation}`,
+      ...(own !== undefined && { source: own }),
+      next: [],
+    }));
+  }
+  if (fn.kind === "executor") {
+    const rows = edgesOut(g, fn.id, "trigger").flatMap((edge): FnRow[] => {
+      const to = g.nodes.get(edge.to);
+      if (!to) return [];
+      const note =
+        to.kind === "resolver" || to.kind === "workflow" ? "after it runs" : eventsLabel(fn);
+      const source = sourceText(edge.source) ?? own;
+      return [
+        {
+          kind: to.kind,
+          name: to.name,
+          ...(note !== undefined && { note }),
+          ...(source !== undefined && { source }),
+          ...fnTarget(g, to),
+          next: [],
+        },
+      ];
+    });
+    if (rows.length > 0) return rows;
+    const trigger = fn.attrs?.trigger;
+    const detail = fn.attrs?.triggerDetail;
+    if (typeof trigger !== "string") return [];
+    const schedule = trigger === "schedule" && typeof detail === "string";
+    return [
+      {
+        kind: fn.kind,
+        name: schedule ? detail : trigger === "incomingWebhook" ? "Incoming webhook" : trigger,
+        ...(schedule && { note: "schedule" }),
+        ...(own !== undefined && { source: own }),
+        next: [],
+      },
+    ];
+  }
+  const workflow = fn.parent === undefined ? undefined : g.nodes.get(fn.parent);
+  const callers = [
+    ...edgesIn(g, fn.id, "start", "invoke"),
+    ...(workflow ? edgesIn(g, workflow.id, "start", "invoke") : []),
+  ];
+  return [...uniqueFrom(callers).values()].flatMap((edge): FnRow[] => {
+    const from = g.nodes.get(edge.from);
+    if (!from) return [];
+    const source = sourceText(edge.source) ?? sourceText(from.source);
+    return [
+      {
+        kind: from.kind,
+        name: from.name,
+        note: edge.to === fn.id ? "starts it" : `starts ${workflow?.name ?? ""}`.trim(),
+        ...(source !== undefined && { source }),
+        ...fnTarget(g, from),
+        next: [],
+      },
+    ];
+  });
+}
+
+function useRows(
+  g: GraphIndex,
+  fn: GraphNode,
+  ...relations: GraphEdge["relation"][]
+): { row: FnRow; node: GraphNode }[] {
+  return [...uniqueTo(edgesOut(g, fn.id, ...relations)).values()]
+    .flatMap((edge) => {
+      const node = g.nodes.get(edge.to);
+      if (!node) return [];
+      const source = sourceText(edge.source);
+      const row: FnRow = {
+        kind: node.kind,
+        name: node.name,
+        ...(node.kind === "secret" && { note: "secret" }),
+        ...(source !== undefined && { source }),
+        ...fnTarget(g, node),
+        next: [],
+      };
+      return [{ row, node }];
+    })
+    .toSorted((a, b) => a.row.name.localeCompare(b.row.name));
+}
+
+function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
+  const reads = useRows(g, fn, "read", "readSecret").map(({ row }) => row);
+  const writes = useRows(g, fn, "write").map(({ row, node }) => {
+    const next = runsOn(g, node);
+    return next.length > 0 ? { ...row, next } : { ...row, none: `No executor runs on ${row.name}` };
+  });
+  const starts = useRows(g, fn, "start", "invoke").map(({ row, node }) => {
+    const next = stepsOf(g, node);
+    return next.length > 0 ? { ...row, next } : { ...row, none: "Reads and writes no table" };
+  });
+  const after = [...uniqueFrom(edgesIn(g, fn.id, "trigger")).values()].flatMap((edge): FnRow[] => {
+    const executor = g.nodes.get(edge.from);
+    if (!executor) return [];
+    const source = sourceText(executor.source);
+    const operation = executor.attrs?.operation;
+    return [
+      {
+        kind: executor.kind,
+        name: executor.name,
+        ...(typeof operation === "string" && { note: `Executor · ${operation}` }),
+        ...(source !== undefined && { source }),
+        fn: executor.id,
+        next: [],
+      },
+    ];
+  });
+  const by = startedBy(g, fn);
+  const sections: FnSection[] = [
+    { title: "Runs when", rows: by },
+    { title: "Reads", rows: reads },
+    { title: "Writes", rows: writes },
+    { title: "Starts", rows: starts },
+    { title: "Runs after it", rows: after },
+  ].filter((section) => section.rows.length > 0);
+  const missing = [
+    reads.length === 0 && "reads no table",
+    writes.length === 0 && "writes no table",
+    starts.length === 0 && "starts nothing",
+  ].filter((part) => part !== false);
+  const source = sourceText(fn.source);
+  const operation = fn.attrs?.operation;
+  const parent = fn.parent === undefined ? undefined : g.nodes.get(fn.parent);
+  const detail = typeof operation === "string" ? operation : parent?.name;
+  return {
+    key: fn.id,
+    name: fn.name,
+    kind: fn.kind,
+    label: detail === undefined ? KIND_LABELS[fn.kind] : `${KIND_LABELS[fn.kind]} · ${detail}`,
+    ...(source !== undefined && { source }),
+    sections,
+    missing: fn.attrs?.analyzed === false ? [] : missing,
+    untraced: untracedOf([fn]),
+  };
+}
+
+/**
+ * Derive the Data flow screen listed by function: the resolvers, executors and workflow jobs,
+ * and for the chosen one what starts it, what it reads and writes, and what it starts.
+ * @param graph - Application graph
+ * @param state - Chosen function and the overview card the list is narrowed to
+ * @returns The view to render
+ */
+export function buildFunctionsView(graph: AppGraph, state: FlowHash): FunctionsView {
+  const g = indexGraph(graph);
+  const scope = functionScope(g, state.scope);
+  const groups: { title: string; nodes: GraphNode[] }[] = [
+    ...nodesOfKind(g, "resolverNamespace")
+      .map((namespace) => ({
+        title: `Resolvers · ${namespace.name}`,
+        nodes: childrenOf(g, namespace.id, "resolver"),
+        namespace: namespace.id,
+      }))
+      .filter(
+        (group) =>
+          !scope ||
+          (scope.kinds.includes("resolver") &&
+            (scope.namespace === undefined || scope.namespace === group.namespace)),
+      ),
+    ...(!scope || scope.kinds.includes("executor")
+      ? [{ title: "Executors", nodes: nodesOfKind(g, "executor") }]
+      : []),
+    ...(!scope || scope.kinds.includes("workflowJob")
+      ? [{ title: "Workflow jobs", nodes: nodesOfKind(g, "workflowJob") }]
+      : []),
+  ].filter((group) => group.nodes.length > 0);
+  const listed = groups.flatMap((group) => group.nodes);
+  const selected = listed.find((node) => node.id === state.fn) ?? listed[0];
+  return {
+    app: graph.app.name,
+    ...(scope && state.scope !== undefined && { scope: { key: state.scope, label: scope.label } }),
+    groups: groups.map((group) => ({
+      title: group.title,
+      rows: group.nodes.map((node) => ({
+        key: node.id,
+        name: node.name,
+        kind: node.kind,
+        summary: functionSummary(g, node),
+        selected: node === selected,
+      })),
+    })),
+    count: listed.length,
+    ...(selected && { selected: selectedFunction(g, selected) }),
+    untraced: untracedOf(listed),
   };
 }

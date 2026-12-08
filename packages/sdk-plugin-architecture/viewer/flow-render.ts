@@ -3,6 +3,10 @@ import { h, icon, onClick, type Child } from "./dom";
 import {
   flowHash,
   usageSummary,
+  type FnRow,
+  type FnSection,
+  type FnStep,
+  type FunctionsView,
   type FlowEffect,
   type FlowHash,
   type FlowItem,
@@ -10,7 +14,9 @@ import {
   type FlowView,
   type UseRelation,
 } from "./flow-model";
+import { styleOf } from "./icons";
 import { pageOf, resetPage, type Handlers, type PageSpec } from "./page";
+import type { NodeKind } from "@tailor-platform/sdk/cli";
 
 export const DATA_FLOW_PAGE: PageSpec = {
   title: "Data flow",
@@ -62,7 +68,129 @@ function filter(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTMLEl
   );
 }
 
-const TABLE_FILTER_FROM = 12;
+const LIST_WIDTH_KEY = "tailor-studio:data-flow:list-width";
+const LIST_WIDTH = { min: 200, max: 560, initial: 280, step: 16 };
+
+function clampWidth(width: number): number {
+  return Math.round(Math.min(LIST_WIDTH.max, Math.max(LIST_WIDTH.min, width)));
+}
+
+function storedWidth(): number {
+  try {
+    const width = Number(localStorage.getItem(LIST_WIDTH_KEY));
+    return width > 0 ? clampWidth(width) : LIST_WIDTH.initial;
+  } catch {
+    return LIST_WIDTH.initial;
+  }
+}
+
+function storeWidth(width: number): void {
+  try {
+    localStorage.setItem(LIST_WIDTH_KEY, String(width));
+  } catch {
+    // The width then lasts until the page is reloaded.
+  }
+}
+
+/**
+ * Lay out the list and the detail side by side, with a handle between them that drags, or
+ * moves with the arrow keys, to change the list's width. The width is kept for the next visit.
+ */
+function flowPage(list: HTMLElement, detail: HTMLElement): HTMLElement {
+  const page = h("div", { class: "flow-page" });
+  const handle = h("div", {
+    class: "resizer",
+    role: "separator",
+    tabindex: "0",
+    "aria-orientation": "vertical",
+    "aria-label": "Resize the list",
+    "aria-valuemin": String(LIST_WIDTH.min),
+    "aria-valuemax": String(LIST_WIDTH.max),
+    title: "Drag to resize, double-click to reset",
+    "data-focus": "resizer",
+  });
+  const set = (width: number, keep: boolean) => {
+    const next = clampWidth(width);
+    page.style.setProperty("--list-width", `${next}px`);
+    handle.setAttribute("aria-valuenow", String(next));
+    if (keep) storeWidth(next);
+  };
+  set(storedWidth(), false);
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startWidth = list.getBoundingClientRect().width;
+    page.classList.add("resizing");
+    const move = (e: PointerEvent) => set(startWidth + e.clientX - startX, false);
+    const up = (e: PointerEvent) => {
+      set(startWidth + e.clientX - startX, true);
+      page.classList.remove("resizing");
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  });
+  handle.addEventListener("dblclick", () => set(LIST_WIDTH.initial, true));
+  handle.addEventListener("keydown", (event) => {
+    const width = Number(handle.getAttribute("aria-valuenow"));
+    const next =
+      event.key === "ArrowLeft"
+        ? width - LIST_WIDTH.step
+        : event.key === "ArrowRight"
+          ? width + LIST_WIDTH.step
+          : event.key === "Home"
+            ? LIST_WIDTH.min
+            : event.key === "End"
+              ? LIST_WIDTH.max
+              : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    set(next, true);
+  });
+  page.append(list, handle, detail);
+  return page;
+}
+
+/** Scroll the list, and only the list, so its current row shows, once the page has settled. */
+function revealCurrent(root: HTMLElement): void {
+  requestAnimationFrame(() => {
+    const list = root.querySelector<HTMLElement>(".tables > ul");
+    const row = list?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!list || !row) return;
+    const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+    if (top < list.scrollTop) list.scrollTop = top - 8;
+    else if (top + row.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + row.offsetHeight - list.clientHeight + 8;
+    }
+  });
+}
+
+/** Hide the rows whose name does not contain `query`, and the group titles left with none. */
+function hideUnmatched(list: HTMLElement, query: string): void {
+  let title: HTMLElement | undefined;
+  let shown = false;
+  const closeGroup = () => {
+    if (title) title.hidden = !shown;
+  };
+  for (const li of list.children) {
+    if (!(li instanceof HTMLElement)) continue;
+    if (li.classList.contains("ns")) {
+      closeGroup();
+      title = li;
+      shown = false;
+      continue;
+    }
+    const name = li.querySelector(".tname")?.textContent?.toLowerCase() ?? "";
+    li.hidden = !name.includes(query);
+    shown ||= !li.hidden;
+  }
+  closeGroup();
+}
+
 let tableFilter = "";
 
 function tableList(view: FlowView, state: FlowHash): HTMLElement {
@@ -97,7 +225,7 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
       ),
     );
   }
-  const list = h("ul", {}, ...items);
+  const list = h("ul", { "data-scroll": "list:tables" }, ...items);
   const search = h("input", {
     class: "studio-input table-filter",
     type: "search",
@@ -109,19 +237,11 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
   const apply = () => {
     tableFilter = search.value;
     const query = tableFilter.trim().toLowerCase();
-    for (const li of list.children) {
-      const name = li.querySelector(".tname")?.textContent?.toLowerCase();
-      if (name !== undefined) (li as HTMLElement).hidden = !name.includes(query);
-    }
+    hideUnmatched(list, query);
   };
   search.addEventListener("input", apply);
   apply();
-  return h(
-    "nav",
-    { class: "tables", "aria-label": "Tables" },
-    view.tables.length > TABLE_FILTER_FROM && search,
-    list,
-  );
+  return h("nav", { class: "tables", "aria-label": "Tables" }, search, list);
 }
 
 /** Documents that already close the untraced panel on a click outside or Esc. */
@@ -152,7 +272,7 @@ function closeUntracedOnOutside(doc: Document): void {
  * The lines the analysis could not follow, as a toggle that opens a panel over the page, so
  * opening it does not push the page down. A click outside or Esc closes it.
  */
-function untracedLines(view: FlowView): HTMLElement[] {
+function untracedLines(view: Pick<FlowView, "untraced">): HTMLElement[] {
   const lines = view.untraced;
   if (lines.length === 0) return [];
   const el = h(
@@ -191,6 +311,12 @@ function untracedLines(view: FlowView): HTMLElement[] {
   return [el];
 }
 
+const FUNCTION_KINDS = new Set<NodeKind>(["resolver", "executor", "workflowJob"]);
+
+function functionHref(id: string): string {
+  return flowHash({ byFunction: true, fn: id, showAll: false });
+}
+
 function who(item: FlowItem): HTMLElement {
   return h(
     "div",
@@ -199,7 +325,13 @@ function who(item: FlowItem): HTMLElement {
     h(
       "span",
       { class: "who-text" },
-      h("span", { class: "who-name" }, item.name),
+      FUNCTION_KINDS.has(item.kind)
+        ? h(
+            "a",
+            { class: "who-name", href: functionHref(item.id), title: `What ${item.name} does` },
+            item.name,
+          )
+        : h("span", { class: "who-name" }, item.name),
       h("span", { class: "who-kind" }, item.label),
     ),
   );
@@ -239,7 +371,18 @@ function sharedUse(use: FlowUse): HTMLElement {
       "ul",
       { class: "callers" },
       ...use.items.map((item) =>
-        h("li", { title: item.source ?? item.label }, icon(item.kind, true), item.name),
+        h(
+          "li",
+          {},
+          FUNCTION_KINDS.has(item.kind)
+            ? h(
+                "a",
+                { href: functionHref(item.id), title: `What ${item.name} does` },
+                icon(item.kind, true),
+                item.name,
+              )
+            : h("span", { title: item.source ?? item.label }, icon(item.kind, true), item.name),
+        ),
       ),
     ),
   );
@@ -323,7 +466,7 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
   if (!table) return h("div", {});
   return h(
     "article",
-    { class: "detail", "aria-label": table.name },
+    { class: "detail", "aria-label": table.name, "data-scroll": `detail:${table.key}` },
     h(
       "header",
       { class: "dhead" },
@@ -410,7 +553,7 @@ export function renderFlow(
   const focused = focusKey(root);
   const refreshFocused = document.activeElement === page.refresh;
   resetPage(page, handlers);
-  page.tools.replaceChildren(filter(view, state, handlers));
+  page.tools.replaceChildren(filter(view, state, handlers), modeSwitch(false, current, handlers));
   page.band.className = "band scope";
   page.band.replaceChildren(
     ...(view.scope
@@ -428,11 +571,236 @@ export function renderFlow(
       : []),
     ...untracedLines(view),
   );
+  page.body.className = "view flow";
   page.body.replaceChildren(
     view.tables.length === 0
       ? emptyList(view, state, handlers)
-      : h("div", { class: "flow-page" }, tableList(view, state), detail(view, current)),
+      : flowPage(tableList(view, state), detail(view, current)),
   );
+  revealCurrent(root);
+  if (refreshFocused) page.refresh.focus({ preventScroll: true });
+  else if (focused !== undefined) {
+    [...root.querySelectorAll<HTMLElement>("[data-focus]")]
+      .find((el) => el.dataset.focus === focused)
+      ?.focus({ preventScroll: true });
+  }
+}
+
+function modeSwitch(byFunction: boolean, state: FlowHash, handlers: FlowHandlers): HTMLElement {
+  const option = (label: string, on: boolean) =>
+    onClick(
+      h(
+        "button",
+        { type: "button", "aria-pressed": String(byFunction === on), "data-focus": `mode:${on}` },
+        label,
+      ),
+      () => {
+        if (byFunction === on) return;
+        handlers.navigate(
+          on
+            ? {
+                byFunction: true,
+                showAll: state.showAll,
+                ...(state.scope !== undefined && { scope: state.scope }),
+              }
+            : { showAll: state.showAll, ...(state.scope !== undefined && { scope: state.scope }) },
+        );
+      },
+    );
+  return h(
+    "div",
+    { class: "studio-segmented", role: "group", "aria-label": "List by" },
+    option("Tables", false),
+    option("Functions", true),
+  );
+}
+
+let functionFilter = "";
+
+function functionList(view: FunctionsView, state: FlowHash): HTMLElement {
+  const items: HTMLElement[] = [];
+  for (const group of view.groups) {
+    if (view.groups.length > 1) items.push(h("li", { class: "ns cap" }, group.title));
+    for (const row of group.rows) {
+      items.push(
+        h(
+          "li",
+          {},
+          h(
+            "a",
+            {
+              class: "trow",
+              href: flowHash({ ...state, fn: row.key }),
+              "aria-current": row.selected ? "true" : undefined,
+              "data-focus": `fn:${row.key}`,
+            },
+            icon(row.kind, true),
+            h(
+              "span",
+              { class: "tbody" },
+              h("span", { class: "tname" }, row.name),
+              h("span", { class: "tsum" }, row.summary),
+            ),
+          ),
+        ),
+      );
+    }
+  }
+  const list = h("ul", { "data-scroll": "list:functions" }, ...items);
+  const search = h("input", {
+    class: "studio-input table-filter",
+    type: "search",
+    placeholder: `Filter ${view.count} functions`,
+    "aria-label": "Filter functions",
+    "data-focus": "fn-filter",
+    value: functionFilter,
+  });
+  const apply = () => {
+    functionFilter = search.value;
+    const query = functionFilter.trim().toLowerCase();
+    hideUnmatched(list, query);
+  };
+  search.addEventListener("input", apply);
+  apply();
+  return h("nav", { class: "tables", "aria-label": "Functions" }, search, list);
+}
+
+function targetHref(target: { table?: string; fn?: string }): string | undefined {
+  if (target.fn !== undefined) return functionHref(target.fn);
+  if (target.table !== undefined) return flowHash({ table: target.table, showAll: false });
+  return undefined;
+}
+
+function named(kind: NodeKind, name: string, href: string | undefined): HTMLElement {
+  return h(
+    "span",
+    { class: "named" },
+    icon(kind, true),
+    href === undefined ? h("b", {}, name) : h("a", { href }, name),
+  );
+}
+
+function stepChip(step: FnStep): HTMLElement {
+  return h(
+    "li",
+    { class: "step", style: `--tc: var(${styleOf(step.kind).colorVar})` },
+    step.verb !== undefined && h("span", { class: "verb" }, step.verb),
+    named(step.kind, step.name, targetHref(step)),
+  );
+}
+
+function fnRow(row: FnRow): HTMLElement {
+  return h(
+    "li",
+    { class: "row fn" },
+    h(
+      "span",
+      { class: "fn-target" },
+      named(row.kind, row.name, targetHref(row)),
+      row.note !== undefined && h("span", { class: "who-kind" }, row.note),
+    ),
+    row.source === undefined ? h("span", {}) : path(row.source),
+    row.next.length > 0
+      ? h(
+          "span",
+          { class: "fn-then" },
+          glyph(ArrowRight, "arrow"),
+          h("ul", { class: "steps" }, ...row.next.map(stepChip)),
+        )
+      : row.none !== undefined
+        ? h("span", { class: "fn-then none" }, glyph(ArrowRight, "arrow"), row.none)
+        : h("span", {}),
+  );
+}
+
+function fnSection(part: FnSection): HTMLElement {
+  return section(part.title, part.rows.length, h("ul", { class: "rows" }, ...part.rows.map(fnRow)));
+}
+
+function functionDetail(view: FunctionsView): HTMLElement {
+  const fn = view.selected;
+  if (!fn) return h("div", {});
+  return h(
+    "article",
+    { class: "detail", "aria-label": fn.name, "data-scroll": `detail:${fn.key}` },
+    h(
+      "header",
+      { class: "dhead" },
+      icon(fn.kind),
+      h(
+        "div",
+        { class: "dtitle" },
+        h("h2", {}, fn.name),
+        h(
+          "span",
+          { class: "dns" },
+          fn.label,
+          fn.source !== undefined && h("span", { class: "src" }, ` · ${fn.source}`),
+        ),
+      ),
+      fn.untraced.length > 0 &&
+        h(
+          "span",
+          {
+            class: "untraced",
+            title: fn.untraced.map((line) => line.source).join("\n"),
+          },
+          `${fn.untraced.length} ${fn.untraced.length === 1 ? "line" : "lines"} not traced`,
+        ),
+    ),
+    ...fn.sections.map(fnSection),
+    fn.missing.length > 0 &&
+      h("p", { class: "empty" }, `Found in code: ${fn.name} ${sentenceAnd(fn.missing)}.`),
+  );
+}
+
+function sentenceAnd(words: string[]): string {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
+/**
+ * Render the Data flow screen listed by function.
+ * @param root - Element the screen is rendered into
+ * @param view - View derived by `buildFunctionsView`
+ * @param state - The state the view was built from, for links
+ * @param handlers - Callbacks for user interaction
+ */
+export function renderFunctions(
+  root: HTMLElement,
+  view: FunctionsView,
+  state: FlowHash,
+  handlers: FlowHandlers,
+): void {
+  const page = pageOf(root, DATA_FLOW_PAGE);
+  const current = { ...state, ...(view.selected && { fn: view.selected.key }) };
+  const focused = focusKey(root);
+  const refreshFocused = document.activeElement === page.refresh;
+  resetPage(page, handlers);
+  page.tools.replaceChildren(modeSwitch(true, current, handlers));
+  page.band.className = "band scope";
+  page.band.replaceChildren(
+    ...(view.scope
+      ? [
+          h("span", {}, view.scope.label),
+          onClick(
+            h(
+              "button",
+              { class: "studio-button", type: "button", "data-focus": "scope" },
+              "Show every function",
+            ),
+            () => handlers.navigate({ ...current, scope: undefined }),
+          ),
+        ]
+      : []),
+    ...untracedLines(view),
+  );
+  page.body.className = "view flow";
+  page.body.replaceChildren(
+    view.count === 0
+      ? h("div", { class: "status" }, h("p", {}, "This application has no functions."))
+      : flowPage(functionList(view, current), functionDetail(view)),
+  );
+  revealCurrent(root);
   if (refreshFocused) page.refresh.focus({ preventScroll: true });
   else if (focused !== undefined) {
     [...root.querySelectorAll<HTMLElement>("[data-focus]")]

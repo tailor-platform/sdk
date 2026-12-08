@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildFlowView,
+  buildFunctionsView,
   flowHash,
   parseFlowHash,
   tableKey,
@@ -307,5 +308,93 @@ describe("flow hash", () => {
   test("the default state is an empty hash", () => {
     expect(flowHash({ showAll: false })).toBe("");
     expect(parseFlowHash("")).toEqual({ showAll: false });
+  });
+});
+
+describe("buildFunctionsView", () => {
+  test("lists resolvers by namespace, then executors, each with what it does", () => {
+    const view = buildFunctionsView(fixtureGraph(), { byFunction: true, showAll: false });
+    expect(
+      view.groups.map((group) => [group.title, group.rows.map((row) => [row.name, row.summary])]),
+    ).toEqual([
+      [
+        "Resolvers · orders",
+        [
+          ["createOrder", "1 write · 2 reads"],
+          ["getCustomer", "1 read"],
+          ["listOrders", "1 read"],
+        ],
+      ],
+      ["Executors", [["order-audit", "1 write"]]],
+    ]);
+    expect(view.selected?.name).toBe("createOrder");
+  });
+
+  test("shows what starts a function, what it reads and writes, and what runs next", () => {
+    const view = buildFunctionsView(fixtureGraph(), {
+      byFunction: true,
+      fn: "resolver:orders/createOrder",
+      showAll: false,
+    });
+    const sections = view.selected?.sections.map((section) => [
+      section.title,
+      section.rows.map((row) => [
+        row.name,
+        row.note,
+        row.next.map((step) => `${step.verb} ${step.name}`),
+        row.none,
+      ]),
+    ]);
+    expect(sections).toEqual([
+      ["Runs when", [["shop", "GraphQL mutation", [], undefined]]],
+      [
+        "Reads",
+        [
+          ["api-key", "secret", [], undefined],
+          ["Customer", undefined, [], undefined],
+          ["Order", undefined, [], undefined],
+        ],
+      ],
+      ["Writes", [["Order", undefined, ["runs on create order-audit"], undefined]]],
+    ]);
+    expect(view.selected?.missing).toEqual(["starts nothing"]);
+  });
+
+  test("an executor runs on its table's events and its writes say when nothing follows", () => {
+    const view = buildFunctionsView(fixtureGraph(), {
+      byFunction: true,
+      fn: "executor:order-audit",
+      showAll: false,
+    });
+    expect(view.selected?.label).toBe("Executor · function");
+    expect(
+      view.selected?.sections.map((section) => [
+        section.title,
+        section.rows[0]?.name,
+        section.rows[0]?.note ?? section.rows[0]?.none,
+      ]),
+    ).toEqual([
+      ["Runs when", "Order", "on create"],
+      ["Writes", "AuditLog", "No executor runs on AuditLog"],
+    ]);
+  });
+
+  test("narrows the list to the overview card it was opened from", () => {
+    const view = buildFunctionsView(fixtureGraph(), {
+      byFunction: true,
+      scope: EXECUTORS_CARD,
+      showAll: false,
+    });
+    expect(view.groups.map((group) => group.title)).toEqual(["Executors"]);
+    expect(view.scope).toEqual({ key: EXECUTORS_CARD, label: "Executors" });
+  });
+
+  test("keeps the function in the URL hash", () => {
+    const hash = flowHash({ byFunction: true, fn: "executor:order-audit", showAll: false });
+    expect(parseFlowHash(hash)).toEqual({
+      byFunction: true,
+      fn: "executor:order-audit",
+      showAll: false,
+    });
   });
 });
