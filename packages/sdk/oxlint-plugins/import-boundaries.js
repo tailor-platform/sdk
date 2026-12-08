@@ -20,47 +20,92 @@ function fail(message) {
   throw new Error(`local/import-boundaries: ${message}`);
 }
 
-function checkKeys(object, allowed, where) {
-  for (const key of Object.keys(object)) {
+function object(value, where, item) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    fail(`${where}${item ? `each \`${item}\` item ` : ""}must be an object`);
+  }
+}
+
+function checkKeys(value, allowed, where, item) {
+  object(value, where, item);
+  for (const key of Object.keys(value)) {
     if (!allowed.includes(key)) fail(`${where}unknown option \`${key}\``);
   }
 }
 
-function nonEmpty(list, name, where) {
-  if (!Array.isArray(list) || list.length === 0) fail(`${where}\`${name}\` must not be empty`);
+function list(value, name, where) {
+  if (value !== undefined && !Array.isArray(value)) fail(`${where}\`${name}\` must be an array`);
+}
+
+function nonEmpty(value, name, where) {
+  list(value, name, where);
+  if (!value?.length) fail(`${where}\`${name}\` must not be empty`);
+}
+
+function strings(value, name, where) {
+  list(value, name, where);
+  if (value?.some((item) => typeof item !== "string")) {
+    fail(`${where}\`${name}\` items must be strings`);
+  }
+}
+
+function string(value, name, where) {
+  if (value !== undefined && typeof value !== "string")
+    fail(`${where}\`${name}\` must be a string`);
 }
 
 function required(value, name, where) {
-  if (typeof value !== "string" || value === "") fail(`${where}\`${name}\` is required`);
+  string(value, name, where);
+  if (!value) fail(`${where}\`${name}\` is required`);
 }
 
 function validate(options) {
   checkKeys(options, ["aliases", "files", "ignore", "zones", "layers", "private"], "");
+  if (options.aliases !== undefined) {
+    object(options.aliases, "aliases: ");
+    for (const [prefix, target] of Object.entries(options.aliases)) {
+      if (prefix === "") fail("aliases: a key must not be empty");
+      if (typeof target !== "string") fail(`aliases: \`${prefix}\` must map to a string`);
+    }
+  }
   nonEmpty(options.files, "files", "");
+  strings(options.files, "files", "");
+  strings(options.ignore, "ignore", "");
+  list(options.zones, "zones", "");
+  list(options.private, "private", "");
   for (const zone of options.zones ?? []) {
+    object(zone, "", "zones");
     required(zone.name, "name", "zone: ");
     const where = `zone \`${zone.name}\`: `;
     checkKeys(zone, ["name", "files", "excludeFiles", "imports"], where);
     nonEmpty(zone.files, "files", where);
+    strings(zone.files, "files", where);
+    strings(zone.excludeFiles, "excludeFiles", where);
     nonEmpty(zone.imports, "imports", where);
     for (const entry of zone.imports) {
-      checkKeys(entry, ["to", "packages", "allow", "hint"], where);
+      checkKeys(entry, ["to", "packages", "allow", "hint"], where, "imports");
       if (!VERDICTS.includes(entry.allow))
         fail(`${where}\`allow\` must be "none", "type", or "all"`);
+      strings(entry.to, "to", where);
+      strings(entry.packages, "packages", where);
+      string(entry.hint, "hint", where);
       if (!entry.to?.length && !entry.packages?.length) {
         fail(`${where}an import entry needs \`to\` or \`packages\``);
       }
     }
   }
-  if (options.layers) {
+  if (options.layers !== undefined) {
     checkKeys(options.layers, ["root", "excludeFiles", "order"], "layers: ");
     required(options.layers.root, "root", "layers: ");
+    strings(options.layers.excludeFiles, "excludeFiles", "layers: ");
     const order = options.layers.order;
+    nonEmpty(order, "order", "layers: ");
     for (const layer of order) {
-      checkKeys(layer, ["name", "entries"], "layers: ");
+      checkKeys(layer, ["name", "entries"], "layers: ", "order");
       required(layer.name, "name", "layers: ");
-      if (layer.entries !== "*" && !Array.isArray(layer.entries)) {
-        fail('layers: `entries` must be an array or "*"');
+      if (layer.entries !== "*") {
+        if (!Array.isArray(layer.entries)) fail('layers: `entries` must be an array or "*"');
+        strings(layer.entries, "entries", "layers: ");
       }
     }
     if (order.filter(({ entries }) => entries === "*").length !== 1) {
@@ -75,9 +120,13 @@ function validate(options) {
     }
   }
   for (const entry of options.private ?? []) {
+    object(entry, "", "private");
     checkKeys(entry, ["path", "allowFrom", "excludeFiles", "hint"], "private: ");
     required(entry.path, "path", "private: ");
     if (entry.path.includes("**")) fail("private: `path` must not contain `**`");
+    strings(entry.allowFrom, "allowFrom", "private: ");
+    strings(entry.excludeFiles, "excludeFiles", "private: ");
+    string(entry.hint, "hint", "private: ");
   }
 }
 

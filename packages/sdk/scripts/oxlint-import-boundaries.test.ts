@@ -434,6 +434,8 @@ describe("local/import-boundaries", () => {
       "layers: unknown option `extra`",
     ],
     [{ layers: { order: [{ name: "x", entries: "*" }] } }, "layers: `root` is required"],
+    [{ layers: { root: "src" } }, "layers: `order` must not be empty"],
+    [{ layers: { root: "src", order: [] } }, "layers: `order` must not be empty"],
     [{ layers: { root: "src", order: [{ entries: "*" }] } }, "layers: `name` is required"],
     [
       { layers: { root: "src", order: [{ name: "x", entries: "args" }] } },
@@ -441,6 +443,66 @@ describe("local/import-boundaries", () => {
     ],
     [{ private: [{ allowFrom: ["src/main.ts"] }] }, "private: `path` is required"],
     [{ private: [{ path: "src/**/p/*" }] }, "private: `path` must not contain `**`"],
+    [{ ignore: "**/*.test.ts" }, "`ignore` must be an array"],
+    [{ zones: {} }, "`zones` must be an array"],
+    [{ private: {} }, "`private` must be an array"],
+    [
+      { zones: [{ ...zone, excludeFiles: "x", imports: [entry] }] },
+      "zone `a`: `excludeFiles` must be an array",
+    ],
+    [
+      { zones: [{ ...zone, imports: [{ to: "src/b/**", allow: "none" }] }] },
+      "zone `a`: `to` must be an array",
+    ],
+    [
+      { zones: [{ ...zone, imports: [{ packages: "zod", allow: "none" }] }] },
+      "zone `a`: `packages` must be an array",
+    ],
+    [
+      { layers: { ...order(["*"]).layers, excludeFiles: "x" } },
+      "layers: `excludeFiles` must be an array",
+    ],
+    [{ private: [{ path: "src/p/*", allowFrom: "x" }] }, "private: `allowFrom` must be an array"],
+    [
+      { private: [{ path: "src/p/*", excludeFiles: "x" }] },
+      "private: `excludeFiles` must be an array",
+    ],
+    [{ private: [{ path: "src/p/*", hint: 1 }] }, "private: `hint` must be a string"],
+    [{ zones: [null] }, "each `zones` item must be an object"],
+    [{ zones: [{ ...zone, imports: [null] }] }, "zone `a`: each `imports` item must be an object"],
+    [{ layers: { root: "src", order: ["x"] } }, "layers: each `order` item must be an object"],
+    [{ private: [["src/p/*"]] }, "each `private` item must be an object"],
+    [{ layers: null }, "layers: must be an object"],
+    [{ layers: { root: "src", order: "x" } }, "layers: `order` must be an array"],
+    [{ files: [1] }, "`files` items must be strings"],
+    [
+      { zones: [{ ...zone, files: [1], imports: [entry] }] },
+      "zone `a`: `files` items must be strings",
+    ],
+    [
+      { zones: [{ ...zone, imports: [{ to: [1], allow: "none" }] }] },
+      "zone `a`: `to` items must be strings",
+    ],
+    [
+      { zones: [{ ...zone, imports: [{ ...entry, hint: 1 }] }] },
+      "zone `a`: `hint` must be a string",
+    ],
+    [
+      {
+        layers: {
+          root: "src",
+          order: [
+            { name: "x", entries: [1] },
+            { name: "y", entries: "*" },
+          ],
+        },
+      },
+      "layers: `entries` items must be strings",
+    ],
+    [{ private: [{ path: 1 }] }, "private: `path` must be a string"],
+    [{ aliases: ["src/"] }, "aliases: must be an object"],
+    [{ aliases: { "#/": 1 } }, "aliases: `#/` must map to a string"],
+    [{ aliases: { "": "src/" } }, "aliases: a key must not be empty"],
   ])("throws on an invalid declaration: %j", (options, message) => {
     expect(invalid(options)).toEqual([`local/import-boundaries: ${message}`]);
   });
