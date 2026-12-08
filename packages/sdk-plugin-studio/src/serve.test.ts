@@ -5,7 +5,7 @@ import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { discoverTab } from "./discover-tab";
-import { uiCommand } from "./serve";
+import { DEFAULT_TABS, uiCommand } from "./serve";
 
 vi.mock("@tailor-platform/sdk-plugin-function-ui", () => ({ createFunctionRun: vi.fn() }));
 vi.mock("@tailor-platform/shared/local-server", () => ({ startServer: vi.fn() }));
@@ -74,6 +74,21 @@ describe("uiCommand", () => {
     await runCommand(uiCommand, ["--port", "0", "--open"], { globalArgs });
 
     expect(order).toEqual(["server", "function run"]);
+  });
+
+  test("closes mounted plugin handlers when the server cannot start", async () => {
+    const closeSeed = vi.fn(async () => {});
+    vi.mocked(discoverTab).mockImplementation(async (spec) => ({
+      id: spec.id,
+      title: spec.title,
+      state: "mounted",
+      handler: Object.assign(() => new Response(), { close: closeSeed }),
+    }));
+    vi.mocked(startServer).mockRejectedValue(new Error("listen EACCES"));
+
+    await runCommand(uiCommand, ["--port", "0"], { globalArgs });
+
+    expect(closeSeed).toHaveBeenCalledTimes(DEFAULT_TABS.length);
   });
 
   test("passes --function-file as it was given, for the function run to take from where the command was run", async () => {
