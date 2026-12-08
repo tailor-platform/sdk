@@ -213,7 +213,7 @@ function effectRow(effect: FlowEffect, state: FlowHash): HTMLElement {
       "ul",
       { class: "then" },
       ...(steps.length === 0
-        ? [h("li", { class: "nothing" }, "No further writes")]
+        ? [h("li", { class: "nothing" }, "No further writes found")]
         : steps.map((step) =>
             h(
               "li",
@@ -222,7 +222,11 @@ function effectRow(effect: FlowEffect, state: FlowHash): HTMLElement {
               icon(step.kind, true),
               step.table === undefined
                 ? h("b", {}, step.name)
-                : h("a", { href: flowHash({ ...state, table: step.table }) }, step.name),
+                : h(
+                    "a",
+                    { href: flowHash({ showAll: state.showAll, table: step.table }) },
+                    step.name,
+                  ),
             ),
           )),
     ),
