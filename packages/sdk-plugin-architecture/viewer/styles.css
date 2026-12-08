@@ -223,14 +223,14 @@ p {
 }
 
 .node.sel {
-  border-color: var(--primary);
+  border-color: var(--tc);
   box-shadow:
-    0 0 0 1px var(--primary),
+    0 0 0 1px var(--tc),
     var(--studio-shadow);
 }
 
 .node.sel > .nsel {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--tc) 10%, var(--card));
 }
 
 .node.off > *,
@@ -387,6 +387,12 @@ div.row {
 .ic.sm svg {
   width: 15px;
   height: 15px;
+}
+
+.studio-kind .ic.sm {
+  width: auto;
+  height: auto;
+  background: none;
 }
 
 .m {

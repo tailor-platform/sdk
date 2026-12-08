@@ -1,6 +1,6 @@
 import { classes, h, icon, lineSample, mark, onClick, flag, type Child } from "./dom";
 import { drawEdges, edgeLayer, type CardAnchor } from "./edges";
-import { KIND_STYLE } from "./icons";
+import { KIND_STYLE, styleOf } from "./icons";
 import {
   selectedIdOf,
   type CardKind,
@@ -366,7 +366,10 @@ function cardElement(
   }
   const box = h(
     "div",
-    { class: classes("node", card.selected && "sel", card.dimmed && "off") },
+    {
+      class: classes("node", card.selected && "sel", card.dimmed && "off"),
+      style: `--tc: var(${KIND_STYLE[card.kind].colorVar})`,
+    },
     head,
     items.length > 0 && h("ul", { class: "rows" }, ...items),
   );
@@ -477,7 +480,10 @@ function panel(view: PanelView, handlers: Handlers, close: () => void): HTMLElem
       ),
       h(
         "div",
-        { class: "studio-kind" },
+        {
+          class: "studio-kind",
+          style: view.kind === undefined ? undefined : `--tc: var(${styleOf(view.kind).colorVar})`,
+        },
         view.kind !== undefined && icon(view.kind, true),
         view.crumb,
       ),

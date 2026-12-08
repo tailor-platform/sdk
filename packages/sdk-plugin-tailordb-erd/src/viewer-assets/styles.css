@@ -399,8 +399,8 @@ button:hover {
 }
 
 .table-card.is-selected {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--accent);
+  border-color: var(--kind-tailordb);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind-tailordb) 22%, transparent);
   color: var(--foreground);
 }
 
@@ -527,6 +527,10 @@ button:hover {
 
 .details code {
   font-family: var(--studio-font-mono);
+}
+
+.details .studio-kind {
+  --tc: var(--kind-tailordb);
 }
 
 .details .studio-kind .table-icon {

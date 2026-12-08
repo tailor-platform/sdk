@@ -1,24 +1,24 @@
 const lightTokens = `
   color-scheme: light;
-  --background: #fbfaf8;
-  --foreground: #1c1917;
+  --background: #f9f9fb;
+  --foreground: #101010;
   --card: #ffffff;
-  --card-foreground: #1c1917;
+  --card-foreground: #101010;
   --popover: #ffffff;
-  --popover-foreground: #1c1917;
-  --muted: #f5f4f2;
-  --muted-foreground: #736c67;
-  --border: #e7e5e4;
-  --input: #e7e5e4;
+  --popover-foreground: #101010;
+  --muted: #f3f3f8;
+  --muted-foreground: #63637a;
+  --border: #e5e7eb;
+  --input: #e5e7eb;
   --primary: #535ae8;
   --primary-foreground: #ffffff;
   --accent: #eceefe;
-  --accent-foreground: #1c1917;
-  --studio-sunk: #f5f4f2;
+  --accent-foreground: #101010;
+  --studio-sunk: #f3f3f8;
   --studio-ok: #15803d;
   --studio-warn: #b45309;
   --studio-error: #b91c1c;
-  --studio-edge: #a8a29e;
+  --studio-edge: #a3a6b8;
   --studio-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.07);
   --studio-write: #b8400f;
   --studio-write-soft: #fbe6dc;
@@ -295,10 +295,15 @@ body {
   border-bottom: 1px solid var(--border);
 }
 .studio-kind {
-  display: flex;
+  --tc: var(--muted-foreground);
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--muted-foreground);
+  padding: 2px 10px 2px 8px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--tc) 82%, var(--foreground));
+  background: color-mix(in srgb, var(--tc) 12%, var(--card));
+  font-weight: 600;
 }
 .studio-kind svg {
   width: 16px;
