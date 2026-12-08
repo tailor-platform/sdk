@@ -148,6 +148,21 @@ describe("idpclient rotate-secret command", () => {
     });
   });
 
+  test("prints the client's current secret when the vault write fails after another rotation", async () => {
+    const client = mockContextClient();
+    client.updateSecretManagerSecret.mockRejectedValue(
+      new ConnectError("unavailable", Code.Unavailable),
+    );
+    client.getIdPClient.mockResolvedValue({ client: { clientSecret: "newer-secret" } });
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "newer-secret" });
+  });
+
   test("resolves the IdP service of a bare name from the config file", async () => {
     const client = mockContextClient();
     vi.mocked(loadConfigFile).mockResolvedValue({

@@ -10,11 +10,12 @@ import {
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
-import { resolveIdPClientTarget } from "./resolve";
+import { resolveIdPClientTarget, type IdPClientRef } from "./resolve";
 import { writeClientSecretToVault, type VaultWriteOutcome, type VaultWriteResult } from "./vault";
 
 interface RotatedIdPClientSecret {
@@ -23,6 +24,28 @@ interface RotatedIdPClientSecret {
   clientId: string;
   clientSecret: string;
   vault: VaultWriteResult;
+}
+
+interface CurrentClientSecretParams {
+  client: OperatorClient;
+  workspaceId: string;
+  target: IdPClientRef;
+}
+
+async function currentClientSecret(params: CurrentClientSecretParams): Promise<string | undefined> {
+  const { client, workspaceId, target } = params;
+  try {
+    const { client: idpClient } = await client.getIdPClient({
+      workspaceId,
+      namespaceName: target.namespaceName,
+      name: target.name,
+    });
+    if (!idpClient) return undefined;
+    logger.registerSecret(idpClient.clientSecret);
+    return idpClient.clientSecret;
+  } catch {
+    return undefined;
+  }
 }
 
 export const rotateSecretCommand = defineAppCommand({
@@ -91,12 +114,20 @@ export const rotateSecretCommand = defineAppCommand({
     try {
       outcome = await writeClientSecretToVault({ client, workspaceId, target, clientSecret });
     } catch (error) {
-      logger.out(base);
+      const current = await currentClientSecret({ client, workspaceId, target });
+      if (current !== undefined && current !== clientSecret) {
+        logger.warn(
+          `Another rotation replaced the secret of IdP client "${qualified}" while this one ran. The secret printed is the client's current one.`,
+        );
+      }
+      logger.out({ ...base, clientSecret: current ?? clientSecret });
       throw CLIError({
         code: "IDP_CLIENT_VAULT_UPDATE_FAILED",
         message: `Client secret of IdP client "${qualified}" was rotated, but writing it to its vault failed.`,
         details:
-          "Logins through the builtin IdP that uses this client fail until the vault holds the new secret. The new secret is printed above.",
+          current === undefined
+            ? "Logins through the builtin IdP that uses this client fail until the vault holds the new secret. The secret printed above is the one this rotation issued; the client's current secret could not be read to confirm it is still valid."
+            : "Logins through the builtin IdP that uses this client fail until the vault holds the new secret. The client's current secret is printed above.",
         suggestion: "Run resync-secret to write the current secret to the vault without rotating.",
         next: {
           command: "tailor",
