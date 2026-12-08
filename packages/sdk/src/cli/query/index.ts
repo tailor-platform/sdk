@@ -842,10 +842,7 @@ function printGqlResult(result: GQLQueryDispatchResult, options: PrintResultOpti
  * @param result - Result of a query
  * @param options - Output options
  */
-export function printQueryResult(
-  result: QueryDispatchResult,
-  options: PrintResultOptions = {},
-): void {
+export function printQueryResult(result: QueryDispatchResult, options: PrintResultOptions): void {
   if (result.engine === "sql") {
     printSqlResult(result, options);
   } else {
