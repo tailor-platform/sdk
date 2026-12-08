@@ -17,7 +17,7 @@
   white-space: nowrap;
 }
 
-.fr-state-running::before {
+.studio-state.fr-state-running::before {
   animation: fr-spin 0.8s linear infinite;
   background: transparent;
   border: 2px solid var(--tone);
@@ -34,7 +34,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fr-state-running::before {
+  .studio-state.fr-state-running::before {
     animation-duration: 2.4s;
   }
 }

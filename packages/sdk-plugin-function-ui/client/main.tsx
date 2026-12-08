@@ -24,7 +24,7 @@ import { locateArgPath, normalizeArg } from "../src/arg";
 import { HISTORY_LIMIT, prependEntry } from "../src/history";
 import { createSaver } from "../src/saver";
 import { parseEventFrame, splitFrames } from "../src/stream";
-import { parseArgumentErrors, type TailorErrorItem } from "../src/tailor-errors";
+import { parseArgumentErrors, parseTailorErrors, type TailorErrorItem } from "../src/tailor-errors";
 import { scopeTheme } from "../src/theme";
 import { Editor } from "./Editor";
 import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
@@ -71,6 +71,7 @@ const KINDS: Record<string, { label: string; color: string }> = {
   resolver: { label: "Resolver", color: "var(--kind-resolver)" },
   executor: { label: "Executor", color: "var(--kind-executor)" },
   "workflow-job": { label: "Workflow job", color: "var(--kind-workflow)" },
+  plain: { label: "Function", color: "var(--muted-foreground)" },
 };
 
 function KindBadge({ record }: { record: FunctionRunRecord }) {
@@ -95,7 +96,7 @@ function formatTime(at: string): string {
 
 function RunCard({ record, at }: { record: FunctionRunRecord; at: string }) {
   const ok = record.success === true;
-  const argErrors = ok ? [] : parseArgumentErrors(record.error);
+  const errors = ok ? [] : parseTailorErrors(record.error);
   return (
     <article className="fr-run">
       <div className="fr-run-head">
@@ -115,9 +116,9 @@ function RunCard({ record, at }: { record: FunctionRunRecord; at: string }) {
           {formatTime(at)}
         </time>
       </div>
-      {argErrors.length > 0 ? (
+      {errors.length > 0 ? (
         <ul className="studio-code fr-arg-errors">
-          {argErrors.map((item, index) => (
+          {errors.map((item, index) => (
             <li key={index}>
               {item.path.length > 0 ? `${item.path.join(".")}: ` : ""}
               {item.message}
