@@ -39,22 +39,24 @@ tailor architecture export -c path/to/tailor.config.ts
 
 The JSON output has a `version`, the `app` it describes, and its `nodes` and `edges`.
 
+The viewer is an overview: one card per service the application deploys (applications, static websites, AI gateways, Auth, IdPs, resolver namespaces, TailorDB services and secret vaults), one card for all executors and one for all workflows, in four columns (Entry & API, Auth, Logic, Data & secrets), with the lines between them. A card with a warning sign holds a function whose references could not all be resolved, a function that was not analyzed, or a secret that is not defined in the config.
+
 `serve` listens on `127.0.0.1` (`--port`, a free port by default) and re-analyzes the project whenever a file under the directory of `tailor.config.ts` changes (`node_modules`, `.git` and `.tailor` are ignored); the open viewer picks up the result by itself. When the analysis fails, for example because a function does not bundle, the viewer shows the error with the file it comes from, and `Retry` loads it again.
 
-In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Refresh`. If the analysis at start fails, the tab analyzes again when you open it.
+In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Analyze again` (the button at the top right). If the analysis at start fails, the tab analyzes again when you open it.
 
-In `tailor studio`, a TailorDB table in the Architecture tab links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
+The tab shows the local definition regardless of the profile selected in the Studio header.
 
 ## What the graph shows
 
 The graph is the **local definition**, read from your `tailor.config.ts` and function code. It is not the deployed state of a workspace: no command of this plugin contacts a workspace.
 
 - Lines declared in the config (which resolvers an application exposes, what triggers an executor, which IdP an auth service uses, and so on) are drawn solid.
-- Lines found in function code are dashed: TailorDB tables read or written through Kysely, secrets read through `secretmanager`, and workflows or jobs started. Only references with a literal table or secret name, or a name held in a constant string variable, are found; a name passed as a parameter or built at run time is listed on the function as unresolved instead.
+- Lines found in function code are dashed: TailorDB tables read or written through Kysely, secrets read through `secretmanager`, and workflows or jobs started. Only references with a literal table or secret name, or a name held in a constant string variable, are found; a name passed as a parameter or built at run time is recorded on the function as `unresolved` instead, and its card carries a warning sign.
 - Table access is recognized by the method name (`selectFrom`, `insertInto`, `updateTable`, ...) and a static table name; the receiver is not checked to be a Kysely client. A method with the same name on another object (`queue.selectFrom("Order")`) is drawn as a table access too.
 - Code in installed dependencies (`node_modules`) is not analyzed; code in the project and in the workspace packages it imports is.
-- Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the viewer marks them as not analyzed.
-- Direct GraphQL access by clients to TailorDB tables is not shown as lines; the viewer only notes which TailorDB services allow it.
+- Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the Workflows card carries a warning sign.
+- Direct GraphQL access by clients to TailorDB tables is not shown.
 - A `tailor.config.ts` defined with `defineWorkspace()` or `defineApp()` (Beta) is not supported yet: the commands stop with `CONFIG_KIND_UNSUPPORTED`.
 
 Run `tailor architecture <command> --help` for the full option reference.

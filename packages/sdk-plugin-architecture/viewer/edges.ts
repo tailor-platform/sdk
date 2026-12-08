@@ -1,11 +1,9 @@
 import type { EdgeView } from "./model";
 
-/** The DOM of one card, used to anchor edges to the card or to one of its rows. */
+/** The DOM of one card, used to anchor edges to it. */
 export interface CardAnchor {
   column: number;
   box: HTMLElement;
-  head: HTMLElement;
-  rows: Map<string, HTMLElement>;
 }
 
 type Side = "left" | "right";
@@ -34,20 +32,19 @@ const LANE_STEP = 6;
 const PORT_SPAN = 24;
 const PORT_STEP = 8;
 
-function arrowMarker(id: string, active: boolean): SVGMarkerElement {
+function arrowMarker(id: string): SVGMarkerElement {
   const marker = document.createElementNS(SVG_NS, "marker");
   for (const [name, value] of Object.entries({
     id,
     viewBox: "0 0 10 10",
     refX: "9",
     refY: "5",
-    markerWidth: active ? "6" : "7",
-    markerHeight: active ? "6" : "7",
+    markerWidth: "7",
+    markerHeight: "7",
     orient: "auto",
   })) {
     marker.setAttribute(name, value);
   }
-  if (active) marker.classList.add("act");
   const path = document.createElementNS(SVG_NS, "path");
   path.setAttribute("d", "M0 0L10 5L0 10z");
   marker.append(path);
@@ -56,13 +53,13 @@ function arrowMarker(id: string, active: boolean): SVGMarkerElement {
 
 /**
  * Create the decorative SVG layer that {@link drawEdges} draws into.
- * @returns An empty, aria-hidden SVG with the arrow markers defined
+ * @returns An empty, aria-hidden SVG with the arrow marker defined
  */
 export function edgeLayer(): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("aria-hidden", "true");
   const defs = document.createElementNS(SVG_NS, "defs");
-  defs.append(arrowMarker("arrow", false), arrowMarker("arrow-active", true));
+  defs.append(arrowMarker("arrow"));
   svg.append(defs);
   return svg;
 }
@@ -94,17 +91,15 @@ export function drawEdges(
 ): void {
   for (const path of svg.querySelectorAll(":scope > path")) path.remove();
   const origin = container.getBoundingClientRect();
-  const endOf = (card: string, row: string | undefined): End | undefined => {
+  const endOf = (card: string): End | undefined => {
     const anchor = cards.get(card);
     if (!anchor) return undefined;
     const box = anchor.box.getBoundingClientRect();
-    const target = (row === undefined ? undefined : anchor.rows.get(row)) ?? anchor.head;
-    const rect = target.getBoundingClientRect();
     return {
-      key: JSON.stringify([card, row]),
+      key: card,
       left: box.left - origin.left,
       right: box.right - origin.left,
-      y: rect.top - origin.top + rect.height / 2,
+      y: box.top - origin.top + box.height / 2,
     };
   };
 
@@ -112,8 +107,8 @@ export function drawEdges(
   const lanes = new Map<string, Route[]>();
   const routes: Route[] = [];
   for (const edge of edges) {
-    const from = endOf(edge.from, edge.fromRow);
-    const to = endOf(edge.to, edge.toRow);
+    const from = endOf(edge.from);
+    const to = endOf(edge.to);
     const fromColumn = cards.get(edge.from)?.column ?? 0;
     const toColumn = cards.get(edge.to)?.column ?? 0;
     if (!from || !to) continue;
@@ -134,8 +129,7 @@ export function drawEdges(
     push(lanes, route.lane, route);
   }
 
-  const rank = (edge: EdgeView) => (edge.active ? 2 : edge.dimmed ? 0 : 1);
-  for (const route of routes.toSorted((a, b) => rank(a.edge) - rank(b.edge))) {
+  for (const route of routes) {
     const { edge, from, to, fromSide, toSide } = route;
     const port = (end: End, side: Side) => {
       const list = ports.get(end.key + side) ?? [route];
@@ -153,13 +147,8 @@ export function drawEdges(
         : x2 + lane;
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("d", `M${x1} ${port(from, fromSide)}H${x}V${port(to, toSide)}H${x2}`);
-    path.setAttribute(
-      "class",
-      ["edge", edge.style === "dashed" && "code", edge.active && "act", edge.dimmed && "off"]
-        .filter(Boolean)
-        .join(" "),
-    );
-    path.setAttribute("marker-end", edge.active ? "url(#arrow-active)" : "url(#arrow)");
+    path.setAttribute("class", edge.style === "dashed" ? "edge code" : "edge");
+    path.setAttribute("marker-end", "url(#arrow)");
     svg.append(path);
   }
 }
