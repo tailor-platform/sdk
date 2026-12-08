@@ -114,15 +114,21 @@ export function where(source: SourceRef): string {
  */
 export function untracedOf(nodes: GraphNode[]): Untraced[] {
   const lines = new Map<string, Untraced>();
-  const add = (source: string, reason: Untraced["reason"]) => {
-    const line = lines.get(source);
+  const add = (key: string, source: string, reason: Untraced["reason"]) => {
+    const line = lines.get(key);
     if (line) line.functions += 1;
-    else lines.set(source, { source, functions: 1, reason });
+    else lines.set(key, { source, functions: 1, reason });
   };
+  const keyOf = (source: SourceRef) => `${source.file}:${source.line ?? ""}`;
   for (const node of nodes) {
-    for (const source of new Set(node.unresolved?.map(where))) add(source, "name");
+    const refs = new Map(node.unresolved?.map((source) => [keyOf(source), source]));
+    for (const [key, source] of refs) add(key, where(source), "name");
     if (node.attrs?.analyzed === false)
-      add(node.source ? where(node.source) : node.name, "notAnalyzed");
+      add(
+        node.source ? keyOf(node.source) : `node:${node.id}`,
+        node.source ? where(node.source) : node.name,
+        "notAnalyzed",
+      );
   }
   return [...lines.values()].toSorted(
     (a, b) => b.functions - a.functions || a.source.localeCompare(b.source),

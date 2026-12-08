@@ -315,6 +315,7 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
       ...nodesOfKind(g, "resolver"),
       ...nodesOfKind(g, "executor"),
       ...nodesOfKind(g, "workflowJob"),
+      ...nodesOfKind(g, "authHook"),
     ]),
     showAll: state.showAll,
     ...(scope && state.scope !== undefined && { scope: { key: state.scope, label: scope.label } }),

@@ -124,6 +124,30 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
   );
 }
 
+/** Documents that already close the untraced panel on a click outside or Esc. */
+const closesUntraced = new WeakSet<Document>();
+
+/**
+ * Listen once per document, and find the panel when an event comes, so a re-render that replaces
+ * the panel leaves no listener behind on the old one.
+ * @param doc - Document the panel is in
+ */
+function closeUntracedOnOutside(doc: Document): void {
+  if (closesUntraced.has(doc)) return;
+  closesUntraced.add(doc);
+  const openPanel = () => doc.querySelector<HTMLDetailsElement>("details.untraced-lines[open]");
+  doc.addEventListener("pointerdown", (event) => {
+    const el = openPanel();
+    if (el && event.target instanceof Node && !el.contains(event.target)) el.open = false;
+  });
+  doc.addEventListener("keydown", (event) => {
+    const el = openPanel();
+    if (!el || event.key !== "Escape") return;
+    el.open = false;
+    el.querySelector("summary")?.focus();
+  });
+}
+
 /**
  * The lines the analysis could not follow, as a toggle that opens a panel over the page, so
  * opening it does not push the page down. A click outside or Esc closes it.
@@ -163,24 +187,7 @@ function untracedLines(view: FlowView): HTMLElement[] {
       ),
     ),
   );
-  const doc = el.ownerDocument;
-  const outside = (event: PointerEvent) => {
-    if (event.target instanceof Node && !el.contains(event.target)) el.open = false;
-  };
-  const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    el.open = false;
-    el.querySelector("summary")?.focus();
-  };
-  el.addEventListener("toggle", () => {
-    if (el.open) {
-      doc.addEventListener("pointerdown", outside);
-      doc.addEventListener("keydown", escape);
-    } else {
-      doc.removeEventListener("pointerdown", outside);
-      doc.removeEventListener("keydown", escape);
-    }
-  });
+  closeUntracedOnOutside(el.ownerDocument);
   return [el];
 }
 

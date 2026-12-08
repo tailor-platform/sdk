@@ -208,6 +208,29 @@ describe("buildView", () => {
     expect(card(view, EXECUTORS_CARD)).toMatchObject({ undeclared: [], untraced: [] });
   });
 
+  test("two files that read the same once shortened stay apart", () => {
+    const view = buildView(
+      fixtureGraph({
+        nodes: [
+          {
+            id: "resolver:orders/listOrders",
+            kind: "resolver",
+            name: "listOrders",
+            parent: "resolverNamespace:orders",
+            unresolved: [
+              { file: "shared/lookup.ts", line: 3 },
+              { file: "../shared/lookup.ts", line: 3 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(card(view, "resolverNamespace:orders").untraced).toEqual([
+      { source: "shared/lookup.ts:3", functions: 1, reason: "name" },
+      { source: "shared/lookup.ts:3", functions: 1, reason: "name" },
+    ]);
+  });
+
   test("inside Studio, resolver, executor, workflow and TailorDB cards link to the Data flow", () => {
     const view = buildView(fixtureGraph({ nodes: workflowNodes }), "/data-flow");
     const hrefs = Object.fromEntries(
