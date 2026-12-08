@@ -34,6 +34,24 @@ function errorResponse(error: unknown): Response {
   );
 }
 
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Error("The request was aborted");
+}
+
+async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) throw abortError(signal);
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(abortError(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 async function untilTurnOrAbort(turn: Promise<void>, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   let onAbort = () => {};
@@ -91,6 +109,18 @@ export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiH
     return analysis;
   }
 
+  async function sharedAnalysis(signal: AbortSignal): Promise<AppGraph> {
+    const started = latest;
+    if (started) {
+      try {
+        return await untilAborted(started, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
+    }
+    return untilAborted(latest ?? remember(analyzeInTurn()), signal);
+  }
+
   if (options.analyzeOnStart) void remember(analyzeInTurn());
 
   return async (request, { basePath }) => {
@@ -118,12 +148,7 @@ export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiH
     }
     try {
       if (options.analyzeOnStart && searchParams.get("fresh") !== "1") {
-        try {
-          if (latest) return Response.json(await latest, { headers: NO_CACHE });
-        } catch {
-          // the failed start analysis is dropped; analyze for this request below
-        }
-        return Response.json(await remember(analyzeInTurn(request.signal)), { headers: NO_CACHE });
+        return Response.json(await sharedAnalysis(request.signal), { headers: NO_CACHE });
       }
       const analysis = analyzeInTurn(request.signal);
       if (options.analyzeOnStart) void remember(analysis);

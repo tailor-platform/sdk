@@ -210,6 +210,49 @@ describe("createArchitectureUiHandler", () => {
       expect(state.calls).toBe(2);
     });
 
+    test("an aborted request stops waiting for the start analysis, which still serves the others", async () => {
+      let finishStart: (value: AppGraph) => void = () => {};
+      let calls = 0;
+      const analyze = () => {
+        calls += 1;
+        return new Promise<AppGraph>((resolve) => {
+          finishStart = resolve;
+        });
+      };
+      const h = createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
+      await vi.waitFor(() => expect(calls).toBe(1));
+      const controller = new AbortController();
+      const waiting = h(new Request("http://x/graph.json", { signal: controller.signal }), ctx);
+      controller.abort();
+      const settled = await Promise.race([
+        waiting.then(() => "settled"),
+        new Promise((resolve) => setTimeout(() => resolve("still waiting"), 50)),
+      ]);
+      expect(settled).toBe("settled");
+      finishStart(graph);
+      expect(await (await get(h)).json()).toEqual(graph);
+      expect(calls).toBe(1);
+    });
+
+    test("requests waiting on a failed start analysis share one retry", async () => {
+      let failStart: (error: Error) => void = () => {};
+      let calls = 0;
+      const analyze = () => {
+        calls += 1;
+        if (calls > 1) return Promise.resolve(graph);
+        return new Promise<AppGraph>((_, reject) => {
+          failStart = reject;
+        });
+      };
+      const h = createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
+      await vi.waitFor(() => expect(calls).toBe(1));
+      const responses = [get(h), get(h)];
+      failStart(new Error("config broken"));
+      const settled = await Promise.all(responses);
+      expect(settled.map((res) => res.status)).toEqual([200, 200]);
+      expect(calls).toBe(2);
+    });
+
     test("keeps a failure of the analysis a request asked for as a 500", async () => {
       const { analyze } = countingAnalyze([graph, new Error("config broken")]);
       const h = createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
