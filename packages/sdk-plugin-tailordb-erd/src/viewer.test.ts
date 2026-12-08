@@ -194,7 +194,7 @@ describe("Studio theme", () => {
   test("inlines the Studio theme and the theme-follow script", () => {
     const html = buildViewerHtml({ schema: buildSchema() });
     expect(html).toContain("--studio-sunk");
-    expect(html.indexOf("--studio-sunk")).toBeLessThan(html.indexOf(".table-nav"));
+    expect(html.indexOf("--studio-sunk")).toBeLessThan(html.indexOf(".diagram-toolbar"));
     expect(html).toContain(followHostThemeScript);
     expect(html.indexOf(followHostThemeScript)).toBeLessThan(html.indexOf("<body"));
   });

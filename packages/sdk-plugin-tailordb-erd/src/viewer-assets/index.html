@@ -10,82 +10,106 @@
     <div id="app" class="app studio-page">
       <header class="toolbar studio-page-header">
         <div class="studio-page-heading">
-          <h1 id="erd-title" class="studio-page-title">ERD</h1>
+          <div class="studio-page-title-row">
+            <h1 id="erd-title" class="studio-page-title">ERD</h1>
+            <span id="erd-kind" class="studio-kind erd-kind" hidden>
+              <span class="table-icon" aria-hidden="true"></span>
+              <span id="erd-kind-label">TailorDB</span>
+            </span>
+          </div>
           <p id="revision" class="studio-page-meta">Loading schema</p>
         </div>
         <span class="studio-spacer"></span>
-        <div class="toolbar-search">
-          <input
-            id="search"
-            class="studio-input"
-            type="search"
-            autocomplete="off"
-            placeholder="Search"
-          />
+        <div
+          id="view-mode-control"
+          class="view-mode-control studio-segmented"
+          role="group"
+          aria-label="ERD view mode"
+          hidden
+        >
+          <button id="view-mode-current" class="view-mode-button" type="button">Current</button>
+          <button id="view-mode-diff" class="view-mode-button" type="button">Diff</button>
         </div>
-        <div class="toolbar-actions">
-          <div
-            id="view-mode-control"
-            class="view-mode-control studio-segmented"
-            aria-label="ERD view mode"
-            hidden
-          >
-            <button id="view-mode-current" class="view-mode-button" type="button">Current</button>
-            <button id="view-mode-diff" class="view-mode-button" type="button">Diff</button>
-          </div>
-          <button
-            id="copy-link"
-            class="primary-action studio-button studio-button--primary"
-            type="button"
-          >
-            Copy link
-          </button>
-        </div>
+        <input
+          id="search"
+          class="toolbar-search studio-input"
+          type="search"
+          autocomplete="off"
+          placeholder="Find a table or field"
+          aria-label="Find a table or field"
+        />
+        <button
+          id="copy-link"
+          class="icon-button studio-button"
+          type="button"
+          aria-label="Copy link"
+          title="Copy link"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path>
+            <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path>
+          </svg>
+        </button>
       </header>
       <main class="main">
-        <aside class="table-nav studio-list">
-          <div class="nav-head">
-            <div class="nav-title">
-              <h2>Tables</h2>
-              <span id="table-count-summary"></span>
-            </div>
+        <section class="diagram" aria-label="Diagram">
+          <div class="diagram-toolbar">
             <button
-              id="toggle-all-tables"
-              class="table-visibility-toggle"
+              id="tables-button"
+              class="studio-button menu-button"
               type="button"
-              aria-label="Hide all tables"
-              title="Hide all tables"
-            ></button>
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              aria-controls="tables-menu"
+            >
+              Tables <span id="table-count-summary" class="menu-button-count"></span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div id="tables-menu" class="tables-menu" role="dialog" aria-label="Tables" hidden>
+              <div class="tables-menu-head">
+                <span>Show on diagram</span>
+                <button
+                  id="toggle-all-tables"
+                  class="table-visibility-toggle"
+                  type="button"
+                  aria-label="Hide all tables"
+                  title="Hide all tables"
+                ></button>
+              </div>
+              <div id="table-list" class="table-list"></div>
+            </div>
+            <span class="studio-spacer"></span>
+            <div class="show-mode-control">
+              <button
+                id="show-mode"
+                class="studio-button menu-button"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls="show-mode-menu"
+              ></button>
+              <div id="show-mode-menu" class="show-mode-menu" role="menu" hidden></div>
+            </div>
+            <div class="zoom-control" role="group" aria-label="Zoom">
+              <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">
+                &minus;
+              </button>
+              <span id="zoom-label">100%</span>
+              <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+              <button id="fit-view" type="button" title="Fit the diagram to the view">Fit</button>
+            </div>
           </div>
-          <div id="table-list" class="table-list"></div>
-        </aside>
-        <section id="canvas" class="canvas" aria-label="ERD canvas">
-          <div id="world" class="world">
-            <svg id="edges" class="edges" aria-hidden="true"></svg>
-            <div id="nodes" class="nodes"></div>
-          </div>
-          <div id="empty-state" class="empty-state" hidden>No TailorDB tables found.</div>
-          <div id="status" class="status" hidden></div>
+          <section id="canvas" class="canvas" aria-label="ERD canvas">
+            <div id="world" class="world">
+              <svg id="edges" class="edges" aria-hidden="true"></svg>
+              <div id="nodes" class="nodes"></div>
+            </div>
+            <div id="empty-state" class="empty-state" hidden>No TailorDB tables found.</div>
+            <div id="status" class="status" role="status" hidden></div>
+          </section>
         </section>
-        <aside id="details" class="details studio-inspector"></aside>
+        <aside id="details" class="details studio-inspector" aria-label="Inspector"></aside>
       </main>
-      <footer class="canvas-toolbar studio-bottom-bar" aria-label="Canvas controls">
-        <button id="zoom-out" type="button" title="Zoom out">-</button>
-        <span id="zoom-label">100%</span>
-        <button id="zoom-in" type="button" title="Zoom in">+</button>
-        <span class="toolbar-divider"></span>
-        <button id="fit-view" type="button">Fit</button>
-        <div class="show-mode-control">
-          <button
-            id="show-mode"
-            class="show-mode-button"
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded="false"
-          ></button>
-          <div id="show-mode-menu" class="show-mode-menu" role="menu" hidden></div>
-        </div>
-      </footer>
     </div>
     <script src="./app.js" type="module"></script>
   </body>
