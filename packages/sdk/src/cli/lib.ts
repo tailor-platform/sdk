@@ -325,6 +325,7 @@ export {
   type DeleteFolderOptions,
   type DeleteFolderResult,
 } from "./commands/organization/folder/delete";
+// eslint-disable-next-line no-restricted-imports -- public API for SDK users, outside the CLI's deps
 export { loadAccessToken, loadWorkspaceId } from "./platform/context";
 export { apiCall, type ApiCallOptions, type ApiCallResult } from "./commands/api";
 export { query } from "./query";
@@ -421,6 +422,7 @@ export {
 } from "./workflow/script-workflow";
 export {
   platformConfigFromEnv,
+  // eslint-disable-next-line no-restricted-imports -- public API for SDK users, outside the CLI's deps
   initOperatorClient,
   type OperatorClient,
   type OperatorClientOptions,

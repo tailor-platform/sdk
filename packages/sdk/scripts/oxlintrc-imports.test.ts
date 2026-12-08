@@ -454,6 +454,30 @@ describe(".oxlintrc.json import boundaries", () => {
     expect(unmatched(targetGlobs, modules)).toEqual([]);
   });
 
+  test("cli modules may not import the Platform loaders that commands take from deps, except type-only", () => {
+    const command = "src/cli/commands/example.ts";
+    expect(
+      lintImports({
+        [command]: [
+          'import { loadAccessToken } from "#/cli/platform/context";',
+          'import { loadWorkspaceId } from "#/cli/platform/context";',
+          'import { initOperatorClient } from "#/cli/platform/client";',
+          'import type { loadAccessToken as LoadAccessToken } from "#/cli/platform/context";',
+          'import { loadAccessToken as relativeLoad } from "../platform/context";',
+          'import { initOperatorClient as relativeInit } from "../../platform/client";',
+          'import { type OperatorClient, fetchAll } from "../platform/client";',
+          "export const used = [loadAccessToken, loadWorkspaceId, initOperatorClient];",
+          "export const relative = [relativeLoad, relativeInit, fetchAll];",
+          "export type Used = typeof LoadAccessToken | OperatorClient;",
+        ].join("\n"),
+        "src/cli/platform/example.ts": [
+          'import { loadAccessToken } from "./context";',
+          "export const used = loadAccessToken;",
+        ].join("\n"),
+      }),
+    ).toEqual(flagged(command, [1, 2, 3, 5, 6], "restricted"));
+  });
+
   test("every override file entry without a glob names an existing file", () => {
     const missing = config.overrides
       .flatMap((override) => [...override.files, ...(override.excludeFiles ?? [])])

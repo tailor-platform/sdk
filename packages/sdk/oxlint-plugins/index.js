@@ -530,7 +530,19 @@ export default {
         function isMockedClientFactory(callee) {
           if (callee?.type !== "MemberExpression") return false;
           const { target, viMocked } = mockedTarget(callee.object);
-          return viMocked && clientFactories.has(exportedName(target));
+          const injected =
+            target?.type === "MemberExpression" && /^mock[A-Z]/.test(calledMember(callee));
+          return (viMocked || injected) && clientFactories.has(exportedName(target));
+        }
+        function isFakeDepsClient(property) {
+          const call = property.parent?.parent;
+          return (
+            !property.computed &&
+            property.key.name === "client" &&
+            call?.type === "CallExpression" &&
+            call.arguments[0] === property.parent &&
+            exportedName(call.callee) === "fakeCliDeps"
+          );
         }
         function isClientMethod(node) {
           const { target } = mockedTarget(node);
@@ -613,6 +625,9 @@ export default {
           },
           Property(node) {
             if (isMethodMocks(node.parent)) checkResponse(node.value);
+            else if (isFakeDepsClient(node) && isUncheckedCast(node.value)) {
+              context.report({ node: node.value, messageId: "cast" });
+            }
           },
           ArrowFunctionExpression: checkImplementation,
           FunctionExpression: checkImplementation,
