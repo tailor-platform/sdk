@@ -2684,26 +2684,6 @@ describe("collectExternalAuthIdpConfigNames", () => {
 
     expect(result.get("shared-auth")).toBe("my-idp");
   });
-
-  test("throws when two configs declare the same auth namespace with different IdP configs", () => {
-    expect(() =>
-      collectExternalAuthIdpConfigNames([
-        fakeAuthTarget("shared-auth", "idp-a"),
-        fakeAuthTarget("shared-auth", "idp-b"),
-      ]),
-    ).toThrow(
-      'Auth service "shared-auth" is defined by multiple config files with different IdP configs. Auth service names must be unique across all configs in a single deploy.',
-    );
-  });
-
-  test("does not throw when two configs declare the same auth namespace with the same IdP config", () => {
-    expect(() =>
-      collectExternalAuthIdpConfigNames([
-        fakeAuthTarget("shared-auth", "my-idp"),
-        fakeAuthTarget("shared-auth", "my-idp"),
-      ]),
-    ).not.toThrow();
-  });
 });
 
 describe("collectPlannedMachineUsers", () => {

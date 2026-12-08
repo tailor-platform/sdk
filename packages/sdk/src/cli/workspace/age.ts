@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CLIError } from "#/cli/errors/errors";
+import { assertDefined } from "#/utils/assert";
 
 const agePattern = /^(\d+)(s|m|h|d)$/;
 
@@ -29,14 +29,8 @@ export const ttlArg = ageArg.pipe(
  * @returns Age in milliseconds
  */
 export function parseAge(age: string): number {
-  const match = age.match(agePattern);
-  if (!match?.[1] || !match[2]) {
-    throw CLIError({
-      code: "PRUNE_AGE_INVALID",
-      message: `invalid age format: ${age}`,
-      command: "workspace prune",
-    });
-  }
-  const unit = match[2] as keyof typeof ageUnitToMs;
-  return parseInt(match[1], 10) * ageUnitToMs[unit];
+  const match = assertDefined(age.match(agePattern), `invalid age format: ${age}`);
+  const value = parseInt(assertDefined(match[1], "age digits group missing"), 10);
+  const unit = assertDefined(match[2], "age unit group missing") as keyof typeof ageUnitToMs;
+  return value * ageUnitToMs[unit];
 }

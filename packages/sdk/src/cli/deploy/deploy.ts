@@ -105,7 +105,6 @@ import {
   sdkVersionLabelValue,
   writeMetadataLabelsDirect,
 } from "./label";
-import { MANAGED_RESOURCE_LABELS } from "./managed-resource-type";
 import {
   assertUniqueGlobalResourceNames,
   collectImportantResourceDeletions,
@@ -483,18 +482,7 @@ export function collectExternalAuthIdpConfigNames(
 ): ReadonlyMap<string, string | undefined> {
   const idpConfigNames = new Map<string, string | undefined>();
   for (const authService of targets.flatMap((target) => target.application.authServices)) {
-    const { name } = authService.config;
-    const idpConfigName = authService.config.idProvider?.name;
-    if (idpConfigNames.has(name) && idpConfigNames.get(name) !== idpConfigName) {
-      const label = MANAGED_RESOURCE_LABELS["auth.service"];
-      throw CLIError({
-        code: "AUTH_NAMESPACE_CONFLICT",
-        message:
-          `${label} "${name}" is defined by multiple config files with different IdP configs. ` +
-          `${label} names must be unique across all configs in a single deploy.`,
-      });
-    }
-    idpConfigNames.set(name, idpConfigName);
+    idpConfigNames.set(authService.config.name, authService.config.idProvider?.name);
   }
   return idpConfigNames;
 }

@@ -1,6 +1,5 @@
 import { WorkspacePlatformUserRole } from "@tailor-platform/tailor-proto/workspace_resource_pb";
-import { CLIError } from "#/cli/errors/errors";
-import { parseProtoEnumName, protoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
+import { protoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
 import type { WorkspacePlatformUser } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
 export interface UserInfo {
@@ -22,18 +21,8 @@ const roleToString = (role: WorkspacePlatformUserRole): string => {
     : name.toLowerCase();
 };
 
-export const stringToRole = (role: string): WorkspacePlatformUserRole => {
-  const parsed = parseProtoEnumName(WorkspacePlatformUserRole, role, [
-    WorkspacePlatformUserRole.UNSPECIFIED,
-  ]);
-  if (parsed === undefined) {
-    throw CLIError({
-      code: "WORKSPACE_ROLE_INVALID",
-      message: `Invalid role: ${role}. Valid roles: ${validRoles.join(", ")}`,
-    });
-  }
-  return parsed;
-};
+export const stringToRole = (role: RoleName): WorkspacePlatformUserRole =>
+  WorkspacePlatformUserRole[role.toUpperCase() as Uppercase<RoleName>];
 
 export const userInfo = (user: WorkspacePlatformUser): UserInfo => {
   return {

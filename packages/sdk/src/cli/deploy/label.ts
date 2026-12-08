@@ -429,15 +429,10 @@ export function dependencyLabelWrite(
 
   const labels: Record<string, string> = {};
   for (const [appId, reason] of dependents) {
-    const key = dependedByAppLabelKey(appId, scope);
-    if (!key) {
-      throw CLIError({
-        code: "APP_ID_INVALID",
-        message: `Application id "${appId}" cannot be recorded as a dependency of this deploy.`,
-        suggestion:
-          'Ids are written by deploy as lowercase UUIDs; restore the generated value in the config\'s "id".',
-      });
-    }
+    const key = assertDefined(
+      dependedByAppLabelKey(appId, scope),
+      `Application id "${appId}" cannot form a dependency label key`,
+    );
     labels[key] = reason;
   }
 
