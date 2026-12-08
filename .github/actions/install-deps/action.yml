@@ -25,9 +25,10 @@ runs:
       run: pnpm install
       shell: bash
 
-    # Build the SDK and CLI plugins so their import entries point to real dist
-    # files. Their bins are committed launchers, so pnpm links them at install
-    # time and no re-link after the build is needed.
-    - name: Build SDK packages
-      run: pnpm --filter @tailor-platform/sdk --filter @tailor-platform/sdk-plugin-seed --filter @tailor-platform/sdk-plugin-setup --filter @tailor-platform/sdk-plugin-tailordb-erd --filter @tailor-platform/sdk-plugin-architecture --filter @tailor-platform/sdk-plugin-frontend --filter @tailor-platform/sdk-plugin-function-ui --filter @tailor-platform/sdk-plugin-studio run build
+    # Build every workspace package so their import entries point to real dist
+    # files. The SDK's and the CLI plugins' bins are committed launchers, so
+    # pnpm links them at install time and no re-link after the build is needed.
+    # eslint-plugin-sdk's `prepare` already built it during `pnpm install`.
+    - name: Build packages
+      run: pnpm -r --filter '!@tailor-platform/eslint-plugin-sdk' run build
       shell: bash
