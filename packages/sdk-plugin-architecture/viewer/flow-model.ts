@@ -505,10 +505,27 @@ function fnTarget(g: GraphIndex, node: GraphNode): Pick<FnRow, "table" | "fn"> {
     return { fn: node.id };
   }
   if (node.kind === "workflow") {
-    const [main] = childrenOf(g, node.id, "workflowJob");
+    const main = mainJobOf(g, node);
     return main ? { fn: main.id } : {};
   }
   return {};
+}
+
+/**
+ * The job a workflow starts with: the one no other job of the workflow starts.
+ * @param g - Graph index
+ * @param workflow - Workflow node
+ * @returns Its main job, or the first job when every job is started by another
+ */
+function mainJobOf(g: GraphIndex, workflow: GraphNode): GraphNode | undefined {
+  const jobs = childrenOf(g, workflow.id, "workflowJob");
+  const ids = new Set(jobs.map((job) => job.id));
+  return (
+    jobs.find(
+      (job) =>
+        !edgesIn(g, job.id, "start").some((edge) => ids.has(edge.from) && edge.from !== job.id),
+    ) ?? jobs[0]
+  );
 }
 
 function runsOn(g: GraphIndex, table: GraphNode): FnStep[] {
@@ -575,8 +592,7 @@ function startedBy(g: GraphIndex, fn: GraphNode): FnRow[] {
     const rows = edgesOut(g, fn.id, "trigger").flatMap((edge): FnRow[] => {
       const to = g.nodes.get(edge.to);
       if (!to) return [];
-      const note =
-        to.kind === "resolver" || to.kind === "workflow" ? "after it runs" : eventsLabel(fn);
+      const note = to.kind === "resolver" ? "after it runs" : eventsLabel(fn);
       const source = sourceText(edge.source) ?? own;
       return [
         {
@@ -657,24 +673,47 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
   });
   const starts = useRows(g, fn, "start", "invoke").map(({ row, node }) => {
     const next = stepsOf(g, node);
-    return next.length > 0 ? { ...row, next } : { ...row, none: "Reads and writes no table" };
+    if (next.length > 0) return { ...row, next };
+    return {
+      ...row,
+      none: node.attrs?.analyzed === false ? "Not analyzed" : "Reads and writes no table",
+    };
   });
-  const after = [...uniqueFrom(edgesIn(g, fn.id, "trigger")).values()].flatMap((edge): FnRow[] => {
-    const executor = g.nodes.get(edge.from);
-    if (!executor) return [];
-    const source = sourceText(executor.source);
-    const operation = executor.attrs?.operation;
-    return [
-      {
-        kind: executor.kind,
-        name: executor.name,
-        ...(typeof operation === "string" && { note: `Executor · ${operation}` }),
-        ...(source !== undefined && { source }),
-        fn: executor.id,
-        next: [],
-      },
-    ];
-  });
+  const workflow =
+    fn.kind === "workflowJob" && fn.parent !== undefined ? g.nodes.get(fn.parent) : undefined;
+  const jobTriggers = workflow
+    ? edgesIn(g, workflow.id, "trigger").filter(
+        (edge) => g.nodes.get(edge.from)?.attrs?.trigger === "workflowJobExecution",
+      )
+    : [];
+  const after = [...uniqueFrom([...edgesIn(g, fn.id, "trigger"), ...jobTriggers]).values()].flatMap(
+    (edge): FnRow[] => {
+      const executor = g.nodes.get(edge.from);
+      if (!executor) return [];
+      const source = sourceText(executor.source);
+      const operation = executor.attrs?.operation;
+      const jobEvents =
+        executor.attrs?.trigger === "workflowJobExecution"
+          ? `on job ${eventsOf(executor).join(", ")} of ${workflow?.name ?? "the workflow"}`
+          : undefined;
+      const note = [
+        typeof operation === "string" ? `Executor · ${operation}` : undefined,
+        jobEvents,
+      ]
+        .filter((part) => part !== undefined)
+        .join(" · ");
+      return [
+        {
+          kind: executor.kind,
+          name: executor.name,
+          ...(note !== "" && { note }),
+          ...(source !== undefined && { source }),
+          fn: executor.id,
+          next: [],
+        },
+      ];
+    },
+  );
   const by = startedBy(g, fn);
   const sections: FnSection[] = [
     { title: "Runs when", rows: by },

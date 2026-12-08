@@ -312,6 +312,98 @@ describe("flow hash", () => {
 });
 
 describe("buildFunctionsView", () => {
+  const workflowGraph = () =>
+    fixtureGraph({
+      nodes: [
+        { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },
+        {
+          id: "workflowJob:z-main",
+          kind: "workflowJob",
+          name: "z-main",
+          parent: "workflow:fulfil",
+        },
+        {
+          id: "workflowJob:a-child",
+          kind: "workflowJob",
+          name: "a-child",
+          parent: "workflow:fulfil",
+        },
+        { id: "workflowJob:loose", kind: "workflowJob", name: "loose", attrs: { analyzed: false } },
+        {
+          id: "executor:kick",
+          kind: "executor",
+          name: "kick",
+          attrs: { trigger: "workflowExecution", triggerDetail: "started" },
+        },
+        {
+          id: "executor:job-watch",
+          kind: "executor",
+          name: "job-watch",
+          attrs: { trigger: "workflowJobExecution", triggerDetail: "failed" },
+        },
+      ],
+      edges: [
+        {
+          from: "workflowJob:z-main",
+          to: "workflowJob:a-child",
+          relation: "start",
+          origin: "code",
+        },
+        {
+          from: "resolver:orders/createOrder",
+          to: "workflow:fulfil",
+          relation: "start",
+          origin: "code",
+        },
+        {
+          from: "resolver:orders/createOrder",
+          to: "workflowJob:loose",
+          relation: "start",
+          origin: "code",
+        },
+        { from: "executor:kick", to: "workflow:fulfil", relation: "trigger", origin: "config" },
+        {
+          from: "executor:job-watch",
+          to: "workflow:fulfil",
+          relation: "trigger",
+          origin: "config",
+        },
+      ],
+    });
+
+  test("a workflow opens at the job no other job starts", () => {
+    const view = buildFunctionsView(workflowGraph(), {
+      byFunction: true,
+      fn: "resolver:orders/createOrder",
+      showAll: false,
+    });
+    const starts = view.selected?.sections.find((section) => section.title === "Starts");
+    expect(starts?.rows.find((row) => row.name === "fulfil")?.fn).toBe("workflowJob:z-main");
+    expect(starts?.rows.find((row) => row.name === "loose")?.none).toBe("Not analyzed");
+  });
+
+  test("a workflow trigger names its events, and a job lists executors on job events", () => {
+    const graph = workflowGraph();
+    const kick = buildFunctionsView(graph, {
+      byFunction: true,
+      fn: "executor:kick",
+      showAll: false,
+    });
+    expect(kick.selected?.sections[0]?.rows[0]).toMatchObject({
+      name: "fulfil",
+      note: "on started",
+    });
+    const job = buildFunctionsView(graph, {
+      byFunction: true,
+      fn: "workflowJob:a-child",
+      showAll: false,
+    });
+    const after = job.selected?.sections.find((section) => section.title === "Runs after it");
+    expect(after?.rows.map((row) => [row.name, row.note])).toEqual([
+      ["job-watch", "on job failed of fulfil"],
+    ]);
+  });
+
   test("lists resolvers by namespace, then executors, each with what it does", () => {
     const view = buildFunctionsView(fixtureGraph(), { byFunction: true, showAll: false });
     expect(
