@@ -31,6 +31,7 @@ import { openCommand } from "./commands/open";
 import { organizationCommand } from "./commands/organization";
 import { pluginCommand } from "./commands/plugin";
 import { profileCommand } from "./commands/profile";
+import { queryCommand } from "./commands/query";
 import { removeCommand } from "./commands/remove";
 import { secretCommand } from "./commands/secret";
 import { showCommand } from "./commands/show";
@@ -48,7 +49,6 @@ import { printNotificationBanner, startNotificationLookup } from "./notification
 import { dispatchPluginWithInstallHint } from "./plugin/plugin";
 import { readPackageJson } from "./process/package-json";
 import { registerTsHook } from "./process/register-ts-hook";
-import { queryCommand } from "./query";
 import { annotateTerminalError } from "./ui/github-actions";
 import { JSON_OUTPUT_ENV_VAR, logger, setJsonDefaultAgent, styles } from "./ui/logger";
 
