@@ -95,7 +95,8 @@ cd example && node ../packages/sdk-plugin-studio/bin/cli.mjs --port 7777
 
 This is what `tailor studio` runs, using the workspace builds. The plugins import the built
 `@tailor-platform/sdk`, so build the whole workspace once on a fresh checkout; after that, rebuild
-only the packages you change (`pnpm --filter <package> run build`). Open
+only the packages you change (`pnpm --filter <package> run build`). `packages/shared` has no build of
+its own: its theme is bundled into every Studio package, so after changing it run `pnpm build` again. Open
 `http://127.0.0.1:7777/<tab-id>`.
 
 Studio imports each plugin's UI handler once at startup, and pages that inline their HTML, CSS or

@@ -443,6 +443,56 @@ describe("buildFunctionsView", () => {
     expect(view.selected?.missing).toEqual([]);
   });
 
+  test("a workflow opens at the job its config names, even when its jobs start each other", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        { id: "workflow:loop", kind: "workflow", name: "loop" },
+        {
+          id: "workflowJob:z-main",
+          kind: "workflowJob",
+          name: "z-main",
+          parent: "workflow:loop",
+          attrs: { mainJob: true },
+        },
+        {
+          id: "workflowJob:b-retry",
+          kind: "workflowJob",
+          name: "b-retry",
+          parent: "workflow:loop",
+        },
+        { id: "workflowJob:a-leaf", kind: "workflowJob", name: "a-leaf", parent: "workflow:loop" },
+      ],
+      edges: [
+        {
+          from: "workflowJob:z-main",
+          to: "workflowJob:b-retry",
+          relation: "start",
+          origin: "code",
+        },
+        {
+          from: "workflowJob:b-retry",
+          to: "workflowJob:z-main",
+          relation: "start",
+          origin: "code",
+        },
+        { from: "workflowJob:z-main", to: "workflowJob:a-leaf", relation: "start", origin: "code" },
+        {
+          from: "resolver:orders/createOrder",
+          to: "workflow:loop",
+          relation: "start",
+          origin: "code",
+        },
+      ],
+    });
+    const view = buildFunctionsView(graph, {
+      byFunction: true,
+      fn: "resolver:orders/createOrder",
+      showAll: false,
+    });
+    const starts = view.selected?.sections.find((section) => section.title === "Starts");
+    expect(starts?.rows.find((row) => row.name === "loop")?.fn).toBe("workflowJob:z-main");
+  });
+
   test("a workflow opens at the job no other job starts", () => {
     const view = buildFunctionsView(workflowGraph(), {
       byFunction: true,

@@ -248,7 +248,7 @@ export function buildConfigGraph(
   for (const job of workflowService?.jobs ?? []) {
     const parent = mainJobParents.get(job.name);
     addNode("workflowJob", [job.name], {
-      ...(parent !== undefined && { parent }),
+      ...(parent !== undefined && { parent, attrs: { mainJob: true } }),
       file: job.sourceFile,
     });
   }

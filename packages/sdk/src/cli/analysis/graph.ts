@@ -67,6 +67,7 @@ export interface GraphNode {
    * declares but another application defines. `gqlOperations` lists, comma-separated, the
    * GraphQL operations clients can run directly: on a TailorDB type those its own settings or
    * else its namespace enable, empty when none; on a TailorDB the union over its types.
+   * `mainJob: true` marks the job a workflow's config starts with.
    */
   attrs?: Record<string, string | number | boolean>;
   source?: SourceRef;

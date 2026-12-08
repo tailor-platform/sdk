@@ -512,19 +512,22 @@ function fnTarget(g: GraphIndex, node: GraphNode): Pick<FnRow, "table" | "fn"> {
 }
 
 /**
- * The job a workflow starts with: the one no other job of the workflow starts.
+ * The job a workflow starts with: the one its config names, or for an older graph the one no
+ * other job of the workflow starts.
  * @param g - Graph index
  * @param workflow - Workflow node
- * @returns Its main job, or the first job when every job is started by another
+ * @returns Its main job, or the first job when it cannot be told
  */
 function mainJobOf(g: GraphIndex, workflow: GraphNode): GraphNode | undefined {
   const jobs = childrenOf(g, workflow.id, "workflowJob");
   const ids = new Set(jobs.map((job) => job.id));
   return (
+    jobs.find((job) => job.attrs?.mainJob === true) ??
     jobs.find(
       (job) =>
         !edgesIn(g, job.id, "start").some((edge) => ids.has(edge.from) && edge.from !== job.id),
-    ) ?? jobs[0]
+    ) ??
+    jobs[0]
   );
 }
 
