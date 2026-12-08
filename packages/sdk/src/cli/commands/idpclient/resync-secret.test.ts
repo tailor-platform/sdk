@@ -18,7 +18,7 @@ function mockContextClient() {
     getIdPClient: {
       client: { name: "web", clientId: "client-id", clientSecret: "current-secret" },
     },
-    getSecretManagerVault: { vault: { name: "idp-my-idp-web" } },
+    getSecretManagerVault: { vault: { name: "idp-idp-web" } },
     updateSecretManagerSecret: {},
   });
   vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
@@ -29,13 +29,13 @@ describe("idpclient resync-secret command", () => {
   test("writes the client's current secret to its vault without rotating", async () => {
     const client = mockContextClient();
 
-    const result = await runCommand(resyncSecretCommand, ["my-idp/web"]);
+    const result = await runCommand(resyncSecretCommand, ["idp/web"]);
 
     expect(result.success).toBe(true);
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
-      secretmanagerVaultName: "idp-my-idp-web",
-      secretmanagerSecretName: "client-secret-my-idp-web",
+      secretmanagerVaultName: "idp-idp-web",
+      secretmanagerSecretName: "client-secret-idp-web",
       secretmanagerSecretValue: "current-secret",
     });
   });
@@ -44,7 +44,7 @@ describe("idpclient resync-secret command", () => {
     const client = mockContextClient();
     client.getSecretManagerVault.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(resyncSecretCommand, ["my-idp/web"]);
+    const result = await runCommand(resyncSecretCommand, ["idp/web"]);
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NOT_FOUND" });

@@ -10,7 +10,7 @@ import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { assertDefined } from "#/utils/assert";
 import { resolveIdPClientTarget } from "./resolve";
-import { writeClientSecretToVault } from "./vault";
+import { assertVaultNotShared, writeClientSecretToVault } from "./vault";
 
 export const resyncSecretCommand = defineAppCommand({
   name: "resync-secret",
@@ -34,6 +34,8 @@ export const resyncSecretCommand = defineAppCommand({
     });
     const target = await resolveIdPClientTarget(args.name, args.config);
     const qualified = `${target.namespaceName}/${target.name}`;
+
+    await assertVaultNotShared({ client, workspaceId, target });
 
     let clientSecret: string;
     try {

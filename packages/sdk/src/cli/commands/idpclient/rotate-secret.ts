@@ -16,7 +16,12 @@ import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 import { resolveIdPClientTarget, type IdPClientRef } from "./resolve";
-import { writeClientSecretToVault, type VaultWriteOutcome, type VaultWriteResult } from "./vault";
+import {
+  assertVaultNotShared,
+  writeClientSecretToVault,
+  type VaultWriteOutcome,
+  type VaultWriteResult,
+} from "./vault";
 
 interface RotatedIdPClientSecret {
   idpNamespace: string;
@@ -77,6 +82,8 @@ export const rotateSecretCommand = defineAppCommand({
     });
     const target = await resolveIdPClientTarget(args.name, args.config);
     const qualified = `${target.namespaceName}/${target.name}`;
+
+    await assertVaultNotShared({ client, workspaceId, target });
 
     if (!args.yes) {
       const confirmation = await prompt.text({

@@ -22,6 +22,44 @@ export interface VaultWriteOutcome {
 
 const MAX_VAULT_WRITES = 3;
 
+export interface AssertVaultNotSharedParams {
+  client: OperatorClient;
+  workspaceId: string;
+  target: IdPClientRef;
+}
+
+/**
+ * Reject an IdP client whose vault name another existing IdP client also maps to. The vault name
+ * joins the IdP service and client names with a hyphen, so `a/b-c` and `a-b/c` share one vault, and
+ * writing it for one would replace the secret the other's builtin IdP reads.
+ * @param params - Client, workspace, and IdP client
+ */
+export async function assertVaultNotShared(params: AssertVaultNotSharedParams): Promise<void> {
+  const { client, workspaceId, target } = params;
+  const joined = `${target.namespaceName}-${target.name}`;
+  const others = [...joined.matchAll(/-/g)]
+    .map(({ index }) => ({ namespaceName: joined.slice(0, index), name: joined.slice(index + 1) }))
+    .filter(
+      (ref) =>
+        ref.namespaceName !== target.namespaceName && ref.namespaceName !== "" && ref.name !== "",
+    );
+  const existing = await Promise.all(
+    others.map(async (ref) =>
+      (await getOrNull(() => client.getIdPClient({ workspaceId, ...ref }))) ? ref : undefined,
+    ),
+  );
+  const sharing = existing.filter((ref) => ref !== undefined);
+  if (sharing.length === 0) return;
+  const names = sharing.map((ref) => `${ref.namespaceName}/${ref.name}`);
+  throw CLIError({
+    code: "IDP_CLIENT_VAULT_AMBIGUOUS",
+    message: `IdP client "${target.namespaceName}/${target.name}" shares its vault name with ${names.join(", ")}.`,
+    details: `Both map to the vault "${idpClientVaultName(target.namespaceName, target.name)}", so writing it for one would replace the other's secret.`,
+    suggestion: "Rename one of the IdP clients or IdP services so their vault names differ.",
+    context: { idpNamespace: target.namespaceName, idpClient: target.name, sharedWith: names },
+  });
+}
+
 /**
  * Write an IdP client's secret to the vault `tailor deploy` keeps for it, which the builtin IdP of
  * an Auth service reads. A client without that vault was not deployed by the SDK and is left alone.
