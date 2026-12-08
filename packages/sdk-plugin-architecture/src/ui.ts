@@ -13,6 +13,12 @@ type UiHandler = (request: Request, context: UiHandlerContext) => Promise<Respon
 
 export interface ArchitectureUiOptions {
   analyze: (signal?: AbortSignal) => Promise<AppGraph>;
+  /**
+   * Analyze as soon as the handler is created and answer plain `/graph.json` requests with
+   * that result. `/graph.json?fresh=1` analyzes again and replaces it. A failed analysis
+   * is dropped, so the next plain request analyzes again.
+   */
+  analyzeOnStart?: boolean;
   /** Viewer assets; defaults to the ones built into the package. */
   assets?: ViewerAssets;
 }
@@ -60,11 +66,43 @@ async function untilTurnOrAbort(turn: Promise<void>, signal: AbortSignal): Promi
  */
 export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiHandler {
   let previousAnalysis: Promise<void> = Promise.resolve();
+  let latest: Promise<AppGraph> | undefined;
+
+  async function analyzeInTurn(signal?: AbortSignal): Promise<AppGraph> {
+    const turn = previousAnalysis;
+    let release = () => {};
+    previousAnalysis = new Promise((resolve) => {
+      release = resolve;
+    });
+    try {
+      if (signal) await untilTurnOrAbort(turn, signal);
+      else await turn;
+    } catch (error) {
+      void turn.then(release);
+      throw error;
+    }
+    try {
+      return await options.analyze(signal);
+    } finally {
+      release();
+    }
+  }
+
+  function remember(analysis: Promise<AppGraph>): Promise<AppGraph> {
+    latest = analysis;
+    analysis.catch(() => {
+      if (latest === analysis) latest = undefined;
+    });
+    return analysis;
+  }
+
+  if (options.analyzeOnStart) void remember(analyzeInTurn());
+
   return async (request, { basePath }) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
     }
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     if (pathname !== "/" && pathname !== "/graph.json") {
       return new Response("Not Found", { status: 404 });
     }
@@ -83,27 +121,25 @@ export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiH
         headers: { ...NO_CACHE, "content-type": "application/json" },
       });
     }
-    const turn = previousAnalysis;
-    let release = () => {};
-    previousAnalysis = new Promise((resolve) => {
-      release = resolve;
-    });
     try {
-      await untilTurnOrAbort(turn, request.signal);
+      if (options.analyzeOnStart && searchParams.get("fresh") !== "1") {
+        try {
+          if (latest) return Response.json(await latest, { headers: NO_CACHE });
+        } catch {
+          // the failed start analysis is dropped; analyze for this request below
+        }
+        return Response.json(await remember(analyzeInTurn(request.signal)), { headers: NO_CACHE });
+      }
+      const analysis = analyzeInTurn(request.signal);
+      if (options.analyzeOnStart) void remember(analysis);
+      return Response.json(await analysis, { headers: NO_CACHE });
     } catch (error) {
-      void turn.then(release);
       return errorResponse(error);
-    }
-    try {
-      return Response.json(await options.analyze(request.signal), { headers: NO_CACHE });
-    } catch (error) {
-      return errorResponse(error);
-    } finally {
-      release();
     }
   };
 }
 
 export default createArchitectureUiHandler({
+  analyzeOnStart: true,
   analyze: (signal) => analyzeInChildProcess(signal ? { signal } : {}),
 });

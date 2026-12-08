@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { createArchitectureUiHandler } from "./ui";
 import { extractViewerOptions } from "./viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -161,6 +161,69 @@ describe("createArchitectureUiHandler", () => {
     const res = await h(new Request("http://x/graph.json"), ctx);
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "Build failed: src/resolver/a.ts" });
+  });
+
+  describe("analyzeOnStart", () => {
+    const other: AppGraph = { ...graph, app: { name: "other" } };
+
+    function countingAnalyze(results: (AppGraph | Error)[]) {
+      const state = { calls: 0 };
+      const analyze = async () => {
+        const result = results[Math.min(state.calls, results.length - 1)]!;
+        state.calls += 1;
+        if (result instanceof Error) throw result;
+        return result;
+      };
+      return { state, analyze };
+    }
+
+    const get = (h: ReturnType<typeof createArchitectureUiHandler>, query = "") =>
+      h(new Request(`http://x/graph.json${query}`), ctx);
+
+    test("starts the analysis when the handler is created", async () => {
+      const { state, analyze } = countingAnalyze([graph]);
+      createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
+      await vi.waitFor(() => expect(state.calls).toBe(1));
+    });
+
+    test("answers every plain request with the analysis made at start", async () => {
+      const { state, analyze } = countingAnalyze([graph, other]);
+      const h = createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
+      expect(await (await get(h)).json()).toEqual(graph);
+      expect(await (await get(h)).json()).toEqual(graph);
+      expect(state.calls).toBe(1);
+    });
+
+    test("analyzes again for ?fresh=1 and answers later plain requests with that result", async () => {
+      const { state, analyze } = countingAnalyze([graph, other]);
+      const h = createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
+      expect(await (await get(h, "?fresh=1")).json()).toEqual(other);
+      expect(await (await get(h)).json()).toEqual(other);
+      expect(state.calls).toBe(2);
+    });
+
+    test("drops a failed start analysis and analyzes again on the next request", async () => {
+      const { state, analyze } = countingAnalyze([new Error("config broken"), graph]);
+      const h = createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
+      const res = await get(h);
+      expect([res.status, await res.json()]).toEqual([200, graph]);
+      expect(state.calls).toBe(2);
+    });
+
+    test("keeps a failure of the analysis a request asked for as a 500", async () => {
+      const { analyze } = countingAnalyze([graph, new Error("config broken")]);
+      const h = createArchitectureUiHandler({ analyze, assets, analyzeOnStart: true });
+      const res = await get(h, "?fresh=1");
+      expect([res.status, await res.json()]).toEqual([500, { error: "config broken" }]);
+    });
+
+    test("without the option every request analyzes", async () => {
+      const { state, analyze } = countingAnalyze([graph]);
+      const h = createArchitectureUiHandler({ analyze, assets });
+      await get(h);
+      await get(h);
+      expect(state.calls).toBe(2);
+    });
   });
 
   test("HEAD answers 200 without a body or an analysis", async () => {
