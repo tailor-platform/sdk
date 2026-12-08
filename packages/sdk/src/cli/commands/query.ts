@@ -13,6 +13,7 @@ import {
   query,
   queryEngineSchema,
   runRepl,
+  type QueryBaseOptions,
   type QueryEngine,
 } from "#/cli/query/index";
 import { getEditorCommand, openInEditor } from "#/cli/ui/editor";
@@ -96,7 +97,7 @@ async function resolveEditedQueryInput(engine: QueryEngine): Promise<QueryComman
     }
 
     const editedQuery = await fs.readFile(filePath, "utf-8");
-    if (editedQuery.trim().length === 0 || editedQuery === initialQuery) {
+    if (editedQuery.trim().length === 0) {
       return {
         mode: "abort",
       };
@@ -174,14 +175,9 @@ export const queryCommand = defineAppCommand({
       }
     }),
   run: async (args) => {
-    const mode = await resolveQueryCommandInput({
-      query: args.query,
-      file: args.file,
-      edit: args.edit,
-      engine: args.engine,
-    });
+    const mode = await resolveQueryCommandInput(args);
 
-    const sharedOptions = {
+    const sharedOptions: QueryBaseOptions = {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       configPath: args.config,

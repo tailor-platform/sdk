@@ -100,7 +100,7 @@ const queryOptionsSchema = z
   .superRefine(checkEngineOptions);
 
 type QueryOptions = z.input<typeof queryOptionsSchema>;
-type QueryBaseOptions = z.input<typeof queryBaseOptionsSchema>;
+export type QueryBaseOptions = z.input<typeof queryBaseOptionsSchema>;
 type Client = Awaited<ReturnType<typeof initOperatorClient>>;
 
 type SQLQueryDispatchResult = {
