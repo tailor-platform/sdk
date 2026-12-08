@@ -137,8 +137,9 @@ these fields:
 
 - `code` — a specific, stable identifier for the condition, typed as a key of `cliErrorCodes`
   (`cli/errors/codes.ts`). A new code gets an entry there with its user-facing description, and
-  `pnpm docs:update` regenerates `docs/cli/error-codes.md` from it. A released code is not deleted:
-  move it to `removedCliErrorCodes`, which `check:error-codes` enforces against the latest release.
+  `pnpm docs:update` regenerates `docs/cli/error-codes.md` from it. A code that a release reported is
+  not deleted: move it to `removedCliErrorCodes`, which `check:error-codes` enforces against the
+  latest release.
 - `message` — what failed, and nothing else; keep remediation out of it. Multiple independent
   failures may span lines, but do not use it for anything the fields below own.
 - `suggestion` — the remediation, as its own field.
