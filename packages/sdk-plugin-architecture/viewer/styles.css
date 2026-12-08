@@ -189,9 +189,14 @@ p {
   display: flex;
   gap: 6px;
   align-items: center;
+  min-width: 0;
   font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.name > .label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

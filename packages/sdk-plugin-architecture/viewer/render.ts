@@ -119,7 +119,12 @@ function cardElement(card: CardView): HTMLElement {
     h(
       "span",
       { class: "ntext" },
-      h("span", { class: "name", title: card.title }, card.title, card.flagged && flag()),
+      h(
+        "span",
+        { class: "name", title: card.title },
+        h("span", { class: "label" }, card.title),
+        card.flagged && flag(),
+      ),
       h("span", { class: "meta" }, card.meta),
     ),
   );
