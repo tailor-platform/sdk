@@ -14,7 +14,7 @@ import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 
-interface RotatedMachineUserSecret {
+export interface RotatedMachineUserSecret {
   authNamespace: string;
   name: string;
   clientId: string;
@@ -41,13 +41,21 @@ async function resolveTarget(
   return { authNamespace: invoker.namespace, name: invoker.machineUserName };
 }
 
+export interface RotateMachineUserSecretOptions {
+  /** Machine user name, or `<auth>/<name>`, which needs no config file. */
+  name: string;
+  workspaceId?: string | undefined;
+  profile?: string | undefined;
+  configPath?: string | undefined;
+}
+
 interface RotateMachineUserSecretParams {
   client: OperatorClient;
   workspaceId: string;
   target: MachineUserTarget;
 }
 
-async function rotateMachineUserSecret(
+async function rotateResolvedMachineUserSecret(
   params: RotateMachineUserSecretParams,
 ): Promise<RotatedMachineUserSecret> {
   const { client, workspaceId, target } = params;
@@ -77,6 +85,23 @@ async function rotateMachineUserSecret(
     }
     throw error;
   }
+}
+
+/**
+ * Replace a machine user's client secret, keeping its client ID. Access tokens already issued to the
+ * machine user are revoked.
+ * @param options - Machine user and workspace to rotate in
+ * @returns The machine user with its new client secret
+ */
+export async function rotateMachineUserSecret(
+  options: RotateMachineUserSecretOptions,
+): Promise<RotatedMachineUserSecret> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    profile: options.profile,
+    workspaceId: options.workspaceId,
+  });
+  const target = await resolveTarget(options.name, options.configPath);
+  return await rotateResolvedMachineUserSecret({ client, workspaceId, target });
 }
 
 export const rotateSecretCommand = defineAppCommand({
@@ -116,7 +141,7 @@ export const rotateSecretCommand = defineAppCommand({
       }
     }
 
-    const rotated = await rotateMachineUserSecret({ client, workspaceId, target });
+    const rotated = await rotateResolvedMachineUserSecret({ client, workspaceId, target });
 
     logger.success(
       `Client secret of machine user "${rotated.authNamespace}/${rotated.name}" rotated.`,

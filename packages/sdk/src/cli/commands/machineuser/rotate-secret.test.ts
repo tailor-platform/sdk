@@ -8,7 +8,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
-import { rotateSecretCommand } from "./rotate-secret";
+import { rotateMachineUserSecret, rotateSecretCommand } from "./rotate-secret";
 
 vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(),
@@ -112,5 +112,19 @@ describe("machineuser rotate-secret command", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "MACHINE_USER_NOT_FOUND" });
+  });
+});
+
+describe("rotateMachineUserSecret", () => {
+  test("returns the rotated machine user without asking for confirmation", async () => {
+    mockContextClient();
+
+    await expect(rotateMachineUserSecret({ name: "my-auth/bot" })).resolves.toEqual({
+      authNamespace: "my-auth",
+      name: "bot",
+      clientId: "client-id",
+      clientSecret: "new-secret",
+    });
+    expect(prompt.text).not.toHaveBeenCalled();
   });
 });

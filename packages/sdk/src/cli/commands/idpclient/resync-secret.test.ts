@@ -3,7 +3,7 @@ import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { resyncSecretCommand } from "./resync-secret";
+import { resyncIdPClientSecret, resyncSecretCommand } from "./resync-secret";
 
 vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(),
@@ -49,5 +49,17 @@ describe("idpclient resync-secret command", () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NOT_FOUND" });
     expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
+  });
+});
+
+describe("resyncIdPClientSecret", () => {
+  test("returns the IdP client whose vault was written", async () => {
+    mockContextClient();
+
+    await expect(resyncIdPClientSecret({ name: "idp/web" })).resolves.toEqual({
+      workspaceId: "workspace-1",
+      idpNamespace: "idp",
+      name: "web",
+    });
   });
 });

@@ -154,9 +154,25 @@ export {
   type GetMachineUserTokenOptions,
   type MachineUserTokenInfo,
 } from "./commands/machineuser/token";
+export {
+  rotateMachineUserSecret,
+  type RotateMachineUserSecretOptions,
+  type RotatedMachineUserSecret,
+} from "./commands/machineuser/rotate-secret";
 export { getOAuth2Client, type GetOAuth2ClientOptions } from "./commands/oauth2client/get";
 export { listOAuth2Clients, type ListOAuth2ClientsOptions } from "./commands/oauth2client/list";
 export type { OAuth2ClientInfo, OAuth2ClientCredentials } from "./commands/oauth2client/transform";
+export {
+  rotateIdPClientSecret,
+  type RotateIdPClientSecretOptions,
+  type RotatedIdPClientSecret,
+} from "./commands/idpclient/rotate-secret";
+export {
+  resyncIdPClientSecret,
+  type ResyncIdPClientSecretOptions,
+  type ResyncedIdPClientSecret,
+} from "./commands/idpclient/resync-secret";
+export type { VaultWriteResult } from "./commands/idpclient/vault";
 export { listWorkflows, type ListWorkflowsOptions } from "./commands/workflow/list";
 export { getWorkflow, type GetWorkflowTypedOptions } from "./workflow/get";
 export type { MachineUserName } from "@tailor-platform/sdk";

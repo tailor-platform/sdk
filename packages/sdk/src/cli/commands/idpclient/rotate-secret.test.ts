@@ -7,7 +7,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
-import { rotateSecretCommand } from "./rotate-secret";
+import { rotateIdPClientSecret, rotateSecretCommand } from "./rotate-secret";
 
 vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(),
@@ -258,5 +258,33 @@ describe("idpclient rotate-secret command", () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_NOT_FOUND" });
     expect(client.getSecretManagerVault).not.toHaveBeenCalled();
+  });
+});
+
+describe("rotateIdPClientSecret", () => {
+  test("returns the rotated client without asking for confirmation", async () => {
+    mockContextClient();
+
+    await expect(rotateIdPClientSecret({ name: "idp/web" })).resolves.toEqual({
+      idpNamespace: "idp",
+      name: "web",
+      clientId: "client-id",
+      clientSecret: "new-secret",
+      vault: "updated",
+    });
+    expect(prompt.text).not.toHaveBeenCalled();
+  });
+
+  test("throws without printing the secret when the vault write fails", async () => {
+    const client = mockContextClient();
+    client.updateSecretManagerSecret.mockRejectedValue(
+      new ConnectError("unavailable", Code.Unavailable),
+    );
+    using stdout = captureStdout();
+
+    await expect(rotateIdPClientSecret({ name: "idp/web" })).rejects.toMatchObject({
+      code: "IDP_CLIENT_VAULT_UPDATE_FAILED",
+    });
+    expect(stdout.output).toBe("");
   });
 });
