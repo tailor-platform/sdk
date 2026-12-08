@@ -312,6 +312,9 @@ describe("local/import-boundaries private", () => {
     expect(flaggedLines(privateCommands, "src/q/x.ts", ['import { v } from "#/p/a";'])).toEqual([
       1,
     ]);
+    expect(
+      flaggedLines(privateCommands, "src/p/ab/x.ts", ['import { v } from "#/p/a/y";']),
+    ).toEqual([1]);
   });
 
   test("allows imports within one capture, from allowFrom, and from excluded files", () => {
@@ -331,6 +334,29 @@ describe("local/import-boundaries private", () => {
     expect(
       flaggedLines(privateCommands, "src/q/test-helpers/x.ts", ['import { v } from "#/p/a";']),
     ).toEqual([]);
+  });
+
+  test("checks a private path whose brace alternatives span different depths", () => {
+    const options = { private: [{ path: "src/{b/x,c}/y" }] };
+    expect(
+      flaggedLines(options, "src/q/x.ts", [
+        'import { v1 } from "#/c/y";',
+        'import { v2 } from "#/c/y/z";',
+        'import { v3 } from "#/b/x/y/z";',
+      ]),
+    ).toEqual([1, 2, 3]);
+    expect(flaggedLines(options, "src/c/y/a.ts", ['import { v } from "./z";'])).toEqual([]);
+  });
+
+  test("checks each nested private folder that holds the import, outermost first", () => {
+    const options = { private: [{ path: "src/{a,a/b}/*" }] };
+    expect(messages(options, "src/a/b/x/m.ts", 'import { v } from "#/a/b/x/k";')).toEqual([]);
+    expect(messages(options, "src/a/b/x/m.ts", 'import { v } from "#/a/b/c/d";')).toEqual([
+      "This import reaches into src/a/b/c, which only its own modules may import.",
+    ]);
+    expect(messages(options, "src/q/x.ts", 'import { v } from "#/a/b/c/d";')).toEqual([
+      "This import reaches into src/a/b, which only its own modules may import.",
+    ]);
   });
 
   test("checks only importers the declaration's files cover", () => {

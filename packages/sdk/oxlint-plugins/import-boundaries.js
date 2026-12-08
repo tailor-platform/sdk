@@ -166,27 +166,30 @@ function isTypeOnly(node) {
   );
 }
 
-// The first `depth` segments of `modulePath` when they match `glob`.
-function capture(modulePath, glob) {
-  const depth = glob.split("/").length;
-  const prefix = modulePath.split("/").slice(0, depth).join("/");
-  return path.matchesGlob(prefix, glob) ? prefix : undefined;
+// The outermost folder matching `glob` that holds `target` but not the importer.
+function foreignPrivateFolder(importer, target, glob) {
+  const segments = target.split("/");
+  for (let depth = 1; depth <= segments.length; depth++) {
+    const folder = segments.slice(0, depth).join("/");
+    if (!path.matchesGlob(folder, glob)) continue;
+    if (importer.module !== folder && !importer.module.startsWith(`${folder}/`)) return folder;
+  }
+  return undefined;
 }
 
 function checkPrivate(options, importer, target) {
   for (const entry of options.private ?? []) {
-    const captured = capture(target, entry.path);
-    if (captured === undefined) continue;
-    if (capture(importer.module, entry.path) === captured) continue;
+    const folder = foreignPrivateFolder(importer, target, entry.path);
+    if (folder === undefined) continue;
     if (
       matchesAny(importer.file, entry.allowFrom) ||
       matchesAny(importer.file, entry.excludeFiles)
     ) {
       continue;
     }
-    const name = captured.split("/").at(-1);
+    const name = folder.split("/").at(-1);
     const hint = entry.hint ? ` ${entry.hint.replaceAll("{name}", name)}` : "";
-    return `This import reaches into ${captured}, which only its own modules may import.${hint}`;
+    return `This import reaches into ${folder}, which only its own modules may import.${hint}`;
   }
 }
 
