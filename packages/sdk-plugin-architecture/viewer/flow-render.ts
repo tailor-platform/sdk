@@ -170,7 +170,10 @@ function revealCurrent(root: HTMLElement): void {
 }
 
 /** Hide the rows whose name does not contain `query`, and the group titles left with none. */
-/** The row each list showed as current last time, so a filter is cleared only on navigation. */
+/**
+ * The row the list on screen showed as current last time, so a filter is cleared only when the
+ * reader navigates: to another row, or back into this list from the other one.
+ */
 const shownCurrent = new Map<string, string | undefined>();
 
 /**
@@ -193,8 +196,9 @@ function filterList(
   search.addEventListener("input", apply);
   apply();
   const current = list.querySelector<HTMLElement>('[aria-current="true"]');
-  const key = current?.textContent ?? undefined;
-  const moved = shownCurrent.has(name) && shownCurrent.get(name) !== key;
+  const key = current?.dataset.focus;
+  const moved = shownCurrent.get(name) !== key;
+  for (const other of shownCurrent.keys()) if (other !== name) shownCurrent.delete(other);
   shownCurrent.set(name, key);
   if (moved && current?.closest("li")?.hidden) {
     search.value = "";

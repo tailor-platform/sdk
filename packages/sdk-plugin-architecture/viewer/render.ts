@@ -352,6 +352,46 @@ function edgeDetail(screen: Screen, edge: EdgeView): HTMLElement {
   );
 }
 
+/** Cards whose list of untraced lines is open, kept so a re-render does not fold it. */
+const openUntraced = new Set<string>();
+
+function untracedList(card: CardView): HTMLElement {
+  const el = h(
+    "details",
+    { class: "untraced-list", "data-scroll": `untraced:${card.id}` },
+    h(
+      "summary",
+      { "data-focus": `untraced:${card.id}` },
+      `${card.untraced.length} ${card.untraced.length === 1 ? "line" : "lines"} not traced`,
+    ),
+    h(
+      "p",
+      {},
+      "The analysis could not tell what these lines use, usually because a name is held in a variable.",
+    ),
+    h(
+      "ul",
+      {},
+      ...card.untraced.map((line) =>
+        h(
+          "li",
+          {},
+          h("span", { class: "src" }, line.source),
+          line.reason === "notAnalyzed"
+            ? "Not analyzed"
+            : `Reached from ${count(line.functions, "function")}`,
+        ),
+      ),
+    ),
+  ) as HTMLDetailsElement;
+  el.open = openUntraced.has(card.id);
+  el.addEventListener("toggle", () => {
+    if (el.open) openUntraced.add(card.id);
+    else openUntraced.delete(card.id);
+  });
+  return el;
+}
+
 function cardDetail(screen: Screen, card: CardView): HTMLElement {
   const links = screen.view.edges.filter((edge) => touches(edge, card.id));
   return h(
@@ -371,35 +411,7 @@ function cardDetail(screen: Screen, card: CardView): HTMLElement {
           glyph(ExternalLink, "ext"),
         ),
     ),
-    card.untraced.length > 0 &&
-      h(
-        "details",
-        { class: "untraced-list" },
-        h(
-          "summary",
-          { "data-focus": `untraced:${card.id}` },
-          `${card.untraced.length} ${card.untraced.length === 1 ? "line" : "lines"} not traced`,
-        ),
-        h(
-          "p",
-          {},
-          "The analysis could not tell what these lines use, usually because a name is held in a variable.",
-        ),
-        h(
-          "ul",
-          {},
-          ...card.untraced.map((line) =>
-            h(
-              "li",
-              {},
-              h("span", { class: "src" }, line.source),
-              line.reason === "notAnalyzed"
-                ? "Not analyzed"
-                : `Reached from ${count(line.functions, "function")}`,
-            ),
-          ),
-        ),
-      ),
+    card.untraced.length > 0 && untracedList(card),
     links.length === 0
       ? h("p", { class: "empty" }, "Nothing connects to it.")
       : h(

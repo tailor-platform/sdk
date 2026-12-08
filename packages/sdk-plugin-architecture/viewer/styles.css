@@ -1408,6 +1408,10 @@ a.who-name:hover {
 }
 
 .inspector .untraced-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 50%;
+  overflow: auto;
   padding: 12px 20px;
   border-bottom: 1px solid var(--border);
   font-size: 14px;

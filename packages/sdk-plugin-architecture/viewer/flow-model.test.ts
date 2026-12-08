@@ -374,6 +374,56 @@ describe("buildFunctionsView", () => {
       ],
     });
 
+  test("a job two workflows share lists the job-event executors of both", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        ...["a", "b"].flatMap((w): GraphNode[] => [
+          { id: `workflow:${w}`, kind: "workflow", name: w },
+          {
+            id: `workflowJob:${w}-main`,
+            kind: "workflowJob",
+            name: `${w}-main`,
+            parent: `workflow:${w}`,
+          },
+          {
+            id: `executor:${w}-watch`,
+            kind: "executor",
+            name: `${w}-watch`,
+            attrs: {
+              trigger: "workflow",
+              triggerDetail: "workflow.workflow_execution.job_execution.failed",
+            },
+          },
+        ]),
+        { id: "workflowJob:shared", kind: "workflowJob", name: "shared", parent: "workflow:a" },
+      ],
+      edges: ["a", "b"].flatMap((w): GraphEdge[] => [
+        {
+          from: `workflowJob:${w}-main`,
+          to: "workflowJob:shared",
+          relation: "start",
+          origin: "code",
+        },
+        {
+          from: `executor:${w}-watch`,
+          to: `workflow:${w}`,
+          relation: "trigger",
+          origin: "config",
+        },
+      ]),
+    });
+    const view = buildFunctionsView(graph, {
+      byFunction: true,
+      fn: "workflowJob:shared",
+      showAll: false,
+    });
+    const after = view.selected?.sections.find((section) => section.title === "Runs after it");
+    expect(after?.rows.map((row) => [row.name, row.note])).toEqual([
+      ["a-watch", "on job failed of a"],
+      ["b-watch", "on job failed of b"],
+    ]);
+  });
+
   test("a function that does not run code claims nothing it does not do", () => {
     const graph = fixtureGraph({
       nodes: [

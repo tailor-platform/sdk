@@ -674,16 +674,12 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
   const starts = useRows(g, fn, "start", "invoke").map(({ row, node }) => {
     const next = stepsOf(g, node);
     if (next.length > 0) return { ...row, next };
-    return {
-      ...row,
-      none: node.attrs?.analyzed === false ? "Not analyzed" : "Reads and writes no table",
-    };
+    if (node.attrs?.analyzed === false) return { ...row, none: "Not analyzed" };
+    return partlyKnown(node) ? row : { ...row, none: "Reads and writes no table" };
   });
-  const workflow =
-    fn.kind === "workflowJob" && fn.parent !== undefined ? g.nodes.get(fn.parent) : undefined;
-  const jobTriggers = workflow
-    ? edgesIn(g, workflow.id, "trigger").filter((edge) => onJobEvents(g.nodes.get(edge.from)))
-    : [];
+  const jobTriggers = workflowsRunning(g, fn).flatMap((workflow) =>
+    edgesIn(g, workflow.id, "trigger").filter((edge) => onJobEvents(g.nodes.get(edge.from))),
+  );
   const after = [...uniqueFrom([...edgesIn(g, fn.id, "trigger"), ...jobTriggers]).values()].flatMap(
     (edge): FnRow[] => {
       const executor = g.nodes.get(edge.from);
@@ -691,7 +687,7 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
       const source = sourceText(executor.source);
       const operation = executor.attrs?.operation;
       const jobEvents = onJobEvents(executor)
-        ? `on job ${eventsOf(executor).join(", ")} of ${workflow?.name ?? "the workflow"}`
+        ? `on job ${eventsOf(executor).join(", ")} of ${listOfWorkflows(g, executor)}`
         : undefined;
       const note = [
         typeof operation === "string" ? `Executor · ${operation}` : undefined,
@@ -738,6 +734,38 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
     missing: partlyKnown(fn) ? [] : missing,
     untraced: untracedOf([fn]),
   };
+}
+
+/**
+ * The workflows that can run a job: those whose main job reaches it through the jobs it starts.
+ * A job's `parent` names only the first workflow that reaches it.
+ * @param g - Graph index
+ * @param job - Workflow job, or any other function, which no workflow runs
+ * @returns The workflows, in graph order
+ */
+function workflowsRunning(g: GraphIndex, job: GraphNode): GraphNode[] {
+  if (job.kind !== "workflowJob") return [];
+  return nodesOfKind(g, "workflow").filter((workflow) => {
+    const main = mainJobOf(g, workflow);
+    const queue = main ? [main.id] : [];
+    const seen = new Set(queue);
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      if (id === job.id) return true;
+      for (const edge of edgesOut(g, id, "start")) {
+        if (g.nodes.get(edge.to)?.kind !== "workflowJob" || seen.has(edge.to)) continue;
+        seen.add(edge.to);
+        queue.push(edge.to);
+      }
+    }
+    return false;
+  });
+}
+
+function listOfWorkflows(g: GraphIndex, executor: GraphNode): string {
+  const names = edgesOut(g, executor.id, "trigger").flatMap(
+    (edge) => g.nodes.get(edge.to)?.name ?? [],
+  );
+  return names.length > 0 ? names.join(", ") : "the workflow";
 }
 
 function onJobEvents(executor: GraphNode | undefined): boolean {
