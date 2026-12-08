@@ -9,6 +9,7 @@ const packageRoot = path.resolve(import.meta.dirname, "..");
 type Override = { files: string[]; excludeFiles?: string[]; rules?: Record<string, unknown> };
 type ImportEntry = { to?: string[]; packages?: string[] };
 type Declaration = {
+  aliases: Record<string, string>;
   files: string[];
   ignore?: string[];
   zones: { files: string[]; excludeFiles?: string[]; imports: ImportEntry[] }[];
@@ -355,7 +356,7 @@ describe(".oxlintrc.json import boundaries", () => {
     ).toEqual([]);
   });
 
-  test("tests are exempt from the module boundaries; type tests and test helpers are not", () => {
+  test("tests and fixtures are exempt from the module boundaries; type tests and test helpers are not", () => {
     const intoCli = 'import { logger } from "#/cli/ui/logger";';
     expect(
       flaggedImporters([
@@ -363,12 +364,50 @@ describe(".oxlintrc.json import boundaries", () => {
         ["src/configure/x.test-d.ts", intoCli],
         ["src/configure/test-helpers/x.ts", intoCli],
         ["src/plugin/test-helpers/x.ts", intoCli],
+        ["src/cli/x/__test_fixtures__/tailor.config.ts", 'import { db } from "#/configure/index";'],
+        [
+          "src/cli/x/__test_fixtures__/resolvers/x.ts",
+          'import { createResolver } from "@tailor-platform/sdk";',
+        ],
       ]),
     ).toEqual([
       "src/configure/x.test-d.ts",
       "src/configure/test-helpers/x.ts",
       "src/plugin/test-helpers/x.ts",
     ]);
+  });
+
+  test("an import of the package's own name gets the verdict of the module it maps to", () => {
+    expect(
+      flaggedImporters([
+        ["src/plugin/x.ts", 'import { db } from "@tailor-platform/sdk";'],
+        ["src/parser/service/x.ts", 'import { db } from "@tailor-platform/sdk";'],
+        [
+          "src/cli/workflow/x.ts",
+          'import type { MachineUserInvoker } from "@tailor-platform/sdk";',
+        ],
+        ["src/configure/x.ts", 'import { definePlugins } from "@tailor-platform/sdk/plugin";'],
+        ["src/plugin/y.ts", 'import { Kysely } from "@tailor-platform/sdk/kysely";'],
+      ]),
+    ).toEqual([
+      "src/plugin/x.ts",
+      "src/parser/service/x.ts",
+      "src/cli/workflow/x.ts",
+      "src/configure/x.ts",
+    ]);
+  });
+
+  test("the declaration's aliases map each tsconfig path to its module", () => {
+    const tsconfig = JSON.parse(readFileSync(path.join(packageRoot, "tsconfig.json"), "utf8")) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    };
+    const { aliases } = (boundaries as [string, Declaration])[1];
+    const prefix = (glob: string) => glob.replace(/\/\*$/, "/");
+    const paths = Object.entries(tsconfig.compilerOptions.paths).map(([key, [target]]) => [
+      prefix(key),
+      prefix(path.posix.normalize(target ?? "")).replace(/\.ts$/, ""),
+    ]);
+    expect(aliases).toMatchObject(Object.fromEntries(paths));
   });
 
   test("the declaration is set only at the top level, where no override replaces it", () => {

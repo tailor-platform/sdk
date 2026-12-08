@@ -17,6 +17,19 @@ import { extractImportSpecifiers } from "./lib/scan-imports.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const sdkRoot = resolve(here, "..");
 const srcRoot = join(sdkRoot, "src");
+const tsconfigPaths = (
+  JSON.parse(readFileSync(join(sdkRoot, "tsconfig.json"), "utf8")) as {
+    compilerOptions: { paths: Record<string, [string]> };
+  }
+).compilerOptions.paths;
+for (const key of Object.keys(tsconfigPaths)) {
+  if (key.includes("*")) {
+    console.error(
+      `check-import-cycles: tsconfig.json path \`${key}\` has a wildcard, which this check does not follow.`,
+    );
+    process.exit(1);
+  }
+}
 
 const EXCLUDED_DIR_NAMES = new Set(["__test_fixtures__", "node_modules"]);
 
@@ -37,8 +50,11 @@ function listSourceFiles(dir: string): string[] {
 
 function resolveSpecifier(file: string, specifier: string): string | null {
   let base: string;
+  const mapped = tsconfigPaths[specifier];
   if (specifier.startsWith("#/")) {
     base = join(srcRoot, specifier.slice("#/".length));
+  } else if (mapped) {
+    base = resolve(sdkRoot, mapped[0]);
   } else if (specifier.startsWith(".")) {
     base = normalize(resolve(dirname(file), specifier));
   } else {
