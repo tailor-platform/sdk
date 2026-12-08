@@ -919,12 +919,15 @@ describe("query", () => {
 });
 
 describe("REPL mode", () => {
-  test("is rejected in non-interactive terminals", async () => {
-    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", {
-      configurable: true,
-      value: false,
-    });
+  test.each([
+    ["stdin", process.stdin, process.stdout],
+    ["stdout", process.stdout, process.stdin],
+  ] as const)("is rejected when %s is not a terminal", async (_label, nonTty, tty) => {
+    const descriptors = [process.stdin, process.stdout].map(
+      (stream) => [stream, Object.getOwnPropertyDescriptor(stream, "isTTY")] as const,
+    );
+    Object.defineProperty(nonTty, "isTTY", { configurable: true, value: false });
+    Object.defineProperty(tty, "isTTY", { configurable: true, value: true });
 
     try {
       const result = await runCliCommand(queryCommand, ["--engine", "sql"]);
@@ -938,8 +941,12 @@ describe("REPL mode", () => {
         },
       });
     } finally {
-      if (stdinDescriptor) {
-        Object.defineProperty(process.stdin, "isTTY", stdinDescriptor);
+      for (const [stream, descriptor] of descriptors) {
+        if (descriptor) {
+          Object.defineProperty(stream, "isTTY", descriptor);
+        } else {
+          Reflect.deleteProperty(stream, "isTTY");
+        }
       }
     }
   });

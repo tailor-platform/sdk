@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { CLIError } from "#/cli/errors/errors";
 import { queryCommand, resolveQueryCommandInput } from "./query";
@@ -87,6 +89,7 @@ describe("resolveQueryCommandInput", () => {
       query: "select 1;",
     });
 
+    expect(mkdtemp).toHaveBeenCalledWith(path.join(tmpdir(), "tailor-query-"));
     expect(writeFile).toHaveBeenCalledWith("/tmp/tailor-query-123/query.sql", "", "utf-8");
     expect(openInEditor).toHaveBeenCalledWith("/tmp/tailor-query-123/query.sql", "vim");
     expect(rm).toHaveBeenCalledWith("/tmp/tailor-query-123", {
@@ -170,56 +173,50 @@ describe("resolveQueryCommandInput", () => {
     await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).rejects.toBe(failure);
   });
 
-  test("rejects edit mode in non-interactive terminals", async () => {
-    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", {
-      configurable: true,
-      value: false,
-    });
+  test.each([
+    ["stdin", process.stdin],
+    ["stdout", process.stdout],
+  ] as const)("rejects edit mode when %s is not a terminal", async (_label, stream) => {
+    Object.defineProperty(stream, "isTTY", { configurable: true, value: false });
 
-    try {
-      await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).rejects.toMatchObject({
-        code: "QUERY_INPUT_REQUIRED",
-        message: "Non-interactive terminals are not supported.",
-        suggestion: "Pass -q/--query or -f/--file to run a query.",
-      });
-    } finally {
-      if (stdinDescriptor) {
-        Object.defineProperty(process.stdin, "isTTY", stdinDescriptor);
-      }
-    }
+    await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).rejects.toMatchObject({
+      code: "QUERY_INPUT_REQUIRED",
+      message: "Non-interactive terminals are not supported.",
+      suggestion: "Pass -q/--query or -f/--file to run a query.",
+    });
   });
 });
 
 describe("queryCommand args", () => {
   test.each([
     [
-      "query and file",
+      "rejects query and file",
       { query: "select 1;", file: "query.sql" },
-      "Pass either -q/--query or -f/--file, not both.",
+      [{ path: ["file"], message: "Pass either -q/--query or -f/--file, not both." }],
     ],
     [
-      "edit and query",
+      "rejects edit and query",
       { edit: true, query: "select 1;" },
-      "Pass only one of --edit, -q/--query, or -f/--file.",
+      [{ path: ["edit"], message: "Pass only one of --edit, -q/--query, or -f/--file." }],
     ],
     [
-      "edit and file",
+      "rejects edit and file",
       { edit: true, file: "query.sql" },
-      "Pass only one of --edit, -q/--query, or -f/--file.",
+      [{ path: ["edit"], message: "Pass only one of --edit, -q/--query, or -f/--file." }],
     ],
-  ])("rejects when %s are both passed", (_label, extraArgs, expectedMessage) => {
+    ["accepts query alone", { query: "select 1;" }, undefined],
+    ["accepts file alone", { file: "query.sql" }, undefined],
+    ["accepts edit alone", { edit: true }, undefined],
+  ])("%s", (_label, extraArgs, expectedIssues) => {
     const result = queryCommand.args.safeParse({
       engine: "sql",
       "machine-user": "bot",
       ...extraArgs,
     });
 
-    expect(result.success).toBe(false);
-    if (result.success) {
-      throw new Error("expected args parsing to fail");
-    }
-    expect(result.error.issues[0]?.message).toBe(expectedMessage);
+    expect(
+      result.error?.issues.map((issue) => ({ path: issue.path, message: issue.message })),
+    ).toEqual(expectedIssues);
   });
 
   test("newline-on-enter is optional and passes boolean through", () => {
