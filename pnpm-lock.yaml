@@ -548,7 +548,7 @@ snapshots:
 				"@tailor-platform/sdk": "workspace:^",
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.11",
-				"lucide-static": "1.85.0",
+				"lucide-static": "1.88.0",
 				"oxlint": "1.96.0",
 				"tsdown": "0.23.7",
 				"tsrs": "0.25.0-ts7.1.0-beta",
@@ -6209,8 +6209,8 @@ snapshots:
 			},
 		},
 
-		"lucide-static@1.85.0": {
-			"integrity": "sha512-xDHdPDFEPWlgdMyA0molkUwcqZQMo5mTO0TTAMa1gymr3VeGs7LMZjwrsIDwP4yUAqYuImaOyN0t1Ek54+HusQ==",
+		"lucide-static@1.88.0": {
+			"integrity": "sha512-/E43zb8yw9O9PKXZQjH9lxf/5Bqq5FhRgVx23y+b+WlHhLsMxjUMo6N59L6A18DVjBx31GRGek303JI4Ia+/2A==",
 		},
 
 		"madge@8.0.0": {
