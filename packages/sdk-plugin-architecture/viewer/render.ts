@@ -65,8 +65,9 @@ interface Screen {
   view: View;
   choice: Choice;
   cards: Map<string, CardView>;
-  /** Re-render with a changed choice. */
-  choose(next: Partial<Choice>): void;
+  root: HTMLElement;
+  /** Re-render with a changed choice, then focus the first of `focus` that is on screen. */
+  choose(next: Partial<Choice>, focus?: string[]): void;
 }
 
 function touches(edge: EdgeView, card: string | undefined): boolean {
@@ -169,14 +170,43 @@ function edgeLabel(screen: Screen, edge: EdgeView): string {
   return `${name(edge.from)} to ${name(edge.to)}: ${linesLabel(edge.lines.length)}`;
 }
 
+function pillKey(edge: string): string {
+  return `pill:${edge}`;
+}
+
+/** Where focus goes after the next render, in order of preference, by root. */
+const pendingFocus = new WeakMap<HTMLElement, string[]>();
+
+/**
+ * Focus the first element of the pending keys that is on screen. Pills are drawn after the
+ * render, so until `final` a missing pill keeps the request for the redraw.
+ * @param root - Element the screen is rendered into
+ * @param final - Whether the pills are drawn
+ */
+function focusPending(root: HTMLElement, final: boolean): void {
+  const keys = pendingFocus.get(root);
+  if (!keys) return;
+  const all = [...root.querySelectorAll<HTMLElement>("[data-focus]")];
+  for (const key of keys) {
+    const el = all.find((candidate) => candidate.dataset.focus === key);
+    if (el) {
+      el.focus({ preventScroll: true });
+      pendingFocus.delete(root);
+      return;
+    }
+    if (!final && key.startsWith("pill:")) return;
+  }
+  if (final) pendingFocus.delete(root);
+}
+
 function pickEdge(screen: Screen, edge: EdgeView): void {
   const key = edgeKey(edge);
   if (screen.choice.edge === key) {
-    screen.choose({ edge: undefined });
+    screen.choose({ edge: undefined }, [pillKey(key), `card:${edge.from}`]);
     return;
   }
   const card = touches(edge, screen.choice.card) ? screen.choice.card : undefined;
-  screen.choose({ card, edge: key, shown: LINES_PAGE, query: "" });
+  screen.choose({ card, edge: key, shown: LINES_PAGE, query: "" }, ["close-line"]);
 }
 
 function diagram(screen: Screen, page: Page): HTMLElement {
@@ -204,13 +234,15 @@ function diagram(screen: Screen, page: Page): HTMLElement {
     pills,
   );
   page.observer?.disconnect();
-  page.observer = new ResizeObserver(() =>
+  page.observer = new ResizeObserver(() => {
     drawEdges(svg, graph, view.edges, anchors, pills, {
       look: (edge) => look(screen, edge),
       pick: (edge) => pickEdge(screen, edge),
       label: (edge) => edgeLabel(screen, edge),
-    }),
-  );
+      focusKey: (edge) => pillKey(edgeKey(edge)),
+    });
+    focusPending(screen.root, true);
+  });
   page.observer.observe(graph);
   return h("div", { class: "board", "data-scroll": "board" }, graph);
 }
@@ -254,7 +286,7 @@ function lineRow(line: EdgeLine): HTMLElement {
     h("span", { class: "verb" }, line.verb),
     h("span", { class: "what" }, icon(line.what.kind, true), line.what.name),
     line.source === undefined
-      ? h("span", { class: "src none" }, "Config")
+      ? h("span", { class: "src none" }, line.origin === "config" ? "Config" : "No location")
       : h("span", { class: "src", title: line.source }, h("span", {}, line.source)),
   );
 }
@@ -275,9 +307,11 @@ function edgeDetail(screen: Screen, edge: EdgeView): HTMLElement {
       value: choice.query,
     });
   if (search) {
-    search.addEventListener("input", () =>
-      screen.choose({ query: search.value, shown: LINES_PAGE }),
-    );
+    const apply = () => screen.choose({ query: search.value, shown: LINES_PAGE });
+    search.addEventListener("input", (event) => {
+      if (!(event as InputEvent).isComposing) apply();
+    });
+    search.addEventListener("compositionend", apply);
   }
   return h(
     "section",
@@ -301,7 +335,7 @@ function edgeDetail(screen: Screen, edge: EdgeView): HTMLElement {
           },
           glyph(X, "x"),
         ),
-        () => screen.choose({ edge: undefined }),
+        () => screen.choose({ edge: undefined }, [pillKey(edgeKey(edge)), `card:${edge.from}`]),
       ),
     ),
     h("ul", { class: "elines", "data-scroll": `lines:${edgeKey(edge)}` }, ...shown.map(lineRow)),
@@ -394,6 +428,11 @@ const latestViews = new WeakMap<HTMLElement, { view: View; handlers: Handlers }>
 export function render(root: HTMLElement, view: View, handlers: Handlers): void {
   const page = pageOf(root, ARCHITECTURE_PAGE);
   const focused = focusKey(root);
+  const active = document.activeElement;
+  const selection =
+    active instanceof HTMLInputElement && root.contains(active)
+      ? ([active.selectionStart, active.selectionEnd] as const)
+      : undefined;
   const refreshFocused = document.activeElement === page.refresh;
   const cards = new Map(
     view.columns.flatMap((column) => column.cards.map((card) => [card.id, card] as const)),
@@ -409,8 +448,10 @@ export function render(root: HTMLElement, view: View, handlers: Handlers): void 
     view,
     choice,
     cards,
-    choose: (next) => {
+    root,
+    choose: (next, focus) => {
       choices.set(root, { ...choice, ...next });
+      if (focus) pendingFocus.set(root, focus);
       keepScroll(root, () => render(root, view, handlers));
     },
   };
@@ -420,7 +461,15 @@ export function render(root: HTMLElement, view: View, handlers: Handlers): void 
       const current = choices.get(root);
       if (event.key !== "Escape" || !current || (current.card ?? current.edge) === undefined)
         return;
+      if (!root.querySelector(".view.arch")) return;
       choices.set(root, { ...current, card: undefined, edge: undefined });
+      const from = current.edge?.split("\n")[0];
+      pendingFocus.set(
+        root,
+        current.edge === undefined
+          ? [`card:${current.card}`]
+          : [pillKey(current.edge), ...(from === undefined ? [] : [`card:${from}`])],
+      );
       const latest = latestViews.get(root);
       if (latest) keepScroll(root, () => render(root, latest.view, latest.handlers));
     });
@@ -433,8 +482,11 @@ export function render(root: HTMLElement, view: View, handlers: Handlers): void 
   page.body.replaceChildren(diagram(screen, page), detail(screen));
   if (refreshFocused) page.refresh.focus({ preventScroll: true });
   else if (focused !== undefined) {
-    [...root.querySelectorAll<HTMLElement>("[data-focus]")]
-      .find((el) => el.dataset.focus === focused)
-      ?.focus({ preventScroll: true });
+    const el = [...root.querySelectorAll<HTMLElement>("[data-focus]")].find(
+      (candidate) => candidate.dataset.focus === focused,
+    );
+    el?.focus({ preventScroll: true });
+    if (el instanceof HTMLInputElement && selection) el.setSelectionRange(...selection);
   }
+  focusPending(root, false);
 }

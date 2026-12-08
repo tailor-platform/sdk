@@ -14,6 +14,8 @@ export interface EdgeEvents {
   pick(edge: EdgeView): void;
   /** Label for the line's pill, read by screen readers. */
   label(edge: EdgeView): string;
+  /** Focus key of the line's pill, so focus can come back to it after a redraw. */
+  focusKey(edge: EdgeView): string;
 }
 
 /** The DOM of one card, used to anchor edges to it. */
@@ -97,11 +99,37 @@ function shortCount(n: number): string {
   return n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
 }
 
-function placePill(placed: { x: number; y: number }[], x: number, y: number) {
-  let at = { x, y };
-  while (placed.some((p) => Math.abs(p.x - at.x) < PILL_W && Math.abs(p.y - at.y) < PILL_H)) {
-    at = { x: at.x, y: at.y + PILL_H };
+function collides(placed: { x: number; y: number }[], at: { x: number; y: number }): boolean {
+  return placed.some((p) => Math.abs(p.x - at.x) < PILL_W && Math.abs(p.y - at.y) < PILL_H);
+}
+
+/**
+ * Put a pill on its own line: the middle of the vertical segment first, then further along it,
+ * then along the horizontal segments, so a displaced pill still sits on the line it counts.
+ */
+function placePill(
+  placed: { x: number; y: number }[],
+  route: { x1: number; x: number; x2: number; y1: number; y2: number },
+) {
+  const { x1, x, x2, y1, y2 } = route;
+  const top = Math.min(y1, y2);
+  const bottom = Math.max(y1, y2);
+  const mid = (y1 + y2) / 2;
+  const candidates = [{ x, y: mid }];
+  for (let step = PILL_H; mid - step >= top || mid + step <= bottom; step += PILL_H) {
+    if (mid + step <= bottom) candidates.push({ x, y: mid + step });
+    if (mid - step >= top) candidates.push({ x, y: mid - step });
   }
+  for (const [y, from] of [
+    [y1, x1],
+    [y2, x2],
+  ] as const) {
+    const dir = Math.sign(from - x);
+    for (let dx = PILL_W; dir !== 0 && Math.abs(dx) < Math.abs(from - x) - PILL_W / 2; dx += PILL_W)
+      candidates.push({ x: x + dir * dx, y });
+  }
+  let at = candidates.find((candidate) => !collides(placed, candidate)) ?? { x, y: mid };
+  while (collides(placed, at)) at = { x: at.x, y: at.y + PILL_H };
   placed.push(at);
   return at;
 }
@@ -203,7 +231,7 @@ export function drawEdges(
     hit.append(title);
     svg.append(path, hit);
     if (pill) {
-      const at = placePill(placed, x, (y1 + y2) / 2);
+      const at = placePill(placed, { x1, x, x2, y1, y2 });
       const button = document.createElement("button");
       button.type = "button";
       button.className = state === "selected" ? "pill selected" : "pill";
@@ -213,6 +241,7 @@ export function drawEdges(
       button.setAttribute("aria-label", events.label(edge));
       button.setAttribute("aria-pressed", String(state === "selected"));
       button.title = events.label(edge);
+      button.dataset.focus = events.focusKey(edge);
       button.addEventListener("click", () => events.pick(edge));
       pills.append(button);
     }

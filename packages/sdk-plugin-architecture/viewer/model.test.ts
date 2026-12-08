@@ -169,6 +169,30 @@ describe("buildView", () => {
     ]);
   });
 
+  test("a workflow trigger says which events of the workflow run the executor", () => {
+    const view = buildView(
+      fixtureGraph({
+        nodes: [
+          ...workflowNodes,
+          {
+            id: "executor:notify",
+            kind: "executor",
+            name: "notify",
+            attrs: { trigger: "workflowExecution", triggerDetail: "failed,wait_started" },
+          },
+        ],
+        edges: [
+          { from: "executor:notify", to: "workflow:fulfil", relation: "trigger", origin: "config" },
+        ],
+      }),
+    );
+    const lines = view.edges.flatMap((edge) => edge.lines);
+    expect(lines.find((l) => l.who.name === "notify")).toMatchObject({
+      verb: "runs on failed, wait started of",
+      what: { name: "fulfil" },
+    });
+  });
+
   test("an empty graph yields four empty columns and no lines", () => {
     const view = buildView({ version: 1, app: { name: "empty" }, nodes: [], edges: [] });
     expect(view.columns.map((column) => column.cards)).toEqual([[], [], [], []]);

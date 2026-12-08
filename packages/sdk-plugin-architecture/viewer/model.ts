@@ -179,7 +179,9 @@ const RECORD_EVENTS: Record<string, string> = {
 function triggerVerb(from: GraphNode, to: GraphNode): string {
   const detail = from.attrs?.triggerDetail;
   const events =
-    typeof detail === "string" ? detail.split(",").map((e) => e.split(".").at(-1) ?? e) : [];
+    typeof detail === "string"
+      ? detail.split(",").map((e) => (e.split(".").at(-1) ?? e).replaceAll("_", " "))
+      : [];
   switch (to.kind) {
     case "tailordbType": {
       const labels = events.map((event) => RECORD_EVENTS[event]).filter((e) => e !== undefined);
@@ -189,8 +191,9 @@ function triggerVerb(from: GraphNode, to: GraphNode): string {
       return events.length > 0
         ? `runs when a user is ${events.join(" or ")} in`
         : "runs on users of";
-    case "resolver":
     case "workflow":
+      return events.length > 0 ? `runs on ${events.join(", ")} of` : "runs on runs of";
+    case "resolver":
       return "runs after";
     default:
       return "runs on";
