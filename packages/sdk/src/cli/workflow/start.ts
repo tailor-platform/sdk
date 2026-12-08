@@ -13,9 +13,10 @@ import { omitUndefined } from "#/utils/omit-undefined";
 import { resolveWorkflow } from "./get";
 import { type WorkflowWaitUntil } from "./status";
 import { waitForWorkflowExecution, type WorkflowWaitResult } from "./waiter";
-// Import from the public entry (not `@/types/auth`) so the `./cli` d.ts references
+// Import from the public entry (not `#/configure/services/auth/types`) so the `./cli` d.ts references
 // `@tailor-platform/sdk` externally instead of inlining the registry — a single
 // generated `declare module "@tailor-platform/sdk"` then narrows both entries.
+// eslint-disable-next-line local/import-boundaries -- the public entry, for the reason above
 import type { MachineUserInvoker } from "@tailor-platform/sdk";
 import type { Jsonifiable } from "type-fest";
 

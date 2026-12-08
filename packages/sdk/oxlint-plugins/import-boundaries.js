@@ -2,7 +2,8 @@
 // its options declare. Importer globs (`files`, `excludeFiles`, `ignore`,
 // `allowFrom`) match the file's path with its extension; module globs (`to`,
 // private `path`) match the imported path without one. Both are relative to
-// the directory of the nearest `.oxlintrc.json`.
+// the directory of the nearest `.oxlintrc.json`. An `aliases` key ending in `/`
+// maps every specifier that starts with it; any other key maps only itself.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -63,9 +64,12 @@ function validate(options) {
   checkKeys(options, ["aliases", "files", "ignore", "zones", "layers", "private"], "");
   if (options.aliases !== undefined) {
     object(options.aliases, "aliases: ");
-    for (const [prefix, target] of Object.entries(options.aliases)) {
-      if (prefix === "") fail("aliases: a key must not be empty");
-      if (typeof target !== "string") fail(`aliases: \`${prefix}\` must map to a string`);
+    for (const [key, target] of Object.entries(options.aliases)) {
+      if (key === "") fail("aliases: a key must not be empty");
+      if (key.includes("*")) {
+        fail(`aliases: \`${key}\` must not contain \`*\`; end a key with \`/\` to map a prefix`);
+      }
+      if (typeof target !== "string") fail(`aliases: \`${key}\` must map to a string`);
     }
   }
   nonEmpty(options.files, "files", "");
@@ -145,7 +149,9 @@ function packageName(specifier) {
 // or `{ package }` for a bare specifier.
 function importedModule(specifier, importerDir, root, aliases) {
   const bare = specifier.replace(/\?.*$/, "");
-  const alias = Object.keys(aliases).find((prefix) => bare.startsWith(prefix));
+  const alias = Object.keys(aliases).find((key) =>
+    key.endsWith("/") ? bare.startsWith(key) : bare === key,
+  );
   let absolute;
   if (alias !== undefined) absolute = path.join(root, aliases[alias], bare.slice(alias.length));
   else if (bare.startsWith(".")) absolute = path.resolve(importerDir, bare);

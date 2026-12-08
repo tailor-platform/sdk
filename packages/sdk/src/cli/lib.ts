@@ -159,6 +159,7 @@ export { listOAuth2Clients, type ListOAuth2ClientsOptions } from "./commands/oau
 export type { OAuth2ClientInfo, OAuth2ClientCredentials } from "./commands/oauth2client/transform";
 export { listWorkflows, type ListWorkflowsOptions } from "./commands/workflow/list";
 export { getWorkflow, type GetWorkflowTypedOptions } from "./workflow/get";
+// eslint-disable-next-line local/import-boundaries -- the public entry keeps the type external in the d.ts, so the generated `declare module` narrows it
 export type { MachineUserName } from "@tailor-platform/sdk";
 export {
   startWorkflow,

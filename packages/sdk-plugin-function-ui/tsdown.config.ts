@@ -1,14 +1,19 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "tsdown";
+import ts from "typescript";
 
 const tsconfig = "./tsconfig.json";
 
-const tsconfigInclude = (
-  JSON.parse(readFileSync(path.join(import.meta.dirname, tsconfig), "utf8")) as {
-    include: string[];
-  }
-).include;
+const { config: tsconfigJson, error: tsconfigError } = ts.readConfigFile(
+  path.join(import.meta.dirname, tsconfig),
+  (file) => ts.sys.readFile(file),
+);
+if (tsconfigError) {
+  throw new Error(
+    `${tsconfig}: ${ts.flattenDiagnosticMessageText(tsconfigError.messageText, "\n")}`,
+  );
+}
+const tsconfigInclude = (tsconfigJson as { include: string[] }).include;
 
 export default defineConfig({
   entry: ["src/cli.ts", "src/index.ts", "src/worker.ts"],

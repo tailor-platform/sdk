@@ -38,6 +38,8 @@ The SDK enforces strict module boundaries to maintain a clean architecture:
 
 **Import Restrictions (declared in the options of the oxlint rule `local/import-boundaries` in `packages/sdk/.oxlintrc.json`; see [Import Boundaries](../../docs/architecture.md#import-boundaries)):**
 
+An import of `@tailor-platform/sdk` counts as an import of `configure/index`, and one of `@tailor-platform/sdk/plugin` as an import of `plugin/index`. `*.test.ts` files and test fixtures are not checked.
+
 Change a boundary in that declaration, never in an `overrides` entry: an override's options replace the whole declaration for the files it matches. Restrictions that point an import to the SDK's wrapper (`node:path` to `pathe`, `styleText` to the CLI logger) stay in `no-restricted-imports`.
 
 1. **Configure Module** (`src/configure/**/*.ts`):
@@ -50,7 +52,7 @@ Change a boundary in that declaration, never in an `overrides` entry: an overrid
    - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**
 
 3. **CLI Module** (`src/cli/**/*.ts`):
-   - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**
+   - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**. `cli/lib.ts` and `cli/workflow/start.ts` import types from the public entry `@tailor-platform/sdk`, which keeps them external in the `./cli` d.ts
    - Uses parser module to process user configurations
    - ❌ Cannot import a command's module (`cli/commands/<name>/**`, `cli/commands/<name>.ts`) from outside that command (`private` in `local/import-boundaries`; `cli/main.ts`, `cli/lib.ts`, tests, test helpers, and test fixtures are exempt). Put code another module uses in `cli/<name>/`, or in a lower layer when a project or foundation module uses it — see [CLI Command Boundaries](../../docs/architecture.md#cli-command-boundaries)
    - ❌ Cannot import a module of a higher CLI layer (`layers` in `local/import-boundaries`; tests, test helpers, and test fixtures are exempt) — see [CLI Layers](../../docs/architecture.md#cli-layers) for the layers and the directories in each

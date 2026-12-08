@@ -124,10 +124,12 @@
       "error",
       {
         "aliases": {
-          "#/": "src/"
+          "#/": "src/",
+          "@tailor-platform/sdk": "src/configure/index",
+          "@tailor-platform/sdk/plugin": "src/plugin/index"
         },
         "files": ["src/**"],
-        "ignore": ["**/*.test.ts"],
+        "ignore": ["**/*.test.ts", "src/**/__test_fixtures__/**"],
         "zones": [
           {
             "name": "types modules",
@@ -301,11 +303,7 @@
         ],
         "layers": {
           "root": "src/cli",
-          "excludeFiles": [
-            "src/**/*.test-d.ts",
-            "src/**/test-helpers/**",
-            "src/**/__test_fixtures__/**"
-          ],
+          "excludeFiles": ["src/**/*.test-d.ts", "src/**/test-helpers/**"],
           "order": [
             {
               "name": "foundation",
@@ -342,11 +340,7 @@
           {
             "path": "src/cli/commands/*",
             "allowFrom": ["src/cli/main.ts", "src/cli/lib.ts"],
-            "excludeFiles": [
-              "src/**/*.test-d.ts",
-              "src/**/test-helpers/**",
-              "src/**/__test_fixtures__/**"
-            ],
+            "excludeFiles": ["src/**/*.test-d.ts", "src/**/test-helpers/**"],
             "hint": "Move the code other modules use out of cli/commands/ into cli/{name}/."
           }
         ]

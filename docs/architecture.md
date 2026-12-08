@@ -55,7 +55,7 @@ Every import boundary in `packages/sdk/src` is declared in the options of the lo
 - `layers`: the order of the [CLI Layers](#cli-layers).
 - `private`: folders that only their own modules may import, such as each command's ([CLI Command Boundaries](#cli-command-boundaries)).
 
-The rule resolves `#/` and relative specifiers to module paths, so `#/cli/x`, `../cli/x`, and `../cli/x.js` get one verdict. It checks imports, re-exports, side-effect imports, string-literal `import()`, and `import("…")` type references; an `import()` of a computed specifier is left to review. An import is type-only when it is `import type`, `export type`, a list of only inline `type` specifiers, or an `import("…")` type reference.
+The rule resolves `#/`, relative specifiers, and the package's own name to module paths, so `#/cli/x`, `../cli/x`, and `../cli/x.js` get one verdict, and so do `#/configure` and `@tailor-platform/sdk`: `aliases` maps `@tailor-platform/sdk` and `@tailor-platform/sdk/plugin` to `configure/index` and `plugin/index`, as the `paths` of `packages/sdk/tsconfig.json` do. Other subpaths, such as `@tailor-platform/sdk/cli`, resolve to `dist` through `exports`, so the rule treats them as packages and leaves them to review. It skips `*.test.ts` files and test fixtures (`__test_fixtures__/`). It checks imports, re-exports, side-effect imports, string-literal `import()`, and `import("…")` type references; an `import()` of a computed specifier is left to review. An import is type-only when it is `import type`, `export type`, a list of only inline `type` specifiers, or an `import("…")` type reference.
 
 A one-off exception is a line-scoped `eslint-disable-next-line local/import-boundaries` with its reason, such as the two in `plugin/manager.ts`. Restrictions that point an import of a package or a named export to the SDK's wrapper (`node:path` to `pathe`, `styleText` to the CLI logger) are not boundaries and stay in `no-restricted-imports` overrides.
 
@@ -79,7 +79,7 @@ configure/auth/index.ts
 
 1. **Generated types** — Zod schemas live in `parser/**/schema.ts`; their types are generated into `src/types/*.generated.ts` by zinfer (`pnpm generate`). `src/types/` contains only these and `helpers.ts` (generic utilities).
 2. **Pure type modules** — hand-written shared types live next to the code that owns them, in files named `types.ts` (or `*.types.ts` under `configure/`): e.g. `parser/service/tailordb/types.ts` (parsed structures), `configure/services/auth/types.ts` (config input types), `plugin/types.ts` (plugin authoring types), `runtime/types.ts` (runtime principal types). oxlint enforces that these files contain type-only imports, keep their layer's import boundaries, and reference neither `cli`, `zod`, nor `**/schema` — even type-only, so the user's tsc never loads Zod's type machinery either.
-3. **Cross-layer access** — otherwise-closed boundaries (configure → parser, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only. Two exceptions: built-in plugins (`plugin/builtin/**`) may import configure, and `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, to build plugin-generated tables) and `configure/services/tailordb/permission`.
+3. **Cross-layer access** — otherwise-closed boundaries (configure → parser, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only. Exceptions: built-in plugins (`plugin/builtin/**`) may import configure; `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, to build plugin-generated tables) and `configure/services/tailordb/permission`; and `cli/lib.ts` and `cli/workflow/start.ts` import types from the public entry `@tailor-platform/sdk`, so the `./cli` d.ts references them there instead of inlining them, and the generated `declare module "@tailor-platform/sdk"` narrows them.
 
 Because a pure type module's import closure contains no runtime modules at all, even a bundler that resolves the full module graph finds nothing to include.
 
@@ -91,7 +91,7 @@ Built-in plugins are exported as separate entry points (`@tailor-platform/sdk/pl
 
 ### Parser as Intermediary
 
-The CLI module cannot import from configure directly (except configure pure type modules, type-only). Instead, it uses parser as an intermediary. This ensures:
+The CLI module cannot import from configure directly (except configure pure type modules, type-only, and the public-entry type imports above). Instead, it uses parser as an intermediary. This ensures:
 
 1. Configure stays minimal (user-facing API only)
 2. Validation logic lives in one place (parser)

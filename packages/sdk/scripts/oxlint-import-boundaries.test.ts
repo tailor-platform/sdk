@@ -89,6 +89,13 @@ describe("local/import-boundaries zones", () => {
         'import { v2 } from "../b/x";',
       ]),
     ).toEqual([2]);
+    expect(
+      flaggedLines({ ...zones, aliases: { "#/": "src/", pkg: "src/b/index" } }, "src/a/x.ts", [
+        'import { v1 } from "pkg";',
+        'import { v2 } from "pkg/sub";',
+        'import { v3 } from "pkgx";',
+      ]),
+    ).toEqual([1]);
   });
 
   test("matches a folder import by the folder's index", () => {
@@ -529,6 +536,10 @@ describe("local/import-boundaries", () => {
     [{ aliases: ["src/"] }, "aliases: must be an object"],
     [{ aliases: { "#/": 1 } }, "aliases: `#/` must map to a string"],
     [{ aliases: { "": "src/" } }, "aliases: a key must not be empty"],
+    [
+      { aliases: { "pkg/*": "src/b/*" } },
+      "aliases: `pkg/*` must not contain `*`; end a key with `/` to map a prefix",
+    ],
   ])("throws on an invalid declaration: %j", (options, message) => {
     expect(invalid(options)).toEqual([`local/import-boundaries: ${message}`]);
   });
