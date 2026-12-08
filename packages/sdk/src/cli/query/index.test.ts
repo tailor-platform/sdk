@@ -9,6 +9,7 @@ import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
+import { ttyStreams } from "#/cli/test-helpers/tty-streams";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { getReplHistoryPath, query, type QueryEngine, resolveReplCommand } from "./index";
@@ -80,15 +81,7 @@ function sqlRowKeys(result: unknown): string[] {
 
 describe("query", () => {
   aroundEach(async (runTest) => {
-    Object.defineProperty(process.stdin, "isTTY", {
-      configurable: true,
-      value: true,
-    });
-    Object.defineProperty(process.stdout, "isTTY", {
-      configurable: true,
-      value: true,
-    });
-
+    using _tty = ttyStreams({ stdin: true, stdout: true });
     const { loadAccessToken, loadWorkspaceId, loadMachineUserName } =
       await import("#/cli/platform/context");
     const { initOperatorClient, fetchMachineUserToken } = await import("#/cli/platform/client");
@@ -766,23 +759,28 @@ describe("query", () => {
     });
   });
 
-  describe("SQL result output", () => {
-    async function runSqlCommand(sql: string, scriptResult: string, ...extraArgs: string[]) {
-      const { executeScript } = await import("#/cli/function/script-executor");
-      vi.mocked(executeScript).mockResolvedValue({ success: true, logs: "", result: scriptResult });
-      using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
-      using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-      const result = await runCliCommand(queryCommand, [
-        "--engine",
-        "sql",
-        "-q",
-        sql,
-        ...extraArgs,
-      ]);
-      expect(result.success).toBe(true);
-      return { out: outSpy.mock.calls, info: infoSpy.mock.calls };
-    }
+  async function runQueryCommand(
+    engine: QueryEngine,
+    queryText: string,
+    scriptResult: string,
+    ...extraArgs: string[]
+  ) {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    vi.mocked(executeScript).mockResolvedValue({ success: true, logs: "", result: scriptResult });
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const result = await runCliCommand(queryCommand, [
+      "--engine",
+      engine,
+      "-q",
+      queryText,
+      ...extraArgs,
+    ]);
+    expect(result.success).toBe(true);
+    return { out: outSpy.mock.calls, info: infoSpy.mock.calls };
+  }
 
+  describe("SQL result output", () => {
     test.each([
       [
         "affected rows of a write",
@@ -807,7 +805,7 @@ describe("query", () => {
       ],
     ])("prints %s as JSON", async (_label, sql, scriptResult, expected) => {
       using _json = jsonMode();
-      const { out } = await runSqlCommand(sql, scriptResult, "--json");
+      const { out } = await runQueryCommand("sql", sql, scriptResult, "--json");
 
       expect(out).toEqual([[expected]]);
     });
@@ -818,13 +816,14 @@ describe("query", () => {
       ["0 rows affected.", 'DELETE FROM "User";', '{"rows":[],"rowCount":0,"affectedRows":0}'],
       ["No rows returned.", 'SELECT * FROM "User";', '{"rows":[],"rowCount":0}'],
     ])("prints %s for a statement that returns no rows", async (expected, sql, scriptResult) => {
-      const { info } = await runSqlCommand(sql, scriptResult);
+      const { info } = await runQueryCommand("sql", sql, scriptResult);
 
       expect(info).toEqual([[expected]]);
     });
 
     test("prints the rows to stdout and the row count to stderr", async () => {
-      const result = await runSqlCommand(
+      const result = await runQueryCommand(
+        "sql",
         'SELECT * FROM "User";',
         '{"rows":[{"id":"1"},{"id":"2"}],"rowCount":2}',
       );
@@ -837,43 +836,25 @@ describe("query", () => {
   });
 
   describe("GraphQL result output", () => {
-    async function runGqlCommand(...extraArgs: string[]) {
-      const { executeScript } = await import("#/cli/function/script-executor");
-      vi.mocked(executeScript).mockResolvedValue({
-        success: true,
-        logs: "",
-        result: '{"viewer":{"id":"1"}}',
-      });
-      using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
-      const result = await runCliCommand(queryCommand, [
-        "--engine",
-        "gql",
-        "-q",
-        "{ viewer { id } }",
-        ...extraArgs,
-      ]);
-      expect(result.success).toBe(true);
-      return outSpy.mock.calls;
-    }
+    const gqlQuery = "{ viewer { id } }";
+    const gqlResult = '{"viewer":{"id":"1"}}';
 
     test("prints the result as JSON", async () => {
       using _json = jsonMode();
 
-      expect(await runGqlCommand("--json")).toEqual([[{ result: { viewer: { id: "1" } } }]]);
+      const { out } = await runQueryCommand("gql", gqlQuery, gqlResult, "--json");
+
+      expect(out).toEqual([[{ result: { viewer: { id: "1" } } }]]);
     });
 
     test("prints the result as indented JSON text", async () => {
-      expect(await runGqlCommand()).toEqual([[JSON.stringify({ viewer: { id: "1" } }, null, 2)]]);
+      const { out } = await runQueryCommand("gql", gqlQuery, gqlResult);
+
+      expect(out).toEqual([['{\n  "viewer": {\n    "id": "1"\n  }\n}']]);
     });
   });
 
   test("prints a REPL query's result as JSON under --json", async () => {
-    const { executeScript } = await import("#/cli/function/script-executor");
-    vi.mocked(executeScript).mockResolvedValue({
-      success: true,
-      logs: "",
-      result: '{"rows":[{"id":"1"}],"rowCount":1}',
-    });
     const prompt = vi
       .fn()
       .mockResolvedValueOnce(['select * from "User";', undefined])
@@ -920,35 +901,21 @@ describe("query", () => {
 
 describe("REPL mode", () => {
   test.each([
-    ["stdin", process.stdin, process.stdout],
-    ["stdout", process.stdout, process.stdin],
-  ] as const)("is rejected when %s is not a terminal", async (_label, nonTty, tty) => {
-    const descriptors = [process.stdin, process.stdout].map(
-      (stream) => [stream, Object.getOwnPropertyDescriptor(stream, "isTTY")] as const,
-    );
-    Object.defineProperty(nonTty, "isTTY", { configurable: true, value: false });
-    Object.defineProperty(tty, "isTTY", { configurable: true, value: true });
+    ["stdin", { stdin: false, stdout: true }],
+    ["stdout", { stdin: true, stdout: false }],
+  ])("is rejected when %s is not a terminal", async (_label, terminals) => {
+    using _tty = ttyStreams(terminals);
 
-    try {
-      const result = await runCliCommand(queryCommand, ["--engine", "sql"]);
+    const result = await runCliCommand(queryCommand, ["--engine", "sql"]);
 
-      expect(result).toMatchObject({
-        success: false,
-        error: {
-          code: "QUERY_INPUT_REQUIRED",
-          message: "Non-interactive terminals are not supported.",
-          suggestion: "Pass -q/--query or -f/--file to run a query.",
-        },
-      });
-    } finally {
-      for (const [stream, descriptor] of descriptors) {
-        if (descriptor) {
-          Object.defineProperty(stream, "isTTY", descriptor);
-        } else {
-          Reflect.deleteProperty(stream, "isTTY");
-        }
-      }
-    }
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: "QUERY_INPUT_REQUIRED",
+        message: "Non-interactive terminals are not supported.",
+        suggestion: "Pass -q/--query or -f/--file to run a query.",
+      },
+    });
   });
 });
 

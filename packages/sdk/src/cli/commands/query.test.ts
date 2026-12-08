@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { CLIError } from "#/cli/errors/errors";
+import { ttyStreams } from "#/cli/test-helpers/tty-streams";
 import { queryCommand, resolveQueryCommandInput } from "./query";
 
 vi.mock("node:fs/promises", () => ({
@@ -17,31 +18,15 @@ vi.mock("#/cli/ui/editor", () => ({
 }));
 
 aroundEach(async (runTest) => {
-  const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-  const stdoutDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
-  Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
-  Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
-
-  const { readFile } = await import("node:fs/promises");
+  using _tty = ttyStreams({ stdin: true, stdout: true });
+  const { mkdtemp, readFile } = await import("node:fs/promises");
   const { getEditorCommand, openInEditor } = await import("#/cli/ui/editor");
+  vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
   vi.mocked(readFile).mockResolvedValue('select * from "User";');
   vi.mocked(getEditorCommand).mockReturnValue("vim");
   vi.mocked(openInEditor).mockResolvedValue(true);
 
-  try {
-    await runTest();
-  } finally {
-    for (const [stream, descriptor] of [
-      [process.stdin, stdinDescriptor],
-      [process.stdout, stdoutDescriptor],
-    ] as const) {
-      if (descriptor) {
-        Object.defineProperty(stream, "isTTY", descriptor);
-      } else {
-        Reflect.deleteProperty(stream, "isTTY");
-      }
-    }
-  }
+  await runTest();
 });
 
 describe("resolveQueryCommandInput", () => {
@@ -81,7 +66,6 @@ describe("resolveQueryCommandInput", () => {
     const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
     const { openInEditor } = await import("#/cli/ui/editor");
 
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
     vi.mocked(readFile).mockResolvedValueOnce("select 1;");
 
     await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).resolves.toEqual({
@@ -99,9 +83,8 @@ describe("resolveQueryCommandInput", () => {
   });
 
   test("aborts edited query when the editor output is empty", async () => {
-    const { mkdtemp, readFile } = await import("node:fs/promises");
+    const { readFile } = await import("node:fs/promises");
 
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
     vi.mocked(readFile).mockResolvedValueOnce("   ");
 
     await expect(resolveQueryCommandInput({ edit: true, engine: "gql" })).resolves.toEqual({
@@ -109,27 +92,10 @@ describe("resolveQueryCommandInput", () => {
     });
   });
 
-  test("uses fallback editor when no editor environment variable is configured", async () => {
-    const { mkdtemp, readFile } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("#/cli/ui/editor");
-
-    vi.mocked(getEditorCommand).mockReturnValue("editor");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
-    vi.mocked(readFile).mockResolvedValueOnce("select 1;");
-
-    await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).resolves.toEqual({
-      mode: "query",
-      query: "select 1;",
-    });
-    expect(openInEditor).toHaveBeenCalledWith("/tmp/tailor-query-123/query.sql", "editor");
-  });
-
   test("uses graphql extension for GraphQL editor mode", async () => {
-    const { mkdtemp, readFile, writeFile } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("#/cli/ui/editor");
+    const { readFile, writeFile } = await import("node:fs/promises");
+    const { openInEditor } = await import("#/cli/ui/editor");
 
-    vi.mocked(getEditorCommand).mockReturnValue("vim");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
     vi.mocked(readFile).mockResolvedValueOnce("query { viewer { id } }");
 
     await expect(resolveQueryCommandInput({ edit: true, engine: "gql" })).resolves.toEqual({
@@ -142,11 +108,8 @@ describe("resolveQueryCommandInput", () => {
   });
 
   test("surfaces a helpful error when the editor command fails", async () => {
-    const { mkdtemp } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("#/cli/ui/editor");
+    const { openInEditor } = await import("#/cli/ui/editor");
 
-    vi.mocked(getEditorCommand).mockReturnValue("vim");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
     const cause = new Error("spawn editor ENOENT");
     vi.mocked(openInEditor).mockRejectedValue(cause);
 
@@ -158,11 +121,8 @@ describe("resolveQueryCommandInput", () => {
   });
 
   test("rethrows a coded editor failure unchanged", async () => {
-    const { mkdtemp } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("#/cli/ui/editor");
+    const { openInEditor } = await import("#/cli/ui/editor");
 
-    vi.mocked(getEditorCommand).mockReturnValue("vim");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
     const failure = CLIError({
       code: "EDITOR_FAILED",
       message: 'Editor "vim" exited with code 1.',
@@ -174,10 +134,10 @@ describe("resolveQueryCommandInput", () => {
   });
 
   test.each([
-    ["stdin", process.stdin],
-    ["stdout", process.stdout],
-  ] as const)("rejects edit mode when %s is not a terminal", async (_label, stream) => {
-    Object.defineProperty(stream, "isTTY", { configurable: true, value: false });
+    ["stdin", { stdin: false }],
+    ["stdout", { stdout: false }],
+  ])("rejects edit mode when %s is not a terminal", async (_label, nonTty) => {
+    using _tty = ttyStreams(nonTty);
 
     await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).rejects.toMatchObject({
       code: "QUERY_INPUT_REQUIRED",

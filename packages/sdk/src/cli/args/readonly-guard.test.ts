@@ -304,7 +304,7 @@ describe("write command coverage", () => {
   test("every runnable command lives under commands/, where the coverage check walks", () => {
     const outside = listSourceFiles(cliDir)
       .map((file) => path.relative(cliDir, file))
-      // main.ts builds the command tree; its root `run` only delegates.
+      // main.ts defines no runnable command; its `run: _run` destructuring strips the skills command's `run`.
       .filter((relativePath) => !relativePath.startsWith("commands/") && relativePath !== "main.ts")
       .filter((relativePath) =>
         isRunnableCommandFile(fs.readFileSync(path.join(cliDir, relativePath), "utf-8")),
