@@ -1,11 +1,14 @@
-import { flag, h, icon, lineSample } from "./dom";
-import { drawEdges, edgeLayer, type CardAnchor } from "./edges";
+import { ArrowRight, ExternalLink, X } from "lucide-static";
+import { flag, h, icon, lineSample, onClick } from "./dom";
+import { drawEdges, edgeLayer, type CardAnchor, type EdgeLook } from "./edges";
+import { count } from "./graph";
 import { KIND_STYLE } from "./icons";
-import { pageOf, resetPage, type Handlers, type Page, type PageSpec } from "./page";
+import { keepScroll, pageOf, resetPage, type Handlers, type Page, type PageSpec } from "./page";
 import type { Untraced } from "./graph";
-import type { CardView, View } from "./model";
+import type { CardView, EdgeLine, EdgeView, View } from "./model";
 
 const TITLE_LINES = 10;
+const LINES_PAGE = 100;
 
 function untracedTitle(lines: Untraced[]): string {
   const shown = lines
@@ -32,7 +35,68 @@ export const ARCHITECTURE_PAGE: PageSpec = {
   band: "Legend",
 };
 
-function legend(view: View): HTMLElement[] {
+/** What the reader has chosen: a card to keep with its connections, and a line to explain. */
+interface Choice {
+  card?: string;
+  edge?: string;
+  /** How many of the chosen line's relations are listed. */
+  shown: number;
+  /** Text the chosen line's relations are narrowed to. */
+  query: string;
+}
+
+const choices = new WeakMap<HTMLElement, Choice>();
+
+function edgeKey(edge: EdgeView): string {
+  return `${edge.from}\n${edge.to}`;
+}
+
+function glyph(svg: string, className: string): HTMLElement {
+  const el = h("span", { class: className, "aria-hidden": "true" });
+  el.innerHTML = svg.trim();
+  return el;
+}
+
+function linesLabel(n: number): string {
+  return count(n, "relation");
+}
+
+interface Screen {
+  view: View;
+  choice: Choice;
+  cards: Map<string, CardView>;
+  /** Re-render with a changed choice. */
+  choose(next: Partial<Choice>): void;
+}
+
+function touches(edge: EdgeView, card: string | undefined): boolean {
+  return card !== undefined && (edge.from === card || edge.to === card);
+}
+
+function look(screen: Screen, edge: EdgeView): EdgeLook {
+  const { card, edge: chosen } = screen.choice;
+  if (chosen === edgeKey(edge)) return { state: "selected", pill: true };
+  if (card === undefined) return { state: chosen === undefined ? "plain" : "dim", pill: false };
+  return touches(edge, card) ? { state: "lit", pill: true } : { state: "dim", pill: false };
+}
+
+function related(screen: Screen): Set<string> | undefined {
+  const { card, edge } = screen.choice;
+  if (card === undefined && edge === undefined) return undefined;
+  const ids = new Set<string>(card === undefined ? [] : [card]);
+  for (const line of screen.view.edges) {
+    if (touches(line, card) || edgeKey(line) === edge) {
+      ids.add(line.from);
+      ids.add(line.to);
+    }
+  }
+  return ids;
+}
+
+function legend(screen: Screen): HTMLElement[] {
+  const { view, choice } = screen;
+  const chosen = choice.card === undefined ? undefined : screen.cards.get(choice.card);
+  const links = chosen ? view.edges.filter((edge) => touches(edge, chosen.id)).length : 0;
   return [
     ...view.kinds.map((kind) =>
       h("span", { class: "key" }, icon(kind, true), KIND_STYLE[kind].label),
@@ -43,11 +107,37 @@ function legend(view: View): HTMLElement[] {
       h("span", { class: "key" }, lineSample(false), "Declared in config"),
       h("span", { class: "key" }, lineSample(true), "Found in code"),
     ),
+    chosen
+      ? h(
+          "span",
+          { class: "focus-chip" },
+          icon(chosen.kind, true),
+          h("span", {}, "Showing ", h("b", {}, chosen.title), ` and ${count(links, "connection")}`),
+          onClick(
+            h(
+              "button",
+              { class: "studio-button", type: "button", "data-focus": "show-all" },
+              "Show all",
+              h("kbd", {}, "Esc"),
+            ),
+            () => screen.choose({ card: undefined, edge: undefined }),
+          ),
+        )
+      : h("span", { class: "focus-hint" }, "Click a card to see what it connects to"),
   ];
 }
 
-function cardElement(card: CardView): HTMLElement {
-  const content = [
+function cardElement(screen: Screen, card: CardView, kept: Set<string> | undefined): HTMLElement {
+  const chosen = screen.choice.card === card.id;
+  const el = h(
+    "button",
+    {
+      type: "button",
+      class: `node${chosen ? " chosen" : ""}${kept && !kept.has(card.id) ? " dim" : ""}`,
+      style: `--tc: var(${KIND_STYLE[card.kind].colorVar})`,
+      "aria-pressed": String(chosen),
+      "data-focus": `card:${card.id}`,
+    },
     icon(card.kind),
     h(
       "span",
@@ -66,16 +156,35 @@ function cardElement(card: CardView): HTMLElement {
           `${card.untraced.length} ${card.untraced.length === 1 ? "line" : "lines"} not traced`,
         ),
     ),
-  ];
-  const attrs = { class: "node", style: `--tc: var(${KIND_STYLE[card.kind].colorVar})` };
-  return card.href === undefined
-    ? h("div", attrs, ...content)
-    : h("a", { ...attrs, class: "node link", href: card.href, target: "_top" }, ...content);
+  );
+  return onClick(el, () =>
+    screen.choose(
+      chosen ? { card: undefined, edge: undefined } : { card: card.id, edge: undefined },
+    ),
+  );
 }
 
-function diagram(view: View, page: Page): HTMLElement {
+function edgeLabel(screen: Screen, edge: EdgeView): string {
+  const name = (id: string) => screen.cards.get(id)?.title ?? id;
+  return `${name(edge.from)} to ${name(edge.to)}: ${linesLabel(edge.lines.length)}`;
+}
+
+function pickEdge(screen: Screen, edge: EdgeView): void {
+  const key = edgeKey(edge);
+  if (screen.choice.edge === key) {
+    screen.choose({ edge: undefined });
+    return;
+  }
+  const card = touches(edge, screen.choice.card) ? screen.choice.card : undefined;
+  screen.choose({ card, edge: key, shown: LINES_PAGE, query: "" });
+}
+
+function diagram(screen: Screen, page: Page): HTMLElement {
+  const { view } = screen;
+  const kept = related(screen);
   const anchors = new Map<string, CardAnchor>();
   const svg = edgeLayer();
+  const pills = h("div", { class: "pills" });
   const graph = h(
     "div",
     { class: "graph" },
@@ -86,31 +195,246 @@ function diagram(view: View, page: Page): HTMLElement {
         { class: "col", "aria-label": column.title },
         h("h2", { class: "cap" }, column.title),
         ...column.cards.map((card) => {
-          const box = cardElement(card);
+          const box = cardElement(screen, card, kept);
           anchors.set(card.id, { column: index, box });
           return box;
         }),
       ),
     ),
+    pills,
   );
   page.observer?.disconnect();
-  page.observer = new ResizeObserver(() => drawEdges(svg, graph, view.edges, anchors));
+  page.observer = new ResizeObserver(() =>
+    drawEdges(svg, graph, view.edges, anchors, pills, {
+      look: (edge) => look(screen, edge),
+      pick: (edge) => pickEdge(screen, edge),
+      label: (edge) => edgeLabel(screen, edge),
+    }),
+  );
   page.observer.observe(graph);
-  return graph;
+  return h("div", { class: "board", "data-scroll": "board" }, graph);
 }
+
+function ends(screen: Screen, edge: EdgeView): HTMLElement {
+  const end = (id: string) => {
+    const card = screen.cards.get(id);
+    return h("span", { class: "end" }, card && icon(card.kind, true), card?.title ?? id);
+  };
+  return h("span", { class: "ends" }, end(edge.from), glyph(ArrowRight, "arrow"), end(edge.to));
+}
+
+function lineSummary(lines: EdgeLine[]): string {
+  const files = new Set(lines.flatMap((line) => (line.source ? [line.source.split(":")[0]] : [])));
+  const fromCode = lines.filter((line) => line.origin === "code").length;
+  const total =
+    files.size > 0
+      ? `${linesLabel(lines.length)} in ${count(files.size, "file")}`
+      : linesLabel(lines.length);
+  const origin =
+    fromCode === 0
+      ? "declared in config"
+      : fromCode === lines.length
+        ? "found in code"
+        : `${fromCode} found in code, ${lines.length - fromCode} declared in config`;
+  return `${total} · ${origin}`;
+}
+
+function matches(line: EdgeLine, query: string): boolean {
+  if (query === "") return true;
+  return [line.who.name, line.verb, line.what.name, line.source ?? ""].some((text) =>
+    text.toLowerCase().includes(query),
+  );
+}
+
+function lineRow(line: EdgeLine): HTMLElement {
+  return h(
+    "li",
+    { class: "eline" },
+    h("span", { class: "who" }, icon(line.who.kind, true), h("b", {}, line.who.name)),
+    h("span", { class: "verb" }, line.verb),
+    h("span", { class: "what" }, icon(line.what.kind, true), line.what.name),
+    line.source === undefined
+      ? h("span", { class: "src none" }, "Config")
+      : h("span", { class: "src", title: line.source }, h("span", {}, line.source)),
+  );
+}
+
+function edgeDetail(screen: Screen, edge: EdgeView): HTMLElement {
+  const { choice } = screen;
+  const query = choice.query.trim().toLowerCase();
+  const found = edge.lines.filter((line) => matches(line, query));
+  const shown = found.slice(0, choice.shown);
+  const search =
+    edge.lines.length > LINES_PAGE &&
+    h("input", {
+      class: "studio-input line-filter",
+      type: "search",
+      placeholder: `Filter ${linesLabel(edge.lines.length)}`,
+      "aria-label": "Filter relations",
+      "data-focus": "line-filter",
+      value: choice.query,
+    });
+  if (search) {
+    search.addEventListener("input", () =>
+      screen.choose({ query: search.value, shown: LINES_PAGE }),
+    );
+  }
+  return h(
+    "section",
+    { class: "inspector", "aria-label": "Relations behind the line" },
+    h(
+      "header",
+      { class: "ihead" },
+      h("h2", {}, ends(screen, edge)),
+      h("span", { class: "isum" }, lineSummary(edge.lines)),
+      h("span", { class: "studio-spacer" }),
+      search,
+      onClick(
+        h(
+          "button",
+          {
+            class: "studio-button icon-button",
+            type: "button",
+            "aria-label": "Close",
+            title: "Close",
+            "data-focus": "close-line",
+          },
+          glyph(X, "x"),
+        ),
+        () => screen.choose({ edge: undefined }),
+      ),
+    ),
+    h("ul", { class: "elines", "data-scroll": `lines:${edgeKey(edge)}` }, ...shown.map(lineRow)),
+    found.length === 0 && h("p", { class: "empty" }, "No relation matches."),
+    found.length > shown.length &&
+      onClick(
+        h(
+          "button",
+          { class: "studio-button more", type: "button", "data-focus": "more-lines" },
+          `Show ${Math.min(LINES_PAGE, found.length - shown.length)} more of ${found.length - shown.length}`,
+        ),
+        () => screen.choose({ shown: choice.shown + LINES_PAGE }),
+      ),
+  );
+}
+
+function cardDetail(screen: Screen, card: CardView): HTMLElement {
+  const links = screen.view.edges.filter((edge) => touches(edge, card.id));
+  return h(
+    "section",
+    { class: "inspector", "aria-label": card.title },
+    h(
+      "header",
+      { class: "ihead" },
+      h("h2", {}, h("span", { class: "end" }, icon(card.kind, true), card.title)),
+      h("span", { class: "isum" }, card.meta),
+      h("span", { class: "studio-spacer" }),
+      card.href !== undefined &&
+        h(
+          "a",
+          { class: "studio-button", href: card.href, target: "_top" },
+          "Open in Data flow",
+          glyph(ExternalLink, "ext"),
+        ),
+    ),
+    links.length === 0
+      ? h("p", { class: "empty" }, "Nothing connects to it.")
+      : h(
+          "ul",
+          { class: "links", "data-scroll": `links:${card.id}` },
+          ...links.map((edge) =>
+            h(
+              "li",
+              {},
+              onClick(
+                h(
+                  "button",
+                  { type: "button", class: "link-row", "data-focus": `link:${edgeKey(edge)}` },
+                  ends(screen, edge),
+                  h("span", { class: "isum" }, linesLabel(edge.lines.length)),
+                ),
+                () => pickEdge(screen, edge),
+              ),
+            ),
+          ),
+        ),
+  );
+}
+
+function detail(screen: Screen): HTMLElement {
+  const { choice, view } = screen;
+  const edge = view.edges.find((candidate) => edgeKey(candidate) === choice.edge);
+  if (edge) return edgeDetail(screen, edge);
+  const card = choice.card === undefined ? undefined : screen.cards.get(choice.card);
+  if (card) return cardDetail(screen, card);
+  return h(
+    "section",
+    { class: "inspector hint" },
+    h("p", {}, h("b", {}, "Click a card to keep only what it connects to")),
+    h("p", {}, "Then click a line, or the number on it, to see the code behind it."),
+  );
+}
+
+function focusKey(root: HTMLElement): string | undefined {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !root.contains(active)) return undefined;
+  return active.closest("[data-focus]")?.getAttribute("data-focus") ?? undefined;
+}
+
+const escapes = new WeakSet<HTMLElement>();
+const latestViews = new WeakMap<HTMLElement, { view: View; handlers: Handlers }>();
 
 /**
  * Render the architecture overview. The header is built once per root and updated in place.
+ * Choosing a card keeps only what it connects to; choosing a line lists the relations behind it.
  * @param root - Element the screen is rendered into
  * @param view - View derived by `buildView`
  * @param handlers - Callbacks for user interaction
  */
 export function render(root: HTMLElement, view: View, handlers: Handlers): void {
   const page = pageOf(root, ARCHITECTURE_PAGE);
+  const focused = focusKey(root);
   const refreshFocused = document.activeElement === page.refresh;
+  const cards = new Map(
+    view.columns.flatMap((column) => column.cards.map((card) => [card.id, card] as const)),
+  );
+  const previous = choices.get(root) ?? { shown: LINES_PAGE, query: "" };
+  const choice: Choice = {
+    ...previous,
+    card: previous.card !== undefined && cards.has(previous.card) ? previous.card : undefined,
+    edge: view.edges.some((edge) => edgeKey(edge) === previous.edge) ? previous.edge : undefined,
+  };
+  choices.set(root, choice);
+  const screen: Screen = {
+    view,
+    choice,
+    cards,
+    choose: (next) => {
+      choices.set(root, { ...choice, ...next });
+      keepScroll(root, () => render(root, view, handlers));
+    },
+  };
+  if (!escapes.has(root)) {
+    escapes.add(root);
+    root.ownerDocument.addEventListener("keydown", (event) => {
+      const current = choices.get(root);
+      if (event.key !== "Escape" || !current || (current.card ?? current.edge) === undefined)
+        return;
+      choices.set(root, { ...current, card: undefined, edge: undefined });
+      const latest = latestViews.get(root);
+      if (latest) keepScroll(root, () => render(root, latest.view, latest.handlers));
+    });
+  }
+  latestViews.set(root, { view, handlers });
   resetPage(page, handlers);
   page.band.className = "band legend";
-  page.band.replaceChildren(...legend(view));
-  page.body.replaceChildren(diagram(view, page));
+  page.band.replaceChildren(...legend(screen));
+  page.body.className = "view arch";
+  page.body.replaceChildren(diagram(screen, page), detail(screen));
   if (refreshFocused) page.refresh.focus({ preventScroll: true });
+  else if (focused !== undefined) {
+    [...root.querySelectorAll<HTMLElement>("[data-focus]")]
+      .find((el) => el.dataset.focus === focused)
+      ?.focus({ preventScroll: true });
+  }
 }

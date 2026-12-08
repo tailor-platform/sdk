@@ -115,7 +115,11 @@ describe("buildView", () => {
         ],
       }),
     );
-    expect(view.edges.toSorted((a, b) => (a.from + a.to < b.from + b.to ? -1 : 1))).toEqual([
+    expect(
+      view.edges
+        .map(({ from, to, style }) => ({ from, to, style }))
+        .toSorted((a, b) => (a.from + a.to < b.from + b.to ? -1 : 1)),
+    ).toEqual([
       { from: "application:shop", to: "auth:main-auth", style: "solid" },
       { from: "application:shop", to: "resolverNamespace:orders", style: "solid" },
       { from: "application:shop", to: "tailordb:main", style: "solid" },
@@ -126,6 +130,42 @@ describe("buildView", () => {
       { from: "resolverNamespace:orders", to: "tailordb:main", style: "dashed" },
       { from: "resolverNamespace:orders", to: WORKFLOWS_CARD, style: "dashed" },
       { from: WORKFLOWS_CARD, to: "tailordb:main", style: "dashed" },
+    ]);
+  });
+
+  test("each line lists the relations behind it, writes first, with where they were found", () => {
+    const view = buildView(
+      fixtureGraph({
+        edges: [
+          {
+            from: "resolver:orders/createOrder",
+            to: "tailordbType:main/AuditLog",
+            relation: "write",
+            origin: "code",
+            source: { file: "../resolvers/create-order.ts", line: 31 },
+          },
+        ],
+      }),
+    );
+    const line = view.edges.find(
+      (edge) => edge.from === "resolverNamespace:orders" && edge.to === "tailordb:main",
+    );
+    expect(line?.lines.map((l) => [l.who.name, l.verb, l.what.name, l.source])).toEqual([
+      ["createOrder", "writes", "AuditLog", "resolvers/create-order.ts:31"],
+      ["createOrder", "writes", "Order", undefined],
+      ["createOrder", "reads", "Customer", undefined],
+      ["createOrder", "reads", "Order", undefined],
+      ["getCustomer", "reads", "Customer", undefined],
+      ["listOrders", "reads", "Order", undefined],
+    ]);
+  });
+
+  test("a trigger says which events of the table run the executor", () => {
+    const view = buildView(fixtureGraph());
+    const line = view.edges.find((edge) => edge.from === EXECUTORS_CARD);
+    expect(line?.lines.map((l) => [l.who.name, l.verb, l.what.name, l.source])).toEqual([
+      ["order-audit", "writes", "AuditLog", undefined],
+      ["order-audit", "runs on create of", "Order", "executors/order-audit.ts"],
     ]);
   });
 

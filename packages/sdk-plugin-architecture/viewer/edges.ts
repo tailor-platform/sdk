@@ -1,5 +1,21 @@
 import type { EdgeView } from "./model";
 
+/** How a line is drawn while a card or line is chosen. */
+type EdgeState = "plain" | "lit" | "dim" | "selected";
+
+export interface EdgeLook {
+  state: EdgeState;
+  /** Show the number of relations behind the line on it, as a button that chooses it. */
+  pill: boolean;
+}
+
+export interface EdgeEvents {
+  look(edge: EdgeView): EdgeLook;
+  pick(edge: EdgeView): void;
+  /** Label for the line's pill, read by screen readers. */
+  label(edge: EdgeView): string;
+}
+
 /** The DOM of one card, used to anchor edges to it. */
 export interface CardAnchor {
   column: number;
@@ -59,7 +75,7 @@ export function edgeLayer(): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("aria-hidden", "true");
   const defs = document.createElementNS(SVG_NS, "defs");
-  defs.append(arrowMarker("arrow"));
+  defs.append(arrowMarker("arrow"), arrowMarker("arrow-lit"), arrowMarker("arrow-selected"));
   svg.append(defs);
   return svg;
 }
@@ -74,6 +90,22 @@ function spacing(count: number, span: number, step: number): number {
   return count < 2 ? 0 : Math.min(step, span / (count - 1));
 }
 
+const PILL_W = 34;
+const PILL_H = 24;
+
+function shortCount(n: number): string {
+  return n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+}
+
+function placePill(placed: { x: number; y: number }[], x: number, y: number) {
+  let at = { x, y };
+  while (placed.some((p) => Math.abs(p.x - at.x) < PILL_W && Math.abs(p.y - at.y) < PILL_H)) {
+    at = { x: at.x, y: at.y + PILL_H };
+  }
+  placed.push(at);
+  return at;
+}
+
 /**
  * Draw edges as orthogonal lines between cards. The vertical segment sits just
  * before the target card, lines into the same target are spread a few pixels
@@ -82,14 +114,20 @@ function spacing(count: number, span: number, step: number): number {
  * @param container - Element the coordinates are relative to
  * @param edges - Edges to draw
  * @param cards - Card anchors by card id
+ * @param pills - Layer over `container` that the count buttons go in
+ * @param events - How each line looks and what choosing it does
  */
 export function drawEdges(
   svg: SVGSVGElement,
   container: HTMLElement,
   edges: EdgeView[],
   cards: Map<string, CardAnchor>,
+  pills: HTMLElement,
+  events: EdgeEvents,
 ): void {
   for (const path of svg.querySelectorAll(":scope > path")) path.remove();
+  pills.replaceChildren();
+  const placed: { x: number; y: number }[] = [];
   const origin = container.getBoundingClientRect();
   const endOf = (card: string): End | undefined => {
     const anchor = cards.get(card);
@@ -145,10 +183,38 @@ export function drawEdges(
       : toSide === "left"
         ? x2 - lane
         : x2 + lane;
+    const y1 = port(from, fromSide);
+    const y2 = port(to, toSide);
+    const d = `M${x1} ${y1}H${x}V${y2}H${x2}`;
+    const { state, pill } = events.look(edge);
     const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", `M${x1} ${port(from, fromSide)}H${x}V${port(to, toSide)}H${x2}`);
-    path.setAttribute("class", edge.style === "dashed" ? "edge code" : "edge");
-    path.setAttribute("marker-end", "url(#arrow)");
-    svg.append(path);
+    path.setAttribute("d", d);
+    path.setAttribute("class", `edge ${state}${edge.style === "dashed" ? " code" : ""}`);
+    path.setAttribute(
+      "marker-end",
+      `url(#${state === "selected" ? "arrow-selected" : state === "lit" ? "arrow-lit" : "arrow"})`,
+    );
+    const hit = document.createElementNS(SVG_NS, "path");
+    hit.setAttribute("d", d);
+    hit.setAttribute("class", "edge-hit");
+    hit.addEventListener("click", () => events.pick(edge));
+    const title = document.createElementNS(SVG_NS, "title");
+    title.textContent = events.label(edge);
+    hit.append(title);
+    svg.append(path, hit);
+    if (pill) {
+      const at = placePill(placed, x, (y1 + y2) / 2);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = state === "selected" ? "pill selected" : "pill";
+      button.style.left = `${at.x}px`;
+      button.style.top = `${at.y}px`;
+      button.textContent = shortCount(edge.lines.length);
+      button.setAttribute("aria-label", events.label(edge));
+      button.setAttribute("aria-pressed", String(state === "selected"));
+      button.title = events.label(edge);
+      button.addEventListener("click", () => events.pick(edge));
+      pills.append(button);
+    }
   }
 }

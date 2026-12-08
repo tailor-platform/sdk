@@ -116,7 +116,39 @@ p {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 8px 18px;
+  color: var(--muted-foreground);
+}
+
+.focus-chip,
+.focus-hint {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   margin-left: auto;
+}
+
+.focus-hint {
+  color: var(--muted-foreground);
+}
+
+.focus-chip {
+  gap: 10px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--accent);
+}
+
+.focus-chip b {
+  font-weight: 600;
+}
+
+.focus-chip .studio-button {
+  gap: 8px;
+}
+
+kbd {
+  font-family: var(--studio-font-sans);
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 
@@ -148,7 +180,23 @@ p {
   align-items: start;
 }
 
-.graph > svg {
+.board {
+  padding: 20px 24px 24px;
+  background: var(--studio-sunk);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.board .cap {
+  margin-bottom: 2px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.graph > svg,
+.pills {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -157,19 +205,81 @@ p {
   overflow: visible;
 }
 
+.pills {
+  z-index: 2;
+}
+
 .edge {
   fill: none;
   stroke: var(--studio-edge);
   stroke-width: 1.5;
   stroke-linejoin: round;
+  transition: opacity 0.15s;
 }
 
 .edge.code {
   stroke-dasharray: 6 5;
 }
 
+.edge.lit {
+  stroke: var(--muted-foreground);
+  stroke-width: 2;
+}
+
+.edge.selected {
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+
+.edge.dim {
+  opacity: 0.2;
+}
+
+.edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
 .graph marker path {
   fill: var(--studio-edge);
+}
+
+.graph #arrow-lit path {
+  fill: var(--muted-foreground);
+}
+
+.graph #arrow-selected path {
+  fill: var(--primary);
+}
+
+.pill {
+  position: absolute;
+  min-width: 30px;
+  height: 22px;
+  padding: 0 8px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--muted-foreground);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+
+.pill:hover {
+  border-color: var(--primary);
+}
+
+.pill.selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .col {
@@ -185,21 +295,33 @@ p {
   display: flex;
   gap: 12px;
   align-items: center;
+  width: 100%;
   padding: 12px 14px;
   background: var(--card);
   color: inherit;
+  text-align: left;
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: var(--studio-shadow);
-  text-decoration: none;
+  transition: opacity 0.15s;
 }
 
-a.node:hover {
+.node:hover {
   border-color: var(--tc);
 }
 
-a.node:focus-visible {
-  outline-offset: 2px;
+.node.chosen {
+  border-color: var(--tc);
+  box-shadow: 0 0 0 1px var(--tc);
+  background: color-mix(in srgb, var(--tc) 8%, var(--card));
+}
+
+.node.dim {
+  opacity: 0.35;
+}
+
+.node.dim:hover {
+  opacity: 0.7;
 }
 
 .ntext {
@@ -833,4 +955,218 @@ a.node:focus-visible {
 .untraced-panel .src {
   color: var(--foreground);
   overflow-wrap: anywhere;
+}
+
+.view.arch {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: hidden;
+}
+
+.view.arch > .board {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.view.arch > .inspector {
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.inspector .elines,
+.inspector .links {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.inspector.hint {
+  justify-content: center;
+}
+
+@media (max-height: 720px) {
+  .view.arch {
+    display: block;
+    overflow: auto;
+  }
+
+  .view.arch > .inspector {
+    margin-top: 16px;
+  }
+
+  .inspector .elines,
+  .inspector .links {
+    max-height: 320px;
+  }
+}
+
+.inspector {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.inspector.hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.inspector.hint b {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.ihead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 12px 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ihead h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ends,
+.end {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.isum {
+  color: var(--muted-foreground);
+}
+
+.ihead a.studio-button {
+  gap: 8px;
+  text-decoration: none;
+}
+
+.line-filter {
+  width: 260px;
+}
+
+.x {
+  display: inline-flex;
+}
+
+.x svg {
+  width: 18px;
+  height: 18px;
+}
+
+.elines,
+.links {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px 8px;
+}
+
+.eline {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) minmax(150px, 1fr) minmax(150px, 1fr) minmax(
+      200px,
+      1.4fr
+    );
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 8px;
+}
+
+.eline:hover {
+  background: var(--studio-sunk);
+}
+
+.eline .who,
+.eline .what {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.eline b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eline .verb {
+  color: var(--muted-foreground);
+}
+
+.eline .src {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: right;
+}
+
+.eline .src > span {
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+
+.eline .src.none {
+  direction: ltr;
+  font-family: var(--studio-font-sans);
+}
+
+.inspector .more {
+  margin: 0 20px 16px;
+}
+
+.inspector > .empty {
+  padding: 16px 20px;
+}
+
+.link-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+}
+
+.link-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.link-row:hover {
+  background: var(--studio-sunk);
+}
+
+.link-row .isum {
+  margin-left: auto;
+}
+
+@media (max-width: 1100px) {
+  .eline {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px 16px;
+    padding: 8px 12px;
+  }
 }

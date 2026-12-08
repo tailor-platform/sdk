@@ -65,7 +65,7 @@ export function pageOf(root: HTMLElement, spec: PageSpec): Page {
     tools: h("div", { class: "tools" }),
     refresh: refreshButton(() => page),
     band: h("div", { class: "band", role: "group", "aria-label": spec.band }),
-    body: h("div", { class: "view" }),
+    body: h("div", { class: "view", "data-scroll": "view" }),
   };
   root.replaceChildren(
     h(
@@ -136,6 +136,7 @@ export function renderStatus(root: HTMLElement, spec: PageSpec, status: Status):
   page.observer?.disconnect();
   page.tools.replaceChildren();
   page.band.replaceChildren();
+  page.body.className = "view";
   page.body.replaceChildren(
     status.kind === "loading"
       ? h("div", { class: "status", role: "status" }, h("p", {}, "Analyzing the project…"))
@@ -147,4 +148,26 @@ export function renderStatus(root: HTMLElement, spec: PageSpec, status: Status):
           status.retry && retryButton(status.retry),
         ),
   );
+}
+
+/**
+ * Run `update`, then scroll each area marked `data-scroll` back to where it was, so choosing
+ * something does not move what the reader was looking at.
+ * @param root - Element the screen is rendered into
+ * @param update - Re-renders the screen
+ */
+export function keepScroll(root: HTMLElement, update: () => void): void {
+  const areas = [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map(
+    (el) => [el.dataset.scroll, el.scrollTop, el.scrollLeft] as const,
+  );
+  update();
+  for (const [key, top, left] of areas) {
+    const el = [...root.querySelectorAll<HTMLElement>("[data-scroll]")].find(
+      (candidate) => candidate.dataset.scroll === key,
+    );
+    if (el) {
+      el.scrollTop = top;
+      el.scrollLeft = left;
+    }
+  }
 }

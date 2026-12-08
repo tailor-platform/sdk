@@ -5,13 +5,14 @@ import {
   indexGraph,
   undeclaredOf,
   untracedOf,
+  where,
   KIND_LABELS,
   nodesOfKind,
   runsOnTableChange,
   type GraphIndex,
   type Untraced,
 } from "./graph";
-import type { AppGraph, GraphNode, NodeKind } from "@tailor-platform/sdk/cli";
+import type { AppGraph, GraphEdge, GraphNode, NodeKind } from "@tailor-platform/sdk/cli";
 
 export type CardKind = Extract<
   NodeKind,
@@ -39,10 +40,21 @@ export interface CardView {
   /** Data flow of the tables the card's functions use, when the host has a Data flow tab. */
   href?: string;
 }
+/** One relation behind a line: who uses what, and where that was found. */
+export interface EdgeLine {
+  who: { kind: NodeKind; name: string };
+  verb: string;
+  what: { kind: NodeKind; name: string };
+  /** `file:line` in the project; absent for a relation declared in config without a location. */
+  source?: string;
+  origin: GraphEdge["origin"];
+}
 export interface EdgeView {
   from: string;
   to: string;
   style: "solid" | "dashed";
+  /** The relations the line stands for, writes first. */
+  lines: EdgeLine[];
 }
 export interface View {
   app: string;
@@ -158,25 +170,116 @@ function cardIdOf(g: GraphIndex, node: GraphNode): string | undefined {
   return parent && SERVICE_KINDS.has(parent.kind) ? parent.id : undefined;
 }
 
+const RECORD_EVENTS: Record<string, string> = {
+  created: "create",
+  updated: "update",
+  deleted: "delete",
+};
+
+function triggerVerb(from: GraphNode, to: GraphNode): string {
+  const detail = from.attrs?.triggerDetail;
+  const events =
+    typeof detail === "string" ? detail.split(",").map((e) => e.split(".").at(-1) ?? e) : [];
+  switch (to.kind) {
+    case "tailordbType": {
+      const labels = events.map((event) => RECORD_EVENTS[event]).filter((e) => e !== undefined);
+      return labels.length > 0 ? `runs on ${labels.join(", ")} of` : "runs on changes to";
+    }
+    case "idp":
+      return events.length > 0
+        ? `runs when a user is ${events.join(" or ")} in`
+        : "runs on users of";
+    case "resolver":
+    case "workflow":
+      return "runs after";
+    default:
+      return "runs on";
+  }
+}
+
+function verbOf(edge: GraphEdge, from: GraphNode, to: GraphNode): string {
+  switch (edge.relation) {
+    case "read":
+      return "reads";
+    case "write":
+      return "writes";
+    case "readSecret":
+      return "reads secret";
+    case "start":
+    case "invoke":
+      return "starts";
+    case "expose":
+      return "serves";
+    case "auth":
+      return to.kind === "machineUser" ? "runs as" : "signs users in with";
+    case "idProvider":
+      return "uses as identity provider";
+    case "userProfile":
+      return "keeps user profiles in";
+    case "origin":
+      return "accepts requests from";
+    case "trigger":
+      return triggerVerb(from, to);
+  }
+}
+
+const LINE_ORDER: GraphEdge["relation"][] = [
+  "write",
+  "read",
+  "readSecret",
+  "start",
+  "invoke",
+  "trigger",
+];
+
+function lineOrder(edge: GraphEdge): number {
+  const index = LINE_ORDER.indexOf(edge.relation);
+  return index === -1 ? LINE_ORDER.length : index;
+}
+
+function lineOf(edge: GraphEdge, from: GraphNode, to: GraphNode): EdgeLine {
+  const source = edge.source ?? (edge.origin === "config" ? from.source : undefined);
+  return {
+    who: { kind: from.kind, name: from.name },
+    verb: verbOf(edge, from, to),
+    what: { kind: to.kind, name: to.name },
+    ...(source !== undefined && { source: where(source) }),
+    origin: edge.origin,
+  };
+}
+
 function edgeViews(g: GraphIndex, cards: ReadonlySet<string>): EdgeView[] {
-  const merged = new Map<string, EdgeView>();
+  type Found = { edge: GraphEdge; from: GraphNode; to: GraphNode };
+  const merged = new Map<string, EdgeView & { found: Found[] }>();
   for (const edge of g.edges) {
     const fromNode = g.nodes.get(edge.from);
     const toNode = g.nodes.get(edge.to);
     const from = fromNode && cardIdOf(g, fromNode);
     const to = toNode && cardIdOf(g, toNode);
-    if (from === undefined || to === undefined || from === to) continue;
+    if (!fromNode || !toNode || from === undefined || to === undefined || from === to) continue;
     if (!cards.has(from) || !cards.has(to)) continue;
+    const found = { edge, from: fromNode, to: toNode };
     const style = edge.origin === "config" ? "solid" : "dashed";
     const key = JSON.stringify([from, to]);
     const existing = merged.get(key);
     if (existing) {
       if (style === "solid") existing.style = style;
+      existing.found.push(found);
     } else {
-      merged.set(key, { from, to, style });
+      merged.set(key, { from, to, style, lines: [], found: [found] });
     }
   }
-  return [...merged.values()];
+  return [...merged.values()].map(({ found, ...view }) => ({
+    ...view,
+    lines: found
+      .toSorted(
+        (a, b) =>
+          lineOrder(a.edge) - lineOrder(b.edge) ||
+          a.from.name.localeCompare(b.from.name) ||
+          a.to.name.localeCompare(b.to.name),
+      )
+      .map(({ edge, from, to }) => lineOf(edge, from, to)),
+  }));
 }
 
 function withFlowLink(card: CardView, dataFlowHref: string | undefined): CardView {

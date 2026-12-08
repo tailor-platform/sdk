@@ -41,11 +41,13 @@ The JSON output has a `version`, the `app` it describes, and its `nodes` and `ed
 
 The viewer is an overview: one card per service the application deploys (applications, static websites, AI gateways, Auth, IdPs, resolver namespaces, TailorDB services and secret vaults), one card for all executors and one for all workflows, in four columns (Entry & API, Auth, Logic, Data & secrets), with the lines between them. A card with a warning sign uses something the config does not declare, such as a secret read in code but not defined in the config; hover the sign for the names. A card whose functions have lines the analysis could not follow shows "N lines not traced", counting each line once; hover it for the lines and how many functions reach each. Data flow lists the same lines at the top of the page.
 
+Click a card to keep only it and what it connects to; the rest fades, and each of its lines shows how many relations it stands for. Click a line, or the number on it, to list those relations under the diagram: which function reads, writes, starts or runs on what, and the file and line where it was found, or that the config declares it. Press Esc or `Show all` to see every card again.
+
 `serve` listens on `127.0.0.1` (`--port`, a free port by default) and re-analyzes the project whenever a file under the directory of `tailor.config.ts` changes (`node_modules`, `.git` and `.tailor` are ignored); the open viewer picks up the result by itself. When the analysis fails, for example because a function does not bundle, the viewer shows the error with the file it comes from, and `Retry` loads it again.
 
 In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Analyze again` (the button at the top right). If the analysis at start fails, the tab analyzes again when you open it.
 
-In `tailor studio`, the resolver, executor, workflow and TailorDB cards link to the Data flow tab, which lists the tables they use. The Data flow tab shows one table at a time:
+In `tailor studio`, a chosen resolver, executor, workflow or TailorDB card links to the Data flow tab, which lists the tables they use. The Data flow tab shows one table at a time:
 
 - on the left, the functions that write it and read it (with the file and line where the access was found) and the Auth service that uses it as its user profile;
 - in the middle, the table, with a link to it in the ERD tab;

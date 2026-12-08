@@ -2,7 +2,7 @@ import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "./embedded-ids";
 import { buildFlowView, flowHash, parseFlowHash } from "./flow-model";
 import { DATA_FLOW_PAGE, renderFlow } from "./flow-render";
 import { buildView } from "./model";
-import { renderStatus, type Handlers } from "./page";
+import { keepScroll, renderStatus, type Handlers } from "./page";
 import { ARCHITECTURE_PAGE, render } from "./render";
 import type { ViewerOptions } from "../src/viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -60,6 +60,10 @@ function showError(message: string): void {
 }
 
 function show(): void {
+  keepScroll(root, draw);
+}
+
+function draw(): void {
   if (!graph) return;
   try {
     if (dataFlow) {
