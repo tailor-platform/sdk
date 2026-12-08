@@ -984,6 +984,48 @@ export declare type UpdateAuthMachineUserResponse = Message<"tailor.v1.UpdateAut
 export declare const UpdateAuthMachineUserResponseSchema: GenMessage<UpdateAuthMachineUserResponse>;
 
 /**
+ * @generated from message tailor.v1.RotateAuthMachineUserClientSecretRequest
+ */
+export declare type RotateAuthMachineUserClientSecretRequest = Message<"tailor.v1.RotateAuthMachineUserClientSecretRequest"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string auth_namespace = 2;
+   */
+  authNamespace: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message tailor.v1.RotateAuthMachineUserClientSecretRequest.
+ * Use `create(RotateAuthMachineUserClientSecretRequestSchema)` to create a new message.
+ */
+export declare const RotateAuthMachineUserClientSecretRequestSchema: GenMessage<RotateAuthMachineUserClientSecretRequest>;
+
+/**
+ * @generated from message tailor.v1.RotateAuthMachineUserClientSecretResponse
+ */
+export declare type RotateAuthMachineUserClientSecretResponse = Message<"tailor.v1.RotateAuthMachineUserClientSecretResponse"> & {
+  /**
+   * @generated from field: tailor.v1.MachineUser machine_user = 1;
+   */
+  machineUser?: MachineUser;
+};
+
+/**
+ * Describes the message tailor.v1.RotateAuthMachineUserClientSecretResponse.
+ * Use `create(RotateAuthMachineUserClientSecretResponseSchema)` to create a new message.
+ */
+export declare const RotateAuthMachineUserClientSecretResponseSchema: GenMessage<RotateAuthMachineUserClientSecretResponse>;
+
+/**
  * @generated from message tailor.v1.DeleteAuthMachineUserRequest
  */
 export declare type DeleteAuthMachineUserRequest = Message<"tailor.v1.DeleteAuthMachineUserRequest"> & {
@@ -2262,6 +2304,48 @@ export declare type UpdateControlplaneMachineUserResponse = Message<"tailor.v1.U
  * Use `create(UpdateControlplaneMachineUserResponseSchema)` to create a new message.
  */
 export declare const UpdateControlplaneMachineUserResponseSchema: GenMessage<UpdateControlplaneMachineUserResponse>;
+
+/**
+ * @generated from message tailor.v1.RotateControlplaneMachineUserClientSecretRequest
+ */
+export declare type RotateControlplaneMachineUserClientSecretRequest = Message<"tailor.v1.RotateControlplaneMachineUserClientSecretRequest"> & {
+  /**
+   * @generated from field: string organization_id = 1;
+   */
+  organizationId: string;
+
+  /**
+   * @generated from field: string folder_id = 2;
+   */
+  folderId: string;
+
+  /**
+   * @generated from field: string machine_user_id = 3;
+   */
+  machineUserId: string;
+};
+
+/**
+ * Describes the message tailor.v1.RotateControlplaneMachineUserClientSecretRequest.
+ * Use `create(RotateControlplaneMachineUserClientSecretRequestSchema)` to create a new message.
+ */
+export declare const RotateControlplaneMachineUserClientSecretRequestSchema: GenMessage<RotateControlplaneMachineUserClientSecretRequest>;
+
+/**
+ * @generated from message tailor.v1.RotateControlplaneMachineUserClientSecretResponse
+ */
+export declare type RotateControlplaneMachineUserClientSecretResponse = Message<"tailor.v1.RotateControlplaneMachineUserClientSecretResponse"> & {
+  /**
+   * @generated from field: tailor.v1.ControlplaneMachineUser machine_user = 1;
+   */
+  machineUser?: ControlplaneMachineUser;
+};
+
+/**
+ * Describes the message tailor.v1.RotateControlplaneMachineUserClientSecretResponse.
+ * Use `create(RotateControlplaneMachineUserClientSecretResponseSchema)` to create a new message.
+ */
+export declare const RotateControlplaneMachineUserClientSecretResponseSchema: GenMessage<RotateControlplaneMachineUserClientSecretResponse>;
 
 /**
  * @generated from message tailor.v1.GetControlplaneMachineUserRequest
