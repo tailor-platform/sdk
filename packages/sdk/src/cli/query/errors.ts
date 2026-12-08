@@ -25,6 +25,18 @@ export function sqlParseError(cause: unknown): CLIError {
   });
 }
 
+/**
+ * Build the error for a query that needs an interactive terminal (the REPL or the editor) but runs without one.
+ * @returns CLIError pointing at -q/--query and -f/--file
+ */
+export function queryInputRequiredError(): CLIError {
+  return CLIError({
+    code: "QUERY_INPUT_REQUIRED",
+    message: "Non-interactive terminals are not supported.",
+    suggestion: "Pass -q/--query or -f/--file to run a query.",
+  });
+}
+
 type MapQueryExecutionErrorArgs = {
   error: unknown;
   engine: QueryEngine;

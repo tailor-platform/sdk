@@ -8,16 +8,6 @@ import { listSourceFiles } from "#/cli/test-helpers/source-files";
 import { assertWritable } from "./readonly-guard";
 
 /**
- * Runnable command modules that live outside `src/cli/commands/` whose `run`
- * mutates platform state and so must call `assertWritable`. Add a path here
- * when a new top-level command is wired up outside `commands/`.
- *
- * (Note: `query/index.ts` lives outside `commands/` but is exempt from the
- * guard because it executes under a machine user, so it is not listed.)
- */
-const ADDITIONAL_RUNNABLE_COMMAND_PATHS: string[] = [];
-
-/**
  * Allowlist of command files that do NOT touch platform state, plus the
  * subcommand routers that only delegate to children. Every other command
  * file under `commands/` must call `assertWritable` so a readonly profile
@@ -103,6 +93,8 @@ const READ_OR_LOCAL_COMMAND_PATHS = new Set([
   "profile/delete.ts",
   "profile/list.ts",
   "profile/update.ts",
+  // Runs under a machine user whose own permissions gate any application-data effects.
+  "query.ts",
   // Secret (read-only)
   "secret/index.ts",
   "secret/list.ts",
@@ -306,25 +298,24 @@ describe("write command coverage", () => {
         offenders.push(`commands/${relativePath}`);
       }
     }
-    for (const relativePath of ADDITIONAL_RUNNABLE_COMMAND_PATHS) {
-      const source = fs.readFileSync(path.join(cliDir, relativePath), "utf-8");
-      if (!isRunnableCommandFile(source)) continue;
-      if (!callPattern.test(source)) {
-        offenders.push(relativePath);
-      }
-    }
     expect(offenders).toEqual([]);
+  });
+
+  test("every runnable command lives under commands/, where the coverage check walks", () => {
+    const outside = listSourceFiles(cliDir)
+      .map((file) => path.relative(cliDir, file))
+      // main.ts defines no runnable command; its `run: _run` destructuring strips the skills command's `run`.
+      .filter((relativePath) => !relativePath.startsWith("commands/") && relativePath !== "main.ts")
+      .filter((relativePath) =>
+        isRunnableCommandFile(fs.readFileSync(path.join(cliDir, relativePath), "utf-8")),
+      );
+    expect(outside).toEqual([]);
   });
 
   test("read-only allowlist entries reference real files", () => {
     const missing: string[] = [];
     for (const relativePath of READ_OR_LOCAL_COMMAND_PATHS) {
       if (!fs.existsSync(path.join(commandsDir, relativePath))) {
-        missing.push(relativePath);
-      }
-    }
-    for (const relativePath of ADDITIONAL_RUNNABLE_COMMAND_PATHS) {
-      if (!fs.existsSync(path.join(cliDir, relativePath))) {
         missing.push(relativePath);
       }
     }
