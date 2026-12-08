@@ -26,6 +26,13 @@ interface RotatedIdPClientSecret {
   vault: VaultWriteResult;
 }
 
+const ROTATION_REJECTED_CODES: ReadonlySet<Code> = new Set([
+  Code.InvalidArgument,
+  Code.FailedPrecondition,
+  Code.PermissionDenied,
+  Code.Unauthenticated,
+]);
+
 interface CurrentClientSecretParams {
   client: OperatorClient;
   workspaceId: string;
@@ -86,6 +93,16 @@ export const rotateSecretCommand = defineAppCommand({
       }
     }
 
+    const resyncNext = {
+      command: "tailor",
+      args: [
+        "idpclient",
+        "resync-secret",
+        qualified,
+        ...recoveryContextArgs({ profile: args.profile, workspaceId }),
+      ],
+    };
+
     let clientId: string;
     let clientSecret: string;
     try {
@@ -106,7 +123,18 @@ export const rotateSecretCommand = defineAppCommand({
           cause: error,
         });
       }
-      throw error;
+      if (error instanceof ConnectError && ROTATION_REJECTED_CODES.has(error.code)) throw error;
+      throw CLIError({
+        code: "IDP_CLIENT_SECRET_ROTATION_UNCERTAIN",
+        message: `Rotating the client secret of IdP client "${qualified}" failed, and the secret may have been replaced anyway.`,
+        details:
+          "If the rotation took effect, logins through the builtin IdP that uses this client fail until its vault holds the new secret.",
+        suggestion:
+          "Run resync-secret to write the client's current secret to the vault. Do not rotate again just to recover.",
+        next: resyncNext,
+        context: { idpNamespace: target.namespaceName, idpClient: target.name },
+        cause: error,
+      });
     }
 
     const base = { idpNamespace: target.namespaceName, name: target.name, clientId, clientSecret };
@@ -129,15 +157,7 @@ export const rotateSecretCommand = defineAppCommand({
             ? "Logins through the builtin IdP that uses this client fail until the vault holds the new secret. The secret printed above is the one this rotation issued; the client's current secret could not be read to confirm it is still valid."
             : "Logins through the builtin IdP that uses this client fail until the vault holds the new secret. The client's current secret is printed above.",
         suggestion: "Run resync-secret to write the current secret to the vault without rotating.",
-        next: {
-          command: "tailor",
-          args: [
-            "idpclient",
-            "resync-secret",
-            qualified,
-            ...recoveryContextArgs({ profile: args.profile, workspaceId }),
-          ],
-        },
+        next: resyncNext,
         context: { idpNamespace: target.namespaceName, idpClient: target.name },
         cause: error,
       });

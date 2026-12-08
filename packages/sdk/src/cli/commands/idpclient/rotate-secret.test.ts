@@ -192,6 +192,33 @@ describe("idpclient rotate-secret command", () => {
     expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
   });
 
+  test("points to resync-secret when the rotation outcome is unknown", async () => {
+    const client = mockContextClient();
+    client.rotateIdPClientSecret.mockRejectedValue(
+      new ConnectError("deadline exceeded", Code.DeadlineExceeded),
+    );
+
+    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({
+      code: "IDP_CLIENT_SECRET_ROTATION_UNCERTAIN",
+      next: { args: expect.arrayContaining(["idpclient", "resync-secret", "my-idp/web"]) },
+    });
+  });
+
+  test("passes through an error that rejected the rotation", async () => {
+    const client = mockContextClient();
+    client.rotateIdPClientSecret.mockRejectedValue(
+      new ConnectError("denied", Code.PermissionDenied),
+    );
+
+    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBeInstanceOf(ConnectError);
+  });
+
   test("reports a client the platform does not find", async () => {
     const client = mockContextClient();
     client.rotateIdPClientSecret.mockRejectedValue(new ConnectError("not found", Code.NotFound));
