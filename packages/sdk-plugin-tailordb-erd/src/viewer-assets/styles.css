@@ -69,8 +69,20 @@ button:hover {
 
 .erd-kind {
   --tc: var(--kind-tailordb);
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 14px;
   white-space: nowrap;
+}
+
+.erd-kind svg {
+  flex: none;
+}
+
+#erd-kind-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .icon-button {

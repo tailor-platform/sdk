@@ -461,6 +461,7 @@ function renderHeader() {
   elements.title.textContent = erdDiff ? "ERD diff" : "ERD";
   elements.kind.hidden = false;
   elements.kindLabel.textContent = `TailorDB · ${schema.namespace}`;
+  elements.kind.title = elements.kindLabel.textContent;
   const counts = `${plural(schema.tables.length, "table")}, ${plural(schema.relations.length, "relation")}`;
   elements.revision.textContent = erdDiff
     ? `${counts} · ${erdDiff.summary.added} added, ${erdDiff.summary.changed} changed, ${erdDiff.summary.removed} removed`
