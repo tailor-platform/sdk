@@ -136,7 +136,7 @@ describe("buildView", () => {
     expect(view.kinds).toEqual([]);
   });
 
-  test("a service defined outside this project says so and is not flagged", () => {
+  test("a service defined outside this project says so and has no findings", () => {
     const view = buildView(
       fixtureGraph({
         nodes: [
@@ -146,11 +146,12 @@ describe("buildView", () => {
     );
     expect(card(view, "tailordb:shared")).toMatchObject({
       meta: "TailorDB · external",
-      flagged: false,
+      undeclared: [],
+      untraced: [],
     });
   });
 
-  test("a card is flagged when it or something inside it has unresolved references", () => {
+  test("a card lists what its code uses undeclared, and the lines the analysis could not follow", () => {
     const view = buildView(
       fixtureGraph({
         nodes: [
@@ -164,7 +165,23 @@ describe("buildView", () => {
             kind: "resolver",
             name: "listOrders",
             parent: "resolverNamespace:orders",
-            unresolved: [{ file: "resolvers/list-orders.ts", line: 3 }],
+            unresolved: [
+              { file: "../shared/lookup.ts", line: 3 },
+              { file: "../shared/lookup.ts", line: 3 },
+            ],
+          },
+          {
+            id: "resolver:orders/getOrder",
+            kind: "resolver",
+            name: "getOrder",
+            parent: "resolverNamespace:orders",
+            unresolved: [{ file: "../shared/lookup.ts", line: 3 }],
+          },
+          {
+            id: "secretVault:payments",
+            kind: "secretVault",
+            name: "payments",
+            attrs: { declared: false },
           },
           {
             id: "secret:payments/api-key",
@@ -176,11 +193,19 @@ describe("buildView", () => {
         ],
       }),
     );
-    expect(card(view, "resolverNamespace:orders").flagged).toBe(true);
-    expect(card(view, "secretVault:payments").flagged).toBe(true);
-    expect(card(view, WORKFLOWS_CARD).flagged).toBe(true);
-    expect(card(view, "tailordb:main").flagged).toBe(false);
-    expect(card(view, EXECUTORS_CARD).flagged).toBe(false);
+    expect(card(view, "resolverNamespace:orders")).toMatchObject({
+      undeclared: [],
+      untraced: [{ source: "shared/lookup.ts:3", functions: 2, reason: "name" }],
+    });
+    expect(card(view, "secretVault:payments")).toMatchObject({
+      undeclared: ["payments/api-key"],
+      untraced: [],
+    });
+    expect(card(view, WORKFLOWS_CARD).untraced).toEqual([
+      expect.objectContaining({ reason: "notAnalyzed", functions: 1 }),
+    ]);
+    expect(card(view, "tailordb:main")).toMatchObject({ undeclared: [], untraced: [] });
+    expect(card(view, EXECUTORS_CARD)).toMatchObject({ undeclared: [], untraced: [] });
   });
 
   test("inside Studio, resolver, executor, workflow and TailorDB cards link to the Data flow", () => {

@@ -234,6 +234,15 @@ a.node:focus-visible {
   text-overflow: ellipsis;
 }
 
+.untraced {
+  align-self: flex-start;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
 .flag {
   display: inline-flex;
   flex: none;
@@ -760,4 +769,68 @@ a.node:focus-visible {
   .view {
     padding: 16px;
   }
+}
+
+.untraced-lines {
+  position: relative;
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.untraced-lines summary {
+  list-style: none;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.untraced-lines summary::-webkit-details-marker {
+  display: none;
+}
+
+.untraced-lines[open] summary {
+  color: var(--foreground);
+}
+
+.untraced-panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(760px, calc(100vw - 64px));
+  max-height: min(480px, 60vh);
+  overflow: auto;
+  padding: 14px 18px 16px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--studio-shadow-raised);
+}
+
+.untraced-panel p {
+  margin: 0 0 12px;
+  color: var(--muted-foreground);
+}
+
+.untraced-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px 24px;
+}
+
+.untraced-panel li {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+
+.untraced-panel .src {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
 }

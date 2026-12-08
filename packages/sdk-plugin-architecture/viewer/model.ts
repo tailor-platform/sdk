@@ -3,11 +3,13 @@ import {
   count,
   edgesOut,
   indexGraph,
-  isFlagged,
+  undeclaredOf,
+  untracedOf,
   KIND_LABELS,
   nodesOfKind,
   runsOnTableChange,
   type GraphIndex,
+  type Untraced,
 } from "./graph";
 import type { AppGraph, GraphNode, NodeKind } from "@tailor-platform/sdk/cli";
 
@@ -30,7 +32,10 @@ export interface CardView {
   kind: CardKind;
   title: string;
   meta: string;
-  flagged: boolean;
+  /** Things the card's code uses that the config does not declare, such as secrets. */
+  undeclared: string[];
+  /** Lines in the card's code whose reference the analysis could not follow. */
+  untraced: Untraced[];
   /** Data flow of the tables the card's functions use, when the host has a Data flow tab. */
   href?: string;
 }
@@ -97,13 +102,17 @@ function serviceMeta(g: GraphIndex, node: GraphNode, kind: CardKind): string {
   }
 }
 
+function findings(nodes: GraphNode[]): Pick<CardView, "undeclared" | "untraced"> {
+  return { undeclared: undeclaredOf(nodes), untraced: untracedOf(nodes) };
+}
+
 function serviceCard(g: GraphIndex, node: GraphNode, kind: CardKind): CardView {
   return {
     id: node.id,
     kind,
     title: node.name,
     meta: serviceMeta(g, node, kind),
-    flagged: isFlagged(node) || childrenOf(g, node.id).some(isFlagged),
+    ...findings([node, ...childrenOf(g, node.id)]),
   };
 }
 
@@ -116,7 +125,7 @@ function executorsCard(g: GraphIndex): CardView | undefined {
     kind: "executor",
     title: "Executors",
     meta: `${executors.length} · ${onTables} on table changes`,
-    flagged: executors.some(isFlagged),
+    ...findings(executors),
   };
 }
 
@@ -129,7 +138,7 @@ function workflowsCard(g: GraphIndex): CardView | undefined {
     kind: "workflow",
     title: "Workflows",
     meta: `${workflows.length} · ${count(jobs.length, "job")}`,
-    flagged: [...workflows, ...jobs].some(isFlagged),
+    ...findings([...workflows, ...jobs]),
   };
 }
 

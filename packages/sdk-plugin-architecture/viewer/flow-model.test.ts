@@ -218,6 +218,23 @@ describe("buildFlowView", () => {
     ]);
   });
 
+  test("lists the lines in functions the analysis could not follow", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        {
+          id: "resolver:orders/listOrders",
+          kind: "resolver",
+          name: "listOrders",
+          parent: "resolverNamespace:orders",
+          unresolved: [{ file: "../shared/by-name.ts", line: 9 }],
+        },
+      ],
+    });
+    expect(buildFlowView(graph, state()).untraced).toEqual([
+      { source: "shared/by-name.ts:9", functions: 1, reason: "name" },
+    ]);
+  });
+
   test("names the writes GraphQL clients can make directly, from the table's own settings", () => {
     expect(
       buildFlowView(fixtureGraph(), state({ table: "main/Order" })).selected?.clientWrites,

@@ -6,7 +6,10 @@ import {
   indexGraph,
   KIND_LABELS,
   nodesOfKind,
+  untracedOf,
+  where,
   type GraphIndex,
+  type Untraced,
 } from "./graph";
 import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./model";
 import type { AppGraph, GraphEdge, GraphNode, NodeKind } from "@tailor-platform/sdk/cli";
@@ -87,6 +90,8 @@ export interface FlowView {
   scope?: { key: string; label: string };
   tables: TableRow[];
   selected?: SelectedTable;
+  /** Lines in functions whose reference the analysis could not follow, so the flow may miss them. */
+  untraced: Untraced[];
 }
 
 const TABLE_PREFIX = "tailordbType:";
@@ -101,15 +106,6 @@ function uniqueFrom(edges: GraphEdge[]): Map<string, GraphEdge> {
   const first = new Map<string, GraphEdge>();
   for (const edge of edges) if (!first.has(edge.from)) first.set(edge.from, edge);
   return first;
-}
-
-function shownPath(file: string): string {
-  return file.replace(/^(?:\.\.?\/)+/, "");
-}
-
-function where(source: NonNullable<GraphEdge["source"]>): string {
-  const file = shownPath(source.file);
-  return source.line === undefined ? file : `${file}:${source.line}`;
 }
 
 function sourceOf(edge: GraphEdge | undefined, node: GraphNode): string | undefined {
@@ -315,6 +311,11 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
   return {
     app: graph.app.name,
     counts: { used: used.length, all: scoped.length },
+    untraced: untracedOf([
+      ...nodesOfKind(g, "resolver"),
+      ...nodesOfKind(g, "executor"),
+      ...nodesOfKind(g, "workflowJob"),
+    ]),
     showAll: state.showAll,
     ...(scope && state.scope !== undefined && { scope: { key: state.scope, label: scope.label } }),
     tables: listed.map((table) => ({

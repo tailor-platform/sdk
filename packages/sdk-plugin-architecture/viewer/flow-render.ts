@@ -124,6 +124,66 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
   );
 }
 
+/**
+ * The lines the analysis could not follow, as a toggle that opens a panel over the page, so
+ * opening it does not push the page down. A click outside or Esc closes it.
+ */
+function untracedLines(view: FlowView): HTMLElement[] {
+  const lines = view.untraced;
+  if (lines.length === 0) return [];
+  const el = h(
+    "details",
+    { class: "untraced-lines" },
+    h(
+      "summary",
+      { "data-focus": "untraced" },
+      `${lines.length} ${lines.length === 1 ? "line" : "lines"} not traced`,
+    ),
+    h(
+      "div",
+      { class: "untraced-panel" },
+      h(
+        "p",
+        {},
+        "The analysis could not tell what these lines use, usually because a table name is held in a variable. Reads and writes on them are not listed.",
+      ),
+      h(
+        "ul",
+        {},
+        ...lines.map((line) =>
+          h(
+            "li",
+            {},
+            h("span", { class: "src" }, line.source),
+            line.reason === "notAnalyzed"
+              ? "Not analyzed"
+              : `Reached from ${line.functions === 1 ? "1 function" : `${line.functions} functions`}`,
+          ),
+        ),
+      ),
+    ),
+  );
+  const doc = el.ownerDocument;
+  const outside = (event: PointerEvent) => {
+    if (event.target instanceof Node && !el.contains(event.target)) el.open = false;
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    el.open = false;
+    el.querySelector("summary")?.focus();
+  };
+  el.addEventListener("toggle", () => {
+    if (el.open) {
+      doc.addEventListener("pointerdown", outside);
+      doc.addEventListener("keydown", escape);
+    } else {
+      doc.removeEventListener("pointerdown", outside);
+      doc.removeEventListener("keydown", escape);
+    }
+  });
+  return [el];
+}
+
 function who(item: FlowItem): HTMLElement {
   return h(
     "div",
@@ -359,6 +419,7 @@ export function renderFlow(
           ),
         ]
       : []),
+    ...untracedLines(view),
   );
   page.body.replaceChildren(
     view.tables.length === 0

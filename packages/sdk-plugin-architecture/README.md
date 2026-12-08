@@ -39,7 +39,7 @@ tailor architecture export -c path/to/tailor.config.ts
 
 The JSON output has a `version`, the `app` it describes, and its `nodes` and `edges`.
 
-The viewer is an overview: one card per service the application deploys (applications, static websites, AI gateways, Auth, IdPs, resolver namespaces, TailorDB services and secret vaults), one card for all executors and one for all workflows, in four columns (Entry & API, Auth, Logic, Data & secrets), with the lines between them. A card with a warning sign holds a function whose references could not all be resolved, a function that was not analyzed, or a secret that is not defined in the config.
+The viewer is an overview: one card per service the application deploys (applications, static websites, AI gateways, Auth, IdPs, resolver namespaces, TailorDB services and secret vaults), one card for all executors and one for all workflows, in four columns (Entry & API, Auth, Logic, Data & secrets), with the lines between them. A card with a warning sign uses something the config does not declare, such as a secret read in code but not defined in the config; hover the sign for the names. A card whose functions have lines the analysis could not follow shows "N lines not traced", counting each line once; hover it for the lines and how many functions reach each. Data flow lists the same lines at the top of the page.
 
 `serve` listens on `127.0.0.1` (`--port`, a free port by default) and re-analyzes the project whenever a file under the directory of `tailor.config.ts` changes (`node_modules`, `.git` and `.tailor` are ignored); the open viewer picks up the result by itself. When the analysis fails, for example because a function does not bundle, the viewer shows the error with the file it comes from, and `Retry` loads it again.
 
@@ -61,10 +61,10 @@ Both tabs show the local definition regardless of the profile selected in the St
 The graph is the **local definition**, read from your `tailor.config.ts` and function code. It is not the deployed state of a workspace: no command of this plugin contacts a workspace.
 
 - Lines declared in the config (which resolvers an application exposes, what triggers an executor, which IdP an auth service uses, and so on) are drawn solid.
-- Lines found in function code are dashed: TailorDB tables read or written through Kysely, secrets read through `secretmanager`, and workflows or jobs started. Only references with a literal table or secret name, or a name held in a constant string variable, are found; a name passed as a parameter or built at run time is recorded on the function as `unresolved` instead, and its card carries a warning sign.
+- Lines found in function code are dashed: TailorDB tables read or written through Kysely, secrets read through `secretmanager`, and workflows or jobs started. Only references with a literal table or secret name, or a name held in a constant string variable, are found; a name passed as a parameter or built at run time is recorded on the function as `unresolved` instead, and its card counts the line as not traced.
 - Table access is recognized by the method name (`selectFrom`, `insertInto`, `updateTable`, ...) and a static table name; the receiver is not checked to be a Kysely client. A method with the same name on another object (`queue.selectFrom("Order")`) is drawn as a table access too.
 - Code in installed dependencies (`node_modules`) is not analyzed; code in the project and in the workspace packages it imports is.
-- Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the Workflows card carries a warning sign.
+- Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the Workflows card counts them as not traced.
 - Direct GraphQL access by clients to TailorDB tables is not shown as lines; the Data flow tab notes when a table allows client writes.
 - A `tailor.config.ts` defined with `defineWorkspace()` or `defineApp()` (Beta) is not supported yet: the commands stop with `CONFIG_KIND_UNSUPPORTED`.
 
