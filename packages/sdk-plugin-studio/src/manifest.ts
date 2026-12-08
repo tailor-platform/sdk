@@ -14,18 +14,31 @@ const moduleManifestSchema = z.looseObject({
   entry: z.string().min(1),
 });
 
+const manifestsSchema = z
+  .array(moduleManifestSchema)
+  .refine(
+    (manifests) => new Set(manifests.map((manifest) => manifest.id)).size === manifests.length,
+    "each tab needs its own id",
+  );
+
 export type UiManifest = z.infer<typeof moduleManifestSchema>;
 
+function isProcess(raw: unknown): boolean {
+  return typeof raw === "object" && raw !== null && "kind" in raw && raw.kind === "process";
+}
+
 /**
- * Validate a plugin's UI manifest.
- * @param raw - Manifest as declared by the plugin
- * @returns The validated manifest
+ * Validate a plugin's UI manifest: one tab, or an array of tabs.
+ * @param raw - `tailorUi` as declared by the plugin
+ * @returns The validated tabs, in declared order
  */
-export function parseUiManifest(raw: unknown): UiManifest {
-  if (typeof raw === "object" && raw !== null && "kind" in raw && raw.kind === "process") {
+export function parseUiManifests(raw: unknown): UiManifest[] {
+  if ((Array.isArray(raw) ? raw : [raw]).some(isProcess)) {
     throw new Error('UI manifest kind "process" is not supported yet; use kind "module".');
   }
-  const result = moduleManifestSchema.safeParse(raw);
+  const result = Array.isArray(raw)
+    ? manifestsSchema.safeParse(raw)
+    : moduleManifestSchema.transform((manifest) => [manifest]).safeParse(raw);
   if (!result.success) {
     throw new Error(
       `Invalid UI manifest: ${result.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`,

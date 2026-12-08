@@ -352,7 +352,13 @@ function shortId(id: string) {
 
 function TabPage({ tab }: { tab: TabInfo }) {
   if (tab.state === "mounted") {
-    return <iframe title={tab.title} src={`/plugins/${tab.id}/`} className="shell-frame" />;
+    return (
+      <iframe
+        title={tab.title}
+        src={`/plugins/${tab.id}/${window.location.hash}`}
+        className="shell-frame"
+      />
+    );
   }
   return (
     <div className="studio-page">

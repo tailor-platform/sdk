@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import * as path from "pathe";
-import { parseUiManifest } from "./manifest";
+import { parseUiManifests } from "./manifest";
 import type { Tab, UiHandler } from "./shell-handler";
 
 export interface TabSpec {
@@ -32,7 +32,8 @@ function resolvePackageDir(packageName: string, projectDir: string): string | un
 
 /**
  * Work out what a tab shows: the plugin's UI, a note that this version has no
- * UI yet, or how to install the plugin.
+ * UI for the tab yet, or how to install the plugin. A plugin may declare several
+ * tabs; the one whose id matches the spec is mounted.
  * @param spec - Tab id, title and the npm package that provides it
  * @param projectDir - Project directory the package is resolved from
  * @returns The tab, ready for the shell
@@ -51,10 +52,8 @@ export async function discoverTab(spec: TabSpec, projectDir: string): Promise<Ta
   };
   if (packageJson.tailorUi === undefined) return { id, title, state: "no-ui-support" };
 
-  const manifest = parseUiManifest(packageJson.tailorUi);
-  if (manifest.id !== id) {
-    throw new Error(`${packageName} declares UI id "${manifest.id}", expected "${id}".`);
-  }
+  const manifest = parseUiManifests(packageJson.tailorUi).find((candidate) => candidate.id === id);
+  if (manifest === undefined) return { id, title, state: "no-ui-support" };
   const entry = pathToFileURL(path.resolve(packageDir, manifest.entry)).href;
   const handler = ((await import(entry)) as { default?: unknown }).default;
   if (typeof handler !== "function") {

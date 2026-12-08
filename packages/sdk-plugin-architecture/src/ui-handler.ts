@@ -1,8 +1,9 @@
-import { renderViewerHtml, type ViewerAssets } from "./viewer";
+import { renderViewerHtml, type ViewerAssets, type ViewerOptions } from "./viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
-const STUDIO_MOUNT = /plugins\/architecture\/$/;
+const STUDIO_MOUNT = /plugins\/[^/]+\/$/;
 const ERD_TAB_ID = "tailordb-erd";
+const DATA_FLOW_TAB_ID = "data-flow";
 
 export type UiHandler = (request: Request, context: { basePath: string }) => Promise<Response>;
 
@@ -20,11 +21,16 @@ export interface ArchitectureUiOptions {
 
 const NO_CACHE = { "cache-control": "no-cache" };
 
+/** The screens the viewer can show: the overview, or the data flow of one table at a time. */
+export type ArchitectureView = "architecture" | "dataFlow";
+
 // Studio serves a tab at `/<id>` and its UI at `/plugins/<id>/`.
-function erdHrefOf(basePath: string): string | undefined {
-  return STUDIO_MOUNT.test(basePath)
-    ? `${basePath.replace(STUDIO_MOUNT, "")}${ERD_TAB_ID}`
-    : undefined;
+function viewerOptions(view: ArchitectureView, basePath: string): ViewerOptions {
+  if (!STUDIO_MOUNT.test(basePath)) return {};
+  const studioRoot = basePath.replace(STUDIO_MOUNT, "");
+  return view === "dataFlow"
+    ? { view, erdHref: `${studioRoot}${ERD_TAB_ID}` }
+    : { dataFlowHref: `${studioRoot}${DATA_FLOW_TAB_ID}` };
 }
 
 function errorResponse(error: unknown): Response {
@@ -68,16 +74,19 @@ async function untilTurnOrAbort(turn: Promise<void>, signal: AbortSignal): Promi
 }
 
 /**
- * Create the handler that `tailor studio` mounts as the Architecture tab, and that
- * `tailor architecture serve` serves at `/`. `/` answers at once with the viewer, which
- * then asks `/graph.json` for the analysis of the local definition; the Studio profile
- * selection is not used. Under Studio, a type links to its ERD tab. Analyses run one at a
- * time: a request waits until the previous analysis has settled, and leaves the queue
- * without analyzing when it is aborted while waiting.
+ * Create the handlers that `tailor studio` mounts as the Architecture and Data flow tabs; the
+ * Architecture one is also what `tailor architecture serve` serves at `/`. `/` answers at
+ * once with the viewer, which then asks `/graph.json` for the analysis of the local
+ * definition; the Studio profile selection is not used. Both handlers share one analysis.
+ * Under Studio, the overview links to the Data flow tab and the Data flow tab to the ERD
+ * tab. Analyses run one at a time: a request waits until the previous analysis has
+ * settled, and leaves the queue without analyzing when it is aborted while waiting.
  * @param options - Analysis and viewer assets, replaceable for tests
- * @returns A Web-standard request handler
+ * @returns A Web-standard request handler for each view
  */
-export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiHandler {
+export function createArchitectureUiHandlers(
+  options: ArchitectureUiOptions,
+): Record<ArchitectureView, UiHandler> {
   let previousAnalysis: Promise<void> = Promise.resolve();
   let latest: Promise<AppGraph> | undefined;
 
@@ -123,38 +132,50 @@ export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiH
 
   if (options.analyzeOnStart) void remember(analyzeInTurn());
 
-  return async (request, { basePath }) => {
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
-    }
-    const { pathname, searchParams } = new URL(request.url);
-    if (pathname !== "/" && pathname !== "/graph.json") {
-      return new Response("Not Found", { status: 404 });
-    }
-
-    if (pathname === "/") {
-      const headers = { ...NO_CACHE, "content-type": "text/html; charset=utf-8" };
-      if (request.method === "HEAD") return new Response(null, { status: 200, headers });
-      const erdHref = erdHrefOf(basePath);
-      const html = renderViewerHtml(undefined, options.assets, erdHref ? { erdHref } : {});
-      return new Response(html, { status: 200, headers });
-    }
-
-    if (request.method === "HEAD") {
-      return new Response(null, {
-        status: 200,
-        headers: { ...NO_CACHE, "content-type": "application/json" },
-      });
-    }
-    try {
-      if (options.analyzeOnStart && searchParams.get("fresh") !== "1") {
-        return Response.json(await sharedAnalysis(request.signal), { headers: NO_CACHE });
+  const handlerFor =
+    (view: ArchitectureView): UiHandler =>
+    async (request, { basePath }) => {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
       }
-      const analysis = analyzeInTurn(request.signal);
-      if (options.analyzeOnStart) void remember(analysis);
-      return Response.json(await analysis, { headers: NO_CACHE });
-    } catch (error) {
-      return errorResponse(error);
-    }
-  };
+      const { pathname, searchParams } = new URL(request.url);
+      if (pathname !== "/" && pathname !== "/graph.json") {
+        return new Response("Not Found", { status: 404 });
+      }
+
+      if (pathname === "/") {
+        const headers = { ...NO_CACHE, "content-type": "text/html; charset=utf-8" };
+        if (request.method === "HEAD") return new Response(null, { status: 200, headers });
+        const html = renderViewerHtml(undefined, options.assets, viewerOptions(view, basePath));
+        return new Response(html, { status: 200, headers });
+      }
+
+      if (request.method === "HEAD") {
+        return new Response(null, {
+          status: 200,
+          headers: { ...NO_CACHE, "content-type": "application/json" },
+        });
+      }
+      try {
+        if (options.analyzeOnStart && searchParams.get("fresh") !== "1") {
+          return Response.json(await sharedAnalysis(request.signal), { headers: NO_CACHE });
+        }
+        const analysis = analyzeInTurn(request.signal);
+        if (options.analyzeOnStart) void remember(analysis);
+        return Response.json(await analysis, { headers: NO_CACHE });
+      } catch (error) {
+        return errorResponse(error);
+      }
+    };
+
+  return { architecture: handlerFor("architecture"), dataFlow: handlerFor("dataFlow") };
+}
+
+/**
+ * Create the Architecture handler alone; see {@link createArchitectureUiHandlers}.
+ * @param options - Analysis and viewer assets, replaceable for tests
+ * @returns A Web-standard request handler for the overview
+ */
+export function createArchitectureUiHandler(options: ArchitectureUiOptions): UiHandler {
+  return createArchitectureUiHandlers(options).architecture;
 }

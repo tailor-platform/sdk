@@ -27,6 +27,11 @@ export const DEFAULT_TABS: readonly TabSpec[] = [
     title: "Architecture",
     packageName: "@tailor-platform/sdk-plugin-architecture",
   },
+  {
+    id: "data-flow",
+    title: "Data flow",
+    packageName: "@tailor-platform/sdk-plugin-architecture",
+  },
   { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
 ];
 

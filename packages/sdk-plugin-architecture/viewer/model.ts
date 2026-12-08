@@ -31,6 +31,8 @@ export interface CardView {
   title: string;
   meta: string;
   flagged: boolean;
+  /** Data flow of the tables the card's functions use, when the host has a Data flow tab. */
+  href?: string;
 }
 export interface EdgeView {
   from: string;
@@ -62,6 +64,13 @@ const GROUP_CARD: Partial<Record<NodeKind, string>> = {
   workflow: WORKFLOWS_CARD,
   workflowJob: WORKFLOWS_CARD,
 };
+
+const FLOW_CARD_KINDS = new Set<CardKind>([
+  "resolverNamespace",
+  "executor",
+  "workflow",
+  "tailordb",
+]);
 
 const SERVICE_KINDS = new Set<NodeKind>(
   COLUMNS.flatMap((column) => column.kinds).filter((kind) => GROUP_CARD[kind] === undefined),
@@ -161,17 +170,25 @@ function edgeViews(g: GraphIndex, cards: ReadonlySet<string>): EdgeView[] {
   return [...merged.values()];
 }
 
+function withFlowLink(card: CardView, dataFlowHref: string | undefined): CardView {
+  if (dataFlowHref === undefined || !FLOW_CARD_KINDS.has(card.kind)) return card;
+  return { ...card, href: `${dataFlowHref}#${new URLSearchParams({ scope: card.id }).toString()}` };
+}
+
 /**
  * Derive the architecture overview from a graph: one card per service, executors and
  * workflows as one card each, and the lines between them.
  * @param graph - Application graph
+ * @param dataFlowHref - Data flow tab that resolver, executor, workflow and TailorDB cards link to
  * @returns The view to render
  */
-export function buildView(graph: AppGraph): View {
+export function buildView(graph: AppGraph, dataFlowHref?: string): View {
   const g = indexGraph(graph);
   const columns = COLUMNS.map(({ title, kinds }) => ({
     title,
-    cards: kinds.flatMap((kind) => cardsOf(g, kind)),
+    cards: kinds
+      .flatMap((kind) => cardsOf(g, kind))
+      .map((card) => withFlowLink(card, dataFlowHref)),
   }));
   const cards = columns.flatMap((column) => column.cards);
   return {

@@ -1,6 +1,6 @@
 # @tailor-platform/sdk-plugin-architecture
 
-Tailor CLI plugin that provides the `tailor architecture` commands: export or serve the architecture of your application, meaning its resources and how they use each other, as JSON or as an HTML viewer. It also adds an Architecture tab to `tailor studio`.
+Tailor CLI plugin that provides the `tailor architecture` commands: export or serve the architecture of your application, meaning its resources and how they use each other, as JSON or as an HTML viewer. It also adds the Architecture and Data flow tabs to `tailor studio`.
 
 > [!NOTE]
 > This package is a **CLI plugin**: it ships an external `tailor-architecture` executable that the Tailor CLI dispatches to when you run `tailor architecture`.
@@ -45,7 +45,16 @@ The viewer is an overview: one card per service the application deploys (applica
 
 In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Analyze again` (the button at the top right). If the analysis at start fails, the tab analyzes again when you open it.
 
-The tab shows the local definition regardless of the profile selected in the Studio header.
+In `tailor studio`, the resolver, executor, workflow and TailorDB cards link to the Data flow tab, which lists the tables they use. The Data flow tab shows one table at a time:
+
+- on the left, the functions that write it and read it (with the file and line where the access was found) and the Auth service that uses it as its user profile;
+- in the middle, the table, with a link to it in the ERD tab;
+- on the right, the executors that run when it changes, grouped by event (create, update, delete), each with what it writes or starts in turn;
+- above them, a notice when GraphQL clients can create, update or delete the table directly, since those writes run the same executors.
+
+The list of tables shows how many functions write (`W`) and read (`R`) each one and how many executors it runs, and lists only the tables code uses until you choose `All`. The selected table, the filter and the card you came from are kept in the URL, so the page can be bookmarked or reloaded.
+
+Both tabs show the local definition regardless of the profile selected in the Studio header, and share one analysis.
 
 ## What the graph shows
 
@@ -56,7 +65,7 @@ The graph is the **local definition**, read from your `tailor.config.ts` and fun
 - Table access is recognized by the method name (`selectFrom`, `insertInto`, `updateTable`, ...) and a static table name; the receiver is not checked to be a Kysely client. A method with the same name on another object (`queue.selectFrom("Order")`) is drawn as a table access too.
 - Code in installed dependencies (`node_modules`) is not analyzed; code in the project and in the workspace packages it imports is.
 - Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the Workflows card carries a warning sign.
-- Direct GraphQL access by clients to TailorDB tables is not shown.
+- Direct GraphQL access by clients to TailorDB tables is not shown as lines; the Data flow tab notes when a table allows client writes.
 - A `tailor.config.ts` defined with `defineWorkspace()` or `defineApp()` (Beta) is not supported yet: the commands stop with `CONFIG_KIND_UNSUPPORTED`.
 
 Run `tailor architecture <command> --help` for the full option reference.

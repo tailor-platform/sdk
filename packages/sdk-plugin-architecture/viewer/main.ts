@@ -1,6 +1,10 @@
-import { GRAPH_ELEMENT_ID } from "./embedded-ids";
+import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "./embedded-ids";
+import { buildFlowView, flowHash, parseFlowHash } from "./flow-model";
+import { DATA_FLOW_PAGE, renderFlow } from "./flow-render";
 import { buildView } from "./model";
-import { render, renderStatus, type Handlers } from "./render";
+import { renderStatus, type Handlers } from "./page";
+import { ARCHITECTURE_PAGE, render } from "./render";
+import type { ViewerOptions } from "../src/viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
 const POLL_INTERVAL_MS = 1500;
@@ -28,22 +32,27 @@ function messageOf(error: unknown): string {
 const root = document.getElementById("app") ?? document.body;
 let graph: AppGraph | undefined;
 let embeddedError: string | undefined;
+let options: ViewerOptions = {};
 try {
   graph = embedded<AppGraph>(GRAPH_ELEMENT_ID);
+  options = embedded<ViewerOptions>(OPTIONS_ELEMENT_ID) ?? {};
 } catch (error) {
   embeddedError = `The architecture graph embedded in this page is not valid: ${messageOf(error)}`;
 }
+const dataFlow = options.view === "dataFlow";
+const spec = dataFlow ? DATA_FLOW_PAGE : ARCHITECTURE_PAGE;
+if (dataFlow) document.title = DATA_FLOW_PAGE.title;
 const fetched = graph === undefined && embeddedError === undefined;
 let shown: string | undefined;
 
 function showError(message: string): void {
   shown = `error:${message}`;
-  renderStatus(root, {
+  renderStatus(root, spec, {
     kind: "error",
     message,
     ...(fetched && {
       retry: () => {
-        renderStatus(root, { kind: "loading" });
+        renderStatus(root, spec, { kind: "loading" });
         void load(true);
       },
     }),
@@ -53,7 +62,20 @@ function showError(message: string): void {
 function show(): void {
   if (!graph) return;
   try {
-    render(root, buildView(graph), handlers);
+    if (dataFlow) {
+      const state = parseFlowHash(location.hash);
+      renderFlow(
+        root,
+        buildFlowView(graph, {
+          ...state,
+          ...(options.erdHref !== undefined && { erdHref: options.erdHref }),
+        }),
+        state,
+        flowHandlers,
+      );
+    } else {
+      render(root, buildView(graph, options.dataFlowHref), handlers);
+    }
   } catch (error) {
     showError(`The architecture graph could not be displayed: ${messageOf(error)}`);
   }
@@ -84,13 +106,21 @@ async function poll(): Promise<void> {
 }
 
 const handlers: Handlers = fetched ? { refresh: () => void load(true) } : {};
+const flowHandlers = {
+  ...handlers,
+  navigate: (hash: Parameters<typeof flowHash>[0]) => {
+    location.hash = flowHash(hash);
+  },
+};
+
+if (dataFlow) addEventListener("hashchange", show);
 
 if (embeddedError !== undefined) {
   showError(embeddedError);
 } else if (graph) {
   show();
 } else {
-  renderStatus(root, { kind: "loading" });
+  renderStatus(root, spec, { kind: "loading" });
   await load();
   if (new URLSearchParams(location.search).get("watch") === "1") {
     setTimeout(() => void poll(), POLL_INTERVAL_MS);

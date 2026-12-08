@@ -182,4 +182,25 @@ describe("buildView", () => {
     expect(card(view, "tailordb:main").flagged).toBe(false);
     expect(card(view, EXECUTORS_CARD).flagged).toBe(false);
   });
+
+  test("inside Studio, resolver, executor, workflow and TailorDB cards link to the Data flow", () => {
+    const view = buildView(fixtureGraph({ nodes: workflowNodes }), "/data-flow");
+    const hrefs = Object.fromEntries(
+      view.columns.flatMap((column) => column.cards.map((c) => [c.id, c.href])),
+    );
+    expect(hrefs).toEqual({
+      "application:shop": undefined,
+      "auth:main-auth": undefined,
+      "resolverNamespace:orders": "/data-flow#scope=resolverNamespace%3Aorders",
+      [EXECUTORS_CARD]: "/data-flow#scope=executors",
+      [WORKFLOWS_CARD]: "/data-flow#scope=workflows",
+      "tailordb:main": "/data-flow#scope=tailordb%3Amain",
+      "secretVault:payments": undefined,
+    });
+    expect(
+      buildView(fixtureGraph())
+        .columns.flatMap((column) => column.cards)
+        .every((c) => c.href === undefined),
+    ).toBe(true);
+  });
 });

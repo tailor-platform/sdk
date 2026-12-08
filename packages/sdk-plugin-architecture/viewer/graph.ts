@@ -79,6 +79,14 @@ export function edgesOut(
   return (g.outgoing.get(id) ?? []).filter((edge) => relations.includes(edge.relation));
 }
 
+export function edgesIn(
+  g: GraphIndex,
+  id: string,
+  ...relations: GraphEdge["relation"][]
+): GraphEdge[] {
+  return (g.incoming.get(id) ?? []).filter((edge) => relations.includes(edge.relation));
+}
+
 export function isFlagged(node: GraphNode): boolean {
   return (
     (node.unresolved?.length ?? 0) > 0 ||

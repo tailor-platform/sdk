@@ -1,0 +1,150 @@
+import { RotateCw } from "lucide-static";
+import { h, onClick } from "./dom";
+
+export interface Handlers {
+  /** Re-analyze the project. Omitted when the graph is embedded in the page, which hides the button. */
+  refresh?(): void;
+}
+
+export type Status =
+  | { kind: "loading" }
+  | {
+      kind: "error";
+      message: string;
+      /** Load the graph again. Omitted when there is nothing to fetch, which hides `Retry`. */
+      retry?: () => void;
+    };
+
+/** The page around a screen: a header with the title, its tools and re-analyze, a band and a body. */
+export interface Page {
+  tools: HTMLElement;
+  refresh: HTMLButtonElement;
+  band: HTMLElement;
+  body: HTMLElement;
+  handlers?: Handlers;
+  observer?: ResizeObserver;
+}
+
+export interface PageSpec {
+  title: string;
+  /** Label of the band under the header, such as a legend. */
+  band: string;
+}
+
+const REFRESH_LABEL = "Analyze again";
+
+const pages = new WeakMap<HTMLElement, Page>();
+
+function refreshButton(page: () => Page): HTMLButtonElement {
+  const button = h("button", {
+    class: "studio-button icon-button refresh",
+    type: "button",
+    "aria-label": REFRESH_LABEL,
+    title: REFRESH_LABEL,
+    hidden: "",
+  });
+  button.innerHTML = RotateCw.trim();
+  button.querySelector("svg")?.setAttribute("aria-hidden", "true");
+  return onClick(button, () => {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    page().handlers?.refresh?.();
+  });
+}
+
+/**
+ * The page rendered into `root`, built on first use and kept so focus survives updates.
+ * @param root - Element the screen is rendered into
+ * @param spec - Title and band label
+ * @returns The page
+ */
+export function pageOf(root: HTMLElement, spec: PageSpec): Page {
+  const existing = pages.get(root);
+  if (existing) return existing;
+  const page: Page = {
+    tools: h("div", { class: "tools" }),
+    refresh: refreshButton(() => page),
+    band: h("div", { class: "band", role: "group", "aria-label": spec.band }),
+    body: h("div", { class: "view" }),
+  };
+  root.replaceChildren(
+    h(
+      "div",
+      { class: "shell" },
+      h(
+        "header",
+        { class: "ctx studio-page-header" },
+        h(
+          "div",
+          { class: "studio-page-heading" },
+          h(
+            "div",
+            { class: "studio-page-title-row" },
+            h("h1", { class: "studio-page-title" }, spec.title),
+            h(
+              "span",
+              {
+                class: "studio-pill",
+                title: "Read from tailor.config.ts and your code, not from a deployed workspace",
+              },
+              "Local definition",
+            ),
+          ),
+        ),
+        h("span", { class: "studio-spacer" }),
+        page.tools,
+        page.refresh,
+      ),
+      page.band,
+      page.body,
+    ),
+  );
+  pages.set(root, page);
+  return page;
+}
+
+/**
+ * Show the page ready for a new graph: re-analyze enabled when the host can re-analyze.
+ * @param page - Page from {@link pageOf}
+ * @param handlers - Callbacks for user interaction
+ */
+export function resetPage(page: Page, handlers: Handlers | undefined): void {
+  page.handlers = handlers;
+  page.refresh.hidden = handlers?.refresh === undefined;
+  page.refresh.disabled = false;
+  page.refresh.removeAttribute("aria-busy");
+}
+
+function retryButton(retry: () => void): HTMLButtonElement {
+  const button = h("button", { class: "studio-button", type: "button" }, "Retry");
+  return onClick(button, () => {
+    button.disabled = true;
+    button.textContent = "Retrying…";
+    retry();
+  });
+}
+
+/**
+ * Render the loading or error state: the header, with a message in place of the screen.
+ * @param root - Element the screen is rendered into
+ * @param spec - Title and band label of the screen
+ * @param status - Loading, or an error with its (possibly multi-line) message and a way to retry
+ */
+export function renderStatus(root: HTMLElement, spec: PageSpec, status: Status): void {
+  const page = pageOf(root, spec);
+  resetPage(page, undefined);
+  page.observer?.disconnect();
+  page.tools.replaceChildren();
+  page.band.replaceChildren();
+  page.body.replaceChildren(
+    status.kind === "loading"
+      ? h("div", { class: "status", role: "status" }, h("p", {}, "Analyzing the project…"))
+      : h(
+          "div",
+          { class: "status", role: "alert" },
+          h("h2", {}, "Could not analyze the project"),
+          h("pre", {}, status.message),
+          status.retry && retryButton(status.retry),
+        ),
+  );
+}

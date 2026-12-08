@@ -1,0 +1,294 @@
+import { describe, expect, test } from "vitest";
+import {
+  buildFlowView,
+  flowHash,
+  parseFlowHash,
+  tableKey,
+  usageSummary,
+  type FlowState,
+} from "./flow-model";
+import { EXECUTORS_CARD, WORKFLOWS_CARD } from "./model";
+import { fixtureGraph } from "./model.fixture";
+import type { GraphEdge, GraphNode } from "@tailor-platform/sdk/cli";
+
+const state = (patch: Partial<FlowState> = {}): FlowState => ({ showAll: false, ...patch });
+
+const unusedTable: GraphNode = {
+  id: "tailordbType:main/Archive",
+  kind: "tailordbType",
+  name: "Archive",
+  parent: "tailordb:main",
+};
+
+describe("buildFlowView", () => {
+  test("lists the tables code uses by default, and every table with showAll", () => {
+    const graph = fixtureGraph({ nodes: [unusedTable] });
+    const used = buildFlowView(graph, state());
+    expect(used.counts).toEqual({ used: 3, all: 4 });
+    expect(used.tables.map((row) => row.name)).toEqual(["AuditLog", "Customer", "Order"]);
+    const all = buildFlowView(graph, state({ showAll: true }));
+    expect(all.tables.map((row) => row.name)).toEqual(["AuditLog", "Customer", "Order", "Archive"]);
+  });
+
+  test("each row counts its writers, readers and executors", () => {
+    const view = buildFlowView(fixtureGraph(), state());
+    expect(view.tables.find((row) => row.name === "Order")).toEqual({
+      key: "main/Order",
+      name: "Order",
+      namespace: "main",
+      writers: 1,
+      readers: 2,
+      triggers: 1,
+      selected: false,
+    });
+    expect(usageSummary(view.tables[2]!)).toBe("1 write · 2 reads · 1 on change");
+    expect(usageSummary({ ...view.tables[2]!, writers: 0, readers: 0, triggers: 0 })).toBe(
+      "Not used by code",
+    );
+  });
+
+  test("selects the requested table, or the first one listed", () => {
+    expect(buildFlowView(fixtureGraph(), state()).selected?.name).toBe("AuditLog");
+    expect(buildFlowView(fixtureGraph(), state({ table: "main/Order" })).selected?.name).toBe(
+      "Order",
+    );
+    expect(buildFlowView(fixtureGraph(), state({ table: "main/Gone" })).selected?.name).toBe(
+      "AuditLog",
+    );
+  });
+
+  test("shows what writes and reads a table, and what runs when it changes, one step further", () => {
+    const { selected } = buildFlowView(fixtureGraph(), state({ table: "main/Order" }));
+    expect(selected?.uses).toEqual([
+      {
+        relation: "write",
+        items: [
+          {
+            id: "resolver:orders/createOrder",
+            kind: "resolver",
+            name: "createOrder",
+            label: "Resolver",
+            source: "resolvers/create-order.ts",
+            next: [],
+          },
+        ],
+      },
+      {
+        relation: "read",
+        items: [
+          {
+            id: "resolver:orders/createOrder",
+            kind: "resolver",
+            name: "createOrder",
+            label: "Resolver",
+            source: "resolvers/create-order.ts",
+            next: [],
+          },
+        ],
+      },
+      {
+        relation: "read",
+        items: [
+          {
+            id: "resolver:orders/listOrders",
+            kind: "resolver",
+            name: "listOrders",
+            label: "Resolver",
+            source: "resolvers/list-orders.ts",
+            next: [],
+          },
+        ],
+      },
+    ]);
+    expect(selected?.effects).toEqual([
+      {
+        events: ["create"],
+        item: {
+          id: "executor:order-audit",
+          kind: "executor",
+          name: "order-audit",
+          label: "Executor · function",
+          source: "executors/order-audit.ts",
+          next: [
+            { verb: "writes", kind: "tailordbType", name: "AuditLog", table: "main/AuditLog" },
+          ],
+        },
+      },
+    ]);
+  });
+
+  test("the line an edge was found on wins over the function's file", () => {
+    const graph = fixtureGraph({
+      edges: [
+        {
+          from: "resolver:orders/getCustomer",
+          to: "tailordbType:main/AuditLog",
+          relation: "read",
+          origin: "code",
+          source: { file: "resolvers/audit.ts", line: 12 },
+        },
+      ],
+    });
+    const { selected } = buildFlowView(graph, state({ table: "main/AuditLog" }));
+    expect(selected?.uses.find((use) => use.relation === "read")?.items[0]?.source).toBe(
+      "resolvers/audit.ts:12",
+    );
+  });
+
+  test("lists the auth service that uses a table as its user profile", () => {
+    const { selected } = buildFlowView(fixtureGraph(), state({ table: "main/Customer" }));
+    expect(selected?.uses.map((use) => use.relation)).toEqual(["read", "read", "userProfile"]);
+    expect(selected?.uses.at(-1)?.items).toEqual([
+      {
+        id: "auth:main-auth",
+        kind: "auth",
+        name: "main-auth",
+        label: "Auth",
+        next: [],
+      },
+    ]);
+  });
+
+  test("puts functions that touch a table on one shared line together, counted once", () => {
+    const helper = { file: "../../modules/audit/register.ts", line: 83 };
+    const write = (from: string): GraphEdge => ({
+      from,
+      to: "tailordbType:main/AuditLog",
+      relation: "write",
+      origin: "code",
+      source: helper,
+    });
+    const graph = fixtureGraph({
+      edges: [write("resolver:orders/listOrders"), write("resolver:orders/getCustomer")],
+    });
+    const view = buildFlowView(graph, state({ table: "main/AuditLog" }));
+    const shared = view.selected?.uses.find((use) => use.items.length > 1);
+    expect(shared?.source).toBe("modules/audit/register.ts:83");
+    expect(shared?.items.map((item) => [item.name, item.source])).toEqual([
+      ["getCustomer", "resolvers/get-customer.ts"],
+      ["listOrders", "resolvers/list-orders.ts"],
+    ]);
+    expect(view.tables.find((row) => row.name === "AuditLog")?.writers).toBe(
+      view.selected?.uses.filter((use) => use.relation === "write").length ?? 0,
+    );
+  });
+
+  test("lists each executor once with its events, those without events last", () => {
+    const executors: GraphNode[] = [
+      {
+        id: "executor:order-sync",
+        kind: "executor",
+        name: "order-sync",
+        attrs: {
+          trigger: "record",
+          triggerDetail: "tailordb.type_record.updated,tailordb.type_record.deleted",
+          operation: "workflow",
+        },
+      },
+      {
+        id: "executor:order-any",
+        kind: "executor",
+        name: "order-any",
+        attrs: { trigger: "record" },
+      },
+      { id: "workflow:sync", kind: "workflow", name: "sync" },
+    ];
+    const edge = (from: string, to: string, relation: GraphEdge["relation"]): GraphEdge => ({
+      from,
+      to,
+      relation,
+      origin: "config",
+    });
+    const graph = fixtureGraph({
+      nodes: executors,
+      edges: [
+        edge("executor:order-sync", "tailordbType:main/Order", "trigger"),
+        edge("executor:order-sync", "workflow:sync", "invoke"),
+        edge("executor:order-any", "tailordbType:main/Order", "trigger"),
+      ],
+    });
+    const { selected } = buildFlowView(graph, state({ table: "main/Order" }));
+    expect(selected?.effects.map((effect) => [effect.item.name, effect.events])).toEqual([
+      ["order-audit", ["create"]],
+      ["order-sync", ["update", "delete"]],
+      ["order-any", []],
+    ]);
+    expect(selected?.effects[1]?.item.next).toEqual([
+      { verb: "starts", kind: "workflow", name: "sync" },
+    ]);
+  });
+
+  test("names the writes GraphQL clients can make directly, from the table's own settings", () => {
+    expect(
+      buildFlowView(fixtureGraph(), state({ table: "main/Order" })).selected?.clientWrites,
+    ).toEqual(["create", "update", "delete"]);
+    const readOnly = fixtureGraph({
+      nodes: [
+        {
+          id: "tailordbType:main/Order",
+          kind: "tailordbType",
+          name: "Order",
+          parent: "tailordb:main",
+          attrs: { gqlOperations: "read" },
+        },
+      ],
+    });
+    expect(
+      buildFlowView(readOnly, state({ table: "main/Order" })).selected?.clientWrites,
+    ).toBeUndefined();
+  });
+
+  test("links the table to the ERD when the host has one", () => {
+    expect(buildFlowView(fixtureGraph(), state()).selected?.erdHref).toBeUndefined();
+    expect(
+      buildFlowView(fixtureGraph(), state({ table: "main/Order", erdHref: "/tailordb-erd" }))
+        .selected?.erdHref,
+    ).toBe("/tailordb-erd#table=Order");
+  });
+
+  test.each([
+    ["tailordb:main", "Tables in main", ["AuditLog", "Customer", "Order"]],
+    ["resolverNamespace:orders", "Tables orders resolvers use", ["Customer", "Order"]],
+    [EXECUTORS_CARD, "Tables executors use", ["AuditLog", "Order"]],
+    [WORKFLOWS_CARD, "Tables workflow jobs use", []],
+  ])("narrows the list to the tables %s uses", (scope, label, names) => {
+    const view = buildFlowView(fixtureGraph(), state({ scope }));
+    expect(view.scope).toEqual({ key: scope, label });
+    expect(view.tables.map((row) => row.name)).toEqual(names);
+  });
+
+  test("an unknown scope lists every table", () => {
+    const view = buildFlowView(fixtureGraph(), state({ scope: "nothing" }));
+    expect(view.scope).toBeUndefined();
+    expect(view.tables).toHaveLength(3);
+  });
+
+  test("a graph without tables selects nothing", () => {
+    const view = buildFlowView({ version: 1, app: { name: "x" }, nodes: [], edges: [] }, state());
+    expect(view.tables).toEqual([]);
+    expect(view.selected).toBeUndefined();
+  });
+});
+
+describe("tableKey", () => {
+  test("drops the kind prefix", () => {
+    expect(tableKey("tailordbType:main/Order")).toBe("main/Order");
+  });
+});
+
+describe("flow hash", () => {
+  test("round-trips the table, the scope and the filter", () => {
+    const hash = flowHash({ table: "main/Order", scope: "tailordb:main", showAll: true });
+    expect(hash).toBe("#table=main%2FOrder&scope=tailordb%3Amain&all=1");
+    expect(parseFlowHash(hash)).toEqual({
+      table: "main/Order",
+      scope: "tailordb:main",
+      showAll: true,
+    });
+  });
+
+  test("the default state is an empty hash", () => {
+    expect(flowHash({ showAll: false })).toBe("");
+    expect(parseFlowHash("")).toEqual({ showAll: false });
+  });
+});

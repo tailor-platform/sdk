@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { createArchitectureUiHandler } from "./ui-handler";
+import { createArchitectureUiHandler, createArchitectureUiHandlers } from "./ui-handler";
 import { extractViewerOptions } from "./viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
@@ -33,14 +33,38 @@ describe("createArchitectureUiHandler", () => {
     expect(ran).toBe(false);
   });
 
-  test("the shell links types to the ERD tab of the same Studio", async () => {
+  test("the overview links its cards to the Data flow tab of the same Studio", async () => {
     const html = await (await handler(new Request("http://x/"), ctx)).text();
-    expect(extractViewerOptions(html)).toEqual({ erdHref: "/tailordb-erd" });
+    expect(extractViewerOptions(html)).toEqual({ dataFlowHref: "/data-flow" });
   });
 
-  test("outside Studio the shell has no ERD link", async () => {
+  test("the Data flow tab shows the data flow and links tables to the ERD tab", async () => {
+    const { dataFlow } = createArchitectureUiHandlers({ analyze: async () => graph, assets });
+    const html = await (
+      await dataFlow(new Request("http://x/"), { ...ctx, basePath: "/plugins/data-flow/" })
+    ).text();
+    expect(extractViewerOptions(html)).toEqual({ view: "dataFlow", erdHref: "/tailordb-erd" });
+  });
+
+  test("outside Studio the overview has no links", async () => {
     const html = await (await handler(new Request("http://x/"), { basePath: "/" })).text();
     expect(extractViewerOptions(html)).toBeUndefined();
+  });
+
+  test("both views answer graph.json from one analysis", async () => {
+    let calls = 0;
+    const views = createArchitectureUiHandlers({
+      analyze: async () => {
+        calls += 1;
+        return graph;
+      },
+      assets,
+      analyzeOnStart: true,
+    });
+    for (const h of [views.architecture, views.dataFlow]) {
+      expect(await (await h(new Request("http://x/graph.json"), ctx)).json()).toEqual(graph);
+    }
+    expect(calls).toBe(1);
   });
 
   test("GET /graph.json returns the graph", async () => {

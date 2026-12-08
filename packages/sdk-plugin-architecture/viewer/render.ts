@@ -1,120 +1,30 @@
-import { RotateCw } from "lucide-static";
-import { flag, h, icon, lineSample, onClick } from "./dom";
+import { flag, h, icon, lineSample } from "./dom";
 import { drawEdges, edgeLayer, type CardAnchor } from "./edges";
 import { KIND_STYLE } from "./icons";
+import { pageOf, resetPage, type Handlers, type Page, type PageSpec } from "./page";
 import type { CardView, View } from "./model";
 
-export interface Handlers {
-  /** Re-analyze the project. Omitted when the graph is embedded in the page, which hides the button. */
-  refresh?(): void;
-}
+export const ARCHITECTURE_PAGE: PageSpec = {
+  title: "Architecture",
+  band: "Legend",
+};
 
-export type Status =
-  | { kind: "loading" }
-  | {
-      kind: "error";
-      message: string;
-      /** Load the graph again. Omitted when there is nothing to fetch, which hides `Retry`. */
-      retry?: () => void;
-    };
-
-interface Shell {
-  refresh: HTMLButtonElement;
-  legend: HTMLElement;
-  body: HTMLElement;
-  handlers?: Handlers;
-  observer?: ResizeObserver;
-}
-
-const REFRESH_LABEL = "Analyze again";
-
-const shells = new WeakMap<HTMLElement, Shell>();
-
-function refreshButton(shell: () => Shell): HTMLButtonElement {
-  const button = h("button", {
-    class: "studio-button icon-button refresh",
-    type: "button",
-    "aria-label": REFRESH_LABEL,
-    title: REFRESH_LABEL,
-    hidden: "",
-  });
-  button.innerHTML = RotateCw.trim();
-  button.querySelector("svg")?.setAttribute("aria-hidden", "true");
-  return onClick(button, () => {
-    button.disabled = true;
-    button.setAttribute("aria-busy", "true");
-    shell().handlers?.refresh?.();
-  });
-}
-
-function shellOf(root: HTMLElement): Shell {
-  const existing = shells.get(root);
-  if (existing) return existing;
-  const shell: Shell = {
-    refresh: refreshButton(() => shell),
-    legend: h("div", { class: "legend", role: "group", "aria-label": "Legend" }),
-    body: h("div", { class: "view" }),
-  };
-  root.replaceChildren(
-    h(
-      "div",
-      { class: "shell" },
-      h(
-        "header",
-        { class: "ctx studio-page-header" },
-        h(
-          "div",
-          { class: "studio-page-heading" },
-          h(
-            "div",
-            { class: "studio-page-title-row" },
-            h("h1", { class: "studio-page-title" }, "Architecture"),
-            h(
-              "span",
-              {
-                class: "studio-pill",
-                title: "Read from tailor.config.ts and your code, not from a deployed workspace",
-              },
-              "Local definition",
-            ),
-          ),
-        ),
-        h("span", { class: "studio-spacer" }),
-        shell.refresh,
-      ),
-      shell.legend,
-      shell.body,
+function legend(view: View): HTMLElement[] {
+  return [
+    ...view.kinds.map((kind) =>
+      h("span", { class: "key" }, icon(kind, true), KIND_STYLE[kind].label),
     ),
-  );
-  shells.set(root, shell);
-  return shell;
-}
-
-function updateHeader(shell: Shell, view: View | undefined): void {
-  shell.refresh.hidden = shell.handlers?.refresh === undefined;
-  shell.refresh.disabled = false;
-  shell.refresh.removeAttribute("aria-busy");
-  shell.legend.replaceChildren(
-    ...(view
-      ? [
-          ...view.kinds.map((kind) =>
-            h("span", { class: "key" }, icon(kind, true), KIND_STYLE[kind].label),
-          ),
-          h(
-            "span",
-            { class: "lines" },
-            h("span", { class: "key" }, lineSample(false), "Declared in config"),
-            h("span", { class: "key" }, lineSample(true), "Found in code"),
-          ),
-        ]
-      : []),
-  );
+    h(
+      "span",
+      { class: "lines" },
+      h("span", { class: "key" }, lineSample(false), "Declared in config"),
+      h("span", { class: "key" }, lineSample(true), "Found in code"),
+    ),
+  ];
 }
 
 function cardElement(card: CardView): HTMLElement {
-  return h(
-    "div",
-    { class: "node", style: `--tc: var(${KIND_STYLE[card.kind].colorVar})` },
+  const content = [
     icon(card.kind),
     h(
       "span",
@@ -127,10 +37,14 @@ function cardElement(card: CardView): HTMLElement {
       ),
       h("span", { class: "meta" }, card.meta),
     ),
-  );
+  ];
+  const attrs = { class: "node", style: `--tc: var(${KIND_STYLE[card.kind].colorVar})` };
+  return card.href === undefined
+    ? h("div", attrs, ...content)
+    : h("a", { ...attrs, class: "node link", href: card.href, target: "_top" }, ...content);
 }
 
-function diagram(view: View, shell: Shell): HTMLElement {
+function diagram(view: View, page: Page): HTMLElement {
   const anchors = new Map<string, CardAnchor>();
   const svg = edgeLayer();
   const graph = h(
@@ -150,9 +64,9 @@ function diagram(view: View, shell: Shell): HTMLElement {
       ),
     ),
   );
-  shell.observer?.disconnect();
-  shell.observer = new ResizeObserver(() => drawEdges(svg, graph, view.edges, anchors));
-  shell.observer.observe(graph);
+  page.observer?.disconnect();
+  page.observer = new ResizeObserver(() => drawEdges(svg, graph, view.edges, anchors));
+  page.observer.observe(graph);
   return graph;
 }
 
@@ -163,42 +77,11 @@ function diagram(view: View, shell: Shell): HTMLElement {
  * @param handlers - Callbacks for user interaction
  */
 export function render(root: HTMLElement, view: View, handlers: Handlers): void {
-  const shell = shellOf(root);
-  const refreshFocused = document.activeElement === shell.refresh;
-  shell.handlers = handlers;
-  updateHeader(shell, view);
-  shell.body.replaceChildren(diagram(view, shell));
-  if (refreshFocused) shell.refresh.focus({ preventScroll: true });
-}
-
-function retryButton(retry: () => void): HTMLButtonElement {
-  const button = h("button", { class: "studio-button", type: "button" }, "Retry");
-  return onClick(button, () => {
-    button.disabled = true;
-    button.textContent = "Retrying…";
-    retry();
-  });
-}
-
-/**
- * Render the loading or error state: the header, with a message in place of the diagram.
- * @param root - Element the screen is rendered into
- * @param status - Loading, or an error with its (possibly multi-line) message and a way to retry
- */
-export function renderStatus(root: HTMLElement, status: Status): void {
-  const shell = shellOf(root);
-  updateHeader(shell, undefined);
-  shell.refresh.hidden = true;
-  shell.observer?.disconnect();
-  shell.body.replaceChildren(
-    status.kind === "loading"
-      ? h("div", { class: "status", role: "status" }, h("p", {}, "Analyzing the project…"))
-      : h(
-          "div",
-          { class: "status", role: "alert" },
-          h("h2", {}, "Could not analyze the project"),
-          h("pre", {}, status.message),
-          status.retry && retryButton(status.retry),
-        ),
-  );
+  const page = pageOf(root, ARCHITECTURE_PAGE);
+  const refreshFocused = document.activeElement === page.refresh;
+  resetPage(page, handlers);
+  page.band.className = "band legend";
+  page.band.replaceChildren(...legend(view));
+  page.body.replaceChildren(diagram(view, page));
+  if (refreshFocused) page.refresh.focus({ preventScroll: true });
 }
