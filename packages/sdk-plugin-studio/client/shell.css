@@ -1,0 +1,269 @@
+.shell-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--appshell-topbar-h, 56px);
+  box-sizing: border-box;
+  padding: 0 14px;
+  flex-shrink: 0;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  color: var(--foreground);
+  font-size: 14px;
+}
+
+.shell-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tailor-logo {
+  display: block;
+  height: 20px;
+  width: auto;
+}
+
+.tailor-logo-mark-1 {
+  fill: #9891ff;
+}
+
+.tailor-logo-mark-2 {
+  fill: #7775ff;
+}
+
+.tailor-logo-mark-3 {
+  fill: #535ae8;
+}
+
+.dark .tailor-logo-mark-3 {
+  fill: #dedbff;
+}
+
+.shell-title {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shell-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.shell-context:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.shell-context-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+}
+
+.shell-context-dot[data-selected] {
+  background: var(--studio-ok);
+}
+
+.shell-context-workspace {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.shell-menu-check {
+  display: inline-flex;
+  width: 16px;
+}
+
+.shell-menu-note {
+  padding: 6px 8px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.shell-platform {
+  cursor: help;
+}
+
+.shell-error {
+  color: var(--studio-error);
+  font-size: 14px;
+}
+
+.shell-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--background);
+}
+
+.shell-main .studio-page {
+  height: 100%;
+}
+
+.shell-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.shell-notice {
+  padding: 24px;
+  font-size: 15px;
+}
+
+.shell-notice pre {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--studio-sunk);
+}
+
+.shell-dialog {
+  position: fixed;
+  inset: 0;
+  width: 440px;
+  max-width: 90vw;
+  height: fit-content;
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.28);
+}
+
+.shell-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+.shell-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.shell-dialog-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.shell-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.shell-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.shell-platform-details {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.shell-platform-details dt {
+  display: inline;
+  font-weight: 600;
+}
+
+.shell-platform-details dd {
+  display: inline;
+  margin: 0;
+  word-break: break-all;
+}
+
+:root,
+:root.dark {
+  --sidebar: var(--studio-sunk);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+}
+
+[data-slot="sidebar-container"] {
+  border-left-width: 0;
+  box-shadow: none;
+}
+
+[data-slot="sidebar"][data-collapsible="icon"] > [data-slot="sidebar-gap"] {
+  margin-right: 2px;
+}
+
+@media (max-width: 640px) {
+  .shell-header {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .shell-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .shell-context {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .shell-context-profile {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .shell-context-workspace,
+  .shell-platform {
+    display: none;
+  }
+}
+
+.shell-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.shell-menu-button:hover {
+  background: var(--studio-sunk);
+}
+
+@media (max-width: 767px) {
+  [data-slot="sidebar-wrapper"] [data-slot="sidebar"] {
+    display: none;
+  }
+}
