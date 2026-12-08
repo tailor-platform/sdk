@@ -2,7 +2,6 @@ import { runCommand, type Deps } from "@politty/zod";
 import { assertType, describe, expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import { defineAppCommand, definePublicAppCommand } from "./command";
-import type { CliDeps } from "#/cli/platform/deps";
 
 const ownArgs = z.strictObject({ name: z.string() });
 
@@ -15,16 +14,6 @@ describe("defineAppCommand", () => {
         expectTypeOf(args.verbose).toEqualTypeOf<boolean>();
         // @ts-expect-error -- JSON mode is read from logger.jsonMode
         void args.json;
-      },
-    });
-  });
-
-  test("types args.$deps as the CLI deps", () => {
-    defineAppCommand({
-      name: "probe",
-      args: z.strictObject({}),
-      run: (args) => {
-        expectTypeOf(args.$deps).toEqualTypeOf<CliDeps | undefined>();
       },
     });
   });

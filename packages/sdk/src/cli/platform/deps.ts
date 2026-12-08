@@ -13,6 +13,7 @@ export interface CliDeps {
 }
 
 /** The deps that load the real credentials and create real clients. */
+// Wrapped so a test's partial vi.mock of a loader's module still loads this module.
 export const defaultCliDeps: CliDeps = {
   loadAccessToken: (options) => loadAccessToken(options),
   initOperatorClient: (accessToken, config, options) =>

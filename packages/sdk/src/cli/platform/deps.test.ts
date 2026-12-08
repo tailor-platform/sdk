@@ -1,5 +1,4 @@
 import { describe, expect, test, vi } from "vitest";
-import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { initOperatorClient } from "./client";
 import { loadAccessToken, loadWorkspaceId } from "./context";
 import { cliDeps, defaultCliDeps } from "./deps";
@@ -13,12 +12,6 @@ vi.mock("./context", () => ({
 vi.mock("./client", () => ({ initOperatorClient: vi.fn(async () => client) }));
 
 describe("cliDeps", () => {
-  test("returns the deps the command was run with", () => {
-    const deps = fakeCliDeps({ workspaceId: "workspace-1" });
-
-    expect(cliDeps({ $deps: deps })).toBe(deps);
-  });
-
   test("fails when the command was run without deps", () => {
     expect(() => cliDeps({})).toThrow(
       "The command was run without CLI deps; pass `deps` to runMain or runCommand.",

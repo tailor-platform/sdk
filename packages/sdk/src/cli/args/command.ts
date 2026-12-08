@@ -7,8 +7,9 @@ import type { CommonArgsType } from "./args";
 
 /**
  * defineCommand with the global args type and the CLI deps as `args.$deps`, for the `tailor` CLI's own commands.
- * Use this for every command, including the root, so `runMain` and `runCommand` check the deps they pass.
+ * Use this for the root and every command with `run`, so `runMain` and `runCommand` check the deps they pass.
  * Leaves `json` out of `run`'s arguments: commands read JSON mode from `logger.jsonMode`.
+ * Parent commands with only `subCommands` can use `defineCommand` from politty directly.
  */
 export const defineAppCommand: ReturnType<
   typeof createDefineCommand<Omit<CommonArgsType, "json">, CliDeps>
