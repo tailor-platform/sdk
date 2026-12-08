@@ -451,10 +451,10 @@ function eyeIcon(hidden) {
 }
 
 function renderHeader() {
-  elements.title.textContent = erdDiff ? "TailorDB diff" : "TailorDB";
+  elements.title.textContent = erdDiff ? "ERD diff" : "ERD";
   elements.revision.textContent = erdDiff
-    ? `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations · +${erdDiff.summary.added} ~${erdDiff.summary.changed} -${erdDiff.summary.removed} · ${erdDiff.baseRevision} → ${erdDiff.headRevision}`
-    : `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations · ${schema.revision}`;
+    ? `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations · +${erdDiff.summary.added} ~${erdDiff.summary.changed} -${erdDiff.summary.removed}`
+    : `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations`;
   const visibleCount = visibleTables().length;
   elements.tableSummary.textContent =
     visibleCount === schema.tables.length
@@ -1465,7 +1465,7 @@ async function main() {
     applyInitialView();
     startPolling();
   } catch (error) {
-    elements.title.textContent = "TailorDB";
+    elements.title.textContent = "ERD";
     elements.revision.textContent = "Schema load failed";
     showStatus(String(error), true);
   }

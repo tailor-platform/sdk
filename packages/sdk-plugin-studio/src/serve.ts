@@ -22,12 +22,12 @@ const DEFAULT_PORT = 7777;
 const PROFILE_REFRESH_MS = 5000;
 
 export const DEFAULT_TABS: readonly TabSpec[] = [
-  { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
   {
     id: "architecture",
     title: "Architecture",
     packageName: "@tailor-platform/sdk-plugin-architecture",
   },
+  { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
 ];
 
 const clientDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "client");
