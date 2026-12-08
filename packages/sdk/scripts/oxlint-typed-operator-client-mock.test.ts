@@ -3,7 +3,7 @@ import { lintWithLocalRule } from "./test-helpers/local-rule";
 
 const fixture = [
   'import { vi } from "vitest";',
-  'import { initOperatorClient, type OperatorClient } from "#/cli/shared/client";',
+  'import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";',
   "export const cast = {} as unknown as OperatorClient;",
   "export const awaited = {} as unknown as Awaited<ReturnType<typeof initOperatorClient>>;",
   "export const unrelated = {} as unknown as string;",
@@ -21,16 +21,16 @@ const fixture = [
 
 const imports = [
   'import { vi } from "vitest";',
-  'import type { OperatorClient as Client } from "#/cli/shared/client";',
-  'import { initOperatorClient as init } from "#/cli/shared/client";',
-  'import * as client from "#/cli/shared/client";',
+  'import type { OperatorClient as Client } from "#/cli/platform/client";',
+  'import { initOperatorClient as init } from "#/cli/platform/client";',
+  'import * as client from "#/cli/platform/client";',
   'import type { Other as OperatorClient } from "./other";',
   "export const aliased = {} as Client;",
   "vi.mocked(init).mockResolvedValue({} as never);",
   "export const qualified = {} as client.OperatorClient;",
   "export const queried = {} as Awaited<ReturnType<typeof client.initOperatorClient>>;",
   "vi.mocked(client.initOperatorClient).mockResolvedValue({} as never);",
-  'export const imported = {} as import("#/cli/shared/client").OperatorClient;',
+  'export const imported = {} as import("#/cli/platform/client").OperatorClient;',
   "export const renamed = {} as OperatorClient;",
   "",
 ].join("\n");

@@ -1,5 +1,5 @@
-import { logger, styles } from "#/cli/shared/logger";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
+import { logger, styles } from "#/cli/ui/logger";
 import { deploymentPlanResults, type PlannedDeployment, type PlanResults } from "./apply-phases";
 import { formatAuthHookChangeEntries } from "./auth";
 import {

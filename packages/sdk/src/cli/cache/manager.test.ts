@@ -2,11 +2,11 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { readPackageJson } from "#/cli/shared/package-json";
+import { readPackageJson } from "#/cli/process/package-json";
 import { hashFile } from "./hasher";
 import { createCacheManager, createProjectCacheManager, lockfileHashFor } from "./manager";
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     debug: vi.fn(),
@@ -211,7 +211,7 @@ describe("createCacheManager", () => {
     });
 
     test("cache is cleaned when sdkVersion differs", async () => {
-      const { logger } = await import("#/cli/shared/logger");
+      const { logger } = await import("#/cli/ui/logger");
       seedCache();
 
       makeManager({ enabled: true, sdkVersion: "2.0.0" });
@@ -223,7 +223,7 @@ describe("createCacheManager", () => {
     });
 
     test("cache is cleaned when lockfileHash differs", async () => {
-      const { logger } = await import("#/cli/shared/logger");
+      const { logger } = await import("#/cli/ui/logger");
       seedCache({ lockfileHash: "oldhash" });
 
       makeManager({ enabled: true, lockfileHash: "newhash" });
@@ -249,7 +249,7 @@ describe("createCacheManager", () => {
     });
 
     test("cache is cleaned when manifest has lockfileHash but options does not", async () => {
-      const { logger } = await import("#/cli/shared/logger");
+      const { logger } = await import("#/cli/ui/logger");
       seedCache({ lockfileHash: "existinghash" });
 
       makeManager({ enabled: true });

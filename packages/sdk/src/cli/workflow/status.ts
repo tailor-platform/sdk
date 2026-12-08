@@ -2,7 +2,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { protoEnumLookup } from "#/cli/shared/proto-enum";
+import { protoEnumLookup } from "#/cli/platform/proto-enum";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
 export type WorkflowWaitUntil = "success" | "suspended" | "terminal";

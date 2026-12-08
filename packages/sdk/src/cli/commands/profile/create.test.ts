@@ -3,13 +3,13 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { writeHeldConfigLock } from "#/cli/shared/test-helpers/config-lock";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { createCommand, createProfile } from "./create";
-import type * as ClientModule from "#/cli/shared/client";
+import type * as ClientModule from "#/cli/platform/client";
 
 const xdg = vi.hoisted(() => ({ dir: "" }));
 const keyringPasswords = vi.hoisted(() => new Map<string, string>());
@@ -47,7 +47,7 @@ const clientMocks = vi.hoisted(() => ({
   fetchAll: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => {
+vi.mock("#/cli/platform/client", async (importOriginal) => {
   const actual = await importOriginal<typeof ClientModule>();
   return {
     ...actual,

@@ -1,12 +1,12 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
 import { stringToRole, validRoles } from "./transform";
 
 // strip unknown keys

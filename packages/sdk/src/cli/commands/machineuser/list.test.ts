@@ -3,18 +3,18 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { runCommand } from "@politty/zod";
 import { MachineUserSummarySchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { aroundEach, describe, expect, expectTypeOf, test, vi } from "vitest";
-import { loadConfigFile, type LoadedConfig } from "#/cli/shared/config-loader";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { listCommand, listMachineUsers, type MachineUserInfo } from "./list";
 
-vi.mock("#/cli/shared/operator-context", () => ({
+vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 

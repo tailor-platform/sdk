@@ -12,9 +12,9 @@ import {
   CustomDomainStatus,
   CustomDomainTransferStatus,
 } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
-import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+import { CLIError } from "#/cli/errors/errors";
+import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { logger } from "#/cli/ui/logger";
 import { createChangeSet } from "./change-set";
 import { defineRequestComparison, isRequestUnchanged } from "./compare";
 import { diffKeyed, labeledResourceChecks } from "./keyed-diff";

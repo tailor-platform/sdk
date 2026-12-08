@@ -1,16 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi, aroundEach } from "vitest";
-import { alreadyExistsExpected } from "#/cli/shared/client";
-import { logger } from "#/cli/shared/logger";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+import { alreadyExistsExpected } from "#/cli/platform/client";
+import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { applySecretManager, planSecretManager } from "./secret-manager";
 import { hashValue } from "./secrets-state";
 import type { PlanContext } from "#/cli/deploy/types";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { SecretManagerSecretSchema } from "@tailor-platform/tailor-proto/secret_manager_resource_pb";
 
@@ -36,9 +33,9 @@ vi.mock("./secrets-state", async (importOriginal) => {
   };
 });
 
-vi.mock("#/cli/shared/client", async (importOriginal) => {
+vi.mock("#/cli/platform/client", async (importOriginal) => {
   // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const actual = await importOriginal<typeof import("#/cli/shared/client")>();
+  const actual = await importOriginal<typeof import("#/cli/platform/client")>();
   return {
     ...actual,
     fetchAll: async <T>(fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>) => {
@@ -48,7 +45,7 @@ vi.mock("#/cli/shared/client", async (importOriginal) => {
   };
 });
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

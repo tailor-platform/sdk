@@ -4,7 +4,7 @@ import * as os from "node:os";
 import { parseYAML } from "confbox";
 import * as path from "pathe";
 import { xdgConfig } from "xdg-basedir";
-import { redactSecrets } from "#/cli/shared/logger";
+import { redactSecrets } from "#/cli/ui/logger";
 import { sanitizeArgv, sanitizeMessage, sanitizeStackTrace } from "./sanitize";
 
 export type ErrorType = "uncaughtException" | "unhandledRejection" | "handledError";

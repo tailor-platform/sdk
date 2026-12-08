@@ -1,6 +1,6 @@
-import { CLIError } from "#/cli/shared/errors";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
+import { CLIError } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { prompt } from "#/cli/ui/prompt";
 import { checkVaultManaged } from "./check-vault-managed";
 
 interface SecretWriteArgs {

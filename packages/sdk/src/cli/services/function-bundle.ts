@@ -1,35 +1,35 @@
 import * as path from "pathe";
 import * as rolldown from "rolldown";
-import { computeBundlerContextHash, withCache, type BundleCache } from "#/cli/cache/bundle-cache";
-import { createHookFailures, type HookFailures } from "#/cli/services/hook-failures";
-import { createStartTransformPlugin } from "#/cli/services/workflow/start-transformer";
-import { createBundleLog } from "#/cli/shared/bundle-log";
-import { createLogLevelTreeshakeOptions } from "#/cli/shared/bundle-log-level";
-import { createCliEntryExternalPlugin } from "#/cli/shared/cli-entry-external";
+import { createBundleLog } from "#/cli/bundler/bundle-log";
+import { createLogLevelTreeshakeOptions } from "#/cli/bundler/bundle-log-level";
+import { createCliEntryExternalPlugin } from "#/cli/bundler/cli-entry-external";
 import {
   assertPackageRuntimeGlobalsAllowed,
   checkForbiddenRuntimeGlobals,
-} from "#/cli/shared/forbidden-runtime-globals";
+} from "#/cli/bundler/forbidden-runtime-globals";
 import {
   composeFunctionTreeshakeOptions,
   createUserTreeshakeOptions,
   FUNCTION_BUNDLE_COMMENT_OPTIONS,
-} from "#/cli/shared/function-treeshake";
+} from "#/cli/bundler/function-treeshake";
 import {
   createPlatformBundleDefinePlugin,
   type BundledRepresentations,
-} from "#/cli/shared/platform-bundle-plugin";
+} from "#/cli/bundler/platform-bundle-plugin";
 import {
   createSdkBuilderPurePlugin,
   type SdkBuilderAnnotationCache,
-} from "#/cli/shared/sdk-builder-pure-plugin";
-import { chunkCodeWithSourcemap, type ProjectSourcesFilter } from "#/cli/shared/sourcemap-sources";
-import { serializeStartContext, type StartContext } from "#/cli/shared/start-context";
+} from "#/cli/bundler/sdk-builder-pure-plugin";
+import { chunkCodeWithSourcemap, type ProjectSourcesFilter } from "#/cli/bundler/sourcemap-sources";
 import {
   createTsconfigPathsPlugin,
   type TsconfigLookupCache,
-} from "#/cli/shared/tsconfig-paths-plugin";
-import { createVirtualEntry } from "#/cli/shared/virtual-entry";
+} from "#/cli/bundler/tsconfig-paths-plugin";
+import { createVirtualEntry } from "#/cli/bundler/virtual-entry";
+import { computeBundlerContextHash, withCache, type BundleCache } from "#/cli/cache/bundle-cache";
+import { createHookFailures, type HookFailures } from "#/cli/services/hook-failures";
+import { serializeStartContext, type StartContext } from "#/cli/services/workflow/start-context";
+import { createStartTransformPlugin } from "#/cli/services/workflow/start-transformer";
 import type { AllowedRuntimeGlobals, LogLevel, TreeshakeOptions } from "#/configure/config/types";
 import type { EffectiveDateDefault, EffectiveDecimalDefault } from "#/runtime/types";
 

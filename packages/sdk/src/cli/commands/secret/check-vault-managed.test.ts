@@ -1,11 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { checkVaultManaged, releaseVaultOwnership } from "./check-vault-managed";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     warn: vi.fn(),

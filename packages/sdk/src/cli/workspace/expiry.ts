@@ -1,5 +1,5 @@
-import { createApplyLimiter } from "#/cli/shared/apply-concurrency";
-import { toError } from "#/cli/shared/errors";
+import { toError } from "#/cli/errors/errors";
+import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
 import { assertDefined } from "#/utils/assert";
 import { writeMetadataLabelsDirect, type MetadataLabelClient } from "../deploy/label";
 

@@ -47,7 +47,7 @@ import {
   type TenantProviderConfigSchema,
   type UserProfileProviderConfigSchema,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
-import { type AuthService } from "#/cli/services/auth/service";
+import { CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
 import {
   fetchAllTolerant,
   getAuthSCIMConfigOrNull,
@@ -59,10 +59,10 @@ import {
   getOrNull,
   resolveStaticWebsiteUrls,
   type OperatorClient,
-} from "#/cli/shared/client";
-import { CLIError, internalError, locatedCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { publishEventsConflict, resolvePublishEvents } from "#/cli/shared/publish-events";
+} from "#/cli/platform/client";
+import { type AuthService } from "#/cli/services/auth/service";
+import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
+import { logger } from "#/cli/ui/logger";
 import {
   DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS,
   DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS,

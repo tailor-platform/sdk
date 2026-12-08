@@ -5,9 +5,9 @@ import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { runMigrationTest } from "#/cli/commands/tailordb/migrate/test";
-import { initOperatorClient } from "#/cli/shared/client";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+import { initOperatorClient } from "#/cli/platform/client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import {
   remoteType,
   snapshotType,
@@ -17,12 +17,12 @@ import {
 import { createMigrationTestDependencies } from "./test-runtime";
 import type { MigrationTestOptions } from "./test-types";
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn().mockResolvedValue("test-token"),
   loadPlatformClientConfig: vi.fn().mockResolvedValue({}),

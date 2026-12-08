@@ -1,4 +1,4 @@
-import { logger } from "#/cli/shared/logger";
+import { logger } from "#/cli/ui/logger";
 import { bigQueryDatasetKey } from "#/parser/service/tailordb-replication/index";
 import { deploymentPlanResults, type PlannedDeployment, type PlanResults } from "./apply-phases";
 import { createChangeSet, type HasName } from "./change-set";

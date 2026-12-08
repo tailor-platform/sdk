@@ -3,16 +3,16 @@ import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { resumeCommand } from "#/cli/commands/workflow/resume";
 import { startCommand } from "#/cli/commands/workflow/start";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/shared/context";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
 import {
   captureStderr,
   captureStdout,
   captureStdoutStream,
-} from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { resolveWorkflow } from "./get";
 import { startWorkflow, startWorkflowByName } from "./start";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -21,17 +21,17 @@ import type {
   WorkflowJobExecutionSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn(),
   loadWorkspaceId: vi.fn(),
   loadMachineUserName: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 

@@ -9,6 +9,11 @@ import * as fs from "node:fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { workspaceArgs, configArg, formatConfigArg, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf, declaredNamespaces, ownedNamespaces } from "#/cli/config/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import {
   SCRIPT_DB_TYPES_FILE_NAME,
   SCRIPT_SNAPSHOT_FILE_NAME,
@@ -18,19 +23,17 @@ import {
   isGeneratedScriptDbTypes,
   loadScriptSchemaSnapshot,
 } from "#/cli/function/script-scaffold";
-import { workspaceArgs, configArg, formatConfigArg, recoveryContextArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf, declaredNamespaces, ownedNamespaces } from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { loadTailorDBNamespaces, loadWorkspaceNamespaces } from "#/cli/shared/tailordb-namespaces";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
 import {
   createSnapshotFromLocalTypes,
   type NormalizedSchemaSnapshot,
 } from "#/cli/tailordb/migrate/snapshot";
+import {
+  loadTailorDBNamespaces,
+  loadWorkspaceNamespaces,
+} from "#/cli/tailordb/tailordb-namespaces";
+import { logger, styles } from "#/cli/ui/logger";
 import { KyselyGeneratorID, resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { assertDefined } from "#/utils/assert";

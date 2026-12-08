@@ -3,16 +3,16 @@ import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/test-helpers/operator-client";
 import { planAIGateway } from "./aigateway";
 import { applicationOwner } from "./label";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AIGatewaySchema } from "@tailor-platform/tailor-proto/aigateway_resource_pb";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

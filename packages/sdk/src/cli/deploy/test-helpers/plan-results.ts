@@ -1,5 +1,5 @@
 import { isPlainObject } from "es-toolkit/predicate";
-import { namespacedNames } from "#/cli/shared/publish-events";
+import { namespacedNames } from "#/cli/tailordb/publish-events";
 import { createChangeSet } from "../change-set";
 import type { PlanResults } from "../apply-phases";
 

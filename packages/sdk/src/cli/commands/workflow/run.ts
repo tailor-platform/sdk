@@ -4,6 +4,18 @@ import { arg } from "@politty/zod";
 import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import * as path from "pathe";
 import { z } from "zod";
+import {
+  configArg,
+  durationArg,
+  parseDuration,
+  resolveMachineUserInputSource,
+  workspaceArgs,
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { detectFunctionType } from "#/cli/function/detect";
 import { resolveArgOptions, resolveRunMachineUser } from "#/cli/function/run";
 import {
@@ -13,21 +25,9 @@ import {
   type PreparedFunction,
   printExecutionDetails,
 } from "#/cli/function/run-function";
-import {
-  configArg,
-  durationArg,
-  parseDuration,
-  resolveMachineUserInputSource,
-  workspaceArgs,
-} from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, isCLIError } from "#/cli/shared/errors";
-import { exitAfterOutput } from "#/cli/shared/exit-after-output";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { exitAfterOutput } from "#/cli/process/exit-after-output";
+import { logger } from "#/cli/ui/logger";
 import {
   assertPollInterval,
   assertWaitTimeout,
@@ -35,13 +35,13 @@ import {
   awaitWorkflowRun,
   startWorkflowRun,
   workflowRunHints,
-} from "#/cli/shared/workflow-run";
+} from "#/cli/workflow/workflow-run";
 import {
   createRunId,
   createRunIdSuffix,
   workflowRunJobFunctionName,
-} from "#/cli/shared/workflow-run-labels";
-import { sweepBeforeRun } from "#/cli/shared/workflow-run-sweep";
+} from "#/cli/workflow/workflow-run-labels";
+import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { assertDefined } from "#/utils/assert";

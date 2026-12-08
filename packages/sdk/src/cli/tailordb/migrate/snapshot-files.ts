@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { CLIError } from "#/cli/shared/errors";
-import { flattenZodIssues, formatIssueList } from "#/cli/shared/zod-issues";
+import { CLIError } from "#/cli/errors/errors";
+import { flattenZodIssues, formatIssueList } from "#/cli/errors/zod-issues";
 import { type MigrationDiff } from "./diff-calculator";
 import { formatMigrationNumber } from "./migration-number";
 import {

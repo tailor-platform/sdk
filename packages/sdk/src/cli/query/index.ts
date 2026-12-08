@@ -12,27 +12,24 @@ import * as path from "pathe";
 import { parse as parseSql, type Statement } from "pgsql-ast-parser";
 import { xdgConfig } from "xdg-basedir";
 import { z } from "zod";
-import { assertDefined } from "#/utils/assert";
-import { bundleQueryScript } from "../bundler/query/query-bundler";
-import { appArg, deploymentArgs, resolveMachineUserInputSource } from "../shared/args";
-import { loadAuthApplication } from "../shared/auth-applications";
-import { fetchMachineUserToken, initOperatorClient } from "../shared/client";
-import { defineAppCommand } from "../shared/command";
-import { configApplications, requireApplication } from "../shared/config-applications";
+import { appArg, deploymentArgs, resolveMachineUserInputSource } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseBoolean } from "#/cli/args/parse-boolean";
+import { parseOptions } from "#/cli/args/parse-options";
+import { loadAuthApplication } from "#/cli/config/auth-applications";
+import { configApplications, requireApplication } from "#/cli/config/config-applications";
 import {
   assertDeclaredNamespace,
   configOf,
   declaredNamespaces,
   machineUserAuths,
-} from "../shared/config-file";
+} from "#/cli/config/config-file";
 import {
   loadConfigFile,
   type LoadedConfig,
   type LoadedConfigFile,
   type LoadedWorkspaceConfig,
-} from "../shared/config-loader";
-import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "../shared/context";
-import { getEditorCommand, openInEditor } from "../shared/editor";
+} from "#/cli/config/config-loader";
 import {
   CLIError,
   errorSuggestion,
@@ -40,15 +37,18 @@ import {
   internalError,
   isCLIError,
   locatedMessage,
-} from "../shared/errors";
-import { logger, styles } from "../shared/logger";
-import { parseMachineUserRef, resolveMachineUser } from "../shared/machine-user";
-import { parseBoolean } from "../shared/parse-boolean";
-import { parseOptions } from "../shared/parse-options";
-import { executeScript } from "../shared/script-executor";
-import { resolveUniqueTableNamespaces } from "../shared/tailordb-namespace";
+} from "#/cli/errors/errors";
+import { executeScript } from "#/cli/function/script-executor";
+import { fetchMachineUserToken, initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
+import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
+import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
+import { getEditorCommand, openInEditor } from "#/cli/ui/editor";
+import { logger, styles } from "#/cli/ui/logger";
+import { assertDefined } from "#/utils/assert";
 import { mapQueryExecutionError, sqlParseError } from "./errors";
 import { isGraphQLInputComplete } from "./graphql-repl";
+import { bundleQueryScript } from "./query-bundler";
 import { isSqlInputComplete } from "./sql-repl";
 import {
   extractColumnTemplate,

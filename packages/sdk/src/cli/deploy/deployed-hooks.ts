@@ -1,12 +1,12 @@
 import * as nodeFs from "node:fs/promises";
 import { stat } from "node:fs/promises";
 import * as path from "pathe";
-import { fetchPaged, getOrNull, type OperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { withTimeout } from "#/cli/shared/progress";
-import { defineUnambiguousContextField } from "#/cli/shared/unambiguous-context-field";
+import { CLIError } from "#/cli/errors/errors";
+import { defineUnambiguousContextField } from "#/cli/generate/unambiguous-context-field";
+import { fetchPaged, getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { withSpan } from "#/cli/telemetry/index";
+import { logger } from "#/cli/ui/logger";
+import { withTimeout } from "#/cli/ui/progress";
 import { assertDefined } from "#/utils/assert";
 import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "../staticwebsite/deploy";
 import { sourceApplicationName, type BuiltDeploymentTarget } from "./deployment-target";

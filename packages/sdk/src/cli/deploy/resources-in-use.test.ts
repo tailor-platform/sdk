@@ -22,15 +22,15 @@ import {
   OTLPExporterSchema,
 } from "@tailor-platform/tailor-proto/telemetryrouter_resource_pb";
 import { describe, expect, test } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { deployApplicationOf } from "./deploy-application";
 import { applicationOwner } from "./label";
 import { dropCrossDeploymentManagedDeletes } from "./managed-resources";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { emptyPlanResults } from "./test-helpers/plan-results";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanResults, PlannedDeployment } from "./apply-phases";
 
 type ApplicationShape = {

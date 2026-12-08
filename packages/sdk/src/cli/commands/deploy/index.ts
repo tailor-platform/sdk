@@ -1,16 +1,16 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { deployFromCLI } from "#/cli/deploy/deploy";
-import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
 import {
   confirmationArgs,
   locationIds,
   multiConfigArg,
   readDeployConfigPathEnv,
   workspaceArgs,
-} from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { deployFromCLI } from "#/cli/deploy/deploy";
+import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
 
 export const deployCommand = defineAppCommand({
   name: "deploy",

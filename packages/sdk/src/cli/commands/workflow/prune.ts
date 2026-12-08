@@ -1,11 +1,11 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { pruneHint, reclaimWorkflowRuns } from "#/cli/shared/workflow-run";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
+import { pruneHint, reclaimWorkflowRuns } from "#/cli/workflow/workflow-run";
 
 export const pruneCommand = defineAppCommand({
   name: "prune",

@@ -3,7 +3,7 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { resolveTSConfig } from "pkg-types";
 import { describe, expect, test, aroundEach, aroundAll, vi } from "vitest";
-import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
+import { importBundleMain } from "#/cli/test-helpers/consumer-project";
 import {
   bundleMigrationScript,
   bundleMigrationScriptOfAnyForm,

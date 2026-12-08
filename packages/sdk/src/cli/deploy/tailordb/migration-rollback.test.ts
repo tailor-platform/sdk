@@ -5,15 +5,15 @@
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi, aroundEach } from "vitest";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { errorToJson } from "#/cli/shared/error-json";
-import { logger } from "#/cli/shared/logger";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
+import { logger } from "#/cli/ui/logger";
 import { warnTablesLeftRestricted } from "./migration-execution";
 import { applyTailorDB, captureMigrationFileState, preflightTailorDB } from "./index";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 
@@ -142,7 +142,7 @@ vi.mock("#/cli/tailordb/migrate/snapshot", async (importOriginal) => {
 });
 
 import { requiredFieldNullValuesError } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { tailorDBPlanResultContext } from "../test-helpers/plan-results";

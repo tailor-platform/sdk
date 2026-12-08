@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { type initOperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { CLIError } from "#/cli/errors/errors";
+import { type initOperatorClient } from "#/cli/platform/client";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { type WorkflowInfo, toWorkflowInfo } from "./transform";
 
 type WorkflowLike = {

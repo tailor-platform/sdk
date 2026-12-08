@@ -1,6 +1,6 @@
 import { WorkspacePlatformUserRole } from "@tailor-platform/tailor-proto/workspace_resource_pb";
-import { CLIError } from "#/cli/shared/errors";
-import { parseProtoEnumName, protoEnumName, protoEnumNames } from "#/cli/shared/proto-enum";
+import { CLIError } from "#/cli/errors/errors";
+import { parseProtoEnumName, protoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
 import type { WorkspacePlatformUser } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
 export interface UserInfo {

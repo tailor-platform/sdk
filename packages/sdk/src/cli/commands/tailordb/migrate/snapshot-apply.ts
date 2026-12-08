@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { fetchAll, fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
-import { CLIError, internalError } from "#/cli/shared/errors";
+import { CLIError, internalError } from "#/cli/errors/errors";
+import { fetchAll, fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import {
   compareSnapshotWithRemote,
   generateAllTypeManifestsFromSnapshot,

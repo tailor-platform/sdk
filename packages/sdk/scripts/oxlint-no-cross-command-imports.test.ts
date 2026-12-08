@@ -41,7 +41,7 @@ describe("local/no-cross-command-imports", () => {
 
   test("flags a module outside cli/commands that imports a command's module", () => {
     expect(
-      flaggedLines("src/cli/shared/workflow-run.ts", [
+      flaggedLines("src/cli/workflow/workflow-run.ts", [
         'import { resourceTrn } from "#/cli/commands/deploy/label";',
         'import { composeExecutionErrorString } from "../commands/function/logs";',
       ]),
@@ -73,7 +73,7 @@ describe("local/no-cross-command-imports", () => {
     expect(
       flaggedLines("src/cli/commands/remove.ts", [
         'import { planAuth } from "#/cli/deploy/auth";',
-        'import { logger } from "#/cli/shared/logger";',
+        'import { logger } from "#/cli/ui/logger";',
         'import { z } from "zod";',
       ]),
     ).toEqual([]);

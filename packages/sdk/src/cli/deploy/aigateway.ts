@@ -4,7 +4,7 @@ import {
   type DeleteAIGatewayRequestSchema,
   UpdateAIGatewayRequestSchema,
 } from "@tailor-platform/tailor-proto/aigateway_pb";
-import { resolveStaticWebsiteUrls, type OperatorClient } from "#/cli/shared/client";
+import { resolveStaticWebsiteUrls, type OperatorClient } from "#/cli/platform/client";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { createChangeSet } from "./change-set";

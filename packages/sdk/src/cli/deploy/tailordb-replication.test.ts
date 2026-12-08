@@ -5,22 +5,22 @@ import {
   TailorDBReplicationSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { applicationOwner } from "./label";
 import { applyTailorDBReplication, planTailorDBReplication } from "./tailordb-replication";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { TailorDBReplication } from "#/parser/service/tailordb-replication/types";
 import type { TailorDBReplicationDestination } from "#/types/tailordb-replication.generated";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

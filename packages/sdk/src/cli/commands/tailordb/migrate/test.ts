@@ -6,18 +6,18 @@ import {
   locationIds,
   parseDuration,
   recoveryContextArgs,
-} from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import {
   assertCloneTargetRegion,
   assertTargetWorkspaceDiffers,
   createMigrationTestDependencies,
 } from "#/cli/tailordb/migrate/test-runtime";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import { assertDefined } from "#/utils/assert";
 import type {

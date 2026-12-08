@@ -1,13 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { isCLIError } from "#/cli/shared/errors";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { isCLIError } from "#/cli/errors/errors";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { resolveDeployWorkspace } from "./workspace";
-import type * as ClientModule from "#/cli/shared/client";
-import type * as ContextModule from "#/cli/shared/context";
+import type * as ClientModule from "#/cli/platform/client";
+import type * as ContextModule from "#/cli/platform/context";
 import type * as CreateWorkspaceModule from "../workspace/create";
 import type { WorkspaceInfo } from "../workspace/transform";
 
@@ -31,13 +31,13 @@ const mocks = vi.hoisted(() => ({
   tryLoadWorkspaceId: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal<typeof ClientModule>()),
   getPlatformBaseUrl: mocks.getPlatformBaseUrl,
   initOperatorClient: mocks.initOperatorClient,
 }));
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal<typeof ContextModule>()),
   loadAccessToken: mocks.loadAccessToken,
   loadPlatformClientConfig: mocks.loadPlatformClientConfig,
@@ -45,7 +45,7 @@ vi.mock("#/cli/shared/context", async (importOriginal) => ({
   tryLoadWorkspaceId: mocks.tryLoadWorkspaceId,
 }));
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   canPrompt: mocks.canPrompt,
   prompt: {
     confirm: mocks.confirm,
@@ -54,7 +54,7 @@ vi.mock("#/cli/shared/prompt", () => ({
   },
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     info: mocks.info,

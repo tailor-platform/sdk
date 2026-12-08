@@ -1,10 +1,10 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { internalError } from "#/cli/errors/errors";
+import { logger } from "#/cli/ui/logger";
 import { getScopesFromWriteFlag, printCreatedToken } from "./transform";
 import { createPatOperatorClient } from "./user";
 

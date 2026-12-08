@@ -60,7 +60,7 @@ async function dispatch(
   try {
     return { result: (await handler(message.params)) ?? {} };
   } catch (error) {
-    const { errorSummary } = await import("#/cli/shared/errors");
+    const { errorSummary } = await import("#/cli/errors/errors");
     return { error: { code: -32603, message: errorSummary(error) } };
   }
 }

@@ -62,9 +62,9 @@ if (unmatchedIntegrationIncludes.length > 0) {
 // via `--project unit-windows` — no separator-sensitive path filter needed.
 // Excluded from the general unit split below so they do not run twice.
 const windowsTestIncludes = [
-  "src/cli/shared/plugin.test.ts",
-  "src/cli/shared/shell-quote.test.ts",
-  "src/cli/shared/test-helpers/temp-cwd.test.ts",
+  "src/cli/plugin/plugin.test.ts",
+  "src/cli/ui/shell-quote.test.ts",
+  "src/cli/test-helpers/temp-cwd.test.ts",
 ];
 
 const missingWindowsTests = windowsTestIncludes.filter(

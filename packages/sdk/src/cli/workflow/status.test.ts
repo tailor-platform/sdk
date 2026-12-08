@@ -3,7 +3,7 @@ import {
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { describe, expect, test } from "vitest";
-import { protoEnumNames } from "#/cli/shared/proto-enum";
+import { protoEnumNames } from "#/cli/platform/proto-enum";
 import {
   classifyWorkflowExecutionStatus,
   isWorkflowExecutionFailureStatus,

@@ -1,5 +1,17 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import {
+  isLoadedWorkspaceConfig,
+  loadConfigFile,
+  tailorDBTypeNameGroupsOf,
+  type LoadedConfig,
+  type LoadedWorkspaceConfig,
+} from "#/cli/config/config-loader";
+import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError, isCLIError } from "#/cli/errors/errors";
+import { generateUserTypes, generateWorkspaceUserTypes } from "#/cli/generate/type-generator";
+import { defineUnambiguousContextField } from "#/cli/generate/unambiguous-context-field";
 import {
   defineApplication,
   definePluginResolverServices,
@@ -7,23 +19,11 @@ import {
   generatePluginFilesIfNeeded,
   type ConfigServices,
 } from "#/cli/services/application";
+import { getAuthInput } from "#/cli/services/auth/auth-input";
 import { createExecutorService } from "#/cli/services/executor/service";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
-import { getAuthInput } from "#/cli/shared/auth-input";
-import {
-  isLoadedWorkspaceConfig,
-  loadConfigFile,
-  tailorDBTypeNameGroupsOf,
-  type LoadedConfig,
-  type LoadedWorkspaceConfig,
-} from "#/cli/shared/config-loader";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { errorToJson } from "#/cli/shared/error-json";
-import { CLIError, isCLIError } from "#/cli/shared/errors";
-import { logger, plainRedacted, styles } from "#/cli/shared/logger";
-import { generateUserTypes, generateWorkspaceUserTypes } from "#/cli/shared/type-generator";
-import { defineUnambiguousContextField } from "#/cli/shared/unambiguous-context-field";
 import { withSpan } from "#/cli/telemetry/index";
+import { logger, plainRedacted, styles } from "#/cli/ui/logger";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
 import type { TypeSourceInfo, TailorDBType } from "#/parser/service/tailordb/types";

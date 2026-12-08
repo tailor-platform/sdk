@@ -4,12 +4,12 @@ import {
   NotificationSeverity,
 } from "@tailor-platform/tailor-proto/notification_resource_pb";
 import { z } from "zod";
-import { pagedLogArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { pagedLogArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { humanizeRelativeTime } from "#/cli/ui/format";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { createNotificationClient } from "./client";
 import { transformNotification, type NotificationInfo } from "./transform";

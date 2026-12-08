@@ -3,7 +3,7 @@ import { omitUndefined } from "#/utils/omit-undefined";
 import type { RunOutput } from "./types";
 import type { SpawnSyncReturns } from "node:child_process";
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     info: vi.fn(),
@@ -132,7 +132,7 @@ describe("upgrade service", () => {
 
     await upgrade({ from: "1.33.0", dryRun: false, path: "/test" });
 
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     const infoCalls = vi.mocked(logger.info).mock.calls.map((c) => c[0]);
     expect(infoCalls.some((c) => c.includes("1 applied"))).toBe(true);
   });
@@ -151,7 +151,7 @@ describe("upgrade service", () => {
 
     await upgrade({ from: "1.33.0", dryRun, path: "/test" });
 
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     expect(vi.mocked(logger.info).mock.calls.map((c) => c[0])).toContain(heading);
     expect(vi.mocked(logger.log).mock.calls.map((c) => c[0])).toContain(
       "  /test/apps/a/tailor.config.ts",
@@ -175,7 +175,7 @@ describe("upgrade service", () => {
 
     await upgrade({ from: "1.33.0", dryRun: true, path: "/test" });
 
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     expect(logger.out).toHaveBeenCalledWith(expect.objectContaining({ llmReviews }));
   });
 

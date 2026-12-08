@@ -1,4 +1,4 @@
-import { logger } from "#/cli/shared/logger";
+import { logger } from "#/cli/ui/logger";
 import { getWorkflowExecution, printExecutionWithLogs } from "./executions";
 import { getWorkflowWaitFailure, type WorkflowWaitResult } from "./waiter";
 import type { WorkflowWaitUntil } from "./status";

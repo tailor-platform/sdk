@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const postinstallPath = path.join(packageDir, "postinstall.mjs");

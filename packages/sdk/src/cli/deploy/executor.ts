@@ -13,11 +13,11 @@ import {
   type ExecutorTriggerEventConfigSchema,
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
+import { buildExecutorArgsExpr } from "#/cli/bundler/runtime-exprs";
+import { type CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
+import { type ApplicationEnv, type OperatorClient } from "#/cli/platform/client";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
-import { type ApplicationEnv, type OperatorClient } from "#/cli/shared/client";
-import { type CLIError, internalError, locatedCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { buildExecutorArgsExpr } from "#/cli/shared/runtime-exprs";
+import { logger } from "#/cli/ui/logger";
 import { stringifyFunction } from "#/parser/service/tailordb/index";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";

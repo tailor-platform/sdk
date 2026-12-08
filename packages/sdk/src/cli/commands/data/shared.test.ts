@@ -7,10 +7,10 @@ import {
   resumeCommandArgs,
   resumeHint,
 } from "./shared";
-import type * as loggerModule from "#/cli/shared/logger";
+import type * as loggerModule from "#/cli/ui/logger";
 
 const logged = vi.hoisted(() => ({ info: vi.fn() }));
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal<typeof loggerModule>()),
   logger: { info: logged.info },
 }));

@@ -4,7 +4,7 @@ import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { bundleForRun } from "#/cli/function/bundle";
 import { detectFunctionType } from "#/cli/function/detect";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { bundleResolvers } from "./bundler";
 
 describe("resolver Decimal representation bundles", () => {

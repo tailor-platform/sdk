@@ -1,21 +1,21 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { listFunctionRegistries } from "./list";
-import type * as ClientModule from "#/cli/shared/client";
+import type * as ClientModule from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionRegistrySchema } from "@tailor-platform/tailor-proto/function_registry_pb";
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn(),
   loadWorkspaceId: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/client", async () => {
-  const actual = await vi.importActual<typeof ClientModule>("#/cli/shared/client");
+vi.mock("#/cli/platform/client", async () => {
+  const actual = await vi.importActual<typeof ClientModule>("#/cli/platform/client");
   return {
     ...actual,
     initOperatorClient: vi.fn(),

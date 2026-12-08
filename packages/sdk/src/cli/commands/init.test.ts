@@ -7,7 +7,7 @@ vi.mock("node:child_process", () => ({
   spawnSync: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     log: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   },
 }));
 
-vi.mock("#/cli/shared/package-json", () => ({
+vi.mock("#/cli/process/package-json", () => ({
   readPackageJson: vi.fn().mockResolvedValue({ version: "1.2.3" }),
 }));
 

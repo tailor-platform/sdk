@@ -1,10 +1,10 @@
 import { arg } from "@politty/zod";
 import { ListWorkflowExecutionsRequestSchema } from "@tailor-platform/tailor-proto/workflow_pb";
 import { z } from "zod";
-import { pagedLogArgs, parseDuration, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { pagedLogArgs, parseDuration, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 import { waitArgs } from "#/cli/workflow/args";
 import {
   type WorkflowExecutionDetailInfo,

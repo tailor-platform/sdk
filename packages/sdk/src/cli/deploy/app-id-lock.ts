@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { isCI } from "std-env";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseBoolean } from "#/cli/shared/parse-boolean";
-import { canPrompt, prompt } from "#/cli/shared/prompt";
+import { parseBoolean } from "#/cli/args/parse-boolean";
+import { CLIError } from "#/cli/errors/errors";
+import { logger } from "#/cli/ui/logger";
+import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 import { removeConfigId, uuidRegex } from "./config-id-injector";
 

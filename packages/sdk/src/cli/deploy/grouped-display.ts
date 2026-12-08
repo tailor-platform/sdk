@@ -1,4 +1,4 @@
-import { styles, symbols } from "#/cli/shared/logger";
+import { styles, symbols } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import {
   forcedBySdkVersionSuffix,

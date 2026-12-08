@@ -3,23 +3,23 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken, loadUserWorkspaceDefaults } from "../src/cli/shared/context";
+import { initOperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken, loadUserWorkspaceDefaults } from "../src/cli/platform/context";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
-} from "../src/cli/shared/test-helpers/operator-client";
+} from "../src/cli/test-helpers/operator-client";
 import { decodeExpiresAt, expiresAtLabelKey } from "../src/cli/workspace/expiry";
 import { createTrackedWorkspace, resolveE2EWorkspaceLocation, trackWorkspace } from "./globalSetup";
 
-vi.mock("../src/cli/shared/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/cli/shared/context")>()),
+vi.mock("../src/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/cli/platform/context")>()),
   loadUserWorkspaceDefaults: vi.fn(),
   loadAccessToken: vi.fn(),
 }));
 
-vi.mock("../src/cli/shared/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/cli/shared/client")>()),
+vi.mock("../src/cli/platform/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/cli/platform/client")>()),
   initOperatorClient: vi.fn(),
 }));
 

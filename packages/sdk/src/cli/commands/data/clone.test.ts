@@ -5,12 +5,12 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import * as path from "pathe";
 import { describe, test, expect, vi, beforeEach } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { cloneCommand } from "./clone";
-import type * as ConfigLoader from "#/cli/shared/config-loader";
+import type * as ConfigLoader from "#/cli/config/config-loader";
 
 const configLoader = vi.hoisted(() => ({ loadConfigFile: vi.fn() }));
 
@@ -20,19 +20,19 @@ const client = mockOperatorClient({
   getCloneApplicationDataOperation: {},
 });
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
 }));
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: vi.fn() }));
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn().mockImplementation(async () => client),
 }));
-vi.mock("#/cli/shared/config-loader", async (importOriginal) => ({
+vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   ...configLoader,
 }));
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: { confirm: vi.fn().mockResolvedValue(true) },
 }));
 
@@ -345,7 +345,7 @@ describe("data clone", () => {
           }`,
         ),
       );
-      const actual = await vi.importActual<typeof ConfigLoader>("#/cli/shared/config-loader");
+      const actual = await vi.importActual<typeof ConfigLoader>("#/cli/config/config-loader");
       configLoader.loadConfigFile.mockImplementation(actual.loadConfigFile);
       return configPath;
     }

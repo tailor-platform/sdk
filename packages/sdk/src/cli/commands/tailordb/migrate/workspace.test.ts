@@ -12,12 +12,12 @@ import {
 import * as path from "pathe";
 import { afterEach, aroundAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { resourceTrn } from "#/cli/deploy/label";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { writeWorkspaceProject } from "#/cli/shared/test-helpers/workspace-config";
 import { loadSnapshot, reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { assertDefined } from "#/utils/assert";
 import { generate } from "./generate";
 import { rebaselineCommand } from "./rebaseline";
@@ -33,13 +33,13 @@ const platform = vi.hoisted(() => ({
   client: undefined as unknown,
 }));
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn(async () => "token"),
   loadWorkspaceId: vi.fn(async () => platform.workspaceId),
 }));
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(async () => platform.client),
 }));

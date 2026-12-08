@@ -1,11 +1,11 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { positiveIntArg } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { positiveIntArg } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 import { userOrganizationInfo, type UserOrganizationInfo } from "./transform";
 
 export interface ListOrganizationsOptions {

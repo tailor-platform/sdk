@@ -1,14 +1,14 @@
 import * as path from "pathe";
 import { z } from "zod";
-import { loadFilesWithIgnores } from "#/cli/services/file-loader";
-import { logger, styles } from "#/cli/shared/logger";
-import { importUserModule } from "#/cli/shared/user-modules";
+import { importUserModule } from "#/cli/config/user-modules";
 import {
   assertUniqueDefinitionNames,
   atUserModule,
   definitionExportError,
   definitionInvalidError,
-} from "#/cli/shared/validation-errors";
+} from "#/cli/errors/validation-errors";
+import { loadFilesWithIgnores } from "#/cli/services/file-loader";
+import { logger, styles } from "#/cli/ui/logger";
 import { WorkflowJobSchema, WorkflowSchema } from "#/parser/service/workflow/index";
 import { isSdkBranded } from "#/utils/brand";
 import type { WorkflowServiceConfig } from "#/configure/config/types";

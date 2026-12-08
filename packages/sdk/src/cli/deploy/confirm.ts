@@ -1,8 +1,8 @@
-import { CLIError } from "#/cli/shared/errors";
-import { styles, logger } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { publishEventsOption } from "#/cli/shared/publish-events";
+import { CLIError } from "#/cli/errors/errors";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
+import { publishEventsOption } from "#/cli/tailordb/publish-events";
+import { styles, logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import ml from "#/utils/multiline";
 import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 import type { DependencyScope } from "./label";

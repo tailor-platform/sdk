@@ -3,7 +3,7 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
 import { loadTypeFieldOrder } from "./type-field-order";
-import type { LoadedConfig } from "../shared/config-loader";
+import type { LoadedConfig } from "#/cli/config/config-loader";
 
 describe("loadTypeFieldOrder", () => {
   let tmpDir: string | undefined;

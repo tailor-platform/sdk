@@ -11,7 +11,7 @@ import {
 import { db } from "#/configure/services/tailordb/schema";
 import { PluginManager } from "#/plugin/manager";
 import { defineApplication, loadApplication } from "./application";
-import type { CLIError } from "#/cli/shared/errors";
+import type { CLIError } from "#/cli/errors/errors";
 import type { AppConfig } from "#/configure/config/types";
 import type {
   TailorDBReplicationConfig,

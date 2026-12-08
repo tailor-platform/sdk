@@ -9,10 +9,10 @@ import {
   type OwnerConflict,
   type WorkspaceTakeover,
 } from "./confirm";
-import type { logger as loggerModule } from "#/cli/shared/logger";
-import type { prompt as promptModule } from "#/cli/shared/prompt";
+import type { logger as loggerModule } from "#/cli/ui/logger";
+import type { prompt as promptModule } from "#/cli/ui/prompt";
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     log: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => ({
   },
 }));
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
     confirm: vi.fn().mockResolvedValue(true),
   },
@@ -42,7 +42,7 @@ describe("confirmOwnerConflict", () => {
   let prompt: typeof promptModule;
 
   aroundEach(async (runTest) => {
-    ({ prompt } = await import("#/cli/shared/prompt"));
+    ({ prompt } = await import("#/cli/ui/prompt"));
     await runTest();
     vi.restoreAllMocks();
   });
@@ -138,7 +138,7 @@ describe("confirmOwnerConflict", () => {
   ])(
     "reports the action without prompting when yes is true (%s)",
     async (_label, currentOwner, appName, appId, reported) => {
-      const { logger } = await import("#/cli/shared/logger");
+      const { logger } = await import("#/cli/ui/logger");
       const conflicts: OwnerConflict[] = [
         { resourceType: "executor", resourceLabel: "Executor", resourceName: "ex-1", currentOwner },
       ];
@@ -161,7 +161,7 @@ describe("confirmOwnerConflict", () => {
   ])(
     "warns without prompting or reporting an action in dry-run (%s)",
     async (_label, currentOwner, appName, appId, warning) => {
-      const { logger } = await import("#/cli/shared/logger");
+      const { logger } = await import("#/cli/ui/logger");
       const conflicts: OwnerConflict[] = [
         { resourceType: "executor", resourceLabel: "Executor", resourceName: "ex-1", currentOwner },
       ];
@@ -178,7 +178,7 @@ describe("confirmOwnerConflict", () => {
     ["missing config id", "my-app", undefined],
     ["name mismatch", "old-app", undefined],
   ])("lists conflicting resources by label (%s)", async (_label, currentOwner, appId) => {
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(logger.log).mockClear();
     const conflicts: OwnerConflict[] = [
       { resourceType: "executor", resourceLabel: "Executor", resourceName: "ex-1", currentOwner },
@@ -226,7 +226,7 @@ describe("confirmUnmanagedResources", () => {
   });
 
   test("lists unmanaged resources by label", async () => {
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(logger.log).mockClear();
 
     await confirmUnmanagedResources(
@@ -239,7 +239,7 @@ describe("confirmUnmanagedResources", () => {
   });
 
   test("says a workspace config manages a resource it marked, instead of another tool", async () => {
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(logger.warn).mockClear();
     vi.mocked(logger.log).mockClear();
 
@@ -267,7 +267,7 @@ describe("confirmUnmanagedResources", () => {
     { label: "an application", appName: "my-app", owner: '"my-app"' },
     { label: "a workspace config", appName: undefined, owner: "this workspace config" },
   ])("names $label in the prompt", async ({ appName, owner }) => {
-    const { prompt } = await import("#/cli/shared/prompt");
+    const { prompt } = await import("#/cli/ui/prompt");
     vi.mocked(prompt.confirm).mockResolvedValueOnce(true);
 
     await confirmUnmanagedResources(
@@ -286,7 +286,7 @@ describe("confirmMigrationCheckpointRepairs", () => {
   let prompt: typeof promptModule;
 
   aroundEach(async (runTest) => {
-    ({ prompt } = await import("#/cli/shared/prompt"));
+    ({ prompt } = await import("#/cli/ui/prompt"));
     await runTest();
     vi.restoreAllMocks();
   });
@@ -298,7 +298,7 @@ describe("confirmMigrationCheckpointRepairs", () => {
 
   test("prompts once for all checkpoint repairs", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(true);
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
 
     await confirmMigrationCheckpointRepairs(
       [
@@ -374,7 +374,7 @@ describe("confirmMissingDependentApps", () => {
   ];
 
   aroundEach(async (runTest) => {
-    ({ prompt } = await import("#/cli/shared/prompt"));
+    ({ prompt } = await import("#/cli/ui/prompt"));
     await runTest();
     vi.restoreAllMocks();
   });
@@ -393,7 +393,7 @@ describe("confirmMissingDependentApps", () => {
   });
 
   test("names the absent application and the resource it depends on", async () => {
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
 
     await confirmMissingDependentApps(missing, "prompt");
 
@@ -412,7 +412,7 @@ describe("confirmMissingDependentApps", () => {
   });
 
   test("names publishSessionEvents as the option that keeps an Auth service publishing", async () => {
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(prompt.confirm).mockResolvedValue(false);
     const authMissing: MissingDependentApp[] = [
       {
@@ -462,8 +462,8 @@ describe("confirmWorkspaceTakeover", () => {
   ];
 
   aroundEach(async (runTest) => {
-    ({ prompt } = await import("#/cli/shared/prompt"));
-    ({ logger } = await import("#/cli/shared/logger"));
+    ({ prompt } = await import("#/cli/ui/prompt"));
+    ({ logger } = await import("#/cli/ui/logger"));
     await runTest();
     vi.restoreAllMocks();
   });

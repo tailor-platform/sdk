@@ -4,9 +4,9 @@ import {
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { describe, expect, test } from "vitest";
-import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecution,

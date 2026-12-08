@@ -1,20 +1,20 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { assert, vi } from "vitest";
+import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
+import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { sanitizeMigrationLabel, type PendingMigration } from "#/cli/tailordb/migrate/types";
 import {
   mockOperatorClient,
   type OperatorClientMock,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
-import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
-import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
-import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
-import { sanitizeMigrationLabel, type PendingMigration } from "#/cli/tailordb/migrate/types";
+} from "#/cli/test-helpers/operator-client";
 import { tailorDBPlanResultContext } from "../../test-helpers/plan-results";
 import { detectPendingMigrations, type updateMigrationLabel } from "../migration";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { NamespaceWithMigrations } from "#/cli/tailordb/migrate/config";
 import type { DiffChange, MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
 import type { RemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";

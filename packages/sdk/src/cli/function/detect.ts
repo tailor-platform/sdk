@@ -6,10 +6,10 @@
  */
 
 import * as path from "pathe";
+import { importUserModule } from "#/cli/config/user-modules";
+import { CLIError } from "#/cli/errors/errors";
 import { AnyNameExecutorSchema, stripExecutorTriggerArgs } from "#/cli/services/executor/loader";
 import { AnyNameWorkflowJobSchema } from "#/cli/services/workflow/service";
-import { CLIError } from "#/cli/shared/errors";
-import { importUserModule } from "#/cli/shared/user-modules";
 import { ResolverSchema } from "#/parser/service/resolver/index";
 import { type FieldRuntime, parseInputFields } from "#/runtime/field-parse";
 import { assertDefined } from "#/utils/assert";

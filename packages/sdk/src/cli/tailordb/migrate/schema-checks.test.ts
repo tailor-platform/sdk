@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import {
   computeSourceScriptHash,
   extractSourceScriptHash,
@@ -34,8 +34,8 @@ import {
   writeDiff,
   writeInitialSchema,
 } from "./test-helpers/schema-fixtures";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { MigrationDiff } from "./diff-calculator";
 import type { SchemaDrift } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";

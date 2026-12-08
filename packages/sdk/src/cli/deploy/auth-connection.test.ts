@@ -1,6 +1,6 @@
 import { AuthConnection_Status } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { applyAuthConnections, planAuthConnections } from "./auth-connection";
 import type { AuthService } from "#/cli/services/auth/service";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";
@@ -15,7 +15,7 @@ const { mockLoggerWarn, mockLoggerInfo, mockSaveSecretsState } = vi.hoisted(() =
   mockSaveSecretsState: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: {
     warn: (...args: unknown[]) => mockLoggerWarn(...args),
@@ -39,9 +39,9 @@ vi.mock("./secrets-state", async (importOriginal) => {
   };
 });
 
-vi.mock("#/cli/shared/client", async (importOriginal) => {
+vi.mock("#/cli/platform/client", async (importOriginal) => {
   // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const actual = await importOriginal<typeof import("#/cli/shared/client")>();
+  const actual = await importOriginal<typeof import("#/cli/platform/client")>();
   return {
     ...actual,
     fetchAll: async <T>(fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>) => {
@@ -51,7 +51,7 @@ vi.mock("#/cli/shared/client", async (importOriginal) => {
   };
 });
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

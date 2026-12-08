@@ -7,8 +7,8 @@ import {
   UpdateWorkflowJobFunctionExecutionPolicyRequestSchema,
 } from "@tailor-platform/tailor-proto/workflow_pb";
 import { ConcurrencyPolicySchema } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { type OperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
 import { WorkflowJobFunctionExecutionPolicySchema } from "#/parser/service/workflow/schema";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { createChangeSet } from "./change-set";

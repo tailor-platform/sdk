@@ -5,11 +5,11 @@
  */
 
 import { describe, test, expect, vi, beforeEach } from "vitest";
-import { errorToJson } from "#/cli/shared/error-json";
-import { logger } from "#/cli/shared/logger";
-import { namespacedNames } from "#/cli/shared/publish-events";
-import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
+import { errorToJson } from "#/cli/errors/error-json";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
+import { namespacedNames } from "#/cli/tailordb/publish-events";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { logger } from "#/cli/ui/logger";
 import * as migrationModule from "./migration";
 import {
   generateMigrationPhaseManifest,
@@ -31,8 +31,8 @@ import {
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB, type MaintenanceModeRelease } from "./index";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 

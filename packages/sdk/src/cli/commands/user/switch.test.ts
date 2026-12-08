@@ -3,10 +3,10 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { switchCommand } from "./switch";
 
 const xdg = vi.hoisted(() => ({ dir: "" }));

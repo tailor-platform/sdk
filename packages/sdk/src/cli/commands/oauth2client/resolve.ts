@@ -1,5 +1,5 @@
-import { resolveAuthMember, type AuthMemberKind } from "#/cli/shared/machine-user";
-import type { LoadedConfigFile } from "#/cli/shared/config-loader";
+import { resolveAuthMember, type AuthMemberKind } from "#/cli/platform/machine-user";
+import type { LoadedConfigFile } from "#/cli/config/config-loader";
 
 /** An Auth service with the OAuth2 clients it defines; `undefined` when they are not known. */
 export interface OAuth2ClientAuth {

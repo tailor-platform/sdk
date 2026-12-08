@@ -1,23 +1,18 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import {
-  configArg,
-  confirmationArgs,
-  formatConfigArg,
-  recoveryContextArgs,
-} from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configApplications, requireApplication } from "#/cli/shared/config-applications";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadAccessToken } from "#/cli/shared/context";
-import { CLIError, formatCommandHint, internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { configArg, confirmationArgs, formatConfigArg, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { configApplications, requireApplication } from "#/cli/config/config-applications";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError, formatCommandHint, internalError } from "#/cli/errors/errors";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
 import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   cloneWorkspaceArgs,

@@ -7,11 +7,11 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { SetMetadataRequestSchema } from "@tailor-platform/tailor-proto/metadata_pb";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { errorToJson } from "#/cli/shared/error-json";
-import { CLIError } from "#/cli/shared/errors";
-import { createConcurrencyProbe } from "#/cli/shared/test-helpers/concurrency-probe";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { listSourceFiles } from "#/cli/shared/test-helpers/source-files";
+import { errorToJson } from "#/cli/errors/error-json";
+import { CLIError } from "#/cli/errors/errors";
+import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { listSourceFiles } from "#/cli/test-helpers/source-files";
 import { AppConfigSchema } from "#/parser/app-config/schema";
 import {
   addDependencyRecords,

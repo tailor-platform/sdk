@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
+import { logger } from "#/cli/ui/logger";
 import { createWorkflowService } from "./service";
 
 describe("createWorkflowService", () => {

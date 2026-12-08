@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { listSourceFiles } from "#/cli/shared/test-helpers/source-files";
+import { listSourceFiles } from "#/cli/test-helpers/source-files";
 
 const cliDir = path.join(import.meta.dirname, "..");
 const docPath = path.join(import.meta.dirname, "../../../../../docs/telemetry.md");

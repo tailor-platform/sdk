@@ -1,12 +1,12 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import type { AuthConnection } from "@tailor-platform/tailor-proto/auth_resource_pb";
 

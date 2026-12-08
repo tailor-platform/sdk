@@ -4,11 +4,11 @@ import { watch } from "chokidar";
 import { format } from "date-fns";
 import { isEmptyObject } from "es-toolkit";
 import * as path from "pathe";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { errorToJson, serializeError } from "#/cli/shared/error-json";
-import { errorSuggestion, isCLIError, locatedMessage } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { beginUserModuleRun } from "#/cli/shared/user-modules";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import { beginUserModuleRun } from "#/cli/config/user-modules";
+import { errorToJson, serializeError } from "#/cli/errors/error-json";
+import { errorSuggestion, isCLIError, locatedMessage } from "#/cli/errors/errors";
+import { logger, styles } from "#/cli/ui/logger";
 import {
   argumentToSend,
   displayPath,
@@ -21,7 +21,7 @@ import {
   readFunctionArgFile,
   warnStartedJobsSkipped,
 } from "./run-function";
-import type { ScriptExecutionResult } from "#/cli/shared/script-executor";
+import type { ScriptExecutionResult } from "#/cli/function/script-executor";
 import type { Jsonifiable } from "type-fest";
 
 const DEBOUNCE_MS = 100;

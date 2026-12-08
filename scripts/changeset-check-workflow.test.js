@@ -48,7 +48,7 @@ describe("changeset-check workflow", () => {
   const packageSource = filterPatterns("package_source");
 
   test.each([
-    "packages/sdk/src/cli/shared/logger.ts",
+    "packages/sdk/src/cli/ui/logger.ts",
     "packages/sdk/src/utils/test/index.ts",
     "packages/sdk/src/vitest/index.ts",
     "packages/sdk/postinstall.mjs",
@@ -67,7 +67,7 @@ describe("changeset-check workflow", () => {
   });
 
   test.each([
-    "packages/sdk/src/cli/shared/logger.test.ts",
+    "packages/sdk/src/cli/ui/logger.test.ts",
     "packages/sdk/src/cli/deploy/compare.test-d.ts",
     "packages/shared/src/test-helpers/temp-dir.ts",
     "packages/eslint-plugin-sdk/src/rules/test-helpers.ts",

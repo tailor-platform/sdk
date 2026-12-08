@@ -7,12 +7,12 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import * as rolldown from "rolldown";
-import { createBundleLog } from "#/cli/shared/bundle-log";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { createPlatformBundleDefinePlugin } from "#/cli/shared/platform-bundle-plugin";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
-import { createTsconfigPathsPlugin } from "#/cli/shared/tsconfig-paths-plugin";
-import { createGeneratedEntryResolverPlugin } from "#/cli/shared/virtual-entry";
+import { createBundleLog } from "#/cli/bundler/bundle-log";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import { createPlatformBundleDefinePlugin } from "#/cli/bundler/platform-bundle-plugin";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
+import { createTsconfigPathsPlugin } from "#/cli/bundler/tsconfig-paths-plugin";
+import { createGeneratedEntryResolverPlugin } from "#/cli/bundler/virtual-entry";
 import ml from "#/utils/multiline";
 import { analyzeMigrationScript, type MigrationScriptForm } from "./script-form";
 import type { EffectiveDateDefault } from "#/runtime/types";

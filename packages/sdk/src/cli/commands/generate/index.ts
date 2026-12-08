@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { configArg } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
 import { generate } from "#/cli/commands/generate/service";
-import { configArg } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
 
 export const generateCommand = defineAppCommand({
   name: "generate",

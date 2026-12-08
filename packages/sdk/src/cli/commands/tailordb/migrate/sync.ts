@@ -1,21 +1,16 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
 import { resourceTrn } from "#/cli/deploy/label";
 import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
-import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { subscribesToEvents } from "#/cli/shared/publish-events";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
   getNamespacesWithMigrations,
   selectTargetNamespace,
@@ -42,6 +37,11 @@ import {
   reconstructSnapshotFromMigrations,
 } from "#/cli/tailordb/migrate/snapshot";
 import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { subscribesToEvents } from "#/cli/tailordb/publish-events";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { PluginManager } from "#/plugin/manager";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
 import type { GenerateAllManifestsOptions } from "#/cli/tailordb/migrate/snapshot-manifest";

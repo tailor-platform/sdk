@@ -1,5 +1,5 @@
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadAccessToken } from "#/cli/shared/context";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
 
 /**
  * Create an operator client for the caller's own notification inbox. The inbox is per user, so

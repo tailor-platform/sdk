@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 
 const agePattern = /^(\d+)(s|m|h|d)$/;
 

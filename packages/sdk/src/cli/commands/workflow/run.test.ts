@@ -4,41 +4,41 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { commonArgs } from "#/cli/args/args";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
 import { bundleForRun } from "#/cli/function/bundle";
 import { detectFunctionType } from "#/cli/function/detect";
-import { commonArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadMachineUserName } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadMachineUserName } from "#/cli/platform/context";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
   awaitWorkflowRun,
   reclaimFinishedWorkflowRuns,
   startWorkflowRun,
-} from "#/cli/shared/workflow-run";
+} from "#/cli/workflow/workflow-run";
 import { assertJobSource, outcomeBundle, runCommand } from "./run";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 
-vi.mock("#/cli/shared/config-loader", async (importOriginal) => ({
+vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("#/cli/shared/client", async (importActual) => ({
+vi.mock("#/cli/platform/client", async (importActual) => ({
   ...(await importActual<object>()),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/workflow-run", async (importActual) => ({
+vi.mock("#/cli/workflow/workflow-run", async (importActual) => ({
   ...(await importActual<object>()),
   startWorkflowRun: vi.fn(),
   awaitWorkflowRun: vi.fn(),

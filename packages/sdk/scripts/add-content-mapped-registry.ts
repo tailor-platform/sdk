@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KYSELY_FILE_NAME, REGISTRY_FILE_NAME } from "../src/cli/shared/tailor-file-extension";
+import { KYSELY_FILE_NAME, REGISTRY_FILE_NAME } from "../src/cli/config/tailor-file-extension";
 
 const REGISTRY_IMPORT = `// @ts-ignore\nimport "./${REGISTRY_FILE_NAME}";\n`;
 const REGISTRY_NOTE = [

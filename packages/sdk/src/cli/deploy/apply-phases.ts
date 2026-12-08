@@ -1,5 +1,5 @@
-import { logger } from "#/cli/shared/logger";
 import { withSpan } from "#/cli/telemetry/index";
+import { logger } from "#/cli/ui/logger";
 import { applyAIGateway, type planAIGateway } from "./aigateway";
 import {
   applicationLabelLimitError,
@@ -38,8 +38,8 @@ import {
   applyWorkflowJobFunctionExecutionPolicy,
   type planWorkflowJobFunctionExecutionPolicy,
 } from "./workflow-execution-policy";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { ConfigServices, EnvOverrides } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { DeployApplication } from "./deploy-application";
 import type { MaintenanceReport } from "./tailordb/migration-timing";
 

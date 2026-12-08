@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { z } from "zod";
+import { type Order, paginationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
 import { parseCrashReportConfig } from "#/cli/crashreport/config";
 import { CRASH_LOG_EXTENSION } from "#/cli/crashreport/writer";
-import { type Order, paginationArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 
 interface OrderAndLimitCrashReportsOptions {
   order?: Order | undefined;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { applyAIGateway } from "./aigateway";
 import { applyAuth } from "./auth";
 import { applyExecutor } from "./executor";
@@ -11,7 +11,7 @@ import { applyTailorDB } from "./tailordb";
 import { applyTailorDBReplication } from "./tailordb-replication";
 import { emptyPlanResults } from "./test-helpers/plan-results";
 import { applyWorkflowJobFunctionExecutionPolicy } from "./workflow-execution-policy";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { PlanResults } from "./apply-phases";
 import type { ManagedResourceType } from "./managed-resource-type";
 

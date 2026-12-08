@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { humanizeRelativeTime } from "#/cli/ui/format";
+import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { transformPersonalAccessToken, type PersonalAccessTokenInfo } from "./transform";

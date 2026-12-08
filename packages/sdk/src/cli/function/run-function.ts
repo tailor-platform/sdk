@@ -2,20 +2,20 @@ import * as fs from "node:fs";
 import { create } from "@bufbuild/protobuf";
 import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import * as path from "pathe";
-import { resolveResolverDefaultPermissionForFile } from "#/cli/services/resolver/default-permission";
-import { bundleSettingsOf } from "#/cli/shared/build-options";
-import { CLIError } from "#/cli/shared/errors";
-import { functionEnv } from "#/cli/shared/function-env";
-import { logger, styles } from "#/cli/shared/logger";
+import { bundleSettingsOf } from "#/cli/bundler/build-options";
+import { CLIError } from "#/cli/errors/errors";
+import { functionEnv } from "#/cli/function/function-env";
 import {
   executeScriptReportingStart,
   type ScriptExecutionResult,
-} from "#/cli/shared/script-executor";
-import { formatErrorWithSourcemap } from "#/cli/shared/stack-trace";
+} from "#/cli/function/script-executor";
+import { formatErrorWithSourcemap } from "#/cli/function/stack-trace";
+import { resolveResolverDefaultPermissionForFile } from "#/cli/services/resolver/default-permission";
+import { logger, styles } from "#/cli/ui/logger";
 import { bundleForRun, type ResolvedMachineUser } from "./bundle";
 import { detectFunctionType } from "./detect";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig, LoadedWorkspaceConfig } from "#/cli/shared/config-loader";
+import type { LoadedConfig, LoadedWorkspaceConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Jsonifiable } from "type-fest";
 
 /** The function `function run` executes and the context it runs in */

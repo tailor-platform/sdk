@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { type Order, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { type Order, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { type WorkflowListInfo, toWorkflowListInfo } from "#/cli/workflow/transform";
 import { omitUndefined } from "#/utils/omit-undefined";
 

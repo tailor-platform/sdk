@@ -2,11 +2,11 @@ import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { loadAuthStatus, writePlatformConfig } from "#/cli/shared/context";
-import { isCLIError } from "#/cli/shared/errors";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { isCLIError } from "#/cli/errors/errors";
+import { loadAuthStatus, writePlatformConfig } from "#/cli/platform/context";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { statusCommand } from "./status";
-import type * as TokenStoreModule from "#/cli/shared/token-store";
+import type * as TokenStoreModule from "#/cli/platform/token-store";
 
 const xdg = vi.hoisted(() => ({ dir: "" }));
 
@@ -15,7 +15,7 @@ vi.mock("xdg-basedir", () => ({
     return xdg.dir;
   },
 }));
-vi.mock("#/cli/shared/token-store", async (importOriginal) => {
+vi.mock("#/cli/platform/token-store", async (importOriginal) => {
   const actual = await importOriginal<typeof TokenStoreModule>();
   return { ...actual, isKeyringAvailable: vi.fn().mockResolvedValue(false) };
 });

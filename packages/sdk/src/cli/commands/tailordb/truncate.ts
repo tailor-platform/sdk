@@ -1,17 +1,17 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
-import { type initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { ownedNamespaces } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { resolveUniqueTableNamespaces } from "#/cli/shared/tailordb-namespace";
+import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { ownedNamespaces } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { type initOperatorClient } from "#/cli/platform/client";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 
 export interface TruncateOptions {

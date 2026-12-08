@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   warnMissingAppId: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: async (configPath: string) => ({
     kind: "config",
     ...(await mocks.loadConfig(configPath)),

@@ -2,15 +2,15 @@ import * as fs from "fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { withTimeout } from "#/cli/shared/progress";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError } from "#/cli/errors/errors";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "#/cli/staticwebsite/deploy";
+import { logger } from "#/cli/ui/logger";
+import { withTimeout } from "#/cli/ui/progress";
 
 /**
  * Log skipped files after a deployment, including reasons for skipping.

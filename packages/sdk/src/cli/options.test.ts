@@ -2,9 +2,9 @@ import { isDeepStrictEqual } from "node:util";
 import { extractFields, isLazyCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { commonArgs, configArg, folderArgs, organizationArgs, workspaceArgs } from "./args/args";
+import { BUILTIN_COMMAND_NAMES } from "./commands/plugin/builtin-commands";
 import { mainCommand } from "./main";
-import { commonArgs, configArg, folderArgs, organizationArgs, workspaceArgs } from "./shared/args";
-import { BUILTIN_COMMAND_NAMES } from "./shared/builtin-commands";
 import type { AnyCommand, ExtractedFields, SubCommandValue } from "@politty/zod";
 
 const allowedHybridCommandPaths = new Set(["api"]);

@@ -2,31 +2,31 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { executeScript } from "../shared/script-executor";
-import { mockOperatorClient } from "../shared/test-helpers/operator-client";
-import { silenceLogger } from "../shared/test-helpers/silence-logger";
-import { writeWorkspaceProject } from "../shared/test-helpers/workspace-config";
+import { executeScript } from "#/cli/function/script-executor";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { query } from "./index";
 
 const client = vi.hoisted(() => ({ current: undefined as unknown }));
 
-vi.mock("../shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn(async () => "token"),
   loadWorkspaceId: vi.fn(async () => "workspace-id"),
 }));
 
-vi.mock("../shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(async () => client.current),
   fetchMachineUserToken: vi.fn(async () => ({ access_token: "machine-token" })),
 }));
 
-vi.mock("../bundler/query/query-bundler", () => ({
+vi.mock("./query-bundler", () => ({
   bundleQueryScript: vi.fn(async () => "bundled"),
 }));
 
-vi.mock("../shared/script-executor", () => ({
+vi.mock("#/cli/function/script-executor", () => ({
   executeScript: vi.fn(async () => ({ success: true, result: "[]" })),
 }));
 

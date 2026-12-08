@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { beginUserModuleRun } from "#/cli/shared/user-modules";
+import { beginUserModuleRun } from "#/cli/config/user-modules";
+import { logger } from "#/cli/ui/logger";
 import { bundleWorkflowRunJobs } from "./run-jobs";
 import type { FunctionRunTarget } from "#/cli/function/run-function";
 

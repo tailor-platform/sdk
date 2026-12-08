@@ -4,9 +4,9 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { commonArgs } from "#/cli/args/args";
 import { deployCommand } from "#/cli/commands/deploy/index";
-import { commonArgs } from "#/cli/shared/args";
-import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
+import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 
 const mocks = vi.hoisted(() => ({
   assertWritable: vi.fn(),
@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("#/cli/deploy/deploy", () => ({ deployFromCLI: mocks.deployFromCLI }));
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: mocks.assertWritable }));
+vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: mocks.assertWritable }));
 vi.mock("#/cli/telemetry/index", () => ({ initTelemetry: mocks.initTelemetry }));
 
 describe("deployCommand", () => {

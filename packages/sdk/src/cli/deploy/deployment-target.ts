@@ -1,6 +1,17 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
+import { readDeployConfigPathEnv } from "#/cli/args/args";
 import { createProjectCacheManager } from "#/cli/cache/manager";
+import {
+  loadConfigFile,
+  type LoadedConfig,
+  type LoadedConfigFile,
+  type LoadedWorkspaceConfig,
+} from "#/cli/config/config-loader";
+import { CLIError, internalError } from "#/cli/errors/errors";
+import { generateUserTypes, generateWorkspaceUserTypes } from "#/cli/generate/type-generator";
+import { type OperatorClient } from "#/cli/platform/client";
+import { loadConfigPath } from "#/cli/platform/context";
 import {
   loadApplication,
   loadWorkspace,
@@ -11,17 +22,6 @@ import {
   type EnvOverrides,
   type ServiceSettings,
 } from "#/cli/services/application";
-import { readDeployConfigPathEnv } from "#/cli/shared/args";
-import { type OperatorClient } from "#/cli/shared/client";
-import {
-  loadConfigFile,
-  type LoadedConfig,
-  type LoadedConfigFile,
-  type LoadedWorkspaceConfig,
-} from "#/cli/shared/config-loader";
-import { loadConfigPath } from "#/cli/shared/context";
-import { CLIError, internalError } from "#/cli/shared/errors";
-import { generateUserTypes, generateWorkspaceUserTypes } from "#/cli/shared/type-generator";
 import { withSpan } from "#/cli/telemetry/index";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";

@@ -3,8 +3,8 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
-import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { orderAndLimitCrashReports } from "./list";
 
 vi.mock("std-env", () => ({

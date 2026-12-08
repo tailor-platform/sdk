@@ -6,26 +6,26 @@ import {
   NotificationSeverity,
 } from "@tailor-platform/tailor-proto/notification_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadAccessToken, loadConsoleBaseUrl } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadConsoleBaseUrl } from "#/cli/platform/context";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { readCommand } from "./read";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { NotificationSchema } from "@tailor-platform/tailor-proto/notification_resource_pb";
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadAccessToken: vi.fn(),
   loadConsoleBaseUrl: vi.fn(),

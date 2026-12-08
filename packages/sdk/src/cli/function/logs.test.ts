@@ -18,16 +18,16 @@ import {
 import * as path from "pathe";
 import { afterEach, aroundEach, describe, test, expect, vi } from "vitest";
 import { logsCommand } from "#/cli/commands/function/logs";
-import { initOperatorClient } from "#/cli/shared/client";
+import { initOperatorClient } from "#/cli/platform/client";
 import {
   captureStderr,
   captureStdout,
   captureStdoutStream,
-} from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
-import { createRunId, functionRunResourceName } from "#/cli/shared/workflow-run-labels";
+} from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
+import { createRunId, functionRunResourceName } from "#/cli/workflow/workflow-run-labels";
 import {
   composeExecutionErrorString,
   downloadScriptForMapping,
@@ -455,12 +455,12 @@ describe("downloadScriptForMapping", () => {
   });
 });
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("workspace-1"),
 }));
 
-vi.mock("#/cli/shared/client", async (importActual) => {
+vi.mock("#/cli/platform/client", async (importActual) => {
   const actual = await importActual<object>();
   return { ...actual, initOperatorClient: vi.fn() };
 });

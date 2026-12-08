@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
-import { formatAnnotation } from "../src/cli/shared/github-actions";
+import { formatAnnotation } from "../src/cli/ui/github-actions";
 import type { Readable } from "node:stream";
 
 const tailorBin = path.resolve(

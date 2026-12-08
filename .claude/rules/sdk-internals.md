@@ -59,11 +59,12 @@ The SDK enforces strict module boundaries to maintain a clean architecture:
 3. **CLI Module** (`src/cli/**/*.ts`):
    - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**
    - Uses parser module to process user configurations
-   - ❌ Cannot import a command's module (`cli/commands/<name>/**`, `cli/commands/<name>.ts`) from outside that command (`local/no-cross-command-imports`; `cli/main.ts`, `cli/lib.ts`, tests, test helpers, and test fixtures are exempt). Put code another module uses in `cli/<name>/` — see [CLI Command Boundaries](../../docs/architecture.md#cli-command-boundaries)
+   - ❌ Cannot import a command's module (`cli/commands/<name>/**`, `cli/commands/<name>.ts`) from outside that command (`local/no-cross-command-imports`; `cli/main.ts`, `cli/lib.ts`, tests, test helpers, and test fixtures are exempt). Put code another module uses in `cli/<name>/`, or in a lower layer when a project or foundation module uses it — see [CLI Command Boundaries](../../docs/architecture.md#cli-command-boundaries)
+   - ❌ Cannot import a module of a higher CLI layer (`local/cli-layers`; tests, test helpers, and test fixtures are exempt) — see [CLI Layers](../../docs/architecture.md#cli-layers) for the layers and the directories in each
 
 4. **Plugin Module** (`src/plugin/**/*.ts`):
    - ❌ Cannot import from `cli` module
-   - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**
+   - ❌ Cannot import from `configure` module — **except configure pure type modules, type-only**. Built-in plugins (`plugin/builtin/**`) may import `configure`, and `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, at runtime, to build plugin-generated tables) and `configure/services/tailordb/permission` (its permission types)
 
 5. **Types Module** (`src/types/**/*.ts`):
    - Contains only zinfer-generated types and `helpers.ts` (generic utilities)
@@ -80,6 +81,7 @@ boundaries — always type-only.
 Pure type module rules (enforced by oxlint):
 
 - All imports must be type-only (`import type`)
+- ❌ No `cli` imports, even type-only
 - ❌ No `zod` imports, even type-only
 - ❌ No `**/schema` imports, even type-only — schema-derived types must come
   from zinfer output (`src/types/*.generated.ts`)

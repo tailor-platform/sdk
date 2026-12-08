@@ -1,24 +1,24 @@
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
-import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/shared/args";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { prompt } from "#/cli/ui/prompt";
 import { deleteAuthConnectionCommand } from "./delete";
 
-vi.mock("#/cli/shared/operator-context", () => ({
+vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
     text: vi.fn(),
   },
 }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({
+vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 

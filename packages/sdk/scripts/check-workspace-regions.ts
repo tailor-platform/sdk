@@ -5,8 +5,8 @@
  * Usage: pnpm exec tsx scripts/check-workspace-regions.ts (needs `tailor login`)
  */
 
-import { initOperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken, loadPlatformClientConfig } from "../src/cli/shared/context";
+import { initOperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken, loadPlatformClientConfig } from "../src/cli/platform/context";
 import { KNOWN_WORKSPACE_REGIONS } from "../src/cli/workspace/regions";
 
 const accessToken = await loadAccessToken({});

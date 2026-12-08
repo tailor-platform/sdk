@@ -1,11 +1,11 @@
 import { runCommand } from "@politty/zod";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { updateCommand } from "./update";
 import { createPatOperatorClient } from "./user";
 
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: vi.fn() }));
+vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("./user", () => ({ createPatOperatorClient: vi.fn() }));
 
 describe("user pat update", () => {

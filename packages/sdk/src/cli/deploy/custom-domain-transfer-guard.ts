@@ -1,4 +1,4 @@
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { assertStaticWebsiteDeletesNotOffered } from "./staticwebsite";
 import type { PlannedDeployment } from "./apply-phases";
 

@@ -1,8 +1,8 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { parseDuration, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { logger } from "#/cli/shared/logger";
+import { parseDuration, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { logger } from "#/cli/ui/logger";
 import { workflowWaitControlArgs } from "#/cli/workflow/args";
 import { getWorkflowExecution, printExecutionWithLogs } from "#/cli/workflow/executions";
 import {

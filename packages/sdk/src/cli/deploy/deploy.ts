@@ -1,26 +1,26 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { type ConfigServices } from "#/cli/services/application";
-import {
-  assertUniqueTailorDBTypeNamesWithExternal,
-  type AssertUniqueTailorDBTypeNamesWithExternalArgs,
-} from "#/cli/services/tailordb/type-name-validation";
-import { recoveryContextArgs } from "#/cli/shared/args";
+import { recoveryContextArgs } from "#/cli/args/args";
+import { parseBoolean } from "#/cli/args/parse-boolean";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
+import { beginUserModuleRun } from "#/cli/config/user-modules";
+import { CLIError, internalError } from "#/cli/errors/errors";
 import {
   getOrNull,
   hasStaticWebsiteUrlPlaceholder,
   isRequestFailure,
   staticWebsiteNameFromPlaceholder,
   type OperatorClient,
-} from "#/cli/shared/client";
-import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/shared/config-loader";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { CLIError, internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseBoolean } from "#/cli/shared/parse-boolean";
-import { beginUserModuleRun } from "#/cli/shared/user-modules";
-import { reclaimFinishedWorkflowRuns } from "#/cli/shared/workflow-run";
+} from "#/cli/platform/client";
+import { type ConfigServices } from "#/cli/services/application";
+import {
+  assertUniqueTailorDBTypeNamesWithExternal,
+  type AssertUniqueTailorDBTypeNamesWithExternalArgs,
+} from "#/cli/services/tailordb/type-name-validation";
 import { withSpan } from "#/cli/telemetry/index";
+import { logger } from "#/cli/ui/logger";
+import { reclaimFinishedWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { listEnvOverrides } from "#/parser/app-config/config-export";
 import { beginWaitPointScope } from "#/utils/wait-point-registry";
 import { workspaceTrn } from "../workspace/expiry";

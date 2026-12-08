@@ -4,8 +4,8 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { SCRIPT_SNAPSHOT_FILE_NAME } from "#/cli/function/script-scaffold";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { writeWorkspaceProject } from "#/cli/shared/test-helpers/workspace-config";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { scaffoldCommand } from "./scaffold";
 
 describe("function scaffold with a workspace config", () => {

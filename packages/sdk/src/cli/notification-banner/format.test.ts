@@ -2,8 +2,8 @@ import { stripVTControlCharacters } from "node:util";
 import { NotificationSeverity } from "@tailor-platform/tailor-proto/notification_resource_pb";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { displayWidth } from "#/cli/shared/ascii-table";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { displayWidth } from "#/cli/ui/ascii-table";
 import { formatNotificationBanner } from "./format";
 
 interface PlainBanner {

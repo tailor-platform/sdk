@@ -10,9 +10,9 @@ import {
   TailorDBReplicationTableStatus_State as TableState,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { listCommand as destinationListCommand } from "./destination/list";
 import { listCommand } from "./list";
 import { repairCommand } from "./repair";
@@ -20,14 +20,14 @@ import { statusCommand } from "./status";
 
 const mocks = vi.hoisted(() => ({ client: undefined as unknown }));
 
-vi.mock("#/cli/shared/operator-context", () => ({
+vi.mock("#/cli/platform/operator-context", () => ({
   loadOperatorWorkspaceContext: vi.fn(async () => ({
     client: mocks.client,
     workspaceId: "workspace-id",
   })),
 }));
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: vi.fn() }));
-vi.mock("#/cli/shared/prompt", () => ({ prompt: { confirm: vi.fn() } }));
+vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
+vi.mock("#/cli/ui/prompt", () => ({ prompt: { confirm: vi.fn() } }));
 
 beforeEach(() => {
   vi.restoreAllMocks();

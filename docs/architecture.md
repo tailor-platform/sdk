@@ -64,8 +64,8 @@ configure/auth/index.ts
 **Solution:** Three kinds of type homes, none of which can reach Zod:
 
 1. **Generated types** — Zod schemas live in `parser/**/schema.ts`; their types are generated into `src/types/*.generated.ts` by zinfer (`pnpm generate`). `src/types/` contains only these and `helpers.ts` (generic utilities).
-2. **Pure type modules** — hand-written shared types live next to the code that owns them, in files named `types.ts` (or `*.types.ts` under `configure/`): e.g. `parser/service/tailordb/types.ts` (parsed structures), `configure/services/auth/types.ts` (config input types), `plugin/types.ts` (plugin authoring types), `runtime/types.ts` (runtime principal types). oxlint enforces that these files contain type-only imports and reference neither `zod` nor `**/schema` — even type-only, so the user's tsc never loads Zod's type machinery either.
-3. **Cross-layer access** — otherwise-closed boundaries (configure → parser, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only.
+2. **Pure type modules** — hand-written shared types live next to the code that owns them, in files named `types.ts` (or `*.types.ts` under `configure/`): e.g. `parser/service/tailordb/types.ts` (parsed structures), `configure/services/auth/types.ts` (config input types), `plugin/types.ts` (plugin authoring types), `runtime/types.ts` (runtime principal types). oxlint enforces that these files contain type-only imports, keep their layer's import boundaries, and reference neither `cli`, `zod`, nor `**/schema` — even type-only, so the user's tsc never loads Zod's type machinery either.
+3. **Cross-layer access** — otherwise-closed boundaries (configure → parser, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only. Two exceptions: built-in plugins (`plugin/builtin/**`) may import configure, and `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, to build plugin-generated tables) and `configure/services/tailordb/permission`.
 
 Because a pure type module's import closure contains no runtime modules at all, even a bundler that resolves the full module graph finds nothing to include.
 
@@ -85,16 +85,30 @@ The CLI module cannot import from configure directly (except configure pure type
 
 ### CLI Plugin Dispatch
 
-`main.ts` wires politty's `onUnknownSubcommand` to `dispatchPluginWithInstallHint` (`packages/sdk/src/cli/shared/plugin.ts`); [CLI Plugins](../packages/sdk/docs/cli-reference.md#cli-plugins-beta) describes what users see.
+`main.ts` wires politty's `onUnknownSubcommand` to `dispatchPluginWithInstallHint` (`packages/sdk/src/cli/plugin/plugin.ts`); [CLI Plugins](../packages/sdk/docs/cli-reference.md#cli-plugins-beta) describes what users see.
 
 - politty calls `onUnknownSubcommand` for a top-level name (`tailor seed`) before `runMain`'s `setup` and for a nested one (`tailor tailordb erd`) after it, and in neither case runs the effects of `globalArgs` (such as `--verbose`) first, so host-side preparation for a plugin belongs in the dispatcher.
 - The dispatcher reads `--env-file` and `--profile` from the forwarded args itself, before the plugin parses them. A first-party plugin that passes options to `createCommonArgs()` needs the same options in `KNOWN_PLUGIN_COMMON_ARGS_OPTIONS`, and one that changes how it parses `--profile` needs the same change in `explicitProfileFromArgs`.
 
 ### CLI Command Boundaries
 
-A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in `cli/<name>/` instead: `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. `cli/<name>/` holds a command's code, while `cli/services/<service>/` loads and bundles the services a config defines. The `local/no-cross-command-imports` oxlint rule rejects an import, re-export, or string-literal `import()` of a command's module from outside that command; an `import()` of a computed specifier is left to review. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the programmatic API (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
+A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in a feature directory, `cli/<name>/`, instead (or in a lower layer when a project or foundation module uses it; see [CLI Layers](#cli-layers)): `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. The `local/no-cross-command-imports` oxlint rule rejects an import, re-export, or string-literal `import()` of a command's module from outside that command; an `import()` of a computed specifier is left to review. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the programmatic API (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
 
-Keeping shared code out of `cli/commands/` lets a command change its options, output, and internal helpers without touching another command, and keeps the code shared between commands in a place that names it as shared.
+Keeping the code other modules use out of `cli/commands/` lets a command change its options, output, and internal helpers without touching another command.
+
+### CLI Layers
+
+The directories under `src/cli/` form layers. A module may import its own layer and the layers below it. The `local/cli-layers` oxlint rule rejects an import, re-export, or string-literal `import()` of a module in a higher layer, leaving imports into `cli/commands/` to `local/no-cross-command-imports`; an `import()` of a computed specifier is left to review. Tests, test helpers, and test fixtures are exempt.
+
+| Layer        | Under `src/cli/`                                                                                | Holds                                                                                                                                             |
+| ------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entry points | `main.ts`, `lib.ts`                                                                             | The command tree, and the programmatic API (`@tailor-platform/sdk/cli`)                                                                           |
+| Commands     | `commands/`                                                                                     | Command definitions and the code only one command uses ([CLI Command Boundaries](#cli-command-boundaries))                                        |
+| Features     | every directory no other layer lists (`deploy/`, `tailordb/`, `workflow/`, ...)                 | A feature's code that commands and other features use                                                                                             |
+| Project      | `bundler/`, `cache/`, `config/`, `services/`                                                    | Loading the user's project: `tailor.config.ts`, the services it defines, bundling, and the bundle cache                                           |
+| Foundation   | `args/`, `crashreport/`, `errors/`, `platform/`, `process/`, `telemetry/`, `ui/`, `ts-hook.mjs` | Command and option parsing, `CLIError`, the Platform client and credentials, the CLI process, terminal output and prompts, crash reports, tracing |
+
+A new directory is a feature until `CLI_LAYERS` in `packages/sdk/oxlint-plugins/index.js` lists it in a lower layer. Features import each other; `import/no-cycle` keeps that acyclic. When a lower module needs code from a higher one, move that code down to a layer both may import.
 
 ### CLI Command Design: Flags Over Positionals
 

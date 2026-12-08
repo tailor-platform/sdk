@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
 import {
   getLatestMigrationNumber,
   reconstructSnapshotFromMigrations,
 } from "#/cli/tailordb/migrate/snapshot";
 import { compareSnapshots } from "#/cli/tailordb/migrate/snapshot-comparison";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { assertDefined } from "#/utils/assert";
 import * as migrationModule from "./migration";
 import {

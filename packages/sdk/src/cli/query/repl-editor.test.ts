@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { stripAnsi } from "../shared/test-helpers/strip-ansi";
+import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { highlightGraphqlLines, highlightSqlLines, replTransform } from "./repl-editor";
 import type { TransformEvent, TransformState } from "@toiroakr/read-multiline";
 

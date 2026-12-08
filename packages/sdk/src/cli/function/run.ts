@@ -1,18 +1,18 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
-import { resolveMachineUserInputSource, type MachineUserInputSource } from "#/cli/shared/args";
-import { type OperatorClient } from "#/cli/shared/client";
+import { resolveMachineUserInputSource, type MachineUserInputSource } from "#/cli/args/args";
 import {
   configOf,
   machineUserAuths,
   machineUserConfig as machineUserConfigOf,
-} from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { loadMachineUserName } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { resolveMachineUser } from "#/cli/shared/machine-user";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+} from "#/cli/config/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
+import { loadMachineUserName } from "#/cli/platform/context";
+import { resolveMachineUser } from "#/cli/platform/machine-user";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { type ResolvedMachineUser } from "./bundle";

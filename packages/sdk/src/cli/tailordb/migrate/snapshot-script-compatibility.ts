@@ -1,4 +1,4 @@
-import { findUndefinedReferences } from "#/cli/shared/free-variables";
+import { findUndefinedReferences } from "#/cli/bundler/free-variables";
 import { assertParsableExpression } from "#/utils/script-expr";
 import type {
   SnapshotFieldConfig,

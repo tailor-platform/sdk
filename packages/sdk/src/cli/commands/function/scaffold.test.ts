@@ -2,43 +2,43 @@ import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import {
   SCRIPT_DB_TYPES_FILE_NAME,
   SCRIPT_SNAPSHOT_FILE_NAME,
 } from "#/cli/function/script-scaffold";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
-import { loadTailorDBNamespaces } from "#/cli/shared/tailordb-namespaces";
-import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { initOperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
 import {
   SCHEMA_SNAPSHOT_VERSION,
   normalizeSchemaSnapshot,
   type SchemaSnapshot,
 } from "#/cli/tailordb/migrate/snapshot";
+import { loadTailorDBNamespaces } from "#/cli/tailordb/tailordb-namespaces";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
+import { logger } from "#/cli/ui/logger";
 import { scaffoldCommand } from "./scaffold";
 import { functionCommand } from "./index";
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
+vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
 }));
 
-vi.mock("#/cli/shared/client", () => ({
+vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/tailordb-namespaces", () => ({
+vi.mock("#/cli/tailordb/tailordb-namespaces", () => ({
   loadTailorDBNamespaces: vi.fn(),
 }));
 

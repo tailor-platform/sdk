@@ -1,14 +1,14 @@
 import * as path from "pathe";
-import { loadFilesWithIgnores } from "#/cli/services/file-loader";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { importUserModule } from "#/cli/shared/user-modules";
+import { importUserModule } from "#/cli/config/user-modules";
+import { CLIError } from "#/cli/errors/errors";
 import {
   assertUniqueDefinitionNames,
   atUserModule,
   definitionExportError,
   definitionInvalidError,
-} from "#/cli/shared/validation-errors";
+} from "#/cli/errors/validation-errors";
+import { loadFilesWithIgnores } from "#/cli/services/file-loader";
+import { logger, styles } from "#/cli/ui/logger";
 import { type HttpAdapterServiceInput } from "#/configure/config/types";
 import {
   HTTP_METHOD_KEYS,

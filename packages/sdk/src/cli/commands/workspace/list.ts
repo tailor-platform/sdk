@@ -1,11 +1,11 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { paginationArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { profileNameSchema } from "#/cli/shared/profile-name";
+import { paginationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 import { listWorkspacesWithExpiry } from "#/cli/workspace/list";
+import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { workspaceNameTransformer } from "#/cli/workspace/transform";
 
 export const listCommand = defineAppCommand({

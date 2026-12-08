@@ -10,7 +10,7 @@ import {
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { mainCommand } from "./main";
-import { cliPluginPackages } from "./shared/test-helpers/cli-plugin-packages";
+import { cliPluginPackages } from "./test-helpers/cli-plugin-packages";
 
 const { runMain } = vi.hoisted(() => ({ runMain: vi.fn<(command: AnyCommand) => void>() }));
 
@@ -174,7 +174,7 @@ test("every tailor command that the sources and docs name exists", async () => {
 describe("isExcludedFile", () => {
   test.each([
     "packages/sdk/src/cli/deploy/__test_fixtures__/tailor.config.ts",
-    "packages/sdk/src/cli/shared/test-helpers/cli-plugin-packages.ts",
+    "packages/sdk/src/cli/test-helpers/cli-plugin-packages.ts",
   ])("excludes %s", (file) => {
     expect(isExcludedFile(file)).toBe(true);
   });

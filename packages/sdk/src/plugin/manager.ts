@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-restricted-imports -- builds plugin-generated tables with db.table()
 import { db, type TailorAnyDBType } from "#/configure/services/tailordb/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import {
@@ -6,6 +7,7 @@ import {
   tailorDBNamespaceHookOf,
 } from "#/plugin/guards";
 import { assertDefined } from "#/utils/assert";
+// eslint-disable-next-line no-restricted-imports -- no pure type module holds the permission types
 import type {
   TailorTypePermission,
   TailorTypeGqlPermission,

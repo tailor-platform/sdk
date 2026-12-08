@@ -5,10 +5,10 @@ import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_
 import { JsonlReader, unwrap } from "lines-db";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { errorToJson } from "#/cli/shared/error-json";
-import { logger } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { errorToJson } from "#/cli/errors/error-json";
 import { verifyRemoteSchema } from "#/cli/tailordb/migrate/schema-checks";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { getNamespacesWithMigrations } from "./config";
 import { normalizeSchemaSnapshot } from "./snapshot";
@@ -27,8 +27,8 @@ import {
   migrationTestCloneApplication,
   waitForCloneApplicationData,
 } from "./test-runtime";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfigFile } from "#/cli/shared/config-loader";
+import type { LoadedConfigFile } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { PreparedMigrationTest } from "./test-types";
 import type { RemoteSchemaVerificationResult } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";

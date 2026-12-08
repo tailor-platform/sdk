@@ -1,11 +1,11 @@
 # CLI Logging Guidelines
 
-The CLI module uses a unified logging system. Always use `logger` and `styles` from `src/cli/shared/logger.ts`.
+The CLI module uses a unified logging system. Always use `logger` and `styles` from `src/cli/ui/logger.ts`.
 
 **Imports:**
 
 ```typescript
-import { logger, styles } from "../shared/logger";
+import { logger, styles } from "#/cli/ui/logger";
 ```
 
 In plugin packages (`packages/sdk-plugin-*`), import these helpers from `@tailor-platform/sdk/cli`; anything named below applies there only once that entry point exports it. `packages/shared/src/plugin-error.ts` cannot import the SDK: it takes the plugin's `logger` and the SDK functions it needs as arguments.
@@ -150,9 +150,9 @@ these fields:
 
 A schema validation failure on user input lists its issues in `message` and carries them as
 `context.issues`: `parseOptions()` does this for options (`OPTIONS_INVALID`), and
-`cli/shared/validation-errors.ts` for a config file (`CONFIG_INVALID`) or an SDK definition
+`cli/errors/validation-errors.ts` for a config file (`CONFIG_INVALID`) or an SDK definition
 (`DEFINITION_INVALID`); build other cases from `flattenZodIssues()` and `formatIssueList()` in
-`cli/shared/zod-issues.ts`. A config rejection that is not a single schema failure, such as a
+`cli/errors/zod-issues.ts`. A config rejection that is not a single schema failure, such as a
 credential in `env`, a missing default export, or the issues collected across `plugins` items, is
 reported the same way through `configIssuesError()`. Data the SDK or the
 Platform produced goes through `invalidDataError()`, an `internalError()`.
@@ -163,7 +163,7 @@ rejects a build with an error of its own, so a `CLIError` raised inside a rolldo
 `createHookFailures()` (`cli/services/hook-failures.ts`) and thrown after the build.
 
 A failure that points at a file carries it as its `location` (`locatedCLIError()` for a `CLIError`
-you raise, which also puts the file in `context.file`; the `cli/shared/validation-errors.ts`
+you raise, which also puts the file in `context.file`; the `cli/errors/validation-errors.ts`
 factories, `atUserModule()`, `withSourceLocation()`), and its `message` leaves the file out: the
 printers put `<file>[:<line>]: ` before the message through `locatedMessage()`.
 

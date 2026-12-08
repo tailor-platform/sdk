@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
-import { linkSdk } from "#/cli/shared/test-helpers/consumer-project";
+import { linkSdk } from "#/cli/test-helpers/consumer-project";
 
 const mapperEntry = fileURLToPath(
   new URL("../../../dist/cli/content-mapper/mapper-main.mjs", import.meta.url),

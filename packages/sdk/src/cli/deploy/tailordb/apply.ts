@@ -2,14 +2,13 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError, toError } from "#/cli/errors/errors";
 import {
   fetchAllTolerant,
   resolveStaticWebsiteUrlsInEnv,
   type OperatorClient,
-} from "#/cli/shared/client";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError, toError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/client";
 import {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,
@@ -49,6 +48,7 @@ import {
   isRequiredFieldNullValuesError,
 } from "#/cli/tailordb/migrate/types";
 import { withSpan } from "#/cli/telemetry/index";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { isRequestUnchanged } from "../compare";

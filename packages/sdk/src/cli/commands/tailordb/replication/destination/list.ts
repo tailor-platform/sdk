@@ -4,13 +4,13 @@ import {
   TailorDBReplicationDestination_State as DestinationState,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { z } from "zod";
-import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { protoEnumName } from "#/cli/shared/proto-enum";
+import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchPaged } from "#/cli/platform/client";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { protoEnumName } from "#/cli/platform/proto-enum";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 
 function destinationInfo(destination: TailorDBReplicationDestination) {

@@ -1,16 +1,16 @@
 import { ViolationsSchema } from "@bufbuild/protovalidate/gen/buf/validate/validate_pb.js";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { getOrNull } from "#/cli/shared/client";
-import { withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
+import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import {
   CLIError,
   errorSummary,
   indentContinuation,
   internalError,
   isCLIError,
-} from "#/cli/shared/errors";
-import { plainRedacted } from "#/cli/shared/logger";
-import { readPackageJson } from "#/cli/shared/package-json";
+} from "#/cli/errors/errors";
+import { getOrNull } from "#/cli/platform/client";
+import { readPackageJson } from "#/cli/process/package-json";
+import { plainRedacted } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
 import type { MessageInitShape } from "@bufbuild/protobuf";

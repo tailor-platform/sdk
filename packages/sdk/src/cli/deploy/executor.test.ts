@@ -2,16 +2,16 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { describe, test, expect, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { logger, symbols } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger, symbols } from "#/cli/ui/logger";
 import { deployApplicationOf } from "./deploy-application";
 import { formatExecutorChangeEntries, planExecutor } from "./executor";
 import { applicationOwner, sdkNameLabelKey } from "./label";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { ExecutorService } from "#/cli/services/executor/service";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { Executor } from "#/types/executor.generated";
 import type { PlanContext } from "./types";
 import type { MachineUserSummarySchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
@@ -23,14 +23,14 @@ vi.mock("node:fs", () => ({
 }));
 
 // Mock dist-dir to avoid getDistDir issues
-vi.mock("#/cli/shared/dist-dir", () => ({
+vi.mock("#/cli/bundler/dist-dir", () => ({
   getDistDir: vi.fn().mockReturnValue(".tailor"),
 }));
 
 // Mock config values for tests
 const mockConfig = { path: "/test/tailor.config.ts" } as LoadedConfig;
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

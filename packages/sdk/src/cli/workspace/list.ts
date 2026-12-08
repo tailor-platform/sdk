@@ -1,14 +1,14 @@
-import { type Order, toPageDirection } from "#/cli/shared/args";
-import { fetchPaged, initOperatorClient, type PlatformClientConfig } from "#/cli/shared/client";
+import { type Order, toPageDirection } from "#/cli/args/args";
+import { parseOptions } from "#/cli/args/parse-options";
+import { fetchPaged, initOperatorClient, type PlatformClientConfig } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   loadAccessToken,
   loadPlatformClientConfig,
   readPlatformConfig,
-} from "#/cli/shared/context";
-import { fetchWithinLimit, type LimitedItems } from "#/cli/shared/limit";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { profileNameSchema } from "#/cli/shared/profile-name";
+} from "#/cli/platform/context";
+import { fetchWithinLimit, type LimitedItems } from "#/cli/platform/limit";
+import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { fetchReportedExpiries, type ReportedExpiry } from "./expiry";
 import { workspaceInfosWithFolderNames, type WorkspaceInfo } from "./transform";

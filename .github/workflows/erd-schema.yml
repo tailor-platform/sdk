@@ -5,13 +5,13 @@ on:
     branches: [main]
     paths:
       - packages/sdk-plugin-tailordb-erd/**
-      - packages/sdk/src/cli/shared/tailordb-namespaces.ts
+      - packages/sdk/src/cli/tailordb/tailordb-namespaces.ts
       - example/**
       - .github/workflows/erd-schema.yml
   pull_request:
     paths:
       - packages/sdk-plugin-tailordb-erd/**
-      - packages/sdk/src/cli/shared/tailordb-namespaces.ts
+      - packages/sdk/src/cli/tailordb/tailordb-namespaces.ts
       - example/**
       - .github/workflows/erd-schema.yml
 
@@ -105,7 +105,7 @@ jobs:
           always-relevant-paths: |
             example/tailor.config.ts
             packages/sdk-plugin-tailordb-erd/
-            packages/sdk/src/cli/shared/tailordb-namespaces.ts
+            packages/sdk/src/cli/tailordb/tailordb-namespaces.ts
           relevant-path-prefix: example/
           github-token: ${{ github.token }}
 

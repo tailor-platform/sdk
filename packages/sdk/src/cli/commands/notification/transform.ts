@@ -2,9 +2,9 @@ import {
   NotificationCategory,
   NotificationSeverity,
 } from "@tailor-platform/tailor-proto/notification_resource_pb";
-import { formatTimestamp } from "#/cli/shared/format";
-import { sanitizeTerminalBlock, sanitizeTerminalText } from "#/cli/shared/logger";
-import { protoEnumLookup } from "#/cli/shared/proto-enum";
+import { protoEnumLookup } from "#/cli/platform/proto-enum";
+import { formatTimestamp } from "#/cli/ui/format";
+import { sanitizeTerminalBlock, sanitizeTerminalText } from "#/cli/ui/logger";
 import type {
   Notification,
   NotificationScopeRef,

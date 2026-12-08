@@ -4,7 +4,7 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { ensureConfigId, removeConfigId, warnMissingAppId } from "./config-id-injector";
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal()),
   logger: { info: vi.fn(), warn: vi.fn(), log: vi.fn() },
   styles: { dim: (s: string) => s },
@@ -208,7 +208,7 @@ export default defineConfig({
 
 describe("warnMissingAppId", () => {
   async function warnCalls(id: string | undefined): Promise<string[]> {
-    const { logger } = await import("#/cli/shared/logger");
+    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(logger.warn).mockClear();
     vi.mocked(logger.log).mockClear();
     warnMissingAppId(id);

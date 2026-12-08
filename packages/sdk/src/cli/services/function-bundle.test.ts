@@ -3,12 +3,12 @@ import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { createBundleCache } from "#/cli/cache/bundle-cache";
 import { createCacheStore } from "#/cli/cache/store";
-import { errorToJson } from "#/cli/shared/error-json";
-import { logger } from "#/cli/shared/logger";
-import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
-import { normalizeFilePath, type StartContext } from "#/cli/shared/start-context";
-import { originalPositionAt } from "#/cli/shared/test-helpers/sourcemap";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { errorToJson } from "#/cli/errors/error-json";
+import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { normalizeFilePath, type StartContext } from "#/cli/services/workflow/start-context";
+import { originalPositionAt } from "#/cli/test-helpers/sourcemap";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { buildFunctionBundle, type BuildFunctionBundleOptions } from "./function-bundle";
 

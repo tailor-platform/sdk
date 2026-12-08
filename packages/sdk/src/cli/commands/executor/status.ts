@@ -3,14 +3,14 @@ import {
   ExecutorTargetType,
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
-import { CLIError } from "#/cli/shared/errors";
-import { styles } from "#/cli/shared/logger";
+import { CLIError } from "#/cli/errors/errors";
 import {
   parseProtoEnumName,
   protoEnumLookup,
   protoEnumName,
   protoEnumNames,
-} from "#/cli/shared/proto-enum";
+} from "#/cli/platform/proto-enum";
+import { styles } from "#/cli/ui/logger";
 
 // ============================================================================
 // Executor Job Status

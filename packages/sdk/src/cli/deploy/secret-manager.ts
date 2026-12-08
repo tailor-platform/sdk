@@ -1,7 +1,11 @@
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
-import { alreadyExistsExpected, fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+import { CLIError } from "#/cli/errors/errors";
+import {
+  alreadyExistsExpected,
+  fetchAllTolerant,
+  type OperatorClient,
+} from "#/cli/platform/client";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { createChangeSet } from "./change-set";
 import { idpClientVaultName } from "./idp";
