@@ -22,7 +22,6 @@ export const currentCommand = defineAppCommand({
     }
     const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
     const currentUser = profile ? (profileEntry?.user ?? null) : config.current_user;
-    const jsonOutput = logger.jsonMode;
 
     // Check if current user is set
     if (!currentUser) {
@@ -44,11 +43,6 @@ export const currentCommand = defineAppCommand({
       });
     }
 
-    if (jsonOutput) {
-      logger.out({ user: currentUser });
-      return;
-    }
-
-    logger.out(currentUser);
+    logger.out({ user: currentUser }, { text: (data) => data.user });
   },
 });

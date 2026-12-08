@@ -64,7 +64,7 @@ export const createCommand = defineAppCommand({
       name: args.name,
     });
 
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Folder "${folder.name}" created successfully.`);
     }
 

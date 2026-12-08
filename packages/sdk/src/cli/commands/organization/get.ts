@@ -5,7 +5,6 @@ import { parseOptions } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
 import { initOperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
-import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { organizationInfo, type OrganizationInfo } from "./transform";
 
@@ -52,14 +51,6 @@ export const getCommand = defineAppCommand({
       organizationId: args["organization-id"],
     });
 
-    const formattedOrganization = args.json
-      ? organization
-      : {
-          ...organization,
-          createdAt: humanizeRelativeTime(organization.createdAt),
-          updatedAt: humanizeRelativeTime(organization.updatedAt),
-        };
-
-    logger.out(formattedOrganization);
+    logger.out(organization);
   },
 });

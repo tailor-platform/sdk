@@ -40,7 +40,7 @@ export const getCommand = defineAppCommand({
         name: staticwebsite.name,
         description: staticwebsite.description,
         url: staticwebsite.url,
-        allowedIpAddresses: args.json
+        allowedIpAddresses: logger.jsonMode
           ? staticwebsite.allowedIpAddresses
           : staticwebsite.allowedIpAddresses.join("\n"),
       };

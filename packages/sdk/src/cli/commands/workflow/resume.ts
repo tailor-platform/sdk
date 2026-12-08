@@ -88,7 +88,7 @@ export const resumeCommand = defineAppCommand({
     ...waitArgs,
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode || args.json;
+    const jsonOutput = logger.jsonMode;
     const { executionId, wait } = await resumeWorkflow({
       executionId: args.executionId,
       workspaceId: args["workspace-id"],
@@ -111,7 +111,6 @@ export const resumeCommand = defineAppCommand({
         workspaceId: args["workspace-id"],
         profile: args.profile,
         logs: args.logs,
-        jsonOutput,
         until: args.until,
       });
     } else {

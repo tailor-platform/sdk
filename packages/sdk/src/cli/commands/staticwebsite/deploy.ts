@@ -66,13 +66,13 @@ export const deployCommand = defineAppCommand({
     }
 
     const { url, skippedFiles } = await withTimeout(
-      deployStaticWebsite(client, workspaceId, name, dir, !args.json),
+      deployStaticWebsite(client, workspaceId, name, dir, !logger.jsonMode),
       // 10 minutes
       10 * 60_000,
       staticWebsiteDeployTimeoutError,
     );
 
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({ name, workspaceId, url, skippedFiles });
     } else {
       logger.success(`Static website "${name}" deployed successfully. URL: ${url}`);

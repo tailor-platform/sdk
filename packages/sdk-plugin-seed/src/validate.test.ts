@@ -19,11 +19,11 @@ const logger = vi.hoisted(() => ({
   warn: vi.fn(),
 }));
 
-vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
-  ...sdk,
-  logger,
-}));
+vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tailor-platform/sdk/cli")>();
+  Object.defineProperty(logger, "jsonMode", { get: () => actual.logger.jsonMode });
+  return { ...actual, ...sdk, logger };
+});
 
 // The data dir lives outside the workspace, so its schema files import
 // lines-db by resolved URL instead of by package name.

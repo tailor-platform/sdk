@@ -56,11 +56,11 @@ const logger = vi.hoisted(() => ({
   warn: vi.fn(),
 }));
 
-vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
-  ...sdk,
-  logger,
-}));
+vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tailor-platform/sdk/cli")>();
+  Object.defineProperty(logger, "jsonMode", { get: () => actual.logger.jsonMode });
+  return { ...actual, ...sdk, logger };
+});
 vi.mock("./jsonl", () => jsonl);
 
 type DumpArg = { table: string; limit: number; after: string | null };

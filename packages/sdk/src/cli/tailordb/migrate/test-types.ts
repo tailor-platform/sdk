@@ -21,7 +21,6 @@ export interface MigrationTestOptions {
   machineUser?: string | undefined;
   cloneTimeout?: number | undefined;
   yes?: boolean | undefined;
-  json?: boolean | undefined;
 }
 
 type MigrationTestBaseline = TailorDBMigrationTestBaseline;

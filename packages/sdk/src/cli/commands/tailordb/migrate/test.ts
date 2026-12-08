@@ -205,7 +205,7 @@ export async function runMigrationTest(
 async function migrationTest(options: MigrationTestOptions): Promise<void> {
   logBetaWarning("tailordb migration");
   const result = await runMigrationTest(options);
-  if (options.json) {
+  if (logger.jsonMode) {
     logger.out(result);
     return;
   }
@@ -288,7 +288,6 @@ export const testCommand = defineAppCommand({
       cloneTimeout:
         args["clone-timeout"] === undefined ? undefined : parseDuration(args["clone-timeout"]),
       yes: args.yes,
-      json: logger.jsonMode,
     });
   },
 });

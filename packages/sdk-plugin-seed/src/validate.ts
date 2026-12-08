@@ -93,7 +93,7 @@ export const seedValidateCommand = defineAppCommand({
     if (result.output) {
       logger.log(result.output);
     }
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         valid: result.valid,
         path: targetPath,

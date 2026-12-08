@@ -73,9 +73,7 @@ export const listCommand = defineAppCommand({
 
     if (executors.length === 0) {
       logger.info("No executors found.");
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 

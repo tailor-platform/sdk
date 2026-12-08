@@ -4,7 +4,6 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { fetchWorkspaceExpiry, reportedExpiry, type ReportedExpiry } from "#/cli/workspace/expiry";
 import {
@@ -79,15 +78,7 @@ export const getCommand = defineAppCommand({
       profile: args.profile,
     });
 
-    const formattedWorkspace = args.json
-      ? workspace
-      : {
-          ...workspace,
-          createdAt: humanizeRelativeTime(workspace.createdAt),
-          updatedAt: humanizeRelativeTime(workspace.updatedAt),
-        };
-
-    logger.out(formattedWorkspace, {
+    logger.out(workspace, {
       display: { name: workspaceNameTransformer, folderName: null },
     });
   },

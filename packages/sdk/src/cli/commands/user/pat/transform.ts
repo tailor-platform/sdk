@@ -65,17 +65,18 @@ export function printCreatedToken(
 ): void {
   const scopes = getScopeStringsFromWriteFlag(write);
 
-  if (logger.jsonMode) {
-    logger.out({ name, scopes, token });
-  } else {
-    logger.out(ml`
-      Personal access token ${action} successfully.
+  logger.out(
+    { name, scopes, token },
+    {
+      text: () => ml`
+        Personal access token ${action} successfully.
 
-        name: ${name}
-      scopes: ${scopes.join("/")}
-       token: ${token}
+          name: ${name}
+        scopes: ${scopes.join("/")}
+         token: ${token}
 
-      Please save this token in a secure location. You won't be able to see it again.
-    `);
-  }
+        Please save this token in a secure location. You won't be able to see it again.
+      `,
+    },
+  );
 }

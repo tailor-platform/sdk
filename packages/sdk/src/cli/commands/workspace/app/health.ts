@@ -4,7 +4,6 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { appHealthInfo, type AppHealthInfo } from "./transform";
 
@@ -65,14 +64,6 @@ export const healthCommand = defineAppCommand({
       name: args.name,
     });
 
-    const formattedHealth = args.json
-      ? health
-      : {
-          ...health,
-          currentServingSchemaUpdatedAt: humanizeRelativeTime(health.currentServingSchemaUpdatedAt),
-          lastAttemptAt: humanizeRelativeTime(health.lastAttemptAt),
-        };
-
-    logger.out(formattedHealth);
+    logger.out(health);
   },
 });

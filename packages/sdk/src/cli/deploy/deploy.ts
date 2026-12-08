@@ -172,7 +172,6 @@ export interface DeployOptions {
 
 interface DeployCLIContext {
   verbose?: boolean | undefined;
-  json?: boolean | undefined;
 }
 
 interface DeployInternalContext {
@@ -388,10 +387,7 @@ type PlanDeploymentTargetsParams = {
 };
 
 function recoveryOutputArgs(cliContext?: DeployCLIContext): readonly string[] {
-  return [
-    ...(cliContext?.verbose ? ["--verbose"] : []),
-    ...(cliContext?.json || logger.jsonMode ? ["--json"] : []),
-  ];
+  return [...(cliContext?.verbose ? ["--verbose"] : []), ...(logger.jsonMode ? ["--json"] : [])];
 }
 
 function migrationSkipStepsArgs(options: DeployOptions | undefined): readonly string[] {
@@ -1055,7 +1051,7 @@ async function deployInternal(
           contextTargets: workspaceContextTargets,
           deployArgs: retryDeployArgs(options, resolvedConfigPaths, cliContext),
           workspaceCommandArgs: workspaceRecoveryArgs(options, cliContext),
-          workspaceCommandJson: cliContext?.json || logger.jsonMode,
+          workspaceCommandJson: logger.jsonMode,
         });
     const expectedLocalStaticWebsiteNames =
       collectExpectedLocalStaticWebsiteNamesFromConfigs(preflightConfigs);

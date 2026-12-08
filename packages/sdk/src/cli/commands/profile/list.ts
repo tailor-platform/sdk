@@ -43,9 +43,7 @@ export const listCommand = defineAppCommand({
         No profiles found.
         Please create a profile first using 'tailor profile create' command.
       `);
-      if (logger.jsonMode) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
     logger.out(profileInfos);

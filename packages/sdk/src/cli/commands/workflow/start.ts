@@ -51,7 +51,6 @@ export const startCommand = defineAppCommand({
         workspaceId: args["workspace-id"],
         profile: args.profile,
         logs: args.logs,
-        jsonOutput,
         until: args.until,
       });
     } else {

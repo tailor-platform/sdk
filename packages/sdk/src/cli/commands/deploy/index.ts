@@ -80,7 +80,7 @@ export const deployCommand = defineAppCommand({
         noCache: args["no-cache"],
         cleanCache: args["clean-cache"],
       },
-      { verbose: args.verbose, json: args.json },
+      { verbose: args.verbose },
     );
     if (result !== undefined && "status" in result) printDeployResult(result);
   },

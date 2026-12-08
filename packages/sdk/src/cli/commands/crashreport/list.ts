@@ -40,9 +40,7 @@ export const listCommand = defineAppCommand({
     const jsonOutput = logger.jsonMode;
     if (!config.localDir) {
       logger.info("Crash report directory not available.");
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 
@@ -51,9 +49,7 @@ export const listCommand = defineAppCommand({
       entries = fs.readdirSync(config.localDir);
     } catch {
       logger.info("No crash reports found.");
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 
@@ -64,9 +60,7 @@ export const listCommand = defineAppCommand({
 
     if (files.length === 0) {
       logger.info("No crash reports found.");
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 

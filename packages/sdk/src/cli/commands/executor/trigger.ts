@@ -247,7 +247,7 @@ The \`--logs\` option displays logs from the downstream execution when available
     }),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode || args.json;
+    const jsonOutput = logger.jsonMode;
     await assertWritable({ profile: args.profile });
     // Validate trigger type before processing
     const { client, workspaceId } = await loadOperatorWorkspaceContext({

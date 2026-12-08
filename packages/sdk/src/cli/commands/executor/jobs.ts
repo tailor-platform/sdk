@@ -855,7 +855,7 @@ export const jobsCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode || args.json;
+    const jsonOutput = logger.jsonMode;
     if (args.jobId) {
       if (args.wait) {
         const result = await watchExecutorJob({

@@ -1,5 +1,6 @@
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 
 const mocks = vi.hoisted(() => ({
@@ -89,10 +90,11 @@ describe("deploy workspace resolution", () => {
       "--env-file-if-exists",
       ".env.local",
     ]);
+    using _json = jsonMode();
 
-    await expect(
-      deployFromCLI({ configPath, profile: "staging" }, { verbose: true, json: true }),
-    ).rejects.toBe(workspaceError);
+    await expect(deployFromCLI({ configPath, profile: "staging" }, { verbose: true })).rejects.toBe(
+      workspaceError,
+    );
     const envFileArgs = [
       `--env-file=${path.resolve(".env.base")}`,
       `--env-file=${path.resolve(".env.workspace")}`,

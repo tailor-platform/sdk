@@ -104,7 +104,7 @@ export const seedStudioCommand = defineAppCommand({
     });
 
     try {
-      if (args.json) {
+      if (logger.jsonMode) {
         logger.out({
           url: studio.url,
           dataDir: targetPath,

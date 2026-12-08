@@ -62,7 +62,7 @@ export const updateCommand = defineAppCommand({
       name: args.name,
     });
 
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Folder "${folder.name}" updated successfully.`);
     }
 

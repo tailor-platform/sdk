@@ -11,6 +11,7 @@ describe("listSourceFiles", () => {
       "src.ts",
       "nested/b.ts",
       "x.test.ts",
+      "x.test-d.ts",
       "readme.md",
       ".sdk-content-mapper-x/c.ts",
       "__test_fixtures__/d.ts",

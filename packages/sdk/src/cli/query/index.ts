@@ -516,13 +516,12 @@ function createReplValidator(engine: QueryEngine): (value: string) => string | u
 }
 
 type ReplOptions = QueryBaseOptions & {
-  json?: boolean | undefined;
   newlineOnEnter: boolean;
 };
 
 /**
  * Run the interactive query REPL until the user quits.
- * @param options - Query target, output format, and key binding options
+ * @param options - Query target and key binding options
  */
 export async function runRepl(options: ReplOptions): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -595,7 +594,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     }
 
     try {
-      printQueryResult(await execute(trimmed), { json: options.json });
+      printQueryResult(await execute(trimmed));
     } catch (error) {
       if (isCLIError(error)) {
         logger.log(error.format());
@@ -743,13 +742,8 @@ function toSqlJsonResult(execResult: SQLExecutionResult) {
   return { results: rows, rowCount, affectedRows };
 }
 
-type PrintResultOptions = { json?: boolean | undefined };
-
-function printSingleSqlResult(
-  execResult: SQLExecutionResult,
-  options: PrintResultOptions = {},
-): void {
-  if (options.json) {
+function printSingleSqlResult(execResult: SQLExecutionResult): void {
+  if (logger.jsonMode) {
     logger.out(toSqlJsonResult(execResult));
     return;
   }
@@ -797,9 +791,9 @@ function isSQLExecutionResultArray(value: unknown): value is SQLExecutionResult[
   return Array.isArray(value) && value.length > 0 && value.every(isSQLExecutionResult);
 }
 
-function printSqlResult(result: SQLQueryDispatchResult, options: PrintResultOptions = {}): void {
+function printSqlResult(result: SQLQueryDispatchResult): void {
   if (isSQLExecutionResultArray(result.result)) {
-    if (options.json) {
+    if (logger.jsonMode) {
       logger.out(result.result.map(toSqlJsonResult));
       return;
     }
@@ -807,16 +801,13 @@ function printSqlResult(result: SQLQueryDispatchResult, options: PrintResultOpti
     for (let i = 0; i < result.result.length; i++) {
       if (i > 0) logger.log("");
       logger.info(queries[i] ?? `Statement ${i + 1}`);
-      printSingleSqlResult(
-        assertDefined(result.result[i], `SQL result at index ${i} missing`),
-        options,
-      );
+      printSingleSqlResult(assertDefined(result.result[i], `SQL result at index ${i} missing`));
     }
     return;
   }
 
   if (isSQLExecutionResult(result.result)) {
-    printSingleSqlResult(result.result, options);
+    printSingleSqlResult(result.result);
     return;
   }
 
@@ -827,26 +818,18 @@ function printSqlResult(result: SQLQueryDispatchResult, options: PrintResultOpti
   });
 }
 
-function printGqlResult(result: GQLQueryDispatchResult, options: PrintResultOptions = {}): void {
-  if (options.json) {
-    logger.out({
-      result: result.result,
-    });
-    return;
-  }
-
-  logger.out(JSON.stringify(result.result, null, 2));
+function printGqlResult(result: GQLQueryDispatchResult): void {
+  logger.out({ result: result.result }, { text: (data) => JSON.stringify(data.result, null, 2) });
 }
 
 /**
  * Print a query's result in its engine's format.
  * @param result - Result of a query
- * @param options - Output options
  */
-export function printQueryResult(result: QueryDispatchResult, options: PrintResultOptions): void {
+export function printQueryResult(result: QueryDispatchResult): void {
   if (result.engine === "sql") {
-    printSqlResult(result, options);
+    printSqlResult(result);
   } else {
-    printGqlResult(result, options);
+    printGqlResult(result);
   }
 }

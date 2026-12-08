@@ -142,12 +142,18 @@ export interface LogOptions {
 /** Field transformer function. null excludes the field from table output. */
 export type FieldTransformer = ((value: unknown, item: object) => string) | null;
 
-export interface OutOptions {
+export interface OutOptions<T = unknown> {
   /** Table display field transform/exclude settings. Only applied in table mode (not JSON). */
   display?: Record<string, FieldTransformer> | undefined;
 
   /** Show null values in table output (default: false) */
   showNull?: boolean | undefined;
+
+  /**
+   * Human-readable rendering printed in place of the table outside JSON mode. JSON mode prints the
+   * data itself and does not call it.
+   */
+  text?: ((data: T) => string) | undefined;
 }
 
 // In JSON mode, all logs go to stderr to keep stdout clean for JSON data
@@ -494,6 +500,10 @@ export function jsonDefaultAgent(): string | undefined {
   return _jsonDefaultAgent;
 }
 
+function writeOutText(text: string): void {
+  process.stdout.write(renderFor(process.stdout, text.endsWith("\n") ? text : text + "\n"));
+}
+
 /**
  * The CLI logger. Diagnostics go to stderr; `out()` writes primary output to
  * stdout as a table, or as JSON when `jsonMode` is on. `--json` and
@@ -600,15 +610,20 @@ export const logger = {
     if (_secrets.size !== sizeBefore) _automaton = null;
   },
 
-  out(data: string | object | object[], options?: OutOptions): void {
+  out<T extends object>(data: string | T, options?: OutOptions<T>): void {
     if (typeof data === "string") {
-      process.stdout.write(renderFor(process.stdout, data.endsWith("\n") ? data : data + "\n"));
+      writeOutText(data);
       return;
     }
 
     if (this.jsonMode) {
       // eslint-disable-next-line no-restricted-syntax
       console.log(JSON.stringify(data));
+      return;
+    }
+
+    if (options?.text) {
+      writeOutText(options.text(data));
       return;
     }
 

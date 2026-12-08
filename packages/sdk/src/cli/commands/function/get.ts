@@ -6,7 +6,6 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { functionRegistryInfo, type FunctionRegistryInfo } from "./transform";
 
@@ -81,14 +80,6 @@ export const getCommand = defineAppCommand({
       name: args.name,
     });
 
-    const formatted = args.json
-      ? fn
-      : {
-          ...fn,
-          createdAt: humanizeRelativeTime(fn.createdAt),
-          updatedAt: humanizeRelativeTime(fn.updatedAt),
-        };
-
-    logger.out(formatted);
+    logger.out(fn);
   },
 });
