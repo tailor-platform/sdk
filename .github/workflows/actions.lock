@@ -44,7 +44,7 @@ workflows:
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
     '.github/workflows/github-actions-lint.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'aquaproj/aqua-installer@b8be739961814ee66b9e0d505f4d5de0d2eff047'
+        - 'aquaproj/aqua-installer@c4b4103e24fc1a5271e45efb5e80190c7871362a'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
         - 'tailor-platform/actions@1be302caca016cdcbbc33beb3cd492300b8116e8'
     '.github/workflows/link-check.yml':
@@ -93,7 +93,7 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'aquaproj/aqua-installer@b8be739961814ee66b9e0d505f4d5de0d2eff047'
+        - 'aquaproj/aqua-installer@c4b4103e24fc1a5271e45efb5e80190c7871362a'
         - 'csm-actions/securefix-action@6774841b4892cf7c56e56ca99c201db9b5f8acf9'
         - 'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
         - 'pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'
@@ -158,9 +158,9 @@ dependencies:
         repo_id: 986421638
         uses:
             - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
-    'aquaproj/aqua-installer@b8be739961814ee66b9e0d505f4d5de0d2eff047':
-        ref: 'v4.1.2'
-        commit: 'sha1-b8be739961814ee66b9e0d505f4d5de0d2eff047'
+    'aquaproj/aqua-installer@c4b4103e24fc1a5271e45efb5e80190c7871362a':
+        ref: 'v4.2.0'
+        commit: 'sha1-c4b4103e24fc1a5271e45efb5e80190c7871362a'
         owner_id: 95116411
         repo_id: 400140776
     'changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51':
