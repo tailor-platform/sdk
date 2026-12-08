@@ -84,7 +84,7 @@ export interface PanelView {
   title: string;
   path?: string;
   attributes: [label: string, value: string][];
-  sections: { title: string; items: PanelItem[]; empty?: string }[];
+  sections: { title: string; count: number; items: PanelItem[]; empty?: string }[];
   notices: { tone: "ok" | "warn" | "info"; title: string; body: string }[];
   links: { label: string; href: string }[];
 }
@@ -400,6 +400,20 @@ function search(g: GraphIndex, query: string): View["results"] {
       kind: node.kind,
       crumb: crumbOf(g, node),
     }));
+}
+
+/**
+ * The id of the selected card or row in a view, if any.
+ * @param view - View derived by `buildView`
+ * @returns The selected card's or row's id
+ */
+export function selectedIdOf(view: View): string | undefined {
+  for (const card of view.columns.flatMap((column) => column.cards)) {
+    if (card.selected) return card.id;
+    const row = card.rows.find((candidate) => candidate.selected);
+    if (row) return row.id;
+  }
+  return undefined;
 }
 
 /**

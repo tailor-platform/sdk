@@ -43,7 +43,7 @@ The JSON output has a `version`, the `app` it describes, and its `nodes` and `ed
 
 In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Refresh`. If the analysis at start fails, the tab analyzes again when you open it.
 
-In `tailor studio`, a TailorDB type in the Architecture tab links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
+In `tailor studio`, a TailorDB table in the Architecture tab links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
 
 ## What the graph shows
 
@@ -54,7 +54,7 @@ The graph is the **local definition**, read from your `tailor.config.ts` and fun
 - Table access is recognized by the method name (`selectFrom`, `insertInto`, `updateTable`, ...) and a static table name; the receiver is not checked to be a Kysely client. A method with the same name on another object (`queue.selectFrom("Order")`) is drawn as a table access too.
 - Code in installed dependencies (`node_modules`) is not analyzed; code in the project and in the workspace packages it imports is.
 - Workflow jobs that no workflow reaches are not bundled, so their code is not analyzed; the viewer marks them as not analyzed.
-- Direct GraphQL access by clients to TailorDB types is not shown as lines; the viewer only notes which TailorDB services allow it.
+- Direct GraphQL access by clients to TailorDB tables is not shown as lines; the viewer only notes which TailorDB services allow it.
 - A `tailor.config.ts` defined with `defineWorkspace()` or `defineApp()` (Beta) is not supported yet: the commands stop with `CONFIG_KIND_UNSUPPORTED`.
 
 Run `tailor architecture <command> --help` for the full option reference.

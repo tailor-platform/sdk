@@ -1,7 +1,16 @@
 import { classes, h, icon, lineSample, mark, onClick, flag, type Child } from "./dom";
 import { drawEdges, edgeLayer, type CardAnchor } from "./edges";
 import { KIND_STYLE } from "./icons";
-import type { CardKind, CardView, Family, PanelItem, PanelView, RowView, View } from "./model";
+import {
+  selectedIdOf,
+  type CardKind,
+  type CardView,
+  type Family,
+  type PanelItem,
+  type PanelView,
+  type RowView,
+  type View,
+} from "./model";
 
 export interface Handlers {
   select(id: string | undefined): void;
@@ -32,6 +41,42 @@ interface Shell {
   handlers?: Handlers;
   firstResult?: string;
   observer?: ResizeObserver;
+  selected?: string;
+  panelOpen: boolean;
+  panelToggle: HTMLButtonElement;
+  last?: { view: View; handlers: Handlers };
+}
+
+const PANEL_KEY = "tailor-studio-architecture-panel";
+
+function readStoredPanel(): string | null {
+  try {
+    return localStorage.getItem(PANEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storedPanelOpen(): boolean {
+  const stored = readStoredPanel();
+  if (stored !== null) return stored === "open";
+  return window.matchMedia("(min-width: 1081px)").matches;
+}
+
+function storePanelOpen(open: boolean): void {
+  try {
+    localStorage.setItem(PANEL_KEY, open ? "open" : "closed");
+  } catch {
+    return;
+  }
+}
+
+function setPanelOpen(root: HTMLElement, shell: Shell, open: boolean): void {
+  shell.panelOpen = open;
+  shell.panelToggle.setAttribute("aria-pressed", String(open));
+  storePanelOpen(open);
+  if (shell.last) render(root, shell.last.view, shell.last.handlers);
+  if (!open) shell.panelToggle.focus();
 }
 
 const SEARCH_LABEL = "Find a resource, type or function";
@@ -42,7 +87,7 @@ function legend(): HTMLElement {
   const kinds = Object.keys(KIND_STYLE) as CardKind[];
   return h(
     "footer",
-    { class: "legend", "aria-label": "Legend" },
+    { class: "legend studio-bottom-bar", "aria-label": "Legend" },
     ...kinds.map((kind) => h("span", {}, icon(kind, true), KIND_STYLE[kind].label)),
     h("span", {}, lineSample(false), "Declared in config"),
     h("span", {}, lineSample(true), "Found in code"),
@@ -81,6 +126,7 @@ function shellOf(root: HTMLElement): Shell {
   if (existing) return existing;
 
   const input = h("input", {
+    class: "studio-input",
     type: "search",
     name: "q",
     placeholder: SEARCH_LABEL,
@@ -93,14 +139,21 @@ function shellOf(root: HTMLElement): Shell {
   const results = h("ul", { class: "results", id: "search-results", hidden: "" });
   const find = h("div", { class: "find", role: "search" }, input, results);
   const shell: Shell = {
-    app: h("h1", { class: "app" }),
+    app: h("span", { class: "app" }),
     find,
     input,
     results,
     filters: h("div", { class: "filters", role: "group", "aria-label": "Lines" }),
-    refresh: h("button", { class: "refresh", type: "button", hidden: "" }, "Refresh"),
+    refresh: h("button", { class: "refresh studio-button", type: "button", hidden: "" }, "Refresh"),
     split: h("div", { class: "split" }),
+    panelOpen: storedPanelOpen(),
+    panelToggle: h(
+      "button",
+      { class: "studio-button panel-toggle", type: "button", "aria-controls": "panel" },
+      "Details",
+    ),
   };
+  shell.panelToggle.addEventListener("click", () => setPanelOpen(root, shell, !shell.panelOpen));
 
   input.addEventListener("input", () => shell.handlers?.search(input.value));
   input.addEventListener("focus", () => showResults(shell, true));
@@ -136,22 +189,35 @@ function shellOf(root: HTMLElement): Shell {
       { class: "shell" },
       h(
         "header",
-        { class: "ctx" },
+        { class: "ctx studio-page-header" },
         h(
           "div",
-          { class: "who" },
-          shell.app,
+          { class: "studio-page-heading" },
           h(
-            "span",
-            { class: "src" },
-            h("span", { class: "badge" }, "Local definition"),
+            "div",
+            { class: "studio-page-title-row" },
+            h("h1", { class: "studio-page-title" }, "Architecture"),
+            h(
+              "span",
+              {
+                class: "studio-pill",
+                title: "Read from tailor.config.ts and your code, not from a deployed workspace",
+              },
+              "Local definition",
+            ),
+          ),
+          h(
+            "p",
+            { class: "studio-page-meta src" },
+            shell.app,
             h("span", {}, "from ", h("code", {}, "tailor.config.ts")),
-            h("span", {}, "Not the deployed state"),
           ),
         ),
+        h("span", { class: "studio-spacer" }),
         find,
         shell.filters,
         shell.refresh,
+        shell.panelToggle,
       ),
       shell.split,
       legend(),
@@ -189,20 +255,23 @@ function updateContext(shell: Shell, view: View | undefined): void {
     ...(view
       ? [
           h("span", { class: "cap" }, "Lines"),
-          ...view.families.map((family) =>
-            onClick(
-              h(
-                "button",
-                {
-                  class: "pill",
-                  type: "button",
-                  "aria-pressed": String(!family.hidden),
-                  "data-focus": `family:${family.id}`,
-                },
-                `${family.label} `,
-                h("b", {}, String(family.count)),
+          h(
+            "div",
+            { class: "studio-segmented" },
+            ...view.families.map((family) =>
+              onClick(
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    "aria-pressed": String(!family.hidden),
+                    "data-focus": `family:${family.id}`,
+                  },
+                  `${family.label} `,
+                  h("b", {}, String(family.count)),
+                ),
+                () => shell.handlers?.toggleFamily(family.id),
               ),
-              () => shell.handlers?.toggleFamily(family.id),
             ),
           ),
         ]
@@ -254,7 +323,7 @@ function cardElement(
         "span",
         { class: "ntext" },
         h("span", { class: "kind" }, KIND_STYLE[card.kind].label, card.flagged && flag()),
-        h("span", { class: "name" }, card.title),
+        h("span", { class: "name", title: card.title }, card.title),
         (card.fact !== undefined || card.related !== undefined) &&
           h(
             "span",
@@ -327,77 +396,144 @@ function diagram(view: View, handlers: Handlers, shell: Shell): HTMLElement {
   shell.observer?.disconnect();
   shell.observer = new ResizeObserver(() => drawEdges(svg, graph, view.edges, anchors));
   shell.observer.observe(graph);
-  return h("div", { class: "view" }, h("div", { class: "scroll" }, graph));
+  return h("div", { class: "view" }, graph);
 }
 
 function panelItem(item: PanelItem, section: string, handlers: Handlers): HTMLElement {
   const content: Child[] = [
-    h("span", { class: "name" }, item.label),
-    item.note !== undefined && h("span", { class: "tag" }, item.note),
-    item.mark && mark(item.mark),
+    h("span", { class: "studio-row-name" }, item.label),
+    h(
+      "span",
+      { class: "studio-row-value" },
+      item.note !== undefined && item.note,
+      item.mark && mark(item.mark),
+    ),
   ];
   const { id } = item;
-  if (id === undefined) return h("div", { class: "item" }, ...content);
+  if (id === undefined) return h("div", { class: "studio-row" }, ...content);
   return onClick(
     h(
       "button",
-      { class: "item", type: "button", "data-focus": `item:${section}:${id}` },
+      { class: "studio-row", type: "button", "data-focus": `item:${section}:${id}` },
       ...content,
     ),
     () => handlers.select(id),
   );
 }
 
-function panel(view: PanelView, handlers: Handlers): HTMLElement {
+function panelSection(title: string, count: number | undefined, ...body: Child[]): HTMLElement {
+  return h(
+    "section",
+    { class: "studio-section" },
+    h("h3", {}, title, count !== undefined && h("span", { class: "studio-count" }, String(count))),
+    ...body,
+  );
+}
+
+function resourceCounts(view: PanelView): HTMLElement {
+  const total = view.attributes.reduce((sum, [, value]) => sum + Number(value), 0);
+  return panelSection(
+    "Resources",
+    total,
+    h(
+      "ul",
+      { class: "studio-rows" },
+      ...view.attributes.map(([label, value]) =>
+        h(
+          "li",
+          {},
+          h(
+            "div",
+            { class: "studio-row" },
+            h("span", { class: "label" }, label),
+            h("span", { class: "num" }, value),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function panel(view: PanelView, handlers: Handlers, close: () => void): HTMLElement {
   const overview = view.kind === undefined;
-  const pairs = view.attributes.map(([label, value]) => [h("dt", {}, label), h("dd", {}, value)]);
   return h(
     "aside",
-    { class: "panel", "aria-labelledby": "panel-title" },
+    { class: "panel", id: "panel", "aria-labelledby": "panel-title" },
     h(
       "div",
-      { class: "ident" },
-      h("div", { class: "crumb" }, view.kind !== undefined && icon(view.kind, true), view.crumb),
-      h("h2", { id: "panel-title", tabindex: "-1" }, view.title),
-      view.path !== undefined && h("div", { class: "path" }, view.path),
+      { class: "studio-ident" },
+      onClick(
+        h(
+          "button",
+          {
+            class: "panel-close",
+            type: "button",
+            "aria-label": "Close details",
+            title: "Close details",
+          },
+          "×",
+        ),
+        close,
+      ),
+      h(
+        "div",
+        { class: "studio-kind" },
+        view.kind !== undefined && icon(view.kind, true),
+        view.crumb,
+      ),
+      h("h2", { id: "panel-title", class: "studio-name", tabindex: "-1" }, view.title),
+      view.path !== undefined && h("p", { class: "studio-desc path" }, view.path),
       overview &&
         h(
           "p",
-          { class: "hint" },
+          { class: "studio-desc" },
           "Select anything in the diagram to see what uses it and what it uses.",
         ),
-    ),
-    pairs.length > 0 &&
-      h(
-        "dl",
-        { class: overview ? "stats" : "attrs" },
-        ...(overview ? pairs.map((pair) => h("div", {}, ...pair)) : pairs.flat()),
-      ),
-    ...view.sections.map((section) =>
-      h(
-        "section",
-        {},
-        h("h3", { class: "cap" }, section.title),
-        section.items.length > 0
-          ? h(
-              "ul",
-              { class: "list" },
-              ...section.items.map((item) => h("li", {}, panelItem(item, section.title, handlers))),
-            )
-          : h("p", { class: "hint" }, section.empty ?? ""),
-      ),
     ),
     ...view.notices.map((notice) =>
       h(
         "div",
-        { class: `notice ${notice.tone}` },
+        { class: `studio-notice studio-notice--${notice.tone}` },
         h("b", {}, notice.title),
         notice.body !== "" && h("span", {}, notice.body),
       ),
     ),
-    ...view.links.map((link) =>
-      h("a", { class: "link", href: link.href, target: "_top" }, link.label),
+    view.attributes.length > 0 &&
+      (overview
+        ? resourceCounts(view)
+        : h(
+            "section",
+            { class: "studio-section" },
+            h(
+              "dl",
+              { class: "studio-facts" },
+              ...view.attributes.flatMap(([label, value]) => [
+                h("dt", {}, label),
+                h("dd", {}, value),
+              ]),
+            ),
+          )),
+    ...view.sections.map((section) =>
+      panelSection(
+        section.title,
+        section.count,
+        section.items.length > 0
+          ? h(
+              "ul",
+              { class: "studio-rows" },
+              ...section.items.map((item) => h("li", {}, panelItem(item, section.title, handlers))),
+            )
+          : h("p", { class: "studio-empty" }, section.empty ?? ""),
+      ),
     ),
+    view.links.length > 0 &&
+      h(
+        "div",
+        { class: "links" },
+        ...view.links.map((link) =>
+          h("a", { class: "studio-button", href: link.href, target: "_top" }, link.label),
+        ),
+      ),
   );
 }
 
@@ -428,8 +564,25 @@ export function render(root: HTMLElement, view: View, handlers: Handlers): void 
   const before = focusedKey(root);
   shell.handlers = handlers;
   updateContext(shell, view);
+  shell.last = { view, handlers };
+  const selected = selectedIdOf(view);
+  const selectionChanged = selected !== shell.selected;
+  shell.selected = selected;
+  if (selectionChanged) shell.panelOpen = selected !== undefined || storedPanelOpen();
+  shell.panelToggle.setAttribute("aria-pressed", String(shell.panelOpen));
   shell.split.classList.remove("status-only");
-  shell.split.replaceChildren(diagram(view, handlers, shell), panel(view.panel, handlers));
+  shell.split.classList.toggle("panel-closed", !shell.panelOpen);
+  const previous = shell.split.querySelector<HTMLElement>(".view");
+  const scroll = { top: previous?.scrollTop ?? 0, left: previous?.scrollLeft ?? 0 };
+  const next = diagram(view, handlers, shell);
+  shell.split.replaceChildren(next);
+  if (shell.panelOpen) {
+    shell.split.append(panel(view.panel, handlers, () => setPanelOpen(root, shell, false)));
+  }
+  next.scrollTo(scroll);
+  if (selectionChanged) {
+    next.querySelector(".node.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   restoreFocus(root, before);
 }
 
@@ -449,6 +602,7 @@ function retryButton(retry: () => void): HTMLButtonElement {
  */
 export function renderStatus(root: HTMLElement, status: Status): void {
   const shell = shellOf(root);
+  shell.last = undefined;
   updateContext(shell, undefined);
   shell.observer?.disconnect();
   shell.split.classList.add("status-only");

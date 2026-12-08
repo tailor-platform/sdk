@@ -32,7 +32,7 @@ export const KIND_LABELS: Record<NodeKind, string> = {
   workflow: "Workflow",
   tailordb: "TailorDB",
   secretVault: "Secret Vault",
-  tailordbType: "Type",
+  tailordbType: "Table",
   resolver: "Resolver",
   workflowJob: "Job",
   secret: "Secret",
@@ -196,6 +196,38 @@ function directGraphqlAccess(node: GraphNode): boolean {
   return typeof operations === "string" && operations !== "";
 }
 
+const GQL_OPERATIONS = ["create", "update", "delete", "read"];
+
+function operationsOf(db: GraphNode): string {
+  const granted = new Set(String(db.attrs?.gqlOperations).split(","));
+  return GQL_OPERATIONS.filter((operation) => granted.has(operation)).join(", ");
+}
+
+function listOf(items: string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+function directAccessNotice(g: GraphIndex): PanelView["notices"][number] | undefined {
+  const dbs = nodesOfKind(g, "tailordb").filter(directGraphqlAccess);
+  if (dbs.length === 0) return undefined;
+  const names = dbs.map((db) => {
+    const types = childrenOf(g, db.id, "tailordbType");
+    const accessible = types.filter(directGraphqlAccess).length;
+    return accessible < types.length
+      ? `${db.name} (${accessible} of ${types.length} tables)`
+      : db.name;
+  });
+  const one = dbs.length === 1;
+  const grants = one
+    ? `${operationsOf(dbs[0])} on its tables`
+    : listOf(dbs.map((db) => `${operationsOf(db)} on ${db.name} tables`));
+  return {
+    tone: "info",
+    title: `${listOf(names)} ${one ? "allows" : "allow"} direct GraphQL access`,
+    body: `Clients can run ${grants} without going through a function. That access is not shown here.`,
+  };
+}
+
 function triggerFact(g: GraphIndex, node: GraphNode): string | undefined {
   const detail = node.attrs?.triggerDetail;
   const events =
@@ -258,8 +290,8 @@ export function cardFact(g: GraphIndex, node: GraphNode): string | undefined {
     case "workflow":
       return count(childrenOf(g, node.id, "workflowJob").length, "job");
     case "tailordb": {
-      const types = count(childrenOf(g, node.id, "tailordbType").length, "type");
-      return directGraphqlAccess(node) ? `${types} · direct GraphQL access on` : types;
+      const types = count(childrenOf(g, node.id, "tailordbType").length, "table");
+      return types;
     }
     case "secretVault": {
       const read = childrenOf(g, node.id, "secret").filter(
@@ -296,7 +328,8 @@ function section(
   if (items.length === 0 && !primary) return undefined;
   const sorted = items.toSorted(byLabel);
   return {
-    title: `${title} · ${items.length}`,
+    title,
+    count: items.length,
     items: sorted,
     ...(items.length === 0 && { empty: NONE_FOUND }),
   };
@@ -381,17 +414,8 @@ function overviewPanel(g: GraphIndex): PanelView {
   if (notices.length === 0) {
     notices.push({ tone: "ok", title: "All table and secret references were resolved", body: "" });
   }
-  for (const db of nodesOfKind(g, "tailordb").filter(directGraphqlAccess)) {
-    const types = childrenOf(g, db.id, "tailordbType");
-    const accessible = types.filter(directGraphqlAccess).length;
-    notices.push({
-      tone: "info",
-      title: `${db.name} allows direct GraphQL access${
-        accessible < types.length ? ` (${accessible} of ${types.length} types)` : ""
-      }`,
-      body: `Clients can run ${String(db.attrs?.gqlOperations).split(",").join(", ")} on its types without going through a function. That access is not shown here.`,
-    });
-  }
+  const accessNotice = directAccessNotice(g);
+  if (accessNotice) notices.push(accessNotice);
   return {
     crumb: "Overview",
     title: g.app,
@@ -596,7 +620,12 @@ function resourcePanel(g: GraphIndex, node: GraphNode): PanelView {
   const fact = cardFact(g, node);
   return {
     ...basePanel(g, node),
-    attributes: fact !== undefined ? [["Summary", fact]] : [],
+    attributes: [
+      ...(fact !== undefined ? [["Summary", fact] as [string, string]] : []),
+      ...(node.kind === "tailordb"
+        ? [["Direct GraphQL access", directGraphqlAccess(node) ? "On" : "Off"] as [string, string]]
+        : []),
+    ],
     sections: sections(
       section("Used by", neighbours(g, g.incoming.get(node.id) ?? [], "from"), true),
       section("Uses", neighbours(g, g.outgoing.get(node.id) ?? [], "to"), true),
