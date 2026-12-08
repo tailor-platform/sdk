@@ -398,70 +398,50 @@ describe("local/import-boundaries", () => {
       .filter(({ code }) => code === undefined)
       .map(({ message }) => message.match(/local\/import-boundaries: [^\n]*/)?.[0]);
 
-  test("throws on an invalid declaration", () => {
-    const zone = { name: "a", files: ["src/a/**"] };
-    expect(invalid({ unknown: true })).toEqual([
-      "local/import-boundaries: unknown option `unknown`",
-    ]);
-    expect(invalid({ files: undefined })).toEqual([
-      "local/import-boundaries: `files` must not be empty",
-    ]);
-    const entry = { to: ["src/b/**"], allow: "none" };
-    expect(invalid({ zones: [{ name: "a", imports: [entry] }] })).toEqual([
-      "local/import-boundaries: zone `a`: `files` must not be empty",
-    ]);
-    expect(invalid({ zones: [{ ...zone, imports: [entry], extra: 1 }] })).toEqual([
-      "local/import-boundaries: zone `a`: unknown option `extra`",
-    ]);
-    expect(invalid({ zones: [{ ...zone, imports: [{ ...entry, extra: 1 }] }] })).toEqual([
-      "local/import-boundaries: zone `a`: unknown option `extra`",
-    ]);
-    expect(
-      invalid({ layers: { root: "src", order: [{ name: "x", entries: "*" }], extra: 1 } }),
-    ).toEqual(["local/import-boundaries: layers: unknown option `extra`"]);
-    expect(invalid({ private: [{ path: "src/p/*", extra: 1 }] })).toEqual([
-      "local/import-boundaries: private: unknown option `extra`",
-    ]);
-    expect(
-      invalid({ zones: [{ ...zone, imports: [{ to: ["src/b/**"], allow: "maybe" }] }] }),
-    ).toEqual(['local/import-boundaries: zone `a`: `allow` must be "none", "type", or "all"']);
-    expect(invalid({ zones: [{ ...zone, imports: [] }] })).toEqual([
-      "local/import-boundaries: zone `a`: `imports` must not be empty",
-    ]);
-    expect(invalid({ zones: [{ ...zone, imports: [{ allow: "none" }] }] })).toEqual([
-      "local/import-boundaries: zone `a`: an import entry needs `to` or `packages`",
-    ]);
-    const order = (entries: (string[] | "*")[]) =>
-      invalid({
-        layers: { root: "src", order: entries.map((e, i) => ({ name: `${i}`, entries: e })) },
-      });
-    expect(order(["*", "*"])).toEqual([
-      'local/import-boundaries: layers: exactly one layer must have `entries: "*"`',
-    ]);
-    expect(order([["a"], ["a"], "*"])).toEqual([
-      "local/import-boundaries: layers: `a` is listed in two layers",
-    ]);
-    expect(invalid({ zones: [{ files: ["src/a/**"], imports: [entry] }] })).toEqual([
-      "local/import-boundaries: zone: `name` is required",
-    ]);
-    expect(invalid({ zones: [{ name: "", files: ["src/a/**"], imports: [entry] }] })).toEqual([
-      "local/import-boundaries: zone: `name` is required",
-    ]);
-    expect(
-      invalid({ layers: { root: "src", order: [{ name: "x", entries: "*", extra: 1 }] } }),
-    ).toEqual(["local/import-boundaries: layers: unknown option `extra`"]);
-    expect(invalid({ layers: { order: [{ name: "x", entries: "*" }] } })).toEqual([
-      "local/import-boundaries: layers: `root` is required",
-    ]);
-    expect(invalid({ layers: { root: "src", order: [{ entries: "*" }] } })).toEqual([
-      "local/import-boundaries: layers: `name` is required",
-    ]);
-    expect(invalid({ layers: { root: "src", order: [{ name: "x", entries: "args" }] } })).toEqual([
-      'local/import-boundaries: layers: `entries` must be an array or "*"',
-    ]);
-    expect(invalid({ private: [{ allowFrom: ["src/main.ts"] }] })).toEqual([
-      "local/import-boundaries: private: `path` is required",
-    ]);
+  const zone = { name: "a", files: ["src/a/**"] };
+  const entry = { to: ["src/b/**"], allow: "none" };
+  const order = (entries: (string[] | "*")[]) => ({
+    layers: { root: "src", order: entries.map((e, i) => ({ name: `${i}`, entries: e })) },
+  });
+  test.each<[object, string]>([
+    [{ unknown: true }, "unknown option `unknown`"],
+    [{ zones: [{ name: "a", imports: [entry] }] }, "zone `a`: `files` must not be empty"],
+    [{ zones: [{ ...zone, imports: [entry], extra: 1 }] }, "zone `a`: unknown option `extra`"],
+    [
+      { zones: [{ ...zone, imports: [{ ...entry, extra: 1 }] }] },
+      "zone `a`: unknown option `extra`",
+    ],
+    [
+      { layers: { root: "src", order: [{ name: "x", entries: "*" }], extra: 1 } },
+      "layers: unknown option `extra`",
+    ],
+    [{ private: [{ path: "src/p/*", extra: 1 }] }, "private: unknown option `extra`"],
+    [
+      { zones: [{ ...zone, imports: [{ to: ["src/b/**"], allow: "maybe" }] }] },
+      'zone `a`: `allow` must be "none", "type", or "all"',
+    ],
+    [{ zones: [{ ...zone, imports: [] }] }, "zone `a`: `imports` must not be empty"],
+    [
+      { zones: [{ ...zone, imports: [{ allow: "none" }] }] },
+      "zone `a`: an import entry needs `to` or `packages`",
+    ],
+    [order(["*", "*"]), 'layers: exactly one layer must have `entries: "*"`'],
+    [order([["a"], ["a"], "*"]), "layers: `a` is listed in two layers"],
+    [{ zones: [{ files: ["src/a/**"], imports: [entry] }] }, "zone: `name` is required"],
+    [{ zones: [{ name: "", files: ["src/a/**"], imports: [entry] }] }, "zone: `name` is required"],
+    [
+      { layers: { root: "src", order: [{ name: "x", entries: "*", extra: 1 }] } },
+      "layers: unknown option `extra`",
+    ],
+    [{ layers: { order: [{ name: "x", entries: "*" }] } }, "layers: `root` is required"],
+    [{ layers: { root: "src", order: [{ entries: "*" }] } }, "layers: `name` is required"],
+    [
+      { layers: { root: "src", order: [{ name: "x", entries: "args" }] } },
+      'layers: `entries` must be an array or "*"',
+    ],
+    [{ private: [{ allowFrom: ["src/main.ts"] }] }, "private: `path` is required"],
+  ])("throws on an invalid declaration: %j", (options, message) => {
+    expect(invalid(options)).toEqual([`local/import-boundaries: ${message}`]);
   });
 
   test("throws when the rule has no options", () => {

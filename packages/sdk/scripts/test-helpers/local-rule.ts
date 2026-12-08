@@ -5,7 +5,8 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { expect } from "vitest";
 
 const packageRoot = path.resolve(import.meta.dirname, "../..");
-const oxlintBin = path.join(packageRoot, "node_modules/.bin/oxlint");
+// Run the JS bin through node: spawnSync cannot start the node_modules/.bin shim on Windows.
+const oxlintBin = path.join(packageRoot, "node_modules/oxlint/bin/oxlint");
 const pluginPath = path.join(packageRoot, "oxlint-plugins/index.js");
 
 // A JS plugin that throws is reported as a diagnostic with no code and no labels.
@@ -102,8 +103,8 @@ export function lintFiles(params: LintFilesParams): Diagnostic[] {
     writeFileSync(path.join(tmp.dir, file), source);
   }
   const result = spawnSync(
-    oxlintBin,
-    ["--config", configFileName, "-f", "json", ...Object.keys(files)],
+    process.execPath,
+    [oxlintBin, "--config", configFileName, "-f", "json", ...Object.keys(files)],
     { cwd: tmp.dir, encoding: "utf8" },
   );
   expect(result.error).toBeUndefined();

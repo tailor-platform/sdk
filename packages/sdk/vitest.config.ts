@@ -65,6 +65,8 @@ const windowsTestIncludes = [
   "src/cli/plugin/plugin.test.ts",
   "src/cli/ui/shell-quote.test.ts",
   "src/cli/test-helpers/temp-cwd.test.ts",
+  "scripts/oxlint-import-boundaries.test.ts",
+  "scripts/oxlint-logger-mock-import-original.test.ts",
 ];
 
 const missingWindowsTests = windowsTestIncludes.filter(
