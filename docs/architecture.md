@@ -32,7 +32,7 @@ src/
 └── plugin/      Plugin system (manager + built-in plugins)
 ```
 
-These modules have strict import boundaries enforced by oxlint. See [`packages/sdk/.oxlintrc.json`](../packages/sdk/.oxlintrc.json) for the full rules.
+These modules have strict import boundaries, declared in [`packages/sdk/.oxlintrc.json`](../packages/sdk/.oxlintrc.json) and enforced by oxlint (see [Import Boundaries](#import-boundaries)).
 
 Besides these, `src/runtime/` holds SDK code that executes inside deployed functions on the platform — typed `tailor.*` API wrappers and field value validation (`runtime/field-parse.ts`). It is importable at runtime from every layer, so it is where configure and cli share runtime behavior without crossing their closed boundaries.
 
@@ -46,6 +46,20 @@ The configure module's import boundaries enforced by oxlint:
 4. **Can only import allowlisted `utils/` modules** — pure helpers such as `brand` and `plugin-validation-error` are explicitly allowed by oxlint; other utils helpers may have dependencies that would inflate user bundle sizes
 
 ## Design Decisions
+
+### Import Boundaries
+
+Every import boundary in `packages/sdk/src` is declared in the options of the local oxlint rule `local/import-boundaries`, set once in the top-level `rules` of `packages/sdk/.oxlintrc.json`:
+
+- `zones`: what the files a zone's globs match may import. The first entry whose `to` (module paths) or `packages` (package names) matches an import decides `none`, `type` (type-only imports), or `all`. Every zone that matches a file applies and the strictest verdict wins, so a file in several zones, such as a configure pure type module, keeps the restrictions of all of them.
+- `layers`: the order of the [CLI Layers](#cli-layers).
+- `private`: folders that only their own modules may import, such as each command's ([CLI Command Boundaries](#cli-command-boundaries)).
+
+The rule resolves `#/` and relative specifiers to module paths, so `#/cli/x`, `../cli/x`, and `../cli/x.js` get one verdict. It checks imports, re-exports, side-effect imports, string-literal `import()`, and `import("…")` type references; an `import()` of a computed specifier is left to review. An import is type-only when it is `import type`, `export type`, a list of only inline `type` specifiers, or an `import("…")` type reference.
+
+A one-off exception is a line-scoped `eslint-disable-next-line local/import-boundaries` with its reason, such as the two in `plugin/manager.ts`. Restrictions that point an import of a package or a named export to the SDK's wrapper (`node:path` to `pathe`, `styleText` to the CLI logger) are not boundaries and stay in `no-restricted-imports` overrides.
+
+The boundaries live in one rule's options rather than in `no-restricted-imports` overrides because an override's settings for a rule replace those of every earlier override matching the same file, so each override had to repeat the restrictions of the ones it shadowed. For the same reason, no override sets `local/import-boundaries`; `packages/sdk/scripts/oxlintrc-imports.test.ts` fails when one does.
 
 ### Schema/Types Separation (Zod Bundling Prevention)
 
@@ -92,13 +106,13 @@ The CLI module cannot import from configure directly (except configure pure type
 
 ### CLI Command Boundaries
 
-A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in a feature directory, `cli/<name>/`, instead (or in a lower layer when a project or foundation module uses it; see [CLI Layers](#cli-layers)): `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. The `local/no-cross-command-imports` oxlint rule rejects an import, re-export, or string-literal `import()` of a command's module from outside that command; an `import()` of a computed specifier is left to review. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the programmatic API (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
+A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in a feature directory, `cli/<name>/`, instead (or in a lower layer when a project or foundation module uses it; see [CLI Layers](#cli-layers)): `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. The `private` entry of [`local/import-boundaries`](#import-boundaries) rejects an import of a command's module from outside that command. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the programmatic API (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
 
 Keeping the code other modules use out of `cli/commands/` lets a command change its options, output, and internal helpers without touching another command.
 
 ### CLI Layers
 
-The directories under `src/cli/` form layers. A module may import its own layer and the layers below it. The `local/cli-layers` oxlint rule rejects an import, re-export, or string-literal `import()` of a module in a higher layer, leaving imports into `cli/commands/` to `local/no-cross-command-imports`; an `import()` of a computed specifier is left to review. Tests, test helpers, and test fixtures are exempt.
+The directories under `src/cli/` form layers. A module may import its own layer and the layers below it. The `layers` entry of [`local/import-boundaries`](#import-boundaries) rejects an import of a module in a higher layer. Tests, test helpers, and test fixtures are exempt.
 
 | Layer        | Under `src/cli/`                                                                                | Holds                                                                                                                                             |
 | ------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,7 +122,7 @@ The directories under `src/cli/` form layers. A module may import its own layer 
 | Project      | `bundler/`, `cache/`, `config/`, `services/`                                                    | Loading the user's project: `tailor.config.ts`, the services it defines, bundling, and the bundle cache                                           |
 | Foundation   | `args/`, `crashreport/`, `errors/`, `platform/`, `process/`, `telemetry/`, `ui/`, `ts-hook.mjs` | Command and option parsing, `CLIError`, the Platform client and credentials, the CLI process, terminal output and prompts, crash reports, tracing |
 
-A new directory is a feature until `CLI_LAYERS` in `packages/sdk/oxlint-plugins/index.js` lists it in a lower layer. Features import each other; `import/no-cycle` keeps that acyclic. When a lower module needs code from a higher one, move that code down to a layer both may import.
+A new directory is a feature until the `layers` entry in `packages/sdk/.oxlintrc.json` lists it in a lower layer. Features import each other; `import/no-cycle` keeps that acyclic. When a lower module needs code from a higher one, move that code down to a layer both may import.
 
 ### CLI Command Design: Flags Over Positionals
 
