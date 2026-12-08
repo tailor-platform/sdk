@@ -586,6 +586,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@codemirror/lang-javascript": "6.2.5",
+				"@codemirror/language": "6.13.1",
 				"@codemirror/lint": "6.9.8",
 				"@codemirror/state": "6.7.6",
 				"@codemirror/theme-one-dark": "6.1.3",
