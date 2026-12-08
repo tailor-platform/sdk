@@ -15,7 +15,7 @@ import { z } from "zod";
 import { createAccounts } from "./accounts";
 import { discoverTab, type TabSpec } from "./discover-tab";
 import { createSelectionStore } from "./selection-store";
-import { createShellHandler } from "./shell-handler";
+import { createShellHandler, type Tab } from "./shell-handler";
 import { createWorkspaceContext, listProfiles, watchProfileChanges } from "./workspace-context";
 
 const DEFAULT_PORT = 7777;
@@ -33,6 +33,7 @@ export const DEFAULT_TABS: readonly TabSpec[] = [
     packageName: "@tailor-platform/sdk-plugin-architecture",
   },
   { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
+  { id: "seed", title: "Seed", packageName: "@tailor-platform/sdk-plugin-seed" },
 ];
 
 const clientDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "client");
@@ -85,6 +86,7 @@ export const uiCommand = defineAppCommand({
           `Could not refresh the profile list: ${error instanceof Error ? error.message : String(error)}`,
         ),
     });
+    let tabs: Tab[] = [];
     let functionRun: Awaited<ReturnType<typeof createFunctionRun>> | undefined;
     let server: Awaited<ReturnType<typeof startServer>> | undefined;
     try {
@@ -96,7 +98,7 @@ export const uiCommand = defineAppCommand({
         onSelectionChange: (listener) => workspace.subscribe(listener),
         noWorkspaceReason: "Select a profile in the header at the top of the page.",
       });
-      const tabs = [
+      tabs = [
         ...(await Promise.all(DEFAULT_TABS.map((spec) => discoverTab(spec, projectDir)))),
         {
           id: "function-run",
@@ -132,7 +134,12 @@ export const uiCommand = defineAppCommand({
     } finally {
       stopWatchingProfiles();
       await server?.close();
-      await functionRun?.close();
+      await Promise.all([
+        ...tabs
+          .filter((tab) => tab.id !== "function-run")
+          .map((tab) => (tab.state === "mounted" ? tab.handler.close?.() : undefined)),
+        functionRun?.close(),
+      ]);
     }
   },
 });

@@ -1,0 +1,40 @@
+html,
+body,
+#root {
+  height: 100%;
+}
+
+.lines-db-studio {
+  --background: inherit;
+  --foreground: inherit;
+  --card: inherit;
+  --card-foreground: inherit;
+  --popover: inherit;
+  --popover-foreground: inherit;
+  --muted: inherit;
+  --muted-foreground: inherit;
+  --border: inherit;
+  --input: inherit;
+  --primary: inherit;
+  --primary-foreground: inherit;
+  --accent: inherit;
+  --accent-foreground: inherit;
+  --radius: inherit;
+  font-family: var(--studio-font-sans);
+}
+
+.seed-dataset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.seed-loading {
+  padding: 16px;
+}
+
+.lines-db-studio header {
+  min-height: 64px;
+  background: var(--card);
+}
