@@ -127,6 +127,22 @@ describe("idpclient rotate-secret command", () => {
     expect(JSON.parse(stdout.output)).toMatchObject({ vault: "no-vault" });
   });
 
+  test("only rotates a client whose names are too long for a vault", async () => {
+    const client = mockContextClient();
+    const namespaceName = "i".repeat(63);
+    const name = "c".repeat(63);
+    client.getIdPClient.mockImplementation(async (request) =>
+      request.namespaceName === namespaceName
+        ? { client: { name, clientId: "client-id", clientSecret: "new-secret" } }
+        : Promise.reject(new ConnectError("not found", Code.NotFound)),
+    );
+
+    await expect(
+      rotateIdPClientSecret({ name: `${namespaceName}/${name}` }),
+    ).resolves.toMatchObject({ vault: "no-vault" });
+    expect(client.getSecretManagerVault).not.toHaveBeenCalled();
+  });
+
   test("prints the new secret and points to resync-secret when the vault write fails", async () => {
     const client = mockContextClient();
     client.updateSecretManagerSecret.mockRejectedValue(

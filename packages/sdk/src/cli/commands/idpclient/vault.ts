@@ -1,4 +1,8 @@
 import { GetIdPClientRequestSchema } from "@tailor-platform/tailor-proto/idp_pb";
+import {
+  GetSecretManagerVaultRequestSchema,
+  UpdateSecretManagerSecretRequestSchema,
+} from "@tailor-platform/tailor-proto/secret_manager_pb";
 import { idpClientSecretName, idpClientVaultName } from "#/cli/deploy/idp";
 import { CLIError } from "#/cli/errors/errors";
 import { getOrNull, type OperatorClient } from "#/cli/platform/client";
@@ -83,6 +87,17 @@ export async function writeClientSecretToVault(
   const { client, workspaceId, target } = params;
   const secretmanagerVaultName = idpClientVaultName(target.namespaceName, target.name);
   const secretmanagerSecretName = idpClientSecretName(target.namespaceName, target.name);
+  // Names too long for the vault or secret mean `tailor deploy` could not have stored the secret.
+  const storable =
+    isValidField(
+      GetSecretManagerVaultRequestSchema.field.secretmanagerVaultName,
+      secretmanagerVaultName,
+    ) &&
+    isValidField(
+      UpdateSecretManagerSecretRequestSchema.field.secretmanagerSecretName,
+      secretmanagerSecretName,
+    );
+  if (!storable) return { vault: "no-vault", clientSecret: params.clientSecret };
   const vault = await getOrNull(() =>
     client.getSecretManagerVault({ workspaceId, secretmanagerVaultName }),
   );
