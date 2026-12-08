@@ -1,5 +1,15 @@
 # @tailor-platform/sdk-codemod
 
+## 0.16.4
+
+### Patch Changes
+
+- [#3484](https://github.com/tailor-platform/sdk/pull/3484) [`f850ced`](https://github.com/tailor-platform/sdk/commit/f850ced2ee0b92b76ff5bc7ec9449c70670ea1aa) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.4
+
+- [#3489](https://github.com/tailor-platform/sdk/pull/3489) [`8ef505c`](https://github.com/tailor-platform/sdk/commit/8ef505c6aefd29c4c60342f2b1f5cce912c838e9) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.7.9
+
+- [#3460](https://github.com/tailor-platform/sdk/pull/3460) [`230e062`](https://github.com/tailor-platform/sdk/commit/230e0629eaf3ea97782de0fb9323ba790ebcde9b) Thanks [@dqn](https://github.com/dqn)! - The note on migrating the `@tailor-platform/sdk/test` global mocks, which `tailor upgrade` prints, now says `WORKFLOW_TEST_ENV_KEY` and `unauthenticatedTailorUser` are removed instead of listing `unauthenticatedTailorUser` as unchanged.
+
 ## 0.16.3
 
 ### Patch Changes
