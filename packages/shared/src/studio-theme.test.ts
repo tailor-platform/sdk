@@ -62,7 +62,7 @@ describe("studioThemeCss", () => {
   });
 
   test("pins the accent and surfaces", () => {
-    expect(block(":root")).toContain("--primary: #4950e5");
+    expect(block(":root")).toContain("--primary: #535ae8");
     expect(block(":root.dark")).toContain("--background: #1c1917");
     expect(studioThemeCss).not.toMatch(/gradient|--sidebar-/);
   });

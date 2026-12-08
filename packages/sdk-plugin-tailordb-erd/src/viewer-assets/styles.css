@@ -1,16 +1,5 @@
 :root {
-  --erd-edge: #a8a29e;
   --card-width: 300px;
-}
-
-:root.dark {
-  --erd-edge: #6b625c;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    --erd-edge: #6b625c;
-  }
 }
 
 * {
@@ -320,7 +309,7 @@ button:hover {
 
 .edge {
   fill: none;
-  stroke: var(--erd-edge);
+  stroke: var(--studio-edge);
   stroke-width: 2;
 }
 
@@ -355,7 +344,7 @@ button:hover {
 .edge-cardinality line,
 .edge-cardinality circle {
   fill: var(--background);
-  stroke: var(--erd-edge);
+  stroke: var(--studio-edge);
   stroke-linecap: square;
   stroke-linejoin: round;
   stroke-width: 2;

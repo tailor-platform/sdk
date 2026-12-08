@@ -1,35 +1,3 @@
-:root {
-  --edge: #a3acbb;
-  --w: #b8400f;
-  --w-soft: #fbe6dc;
-  --r: #1f5fa8;
-  --r-soft: #e1ecf8;
-  --warn-soft: #fbeecb;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.07);
-}
-
-:root.dark {
-  --edge: #5f6a7b;
-  --w: #f4a57c;
-  --w-soft: #4a2716;
-  --r: #8ebcf0;
-  --r-soft: #1b3350;
-  --warn-soft: #4a3a10;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.3);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    --edge: #5f6a7b;
-    --w: #f4a57c;
-    --w-soft: #4a2716;
-    --r: #8ebcf0;
-    --r-soft: #1b3350;
-    --warn-soft: #4a3a10;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.3);
-  }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -209,7 +177,7 @@ p {
 
 .edge {
   fill: none;
-  stroke: var(--edge);
+  stroke: var(--studio-edge);
   stroke-width: 1.5;
   stroke-linejoin: round;
 }
@@ -228,7 +196,7 @@ p {
 }
 
 .graph marker path {
-  fill: var(--edge);
+  fill: var(--studio-edge);
 }
 
 .graph marker.act path {
@@ -251,14 +219,14 @@ p {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: var(--shadow);
+  box-shadow: var(--studio-shadow);
 }
 
 .node.sel {
   border-color: var(--primary);
   box-shadow:
     0 0 0 1px var(--primary),
-    var(--shadow);
+    var(--studio-shadow);
 }
 
 .node.sel > .nsel {
@@ -435,14 +403,14 @@ div.row {
 }
 
 .m.w {
-  background: var(--w-soft);
-  color: var(--w);
-  border-color: var(--w);
+  background: var(--studio-write-soft);
+  color: var(--studio-write);
+  border-color: var(--studio-write);
 }
 
 .m.r {
-  background: var(--r-soft);
-  color: var(--r);
+  background: var(--studio-read-soft);
+  color: var(--studio-read);
 }
 
 .panel {
@@ -586,7 +554,7 @@ div.row {
     inset: 0 0 0 auto;
     z-index: 2;
     width: min(360px, 100%);
-    box-shadow: var(--shadow);
+    box-shadow: var(--studio-shadow);
   }
 }
 

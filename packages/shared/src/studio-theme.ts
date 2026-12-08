@@ -10,7 +10,7 @@ const lightTokens = `
   --muted-foreground: #78716c;
   --border: #e7e5e4;
   --input: #e7e5e4;
-  --primary: #4950e5;
+  --primary: #535ae8;
   --primary-foreground: #ffffff;
   --accent: #eceefe;
   --accent-foreground: #1c1917;
@@ -18,6 +18,12 @@ const lightTokens = `
   --studio-ok: #15803d;
   --studio-warn: #b45309;
   --studio-error: #b91c1c;
+  --studio-edge: #a8a29e;
+  --studio-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.07);
+  --studio-write: #b8400f;
+  --studio-write-soft: #fbe6dc;
+  --studio-read: #1f5fa8;
+  --studio-read-soft: #e1ecf8;
   --kind-static-website: #a85a06;
   --kind-application: #2456d6;
   --kind-ai-gateway: #0a7f99;
@@ -50,6 +56,12 @@ const darkTokens = `
   --studio-ok: #4ade80;
   --studio-warn: #fbbf24;
   --studio-error: #f87171;
+  --studio-edge: #6b625c;
+  --studio-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.3);
+  --studio-write: #f4a57c;
+  --studio-write-soft: #4a2716;
+  --studio-read: #8ebcf0;
+  --studio-read-soft: #1b3350;
   --kind-static-website: #f0aa58;
   --kind-application: #7fa5ff;
   --kind-ai-gateway: #5fd3ec;
