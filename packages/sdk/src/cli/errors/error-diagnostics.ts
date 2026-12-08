@@ -1,4 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import type { CLIErrorCode } from "./codes";
 import type { Jsonifiable } from "type-fest";
 
 /** Where a failure originated, for tooling that links to source. */
@@ -10,7 +11,7 @@ export interface ErrorSourceLocation {
 }
 
 interface ErrorDiagnostics {
-  code?: string | undefined;
+  code?: CLIErrorCode | undefined;
   suggestion?: string | undefined;
   context?: Readonly<Record<string, Jsonifiable | undefined>> | undefined;
   causes?: Readonly<Record<string, unknown>> | undefined;

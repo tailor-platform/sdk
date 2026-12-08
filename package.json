@@ -39,6 +39,7 @@
     "check:jsdoc": "pnpm -r run check:public-api-jsdoc",
     "check:zod-isolation": "pnpm -r run check:zod-isolation",
     "check:import-cycles": "pnpm -r run check:import-cycles",
+    "check:error-codes": "pnpm -r run check:error-codes",
     "lint": "pnpm run build && pnpm -r run lint && pnpm run lint:tooling && pnpm run lint:vitest",
     "lint:fix": "pnpm run build && pnpm -r run lint:fix && pnpm run lint:tooling:fix && pnpm run lint:vitest:fix",
     "lint:tooling": "oxlint --config oxlint.shared.json .agents/skills .github/scripts scripts",

@@ -15,6 +15,7 @@ import { logger, styles } from "#/cli/ui/logger";
 import { bundleForRun, type ResolvedMachineUser } from "./bundle";
 import { detectFunctionType } from "./detect";
 import type { LoadedConfig, LoadedWorkspaceConfig } from "#/cli/config/config-loader";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { Jsonifiable } from "type-fest";
 
@@ -96,9 +97,16 @@ const ARG_FLAG = "--arg";
 /** Commands that take the argument options. */
 export type ArgCommandName = "function run" | "workflow run";
 
-function argErrorCode(command: ArgCommandName, kind: "INVALID" | "FILE_UNREADABLE"): string {
-  return `${command === "function run" ? "FUNCTION" : "WORKFLOW_RUN"}_ARG_${kind}`;
-}
+const ARG_ERROR_CODES = {
+  "function run": {
+    invalid: "FUNCTION_ARG_INVALID",
+    fileUnreadable: "FUNCTION_ARG_FILE_UNREADABLE",
+  },
+  "workflow run": {
+    invalid: "WORKFLOW_RUN_ARG_INVALID",
+    fileUnreadable: "WORKFLOW_RUN_ARG_FILE_UNREADABLE",
+  },
+} as const satisfies Record<ArgCommandName, Record<string, CLIErrorCode>>;
 
 /**
  * Parse the JSON given with `--arg`.
@@ -118,7 +126,7 @@ function parseArgJson(text: string, failure: string, command: ArgCommandName): J
     return JSON.parse(text) as Jsonifiable;
   } catch (error) {
     throw CLIError({
-      code: argErrorCode(command, "INVALID"),
+      code: ARG_ERROR_CODES[command].invalid,
       message: `${failure}: ${error instanceof Error ? error.message : error}`,
       command,
       cause: error,
@@ -159,7 +167,7 @@ export function readFunctionArgFile(
       throw argFileNotFoundError(filePath, error);
     }
     throw CLIError({
-      code: argErrorCode(command, "FILE_UNREADABLE"),
+      code: ARG_ERROR_CODES[command].fileUnreadable,
       message: `Cannot read argument file ${filePath}: ${error instanceof Error ? error.message : error}`,
       command,
       cause: error,

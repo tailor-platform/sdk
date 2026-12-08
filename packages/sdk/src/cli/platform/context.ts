@@ -43,6 +43,7 @@ import {
   saveKeyringTokens,
   deleteKeyringTokens,
 } from "./token-store";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 
 // Config schemas keep unknown keys so that rewriting a file written by a newer SDK does not drop them.
 const pfProfileSchema = z.looseObject({
@@ -1231,7 +1232,7 @@ const MIN_USABLE_TOKEN_LIFETIME_MS = 10_000;
 
 type LatestToken = { accessToken: string; user: string };
 type ResolvedToken = LatestToken & { expiresAt: number; refreshable: boolean };
-type LoginFailure = (code: string, message: string, suggestion: string) => Error;
+type LoginFailure = (code: CLIErrorCode, message: string, suggestion: string) => Error;
 type StoredToken = {
   userKey: string;
   configUser: string;

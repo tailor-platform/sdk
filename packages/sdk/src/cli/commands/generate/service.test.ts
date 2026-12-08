@@ -237,7 +237,7 @@ describe("GenerationManager", () => {
       async (hookName) => {
         const config = { ...mockConfig, db: {}, resolver: {} };
         const firstError = CLIError({
-          code: "PLUGIN_INPUT_MISSING",
+          code: "CONFIG_INVALID",
           message: "Missing first-plugin input",
           suggestion: "Create the input file.",
           next: { command: "tailor", args: ["generate"] },

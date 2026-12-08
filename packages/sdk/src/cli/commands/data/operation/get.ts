@@ -67,7 +67,7 @@ export const getCommand = defineAppCommand({
         targetWorkspaceId: ref.targetWorkspaceId,
         operationId: ref.operationId,
         timeout: Infinity,
-        errorCodePrefix: "DATA_CLONE",
+        failedCode: "DATA_CLONE_FAILED",
         onStatus: reportStatus,
       }),
     );

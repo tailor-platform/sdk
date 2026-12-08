@@ -910,7 +910,7 @@ describe("withMetadataWriteBatch", () => {
   test("preserves actionable causes when both apply and recovery fail", async () => {
     const client = createClient();
     const applyError = CLIError({
-      code: "RESOURCE_CONFLICT",
+      code: "DEPLOY_PLAN_STALE",
       message: "Resource changed",
       next: { command: "tailor", args: ["deploy", "--dry-run"] },
       context: { resource: "Order" },
@@ -934,7 +934,7 @@ describe("withMetadataWriteBatch", () => {
       code: "DEPLOY_METADATA_RECOVERY_FAILED",
       context: {
         apply: {
-          code: "RESOURCE_CONFLICT",
+          code: "DEPLOY_PLAN_STALE",
           next: applyError.next,
           context: { resource: "Order" },
         },

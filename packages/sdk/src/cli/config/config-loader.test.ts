@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
+import { describeTerminalError } from "#/cli/ui/github-actions";
 import { invalidPluginsExports } from "#/plugin/test-helpers/invalid-plugins-exports";
 import { PluginValidationError } from "#/utils/plugin-validation-error";
 import { atConfigSource, loadConfig, loadConfigFile } from "./config-loader";
@@ -508,6 +509,16 @@ describe("atConfigSource", () => {
         });
       },
     );
+  });
+
+  test("reports a plugin validation error with an empty code as CLI_ERROR", () => {
+    const result = atConfigSource(
+      new PluginValidationError({ code: "", message: "Invalid example options" }),
+      "/repo/tailor.config.ts",
+    );
+
+    expect(errorToJson(result).error.code).toBe("CLI_ERROR");
+    expect(describeTerminalError(result).title).toBe("CLI_ERROR");
   });
 
   test("reports unparsable source as SYNTAX_INVALID at the line it failed on", () => {

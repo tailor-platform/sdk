@@ -41,7 +41,11 @@ export interface ResolveOAuth2ClientParams {
 
 const OAUTH2_CLIENT: AuthMemberKind = {
   noun: "OAuth2 client",
-  codePrefix: "OAUTH2_CLIENT",
+  codes: {
+    invalid: "OAUTH2_CLIENT_INVALID",
+    notFound: "OAUTH2_CLIENT_NOT_FOUND",
+    ambiguous: "OAUTH2_CLIENT_AMBIGUOUS",
+  },
   contextKey: "oauth2Client",
   configField: "auth.oauth2Clients",
 };

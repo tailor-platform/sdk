@@ -58,7 +58,12 @@ describe("sendCallbackFailure", () => {
   test("shows the message of a CLIError with the given status", () => {
     const { res, writeHead, end } = fakeResponse();
 
-    sendCallbackFailure(res, 401, "Failed", CLIError({ code: "X", message: "profile mismatch" }));
+    sendCallbackFailure(
+      res,
+      401,
+      "Failed",
+      CLIError({ code: "PROFILE_NOT_FOUND", message: "profile mismatch" }),
+    );
 
     expect(writeHead).toHaveBeenCalledWith(401, { "Content-Type": "text/html; charset=utf-8" });
     expect(end.mock.calls[0]?.[0]).toContain("profile mismatch");

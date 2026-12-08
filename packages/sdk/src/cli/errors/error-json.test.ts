@@ -44,7 +44,7 @@ describe("serializeError", () => {
     const secret = "1234567890";
     logger.registerSecret(secret);
     const error = CLIError({
-      code: "TEST_ERROR",
+      code: "WORKSPACE_NOT_FOUND",
       message: "operation failed",
       context: { retryAfterSeconds: 1234567890 },
     });
@@ -65,7 +65,7 @@ describe("serializeError", () => {
     const secret = "null";
     logger.registerSecret(secret);
     const error = CLIError({
-      code: "TEST_ERROR",
+      code: "WORKSPACE_NOT_FOUND",
       message: "operation failed",
       context: { cursor: null },
     });
@@ -84,11 +84,11 @@ describe("errorToJson", () => {
 
   test("puts a source location before the message instead of in its own field", () => {
     const error = withErrorDiagnostics(new Error("boom"), {
-      code: "SEED_INVALID",
+      code: "SEED_DATA_INVALID",
       location: { file, line: 4 },
     });
     const { error: envelope } = errorToJson(error);
-    expect(envelope.code).toBe("SEED_INVALID");
+    expect(envelope.code).toBe("SEED_DATA_INVALID");
     expect(envelope.message).toBe("tailordb/item.ts:4: boom");
     expect(envelope).not.toHaveProperty("location");
   });
@@ -127,7 +127,7 @@ describe("errorToJson", () => {
 
   test("still carries the diagnostics that belong in the envelope", () => {
     const error = withErrorDiagnostics(new Error("boom"), {
-      code: "X",
+      code: "CONFIG_INVALID",
       suggestion: "do y",
       context: { namespace: "n" },
     });
@@ -150,7 +150,7 @@ describe("errorToJson", () => {
   test("redacts a secret nested inside the context and inside a cause's envelope", () => {
     logger.registerSecret("nested-context-secret-value");
     const error = withErrorDiagnostics(new Error("operation failed"), {
-      code: "TEST_ERROR",
+      code: "WORKSPACE_NOT_FOUND",
       context: { request: { headers: { authorization: "nested-context-secret-value" } } },
       causes: { publish: new Error("rejected nested-context-secret-value") },
     });
@@ -166,7 +166,7 @@ describe("errorToJson", () => {
     const circular: Record<string, unknown> = { name: "circular" };
     circular.self = circular;
     const error = CLIError({
-      code: "TEST_ERROR",
+      code: "WORKSPACE_NOT_FOUND",
       message: `${styles.bold("failed")}: circular-secret-value`,
       context: circular as unknown as CLIError["context"],
     });
@@ -181,12 +181,12 @@ describe("errorToJson", () => {
     const circular: Record<string, unknown> = { name: "circular" };
     circular.self = circular;
     const cause = CLIError({
-      code: "CAUSE_ERROR",
+      code: "PROFILE_NOT_FOUND",
       message: "cause failed",
       context: circular as unknown as CLIError["context"],
     });
     const error = withErrorDiagnostics(new Error("operation failed"), {
-      code: "TEST_ERROR",
+      code: "WORKSPACE_NOT_FOUND",
       context: { namespace: "n" },
       causes: { publish: cause },
     });
@@ -194,14 +194,14 @@ describe("errorToJson", () => {
     const { error: envelope } = errorToJson(error);
     expect(envelope.context).toEqual({
       namespace: "n",
-      publish: { code: "CAUSE_ERROR", message: "cause failed" },
+      publish: { code: "PROFILE_NOT_FOUND", message: "cause failed" },
     });
   });
 
   test("returns a Date inside the context as its JSON string", () => {
     const date = new Date("2024-01-01T00:00:00.000Z");
     const error = CLIError({
-      code: "TEST_ERROR",
+      code: "WORKSPACE_NOT_FOUND",
       message: "operation failed",
       context: { createdAt: date },
     });

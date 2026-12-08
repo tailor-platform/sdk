@@ -60,6 +60,7 @@ import type {
   LoadedConfigFile,
   LoadedWorkspaceConfig,
 } from "#/cli/config/config-loader";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 import type { ConfigServices } from "#/cli/services/application";
 import type { Plugin, TailorDBNamespaceData } from "#/plugin/types";
 import type {
@@ -106,7 +107,8 @@ interface WaitForCloneOptions {
   operationId: string;
   pollInterval?: number | undefined;
   timeout?: number | undefined;
-  errorCodePrefix?: string | undefined;
+  /** Code of the error when the clone fails, `MIGRATION_TEST_CLONE_FAILED` by default. */
+  failedCode?: CLIErrorCode | undefined;
   onStatus?: ((status: CloneOperationStatus) => void) | undefined;
 }
 
@@ -269,7 +271,6 @@ export async function waitForCloneApplicationData(
 ): Promise<void> {
   const pollInterval = options.pollInterval ?? CLONE_POLL_INTERVAL;
   const timeout = options.timeout ?? CLONE_TIMEOUT;
-  const errorCodePrefix = options.errorCodePrefix ?? "MIGRATION_TEST_CLONE";
   const deadline = Date.now() + timeout;
   let reportedStatus: CloneOperationStatus | undefined;
 
@@ -299,7 +300,7 @@ export async function waitForCloneApplicationData(
     }
     if (operation.status === CloneOperationStatus.FAILED) {
       throw CLIError({
-        code: `${errorCodePrefix}_FAILED`,
+        code: options.failedCode ?? "MIGRATION_TEST_CLONE_FAILED",
         message: `Application data clone failed: ${operation.errorMessage || "unknown platform error"}`,
       });
     }
@@ -317,7 +318,7 @@ export async function waitForCloneApplicationData(
   }
 
   throw CLIError({
-    code: `${errorCodePrefix}_TIMEOUT`,
+    code: "MIGRATION_TEST_CLONE_TIMEOUT",
     message: `Application data clone timed out after ${timeout < 1_000 ? `${timeout} ms` : `${Math.round(timeout / 1_000)} seconds`}.`,
     context: {
       operationId: options.operationId,

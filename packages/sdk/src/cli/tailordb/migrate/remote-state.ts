@@ -19,6 +19,7 @@ import {
   parseMigrationLabelNumber,
   type MigrationInProgress,
 } from "./types";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 
 export interface RemoteMigrationState {
   metadataExists: boolean;
@@ -158,7 +159,7 @@ type MigrationHistoryMismatch = {
   state: RemoteMigrationState;
   localHistoryId: string | null;
   namespace: string;
-  code: string;
+  code: CLIErrorCode;
   suggestion: string;
 };
 

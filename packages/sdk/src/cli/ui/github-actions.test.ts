@@ -220,12 +220,6 @@ describe("github-actions", () => {
       expect(message).toContain("Add a name");
     });
 
-    test("falls back to CLI_ERROR when a CLIError carries an empty code", () => {
-      expect(describeTerminalError(CLIError({ code: "", message: "boom" })).title).toBe(
-        "CLI_ERROR",
-      );
-    });
-
     test("falls back to Error when the error name is empty", () => {
       const error = new Error("boom");
       error.name = "";
@@ -282,15 +276,15 @@ describe("github-actions", () => {
   describe("annotateTerminalError", () => {
     test("writes exactly one annotation for a CLIError", () => {
       process.env.GITHUB_ACTIONS = "true";
-      const error = CLIError({ message: "boom", code: "DEPLOY_FAILED" });
+      const error = CLIError({ message: "boom", code: "DEPLOY_VALIDATION_FAILED" });
       const output = captureStderr(() => annotateTerminalError(error, { jsonMode: false }));
       expect(output.match(/^::error/gm)).toHaveLength(1);
-      expect(output).toContain("title=DEPLOY_FAILED");
+      expect(output).toContain("title=DEPLOY_VALIDATION_FAILED");
     });
 
     test("encodes the newlines a formatted CLIError contains", () => {
       process.env.GITHUB_ACTIONS = "true";
-      const error = CLIError({ message: "boom", code: "E", details: "line one" });
+      const error = CLIError({ message: "boom", code: "CONFIG_INVALID", details: "line one" });
       const output = captureStderr(() => annotateTerminalError(error, { jsonMode: false }));
       expect(output.endsWith("\n")).toBe(true);
       expect(output.slice(0, -1)).not.toContain("\n");
@@ -305,7 +299,7 @@ describe("github-actions", () => {
       logger.registerSecret("sk-next-secret");
       const error = CLIError({
         message: "token sk-message-secret was rejected",
-        code: "AUTH_FAILED",
+        code: "AUTH_TOKEN_EXPIRED",
         details: "sent sk-details-secret",
         suggestion: "rotate sk-suggestion-secret",
         next: { command: "tailor", args: ["login", "--token", "sk-next-secret"] },
@@ -322,7 +316,7 @@ describe("github-actions", () => {
       logger.registerSecret("it's-secret");
       const error = CLIError({
         message: "boom",
-        code: "AUTH_FAILED",
+        code: "AUTH_TOKEN_EXPIRED",
         details: "sent sk-first\nsk-second",
         next: { command: "tailor", args: ["login", "--token", "it's-secret"] },
       });
@@ -344,13 +338,13 @@ describe("github-actions", () => {
       process.env.GITHUB_ACTIONS = "true";
       process.env.GITHUB_WORKSPACE = "/repo";
       const error = withErrorDiagnostics(new Error("bad row"), {
-        code: "SEED_INVALID",
+        code: "SEED_DATA_INVALID",
         location: { file: "/repo/seed/data/User.jsonl", line: 4 },
       });
       const output = captureStderr(() => annotateTerminalError(error, { jsonMode: false }));
       expect(output).toContain("file=seed/data/User.jsonl");
       expect(output).toContain("line=4");
-      expect(output).toContain("title=SEED_INVALID");
+      expect(output).toContain("title=SEED_DATA_INVALID");
     });
 
     test("omits line when the location carries only a file", () => {

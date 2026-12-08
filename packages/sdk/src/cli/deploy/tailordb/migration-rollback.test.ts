@@ -2492,7 +2492,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           message:
             "Could not confirm migration checkpoint test-ns/0000 before migration test-ns/0001 started: [unavailable] lost",
         },
-      ])(
+      ] as const)(
         "rolls back the Pre-phase schema and reports the refusal itself when $reason before the run",
         async ({ code, message }) => {
           const client = createMockClient();

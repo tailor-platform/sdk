@@ -180,6 +180,7 @@
     "check:public-api-jsdoc": "node --experimental-strip-types scripts/check-public-api-jsdoc.ts",
     "check:zod-isolation": "node --experimental-strip-types scripts/check-zod-isolation.ts",
     "check:import-cycles": "node --experimental-strip-types scripts/check-import-cycles.ts",
+    "check:error-codes": "node --experimental-strip-types scripts/check-error-codes.ts",
     "lint:fix": "oxlint --type-aware . --fix",
     "typecheck": "tsc --noEmit",
     "typecheck:rs": "tsrs --noEmit --tsBuildInfoFile ./.tsrs.tsbuildinfo",

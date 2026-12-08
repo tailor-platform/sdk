@@ -380,10 +380,13 @@ describe("migration test runtime", () => {
         pollInterval: 0,
         timeout: 1_000,
       }),
-    ).rejects.toThrow("namespace mismatch");
+    ).rejects.toMatchObject({
+      code: "MIGRATION_TEST_CLONE_FAILED",
+      message: expect.stringContaining("namespace mismatch"),
+    });
   });
 
-  test("reports a clone timeout under the given error code prefix", async () => {
+  test("reports a clone timeout with the operation it waited for", async () => {
     const client = mockOperatorClient({
       getCloneApplicationDataOperation: { status: CloneOperationStatus.PENDING, errorMessage: "" },
     });
@@ -395,10 +398,9 @@ describe("migration test runtime", () => {
         operationId: "operation",
         pollInterval: 0,
         timeout: 0,
-        errorCodePrefix: "DATA_CLONE",
       }),
     ).rejects.toMatchObject({
-      code: "DATA_CLONE_TIMEOUT",
+      code: "MIGRATION_TEST_CLONE_TIMEOUT",
       context: {
         operationId: "operation",
         sourceWorkspaceId: "source",
@@ -443,9 +445,8 @@ describe("migration test runtime", () => {
         targetWorkspaceId: "target",
         operationId: "operation",
         timeout: 50,
-        errorCodePrefix: "DATA_CLONE",
       }),
-    ).rejects.toMatchObject({ code: "DATA_CLONE_TIMEOUT" });
+    ).rejects.toMatchObject({ code: "MIGRATION_TEST_CLONE_TIMEOUT" });
     expect(Date.now() - startedAt).toBeLessThan(1_000);
   });
 

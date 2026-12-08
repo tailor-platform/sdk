@@ -5,7 +5,14 @@ import { format } from "oxfmt";
 import { join, normalize } from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { REFERENCE_MARKER } from "../../scripts/check-error-codes";
 import { commonArgs } from "./args/args";
+import {
+  cliErrorCodes,
+  type CLIErrorCodeEntry,
+  removedCliErrorCodes,
+  type RemovedCLIErrorCodeEntry,
+} from "./errors/codes";
 import { mainCommand } from "./main";
 import { extractFrontmatter } from "./test-helpers/frontmatter";
 
@@ -69,6 +76,51 @@ describe("CLI Documentation", () => {
       globalArgs: z.object(commonArgs),
       formatter: mdFormatter,
     });
+  });
+});
+
+describe("CLI error code reference", () => {
+  const pagePath = fileURLToPath(new URL("../../docs/cli/error-codes.md", import.meta.url));
+
+  function renderErrorCodeReference(): string {
+    const codes = Object.entries<CLIErrorCodeEntry>(cliErrorCodes).map(
+      ([code, entry]) => `- \`${code}\`${entry.beta ? " (Beta)" : ""}: ${entry.description}`,
+    );
+    const removed = Object.entries<RemovedCLIErrorCodeEntry>(removedCliErrorCodes).map(
+      ([code, entry]) =>
+        `- \`${code}\`: ${entry.description}${entry.replacedBy ? ` Replaced by \`${entry.replacedBy}\`.` : ""}`,
+    );
+    return [
+      "---",
+      'description: "Look up what each error code that the tailor CLI reports in `error.code` means."',
+      "---",
+      "",
+      "# CLI Error Codes",
+      "",
+      REFERENCE_MARKER,
+      "",
+      "A `tailor` command that fails while JSON output is on writes a JSON error envelope to stderr, and its `error.code` names what failed. [JSON Output](../cli-reference.md#json-output) describes the envelope's other fields. Each entry below says what happened; the next step, where one exists, is in `error.suggestion` and `error.next`.",
+      "",
+      "A code that a release reported stays listed: when a later release stops reporting it, it moves to Removed Codes with the code that replaces it, if any. `(Beta)` marks a code that only beta commands, options, or behavior report. `tailor tailordb migration test` deploys the pending migrations to a test workspace, so it can also report the codes of `tailor deploy`. The migration codes use the terms of [TailorDB Migrations](../services/tailordb/migration.md) and [Operating TailorDB Migrations](../services/tailordb/migration-operations.md). Other plugins can report codes of their own (see [Custom Plugins](../plugin/custom.md)), which this page does not list.",
+      "",
+      "## Codes",
+      "",
+      ...codes,
+      ...(removed.length > 0 ? ["", "## Removed Codes", "", ...removed] : []),
+      "",
+    ].join("\n");
+  }
+
+  // Before "tailor skill", which reads this page's description.
+  test("lists every registered code with its description", async () => {
+    const expected = await mdFormatter(renderErrorCodeReference());
+    if (process.env[UPDATE_GOLDEN_ENV] === "true") {
+      writeFileSync(pagePath, expected);
+    }
+
+    expect(readFileSync(pagePath, "utf-8"), "Run `pnpm docs:update` in packages/sdk.").toBe(
+      expected,
+    );
   });
 });
 

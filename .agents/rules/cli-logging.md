@@ -128,8 +128,10 @@ override the defaults but are limited to `code`, `suggestion`, `context`, and `c
 `CLIError` instead when a failure needs `details`, `next`, or `command`. Split the failure across
 these fields:
 
-- `code` — a specific, stable identifier for the condition. `CLIError` falls back to `CLI_ERROR`
-  when you omit it, which is only acceptable for a failure no caller would branch on.
+- `code` — a specific, stable identifier for the condition, typed as a key of `cliErrorCodes`
+  (`cli/errors/codes.ts`). A new code gets an entry there with its user-facing description, and
+  `pnpm docs:update` regenerates `docs/cli/error-codes.md` from it. A released code is not deleted:
+  move it to `removedCliErrorCodes`, which `check:error-codes` enforces against the latest release.
 - `message` — what failed, and nothing else; keep remediation out of it. Multiple independent
   failures may span lines, but do not use it for anything the fields below own.
 - `suggestion` — the remediation, as its own field.

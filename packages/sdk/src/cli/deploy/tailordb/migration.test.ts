@@ -2641,7 +2641,7 @@ describe("rolledBackError", () => {
     expect((error as { suggestion?: string }).suggestion).not.toContain("do not run again");
   });
 
-  test.each(["MIGRATION_PARTIALLY_APPLIED", "MIGRATION_FAILED"])(
+  test.each(["MIGRATION_PARTIALLY_APPLIED", "MIGRATION_FAILED"] as const)(
     "does not ask to fix migrate.ts after a canceled run was rolled back (%s)",
     (code) => {
       const error = rolledBackError(

@@ -6,6 +6,7 @@ import {
   getErrorDiagnostics,
   withErrorDiagnostics,
 } from "./error-diagnostics";
+import type { CLIErrorCode } from "./codes";
 import type { Jsonifiable } from "type-fest";
 
 /**
@@ -13,7 +14,7 @@ import type { Jsonifiable } from "type-fest";
  */
 interface CLIErrorOptions {
   /** Stable machine-readable failure code, such as `WORKSPACE_NOT_FOUND`. */
-  code: string;
+  code: CLIErrorCode;
   message: string;
   details?: string | undefined;
   suggestion?: string | undefined;
@@ -34,7 +35,7 @@ export type CLIErrorNextAction = {
  * CLI error interface with formatted output
  */
 export interface CLIError extends Error {
-  readonly code: string;
+  readonly code: CLIErrorCode;
   readonly details?: string | undefined;
   readonly suggestion?: string | undefined;
   readonly command?: string | undefined;
@@ -44,7 +45,7 @@ export interface CLIError extends Error {
 }
 
 type CLIErrorInternal = Error & {
-  code: string;
+  code: CLIErrorCode;
   details?: string | undefined;
   suggestion?: string | undefined;
   command?: string | undefined;
@@ -97,9 +98,7 @@ function redactAndIndent(text: string): string {
  * @returns Formatted error message
  */
 function formatError(error: CLIError): string {
-  const parts: string[] = [
-    styles.error(`Error${error.code ? ` [${error.code}]` : ""}: ${locatedMessage(error)}`),
-  ];
+  const parts: string[] = [styles.error(`Error [${error.code}]: ${locatedMessage(error)}`)];
 
   if (error.details) {
     parts.push(`\n  ${styles.dim("Details:")} ${redactAndIndent(error.details)}`);
