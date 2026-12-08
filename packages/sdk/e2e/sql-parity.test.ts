@@ -38,24 +38,43 @@ const CASES_PATH = path.join(
   "cases.ts",
 );
 
-const DECIMAL_AVG_SCALE = "TailorDB rounds a decimal AVG to the column's scale";
-const DECIMAL_RESULT_SCALE =
-  "TailorDB returns decimal SUM, MIN, MAX, and arithmetic results with six decimal places";
-const DECIMAL_LITERAL = "TailorDB reads a decimal literal in the select list as a float";
+function documented(gap: string, docs = "packages/sdk/docs/testing.md"): string {
+  return `${gap}, which ${docs} documents`;
+}
+
+const DECIMAL_AVG_SCALE = documented("TailorDB rounds a decimal AVG to the column's scale");
+const DECIMAL_RESULT_SCALE = documented(
+  "TailorDB rounds decimal SUM, MIN, MAX, and arithmetic results to six decimal places",
+);
+const DECIMAL_EXPONENT = documented("TailorDB reads a decimal below 0.000001 in exponent notation");
+const DECIMAL_ZERO = documented("TailorDB reads a decimal zero as 0");
+const DECIMAL_LITERAL = documented(
+  "TailorDB reads a decimal literal in the select list as a float",
+  "packages/sdk/docs/testing.md and packages/sdk/docs/configuration.md",
+);
 
 const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
+  rateRows: DECIMAL_EXPONENT,
+  zeroPrice: DECIMAL_ZERO,
   avgPrice: DECIMAL_AVG_SCALE,
   avgPriceDecimal: DECIMAL_AVG_SCALE,
   sumPrice: DECIMAL_RESULT_SCALE,
   minMaxPrice: DECIMAL_RESULT_SCALE,
+  minMaxRate: DECIMAL_RESULT_SCALE,
   priceTimesTwo: DECIMAL_RESULT_SCALE,
+  priceDividedByThree: DECIMAL_RESULT_SCALE,
   qtyTimesDecimalLiteral: DECIMAL_LITERAL,
   avgQtyTimesDecimalLiteral: DECIMAL_LITERAL,
-  vectorNonVectorField: "the TailorDB test mocks do not know which fields are vector fields",
-  vectorGrouped: "the TailorDB test mocks accept ORDER BY vector_similarity in a grouped query",
+  priceTimesDecimalLiteral: DECIMAL_LITERAL,
+  vectorNonVectorField: documented(
+    "the TailorDB test mocks do not know which fields are vector fields",
+  ),
+  vectorGrouped: documented(
+    "the TailorDB test mocks accept ORDER BY vector_similarity in a grouped query",
+  ),
   vectorParameterColumn:
     "the TailorDB test mocks accept a vector_similarity whose column is not a name",
-  returningLiteral: "TailorDB returns NULL for an expression in RETURNING",
+  returningLiteral: documented("TailorDB returns NULL for an expression in RETURNING"),
 };
 
 const LOCAL_PATHS = ["mockTailordbWithPGlite", "createKyselyPGlite"] as const;

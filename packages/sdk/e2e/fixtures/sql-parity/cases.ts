@@ -2,7 +2,15 @@ import { createGetDB, type Kysely, sql } from "@tailor-platform/sdk/kysely";
 import { Decimal } from "@tailor-platform/sdk/runtime";
 
 export interface ParityDB {
-  Line: { id: string; qty: number; ratio: number; price: string; grp: string; body: string };
+  Line: {
+    id: string;
+    qty: number;
+    ratio: number;
+    price: string;
+    rate: string;
+    grp: string;
+    body: string;
+  };
 }
 
 export interface ParityDatabases {
@@ -30,8 +38,24 @@ const FIRST_ID = "60000000-0000-4000-8000-000000000001";
 const SECOND_ID = "60000000-0000-4000-8000-000000000002";
 
 const ROWS = [
-  { id: FIRST_ID, qty: 1, ratio: 1.5, price: "1.10", grp: "a", body: "apple" },
-  { id: SECOND_ID, qty: 2, ratio: 2.25, price: "2.25", grp: "b", body: "banana" },
+  {
+    id: FIRST_ID,
+    qty: 1,
+    ratio: 1.5,
+    price: "1.10",
+    rate: "0.1234567891",
+    grp: "a",
+    body: "apple",
+  },
+  {
+    id: SECOND_ID,
+    qty: 2,
+    ratio: 2.25,
+    price: "2.25",
+    rate: "0.0000001",
+    grp: "b",
+    body: "banana",
+  },
 ];
 
 /**
@@ -59,7 +83,26 @@ export const CASES = {
   rowsDecimal: {
     platform: "accepts",
     decimal: true,
-    run: (db) => db.selectFrom("Line").select("price").orderBy("qty").execute(),
+    run: (db) => db.selectFrom("Line").select(["price", "rate"]).orderBy("qty").execute(),
+  },
+  rateRows: {
+    platform: "accepts",
+    run: (db) => db.selectFrom("Line").select("rate").orderBy("qty").execute(),
+  },
+  zeroPrice: {
+    platform: "accepts",
+    run: async (db) => {
+      try {
+        await db.updateTable("Line").set({ price: "0.00" }).where("id", "=", FIRST_ID).execute();
+        return await db.selectFrom("Line").select("price").where("id", "=", FIRST_ID).execute();
+      } finally {
+        await db
+          .updateTable("Line")
+          .set({ price: ROWS[0]!.price })
+          .where("id", "=", FIRST_ID)
+          .execute();
+      }
+    },
   },
   avgQty: {
     platform: "accepts",
@@ -157,6 +200,15 @@ export const CASES = {
         .select((eb) => [eb.fn.min("price").as("min"), eb.fn.max("price").as("max")])
         .execute(),
   },
+  minMaxRate: {
+    platform: "accepts",
+    decimal: true,
+    run: (db) =>
+      db
+        .selectFrom("Line")
+        .select((eb) => [eb.fn.min("rate").as("min"), eb.fn.max("rate").as("max")])
+        .execute(),
+  },
   avgPriceDecimal: {
     platform: "accepts",
     decimal: true,
@@ -200,11 +252,18 @@ export const CASES = {
   },
   avgQtyTimesDecimalLiteral: {
     platform: "accepts",
+    decimal: true,
     run: (db) => raw(db, sql`select avg(qty * 1.5) as v from "Line"`),
   },
   qtyTimesDecimalLiteral: {
     platform: "accepts",
+    decimal: true,
     run: (db) => raw(db, sql`select qty * 1.5 as v from "Line" order by qty`),
+  },
+  priceTimesDecimalLiteral: {
+    platform: "accepts",
+    decimal: true,
+    run: (db) => raw(db, sql`select price * 1.1 as v from "Line" order by qty`),
   },
   qtyDividedByTwo: {
     platform: "accepts",
@@ -213,6 +272,11 @@ export const CASES = {
   priceTimesTwo: {
     platform: "accepts",
     run: (db) => raw(db, sql`select price * 2 as v from "Line" order by qty`),
+  },
+  priceDividedByThree: {
+    platform: "accepts",
+    decimal: true,
+    run: (db) => raw(db, sql`select price / 3 as v from "Line" order by qty`),
   },
   whereIn: {
     platform: "accepts",
