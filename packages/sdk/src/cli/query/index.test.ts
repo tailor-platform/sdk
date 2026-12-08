@@ -836,6 +836,57 @@ describe("query", () => {
     });
   });
 
+  describe("GraphQL result output", () => {
+    async function runGqlCommand(...extraArgs: string[]) {
+      const { executeScript } = await import("#/cli/function/script-executor");
+      vi.mocked(executeScript).mockResolvedValue({
+        success: true,
+        logs: "",
+        result: '{"viewer":{"id":"1"}}',
+      });
+      using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+      const result = await runCliCommand(queryCommand, [
+        "--engine",
+        "gql",
+        "-q",
+        "{ viewer { id } }",
+        ...extraArgs,
+      ]);
+      expect(result.success).toBe(true);
+      return outSpy.mock.calls;
+    }
+
+    test("prints the result as JSON", async () => {
+      using _json = jsonMode();
+
+      expect(await runGqlCommand("--json")).toEqual([[{ result: { viewer: { id: "1" } } }]]);
+    });
+
+    test("prints the result as indented JSON text", async () => {
+      expect(await runGqlCommand()).toEqual([[JSON.stringify({ viewer: { id: "1" } }, null, 2)]]);
+    });
+  });
+
+  test("prints a REPL query's result as JSON under --json", async () => {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    vi.mocked(executeScript).mockResolvedValue({
+      success: true,
+      logs: "",
+      result: '{"rows":[{"id":"1"}],"rowCount":1}',
+    });
+    const prompt = vi
+      .fn()
+      .mockResolvedValueOnce(['select * from "User";', undefined])
+      .mockResolvedValueOnce(["\\q", undefined]);
+    vi.mocked(createPrompt).mockReturnValueOnce(prompt as never);
+    using _json = jsonMode();
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+
+    await runCliCommand(queryCommand, ["--engine", "sql", "--json"]);
+
+    expect(outSpy.mock.calls).toEqual([[{ results: [{ id: "1" }], rowCount: 1 }]]);
+  });
+
   test("prints the suggestion of a failure in the REPL, when it has one", async () => {
     const { executeScript } = await import("#/cli/function/script-executor");
     vi.mocked(executeScript)
