@@ -184,20 +184,31 @@ describe("idpclient rotate-secret command", () => {
   test("refuses a client whose vault name another existing client shares", async () => {
     const client = mockContextClient();
     client.getIdPClient.mockImplementation(async (request) => {
-      if (request.namespaceName === "a" && request.name === "b-c") {
-        return { client: { name: "b-c" } };
+      if (request.namespaceName === "aaa" && request.name === "bbb-ccc") {
+        return { client: { name: "bbb-ccc" } };
       }
       throw new ConnectError("not found", Code.NotFound);
     });
 
-    const result = await runCommand(rotateSecretCommand, ["a-b/c", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["aaa-bbb/ccc", "--yes"]);
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
       code: "IDP_CLIENT_VAULT_AMBIGUOUS",
-      context: { sharedWith: ["a/b-c"] },
+      context: { sharedWith: ["aaa/bbb-ccc"] },
     });
     expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
+  });
+
+  test("looks up only the other splits the Platform accepts as names", async () => {
+    const client = mockContextClient();
+
+    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"]);
+
+    expect(result.success).toBe(true);
+    expect(client.getIdPClient).not.toHaveBeenCalledWith(
+      expect.objectContaining({ namespaceName: "my", name: "idp-web" }),
+    );
   });
 
   test("does not rotate when the entered name does not match", async () => {

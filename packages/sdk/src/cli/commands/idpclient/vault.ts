@@ -1,8 +1,11 @@
+import { GetIdPClientRequestSchema } from "@tailor-platform/tailor-proto/idp_pb";
 import { idpClientSecretName, idpClientVaultName } from "#/cli/deploy/idp";
 import { CLIError } from "#/cli/errors/errors";
 import { getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { logger } from "#/cli/ui/logger";
+import { requestFieldViolations } from "#/parser/proto-rules";
 import type { IdPClientRef } from "./resolve";
+import type { DescField } from "@bufbuild/protobuf";
 
 export interface WriteClientSecretToVaultParams {
   client: OperatorClient;
@@ -21,6 +24,10 @@ export interface VaultWriteOutcome {
 }
 
 const MAX_VAULT_WRITES = 3;
+
+function isValidField(field: DescField, value: string): boolean {
+  return requestFieldViolations([field], value).length === 0;
+}
 
 export interface AssertVaultNotSharedParams {
   client: OperatorClient;
@@ -41,7 +48,9 @@ export async function assertVaultNotShared(params: AssertVaultNotSharedParams): 
     .map(({ index }) => ({ namespaceName: joined.slice(0, index), name: joined.slice(index + 1) }))
     .filter(
       (ref) =>
-        ref.namespaceName !== target.namespaceName && ref.namespaceName !== "" && ref.name !== "",
+        ref.namespaceName !== target.namespaceName &&
+        isValidField(GetIdPClientRequestSchema.field.namespaceName, ref.namespaceName) &&
+        isValidField(GetIdPClientRequestSchema.field.name, ref.name),
     );
   const existing = await Promise.all(
     others.map(async (ref) =>
