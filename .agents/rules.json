@@ -101,6 +101,15 @@
       "file": ".agents/rules/sdk-internals.md"
     },
     {
+      "name": "sql-parity",
+      "paths": [
+        "packages/sdk/docs/testing.md",
+        "packages/sdk/e2e/sql-parity.test.ts",
+        "packages/sdk/e2e/fixtures/sql-parity/**"
+      ],
+      "file": ".agents/rules/sql-parity.md"
+    },
+    {
       "name": "tailordb-migration-deploy",
       "paths": ["packages/sdk/src/cli/deploy/tailordb/**"],
       "file": ".agents/rules/tailordb-migration-deploy.md"

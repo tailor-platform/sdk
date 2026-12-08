@@ -77,6 +77,19 @@ Located in `packages/sdk/e2e/`. CI runs these only in the `sdk-e2e.yml` workflow
 - Before raising a budget, find which phase grew. The helper logs every CLI line with its elapsed time, reports each call's share of its budget, and emits an `E2E CLI budget` warning on GitHub Actions once a call uses 60% of it.
 - Let setup failures fail the suite. Do not substitute a placeholder for a failed lookup; it surfaces later as an unrelated-looking assertion failure.
 
+### SQL Parity Suite
+
+`e2e/sql-parity.test.ts` runs each case in `e2e/fixtures/sql-parity/cases.ts` on a deployed namespace and on PGlite, and checks PGlite's outcome against TailorDB's as the file's header describes. `KNOWN_GAPS` lists the cases where they differ; a listed case that starts to match fails the suite, which asks to remove its entry.
+
+The PGlite limits in `packages/sdk/docs/testing.md` ("Real SQL execution with PGlite") tell users where TailorDB's SQL behaves differently: what a statement returns (its values and types), or whether TailorDB accepts it. When a change adds, changes, or removes such a difference, keep it pinned by a case:
+
+- A difference the change states gets its case, added or updated in the same PR, and the case goes into `KNOWN_GAPS` with its reason wrapped in `documented()`, naming each page that tells users about the gap, including a page that states only the Platform side as a caveat, as `packages/sdk/docs/configuration.md` does for a decimal literal. Run the suite with the case left out of `KNOWN_GAPS` (the `e2e-test` skill covers credentials and cleanup), and quote in the PR the failure line that shows the difference.
+- A change that drops a page's statement of a gap while the case still differs also drops that page from the gap's `documented()` reason.
+- When a gap closes, the failure shows its `documented()` reason: update the pages it names in the PR that removes the entry.
+- A gap no page names on its own, covered only by a general statement such as "PGlite also runs some orderings TailorDB rejects", keeps a plain reason.
+
+What PGlite does not reproduce (hooks, validations, permissions, and vector ranking under the `stubVectorSimilarity` stand-in) is outside the suite.
+
 ## Mutation Testing
 
 [Mootant](https://mootant.org/) changes one expression of a source file at a time (a mutant) and runs the unit tests against it. A mutant that no test fails on survives, which points to an assertion the tests are missing. Use it locally when refactoring or adding tests; CI does not run it.

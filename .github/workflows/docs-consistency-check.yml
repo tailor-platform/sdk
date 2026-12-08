@@ -135,6 +135,7 @@ jobs:
             #### Reverse Check (docs changed but implementation not updated)
             - If documentation was changed, verify the implementation matches
             - Look for docs describing features that don't exist yet or have been removed
+            - If the PR adds, changes, or removes a difference from the Platform under "Real SQL execution with PGlite" in `packages/sdk/docs/testing.md`, verify that it follows "SQL Parity Suite" in `docs/testing.md`
 
             #### Beta Marks
             - Scope: all of `packages/sdk/docs/**`, including `*.template.md`, not only the Target Documentation list above
