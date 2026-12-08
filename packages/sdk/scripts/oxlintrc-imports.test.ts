@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { lintFiles } from "./test-helpers/local-rule";
 
@@ -398,12 +399,14 @@ describe(".oxlintrc.json import boundaries", () => {
   });
 
   test("the declaration's aliases map each tsconfig path to its module", () => {
-    const tsconfig = JSON.parse(readFileSync(path.join(packageRoot, "tsconfig.json"), "utf8")) as {
+    const tsconfig = ts.readConfigFile(path.join(packageRoot, "tsconfig.json"), ts.sys.readFile);
+    expect(tsconfig.error).toBeUndefined();
+    const { compilerOptions } = tsconfig.config as {
       compilerOptions: { paths: Record<string, string[]> };
     };
     const { aliases } = (boundaries as [string, Declaration])[1];
     const prefix = (glob: string) => glob.replace(/\/\*$/, "/");
-    const paths = Object.entries(tsconfig.compilerOptions.paths).map(([key, [target]]) => [
+    const paths = Object.entries(compilerOptions.paths).map(([key, [target]]) => [
       prefix(key),
       prefix(path.posix.normalize(target ?? "")).replace(/\.ts$/, ""),
     ]);

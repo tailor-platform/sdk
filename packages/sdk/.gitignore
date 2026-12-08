@@ -22,4 +22,5 @@ src/cli/deploy/__test_fixtures__/plugins-compat-out/
 src/**/__test_*__/
 !src/**/__test_fixtures__/
 src/**/.*/
+scripts/**/.*/
 /.tmp-*/
