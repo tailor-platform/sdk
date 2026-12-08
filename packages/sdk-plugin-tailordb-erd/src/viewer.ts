@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { relationKindByType } from "@tailor-platform/sdk/cli";
+import { followHostThemeScript, studioThemeCss } from "@tailor-platform/shared/studio-theme";
 import * as path from "pathe";
 import type { TailorDbErdSchema } from "./types";
 
@@ -93,7 +94,11 @@ export function buildViewerHtml(options: BuildViewerHtmlOptions): string {
       "<title>TailorDB ERD</title>",
       () => `<title>${escapeHtml(options.title ?? "TailorDB ERD")}</title>`,
     )
-    .replace(STYLES_LINK, () => `<style>\n${css}\n</style>`)
+    .replace(
+      STYLES_LINK,
+      () =>
+        `<style>\n${studioThemeCss}\n${css}\n</style>\n    <script>${followHostThemeScript}</script>`,
+    )
     .replace(APP_SCRIPT, () => `${dataBlocks}\n    ${inlineScript}`);
 }
 
