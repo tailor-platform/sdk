@@ -7,6 +7,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { loadConfigForBareName } from "#/cli/config/bare-name-config";
 import { machineUserAuths } from "#/cli/config/config-file";
 import { CLIError } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -20,17 +21,15 @@ interface RotatedMachineUserSecret {
   clientSecret: string;
 }
 
-interface RotateMachineUserSecretOptions {
+interface MachineUserTarget {
+  authNamespace: string;
   name: string;
-  workspaceId?: string | undefined;
-  profile?: string | undefined;
-  configPath?: string | undefined;
 }
 
 async function resolveTarget(
   value: string,
   configPath: string | undefined,
-): Promise<{ authNamespace: string; name: string }> {
+): Promise<MachineUserTarget> {
   const ref = parseMachineUserRef(value);
   if (ref.authNamespace !== undefined) return { authNamespace: ref.authNamespace, name: ref.name };
   const loaded = await loadConfigForBareName({
@@ -42,20 +41,17 @@ async function resolveTarget(
   return { authNamespace: invoker.namespace, name: invoker.machineUserName };
 }
 
-/**
- * Replace a machine user's client secret, keeping its client ID.
- * @param options - Machine user and workspace to rotate in
- * @returns The machine user with its new client secret
- */
-async function rotateMachineUserSecret(
-  options: RotateMachineUserSecretOptions,
-): Promise<RotatedMachineUserSecret> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-  });
-  const { authNamespace, name } = await resolveTarget(options.name, options.configPath);
+interface RotateMachineUserSecretParams {
+  client: OperatorClient;
+  workspaceId: string;
+  target: MachineUserTarget;
+}
 
+async function rotateMachineUserSecret(
+  params: RotateMachineUserSecretParams,
+): Promise<RotatedMachineUserSecret> {
+  const { client, workspaceId, target } = params;
+  const { authNamespace, name } = target;
   try {
     const { machineUser } = await client.rotateAuthMachineUserClientSecret({
       workspaceId,
@@ -99,6 +95,12 @@ export const rotateSecretCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
+    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+      profile: args.profile,
+      workspaceId: args["workspace-id"],
+    });
+    const target = await resolveTarget(args.name, args.config);
+
     if (!args.yes) {
       const confirmation = await prompt.text({
         message: `Enter the machine user name to confirm the secret rotation ("${args.name}"):`,
@@ -114,12 +116,7 @@ export const rotateSecretCommand = defineAppCommand({
       }
     }
 
-    const rotated = await rotateMachineUserSecret({
-      name: args.name,
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-      configPath: args.config,
-    });
+    const rotated = await rotateMachineUserSecret({ client, workspaceId, target });
 
     logger.success(
       `Client secret of machine user "${rotated.authNamespace}/${rotated.name}" rotated.`,
