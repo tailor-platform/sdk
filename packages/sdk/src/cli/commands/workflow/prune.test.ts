@@ -1,22 +1,15 @@
 import { runCommand as invoke } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { reclaimWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { pruneCommand } from "./prune";
 
 vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
   readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
-}));
-
-vi.mock("#/cli/platform/client", async (importActual) => ({
-  ...(await importActual<object>()),
-  initOperatorClient: vi.fn(),
 }));
 
 vi.mock("#/cli/workflow/workflow-run", async (importActual) => ({
@@ -28,7 +21,6 @@ const WORKSPACE_ID = "12345678-1234-4abc-8def-123456789012";
 const leftover = { kind: "job function", name: "tmp-run-r1-orphan" } as const;
 
 function prepare(result: Partial<Awaited<ReturnType<typeof reclaimWorkflowRuns>>> = {}) {
-  vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({}));
   vi.mocked(reclaimWorkflowRuns)
     .mockReset()
     .mockResolvedValue({
@@ -38,16 +30,17 @@ function prepare(result: Partial<Awaited<ReturnType<typeof reclaimWorkflowRuns>>
       deferred: [],
       ...result,
     });
+  return fakeCliDeps({ client: mockOperatorClient({}), workspaceId: WORKSPACE_ID });
 }
 
 describe("workflow prune", () => {
   test("removes finished runs at once, ignoring the grace that protects a waiting command", async () => {
-    prepare({ removed: ["tmp-run-r1", "tmp-run-r2"] });
+    const deps = prepare({ removed: ["tmp-run-r1", "tmp-run-r2"] });
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(pruneCommand, []);
+    await invoke(pruneCommand, [], { deps });
 
     expect(reclaimWorkflowRuns).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -64,12 +57,14 @@ describe("workflow prune", () => {
   });
 
   test("lists the runs it left for now in JSON, with when they can be removed", async () => {
-    prepare({ deferred: [{ name: "tmp-run-r1", retryAt: new Date("2026-12-01T00:01:00Z") }] });
+    const deps = prepare({
+      deferred: [{ name: "tmp-run-r1", retryAt: new Date("2026-12-01T00:01:00Z") }],
+    });
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(pruneCommand, []);
+    await invoke(pruneCommand, [], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject({
       deferred: [{ name: "tmp-run-r1", retryAt: "2026-12-01T00:01:00.000Z" }],
@@ -77,7 +72,7 @@ describe("workflow prune", () => {
   });
 
   test("warns about the runs it left for now and says when to run it again, keeping the flags", async () => {
-    prepare();
+    const deps = prepare();
     vi.mocked(reclaimWorkflowRuns).mockImplementation(async ({ now }) => ({
       removed: [],
       keptUnlabeled: [],
@@ -90,7 +85,7 @@ describe("workflow prune", () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
 
-    await invoke(pruneCommand, ["--include-unlabeled", "--profile", "staging"]);
+    await invoke(pruneCommand, ["--include-unlabeled", "--profile", "staging"], { deps });
 
     expect(stderr.output).toContain("tmp-run-r1");
     expect(stderr.output).toContain("tmp-run-r2");
@@ -101,21 +96,23 @@ describe("workflow prune", () => {
   });
 
   test("warns about a single run it left for now", async () => {
-    prepare({ deferred: [{ name: "tmp-run-r1", retryAt: new Date(Date.now() + 30_000) }] });
+    const deps = prepare({
+      deferred: [{ name: "tmp-run-r1", retryAt: new Date(Date.now() + 30_000) }],
+    });
     using _stdout = captureStdout();
     using stderr = captureStderr();
 
-    await invoke(pruneCommand, []);
+    await invoke(pruneCommand, [], { deps });
 
     expect(stderr.output).toContain("Left 1 run(s)");
   });
 
   test("warns about unlabeled resources it leaves, naming the flag that removes them", async () => {
-    prepare({ keptUnlabeled: [leftover] });
+    const deps = prepare({ keptUnlabeled: [leftover] });
     using _stdout = captureStdout();
     using stderr = captureStderr();
 
-    await invoke(pruneCommand, []);
+    await invoke(pruneCommand, [], { deps });
 
     expect(stderr.output).toContain("tmp-run-r1-orphan");
     expect(stderr.output).toContain("job function");
@@ -123,12 +120,12 @@ describe("workflow prune", () => {
   });
 
   test("--include-unlabeled asks the sweep to remove them and says which it removed", async () => {
-    prepare({ removedUnlabeled: [leftover] });
+    const deps = prepare({ removedUnlabeled: [leftover] });
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await invoke(pruneCommand, ["--include-unlabeled"]);
+    await invoke(pruneCommand, ["--include-unlabeled"], { deps });
 
     expect(reclaimWorkflowRuns).toHaveBeenCalledWith(
       expect.objectContaining({ includeUnlabeled: true }),
@@ -137,11 +134,11 @@ describe("workflow prune", () => {
   });
 
   test("does not warn when nothing unlabeled or deferred is left", async () => {
-    prepare({ removed: ["tmp-run-r1"] });
+    const deps = prepare({ removed: ["tmp-run-r1"] });
     using _stdout = captureStdout();
     using stderr = captureStderr();
 
-    await invoke(pruneCommand, []);
+    await invoke(pruneCommand, [], { deps });
 
     expect(stderr.output).not.toContain("--include-unlabeled");
     expect(stderr.output).not.toContain("second(s)");

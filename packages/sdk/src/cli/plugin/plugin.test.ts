@@ -14,9 +14,13 @@ import {
 } from "./plugin";
 import type * as childProcess from "node:child_process";
 
-const contextMocks = vi.hoisted(() => ({
+const deps = vi.hoisted(() => ({
   loadAccessToken: vi.fn(),
+  initOperatorClient: vi.fn(),
   loadWorkspaceId: vi.fn(),
+}));
+
+const contextMocks = vi.hoisted(() => ({
   loadPlatformClientConfig: vi.fn(),
   readEnvironmentToken: vi.fn(),
   readPlatformConfig: vi.fn(),
@@ -217,8 +221,8 @@ describe("dispatchPlugin", () => {
     for (const k of CONTEXT_ENV_KEYS) delete process.env[k];
     outFile = path.join(tempDir, "capture.json");
 
-    contextMocks.loadAccessToken.mockResolvedValue("tok-123");
-    contextMocks.loadWorkspaceId.mockResolvedValue("ws-456");
+    deps.loadAccessToken.mockResolvedValue("tok-123");
+    deps.loadWorkspaceId.mockResolvedValue("ws-456");
     contextMocks.loadPlatformClientConfig.mockResolvedValue(undefined);
     contextMocks.readEnvironmentToken.mockImplementation(() => process.env.TAILOR_PLATFORM_TOKEN);
     contextMocks.readPlatformConfig.mockResolvedValue({
@@ -257,6 +261,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["world", "--loud"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -298,6 +303,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: [],
       cliName: CLI,
+      deps,
       profile: "staging",
     });
 
@@ -325,6 +331,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: [],
       cliName: CLI,
+      deps,
       profile: "staging",
     });
 
@@ -344,7 +351,7 @@ describe("dispatchPlugin", () => {
     process.chdir(project);
     process.env.PATH = "";
 
-    const code = await dispatchPlugin({ name: "hello", args: [], cliName: CLI });
+    const code = await dispatchPlugin({ name: "hello", args: [], cliName: CLI, deps });
 
     expect(code).toBe(0);
     expect(readCapture().env.TAILOR_PLATFORM_USER).toBe("env@example.com");
@@ -360,12 +367,13 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["deploy", "--profile", "staging"],
       cliName: CLI,
+      deps,
       profile: "prod",
     });
 
     expect(code).toBe(0);
-    expect(contextMocks.loadAccessToken).toHaveBeenCalledWith({ profile: "staging" });
-    expect(contextMocks.loadWorkspaceId).toHaveBeenCalledWith({ profile: "staging" });
+    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "staging" });
+    expect(deps.loadWorkspaceId).toHaveBeenCalledWith({ profile: "staging" });
   });
 
   test("injects platform context alongside a forwarded env file, resolved after loading it", async () => {
@@ -380,7 +388,7 @@ describe("dispatchPlugin", () => {
       path.join(project, ".env.staging"),
       "TAILOR_PLATFORM_WORKSPACE_ID=ws-env\nTAILOR_PLATFORM_URL=https://api.env.example.com",
     );
-    contextMocks.loadWorkspaceId.mockImplementation(
+    deps.loadWorkspaceId.mockImplementation(
       async () => process.env.TAILOR_PLATFORM_WORKSPACE_ID ?? "ws-456",
     );
 
@@ -388,6 +396,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["deploy", "--env-file", ".env.staging"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -415,6 +424,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["--env-file", ".env.staging", "deploy"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -423,13 +433,13 @@ describe("dispatchPlugin", () => {
 
   test("omits the user when the token comes from TAILOR_PLATFORM_TOKEN", async () => {
     process.env.TAILOR_PLATFORM_TOKEN = "env-token";
-    contextMocks.loadAccessToken.mockImplementation(async () => process.env.TAILOR_PLATFORM_TOKEN);
+    deps.loadAccessToken.mockImplementation(async () => process.env.TAILOR_PLATFORM_TOKEN);
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
     process.chdir(project);
     process.env.PATH = "";
 
-    const code = await dispatchPlugin({ name: "hello", args: [], cliName: CLI });
+    const code = await dispatchPlugin({ name: "hello", args: [], cliName: CLI, deps });
 
     expect(code).toBe(0);
     const { env } = readCapture();
@@ -448,6 +458,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["deploy", "-e", ".env.staging", "-e", ".env.missing"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -465,6 +476,7 @@ describe("dispatchPlugin", () => {
       name: "seed",
       args: ["validate", "-ve", ".env.staging"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -486,6 +498,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["--env-file", ".env.staging", "deploy"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -504,11 +517,12 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["--profile", "first", "deploy", "--profile", "second"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
-    expect(contextMocks.loadAccessToken).toHaveBeenCalledWith({ profile: "second" });
-    expect(contextMocks.loadWorkspaceId).toHaveBeenCalledWith({ profile: "second" });
+    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "second" });
+    expect(deps.loadWorkspaceId).toHaveBeenCalledWith({ profile: "second" });
   });
 
   test("injects platform context when the --env-file-if-exists file is missing", async () => {
@@ -521,6 +535,7 @@ describe("dispatchPlugin", () => {
       name: "hello",
       args: ["deploy", "--env-file-if-exists", ".env.missing"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -531,8 +546,8 @@ describe("dispatchPlugin", () => {
   });
 
   test("omits best-effort context when it cannot be resolved but still dispatches", async () => {
-    contextMocks.loadAccessToken.mockRejectedValue(new Error("not logged in"));
-    contextMocks.loadWorkspaceId.mockRejectedValue(new Error("no workspace"));
+    deps.loadAccessToken.mockRejectedValue(new Error("not logged in"));
+    deps.loadWorkspaceId.mockRejectedValue(new Error("no workspace"));
     contextMocks.readPlatformConfig.mockResolvedValue({
       users: {},
       profiles: {},
@@ -544,7 +559,7 @@ describe("dispatchPlugin", () => {
     process.chdir(project);
     process.env.PATH = "";
 
-    const code = await dispatchPlugin({ name: "hello", args: [], cliName: CLI });
+    const code = await dispatchPlugin({ name: "hello", args: [], cliName: CLI, deps });
 
     expect(code).toBe(0);
     const { env } = readCapture();
@@ -565,6 +580,7 @@ describe("dispatchPlugin", () => {
       name: "erd",
       args: ["export"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(0);
@@ -577,7 +593,7 @@ describe("dispatchPlugin", () => {
     process.chdir(project);
     process.env.PATH = "";
 
-    const code = await dispatchPlugin({ name: "boom", args: [], cliName: CLI });
+    const code = await dispatchPlugin({ name: "boom", args: [], cliName: CLI, deps });
     expect(code).toBe(3);
   });
 
@@ -591,7 +607,7 @@ describe("dispatchPlugin", () => {
       int: process.listenerCount("SIGINT"),
     };
 
-    await dispatchPlugin({ name: "hello", args: [], cliName: CLI });
+    await dispatchPlugin({ name: "hello", args: [], cliName: CLI, deps });
 
     expect(spawnProbe.signalListenersAtSpawn).toEqual({
       term: before.term + 1,
@@ -605,7 +621,7 @@ describe("dispatchPlugin", () => {
     process.chdir(project);
     process.env.PATH = "";
 
-    expect(await dispatchPlugin({ name: "missing", args: [], cliName: CLI })).toBeUndefined();
+    expect(await dispatchPlugin({ name: "missing", args: [], cliName: CLI, deps })).toBeUndefined();
   });
 });
 
@@ -639,6 +655,7 @@ describe("dispatchPluginWithInstallHint", () => {
       name: "erd",
       args: ["export"],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBe(1);
@@ -656,7 +673,12 @@ describe("dispatchPluginWithInstallHint", () => {
       vi.spyOn(logger, "error").mockImplementation(() => {});
       const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-      const code = await dispatchPluginWithInstallHint({ name: slug, args: [], cliName: CLI });
+      const code = await dispatchPluginWithInstallHint({
+        name: slug,
+        args: [],
+        cliName: CLI,
+        deps,
+      });
 
       expect(code).toBe(1);
       expect(infoSpy).toHaveBeenCalledWith(`Install it with: npm install -D ${name}`);
@@ -672,6 +694,7 @@ describe("dispatchPluginWithInstallHint", () => {
       name: "missing",
       args: [],
       cliName: CLI,
+      deps,
     });
 
     expect(code).toBeUndefined();

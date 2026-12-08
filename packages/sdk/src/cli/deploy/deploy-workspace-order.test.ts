@@ -1,5 +1,7 @@
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { defaultCliDeps } from "#/cli/platform/deps";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 
@@ -31,6 +33,7 @@ describe("deploy workspace resolution", () => {
     );
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledOnce();
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      defaultCliDeps,
       expect.objectContaining({
         dryRun: true,
         contextTargets: [
@@ -65,6 +68,7 @@ describe("deploy workspace resolution", () => {
       }),
     ).rejects.toBe(workspaceError);
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      defaultCliDeps,
       expect.objectContaining({
         deployArgs: [
           "deploy",
@@ -92,15 +96,17 @@ describe("deploy workspace resolution", () => {
     ]);
     using _json = jsonMode();
 
-    await expect(deployFromCLI({ configPath, profile: "staging" }, { verbose: true })).rejects.toBe(
-      workspaceError,
-    );
+    const deps = fakeCliDeps();
+    await expect(
+      deployFromCLI(deps, { configPath, profile: "staging" }, { verbose: true }),
+    ).rejects.toBe(workspaceError);
     const envFileArgs = [
       `--env-file=${path.resolve(".env.base")}`,
       `--env-file=${path.resolve(".env.workspace")}`,
       `--env-file-if-exists=${path.resolve(".env.local")}`,
     ];
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
+      deps,
       expect.objectContaining({
         deployArgs: [
           "deploy",

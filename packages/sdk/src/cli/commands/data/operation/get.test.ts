@@ -1,18 +1,13 @@
 import { runCommand } from "@politty/zod";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import { describe, test, expect, vi, beforeEach } from "vitest";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { getCommand } from "./get";
 
 const client = mockOperatorClient({ getCloneApplicationDataOperation: {} });
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-}));
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn().mockImplementation(async () => client),
-}));
+const deps = fakeCliDeps({ client });
 
 const baseArgs = ["--from", "src", "--to", "dst", "--operation-id", "op-1"];
 
@@ -27,7 +22,7 @@ describe("data operation get", () => {
       errorMessage: "",
     });
 
-    const result = await runCommand(getCommand, baseArgs);
+    const result = await runCommand(getCommand, baseArgs, { deps });
 
     expect(result.exitCode).toBe(0);
     expect(client.getCloneApplicationDataOperation).toHaveBeenCalledOnce();
@@ -44,7 +39,7 @@ describe("data operation get", () => {
       errorMessage: "namespace mismatch",
     });
 
-    const result = await runCommand(getCommand, baseArgs);
+    const result = await runCommand(getCommand, baseArgs, { deps });
 
     expect(result.exitCode).toBe(0);
   });
@@ -55,7 +50,7 @@ describe("data operation get", () => {
       errorMessage: "",
     });
 
-    const result = await runCommand(getCommand, [...baseArgs, "--wait"]);
+    const result = await runCommand(getCommand, [...baseArgs, "--wait"], { deps });
 
     expect(result.exitCode).toBe(0);
   });
@@ -67,7 +62,7 @@ describe("data operation get", () => {
       errorMessage: "",
     });
 
-    await runCommand(getCommand, [...baseArgs, "--wait"]);
+    await runCommand(getCommand, [...baseArgs, "--wait"], { deps });
 
     expect(success).toHaveBeenCalledWith(expect.stringMatching(/completed \(waited \d/));
   });
@@ -78,7 +73,7 @@ describe("data operation get", () => {
       errorMessage: "namespace mismatch",
     });
 
-    const result = await runCommand(getCommand, [...baseArgs, "--wait"]);
+    const result = await runCommand(getCommand, [...baseArgs, "--wait"], { deps });
 
     expect(result.error).toMatchObject({ code: "DATA_CLONE_FAILED" });
     expect(String(result.error?.message)).toContain("namespace mismatch");

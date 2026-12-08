@@ -7,8 +7,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { configApplications, requireApplication } from "#/cli/config/config-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError, formatCommandHint, internalError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -95,7 +94,7 @@ async function cloneTarget(params: CloneTargetParams): Promise<CloneTarget> {
   };
 }
 
-async function $clone(options: CloneOptions & { yes?: boolean }) {
+async function $clone(deps: CliDeps, options: CloneOptions & { yes?: boolean }) {
   const configArg = formatConfigArg(options.config);
   const configArgs = configArg ? [configArg] : [];
   if (options.sourceWorkspaceId === options.targetWorkspaceId) {
@@ -106,7 +105,9 @@ async function $clone(options: CloneOptions & { yes?: boolean }) {
     });
   }
 
-  const client = await initOperatorClient(await loadAccessToken({ profile: options.profile }));
+  const client = await deps.initOperatorClient(
+    await deps.loadAccessToken({ profile: options.profile }),
+  );
   try {
     await client.getApplication({
       workspaceId: options.targetWorkspaceId,
@@ -269,7 +270,7 @@ With --json, the result carries \`status\`: \`completed\` once the clone has fin
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { operationId, status } = await $clone({
+    const { operationId, status } = await $clone(cliDeps(args), {
       ...(await cloneTarget({ name: args.name, configPath: args.config })),
       sourceWorkspaceId: args.from,
       targetWorkspaceId: args.to,

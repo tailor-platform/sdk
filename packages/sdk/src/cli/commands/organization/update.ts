@@ -5,8 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { organizationInfo, type OrganizationInfo } from "./transform";
 
@@ -26,10 +25,17 @@ export type UpdateOrganizationOptions = z.input<typeof updateOrganizationOptions
 export async function updateOrganization(
   options: UpdateOrganizationOptions,
 ): Promise<OrganizationInfo> {
+  return await updateOrganizationWith(defaultCliDeps, options);
+}
+
+async function updateOrganizationWith(
+  deps: CliDeps,
+  options: UpdateOrganizationOptions,
+): Promise<OrganizationInfo> {
   const validated = parseOptions(updateOrganizationOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const accessToken = await deps.loadAccessToken();
+  const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.updateOrganization({
     organizationId: validated.organizationId,
@@ -55,7 +61,7 @@ export const updateCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable();
-    const organization = await updateOrganization({
+    const organization = await updateOrganizationWith(cliDeps(args), {
       organizationId: args["organization-id"],
       name: args.name,
     });

@@ -1,20 +1,10 @@
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { aroundEach, describe, expect, test } from "vitest";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
-import { getFunctionRegistry } from "./get";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-}));
+import { getFunctionRegistryWith } from "./get";
 
 function createClient() {
   return mockOperatorClient({ getFunctionRegistry: {} });
@@ -22,12 +12,11 @@ function createClient() {
 
 describe("getFunctionRegistry", () => {
   let client: ReturnType<typeof createClient>;
+  let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
     client = createClient();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
     await runTest();
   });
 
@@ -45,7 +34,7 @@ describe("getFunctionRegistry", () => {
       },
     });
 
-    const info = await getFunctionRegistry({ name: "my-fn" });
+    const info = await getFunctionRegistryWith(deps, { name: "my-fn" });
 
     expect(info).toEqual({
       name: "my-fn",
@@ -64,7 +53,7 @@ describe("getFunctionRegistry", () => {
   test("throws friendly message when ConnectError NotFound is raised", async () => {
     client.getFunctionRegistry.mockRejectedValue(new ConnectError("gone", Code.NotFound));
 
-    await expect(getFunctionRegistry({ name: "missing" })).rejects.toThrow(
+    await expect(getFunctionRegistryWith(deps, { name: "missing" })).rejects.toThrow(
       'Function registry "missing" not found.',
     );
   });
@@ -72,7 +61,7 @@ describe("getFunctionRegistry", () => {
   test("throws not-found when response.function is missing", async () => {
     client.getFunctionRegistry.mockResolvedValue(omitUndefined({ function: undefined }));
 
-    await expect(getFunctionRegistry({ name: "ghost" })).rejects.toThrow(
+    await expect(getFunctionRegistryWith(deps, { name: "ghost" })).rejects.toThrow(
       'Function registry "ghost" not found.',
     );
   });

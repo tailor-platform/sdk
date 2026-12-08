@@ -1,65 +1,45 @@
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { describe, expect, test } from "vitest";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
-import { getWorkspace } from "./get";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
+import { getWorkspaceWith } from "./get";
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
 describe("getWorkspace", () => {
-  aroundEach(async (runTest) => {
-    vi.clearAllMocks();
-    vi.mocked(loadAccessToken).mockResolvedValue("token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue(workspaceId);
-    await runTest();
-  });
-
-  function stubClient(
-    getMetadata: OperatorClientMocks<"getMetadata">["getMetadata"],
-  ): Awaited<ReturnType<typeof initOperatorClient>> {
+  function stubDeps(getMetadata: OperatorClientMocks<"getMetadata">["getMetadata"]) {
     const client = mockOperatorClient({
       getWorkspace: {
         workspace: { id: workspaceId, name: "ws", region: "us-west", organizationId: "org-1" },
       },
       getMetadata,
     });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
-    return client;
+    return fakeCliDeps({ client, workspaceId });
   }
 
   test("reports the recorded expiry", async () => {
     const expiresAt = new Date("2030-01-01T00:00:00.000Z");
-    stubClient({
+    const deps = stubDeps({
       metadata: { labels: { [expiresAtLabelKey]: encodeExpiresAt(expiresAt) } },
     });
 
-    await expect(getWorkspace({ workspaceId })).resolves.toMatchObject({
+    await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
       expiresAt: expiresAt.toISOString(),
     });
   });
 
   test("reports no expiry as null, not as unavailable", async () => {
-    stubClient({ metadata: { labels: {} } });
+    const deps = stubDeps({ metadata: { labels: {} } });
 
-    await expect(getWorkspace({ workspaceId })).resolves.toMatchObject({ expiresAt: null });
+    await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
+      expiresAt: null,
+    });
   });
 
   test("reports a failed read as unavailable rather than as no expiry", async () => {
-    stubClient(() => Promise.reject(new Error("permission denied")));
+    const deps = stubDeps(() => Promise.reject(new Error("permission denied")));
 
-    await expect(getWorkspace({ workspaceId })).resolves.toMatchObject({
+    await expect(getWorkspaceWith(deps, { workspaceId })).resolves.toMatchObject({
       expiresAt: "unavailable",
     });
   });

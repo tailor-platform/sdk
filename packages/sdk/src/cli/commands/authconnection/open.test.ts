@@ -1,8 +1,9 @@
 import { runCommand } from "@politty/zod";
 import open from "open";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/platform/context";
+import { loadConsoleBaseUrl } from "#/cli/platform/context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { openAuthConnectionCommand } from "./open";
 import type { ChildProcess } from "node:child_process";
@@ -13,12 +14,13 @@ vi.mock("open", () => ({
 
 vi.mock("#/cli/platform/context", () => ({
   loadConsoleBaseUrl: vi.fn(),
-  loadWorkspaceId: vi.fn(),
 }));
 
 describe("authconnection open --json", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
-    vi.mocked(loadWorkspaceId).mockResolvedValue("12345678-1234-4abc-8def-123456789012");
+    deps = fakeCliDeps({ workspaceId: "12345678-1234-4abc-8def-123456789012" });
     vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.tailor.tech");
     vi.mocked(open).mockResolvedValue({} as ChildProcess);
 
@@ -39,7 +41,7 @@ describe("authconnection open --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(openAuthConnectionCommand, []);
+    await runCommand(openAuthConnectionCommand, [], { deps });
 
     expect(JSON.parse(stdout.output)).toEqual({
       consoleUrl:
@@ -53,12 +55,11 @@ describe("authconnection open --json", () => {
     using _stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
-    await runCommand(openAuthConnectionCommand, [
-      "--profile",
-      "missing",
-      "--workspace-id",
-      "12345678-1234-4abc-8def-123456789012",
-    ]);
+    await runCommand(
+      openAuthConnectionCommand,
+      ["--profile", "missing", "--workspace-id", "12345678-1234-4abc-8def-123456789012"],
+      { deps },
+    );
 
     expect(loadConsoleBaseUrl).toHaveBeenCalledWith({
       profile: "missing",

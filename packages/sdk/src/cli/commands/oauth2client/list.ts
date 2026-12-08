@@ -4,6 +4,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { listAcrossAuthNamespaces, listedAuthNamespaces } from "#/cli/config/auth-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -25,7 +26,20 @@ export interface ListOAuth2ClientsOptions {
 export async function listOAuth2Clients(
   options?: ListOAuth2ClientsOptions,
 ): Promise<OAuth2ClientInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await listOAuth2ClientsWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listOAuth2Clients} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - OAuth2 client listing options
+ * @returns List of OAuth2 clients
+ */
+export async function listOAuth2ClientsWith(
+  deps: CliDeps,
+  options?: ListOAuth2ClientsOptions,
+): Promise<OAuth2ClientInfo[]> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -66,8 +80,9 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listOAuth2Clients({
+      listOAuth2ClientsWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         configPath: args.config,

@@ -1,8 +1,7 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
 import { defineAppCommand } from "#/cli/args/command";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
 import { logger } from "#/cli/ui/logger";
 import {
@@ -35,7 +34,10 @@ export const getCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const client = await initOperatorClient(await loadAccessToken({ profile: args.profile }));
+    const deps = cliDeps(args);
+    const client = await deps.initOperatorClient(
+      await deps.loadAccessToken({ profile: args.profile }),
+    );
     const ref = {
       sourceWorkspaceId: args.from,
       targetWorkspaceId: args.to,

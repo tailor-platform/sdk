@@ -39,6 +39,7 @@ import { planWorkflowJobFunctionExecutionPolicy } from "#/cli/deploy/workflow-ex
 import { formatCommandHint } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
 import { tryLoadWorkspaceId } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { type Application, defineApplication } from "#/cli/services/application";
 import { logger } from "#/cli/ui/logger";
@@ -94,7 +95,7 @@ async function resolveRemoveConfigId(config: LoadedConfig): Promise<LoadedConfig
   return { ...config, id: plan.entries[0]?.id };
 }
 
-async function loadOptions(options?: RemoveOptions) {
+async function loadOptions(deps: CliDeps, options?: RemoveOptions) {
   const loaded = await loadConfigFile(options?.configPath);
   if (loaded.kind === "workspace") {
     const context = {
@@ -119,7 +120,7 @@ async function loadOptions(options?: RemoveOptions) {
       suggestion: `To remove applications or services, remove them from the config and run ${deploy}. To delete the whole workspace, run ${deleteWorkspace}.`,
     });
   }
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -259,7 +260,7 @@ async function execRemove(
  * @returns Whether anything was removed, the resources it removed, and whether the removal is complete
  */
 export async function remove(options?: RemoveOptions): Promise<RemoveResult> {
-  const { client, workspaceId, application, config } = await loadOptions(options);
+  const { client, workspaceId, application, config } = await loadOptions(defaultCliDeps, options);
   return execRemove(client, workspaceId, application, config);
 }
 
@@ -272,7 +273,7 @@ export const removeCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId, application, config } = await loadOptions({
+    const { client, workspaceId, application, config } = await loadOptions(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       configPath: args.config,

@@ -6,6 +6,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { listAcrossAuthNamespaces, listedAuthNamespaces } from "#/cli/config/auth-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -60,7 +61,20 @@ function machineUserInfo(user: MachineUserSummary, authNamespace: string): Machi
 export async function listMachineUsers(
   options?: ListMachineUsersOptions,
 ): Promise<MachineUserInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await listMachineUsersWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listMachineUsers} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Machine user listing options
+ * @returns List of machine users
+ */
+export async function listMachineUsersWith(
+  deps: CliDeps,
+  options?: ListMachineUsersOptions,
+): Promise<MachineUserInfo[]> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -102,8 +116,9 @@ export const listCommand = defineAppCommand({
   }),
   run: async (args) => {
     // Execute machineuser list logic
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listMachineUsers({
+      listMachineUsersWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         configPath: args.config,

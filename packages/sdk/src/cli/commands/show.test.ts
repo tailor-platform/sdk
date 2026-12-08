@@ -7,29 +7,17 @@ import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
-import { show, showCommand } from "./show";
+import { showCommand, showWith } from "./show";
 import type * as ConfigLoader from "#/cli/config/config-loader";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ApplicationSchema } from "@tailor-platform/tailor-proto/application_resource_pb";
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
 
 vi.mock(import("#/cli/config/config-loader"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -46,6 +34,7 @@ function mockConfig(config: Record<string, unknown>) {
 
 describe("show", () => {
   let client: ReturnType<typeof createClient>;
+  let deps: FakeCliDeps;
 
   const application = {
     name: "my-app",
@@ -73,12 +62,10 @@ describe("show", () => {
   }
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
     mockConfig({ aiGateways: [{ name: "gateway-a" }, { name: "gateway-b" }] });
 
     client = createClient();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
     await runTest();
   });
 
@@ -91,7 +78,7 @@ describe("show", () => {
     client.getAIGateway.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
     try {
-      const result = await runCommand(showCommand, args);
+      const result = await runCommand(showCommand, args, { deps });
       expect(result.error).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();
@@ -110,7 +97,7 @@ describe("show", () => {
       }),
     );
 
-    const info = await show();
+    const info = await showWith(deps);
 
     expect(info.aiGateways).toEqual([
       { name: "gateway-a", url: "https://gateway-a.example.com" },
@@ -134,7 +121,7 @@ describe("show", () => {
       .calledWith(expect.objectContaining({ aigatewayName: "gateway-a" }))
       .thenResolve({ aigateway: { name: "gateway-a", url: "https://gateway-a.example.com" } });
 
-    const info = await show();
+    const info = await showWith(deps);
 
     expect(info.aiGateways).toEqual([{ name: "gateway-a", url: "https://gateway-a.example.com" }]);
     expect(client.getAIGateway).toHaveBeenCalledWith({
@@ -154,7 +141,7 @@ describe("show", () => {
       aigateway: { name: "gateway-a", url: "https://gateway-a.example.com" },
     });
 
-    const info = await show();
+    const info = await showWith(deps);
 
     expect(info.aiGateways).toEqual([{ name: "gateway-a", url: "https://gateway-a.example.com" }]);
     expect(client.getAIGateway).toHaveBeenCalledTimes(1);
@@ -163,7 +150,7 @@ describe("show", () => {
   test("returns an empty array when no AI Gateway is configured", async () => {
     mockConfig({});
 
-    const info = await show();
+    const info = await showWith(deps);
 
     expect(info.aiGateways).toEqual([]);
     expect(client.getAIGateway).not.toHaveBeenCalled();
@@ -172,7 +159,7 @@ describe("show", () => {
   test("returns empty static websites and OAuth2 clients when none are configured", async () => {
     mockConfig({});
 
-    const info = await show();
+    const info = await showWith(deps);
 
     expect(info.staticWebsites).toEqual([]);
     expect(info.oauth2Clients).toEqual([]);
@@ -194,7 +181,7 @@ describe("show", () => {
         }),
       );
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.staticWebsites).toEqual([
         { name: "site-a", url: "https://site-a.example.com", description: "site-a frontend" },
@@ -226,7 +213,7 @@ describe("show", () => {
           },
         });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.staticWebsites).toEqual([
         { name: "site-a", url: "https://site-a.example.com", description: "" },
@@ -245,7 +232,7 @@ describe("show", () => {
         },
       });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.staticWebsites).toEqual([
         { name: "site-a", url: "https://site-a.example.com", description: "" },
@@ -259,7 +246,7 @@ describe("show", () => {
         new ConnectError("permission denied", Code.PermissionDenied),
       );
 
-      await expect(show()).rejects.toThrow("permission denied");
+      await expect(showWith(deps)).rejects.toThrow("permission denied");
     });
   });
 
@@ -280,7 +267,7 @@ describe("show", () => {
         nextPageToken: "",
       });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toEqual([
         { name: "web", clientId: "web-id" },
@@ -305,7 +292,7 @@ describe("show", () => {
           nextPageToken: "",
         });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toEqual([
         { name: "web", clientId: "web-id" },
@@ -321,7 +308,7 @@ describe("show", () => {
         nextPageToken: "",
       });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toEqual([{ name: "web", clientId: "web-id" }]);
     });
@@ -332,7 +319,7 @@ describe("show", () => {
         application: { ...application, authNamespace: "" },
       });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toEqual([]);
       expect(client.listAuthOAuth2Clients).not.toHaveBeenCalled();
@@ -342,7 +329,7 @@ describe("show", () => {
       mockConfig({ auth: { name: "local-auth", oauth2Clients } });
       client.listAuthOAuth2Clients.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toEqual([]);
       expect(client.listAuthOAuth2Clients).toHaveBeenCalledTimes(1);
@@ -351,7 +338,7 @@ describe("show", () => {
     test("returns no OAuth2 clients for an external auth", async () => {
       mockConfig({ auth: { name: "my-auth", external: true } });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toEqual([]);
       expect(client.listAuthOAuth2Clients).not.toHaveBeenCalled();
@@ -360,7 +347,7 @@ describe("show", () => {
     test("returns no OAuth2 clients when auth declares none", async () => {
       mockConfig({ auth: { name: "local-auth" } });
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toEqual([]);
       expect(client.listAuthOAuth2Clients).not.toHaveBeenCalled();
@@ -373,7 +360,7 @@ describe("show", () => {
         new ConnectError("permission denied", Code.PermissionDenied),
       );
 
-      const info = await show();
+      const info = await showWith(deps);
 
       expect(info.oauth2Clients).toBeNull();
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"my-auth"'));
@@ -385,7 +372,7 @@ describe("show", () => {
         new ConnectError("unavailable", Code.Unavailable),
       );
 
-      await expect(show()).rejects.toThrow("unavailable");
+      await expect(showWith(deps)).rejects.toThrow("unavailable");
     });
   });
 
@@ -400,7 +387,7 @@ describe("show", () => {
       },
     });
 
-    const info = await show();
+    const info = await showWith(deps);
 
     expect(info.subgraphs).toEqual([
       { type: "tailordb", namespace: "main-db" },
@@ -416,7 +403,7 @@ describe("show", () => {
       },
     });
 
-    const info = await show();
+    const info = await showWith(deps);
 
     expect(info.subgraphs).toEqual([{ type: "unspecified", namespace: "future" }]);
   });
@@ -428,7 +415,7 @@ describe("show", () => {
       client.getApplication.mockRejectedValue(new ConnectError("unavailable", Code.Unavailable));
       client.getAIGateway.mockRejectedValue(new ConnectError("unavailable", Code.Unavailable));
 
-      await expect(show()).rejects.toThrow("unavailable");
+      await expect(showWith(deps)).rejects.toThrow("unavailable");
       await new Promise((resolve) => setImmediate(resolve));
 
       expect(unhandled).not.toHaveBeenCalled();
@@ -438,7 +425,7 @@ describe("show", () => {
   });
 
   test("rejects --app that is not the application of a defineConfig() config", async () => {
-    const result = await runCommand(showCommand, ["--app", "other-app"]);
+    const result = await runCommand(showCommand, ["--app", "other-app"], { deps });
 
     expect(result.error).toMatchObject({ code: "CONFIG_APP_NOT_FOUND" });
     expect(client.getApplication).not.toHaveBeenCalled();
@@ -510,7 +497,7 @@ describe("show", () => {
       using stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(showCommand, ["--config", configPath]);
+      const result = await runCommand(showCommand, ["--config", configPath], { deps });
 
       expect(result.error).toBeUndefined();
       const output = JSON.parse(stdout.output);
@@ -546,7 +533,7 @@ describe("show", () => {
         const configPath = await writeWorkspaceConfig(twoApps);
         serveApplications();
 
-        const info = await show({ configPath, app });
+        const info = await showWith(deps, { configPath, app });
 
         expect(info).toEqual(
           expect.objectContaining({
@@ -567,7 +554,7 @@ describe("show", () => {
       const configPath = await writeWorkspaceConfig(`{ shop: { db: ["customer-db"] } }`);
       serveApplications();
 
-      const info = await show({ configPath });
+      const info = await showWith(deps, { configPath });
 
       expect(info).toEqual(expect.objectContaining({ name: "shop", workspaceId: "workspace-1" }));
     });
@@ -575,7 +562,9 @@ describe("show", () => {
     test("rejects --app that the config does not define, listing the applications it does", async () => {
       const configPath = await writeWorkspaceConfig(twoApps);
 
-      const result = await runCommand(showCommand, ["--config", configPath, "--app", "admin"]);
+      const result = await runCommand(showCommand, ["--config", configPath, "--app", "admin"], {
+        deps,
+      });
 
       expect(result.error).toMatchObject({
         code: "CONFIG_APP_NOT_FOUND",
@@ -606,7 +595,7 @@ describe("show", () => {
       using _stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(showCommand, ["--config", configPath]);
+      const result = await runCommand(showCommand, ["--config", configPath], { deps });
 
       expect(result.error).toBeUndefined();
       expect(client.listAuthOAuth2Clients).toHaveBeenCalledTimes(1);
@@ -620,7 +609,9 @@ describe("show", () => {
       using stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(showCommand, ["--config", configPath, "--profile", "dev"]);
+      const result = await runCommand(showCommand, ["--config", configPath, "--profile", "dev"], {
+        deps,
+      });
 
       expect(result.error).toBeUndefined();
       const output = JSON.parse(stdout.output);
@@ -640,7 +631,7 @@ describe("show", () => {
       serveApplications({ undeployed: ["backoffice"] });
       client.getWorkspace.mockRejectedValue(new ConnectError("unavailable", Code.Unavailable));
 
-      const result = await runCommand(showCommand, ["--config", configPath]);
+      const result = await runCommand(showCommand, ["--config", configPath], { deps });
 
       expect(result.error).toMatchObject({ code: Code.Unavailable });
       expect(warnSpy).not.toHaveBeenCalled();
@@ -650,7 +641,7 @@ describe("show", () => {
       const configPath = await writeWorkspaceConfig(twoApps);
       serveApplications({ undeployed: ["backoffice"] });
 
-      await expect(show({ configPath, app: "backoffice" })).rejects.toMatchObject({
+      await expect(showWith(deps, { configPath, app: "backoffice" })).rejects.toMatchObject({
         code: Code.NotFound,
       });
     });
@@ -658,7 +649,9 @@ describe("show", () => {
     test("show() requires app when the config defines several applications", async () => {
       const configPath = await writeWorkspaceConfig(twoApps);
 
-      await expect(show({ configPath })).rejects.toMatchObject({ code: "CONFIG_APP_REQUIRED" });
+      await expect(showWith(deps, { configPath })).rejects.toMatchObject({
+        code: "CONFIG_APP_REQUIRED",
+      });
       expect(client.getApplication).not.toHaveBeenCalled();
     });
   });

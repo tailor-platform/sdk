@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, expect, test, vi } from "vitest";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
@@ -300,13 +301,20 @@ test.each(
       mode,
       json,
       entry: "baseline",
-      run: () => deployMigrationTestBaseline({ yes: true, noValidate: true }, new Map(), new Map()),
+      run: () =>
+        deployMigrationTestBaseline(
+          fakeCliDeps(),
+          { yes: true, noValidate: true },
+          new Map(),
+          new Map(),
+        ),
     },
     {
       mode,
       json,
       entry: "target",
-      run: () => deployMigrationTestTarget({ yes: true, noValidate: true }, new Map()),
+      run: () =>
+        deployMigrationTestTarget(fakeCliDeps(), { yes: true, noValidate: true }, new Map()),
     },
   ]),
 )(
@@ -330,7 +338,12 @@ test.each(
 );
 test("plans a migration target deploy to run the scripts as the given machine user", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
-  await deployMigrationTestTarget({ yes: true, noValidate: true }, new Map(), "admin");
+  await deployMigrationTestTarget(
+    fakeCliDeps(),
+    { yes: true, noValidate: true },
+    new Map(),
+    "admin",
+  );
   expect(mocks.planTailorDB).toHaveBeenCalledWith(
     expect.objectContaining({ migrationMachineUserOverride: "admin" }),
   );
@@ -596,7 +609,7 @@ test("fails a migration target deploy on rejected application labels", async () 
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   rejectApplicationLabels();
   await expect(
-    deployMigrationTestTarget({ yes: true, noValidate: true }, new Map()),
+    deployMigrationTestTarget(fakeCliDeps(), { yes: true, noValidate: true }, new Map()),
   ).rejects.toMatchObject({ code: "DEPLOY_LABEL_LIMIT_EXCEEDED" });
 });
 

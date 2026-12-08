@@ -6,6 +6,7 @@ import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runFunctionCommand } from "#/cli/commands/function/run";
 import { executeScriptReportingStart } from "#/cli/function/script-executor";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
@@ -15,19 +16,6 @@ const MACHINE_USERS: Record<string, string[]> = {
   "partner-auth": ["admin"],
 };
 
-const client = vi.hoisted(() => ({ current: undefined as unknown }));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(async () => "token"),
-  loadWorkspaceId: vi.fn(async () => "12345678-1234-4abc-8def-123456789012"),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(async () => client.current),
-}));
-
 vi.mock("#/cli/function/script-executor", () => ({
   executeScriptReportingStart: vi.fn(async () => ({ success: true, logs: "", result: "{}" })),
 }));
@@ -36,6 +24,7 @@ describe("function run with a workspace config", () => {
   let dir: string;
   let configPath: string;
   let scriptPath: string;
+  let deps: FakeCliDeps;
 
   beforeEach(() => {
     dir = tempDirForTest(".workspace-run-", { parent: import.meta.dirname });
@@ -46,13 +35,16 @@ describe("function run with a workspace config", () => {
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug", "error");
-    client.current = mockOperatorClient({
-      getAuthMachineUser: async ({ authNamespace, name }) => {
-        if (!MACHINE_USERS[authNamespace ?? ""]?.includes(name ?? "")) {
-          throw new ConnectError("machine user not found", Code.NotFound);
-        }
-        return { machineUser: { id: `${authNamespace}-${name}`, name } };
-      },
+    deps = fakeCliDeps({
+      client: mockOperatorClient({
+        getAuthMachineUser: async ({ authNamespace, name }) => {
+          if (!MACHINE_USERS[authNamespace ?? ""]?.includes(name ?? "")) {
+            throw new ConnectError("machine user not found", Code.NotFound);
+          }
+          return { machineUser: { id: `${authNamespace}-${name}`, name } };
+        },
+      }),
+      workspaceId: "12345678-1234-4abc-8def-123456789012",
     });
   });
 
@@ -62,7 +54,7 @@ describe("function run with a workspace config", () => {
   });
 
   const run = (...argv: string[]) =>
-    runCommand(runFunctionCommand, [scriptPath, "--config", configPath, ...argv]);
+    runCommand(runFunctionCommand, [scriptPath, "--config", configPath, ...argv], { deps });
 
   test("runs as the Auth service that defines the machine user", async () => {
     const result = await run("--machine-user", "seeder");

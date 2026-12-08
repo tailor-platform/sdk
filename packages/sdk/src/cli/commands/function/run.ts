@@ -38,6 +38,7 @@ import {
   printExecutionDetails,
   warnStartedJobsSkipped,
 } from "#/cli/function/run-function";
+import { cliDeps } from "#/cli/platform/deps";
 import { exitAfterOutput } from "#/cli/process/exit-after-output";
 import { logger, styles } from "#/cli/ui/logger";
 import { assertPollInterval, assertWaitTimeout, pruneHint } from "#/cli/workflow/workflow-run";
@@ -167,7 +168,7 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
       command: "function run",
     });
 
-    const target = await resolveFunctionRunTarget({
+    const target = await resolveFunctionRunTarget(cliDeps(args), {
       file: args.file,
       name: args.name,
       config: args.config,

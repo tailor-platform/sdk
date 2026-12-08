@@ -5,11 +5,11 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
+import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const restoreWorkspaceOptionsSchema = z.object({
@@ -24,11 +24,11 @@ export type RestoreWorkspaceResult = {
   workspaceId: string;
 };
 
-async function loadOptions(options: RestoreWorkspaceOptions) {
+async function loadOptions(deps: CliDeps, options: RestoreWorkspaceOptions) {
   const validated = parseOptions(restoreWorkspaceOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const accessToken = await deps.loadAccessToken();
+  const client = await deps.initOperatorClient(accessToken);
 
   return {
     client,
@@ -54,7 +54,7 @@ async function restoreLoadedWorkspace(
 export async function restoreWorkspace(
   options: RestoreWorkspaceOptions,
 ): Promise<RestoreWorkspaceResult> {
-  const { client, workspaceId } = await loadOptions(options);
+  const { client, workspaceId } = await loadOptions(defaultCliDeps, options);
 
   return restoreLoadedWorkspace(client, workspaceId);
 }
@@ -71,7 +71,7 @@ export const restoreCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable();
-    const { client, workspaceId } = await loadOptions({
+    const { client, workspaceId } = await loadOptions(cliDeps(args), {
       workspaceId: args["workspace-id"],
     });
 

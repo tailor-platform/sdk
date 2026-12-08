@@ -22,6 +22,7 @@ import {
 } from "#/cli/deploy/tailordb/migration-workflow";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
   getNamespacesWithMigrations,
@@ -366,10 +367,11 @@ async function releaseMaintenanceMode(
  * completing applies the schema of the migration itself. Either way the
  * in-progress record is removed, so deploy and the other migration commands
  * work again.
+ * @param deps - Platform access
  * @param options - Command options
  * @returns What was sent to the remote and where the checkpoint ended up
  */
-async function resolve(options: ResolveOptions): Promise<ResolveResult> {
+async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveResult> {
   logBetaWarning("tailordb migration");
 
   const loaded = await loadConfigFile(options.configPath);
@@ -383,7 +385,7 @@ async function resolve(options: ResolveOptions): Promise<ResolveResult> {
 
   assertValidMigrationFiles(target.migrationsDir, namespace, config.path);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
     clientOptions: { createsPlannedResources: true },
@@ -631,7 +633,7 @@ Both \`--rollback\` and \`--complete\` remove the in-progress record, take the t
       });
     }
     await assertWritable({ profile: args.profile });
-    const resolved = await resolve({
+    const resolved = await resolve(cliDeps(args), {
       configPath: args.config,
       resolution: args.maintenance ? "maintenance" : args.rollback ? "rollback" : "complete",
       namespace: args.namespace,

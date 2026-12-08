@@ -11,9 +11,7 @@ import {
   type PlatformClientConfig,
 } from "#/cli/platform/client";
 import {
-  loadAccessToken,
   loadPlatformClientConfig,
-  loadWorkspaceId,
   platformConfigFromProfile,
   readEnvironmentToken,
   readPlatformConfig,
@@ -21,6 +19,7 @@ import {
 } from "#/cli/platform/context";
 import { readPackageJson } from "#/cli/process/package-json";
 import { logger } from "#/cli/ui/logger";
+import type { CliDeps } from "#/cli/platform/deps";
 
 /**
  * npm packages known to provide a plugin slug, keyed by the slug the
@@ -246,6 +245,8 @@ export function listPlugins(cliName: string): DiscoveredPlugin[] {
 interface PluginContextOptions {
   /** Active profile used to resolve the workspace, user, and token. */
   profile?: string | undefined;
+  /** Platform access that resolves the workspace and token. */
+  deps: CliDeps;
 }
 
 /**
@@ -275,8 +276,8 @@ async function resolveActiveUser(profile?: string): Promise<string | undefined> 
  * @param options - Plugin context options
  * @returns Environment variables to merge into the child process env
  */
-async function buildPluginEnv(options: PluginContextOptions = {}): Promise<Record<string, string>> {
-  const { profile } = options;
+async function buildPluginEnv(options: PluginContextOptions): Promise<Record<string, string>> {
+  const { profile, deps } = options;
   const env: Record<string, string> = {};
 
   const binPath = process.argv[1];
@@ -308,7 +309,7 @@ async function buildPluginEnv(options: PluginContextOptions = {}): Promise<Recor
   env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID = getOAuth2ClientId(platformConfig);
 
   try {
-    env.TAILOR_PLATFORM_WORKSPACE_ID = await loadWorkspaceId({ profile });
+    env.TAILOR_PLATFORM_WORKSPACE_ID = await deps.loadWorkspaceId({ profile });
   } catch {
     // No workspace resolvable; plugins that need it surface their own error.
   }
@@ -321,7 +322,7 @@ async function buildPluginEnv(options: PluginContextOptions = {}): Promise<Recor
   }
 
   try {
-    const token = await loadAccessToken({ profile });
+    const token = await deps.loadAccessToken({ profile });
     if (token) env.TAILOR_PLATFORM_TOKEN = token;
   } catch {
     // Not logged in (or no token): dispatch without a token so auth-free
@@ -428,6 +429,8 @@ interface DispatchPluginParams {
   commandPath?: readonly string[] | undefined;
   /** Active profile name, if any. */
   profile?: string | undefined;
+  /** Platform access that resolves the workspace and token the plugin receives. */
+  deps: CliDeps;
 }
 
 /**
@@ -461,7 +464,7 @@ export async function dispatchPlugin(params: DispatchPluginParams): Promise<numb
   }
   const env = {
     ...process.env,
-    ...(await buildPluginEnv({ profile })),
+    ...(await buildPluginEnv({ profile, deps: params.deps })),
   };
   const { command, args, shell } = buildSpawnTarget(plugin.path, params.args);
 

@@ -11,6 +11,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { deployFromCLI, printDeployResult } from "#/cli/deploy/deploy";
 import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
+import { cliDeps } from "#/cli/platform/deps";
 
 export const deployCommand = defineAppCommand({
   name: "deploy",
@@ -64,6 +65,7 @@ export const deployCommand = defineAppCommand({
     const { initTelemetry } = await import("#/cli/telemetry/index");
     await initTelemetry();
     const result = await deployFromCLI(
+      cliDeps(args),
       {
         workspaceId: args["workspace-id"],
         profile: args.profile,

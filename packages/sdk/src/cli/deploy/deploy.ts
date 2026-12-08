@@ -7,6 +7,7 @@ import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/co
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { getOrNull, isRequestFailure, type OperatorClient } from "#/cli/platform/client";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { type ConfigServices } from "#/cli/services/application";
 import { parseStaticWebsiteUrlPlaceholder } from "#/cli/services/static-website-urls";
 import {
@@ -956,12 +957,14 @@ async function recordWorkspaceSdkVersion(
 
 /**
  * Deploy the configured application to the Tailor platform.
+ * @param deps - Platform access
  * @param options - Deploy execution options
  * @param cliContext - Global CLI arguments to preserve in recovery actions
  * @param internalContext - Behavior the entry points choose: loading the deployed applications into the result, skipping hooks, and migration test overrides
  * @returns The deploy's result
  */
 async function deployInternal(
+  deps: CliDeps,
   options?: DeployOptions,
   cliContext?: DeployCLIContext,
   internalContext?: DeployInternalContext,
@@ -994,7 +997,7 @@ async function deployInternal(
     );
     const workspace = buildOnly
       ? undefined
-      : await resolveDeployWorkspace({
+      : await resolveDeployWorkspace(deps, {
           workspaceId: options?.workspaceId,
           profile: options?.profile,
           createWorkspace: options?.createWorkspace,
@@ -1313,24 +1316,28 @@ export type BuildOnlyDeployOptions = DeployOptions & { buildOnly: true };
 export function deploy(options: BuildOnlyDeployOptions): Promise<BuildOnlyDeployResult>;
 export function deploy(options?: DeployOptions): Promise<DeployResult>;
 export async function deploy(options?: DeployOptions): Promise<DeployResult> {
-  const result = await deployInternal(options, undefined, { loadApplications: true });
+  const result = await deployInternal(defaultCliDeps, options, undefined, {
+    loadApplications: true,
+  });
   printDeployResult(result);
   return result;
 }
 
 /**
  * Deploy TailorDB baseline snapshots for an isolated migration test.
+ * @param deps - Platform access
  * @param options - Deploy execution options
  * @param baselines - Baseline snapshots keyed by TailorDB namespace
  * @param baselineSnapshots - All schema snapshots that must match the source before data loading
  * @returns Deploy result
  */
 export function deployMigrationTestBaseline(
+  deps: CliDeps,
   options: DeployOptions,
   baselines: ReadonlyMap<string, TailorDBMigrationTestBaseline>,
   baselineSnapshots: TailorDBMigrationTestSnapshots,
 ) {
-  return deployInternal(options, undefined, {
+  return deployInternal(deps, options, undefined, {
     migrationTestBaselines: baselines,
     migrationTestSnapshots: baselineSnapshots,
     skipDeployedHooks: true,
@@ -1339,17 +1346,19 @@ export function deployMigrationTestBaseline(
 
 /**
  * Deploy pending migrations without emitting deploy's standalone result payload.
+ * @param deps - Platform access
  * @param options - Deploy execution options
  * @param snapshots - Final committed snapshots keyed by TailorDB namespace
  * @param machineUser - Machine user that runs the migration scripts in place of the configured one
  * @returns Deploy result
  */
 export function deployMigrationTestTarget(
+  deps: CliDeps,
   options: DeployOptions,
   snapshots: TailorDBMigrationTestSnapshots,
   machineUser?: string,
 ) {
-  return deployInternal(options, undefined, {
+  return deployInternal(deps, options, undefined, {
     migrationTestSnapshots: snapshots,
     migrationMachineUserOverride: machineUser,
     skipDeployedHooks: true,
@@ -1358,10 +1367,15 @@ export function deployMigrationTestTarget(
 
 /**
  * Deploy from the command adapter while preserving global CLI arguments in recovery actions.
+ * @param deps - Platform access
  * @param options - Deploy execution options
  * @param cliContext - Global CLI arguments already applied by the command runner
  * @returns The deploy's result, which the command prints with {@link printDeployResult}
  */
-export function deployFromCLI(options: DeployOptions | undefined, cliContext: DeployCLIContext) {
-  return deployInternal(options, cliContext, { loadApplications: logger.jsonMode });
+export function deployFromCLI(
+  deps: CliDeps,
+  options: DeployOptions | undefined,
+  cliContext: DeployCLIContext,
+) {
+  return deployInternal(deps, options, cliContext, { loadApplications: logger.jsonMode });
 }

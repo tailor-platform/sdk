@@ -3,10 +3,10 @@ import { z } from "zod";
 import { positiveIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
-import { fetchAll, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { fetchAll, type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
-import { listOrganizations } from "./list";
+import { listOrganizations, listOrganizationsWith } from "./list";
 import type { UserOrganizationInfo } from "./transform";
 
 interface TreeNode {
@@ -126,8 +126,8 @@ async function buildOrgTree(
 export async function organizationTree(
   options?: OrganizationTreeOptions,
 ): Promise<OrganizationTreeJson[]> {
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const accessToken = await defaultCliDeps.loadAccessToken();
+  const client = await defaultCliDeps.initOperatorClient(accessToken);
 
   let orgs: UserOrganizationInfo[];
   if (options?.organizationId) {
@@ -178,12 +178,13 @@ export const treeCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const accessToken = await loadAccessToken();
-    const client = await initOperatorClient(accessToken);
+    const deps = cliDeps(args);
+    const accessToken = await deps.loadAccessToken();
+    const client = await deps.initOperatorClient(accessToken);
 
     let orgs: UserOrganizationInfo[];
     if (args["organization-id"]) {
-      orgs = (await listOrganizations()).filter(
+      orgs = (await listOrganizationsWith(deps)).filter(
         (o) => o.organizationId === args["organization-id"],
       );
       if (orgs.length === 0) {
@@ -193,7 +194,7 @@ export const treeCommand = defineAppCommand({
         });
       }
     } else {
-      orgs = await listOrganizations();
+      orgs = await listOrganizationsWith(deps);
     }
 
     if (logger.jsonMode) {

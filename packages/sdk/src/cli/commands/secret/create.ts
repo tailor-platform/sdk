@@ -4,6 +4,7 @@ import { confirmationArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { secretValueArgs, secretValueNotes } from "./args";
@@ -24,7 +25,11 @@ export const createSecretCommand = defineAppCommand({
     const value = await resolveSecretValue(args, process.stdin, "secret create");
     logger.registerSecret(value);
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId, managed } = await prepareSecretWrite(args, "create");
+    const { client, workspaceId, managed } = await prepareSecretWrite(
+      cliDeps(args),
+      args,
+      "create",
+    );
     try {
       await client.createSecretManagerSecret({
         workspaceId,

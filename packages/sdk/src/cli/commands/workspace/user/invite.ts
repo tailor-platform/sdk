@@ -4,6 +4,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -27,10 +28,10 @@ export type InviteUserResult = {
   role: InviteUserOptions["role"];
 };
 
-async function loadOptions(options: InviteUserOptions) {
+async function loadOptions(deps: CliDeps, options: InviteUserOptions) {
   const validated = parseOptions(inviteUserOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -49,7 +50,20 @@ async function loadOptions(options: InviteUserOptions) {
  * @returns The workspace, user, and role invited
  */
 export async function inviteUser(options: InviteUserOptions): Promise<InviteUserResult> {
-  const { client, workspaceId, email, role } = await loadOptions(options);
+  return inviteUserWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link inviteUser} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - User invite options
+ * @returns The workspace, user, and role invited
+ */
+async function inviteUserWith(
+  deps: CliDeps,
+  options: InviteUserOptions,
+): Promise<InviteUserResult> {
+  const { client, workspaceId, email, role } = await loadOptions(deps, options);
 
   await client.inviteWorkspacePlatformUser({
     workspaceId,
@@ -74,7 +88,7 @@ export const inviteCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const result = await inviteUser({
+    const result = await inviteUserWith(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       email: args.email,

@@ -3,11 +3,12 @@ import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { apiCommand } from "./index";
 
 const apiCallMock = vi.hoisted(() => vi.fn());
-vi.mock("./api-call", () => ({ apiCall: apiCallMock }));
+vi.mock("./api-call", () => ({ apiCallWith: apiCallMock }));
 
 const WORKSPACE_CONFIG = `import { defineAuth, defineIdp } from "@tailor-platform/sdk";
 ${brandedDefault(
@@ -34,7 +35,6 @@ describe("api with a workspace config", () => {
     configPath = path.join(dir, "tailor.config.ts");
     fs.writeFileSync(configPath, WORKSPACE_CONFIG);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
-    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "d9d0d1e0-1f2a-4b3c-8d4e-5f6a7b8c9d0e");
     apiCallMock.mockResolvedValue({ status: 200, data: {} });
   });
 
@@ -51,10 +51,12 @@ describe("api with a workspace config", () => {
   ])("sets namespaceName of %s to %s, the only service of its kind", async (endpoint, ns) => {
     using _stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
-    const result = await runCommand(apiCommand, [endpoint, "--config", configPath]);
+    const result = await runCommand(apiCommand, [endpoint, "--config", configPath], {
+      deps: fakeCliDeps({ workspaceId: "d9d0d1e0-1f2a-4b3c-8d4e-5f6a7b8c9d0e" }),
+    });
 
     expect(result.success).toBe(true);
-    const [{ body }] = apiCallMock.mock.calls[0] as [{ body: string }];
+    const [, { body }] = apiCallMock.mock.calls[0] as [unknown, { body: string }];
     expect(JSON.parse(body).namespaceName).toBe(ns);
   });
 });

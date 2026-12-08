@@ -1,8 +1,8 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchPaged, initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { fetchPaged } from "#/cli/platform/client";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { listCommand } from "./list";
@@ -10,12 +10,6 @@ import type { ExecutorExecutor } from "@tailor-platform/tailor-proto/executor_re
 
 vi.mock("#/cli/platform/client", () => ({
   fetchPaged: vi.fn(),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
 }));
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
@@ -27,10 +21,10 @@ const webhookExecutor = {
 } as unknown as ExecutorExecutor;
 
 describe("executor list", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue(workspaceId);
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({}));
+    deps = fakeCliDeps({ client: mockOperatorClient({}), workspaceId: workspaceId });
     vi.mocked(fetchPaged).mockResolvedValue([webhookExecutor]);
     await runTest();
   });
@@ -39,12 +33,11 @@ describe("executor list", () => {
     using _stdout = captureStdout();
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(listCommand, [
-      "--profile",
-      "dev",
-      "--workspace-id",
-      workspaceId,
-    ]);
+    const result = await runCommand(
+      listCommand,
+      ["--profile", "dev", "--workspace-id", workspaceId],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(
@@ -57,12 +50,11 @@ describe("executor list", () => {
     using _stdout = captureStdout();
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(listCommand, [
-      "--profile",
-      "dev$1",
-      "--workspace-id",
-      workspaceId,
-    ]);
+    const result = await runCommand(
+      listCommand,
+      ["--profile", "dev$1", "--workspace-id", workspaceId],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(
@@ -80,7 +72,9 @@ describe("executor list", () => {
     using stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
-    const result = await runCommand(listCommand, ["--workspace-id", workspaceId, "--limit", "1"]);
+    const result = await runCommand(listCommand, ["--workspace-id", workspaceId, "--limit", "1"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(fetchPaged).toHaveBeenCalledWith(expect.any(Function), { limit: 2 });

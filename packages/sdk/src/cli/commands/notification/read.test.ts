@@ -6,8 +6,8 @@ import {
   NotificationSeverity,
 } from "@tailor-platform/tailor-proto/notification_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadConsoleBaseUrl } from "#/cli/platform/context";
+import { loadConsoleBaseUrl } from "#/cli/platform/context";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
@@ -20,20 +20,16 @@ import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { NotificationSchema } from "@tailor-platform/tailor-proto/notification_resource_pb";
 
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
 vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
-  loadAccessToken: vi.fn(),
   loadConsoleBaseUrl: vi.fn(),
 }));
 
 const ID_A = "0d2c0f1e-5c2b-4e3a-9c1d-2f6a7b8c9d0e";
 const ID_B = "1d2c0f1e-5c2b-4e3a-9c1d-2f6a7b8c9d0e";
 const arrivedAt = new Date("2026-10-29T01:02:03Z");
+
+let deps: FakeCliDeps;
 
 function notification(id: string, title = "Scheduled maintenance") {
   return {
@@ -58,7 +54,7 @@ function mockClient<K extends keyof OperatorClient = never>(overrides?: Operator
     }),
     overrides,
   );
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client;
 }
 
@@ -79,7 +75,7 @@ function captureStdout() {
 describe("notification read", () => {
   aroundEach(async (runTest) => {
     vi.clearAllMocks();
-    vi.mocked(loadAccessToken).mockResolvedValue("scoped-token");
+    deps = fakeCliDeps({ accessToken: "scoped-token" });
     vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.example.test");
     await runTest();
     vi.unstubAllEnvs();
@@ -89,7 +85,7 @@ describe("notification read", () => {
     const client = mockClient();
     using stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_A]);
+    const result = await runCommand(readCommand, [ID_A], { deps });
 
     expect(result.success).toBe(true);
     expect(client.getMyNotification).toHaveBeenCalledWith({ notificationId: ID_A });
@@ -108,7 +104,7 @@ describe("notification read", () => {
     const client = mockClient();
     using _stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_A, ID_B]);
+    const result = await runCommand(readCommand, [ID_A, ID_B], { deps });
 
     expect(result.success).toBe(true);
     expect(client.getMyNotification).toHaveBeenCalledTimes(2);
@@ -121,7 +117,7 @@ describe("notification read", () => {
     const client = mockClient();
     using _stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_A, "--no-mark-read"]);
+    const result = await runCommand(readCommand, [ID_A, "--no-mark-read"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.markMyNotificationsRead).not.toHaveBeenCalled();
@@ -138,7 +134,7 @@ describe("notification read", () => {
     });
     using stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_A]);
+    const result = await runCommand(readCommand, [ID_A], { deps });
 
     expect(result.success).toBe(true);
     expect(stdout.text()).not.toContain("\u001b[31m");
@@ -160,7 +156,7 @@ describe("notification read", () => {
     });
     using stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_A, "--profile", "staging"]);
+    const result = await runCommand(readCommand, [ID_A, "--profile", "staging"], { deps });
 
     expect(result.success).toBe(true);
     expect(loadConsoleBaseUrl).toHaveBeenCalledWith({
@@ -177,7 +173,7 @@ describe("notification read", () => {
     mockClient();
     using _stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_A]);
+    const result = await runCommand(readCommand, [ID_A], { deps });
 
     expect(result.success).toBe(true);
     expect(loadConsoleBaseUrl).not.toHaveBeenCalled();
@@ -195,7 +191,7 @@ describe("notification read", () => {
     using _json = jsonMode();
     using logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const result = await runCommand(readCommand, ids);
+    const result = await runCommand(readCommand, ids, { deps });
 
     expect(result.success).toBe(false);
     expect(client.markMyNotificationsRead).toHaveBeenCalledTimes(2);
@@ -215,7 +211,7 @@ describe("notification read", () => {
     });
     using _stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_A]);
+    const result = await runCommand(readCommand, [ID_A], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "NOTIFICATION_NOT_FOUND" });
@@ -231,7 +227,7 @@ describe("notification read", () => {
     });
     using stdout = captureStdout();
 
-    const result = await runCommand(readCommand, [ID_B, ID_A]);
+    const result = await runCommand(readCommand, [ID_B, ID_A], { deps });
 
     expect(stdout.text()).toContain("Found one");
     expect(client.markMyNotificationsRead).toHaveBeenCalledExactlyOnceWith({
@@ -248,7 +244,7 @@ describe("notification read", () => {
     using _json = jsonMode();
     using logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const result = await runCommand(readCommand, [ID_A, ID_A]);
+    const result = await runCommand(readCommand, [ID_A, ID_A], { deps });
 
     expect(result.success).toBe(true);
     expect(client.getMyNotification).toHaveBeenCalledOnce();
@@ -267,7 +263,7 @@ describe("notification read", () => {
     using logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-    const result = await runCommand(readCommand, [ID_A]);
+    const result = await runCommand(readCommand, [ID_A], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(logSpy.mock.calls[0]?.[0] as string)).toMatchObject([
@@ -280,7 +276,7 @@ describe("notification read", () => {
     mockClient();
     using _stdout = captureStdout();
 
-    const result = await runCommand(readCommand, ["not-a-uuid"]);
+    const result = await runCommand(readCommand, ["not-a-uuid"], { deps });
 
     expect(result.success).toBe(false);
   });
@@ -290,7 +286,7 @@ describe("notification read", () => {
     using _json = jsonMode();
     using logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const result = await runCommand(readCommand, [ID_A]);
+    const result = await runCommand(readCommand, [ID_A], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(logSpy.mock.calls[0]?.[0] as string)).toEqual([

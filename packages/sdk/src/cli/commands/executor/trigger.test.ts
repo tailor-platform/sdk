@@ -5,22 +5,16 @@ import {
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
-import { triggerCommand, triggerExecutor } from "./trigger";
+import { triggerCommand, triggerExecutor, triggerExecutorWith } from "./trigger";
 import type { OperatorClient } from "#/cli/platform/client";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
 
 vi.mock("#/cli/platform/client", () => ({
   fetchAll: async <T>(
@@ -29,7 +23,6 @@ vi.mock("#/cli/platform/client", () => ({
     const [items] = await fn("", 1000);
     return items;
   },
-  initOperatorClient: vi.fn(),
 }));
 
 vi.mock("#/cli/args/readonly-guard", () => ({
@@ -46,13 +39,11 @@ function createClient() {
 
 describe("triggerExecutor", () => {
   let client: ReturnType<typeof createClient>;
+  let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
-
     client = createClient();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
     await runTest();
   });
 
@@ -70,11 +61,11 @@ describe("triggerExecutor", () => {
       }),
       overrides,
     );
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps.initOperatorClient.mockResolvedValue(client);
   }
 
   test("triggers a webhook executor by definition and forwards the payload", async () => {
-    const result = await triggerExecutor({
+    const result = await triggerExecutorWith(deps, {
       executor: {
         name: "my-executor",
         trigger: { kind: "incomingWebhook" },
@@ -93,11 +84,11 @@ describe("triggerExecutor", () => {
   test("trigger command sends --data as the payload unchanged", async () => {
     mockIncomingWebhookClient();
 
-    const result = await runCommand(triggerCommand, [
-      "my-executor",
-      "--data",
-      '{"email":"a@example.com"}',
-    ]);
+    const result = await runCommand(
+      triggerCommand,
+      ["my-executor", "--data", '{"email":"a@example.com"}'],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.triggerExecutor).toHaveBeenCalledWith({
@@ -132,10 +123,11 @@ describe("triggerExecutor", () => {
     using stderr = captureStderr();
     mockIncomingWebhookClient();
 
-    const result = await runCommand(triggerCommand, [
-      "my-executor",
-      ...headerArgs.flatMap((header) => ["--header", header]),
-    ]);
+    const result = await runCommand(
+      triggerCommand,
+      ["my-executor", ...headerArgs.flatMap((header) => ["--header", header])],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.triggerExecutor).toHaveBeenCalledWith({
@@ -150,13 +142,11 @@ describe("triggerExecutor", () => {
   test("trigger command sends --data and --header together", async () => {
     mockIncomingWebhookClient();
 
-    const result = await runCommand(triggerCommand, [
-      "my-executor",
-      "--data",
-      '{"email":"a@example.com"}',
-      "--header",
-      "X-Test: v1",
-    ]);
+    const result = await runCommand(
+      triggerCommand,
+      ["my-executor", "--data", '{"email":"a@example.com"}', "--header", "X-Test: v1"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.triggerExecutor).toHaveBeenCalledWith({
@@ -168,7 +158,7 @@ describe("triggerExecutor", () => {
   });
 
   test("triggers a webhook executor by definition and forwards the headers", async () => {
-    await triggerExecutor({
+    await triggerExecutorWith(deps, {
       executor: {
         name: "my-executor",
         trigger: { kind: "incomingWebhook" },
@@ -231,14 +221,11 @@ describe("triggerExecutor", () => {
       },
     });
 
-    await runCommand(triggerCommand, [
-      "my-executor",
-      "--wait",
-      "--timeout",
-      "1s",
-      "--interval",
-      "1ms",
-    ]);
+    await runCommand(
+      triggerCommand,
+      ["my-executor", "--wait", "--timeout", "1s", "--interval", "1ms"],
+      { deps },
+    );
 
     expect(JSON.parse(stdout.output)).toMatchObject({
       targetType: "WEBHOOK",

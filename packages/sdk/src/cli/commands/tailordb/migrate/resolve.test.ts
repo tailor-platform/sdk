@@ -5,7 +5,6 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
 import {
   parsedType,
   remoteType,
@@ -16,6 +15,7 @@ import {
   writeRebaselineMarker,
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
@@ -33,16 +33,6 @@ const state = vi.hoisted(() => ({
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
 }));
 
 vi.mock("#/cli/args/readonly-guard", () => ({
@@ -113,6 +103,8 @@ function remoteLabels(labels: Record<string, string>): void {
 const LOCAL_HISTORY_ID = "h0123456789abcdef0123456789abcdef";
 
 describe("tailordb migration resolve", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
     state.stderr = [];
     vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
@@ -148,7 +140,11 @@ describe("tailordb migration resolve", () => {
     state.removeMigrationWorkflowResources.mockResolvedValue(undefined);
     state.assertNoActiveMigrationExecution.mockResolvedValue(undefined);
     remoteLabels({ "sdk-migration": "m0001", "sdk-migration-in-progress": "m0002" });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps = fakeCliDeps({
+      client,
+      workspaceId: "12345678-1234-4abc-8def-123456789012",
+      accessToken: "mock-token",
+    });
 
     await runTest();
 
@@ -167,7 +163,7 @@ describe("tailordb migration resolve", () => {
   }
 
   test("requires one of --rollback, --complete or --maintenance", async () => {
-    const result = await runCommand(resolveCommand, ["--yes"]);
+    const result = await runCommand(resolveCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/--rollback, --complete or --maintenance/);
@@ -179,7 +175,7 @@ describe("tailordb migration resolve", () => {
     ["--rollback", "--maintenance"],
     ["--complete", "--maintenance"],
   ])("refuses %s together with %s", async (...flags) => {
-    const result = await runCommand(resolveCommand, [...flags, "--yes"]);
+    const result = await runCommand(resolveCommand, [...flags, "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/--rollback, --complete or --maintenance/);
@@ -203,7 +199,7 @@ describe("tailordb migration resolve", () => {
       using stdout = captureStdout();
       leftInMaintenanceModeAt0001();
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(JSON.parse(stdout.output)).toMatchObject({
@@ -222,7 +218,7 @@ describe("tailordb migration resolve", () => {
     test("refuses when no maintenance mode record remains", async () => {
       remoteLabels({ "sdk-migration": "m0001" });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_NO_MAINTENANCE_RECORD" });
@@ -232,7 +228,7 @@ describe("tailordb migration resolve", () => {
     test("refuses when the record names a checkpoint the namespace no longer has", async () => {
       remoteLabels({ "sdk-migration": "m0001", "sdk-maintenance-mode": "m0002" });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_NO_MAINTENANCE_RECORD" });
@@ -246,7 +242,7 @@ describe("tailordb migration resolve", () => {
         "sdk-maintenance-mode": "m0001",
       });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({
@@ -259,7 +255,7 @@ describe("tailordb migration resolve", () => {
     test("refuses when a table differs from the checkpoint beyond the restrictions", async () => {
       leftInMaintenanceModeAt0001(["email"]);
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({
@@ -278,7 +274,7 @@ describe("tailordb migration resolve", () => {
         "sdk-migration-cleanup": "m0001",
       });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({
@@ -299,7 +295,7 @@ describe("tailordb migration resolve", () => {
         nextPageToken: "",
       });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({
@@ -317,7 +313,7 @@ describe("tailordb migration resolve", () => {
         "sdk-migration-history": "hother",
       });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_HISTORY_MISMATCH" });
@@ -328,7 +324,7 @@ describe("tailordb migration resolve", () => {
       leftInMaintenanceModeAt0001();
       vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-      const result = await runCommand(resolveCommand, ["--maintenance"]);
+      const result = await runCommand(resolveCommand, ["--maintenance"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_CANCELLED" });
@@ -338,7 +334,7 @@ describe("tailordb migration resolve", () => {
     test("says the tables could not be compared when the checkpoint is past the local migrations", async () => {
       remoteLabels({ "sdk-migration": "m0005", "sdk-maintenance-mode": "m0005" });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_MAINTENANCE_UNVERIFIED" });
@@ -352,7 +348,7 @@ describe("tailordb migration resolve", () => {
         return {};
       });
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_STATE_CHANGED" });
@@ -363,7 +359,7 @@ describe("tailordb migration resolve", () => {
       leftInMaintenanceModeAt0001();
       client.updateTailorDBType.mockRejectedValue(new Error("update failed"));
 
-      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--maintenance", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(client.updateTailorDBType).toHaveBeenCalledWith(
@@ -376,14 +372,11 @@ describe("tailordb migration resolve", () => {
   test("refuses when no migration is in progress", async () => {
     remoteLabels({ "sdk-migration": "m0002" });
 
-    const result = await runCommand(resolveCommand, [
-      "--rollback",
-      "--yes",
-      "--config",
-      "custom.config.ts",
-      "--profile",
-      "staging",
-    ]);
+    const result = await runCommand(
+      resolveCommand,
+      ["--rollback", "--yes", "--config", "custom.config.ts", "--profile", "staging"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/No migration is in progress/);
@@ -398,7 +391,7 @@ describe("tailordb migration resolve", () => {
   test("refuses an in-progress record the checkpoint already covers", async () => {
     remoteLabels({ "sdk-migration": "m0002", "sdk-migration-in-progress": "m0002" });
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/No migration is in progress/);
@@ -410,7 +403,7 @@ describe("tailordb migration resolve", () => {
     async (flag) => {
       remoteLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0002" });
 
-      const result = await runCommand(resolveCommand, [flag, "--yes"]);
+      const result = await runCommand(resolveCommand, [flag, "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_RECORD_INVALID" });
@@ -426,7 +419,7 @@ describe("tailordb migration resolve", () => {
     async (flag) => {
       remoteLabels({ "sdk-migration-in-progress": "m0002" });
 
-      const result = await runCommand(resolveCommand, [flag, "--yes"]);
+      const result = await runCommand(resolveCommand, [flag, "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_RECORD_INVALID" });
@@ -438,7 +431,7 @@ describe("tailordb migration resolve", () => {
   );
 
   test("--rollback sends the schema of the migration before the in-progress one", async () => {
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(
@@ -453,7 +446,7 @@ describe("tailordb migration resolve", () => {
   });
 
   test("--rollback keeps the checkpoint and drops the in-progress record", async () => {
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
@@ -462,10 +455,10 @@ describe("tailordb migration resolve", () => {
   });
 
   test("--complete sends the schema of the in-progress migration", async () => {
-    const result = await runCommand(resolveCommand, ["--complete", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
     expect(result.success).toBe(true);
-    expect(initOperatorClient).toHaveBeenCalledWith("mock-token", undefined, {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("mock-token", undefined, {
       createsPlannedResources: true,
     });
     expect(
@@ -481,7 +474,7 @@ describe("tailordb migration resolve", () => {
       "sdk-maintenance-mode": "m0001",
     });
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
@@ -499,14 +492,14 @@ describe("tailordb migration resolve", () => {
     });
     client.updateTailorDBType.mockRejectedValue(new Error("update failed"));
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
   test("--complete moves the checkpoint to the in-progress migration and drops its record", async () => {
-    const result = await runCommand(resolveCommand, ["--complete", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
@@ -517,7 +510,7 @@ describe("tailordb migration resolve", () => {
   test.each(["--rollback", "--complete"])(
     "%s removes the temporary resources of the in-progress migration",
     async (flag) => {
-      const result = await runCommand(resolveCommand, [flag, "--yes"]);
+      const result = await runCommand(resolveCommand, [flag, "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(state.removeMigrationWorkflowResources).toHaveBeenCalledWith(
@@ -532,7 +525,7 @@ describe("tailordb migration resolve", () => {
   test("a failed cleanup of the temporary resources does not fail the command", async () => {
     state.removeMigrationWorkflowResources.mockRejectedValue(new Error("cleanup failed"));
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(state.stderr.join("")).toMatch(
@@ -543,7 +536,7 @@ describe("tailordb migration resolve", () => {
   test("keeps the in-progress record when sending the schema fails", async () => {
     client.updateTailorDBType.mockRejectedValue(new Error("update failed"));
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/update failed/);
@@ -555,7 +548,7 @@ describe("tailordb migration resolve", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({
@@ -571,7 +564,7 @@ describe("tailordb migration resolve", () => {
   });
 
   test("--rollback warns that data written by completed steps stays and steps run again", async () => {
-    await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     const output = state.stderr.join("");
     expect(output).toMatch(/does not undo the data changes/);
@@ -585,7 +578,7 @@ describe("tailordb migration resolve", () => {
       nextPageToken: "",
     });
 
-    await runCommand(resolveCommand, ["--complete", "--yes"]);
+    await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
     expect(state.stderr.join("")).toMatch(/Existing data in deleted tables will be lost/);
     expect(client.deleteTailorDBType.mock.calls.map(([call]) => call.tailordbTypeName)).toEqual([
@@ -601,7 +594,7 @@ describe("tailordb migration resolve", () => {
       }),
     );
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/still running/);
@@ -621,7 +614,7 @@ describe("tailordb migration resolve", () => {
       "sdk-migration-history": "h0123456789abcdef0123456789abcdef",
     });
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/does not match the local migration history/);
@@ -634,7 +627,7 @@ describe("tailordb migration resolve", () => {
       writeRebaselineMarker(state.migrationsDir, LOCAL_HISTORY_ID);
       remoteLabels({ "sdk-migration-in-progress": "m0001" });
 
-      const result = await runCommand(resolveCommand, [flag, "--yes"]);
+      const result = await runCommand(resolveCommand, [flag, "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(client.setMetadata).toHaveBeenCalledWith(
@@ -649,7 +642,7 @@ describe("tailordb migration resolve", () => {
     writeRebaselineMarker(state.migrationsDir, LOCAL_HISTORY_ID);
     remoteLabels({ "sdk-migration": "m0001", "sdk-migration-in-progress": "m0002" });
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/does not match the local migration history/);
@@ -663,7 +656,7 @@ describe("tailordb migration resolve", () => {
       "sdk-migration-history": "INVALID",
     });
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/does not match the local migration history/);
@@ -685,7 +678,7 @@ describe("tailordb migration resolve", () => {
         metadata: { labels: { "sdk-name": "my-app", "sdk-migration": "m0002" } },
       });
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/changed while the command was running/);
@@ -695,7 +688,7 @@ describe("tailordb migration resolve", () => {
   test("--complete explains how to go on when records without a value reject the update", async () => {
     client.updateTailorDBType.mockRejectedValue(requiredFieldNullValuesError());
 
-    const result = await runCommand(resolveCommand, ["--complete", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(errorToJson(result.error).error).toMatchObject({
@@ -719,7 +712,7 @@ describe("tailordb migration resolve", () => {
     });
 
     test("reads the outcome of the recorded run", async () => {
-      const result = await runCommand(resolveCommand, ["--complete", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(state.readMigrationRunStatus).toHaveBeenCalledWith(
@@ -738,7 +731,7 @@ describe("tailordb migration resolve", () => {
       using _json = jsonMode();
       using stdout = captureStdout();
 
-      const result = await runCommand(resolveCommand, ["--complete", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(JSON.parse(stdout.output)).toMatchObject({
@@ -750,7 +743,7 @@ describe("tailordb migration resolve", () => {
     });
 
     test("--rollback warns what it removes and that --complete keeps what a succeeded run wrote", async () => {
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       const output = state.stderr.join("");
@@ -767,7 +760,7 @@ describe("tailordb migration resolve", () => {
       async (runStatus) => {
         state.readMigrationRunStatus.mockResolvedValue(runStatus);
 
-        const result = await runCommand(resolveCommand, ["--complete", "--yes"]);
+        const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
         expect(result.success).toBe(true);
         const output = state.stderr.join("");
@@ -779,12 +772,11 @@ describe("tailordb migration resolve", () => {
     test("warns that the outcome could not be confirmed, naming how to check it on the workspace and profile this run used", async () => {
       state.readMigrationRunStatus.mockResolvedValue("unknown");
 
-      const result = await runCommand(resolveCommand, [
-        "--rollback",
-        "--yes",
-        "--profile",
-        "staging",
-      ]);
+      const result = await runCommand(
+        resolveCommand,
+        ["--rollback", "--yes", "--profile", "staging"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       const output = state.stderr.join("");
@@ -798,7 +790,7 @@ describe("tailordb migration resolve", () => {
       state.readMigrationRunStatus.mockResolvedValue("running");
       vi.mocked(prompt.confirm).mockClear();
 
-      const result = await runCommand(resolveCommand, ["--complete"]);
+      const result = await runCommand(resolveCommand, ["--complete"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_EXECUTION_ACTIVE" });
@@ -827,7 +819,7 @@ describe("tailordb migration resolve", () => {
           },
         });
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(String(result.error)).toMatch(/changed while the command was running/);
@@ -836,7 +828,7 @@ describe("tailordb migration resolve", () => {
   });
 
   test("does not read the run of a migration whose steps partly committed", async () => {
-    await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(state.readMigrationRunStatus).not.toHaveBeenCalled();
   });
@@ -844,7 +836,7 @@ describe("tailordb migration resolve", () => {
   test("declining the confirmation writes nothing", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-    const result = await runCommand(resolveCommand, ["--rollback"]);
+    const result = await runCommand(resolveCommand, ["--rollback"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/cancelled/);
@@ -873,7 +865,7 @@ describe("tailordb migration resolve", () => {
       using stdout = captureStdout();
       leftInPrePhaseOf0002();
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(JSON.parse(stdout.output)).toMatchObject({
@@ -894,7 +886,7 @@ describe("tailordb migration resolve", () => {
     test("--rollback says no deploy recorded the migration and asks to check that none is running", async () => {
       leftInPrePhaseOf0002();
 
-      await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       const output = state.stderr.join("");
       expect(output).toMatch(/Interrupted: 0002 \(not recorded as in progress\)/);
@@ -905,7 +897,7 @@ describe("tailordb migration resolve", () => {
     test("--rollback removes the record of a maintenance mode a deploy left in place", async () => {
       leftInPrePhaseOf0002({ "sdk-maintenance-mode": "m0001" });
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(client.setMetadata).toHaveBeenCalledWith(
@@ -916,7 +908,7 @@ describe("tailordb migration resolve", () => {
     test("--rollback also removes the temporary resources of an in-progress record the checkpoint covers", async () => {
       leftInPrePhaseOf0002({ "sdk-migration-in-progress": "m0001" });
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(state.removeMigrationWorkflowResources.mock.calls.map((call) => call[3])).toEqual([
@@ -928,7 +920,7 @@ describe("tailordb migration resolve", () => {
       leftInPrePhaseOf0002();
       client.updateTailorDBType.mockRejectedValue(requiredFieldNullValuesError());
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       const { suggestion } = errorToJson(result.error).error;
@@ -939,7 +931,7 @@ describe("tailordb migration resolve", () => {
     test("--complete refuses, because no migration is in progress", async () => {
       leftInPrePhaseOf0002();
 
-      const result = await runCommand(resolveCommand, ["--complete", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_NO_IN_PROGRESS" });
@@ -960,7 +952,7 @@ describe("tailordb migration resolve", () => {
         nextPageToken: "",
       });
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(JSON.parse(stdout.output)).toMatchObject({
@@ -984,7 +976,7 @@ describe("tailordb migration resolve", () => {
         nextPageToken: "",
       });
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_NO_IN_PROGRESS" });
@@ -1002,7 +994,7 @@ describe("tailordb migration resolve", () => {
         nextPageToken: "",
       });
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_NO_IN_PROGRESS" });
@@ -1020,7 +1012,7 @@ describe("tailordb migration resolve", () => {
         nextPageToken: "",
       });
 
-      const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+      const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
       expect(result.success).toBe(false);
       expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_NO_IN_PROGRESS" });
@@ -1035,7 +1027,7 @@ describe("tailordb migration resolve", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(resolveCommand, ["--rollback", "--yes"]);
+    const result = await runCommand(resolveCommand, ["--rollback", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "MIGRATION_RESOLVE_NO_IN_PROGRESS" });

@@ -7,13 +7,13 @@ import {
   formatCommandHint,
   internalError,
 } from "#/cli/errors/errors";
-import { getPlatformBaseUrl, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { getPlatformBaseUrl, type OperatorClient } from "#/cli/platform/client";
 import {
-  loadAccessToken,
   loadPlatformClientConfig,
   tryLoadWorkspaceId,
   type UserWorkspaceDefaults,
 } from "#/cli/platform/context";
+import { type CliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
 import {
@@ -499,10 +499,12 @@ async function createWorkspaceForDeploy(
 /**
  * Resolve or provision the workspace used by deploy.
  * Explicit configuration wins over project context and account discovery.
+ * @param deps - Platform access
  * @param input - Deploy workspace selection and creation options
  * @returns Authenticated client and resolved workspace ID
  */
 export async function resolveDeployWorkspace(
+  deps: CliDeps,
   input: ResolveDeployWorkspaceOptions = {},
 ): Promise<ResolvedDeployWorkspace> {
   let options: DeployWorkspaceOptions = input;
@@ -549,13 +551,13 @@ export async function resolveDeployWorkspace(
     workspaceId: options.workspaceId,
     profile: options.profile,
   });
-  const accessToken = await loadAccessToken({ profile: options.profile });
+  const accessToken = await deps.loadAccessToken({ profile: options.profile });
   const platformConfig = await loadPlatformClientConfig({
     profile: options.profile,
     allowMissingProfile: explicitWorkspaceId !== undefined,
   });
   const platformUrl = getPlatformBaseUrl(platformConfig);
-  const client = await initOperatorClient(accessToken, platformConfig, {
+  const client = await deps.initOperatorClient(accessToken, platformConfig, {
     createsPlannedResources: true,
   });
 

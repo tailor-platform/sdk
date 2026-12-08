@@ -7,11 +7,12 @@ import { appArg, deploymentArgs, resolveMachineUserInputSource } from "#/cli/arg
 import { defineAppCommand } from "#/cli/args/command";
 import { readBooleanEnv } from "#/cli/args/env-vars";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
+import { cliDeps } from "#/cli/platform/deps";
 import { queryInputRequiredError } from "#/cli/query/errors";
 import {
   printQueryResult,
-  query,
   queryEngineSchema,
+  queryWith,
   runRepl,
   type QueryBaseOptions,
   type QueryEngine,
@@ -196,14 +197,14 @@ export const queryCommand = defineAppCommand({
     if (mode.mode === "repl") {
       const newlineOnEnter =
         args["newline-on-enter"] ?? readBooleanEnv("TAILOR_QUERY_NEWLINE_ON_ENTER");
-      await runRepl({
+      await runRepl(cliDeps(args), {
         ...sharedOptions,
         newlineOnEnter,
       });
       return;
     }
 
-    const result = await query({
+    const result = await queryWith(cliDeps(args), {
       ...sharedOptions,
       query: mode.query,
     });

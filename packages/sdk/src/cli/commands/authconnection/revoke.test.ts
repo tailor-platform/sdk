@@ -1,16 +1,12 @@
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
 import { revokeAuthConnectionCommand } from "./revoke";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
 
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
@@ -24,16 +20,16 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 
 function mockContextClient() {
   const client = mockOperatorClient({ revokeAuthConnection: {} });
-  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
-  return client;
+  const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  return { client, deps };
 }
 
 describe("authconnection revoke command", () => {
   test("fails without revoking when the entered name does not match", async () => {
-    const client = mockContextClient();
+    const { client, deps } = mockContextClient();
     vi.mocked(prompt.text).mockResolvedValue("other");
 
-    const result = await runCommand(revokeAuthConnectionCommand, ["--name", "google"]);
+    const result = await runCommand(revokeAuthConnectionCommand, ["--name", "google"], { deps });
 
     expect(prompt.text).toHaveBeenCalledWith({
       message: 'Enter the connection name to confirm revocation ("google"):',
@@ -45,10 +41,10 @@ describe("authconnection revoke command", () => {
   });
 
   test("revokes when the entered name matches", async () => {
-    const client = mockContextClient();
+    const { client, deps } = mockContextClient();
     vi.mocked(prompt.text).mockResolvedValue("google");
 
-    const result = await runCommand(revokeAuthConnectionCommand, ["--name", "google"]);
+    const result = await runCommand(revokeAuthConnectionCommand, ["--name", "google"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.revokeAuthConnection).toHaveBeenCalledWith({
@@ -58,11 +54,13 @@ describe("authconnection revoke command", () => {
   });
 
   test("prints the revoked connection under JSON output", async () => {
-    mockContextClient();
+    const { deps } = mockContextClient();
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(revokeAuthConnectionCommand, ["--name", "google", "--yes"]);
+    const result = await runCommand(revokeAuthConnectionCommand, ["--name", "google", "--yes"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({

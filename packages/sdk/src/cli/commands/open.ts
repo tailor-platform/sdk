@@ -5,7 +5,8 @@ import { appArg, deploymentArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { configApplications, selectApplication } from "#/cli/config/config-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/platform/context";
+import { loadConsoleBaseUrl } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 
 export const openCommand = defineAppCommand({
@@ -16,7 +17,7 @@ export const openCommand = defineAppCommand({
     ...appArg("the application list of the workspace"),
   }),
   run: async (args) => {
-    const workspaceId = await loadWorkspaceId({
+    const workspaceId = await cliDeps(args).loadWorkspaceId({
       workspaceId: args["workspace-id"],
       profile: args.profile,
     });

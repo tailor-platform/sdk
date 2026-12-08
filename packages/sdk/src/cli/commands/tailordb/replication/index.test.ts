@@ -10,6 +10,8 @@ import {
   TailorDBReplicationTableStatus_State as TableState,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { type OperatorClient } from "#/cli/platform/client";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -18,14 +20,6 @@ import { listCommand } from "./list";
 import { repairCommand } from "./repair";
 import { statusCommand } from "./status";
 
-const mocks = vi.hoisted(() => ({ client: undefined as unknown }));
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(async () => ({
-    client: mocks.client,
-    workspaceId: "workspace-id",
-  })),
-}));
 vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("#/cli/ui/prompt", () => ({ prompt: { confirm: vi.fn() } }));
 
@@ -34,9 +28,13 @@ beforeEach(() => {
   vi.mocked(prompt.confirm).mockReset();
 });
 
+function workspaceDeps(client: OperatorClient) {
+  return fakeCliDeps({ client, workspaceId: "workspace-id" });
+}
+
 describe("tailordb replication list", () => {
   test("lists each replication with its source and destination", async () => {
-    mocks.client = mockOperatorClient({
+    const client = mockOperatorClient({
       listTailorDBReplications: {
         replications: [
           create(TailorDBReplicationSchema, {
@@ -58,7 +56,7 @@ describe("tailordb replication list", () => {
     });
     const out = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps: workspaceDeps(client) });
 
     expect(result.success).toBe(true);
     expect(out).toHaveBeenCalledWith([
@@ -84,7 +82,7 @@ describe("tailordb replication list", () => {
 
 describe("tailordb replication destination list", () => {
   test("lists each destination with its state and service account", async () => {
-    mocks.client = mockOperatorClient({
+    const client = mockOperatorClient({
       listTailorDBReplicationDestinations: {
         destinations: [
           create(TailorDBReplicationDestinationSchema, {
@@ -109,7 +107,7 @@ describe("tailordb replication destination list", () => {
     });
     const out = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    const result = await runCommand(destinationListCommand, []);
+    const result = await runCommand(destinationListCommand, [], { deps: workspaceDeps(client) });
 
     expect(result.success).toBe(true);
     expect(out).toHaveBeenCalledWith([
@@ -127,7 +125,7 @@ describe("tailordb replication destination list", () => {
 
 describe("tailordb replication status", () => {
   test("lists the state of each table", async () => {
-    mocks.client = mockOperatorClient({
+    const client = mockOperatorClient({
       getTailorDBReplicationStatus: create(GetTailorDBReplicationStatusResponseSchema, {
         tables: [
           {
@@ -147,7 +145,7 @@ describe("tailordb replication status", () => {
     });
     const out = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    const result = await runCommand(statusCommand, ["analytics"]);
+    const result = await runCommand(statusCommand, ["analytics"], { deps: workspaceDeps(client) });
 
     expect(result.success).toBe(true);
     expect(out).toHaveBeenCalledWith([
@@ -169,13 +167,13 @@ describe("tailordb replication status", () => {
   });
 
   test("reports a replication the workspace does not have", async () => {
-    mocks.client = mockOperatorClient({
+    const client = mockOperatorClient({
       getTailorDBReplicationStatus: () => {
         throw new ConnectError("not found", Code.NotFound);
       },
     });
 
-    const result = await runCommand(statusCommand, ["missing"]);
+    const result = await runCommand(statusCommand, ["missing"], { deps: workspaceDeps(client) });
 
     expect(result.success).toBe(false);
     expect(result.success ? undefined : result.error).toMatchObject({
@@ -187,10 +185,9 @@ describe("tailordb replication status", () => {
 describe("tailordb replication repair", () => {
   test("repairs the tables in ERROR without asking", async () => {
     const client = mockOperatorClient({ repairTailorDBReplication: { typeNames: ["Order"] } });
-    mocks.client = client;
     const success = vi.spyOn(logger, "success").mockImplementation(() => {});
 
-    const result = await runCommand(repairCommand, ["analytics"]);
+    const result = await runCommand(repairCommand, ["analytics"], { deps: workspaceDeps(client) });
 
     expect(result.success).toBe(true);
     expect(prompt.confirm).not.toHaveBeenCalled();
@@ -204,17 +201,14 @@ describe("tailordb replication repair", () => {
     const client = mockOperatorClient({
       repairTailorDBReplication: { typeNames: ["User", "Order"] },
     });
-    mocks.client = client;
     vi.mocked(prompt.confirm).mockResolvedValue(true);
     vi.spyOn(logger, "success").mockImplementation(() => {});
 
-    const result = await runCommand(repairCommand, [
-      "analytics",
-      "--type",
-      "User",
-      "--type",
-      "Order",
-    ]);
+    const result = await runCommand(
+      repairCommand,
+      ["analytics", "--type", "User", "--type", "Order"],
+      { deps: workspaceDeps(client) },
+    );
 
     expect(result.success).toBe(true);
     expect(prompt.confirm).toHaveBeenCalledOnce();
@@ -225,10 +219,11 @@ describe("tailordb replication repair", () => {
 
   test("stops when the confirmation is declined", async () => {
     const client = mockOperatorClient({ repairTailorDBReplication: { typeNames: [] } });
-    mocks.client = client;
     vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-    const result = await runCommand(repairCommand, ["analytics", "--type", "User"]);
+    const result = await runCommand(repairCommand, ["analytics", "--type", "User"], {
+      deps: workspaceDeps(client),
+    });
 
     expect(result.success).toBe(false);
     expect(result.success ? undefined : result.error).toMatchObject({
@@ -238,20 +233,22 @@ describe("tailordb replication repair", () => {
   });
 
   test("skips the confirmation with --yes", async () => {
-    mocks.client = mockOperatorClient({ repairTailorDBReplication: { typeNames: ["User"] } });
+    const client = mockOperatorClient({ repairTailorDBReplication: { typeNames: ["User"] } });
     vi.spyOn(logger, "success").mockImplementation(() => {});
 
-    const result = await runCommand(repairCommand, ["analytics", "--type", "User", "--yes"]);
+    const result = await runCommand(repairCommand, ["analytics", "--type", "User", "--yes"], {
+      deps: workspaceDeps(client),
+    });
 
     expect(result.success).toBe(true);
     expect(prompt.confirm).not.toHaveBeenCalled();
   });
 
   test("says no table was queued and points at status when none is returned", async () => {
-    mocks.client = mockOperatorClient({ repairTailorDBReplication: { typeNames: [] } });
+    const client = mockOperatorClient({ repairTailorDBReplication: { typeNames: [] } });
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-    const result = await runCommand(repairCommand, ["analytics"]);
+    const result = await runCommand(repairCommand, ["analytics"], { deps: workspaceDeps(client) });
 
     expect(result.success).toBe(true);
     expect(info).toHaveBeenCalledWith(expect.stringContaining("was queued by this call"));
@@ -261,10 +258,12 @@ describe("tailordb replication repair", () => {
   });
 
   test("points at status in the workspace and profile of the run", async () => {
-    mocks.client = mockOperatorClient({ repairTailorDBReplication: { typeNames: [] } });
+    const client = mockOperatorClient({ repairTailorDBReplication: { typeNames: [] } });
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-    await runCommand(repairCommand, ["analytics", "--profile", "staging"]);
+    await runCommand(repairCommand, ["analytics", "--profile", "staging"], {
+      deps: workspaceDeps(client),
+    });
 
     expect(info).toHaveBeenCalledWith(
       expect.stringContaining(

@@ -1,16 +1,12 @@
 import { runCommand } from "@politty/zod";
 import { WorkspacePlatformUserRole } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 import { describe, expect, test, vi } from "vitest";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { inviteCommand } from "./invite";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
 
 vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
@@ -19,7 +15,7 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 describe("workspace user invite", () => {
   test("sends the role and prints the user, role, and workspace under JSON output", async () => {
     const client = mockOperatorClient({ inviteWorkspacePlatformUser: {} });
-    vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({
+    const deps = fakeCliDeps({
       client,
       workspaceId: "workspace-1",
     });
@@ -27,12 +23,11 @@ describe("workspace user invite", () => {
     using _logger = silenceLogger("success");
     using stdout = captureStdout();
 
-    const result = await runCommand(inviteCommand, [
-      "--email",
-      "user@example.com",
-      "--role",
-      "editor",
-    ]);
+    const result = await runCommand(
+      inviteCommand,
+      ["--email", "user@example.com", "--role", "editor"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.inviteWorkspacePlatformUser).toHaveBeenCalledWith({

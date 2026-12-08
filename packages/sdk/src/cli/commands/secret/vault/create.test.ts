@@ -1,15 +1,11 @@
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { createCommand } from "./create";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
 
 vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
@@ -20,7 +16,7 @@ describe("secret vault create", () => {
     ["positionally", ["api-keys"]],
     ["by option name", ["--name", "api-keys"]],
   ])("prints the created vault under JSON output when named %s", async (_, argv) => {
-    vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({
+    const deps = fakeCliDeps({
       client: mockOperatorClient({ createSecretManagerVault: {} }),
       workspaceId: "workspace-1",
     });
@@ -28,7 +24,7 @@ describe("secret vault create", () => {
     using _logger = silenceLogger("success");
     using stdout = captureStdout();
 
-    const result = await runCommand(createCommand, argv);
+    const result = await runCommand(createCommand, argv, { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({

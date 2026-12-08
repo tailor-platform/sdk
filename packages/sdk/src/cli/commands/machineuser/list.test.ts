@@ -4,15 +4,11 @@ import { runCommand } from "@politty/zod";
 import { MachineUserSummarySchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { aroundEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { listCommand, listMachineUsers, type MachineUserInfo } from "./list";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
+import { listCommand, listMachineUsersWith, type MachineUserInfo } from "./list";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -30,6 +26,8 @@ const machineUser = create(MachineUserSummarySchema, {
 });
 
 describe("machineuser list", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
@@ -37,7 +35,7 @@ describe("machineuser list", () => {
       plugins: [],
     });
 
-    vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({
+    deps = fakeCliDeps({
       workspaceId: "workspace-1",
       client: mockOperatorClient({
         getApplication: { application: { authNamespace: "auth-ns" } },
@@ -49,7 +47,7 @@ describe("machineuser list", () => {
   });
 
   test("maps the machine user id returned by the platform", async () => {
-    const machineUsers = await listMachineUsers();
+    const machineUsers = await listMachineUsersWith(deps);
 
     expect(machineUsers).toEqual([
       {
@@ -68,7 +66,7 @@ describe("machineuser list", () => {
     using stdout = captureStdout();
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual([
@@ -80,7 +78,7 @@ describe("machineuser list", () => {
     using stdout = captureStdout();
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(stdout.output).not.toContain("clientSecret");
@@ -92,7 +90,7 @@ describe("machineuser list", () => {
   });
 
   test("never sets clientSecret on the listed machine users", async () => {
-    const machineUsers = await listMachineUsers();
+    const machineUsers = await listMachineUsersWith(deps);
 
     expect(machineUsers[0]).not.toHaveProperty("clientSecret");
   });
@@ -104,7 +102,7 @@ describe("machineuser list", () => {
       return true;
     });
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(output).toMatch(/│\s+id\s+│/);
@@ -119,7 +117,7 @@ describe("machineuser list", () => {
       return true;
     });
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(output).not.toContain("createdAt");

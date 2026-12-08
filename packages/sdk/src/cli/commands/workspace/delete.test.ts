@@ -2,20 +2,15 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
-import { initOperatorClient } from "#/cli/platform/client";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
 import { deleteCommand, deleteWorkspace } from "./delete";
 import type * as LoggerModule from "#/cli/ui/logger";
 
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-}));
-
 vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
   readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
   writePlatformConfig: vi.fn(),
 }));
@@ -60,16 +55,15 @@ function stubClient() {
     },
     deleteWorkspace: {},
   });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
-  return client;
+  return { client, deps: fakeCliDeps({ client }) };
 }
 
 describe("workspace delete command", () => {
   test("accepts the bare workspace name when the prompt shows the folder-qualified name", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     vi.mocked(prompt.text).mockResolvedValue("sample-space");
 
-    await runCommand(deleteCommand, ["--workspace-id", workspaceId]);
+    await runCommand(deleteCommand, ["--workspace-id", workspaceId], { deps });
 
     expect(prompt.text).toHaveBeenCalledWith({
       message: "Enter the workspace name to confirm deletion (dev/sample-space):",
@@ -82,19 +76,19 @@ describe("workspace delete command", () => {
   });
 
   test("accepts the folder-qualified workspace name", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     vi.mocked(prompt.text).mockResolvedValue("dev/sample-space");
 
-    await runCommand(deleteCommand, ["--workspace-id", workspaceId]);
+    await runCommand(deleteCommand, ["--workspace-id", workspaceId], { deps });
 
     expect(client.deleteWorkspace).toHaveBeenCalledWith({ workspaceId });
   });
 
   test("fails without deleting when the entered name does not match", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     vi.mocked(prompt.text).mockResolvedValue("other-space");
 
-    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId]);
+    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "WORKSPACE_DELETION_CANCELLED" });
@@ -102,28 +96,28 @@ describe("workspace delete command", () => {
   });
 
   test("reports not found when the workspace lookup returns NotFound", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     client.getWorkspace.mockRejectedValue(new ConnectError("missing", Code.NotFound));
 
-    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId]);
+    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId], { deps });
 
     expect(result.error?.message).toBe(`Workspace "${workspaceId}" not found.`);
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
   });
 
   test("propagates lookup failures other than NotFound", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     const failure = new ConnectError("backend unavailable", Code.Unavailable);
     client.getWorkspace.mockRejectedValue(failure);
 
-    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId]);
+    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId], { deps });
 
     expect(result.error).toBe(failure);
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
   });
 
   test("removes the local profile when the delete call fails", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     vi.mocked(prompt.text).mockResolvedValue("sample-space");
     client.deleteWorkspace.mockRejectedValue(new Error("transport timeout"));
     vi.mocked(readPlatformConfig).mockResolvedValue({
@@ -133,7 +127,7 @@ describe("workspace delete command", () => {
       },
     } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
 
-    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId]);
+    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId], { deps });
 
     expect(result.success).toBe(false);
     expect(writePlatformConfig).toHaveBeenCalledWith({
@@ -142,13 +136,15 @@ describe("workspace delete command", () => {
   });
 
   test("prints the deleted workspace and its removed profiles under JSON output", async () => {
-    stubClient();
+    const { deps } = stubClient();
     vi.mocked(readPlatformConfig).mockResolvedValue({
       profiles: { dev: { workspace_id: workspaceId }, other: { workspace_id: "other" } },
     } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
     using _json = jsonMode();
 
-    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId, "--yes"]);
+    const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId, "--yes"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(logger.out).toHaveBeenCalledWith({

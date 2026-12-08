@@ -1,32 +1,25 @@
 import { runCommand } from "@politty/zod";
 import { CustomDomainStatus } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
-import { describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
+import { describe, expect, test } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { domainListCommand } from "./list";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { CustomDomainSchema } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("mock-workspace-id"),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-}));
-
 function mockCustomDomains(customDomains: MessageInitShape<typeof CustomDomainSchema>[]) {
-  vi.mocked(initOperatorClient).mockResolvedValue(
-    mockOperatorClient({ listCustomDomains: { customDomains } }),
-  );
+  return fakeCliDeps({
+    client: mockOperatorClient({ listCustomDomains: { customDomains } }),
+    workspaceId: "mock-workspace-id",
+    accessToken: "mock-token",
+  });
 }
 
 describe("staticwebsite domain list", () => {
   test("prints formatted domains in JSON mode", async () => {
-    mockCustomDomains([
+    const deps = mockCustomDomains([
       {
         domain: "www.example.com",
         status: CustomDomainStatus.ACTIVE,
@@ -38,7 +31,7 @@ describe("staticwebsite domain list", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await runCommand(domainListCommand, ["my-site"]);
+    const result = await runCommand(domainListCommand, ["my-site"], { deps });
 
     expect(result.error).toBeUndefined();
     expect(JSON.parse(stdout.output)).toEqual([
@@ -52,12 +45,12 @@ describe("staticwebsite domain list", () => {
   });
 
   test("emits an empty array in JSON mode when no custom domains exist", async () => {
-    mockCustomDomains([]);
+    const deps = mockCustomDomains([]);
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await runCommand(domainListCommand, ["my-site"]);
+    const result = await runCommand(domainListCommand, ["my-site"], { deps });
 
     expect(result.error).toBeUndefined();
     expect(stdout.output).not.toBe("");
@@ -65,11 +58,11 @@ describe("staticwebsite domain list", () => {
   });
 
   test("prints no stdout output when empty outside JSON mode", async () => {
-    mockCustomDomains([]);
+    const deps = mockCustomDomains([]);
     using stdout = captureStdout();
     using _stderr = captureStderr();
 
-    const result = await runCommand(domainListCommand, ["my-site"]);
+    const result = await runCommand(domainListCommand, ["my-site"], { deps });
 
     expect(result.error).toBeUndefined();
     expect(stdout.output).toBe("");

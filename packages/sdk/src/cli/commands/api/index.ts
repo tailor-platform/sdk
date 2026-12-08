@@ -7,10 +7,10 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { idpConfigList } from "#/cli/config/idp-config";
 import { CLIError } from "#/cli/errors/errors";
-import { loadWorkspaceId } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
-import { apiCall } from "./api-call";
+import { apiCallWith } from "./api-call";
 import { inspectCommand } from "./inspect";
 import { listCommand } from "./list";
 import {
@@ -286,6 +286,7 @@ Use \`--field key=value\` (repeatable) to set request body fields without writin
       mutated = true;
     }
 
+    const deps = cliDeps(args);
     if (parsedBody && method) {
       // Converge any snake_case / JSON aliases to each field's localName first,
       // so the presence checks below operate in a single (camelCase) namespace.
@@ -297,7 +298,7 @@ Use \`--field key=value\` (repeatable) to set request body fields without writin
 
       if (fieldNames.includes("workspaceId") && !Object.hasOwn(parsedBody, "workspaceId")) {
         try {
-          parsedBody.workspaceId = await loadWorkspaceId({
+          parsedBody.workspaceId = await deps.loadWorkspaceId({
             workspaceId: args["workspace-id"],
             profile: args.profile,
           });
@@ -320,7 +321,7 @@ Use \`--field key=value\` (repeatable) to set request body fields without writin
       }
     }
 
-    const result = await apiCall({
+    const result = await apiCallWith(deps, {
       profile: args.profile,
       endpoint: args.endpoint,
       body: mutated && parsedBody ? JSON.stringify(parsedBody) : args.body,

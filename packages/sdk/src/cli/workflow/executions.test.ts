@@ -15,36 +15,23 @@ import {
   WorkflowExecutionSchema,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { executionsCommand } from "#/cli/commands/workflow/executions";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
-import { getWorkflowExecution, listWorkflowExecutions, printExecutionWithLogs } from "./executions";
+import {
+  getWorkflowExecutionWith,
+  listWorkflowExecutionsWith,
+  printExecutionWithLogs,
+} from "./executions";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   WorkflowJobExecutionSchema,
   WorkflowSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-aroundEach(async (runTest) => {
-  vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-  vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
-  await runTest();
-});
 
 function execution(
   status: WorkflowExecution_Status,
@@ -69,15 +56,16 @@ const runningJob = {
 
 describe("getWorkflowExecution", () => {
   test("returns wait diagnostics when waiting times out", async () => {
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
         getWorkflowExecution: {
           execution: execution(WorkflowExecution_Status.PENDING),
         },
       }),
-    );
+      workspaceId: "workspace-1",
+    });
 
-    const { wait } = await getWorkflowExecution({
+    const { wait } = await getWorkflowExecutionWith(deps, {
       executionId: "execution-1",
       interval: 1,
       timeout: 5,
@@ -122,9 +110,9 @@ describe("getWorkflowExecution", () => {
         }),
       },
     });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
 
-    const { execution: detail } = await getWorkflowExecution({
+    const { execution: detail } = await getWorkflowExecutionWith(deps, {
       executionId: "execution-1",
       logs: true,
     });
@@ -158,8 +146,8 @@ describe("getWorkflowExecution", () => {
   });
 
   test("omits log entries when the function execution has none", async () => {
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
         getWorkflowExecution: {
           execution: execution(WorkflowExecution_Status.SUCCESS, [runningJob]),
         },
@@ -171,9 +159,10 @@ describe("getWorkflowExecution", () => {
           }),
         },
       }),
-    );
+      workspaceId: "workspace-1",
+    });
 
-    const { execution: detail } = await getWorkflowExecution({
+    const { execution: detail } = await getWorkflowExecutionWith(deps, {
       executionId: "execution-1",
       logs: true,
     });
@@ -184,16 +173,17 @@ describe("getWorkflowExecution", () => {
 
   test("keeps the job info quietly when the function execution is not found", async () => {
     using stderr = captureStderr();
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
         getWorkflowExecution: {
           execution: execution(WorkflowExecution_Status.RUNNING, [runningJob]),
         },
         getFunctionExecution: () => Promise.reject(new ConnectError("gone", Code.NotFound)),
       }),
-    );
+      workspaceId: "workspace-1",
+    });
 
-    const { execution: detail } = await getWorkflowExecution({
+    const { execution: detail } = await getWorkflowExecutionWith(deps, {
       executionId: "execution-1",
       logs: true,
     });
@@ -207,16 +197,17 @@ describe("getWorkflowExecution", () => {
 
   test("warns and keeps the job info when the function execution lookup fails otherwise", async () => {
     using stderr = captureStderr();
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
         getWorkflowExecution: {
           execution: execution(WorkflowExecution_Status.RUNNING, [runningJob]),
         },
         getFunctionExecution: () => Promise.reject(new ConnectError("try later", Code.Unavailable)),
       }),
-    );
+      workspaceId: "workspace-1",
+    });
 
-    const { execution: detail } = await getWorkflowExecution({
+    const { execution: detail } = await getWorkflowExecutionWith(deps, {
       executionId: "execution-1",
       logs: true,
     });
@@ -378,8 +369,7 @@ function mockWorkflowClient(
       };
     },
   });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
-  return client;
+  return { client, deps: fakeCliDeps({ client, workspaceId: "workspace-1" }) };
 }
 
 // Each list is in creation order, oldest first.
@@ -398,9 +388,12 @@ const executionsByWorkflow = {
 
 describe("listWorkflowExecutions", () => {
   test("lists the executions of every workflow when no workflow is given", async () => {
-    const { listWorkflowExecutions: listRequest } = mockWorkflowClient(executionsByWorkflow);
+    const {
+      client: { listWorkflowExecutions: listRequest },
+      deps,
+    } = mockWorkflowClient(executionsByWorkflow);
 
-    const executions = await listWorkflowExecutions();
+    const executions = await listWorkflowExecutionsWith(deps);
 
     expect(executions.map((e) => e.id)).toEqual(["a3", "b2", "a2", "a1", "b1"]);
     expect(new Set(listRequest.mock.calls.map(([request]) => request.workflowName))).toEqual(
@@ -409,9 +402,12 @@ describe("listWorkflowExecutions", () => {
   });
 
   test("cuts the merged executions at the limit", async () => {
-    const { listWorkflowExecutions: listRequest } = mockWorkflowClient(executionsByWorkflow);
+    const {
+      client: { listWorkflowExecutions: listRequest },
+      deps,
+    } = mockWorkflowClient(executionsByWorkflow);
 
-    const executions = await listWorkflowExecutions({ limit: 2 });
+    const executions = await listWorkflowExecutionsWith(deps, { limit: 2 });
 
     expect(executions.map((e) => e.id)).toEqual(["a3", "b2"]);
     for (const [request] of listRequest.mock.calls) {
@@ -458,17 +454,20 @@ describe("listWorkflowExecutions", () => {
       expected: ["c1", "a-canceled", "a-early"],
     },
   ])("lists $name with asc order", async ({ workflows, limit, expected }) => {
-    mockWorkflowClient(workflows);
+    const { deps } = mockWorkflowClient(workflows);
 
-    const executions = await listWorkflowExecutions({ order: "asc", limit });
+    const executions = await listWorkflowExecutionsWith(deps, { order: "asc", limit });
 
     expect(executions.map((e) => e.id)).toEqual(expected);
   });
 
   test("sends the status filter with each workflow's request", async () => {
-    const { listWorkflowExecutions: listRequest } = mockWorkflowClient(executionsByWorkflow);
+    const {
+      client: { listWorkflowExecutions: listRequest },
+      deps,
+    } = mockWorkflowClient(executionsByWorkflow);
 
-    await listWorkflowExecutions({ status: "RUNNING" });
+    await listWorkflowExecutionsWith(deps, { status: "RUNNING" });
 
     expect(listRequest).toHaveBeenCalledTimes(3);
     for (const [request] of listRequest.mock.calls) {
@@ -480,30 +479,32 @@ describe("listWorkflowExecutions", () => {
   });
 
   test("skips a workflow that is deleted while listing", async () => {
-    mockWorkflowClient({
+    const { deps } = mockWorkflowClient({
       ...executionsByWorkflow,
       "wf-gone": new ConnectError("workflow 'wf-gone' not found", Code.NotFound),
     });
 
-    const executions = await listWorkflowExecutions();
+    const executions = await listWorkflowExecutionsWith(deps);
 
     expect(executions.map((e) => e.id)).toEqual(["a3", "b2", "a2", "a1", "b1"]);
   });
 
   test("fails when a workflow's executions cannot be listed", async () => {
-    mockWorkflowClient({
+    const { deps } = mockWorkflowClient({
       ...executionsByWorkflow,
       "wf-b": new ConnectError("try later", Code.Unavailable),
     });
 
-    await expect(listWorkflowExecutions()).rejects.toThrow("try later");
+    await expect(listWorkflowExecutionsWith(deps)).rejects.toThrow("try later");
   });
 
   test("queries only the given workflow", async () => {
-    const { listWorkflows, listWorkflowExecutions: listRequest } =
-      mockWorkflowClient(executionsByWorkflow);
+    const {
+      client: { listWorkflows, listWorkflowExecutions: listRequest },
+      deps,
+    } = mockWorkflowClient(executionsByWorkflow);
 
-    const executions = await listWorkflowExecutions({ workflow: { name: "wf-a" } });
+    const executions = await listWorkflowExecutionsWith(deps, { workflow: { name: "wf-a" } });
 
     expect(executions.map((e) => e.id)).toEqual(["a3", "a2", "a1"]);
     expect(listWorkflows).not.toHaveBeenCalled();
@@ -513,11 +514,11 @@ describe("listWorkflowExecutions", () => {
 
 describe("executionsCommand", () => {
   test("lists the executions of every workflow without --workflow-name", async () => {
-    mockWorkflowClient(executionsByWorkflow);
+    const { deps } = mockWorkflowClient(executionsByWorkflow);
     using stdout = captureStdout();
     using _json = jsonMode();
 
-    const result = await runCommand(executionsCommand, []);
+    const result = await runCommand(executionsCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect((JSON.parse(stdout.output) as { id: string }[]).map((e) => e.id)).toEqual([

@@ -24,6 +24,7 @@ import {
 } from "#/cli/deploy/tailordb/migration-validation";
 import { serializeError, type errorToJson } from "#/cli/errors/error-json";
 import { CLIError, errorSummary, isCLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import {
@@ -636,10 +637,12 @@ function buildValidationReports(
 
 /**
  * Run all migration validation checks and collect per-namespace reports
+ * @param {CliDeps} deps - Platform access
  * @param {ValidateOptions} options - Command options
  * @returns {Promise<CollectedValidationReports>} Validation reports and any remote error
  */
 async function collectValidationReports(
+  deps: CliDeps,
   options: ValidateOptions,
 ): Promise<CollectedValidationReports> {
   const loaded = await loadConfigFile(options.configPath);
@@ -732,7 +735,7 @@ async function collectValidationReports(
   let client: OperatorClient;
   const remoteStates = new Map<string, RemoteMigrationState>();
   try {
-    const context = await loadOperatorWorkspaceContext({
+    const context = await loadOperatorWorkspaceContext(deps, {
       profile: options.profile,
       workspaceId: options.workspaceId,
     });
@@ -976,12 +979,13 @@ function printResolutionHints(
 
 /**
  * Validate migration files and schema state without deploying
+ * @param {CliDeps} deps - Platform access
  * @param {ValidateOptions} options - Command options
  */
-async function validate(options: ValidateOptions): Promise<void> {
+async function validate(deps: CliDeps, options: ValidateOptions): Promise<void> {
   logBetaWarning("tailordb migration");
 
-  const collected = await collectValidationReports(options);
+  const collected = await collectValidationReports(deps, options);
   const { reports } = collected;
   const invalidCount = reports.filter((r) => !r.valid).length;
   const commandContext = migrationCommandContext({
@@ -1045,7 +1049,7 @@ export const validateCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    await validate({
+    await validate(cliDeps(args), {
       configPath: args.config,
       namespace: args.namespace,
       workspaceId: args["workspace-id"],

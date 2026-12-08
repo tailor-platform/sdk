@@ -5,7 +5,6 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { initOperatorClient } from "#/cli/platform/client";
 import {
   parsedType,
   snapshotType,
@@ -14,6 +13,7 @@ import {
   writeRebaselineMarker,
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
@@ -44,16 +44,6 @@ const client = mockOperatorClient({
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
 }));
 
 vi.mock("#/cli/args/readonly-guard", () => ({
@@ -114,6 +104,8 @@ function mockConfig(namespaces: string[] = ["tailordb"]): void {
 }
 
 describe("tailordb migration sync", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using tmp = tempDir("tailordb-migration-sync-test-");
@@ -151,7 +143,11 @@ describe("tailordb migration sync", () => {
       },
     });
     client.setMetadata.mockResolvedValue({});
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps = fakeCliDeps({
+      client,
+      workspaceId: "12345678-1234-4abc-8def-123456789012",
+      accessToken: "mock-token",
+    });
 
     await runTest();
 
@@ -170,10 +166,10 @@ describe("tailordb migration sync", () => {
   });
 
   test("applies creates/updates/deletes for the target snapshot and sets the label", async () => {
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
-    expect(initOperatorClient).toHaveBeenCalledWith("mock-token", undefined, {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("mock-token", undefined, {
       createsPlannedResources: true,
     });
     // Snapshot at 0001 contains User (existing → update) and Post (new → create);
@@ -216,7 +212,7 @@ describe("tailordb migration sync", () => {
       return {};
     });
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(labels).toEqual({ "sdk-migration": "m0001", "sdk-name": "my-app" });
@@ -227,7 +223,7 @@ describe("tailordb migration sync", () => {
       metadata: { labels: { "sdk-migration": "m0001", "sdk-migration-in-progress": "m0002" } },
     });
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/partially applied/);
@@ -241,7 +237,7 @@ describe("tailordb migration sync", () => {
       metadata: { labels: { "sdk-migration": "m0002", "sdk-migration-history": "hother" } },
     });
 
-    const result = await runCommand(syncCommand, ["1"]);
+    const result = await runCommand(syncCommand, ["1"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -260,7 +256,7 @@ describe("tailordb migration sync", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({
@@ -312,7 +308,7 @@ describe("tailordb migration sync", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(syncCommand, ["0", "--yes"]);
+    const result = await runCommand(syncCommand, ["0", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({
@@ -332,7 +328,7 @@ describe("tailordb migration sync", () => {
     writeRebaselineMarker(state.migrationsDir, "hcurrent");
     client.getMetadata.mockResolvedValue({ metadata: { labels: { "sdk-name": "my-app" } } });
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
@@ -353,7 +349,7 @@ describe("tailordb migration sync", () => {
       metadata: { labels: { "sdk-migration": "m0002", "sdk-migration-history": "hcurrent" } },
     });
 
-    const result = await runCommand(syncCommand, ["1"]);
+    const result = await runCommand(syncCommand, ["1"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.createTailorDBType).toHaveBeenCalledTimes(1);
@@ -377,7 +373,7 @@ describe("tailordb migration sync", () => {
     });
     using stderr = captureStderr();
 
-    const result = await runCommand(syncCommand, ["1", "--force"]);
+    const result = await runCommand(syncCommand, ["1", "--force"], { deps });
 
     expect(result.success).toBe(true);
     expect(stderr.output).toContain(
@@ -409,7 +405,7 @@ describe("tailordb migration sync", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     // User's permission exists in the snapshot but not remotely → created.
@@ -424,7 +420,7 @@ describe("tailordb migration sync", () => {
   });
 
   test("accepts 4-digit migration numbers", async () => {
-    const result = await runCommand(syncCommand, ["0001", "--yes"]);
+    const result = await runCommand(syncCommand, ["0001", "--yes"], { deps });
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -436,7 +432,7 @@ describe("tailordb migration sync", () => {
   test("still sets the label when namespace metadata does not exist yet", async () => {
     client.getMetadata.mockRejectedValue(new ConnectError("metadata not found", Code.NotFound));
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
@@ -451,7 +447,7 @@ describe("tailordb migration sync", () => {
       new ConnectError("namespace not found", Code.NotFound),
     );
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/has not been deployed yet/);
@@ -462,7 +458,7 @@ describe("tailordb migration sync", () => {
   test("aborts before mutating when reading metadata fails with a non-NotFound error", async () => {
     client.getMetadata.mockRejectedValue(new ConnectError("unavailable", Code.Unavailable));
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(client.createTailorDBType).not.toHaveBeenCalled();
@@ -475,7 +471,7 @@ describe("tailordb migration sync", () => {
     state.pluginExecutorFiles = ["/tmp/plugin-executor.ts"];
     state.pluginExecutors = { onUser: { trigger: { kind: "tailordb", tableName: "User" } } };
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.updateTailorDBType.mock.calls[0]![0]).toMatchObject({
@@ -486,7 +482,7 @@ describe("tailordb migration sync", () => {
   test("enables publishRecordEvents for tables used by executor record triggers", async () => {
     state.executors = { onUser: { trigger: { kind: "tailordb", tableName: "User" } } };
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.updateTailorDBType.mock.calls[0]![0]).toMatchObject({
@@ -506,7 +502,7 @@ describe("tailordb migration sync", () => {
       state.crmTypes = { User: parsedType("User") };
       state.executors = { onUser: { trigger: { kind: "tailordb", tableName: "User", namespace } } };
 
-      const result = await runCommand(syncCommand, ["1", "--yes"]);
+      const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(client.updateTailorDBType.mock.calls[0]![0]).toMatchObject({
@@ -520,7 +516,7 @@ describe("tailordb migration sync", () => {
       onUser: { disabled: true, trigger: { kind: "tailordb", tableName: "User" } },
     };
 
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.updateTailorDBType.mock.calls[0]![0]).toMatchObject({
@@ -529,14 +525,14 @@ describe("tailordb migration sync", () => {
   });
 
   test.each(["abc", "00", "01"])("rejects invalid migration number format %j", async (input) => {
-    const result = await runCommand(syncCommand, [input, "--yes"]);
+    const result = await runCommand(syncCommand, [input, "--yes"], { deps });
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Invalid migration number format/);
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
   test("accepts 0 for the baseline snapshot", async () => {
-    const result = await runCommand(syncCommand, ["0", "--yes"]);
+    const result = await runCommand(syncCommand, ["0", "--yes"], { deps });
     expect(result.success).toBe(true);
     expect(client.setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -548,7 +544,7 @@ describe("tailordb migration sync", () => {
   test("rejects when the migration directory has a gap", async () => {
     fs.rmSync(path.join(state.migrationsDir, "0001"), { recursive: true, force: true });
 
-    const result = await runCommand(syncCommand, ["2", "--yes"]);
+    const result = await runCommand(syncCommand, ["2", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Migration file validation failed/);
@@ -556,7 +552,7 @@ describe("tailordb migration sync", () => {
   });
 
   test("rejects a migration number beyond the working tree's latest", async () => {
-    const result = await runCommand(syncCommand, ["3", "--yes"]);
+    const result = await runCommand(syncCommand, ["3", "--yes"], { deps });
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/does not exist in working tree/);
     expect(client.setMetadata).not.toHaveBeenCalled();
@@ -564,13 +560,13 @@ describe("tailordb migration sync", () => {
 
   test("requires --namespace when multiple namespaces have migrations", async () => {
     mockConfig(["tailordb", "analyticsdb"]);
-    const result = await runCommand(syncCommand, ["1", "--yes"]);
+    const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/specify namespace with --namespace/);
   });
 
   test("rejects an unknown --namespace", async () => {
-    const result = await runCommand(syncCommand, ["1", "--yes", "--namespace", "nope"]);
+    const result = await runCommand(syncCommand, ["1", "--yes", "--namespace", "nope"], { deps });
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/not found or does not have migrations configured/);
   });
@@ -581,7 +577,9 @@ describe("tailordb migration sync", () => {
     state.localTypes = { User: parsedType("User") };
     using stderr = captureStderr();
 
-    const result = await runCommand(syncCommand, ["1", "--yes", "--config", "custom.config.ts"]);
+    const result = await runCommand(syncCommand, ["1", "--yes", "--config", "custom.config.ts"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/must reproduce the current local schema/);
@@ -598,14 +596,11 @@ describe("tailordb migration sync", () => {
   test("suggests the deploy of the pending migrations in the config, workspace, and profile of the run", async () => {
     using stderr = captureStderr();
 
-    await runCommand(syncCommand, [
-      "1",
-      "--yes",
-      "--config",
-      "custom.config.ts",
-      "--profile",
-      "staging",
-    ]);
+    await runCommand(
+      syncCommand,
+      ["1", "--yes", "--config", "custom.config.ts", "--profile", "staging"],
+      { deps },
+    );
 
     expect(stderr.output).toContain(
       "Run `tailor deploy --config=custom.config.ts --workspace-id=12345678-1234-4abc-8def-123456789012 --profile=staging` to apply migrations 0002–0002",
@@ -615,7 +610,7 @@ describe("tailordb migration sync", () => {
   test("applies the snapshot when the confirmation prompt is accepted", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(true);
 
-    const result = await runCommand(syncCommand, ["1"]);
+    const result = await runCommand(syncCommand, ["1"], { deps });
 
     expect(result.success).toBe(true);
     expect(prompt.confirm).toHaveBeenCalledWith(expect.objectContaining({ default: false }));
@@ -625,7 +620,7 @@ describe("tailordb migration sync", () => {
   test("fails without changes when the confirmation prompt is declined", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-    const result = await runCommand(syncCommand, ["1"]);
+    const result = await runCommand(syncCommand, ["1"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "MIGRATION_SYNC_CANCELLED" });

@@ -10,6 +10,7 @@ import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loade
 import { CLIError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
+import { type CliDeps } from "#/cli/platform/deps";
 import { resolveMachineUser } from "#/cli/platform/machine-user";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -50,10 +51,12 @@ export interface FunctionRunTargetOptions {
 /**
  * Check that the function file exists, load the config, resolve the workspace and the machine
  * user, check a scaffolded script's schema snapshot, and gather what a run of the function needs.
+ * @param deps - Platform access
  * @param options - Function file and the options that select the workspace and machine user
  * @returns What `prepareFunction` and `executeFunction` take
  */
 export async function resolveFunctionRunTarget(
+  deps: CliDeps,
   options: FunctionRunTargetOptions,
 ): Promise<FunctionRunTarget> {
   const filePath = path.resolve(options.file);
@@ -66,7 +69,7 @@ export async function resolveFunctionRunTarget(
   const { plugins } = loaded;
 
   // 3. Resolve workspace and machine user info (needed before bundling)
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });

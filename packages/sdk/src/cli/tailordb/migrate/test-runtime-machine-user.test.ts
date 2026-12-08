@@ -5,7 +5,7 @@ import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { runMigrationTest } from "#/cli/commands/tailordb/migrate/test";
-import { initOperatorClient } from "#/cli/platform/client";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import {
@@ -17,16 +17,9 @@ import {
 import { createMigrationTestDependencies } from "./test-runtime";
 import type { MigrationTestOptions } from "./test-types";
 
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
 vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
-  loadAccessToken: vi.fn().mockResolvedValue("test-token"),
   loadPlatformClientConfig: vi.fn().mockResolvedValue({}),
-  loadWorkspaceId: vi.fn().mockResolvedValue("source"),
 }));
 
 interface FixtureOptions {
@@ -114,12 +107,13 @@ function fixture(directory: string, options: FixtureOptions = {}) {
       },
     },
   });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
   return {
     client,
     configPath,
     assertionPath,
-    dependencies: createMigrationTestDependencies(),
+    dependencies: createMigrationTestDependencies(
+      fakeCliDeps({ client, workspaceId: "source", accessToken: "test-token" }),
+    ),
     options: { configPath, workspaceId: "source", data: "seed" } satisfies MigrationTestOptions,
   };
 }

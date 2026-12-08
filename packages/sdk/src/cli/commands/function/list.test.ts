@@ -1,26 +1,11 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { aroundEach, describe, expect, test } from "vitest";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { listFunctionRegistries } from "./list";
-import type * as ClientModule from "#/cli/platform/client";
+import { listFunctionRegistriesWith } from "./list";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionRegistrySchema } from "@tailor-platform/tailor-proto/function_registry_pb";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", async () => {
-  const actual = await vi.importActual<typeof ClientModule>("#/cli/platform/client");
-  return {
-    ...actual,
-    initOperatorClient: vi.fn(),
-  };
-});
 
 function fakeRegistry(name: string): MessageInitShape<typeof FunctionRegistrySchema> {
   return {
@@ -37,12 +22,11 @@ function createClient() {
 
 describe("listFunctionRegistries", () => {
   let client: ReturnType<typeof createClient>;
+  let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
     client = createClient();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
     await runTest();
   });
 
@@ -58,7 +42,7 @@ describe("listFunctionRegistries", () => {
         nextPageToken: "",
       });
 
-      await listFunctionRegistries({ order });
+      await listFunctionRegistriesWith(deps, { order });
 
       expect(client.listFunctionRegistries).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -84,7 +68,7 @@ describe("listFunctionRegistries", () => {
         nextPageToken: "tok2",
       });
 
-    const result = await listFunctionRegistries({ limit: 3 });
+    const result = await listFunctionRegistriesWith(deps, { limit: 3 });
 
     expect(result).toHaveLength(3);
     expect(result.map((r) => r.name)).toEqual(["a", "b", "c"]);
@@ -93,7 +77,7 @@ describe("listFunctionRegistries", () => {
   test("returns empty list when server raises ConnectError NotFound", async () => {
     client.listFunctionRegistries.mockRejectedValue(new ConnectError("missing", Code.NotFound));
 
-    const result = await listFunctionRegistries({});
+    const result = await listFunctionRegistriesWith(deps, {});
 
     expect(result).toEqual([]);
   });
@@ -101,6 +85,6 @@ describe("listFunctionRegistries", () => {
   test("propagates non-NotFound errors", async () => {
     client.listFunctionRegistries.mockRejectedValue(new ConnectError("boom", Code.Internal));
 
-    await expect(listFunctionRegistries({})).rejects.toThrow(ConnectError);
+    await expect(listFunctionRegistriesWith(deps, {})).rejects.toThrow(ConnectError);
   });
 });

@@ -20,8 +20,9 @@ import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migrat
 import { CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
 import { executeScript } from "#/cli/function/script-executor";
 import { bundleSeedScript } from "#/cli/generate/seed/bundler";
-import { getOrNull, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
+import { getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { loadPlatformClientConfig } from "#/cli/platform/context";
+import { type CliDeps } from "#/cli/platform/deps";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
@@ -834,7 +835,10 @@ async function assertSourceApplication(
   );
 }
 
-async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
+async function prepareMigrationTest(
+  deps: CliDeps,
+  options: MigrationTestOptions,
+): Promise<{
   state: RuntimeState;
   prepared: PreparedMigrationTest;
 }> {
@@ -868,10 +872,10 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
   }
 
   const inputs = loaded.application.tailorDBServices.map(toTailorDBDeployInput);
-  const accessToken = await loadAccessToken({ profile: options.profile });
+  const accessToken = await deps.loadAccessToken({ profile: options.profile });
   const platformConfig = await loadPlatformClientConfig({ profile: options.profile });
-  const client = await initOperatorClient(accessToken, platformConfig);
-  const sourceWorkspaceId = await loadWorkspaceId({
+  const client = await deps.initOperatorClient(accessToken, platformConfig);
+  const sourceWorkspaceId = await deps.loadWorkspaceId({
     workspaceId: options.workspaceId,
     profile: options.profile,
   });
@@ -1045,13 +1049,14 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
 
 /**
  * Create the platform operations used by `tailordb migration test`.
+ * @param deps - Platform access
  * @returns Migration test dependencies backed by the Operator API
  */
-export function createMigrationTestDependencies(): MigrationTestDependencies {
+export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDependencies {
   let runtimeState: RuntimeState | undefined;
   return {
     prepare: async (options) => {
-      const { state, prepared } = await prepareMigrationTest(options);
+      const { state, prepared } = await prepareMigrationTest(deps, options);
       runtimeState = state;
       return prepared;
     },
@@ -1080,6 +1085,7 @@ export function createMigrationTestDependencies(): MigrationTestDependencies {
       const state = stateOrThrow(runtimeState);
       await deleteExistingUserProfileConfig(state, targetWorkspaceId);
       await deployMigrationTestBaseline(
+        deps,
         {
           configPath: state.loaded.config.path,
           profile: state.options.profile,
@@ -1188,6 +1194,7 @@ export function createMigrationTestDependencies(): MigrationTestDependencies {
     deployMigrations: async ({ prepared, targetWorkspaceId, machineUser }) => {
       const state = stateOrThrow(runtimeState);
       await deployMigrationTestTarget(
+        deps,
         {
           configPath: state.loaded.config.path,
           profile: state.options.profile,

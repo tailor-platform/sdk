@@ -1,8 +1,8 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchPaged, initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { fetchPaged } from "#/cli/platform/client";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { webhookCommand } from "./webhook";
@@ -10,19 +10,16 @@ import { executorCommand } from ".";
 
 vi.mock("#/cli/platform/client", () => ({
   fetchPaged: vi.fn(),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
 }));
 
 describe("executor list --json", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("12345678-1234-4abc-8def-123456789012");
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({}));
+    deps = fakeCliDeps({
+      client: mockOperatorClient({}),
+      workspaceId: "12345678-1234-4abc-8def-123456789012",
+    });
     vi.mocked(fetchPaged).mockResolvedValue([]);
     await runTest();
   });
@@ -37,7 +34,7 @@ describe("executor list --json", () => {
       using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
       using _json = jsonMode();
 
-      await runCommand(command, []);
+      await runCommand(command, [], { deps });
 
       expect(stdout.output).not.toBe("");
       expect(JSON.parse(stdout.output)).toEqual([]);

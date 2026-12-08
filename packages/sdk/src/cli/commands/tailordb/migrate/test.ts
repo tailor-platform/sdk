@@ -11,6 +11,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import {
   assertCloneTargetRegion,
@@ -43,7 +44,7 @@ const DEFAULT_WORKSPACE_TTL = "24h";
  */
 export async function runMigrationTest(
   options: MigrationTestOptions,
-  dependencies: MigrationTestDependencies = createMigrationTestDependencies(),
+  dependencies: MigrationTestDependencies,
 ): Promise<MigrationTestResult> {
   if (options.targetWorkspaceId && !options.yes) {
     throw CLIError({
@@ -211,9 +212,9 @@ export async function runMigrationTest(
   };
 }
 
-async function migrationTest(options: MigrationTestOptions): Promise<void> {
+async function migrationTest(deps: CliDeps, options: MigrationTestOptions): Promise<void> {
   logBetaWarning("tailordb migration");
-  const result = await runMigrationTest(options);
+  const result = await runMigrationTest(options, createMigrationTestDependencies(deps));
   if (logger.jsonMode) {
     logger.out(result);
     return;
@@ -282,7 +283,7 @@ export const testCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    await migrationTest({
+    await migrationTest(cliDeps(args), {
       configPath: args.config,
       workspaceId: args["workspace-id"],
       profile: args.profile,

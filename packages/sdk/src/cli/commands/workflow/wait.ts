@@ -2,9 +2,14 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { parseDuration, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { workflowWaitControlArgs } from "#/cli/workflow/args";
-import { getWorkflowExecution, printExecutionWithLogs } from "#/cli/workflow/executions";
+import {
+  type getWorkflowExecution,
+  getWorkflowExecutionWith,
+  printExecutionWithLogs,
+} from "#/cli/workflow/executions";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecutionById,
@@ -26,7 +31,14 @@ export interface WorkflowWaitOutput extends WorkflowWaitResult {
 export async function waitWorkflowExecution(
   options: WaitWorkflowExecutionOptions,
 ): Promise<WorkflowWaitResult> {
-  return await waitForWorkflowExecutionById({
+  return await waitWorkflowExecutionWith(defaultCliDeps, options);
+}
+
+async function waitWorkflowExecutionWith(
+  deps: CliDeps,
+  options: WaitWorkflowExecutionOptions,
+): Promise<WorkflowWaitResult> {
+  return await waitForWorkflowExecutionById(deps, {
     ...options,
     showProgress: options.showProgress ?? !logger.jsonMode,
     trackJobs: options.trackJobs ?? true,
@@ -35,15 +47,17 @@ export async function waitWorkflowExecution(
 
 /**
  * Attach workflow job logs to a wait result when requested.
+ * @param deps - Platform access
  * @param result - Workflow wait result
  * @param options - Workflow wait options
  * @returns Workflow wait result with optional job details
  */
 async function addWorkflowLogsToWaitResult(
+  deps: CliDeps,
   result: WorkflowWaitResult,
   options: WaitWorkflowExecutionOptions,
 ): Promise<WorkflowWaitOutput> {
-  const { execution } = await getWorkflowExecution({
+  const { execution } = await getWorkflowExecutionWith(deps, {
     executionId: options.executionId,
     workspaceId: options.workspaceId,
     profile: options.profile,
@@ -83,7 +97,8 @@ export const waitCommand = defineAppCommand({
   }),
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
-    const result = await waitWorkflowExecution({
+    const deps = cliDeps(args);
+    const result = await waitWorkflowExecutionWith(deps, {
       executionId: args.executionId,
       workspaceId: args["workspace-id"],
       profile: args.profile,
@@ -94,7 +109,7 @@ export const waitCommand = defineAppCommand({
     });
 
     const output: WorkflowWaitOutput = args.logs
-      ? await addWorkflowLogsToWaitResult(result, {
+      ? await addWorkflowLogsToWaitResult(deps, result, {
           executionId: args.executionId,
           workspaceId: args["workspace-id"],
           profile: args.profile,

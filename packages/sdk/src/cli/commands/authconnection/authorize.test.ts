@@ -4,32 +4,16 @@ import * as net from "node:net";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { authorizeAuthConnectionCommand } from "./authorize";
-import type * as ClientModule from "#/cli/platform/client";
 
 const fetchMock = vi.fn();
 const openMock = vi.hoisted(() => vi.fn());
-const clientMocks = vi.hoisted(() => ({
-  initOperatorClient: vi.fn(),
-}));
 
 vi.mock("open", () => ({ default: openMock }));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof ClientModule>();
-  return {
-    ...actual,
-    initOperatorClient: clientMocks.initOperatorClient,
-  };
-});
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("access-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("workspace-id"),
-}));
 
 vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn().mockResolvedValue(undefined),
@@ -38,8 +22,11 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 const providerUrl = "https://idp.example.com";
 const discoveryUrl = `${providerUrl}/.well-known/openid-configuration`;
 
+let deps: FakeCliDeps;
+
 aroundEach(async (runTest) => {
   vi.stubGlobal("fetch", fetchMock);
+  deps = fakeCliDeps({ workspaceId: "workspace-id", accessToken: "access-token" });
   mockOAuth2Connection("");
 
   try {
@@ -86,7 +73,7 @@ function mockOAuth2Connection(authUrl = "https://idp.example.com/authorize") {
     },
     exchangeAuthConnectionAuthorizationCode: {},
   });
-  clientMocks.initOperatorClient.mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client;
 }
 
@@ -95,7 +82,9 @@ describe("authconnection authorize", () => {
     const fetchError = new TypeError("fetch failed");
     fetchMock.mockRejectedValue(fetchError);
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -131,7 +120,9 @@ describe("authconnection authorize", () => {
       });
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(registerSecretSpy).toHaveBeenCalledWith("test-authorization-code");
@@ -163,7 +154,9 @@ describe("authconnection authorize", () => {
       await pending;
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
     const response = await pending;
 
     expect(result.success).toBe(true);
@@ -183,7 +176,9 @@ describe("authconnection authorize", () => {
       return Object.assign(new EventEmitter(), { exitCode: 1 });
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
     const response = await pending;
 
     expect(result.success).toBe(false);
@@ -209,7 +204,9 @@ describe("authconnection authorize", () => {
       await pending;
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
     const response = await pending;
 
     expect(result.success).toBe(false);
@@ -231,16 +228,20 @@ describe("authconnection authorize", () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
 
     try {
-      const result = await runCommand(authorizeAuthConnectionCommand, [
-        "--name",
-        "my-connection",
-        "--port",
-        String(port),
-        "--profile",
-        "dev",
-        "--workspace-id",
-        "workspace-id",
-      ]);
+      const result = await runCommand(
+        authorizeAuthConnectionCommand,
+        [
+          "--name",
+          "my-connection",
+          "--port",
+          String(port),
+          "--profile",
+          "dev",
+          "--workspace-id",
+          "workspace-id",
+        ],
+        { deps },
+      );
 
       expect(result.success).toBe(false);
       expect(warn).toHaveBeenCalledWith(
@@ -268,16 +269,20 @@ describe("authconnection authorize", () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
 
     try {
-      const result = await runCommand(authorizeAuthConnectionCommand, [
-        "--name",
-        "my-connection",
-        "--port",
-        String(port),
-        "--profile",
-        "dev$1",
-        "--workspace-id",
-        "workspace-id",
-      ]);
+      const result = await runCommand(
+        authorizeAuthConnectionCommand,
+        [
+          "--name",
+          "my-connection",
+          "--port",
+          String(port),
+          "--profile",
+          "dev$1",
+          "--workspace-id",
+          "workspace-id",
+        ],
+        { deps },
+      );
 
       expect(result.success).toBe(false);
       expect(warn).toHaveBeenCalledWith(

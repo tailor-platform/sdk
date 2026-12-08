@@ -1,5 +1,5 @@
-import { initOperatorClient, type OperatorClientOptions } from "./client";
-import { loadAccessToken, loadWorkspaceId } from "./context";
+import type { OperatorClientOptions } from "./client";
+import type { CliDeps } from "./deps";
 
 type LoadOperatorWorkspaceContextOptions = {
   profile?: string | undefined;
@@ -7,10 +7,13 @@ type LoadOperatorWorkspaceContextOptions = {
   clientOptions?: OperatorClientOptions | undefined;
 };
 
-export async function loadOperatorWorkspaceContext(options: LoadOperatorWorkspaceContextOptions) {
-  const accessToken = await loadAccessToken({ profile: options.profile });
-  const client = await initOperatorClient(accessToken, undefined, options.clientOptions);
-  const workspaceId = await loadWorkspaceId({
+export async function loadOperatorWorkspaceContext(
+  deps: CliDeps,
+  options: LoadOperatorWorkspaceContextOptions,
+) {
+  const accessToken = await deps.loadAccessToken({ profile: options.profile });
+  const client = await deps.initOperatorClient(accessToken, undefined, options.clientOptions);
+  const workspaceId = await deps.loadWorkspaceId({
     profile: options.profile,
     workspaceId: options.workspaceId,
   });

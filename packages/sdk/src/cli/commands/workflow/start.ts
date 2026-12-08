@@ -2,6 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { deploymentArgs, parseDuration, resolveMachineUserInputSource } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { nameArgs, waitArgs } from "#/cli/workflow/args";
 import { startWorkflowByName } from "#/cli/workflow/start";
@@ -26,7 +27,8 @@ export const startCommand = defineAppCommand({
     ...waitArgs,
   }),
   run: async (args) => {
-    const { executionId, wait } = await startWorkflowByName({
+    const deps = cliDeps(args);
+    const { executionId, wait } = await startWorkflowByName(deps, {
       name: args.name,
       machineUser: args["machine-user"],
       machineUserSource: resolveMachineUserInputSource(args["machine-user"]),
@@ -46,7 +48,7 @@ export const startCommand = defineAppCommand({
         timeout: parseDuration(args.timeout),
         until: args.until,
       });
-      await printWorkflowWaitResult(result, {
+      await printWorkflowWaitResult(deps, result, {
         executionId,
         workspaceId: args["workspace-id"],
         profile: args.profile,

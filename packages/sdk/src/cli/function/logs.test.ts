@@ -18,12 +18,12 @@ import {
 import * as path from "pathe";
 import { afterEach, aroundEach, describe, test, expect, vi } from "vitest";
 import { logsCommand } from "#/cli/commands/function/logs";
-import { initOperatorClient } from "#/cli/platform/client";
 import {
   captureStderr,
   captureStdout,
   captureStdoutStream,
 } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
@@ -455,16 +455,6 @@ describe("downloadScriptForMapping", () => {
   });
 });
 
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("workspace-1"),
-}));
-
-vi.mock("#/cli/platform/client", async (importActual) => {
-  const actual = await importActual<object>();
-  return { ...actual, initOperatorClient: vi.fn() };
-});
-
 function logEntry(
   message: string,
   severity: FunctionLogSeverity,
@@ -496,8 +486,10 @@ function mockClient(responses: FunctionExecution[]) {
   for (const execution of responses) {
     client.getFunctionExecution.mockResolvedValueOnce({ execution });
   }
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
-  return client.getFunctionExecution;
+  return {
+    getFunctionExecution: client.getFunctionExecution,
+    deps: fakeCliDeps({ client, workspaceId: "workspace-1" }),
+  };
 }
 
 describe("logs command detail output", () => {
@@ -521,14 +513,14 @@ describe("logs command detail output", () => {
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
-    mockClient([
+    const { deps } = mockClient([
       functionExecution({
         logEntries: [{ ...entries[0]!, message: "starting\n    continued\n" }, entries[1]!],
         result: '{"ok":true}',
       }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject({
       id: "exec-1",
@@ -549,14 +541,14 @@ describe("logs command detail output", () => {
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
-    mockClient([
+    const { deps } = mockClient([
       functionExecution({
         logEntries: [entries[0]!, platformNotice],
         hasPlatformLogs: true,
       }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject({
       hasPlatformLogs: true,
@@ -570,9 +562,9 @@ describe("logs command detail output", () => {
   test("marks entries the Platform wrote apart from the function's own output", async () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
-    mockClient([functionExecution({ logEntries: [entries[1]!, platformNotice] })]);
+    const { deps } = mockClient([functionExecution({ logEntries: [entries[1]!, platformNotice] })]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     const plain = stripVTControlCharacters(stderr.output);
     expect(plain).toContain("2026-09-05T00:00:01.000Z [WARNING] careful");
@@ -584,13 +576,13 @@ describe("logs command detail output", () => {
   test("prints each structured entry once", async () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
-    mockClient([
+    const { deps } = mockClient([
       functionExecution({
         logEntries: [{ ...entries[0]!, message: "starting\n\n    continued\n" }, entries[1]!],
       }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     const plain = stripVTControlCharacters(stderr.output);
     expect(plain).toContain(
@@ -610,7 +602,7 @@ describe("logs command detail output", () => {
       message: "x is undefined",
       stackTrace: "TypeError: x is undefined\n    at main (file:///bundle.js:1:1)",
     };
-    mockClient([
+    const { deps } = mockClient([
       functionExecution({
         status: FunctionExecution_Status.FAILED,
         errorKind: FunctionErrorKind.USER_RUNTIME,
@@ -618,7 +610,7 @@ describe("logs command detail output", () => {
       }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     const parsed = JSON.parse(stdout.output);
     expect(parsed).toMatchObject({
@@ -633,14 +625,14 @@ describe("logs command detail output", () => {
   test("shows the error kind in the summary", async () => {
     using stdout = captureStdoutStream();
     using _stderr = captureStderr();
-    mockClient([
+    const { deps } = mockClient([
       functionExecution({
         status: FunctionExecution_Status.FAILED,
         errorKind: FunctionErrorKind.PLATFORM,
       }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     expect(stripVTControlCharacters(stdout.output)).toMatch(/errorKind\s*│\s*PLATFORM/);
   });
@@ -648,7 +640,7 @@ describe("logs command detail output", () => {
   test("shows a nameless error as its message alone", async () => {
     using _stdout = captureStdoutStream();
     using stderr = captureStderr();
-    mockClient([
+    const { deps } = mockClient([
       functionExecution({
         status: FunctionExecution_Status.FAILED,
         errorKind: FunctionErrorKind.PLATFORM,
@@ -656,7 +648,7 @@ describe("logs command detail output", () => {
       }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     expect(stripVTControlCharacters(stderr.output)).toContain(
       "Error:\n  execution aborted due to timeout or cancellation\n",
@@ -666,9 +658,9 @@ describe("logs command detail output", () => {
   test("omits the logs section when no entries are available", async () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
-    mockClient([functionExecution({})]);
+    const { deps } = mockClient([functionExecution({})]);
 
-    await runCommand(logsCommand, ["exec-1"]);
+    await runCommand(logsCommand, ["exec-1"], { deps });
 
     expect(stripVTControlCharacters(stderr.output)).not.toContain("Logs:");
   });
@@ -687,7 +679,7 @@ describe("logs command detail output", () => {
       message: "runs close to the limit\nmove long work elsewhere",
     };
     const third = logEntry("three", FunctionLogSeverity.ERROR, "2026-09-05T00:00:02.000Z");
-    const getFunctionExecution = mockClient([
+    const { getFunctionExecution, deps } = mockClient([
       functionExecution({ status: FunctionExecution_Status.RUNNING, logEntries: [first] }),
       functionExecution({
         status: FunctionExecution_Status.RUNNING,
@@ -700,7 +692,7 @@ describe("logs command detail output", () => {
       }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"]);
+    await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"], { deps });
 
     const plain = stripVTControlCharacters(stderr.output);
     expect(getFunctionExecution).toHaveBeenCalledTimes(3);
@@ -734,12 +726,12 @@ describe("logs command detail output", () => {
       return true;
     });
     try {
-      mockClient([
+      const { deps } = mockClient([
         functionExecution({ status: FunctionExecution_Status.RUNNING }),
         functionExecution({ status: FunctionExecution_Status.SUCCESS }),
       ]);
 
-      await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"]);
+      await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"], { deps });
     } finally {
       stdoutWrite.mockRestore();
     }
@@ -760,16 +752,13 @@ describe("logs command detail output", () => {
         execution: functionExecution({ status: FunctionExecution_Status.RUNNING }),
       },
     });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
 
-    const result = await runCommand(logsCommand, [
-      "exec-1",
-      "--follow",
-      "--interval",
-      "1ms",
-      "--timeout",
-      "20ms",
-    ]);
+    const result = await runCommand(
+      logsCommand,
+      ["exec-1", "--follow", "--interval", "1ms", "--timeout", "20ms"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     expect(result.error?.message).toContain("Timed out");
@@ -790,16 +779,13 @@ describe("logs command detail output", () => {
     client.getFunctionExecution.mockResolvedValueOnce({
       execution: functionExecution({ status: FunctionExecution_Status.RUNNING }),
     });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
 
-    const result = await runCommand(logsCommand, [
-      "exec-1",
-      "--follow",
-      "--interval",
-      "1ms",
-      "--timeout",
-      "30ms",
-    ]);
+    const result = await runCommand(
+      logsCommand,
+      ["exec-1", "--follow", "--interval", "1ms", "--timeout", "30ms"],
+      { deps },
+    );
 
     expect(result.error).toMatchObject({ code: "FUNCTION_EXECUTION_TIMEOUT" });
     expect(result.error?.message).toContain("RUNNING");
@@ -824,9 +810,11 @@ describe("logs command detail output", () => {
           logEntries: entries,
         }),
       });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
 
-    const result = await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"]);
+    const result = await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(client.getFunctionExecution).toHaveBeenCalledTimes(3);
@@ -843,9 +831,11 @@ describe("logs command detail output", () => {
         execution: functionExecution({ status: FunctionExecution_Status.RUNNING }),
       })
       .mockRejectedValueOnce(new ConnectError("denied", Code.PermissionDenied));
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
 
-    const result = await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"]);
+    const result = await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(result.error?.message).toContain("denied");
@@ -856,12 +846,12 @@ describe("logs command detail output", () => {
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
-    const getFunctionExecution = mockClient([
+    const { getFunctionExecution, deps } = mockClient([
       functionExecution({ status: FunctionExecution_Status.RUNNING, logEntries: [entries[0]!] }),
       functionExecution({ status: FunctionExecution_Status.SUCCESS, logEntries: entries }),
     ]);
 
-    await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"]);
+    await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"], { deps });
 
     expect(getFunctionExecution).toHaveBeenCalledTimes(2);
     const parsed = JSON.parse(stdout.output);
@@ -872,7 +862,7 @@ describe("logs command detail output", () => {
   test("--follow requires an execution id", async () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();
-    const getFunctionExecution = mockClient([]);
+    const { getFunctionExecution } = mockClient([]);
 
     const result = await runCommand(logsCommand, ["--follow"]);
 
@@ -945,8 +935,8 @@ describe("logs command list output", () => {
     using stdout = captureStdout();
     using stderr = captureStderr();
     using _json = jsonMode();
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
         listFunctionExecutions: async (request) => ({
           executions: Array.from({ length: request.pageSize ?? 0 }, (_, index) =>
             listedExecution({ id: `exec-${index}` }),
@@ -954,9 +944,10 @@ describe("logs command list output", () => {
           nextPageToken: "more",
         }),
       }),
-    );
+      workspaceId: "workspace-1",
+    });
 
-    const result = await runCommand(logsCommand, []);
+    const result = await runCommand(logsCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toHaveLength(50);
@@ -965,19 +956,20 @@ describe("logs command list output", () => {
     );
   });
 
-  function mockList(executions: FunctionExecutionSummary[]): void {
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
+  function mockList(executions: FunctionExecutionSummary[]): FakeCliDeps {
+    return fakeCliDeps({
+      client: mockOperatorClient({
         listFunctionExecutions: async () => ({ executions, nextPageToken: "" }),
       }),
-    );
+      workspaceId: "workspace-1",
+    });
   }
 
   test("--json reports the error kind, name, and message of each execution", async () => {
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
-    mockList([
+    const deps = mockList([
       listedExecution({ id: "exec-ok", errorKind: FunctionErrorKind.NONE, hasPlatformLogs: true }),
       listedExecution({
         id: "exec-user",
@@ -1001,7 +993,7 @@ describe("logs command list output", () => {
       listedExecution({ id: "exec-newer-kind", errorKind: 99 as FunctionErrorKind }),
     ]);
 
-    await runCommand(logsCommand, []);
+    await runCommand(logsCommand, [], { deps });
 
     const common = {
       scriptName: "workflow--billing.main",
@@ -1070,7 +1062,7 @@ describe("logs command list output", () => {
   test("shows the error kind and name in the table and leaves the message to --json", async () => {
     using stdout = captureStdoutStream();
     using _stderr = captureStderr();
-    mockList([
+    const deps = mockList([
       listedExecution({
         status: FunctionExecution_Status.FAILED,
         errorKind: FunctionErrorKind.USER_RUNTIME,
@@ -1078,7 +1070,7 @@ describe("logs command list output", () => {
       }),
     ]);
 
-    await runCommand(logsCommand, []);
+    await runCommand(logsCommand, [], { deps });
 
     const plain = stripVTControlCharacters(stdout.output);
     expect(plain).toContain("errorKind");
@@ -1091,12 +1083,12 @@ describe("logs command list output", () => {
   test("flags executions with Platform logs without marking the others as having none", async () => {
     using stdout = captureStdoutStream();
     using _stderr = captureStderr();
-    mockList([
+    const deps = mockList([
       listedExecution({ id: "exec-flagged", hasPlatformLogs: true }),
       listedExecution({ id: "exec-unflagged" }),
     ]);
 
-    await runCommand(logsCommand, []);
+    await runCommand(logsCommand, [], { deps });
 
     const rows = stripVTControlCharacters(stdout.output).split("\n");
     expect(rows.find((row) => row.includes("scriptName"))).toContain("hasPlatformLogs");
@@ -1107,9 +1099,9 @@ describe("logs command list output", () => {
   test("leaves the Platform logs column out when no execution is flagged", async () => {
     using stdout = captureStdoutStream();
     using _stderr = captureStderr();
-    mockList([listedExecution({ id: "exec-unflagged" })]);
+    const deps = mockList([listedExecution({ id: "exec-unflagged" })]);
 
-    await runCommand(logsCommand, []);
+    await runCommand(logsCommand, [], { deps });
 
     expect(stripVTControlCharacters(stdout.output)).not.toContain("hasPlatformLogs");
   });

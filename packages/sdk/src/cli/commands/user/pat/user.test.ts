@@ -1,21 +1,13 @@
-import { expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { expect, test } from "vitest";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { createPatOperatorClient } from "./user";
 
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-}));
-
 test("initializes the client with the token loaded for the requested profile", async () => {
-  vi.mocked(loadAccessToken).mockResolvedValue("scoped-token");
+  const deps = fakeCliDeps({ client: mockOperatorClient({}), accessToken: "scoped-token" });
 
-  await createPatOperatorClient("missing-profile");
+  await createPatOperatorClient(deps, "missing-profile");
 
-  expect(loadAccessToken).toHaveBeenCalledWith({ profile: "missing-profile" });
-  expect(initOperatorClient).toHaveBeenCalledWith("scoped-token");
+  expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "missing-profile" });
+  expect(deps.initOperatorClient).toHaveBeenCalledWith("scoped-token");
 });

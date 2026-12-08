@@ -5,6 +5,7 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import * as path from "pathe";
 import { describe, test, expect, vi, beforeEach } from "vitest";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
@@ -19,15 +20,9 @@ const client = mockOperatorClient({
   cloneApplicationData: {},
   getCloneApplicationDataOperation: {},
 });
+const deps = fakeCliDeps({ client });
 
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-}));
 vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn().mockImplementation(async () => client),
-}));
 vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   ...configLoader,
@@ -55,7 +50,7 @@ describe("data clone", () => {
   });
 
   test("starts the clone with the same application name for the source and the target", async () => {
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.exitCode).toBe(0);
     expect(client.cloneApplicationData).toHaveBeenCalledWith({
@@ -69,7 +64,9 @@ describe("data clone", () => {
   });
 
   test("uses the application name from the config for the source and the target when --name is omitted", async () => {
-    const result = await runCommand(cloneCommand, ["--from", "src", "--to", "dst", "--yes"]);
+    const result = await runCommand(cloneCommand, ["--from", "src", "--to", "dst", "--yes"], {
+      deps,
+    });
 
     expect(result.exitCode).toBe(0);
     expect(client.cloneApplicationData).toHaveBeenCalledWith(
@@ -81,7 +78,7 @@ describe("data clone", () => {
   });
 
   test("does not load the config when --name is given", async () => {
-    await runCommand(cloneCommand, baseArgs);
+    await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(configLoader.loadConfigFile).not.toHaveBeenCalled();
   });
@@ -89,7 +86,9 @@ describe("data clone", () => {
   test("fails without calling the API when --name is omitted and the config cannot be loaded", async () => {
     configLoader.loadConfigFile.mockRejectedValue(new Error("Configuration file not found"));
 
-    const result = await runCommand(cloneCommand, ["--from", "src", "--to", "dst", "--yes"]);
+    const result = await runCommand(cloneCommand, ["--from", "src", "--to", "dst", "--yes"], {
+      deps,
+    });
 
     expect(result.exitCode).not.toBe(0);
     expect(client.cloneApplicationData).not.toHaveBeenCalled();
@@ -99,7 +98,7 @@ describe("data clone", () => {
     using _json = jsonMode();
     const out = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    await runCommand(cloneCommand, baseArgs);
+    await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(out).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: "op-1", status: "completed" }),
@@ -110,7 +109,7 @@ describe("data clone", () => {
     using _json = jsonMode();
     const out = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    await runCommand(cloneCommand, [...baseArgs, "--no-wait"]);
+    await runCommand(cloneCommand, [...baseArgs, "--no-wait"], { deps });
 
     expect(out).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: "op-1", status: "started" }),
@@ -120,7 +119,9 @@ describe("data clone", () => {
   test("fails without starting the clone and points to tailor deploy when the target has no application", async () => {
     client.getApplication.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(cloneCommand, ["--from", "src", "--to", "dst", "--yes"]);
+    const result = await runCommand(cloneCommand, ["--from", "src", "--to", "dst", "--yes"], {
+      deps,
+    });
 
     expect(result.error).toMatchObject({
       code: "DATA_CLONE_TARGET_APPLICATION_NOT_FOUND",
@@ -136,7 +137,7 @@ describe("data clone", () => {
   test("describes the deploy step in words instead of an executable command when --name is given", async () => {
     client.getApplication.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.error).toMatchObject({ code: "DATA_CLONE_TARGET_APPLICATION_NOT_FOUND" });
     expect((result.error as { next?: unknown }).next).toBeUndefined();
@@ -146,7 +147,7 @@ describe("data clone", () => {
   test("also suggests checking access when the target application is not found", async () => {
     client.getApplication.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect((result.error as { suggestion?: string }).suggestion).toContain("access");
   });
@@ -154,7 +155,7 @@ describe("data clone", () => {
   test("returns the error as is when checking the target application fails with anything but NotFound", async () => {
     client.getApplication.mockRejectedValue(new ConnectError("denied", Code.PermissionDenied));
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.error).not.toMatchObject({ code: "DATA_CLONE_TARGET_APPLICATION_NOT_FOUND" });
     expect(client.cloneApplicationData).not.toHaveBeenCalled();
@@ -168,7 +169,7 @@ describe("data clone", () => {
       ),
     );
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.error).toMatchObject({
       code: "DATA_CLONE_PRECONDITION_FAILED",
@@ -184,7 +185,7 @@ describe("data clone", () => {
       new ConnectError("target is not empty", Code.FailedPrecondition),
     );
 
-    const result = await runCommand(cloneCommand, [...baseArgs, "--copy-idp-users"]);
+    const result = await runCommand(cloneCommand, [...baseArgs, "--copy-idp-users"], { deps });
 
     const suggestion = (result.error as { suggestion?: string }).suggestion;
     expect(suggestion).toContain("IdP users");
@@ -196,15 +197,11 @@ describe("data clone", () => {
       new ConnectError("target is not empty", Code.FailedPrecondition),
     );
 
-    const result = await runCommand(cloneCommand, [
-      "--from",
-      "src",
-      "--to",
-      "dst",
-      "--yes",
-      "--config",
-      "custom.ts",
-    ]);
+    const result = await runCommand(
+      cloneCommand,
+      ["--from", "src", "--to", "dst", "--yes", "--config", "custom.ts"],
+      { deps },
+    );
 
     const suggestion = (result.error as { suggestion?: string }).suggestion;
     expect(suggestion).toContain("tailordb truncate --all");
@@ -214,15 +211,11 @@ describe("data clone", () => {
   test("carries the given config into the deploy suggestion when the target has no application", async () => {
     client.getApplication.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(cloneCommand, [
-      "--from",
-      "src",
-      "--to",
-      "dst",
-      "--yes",
-      "--config",
-      "custom.ts",
-    ]);
+    const result = await runCommand(
+      cloneCommand,
+      ["--from", "src", "--to", "dst", "--yes", "--config", "custom.ts"],
+      { deps },
+    );
 
     expect(result.error).toMatchObject({
       next: { command: "tailor", args: ["deploy", "--workspace-id=dst", "--config=custom.ts"] },
@@ -234,7 +227,7 @@ describe("data clone", () => {
       new ConnectError("source application not found", Code.NotFound),
     );
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.error).toMatchObject({
       code: "DATA_CLONE_NOT_FOUND",
@@ -244,7 +237,7 @@ describe("data clone", () => {
   });
 
   test("passes --copy-files and --copy-idp-users to the request fields", async () => {
-    await runCommand(cloneCommand, [...baseArgs, "--copy-files", "--copy-idp-users"]);
+    await runCommand(cloneCommand, [...baseArgs, "--copy-files", "--copy-idp-users"], { deps });
 
     expect(client.cloneApplicationData).toHaveBeenCalledWith(
       expect.objectContaining({ copyFiles: true, copyIdpUsers: true }),
@@ -257,7 +250,7 @@ describe("data clone", () => {
       errorMessage: "disk full",
     });
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.exitCode).not.toBe(0);
     expect(String(result.error?.message ?? result.error)).toContain("disk full");
@@ -270,14 +263,14 @@ describe("data clone", () => {
       errorMessage: "",
     });
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.exitCode).not.toBe(0);
     expect(client.getCloneApplicationDataOperation).toHaveBeenCalledTimes(1);
   });
 
   test("sends status checks without a request timeout", async () => {
-    await runCommand(cloneCommand, baseArgs);
+    await runCommand(cloneCommand, baseArgs, { deps });
 
     const [, callOptions] = client.getCloneApplicationDataOperation.mock.calls[0] as [
       unknown,
@@ -287,7 +280,7 @@ describe("data clone", () => {
   });
 
   test("only starts the clone and exits without checking the status with --no-wait", async () => {
-    const result = await runCommand(cloneCommand, [...baseArgs, "--no-wait"]);
+    const result = await runCommand(cloneCommand, [...baseArgs, "--no-wait"], { deps });
 
     expect(result.exitCode).toBe(0);
     expect(client.cloneApplicationData).toHaveBeenCalledOnce();
@@ -297,7 +290,7 @@ describe("data clone", () => {
   test("fails without checking the status when the operation ID is empty", async () => {
     client.cloneApplicationData.mockResolvedValue({ operationId: "" });
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.exitCode).not.toBe(0);
     expect(client.getCloneApplicationDataOperation).not.toHaveBeenCalled();
@@ -306,21 +299,17 @@ describe("data clone", () => {
   test("fails with DATA_CLONE_UNAVAILABLE when the platform does not support clone", async () => {
     client.cloneApplicationData.mockRejectedValue(new ConnectError("nope", Code.Unimplemented));
 
-    const result = await runCommand(cloneCommand, baseArgs);
+    const result = await runCommand(cloneCommand, baseArgs, { deps });
 
     expect(result.error).toMatchObject({ code: "DATA_CLONE_UNAVAILABLE" });
   });
 
   test("fails without calling the API when the source and target workspaces are the same", async () => {
-    const result = await runCommand(cloneCommand, [
-      "--from",
-      "same",
-      "--to",
-      "same",
-      "--name",
-      "my-app",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      cloneCommand,
+      ["--from", "same", "--to", "same", "--name", "my-app", "--yes"],
+      { deps },
+    );
 
     expect(result.exitCode).not.toBe(0);
     expect(client.cloneApplicationData).not.toHaveBeenCalled();
@@ -355,15 +344,11 @@ describe("data clone", () => {
         `{ shop: { db: ["customer-db"] }, backoffice: { db: ["order-db"] } }`,
       );
 
-      const result = await runCommand(cloneCommand, [
-        "--from",
-        "src",
-        "--to",
-        "dst",
-        "--yes",
-        "--config",
-        configPath,
-      ]);
+      const result = await runCommand(
+        cloneCommand,
+        ["--from", "src", "--to", "dst", "--yes", "--config", configPath],
+        { deps },
+      );
 
       expect(result.error).toMatchObject({
         code: "CONFIG_APP_REQUIRED",
@@ -376,15 +361,11 @@ describe("data clone", () => {
     test("asks for an application when the config defines none", async () => {
       const configPath = await writeWorkspaceConfig(`{}`);
 
-      const result = await runCommand(cloneCommand, [
-        "--from",
-        "src",
-        "--to",
-        "dst",
-        "--yes",
-        "--config",
-        configPath,
-      ]);
+      const result = await runCommand(
+        cloneCommand,
+        ["--from", "src", "--to", "dst", "--yes", "--config", configPath],
+        { deps },
+      );
 
       expect(result.error).toMatchObject({
         code: "CONFIG_APP_REQUIRED",
@@ -397,15 +378,11 @@ describe("data clone", () => {
     test("clones the only application of the config when --name is omitted", async () => {
       const configPath = await writeWorkspaceConfig(`{ shop: { db: ["customer-db"] } }`);
 
-      const result = await runCommand(cloneCommand, [
-        "--from",
-        "src",
-        "--to",
-        "dst",
-        "--yes",
-        "--config",
-        configPath,
-      ]);
+      const result = await runCommand(
+        cloneCommand,
+        ["--from", "src", "--to", "dst", "--yes", "--config", configPath],
+        { deps },
+      );
 
       expect(result.exitCode).toBe(0);
       expect(client.cloneApplicationData).toHaveBeenCalledWith(
@@ -421,15 +398,11 @@ describe("data clone", () => {
         new ConnectError("target is not empty", Code.FailedPrecondition),
       );
 
-      const result = await runCommand(cloneCommand, [
-        "--from",
-        "src",
-        "--to",
-        "dst",
-        "--yes",
-        "--config",
-        configPath,
-      ]);
+      const result = await runCommand(
+        cloneCommand,
+        ["--from", "src", "--to", "dst", "--yes", "--config", configPath],
+        { deps },
+      );
 
       const suggestion = (result.error as { suggestion?: string }).suggestion;
       expect(suggestion).toContain("tailordb truncate --namespace=customer-db");
@@ -444,15 +417,11 @@ describe("data clone", () => {
         new ConnectError("target is not empty", Code.FailedPrecondition),
       );
 
-      const result = await runCommand(cloneCommand, [
-        "--from",
-        "src",
-        "--to",
-        "dst",
-        "--yes",
-        "--config",
-        configPath,
-      ]);
+      const result = await runCommand(
+        cloneCommand,
+        ["--from", "src", "--to", "dst", "--yes", "--config", configPath],
+        { deps },
+      );
 
       const suggestion = (result.error as { suggestion?: string }).suggestion;
       expect(suggestion).not.toContain("To empty the target's TailorDB records");

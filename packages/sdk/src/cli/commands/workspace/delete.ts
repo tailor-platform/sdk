@@ -6,13 +6,13 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
 import { resolveWorkspaceFolderName, workspaceDisplayName } from "#/cli/workspace/transform";
 import { removeProfilesForWorkspaces } from "./profile-cleanup";
+import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const deleteWorkspaceOptionsSchema = z.object({
@@ -27,12 +27,12 @@ export type DeleteWorkspaceResult = {
   workspaceId: string;
 };
 
-async function loadOptions(options: DeleteWorkspaceOptions) {
+async function loadOptions(deps: CliDeps, options: DeleteWorkspaceOptions) {
   // Validate options with zod schema
   const validated = parseOptions(deleteWorkspaceOptionsSchema, options);
 
-  const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const accessToken = await deps.loadAccessToken();
+  const client = await deps.initOperatorClient(accessToken);
 
   return {
     client,
@@ -59,7 +59,7 @@ export async function deleteWorkspace(
   options: DeleteWorkspaceOptions,
 ): Promise<DeleteWorkspaceResult> {
   // Load and validate options
-  const { client, workspaceId } = await loadOptions(options);
+  const { client, workspaceId } = await loadOptions(defaultCliDeps, options);
 
   return deleteLoadedWorkspace(client, workspaceId);
 }
@@ -77,7 +77,7 @@ export const deleteCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable();
     // Load and validate options
-    const { client, workspaceId } = await loadOptions({
+    const { client, workspaceId } = await loadOptions(cliDeps(args), {
       workspaceId: args["workspace-id"],
     });
 

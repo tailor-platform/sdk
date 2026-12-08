@@ -7,6 +7,7 @@ import { loadAuthApplication } from "#/cli/config/auth-applications";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
@@ -54,7 +55,20 @@ async function resolveOAuth2ClientTarget(
 export async function getOAuth2Client(
   options: GetOAuth2ClientOptions,
 ): Promise<OAuth2ClientCredentials> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await getOAuth2ClientWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getOAuth2Client} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - OAuth2 client lookup options
+ * @returns OAuth2 client credentials
+ */
+export async function getOAuth2ClientWith(
+  deps: CliDeps,
+  options: GetOAuth2ClientOptions,
+): Promise<OAuth2ClientCredentials> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -100,7 +114,7 @@ export const getCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const credentials = await getOAuth2Client({
+    const credentials = await getOAuth2ClientWith(cliDeps(args), {
       name: args.name,
       workspaceId: args["workspace-id"],
       profile: args.profile,

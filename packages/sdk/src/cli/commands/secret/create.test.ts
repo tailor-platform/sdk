@@ -1,16 +1,12 @@
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
 import { releaseVaultOwnership } from "./check-vault-managed";
 import { createSecretCommand } from "./create";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
 
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
@@ -29,23 +25,20 @@ vi.mock("./check-vault-managed", () => ({
 
 function mockContextClient() {
   const client = mockOperatorClient({ createSecretManagerSecret: {} });
-  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
-  return client;
+  const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  return { client, deps };
 }
 
 describe("secret create command", () => {
   test("fails without creating when releasing a managed vault is declined", async () => {
-    const client = mockContextClient();
+    const { client, deps } = mockContextClient();
     vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-    const result = await runCommand(createSecretCommand, [
-      "--vault-name",
-      "api-keys",
-      "--name",
-      "stripe",
-      "--value",
-      "sk_live",
-    ]);
+    const result = await runCommand(
+      createSecretCommand,
+      ["--vault-name", "api-keys", "--name", "stripe", "--value", "sk_live"],
+      { deps },
+    );
 
     expect(prompt.confirm).toHaveBeenCalledWith({
       message: "Do you want to proceed?",
@@ -61,17 +54,14 @@ describe("secret create command", () => {
   });
 
   test("creates and releases the vault when the confirmation is accepted", async () => {
-    const client = mockContextClient();
+    const { client, deps } = mockContextClient();
     vi.mocked(prompt.confirm).mockResolvedValue(true);
 
-    const result = await runCommand(createSecretCommand, [
-      "--vault-name",
-      "api-keys",
-      "--name",
-      "stripe",
-      "--value",
-      "sk_live",
-    ]);
+    const result = await runCommand(
+      createSecretCommand,
+      ["--vault-name", "api-keys", "--name", "stripe", "--value", "sk_live"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.createSecretManagerSecret).toHaveBeenCalledWith({
@@ -84,19 +74,15 @@ describe("secret create command", () => {
   });
 
   test("skips the confirmation with --yes and prints the secret and vault under JSON output", async () => {
-    mockContextClient();
+    const { deps } = mockContextClient();
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(createSecretCommand, [
-      "--vault-name",
-      "api-keys",
-      "--name",
-      "stripe",
-      "--value",
-      "sk_live",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      createSecretCommand,
+      ["--vault-name", "api-keys", "--name", "stripe", "--value", "sk_live", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(prompt.confirm).not.toHaveBeenCalled();
