@@ -25,19 +25,15 @@
 }
 
 .tailor-logo-mark-1 {
-  fill: #9891ff;
+  fill: var(--studio-logo-1);
 }
 
 .tailor-logo-mark-2 {
-  fill: #7775ff;
+  fill: var(--studio-logo-2);
 }
 
 .tailor-logo-mark-3 {
-  fill: #535ae8;
-}
-
-.dark .tailor-logo-mark-3 {
-  fill: #dedbff;
+  fill: var(--studio-logo-3);
 }
 
 .shell-title {
@@ -145,11 +141,11 @@
   border-radius: 10px;
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: 0 16px 48px rgb(0 0 0 / 0.28);
+  box-shadow: var(--studio-shadow-dialog);
 }
 
 .shell-dialog::backdrop {
-  background: rgb(0 0 0 / 0.4);
+  background: var(--studio-backdrop);
 }
 
 .shell-dialog h2 {

@@ -637,7 +637,7 @@ button:hover {
   border-radius: 8px;
   padding: 5px;
   background: var(--popover);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  box-shadow: var(--studio-shadow-raised);
 }
 
 .show-mode-menu[hidden] {

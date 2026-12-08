@@ -24,6 +24,12 @@ const lightTokens = `
   --studio-write-soft: #fbe6dc;
   --studio-read: #1f5fa8;
   --studio-read-soft: #e1ecf8;
+  --studio-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.16);
+  --studio-shadow-dialog: 0 16px 48px rgb(0 0 0 / 0.28);
+  --studio-backdrop: rgb(0 0 0 / 0.4);
+  --studio-logo-1: #9891ff;
+  --studio-logo-2: #7775ff;
+  --studio-logo-3: #535ae8;
   --kind-static-website: #a85a06;
   --kind-application: #2456d6;
   --kind-ai-gateway: #0a7f99;
@@ -62,6 +68,12 @@ const darkTokens = `
   --studio-write-soft: #4a2716;
   --studio-read: #8ebcf0;
   --studio-read-soft: #1b3350;
+  --studio-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.16);
+  --studio-shadow-dialog: 0 16px 48px rgb(0 0 0 / 0.28);
+  --studio-backdrop: rgb(0 0 0 / 0.4);
+  --studio-logo-1: #9891ff;
+  --studio-logo-2: #7775ff;
+  --studio-logo-3: #dedbff;
   --kind-static-website: #f0aa58;
   --kind-application: #7fa5ff;
   --kind-ai-gateway: #5fd3ec;
