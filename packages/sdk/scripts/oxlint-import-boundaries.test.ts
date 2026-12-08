@@ -440,6 +440,7 @@ describe("local/import-boundaries", () => {
       'layers: `entries` must be an array or "*"',
     ],
     [{ private: [{ allowFrom: ["src/main.ts"] }] }, "private: `path` is required"],
+    [{ private: [{ path: "src/**/p/*" }] }, "private: `path` must not contain `**`"],
   ])("throws on an invalid declaration: %j", (options, message) => {
     expect(invalid(options)).toEqual([`local/import-boundaries: ${message}`]);
   });

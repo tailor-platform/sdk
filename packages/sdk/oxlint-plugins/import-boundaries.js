@@ -77,6 +77,7 @@ function validate(options) {
   for (const entry of options.private ?? []) {
     checkKeys(entry, ["path", "allowFrom", "excludeFiles", "hint"], "private: ");
     required(entry.path, "path", "private: ");
+    if (entry.path.includes("**")) fail("private: `path` must not contain `**`");
   }
 }
 
