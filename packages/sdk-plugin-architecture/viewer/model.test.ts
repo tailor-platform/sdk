@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  selectedIdOf,
   buildView,
   familyOf,
   type CardKind,
@@ -37,7 +38,7 @@ function row(view: View, cardId: string, rowId: string): RowView {
 }
 
 function section(view: View, prefix: string) {
-  return view.panel.sections.find((candidate) => candidate.title.startsWith(`${prefix} · `));
+  return view.panel.sections.find((candidate) => candidate.title === prefix);
 }
 
 describe("familyOf", () => {
@@ -76,7 +77,7 @@ describe("buildView", () => {
     expect(resolvers.rows).toEqual([]);
     expect(resolvers.more).toEqual({ hidden: 3, expanded: false });
     expect(resolvers.fact).toBe("3 resolvers · 2 queries, 1 mutation");
-    expect(card(view, "tailordb:main").fact).toBe("3 types · direct GraphQL access on");
+    expect(card(view, "tailordb:main").fact).toBe("3 tables");
     expect(card(view, "executor:order-audit").fact).toBe("On Order created");
     expect(card(view, "secretVault:payments").fact).toBe("1 secret read");
     expect(card(view, "auth:main-auth").fact).toBe("1 client · 1 machine user");
@@ -159,10 +160,10 @@ describe("buildView", () => {
         ["Runs as", "Machine user admin"],
       ],
     });
-    expect(view.panel.sections.map((s) => s.title)).toEqual([
-      "Writes · 1",
-      "Reads · 1",
-      "Secrets · 1",
+    expect(view.panel.sections.map((s) => [s.title, s.count])).toEqual([
+      ["Writes", 1],
+      ["Reads", 1],
+      ["Secrets", 1],
     ]);
     expect(section(view, "Writes")?.items).toEqual([
       { id: "tailordbType:main/Order", label: "Order", note: "TailorDB › main", mark: "RW" },
@@ -192,11 +193,13 @@ describe("buildView", () => {
     expect(view.panel.title).toBe("payments");
     expect(view.panel.sections).toEqual([
       {
-        title: "Secrets read · 1",
+        title: "Secrets read",
+        count: 1,
         items: [{ id: "secret:payments/api-key", label: "api-key", note: "1 reader" }],
       },
       {
-        title: "Read by · 1",
+        title: "Read by",
+        count: 1,
         items: [
           { id: "resolver:orders/createOrder", label: "createOrder", note: "Resolver › orders" },
         ],
@@ -280,7 +283,8 @@ describe("buildView", () => {
       attributes: [["Direct GraphQL access", "On"]],
       sections: [
         {
-          title: "Written by · 1",
+          title: "Written by",
+          count: 1,
           items: [
             {
               id: "resolver:orders/createOrder",
@@ -291,7 +295,8 @@ describe("buildView", () => {
           ],
         },
         {
-          title: "Read by · 1",
+          title: "Read by",
+          count: 1,
           items: [
             {
               id: "resolver:orders/listOrders",
@@ -302,7 +307,8 @@ describe("buildView", () => {
           ],
         },
         {
-          title: "Triggers · 1",
+          title: "Triggers",
+          count: 1,
           items: [{ id: "executor:order-audit", label: "order-audit", note: "On Order created" }],
         },
       ],
@@ -324,16 +330,18 @@ describe("buildView", () => {
     const type = buildView(fixtureGraph(), state({ selected: "tailordbType:main/AuditLog" }));
     expect(type.panel.sections).toEqual([
       {
-        title: "Written by · 1",
+        title: "Written by",
+        count: 1,
         items: [{ id: "executor:order-audit", label: "order-audit", note: "Executor", mark: "W" }],
       },
-      { title: "Read by · 0", items: [], empty: "None found." },
+      { title: "Read by", count: 0, items: [], empty: "None found." },
     ]);
     const fn = buildView(fixtureGraph(), state({ selected: "resolver:orders/getCustomer" }));
     expect(fn.panel.sections).toEqual([
-      { title: "Writes · 0", items: [], empty: "None found." },
+      { title: "Writes", count: 0, items: [], empty: "None found." },
       {
-        title: "Reads · 1",
+        title: "Reads",
+        count: 1,
         items: [
           {
             id: "tailordbType:main/Customer",
@@ -347,10 +355,11 @@ describe("buildView", () => {
     const vault = buildView(fixtureGraph(), state({ selected: "machineUser:main-auth/admin" }));
     expect(vault.panel.sections).toEqual([
       {
-        title: "Used by · 1",
+        title: "Used by",
+        count: 1,
         items: [{ id: "resolver:orders/createOrder", label: "createOrder", note: "Runs as" }],
       },
-      { title: "Uses · 0", items: [], empty: "None found." },
+      { title: "Uses", count: 0, items: [], empty: "None found." },
     ]);
   });
 
@@ -586,10 +595,11 @@ describe("buildView", () => {
         const { panel } = buildView(graph, state({ selected: id }));
         expect(panel.sections).toEqual([
           {
-            title: "Used by · 1",
+            title: "Used by",
+            count: 1,
             items: [{ id: "application:shop", label: "shop", note: "Exposes" }],
           },
-          { title: "Uses · 0", items: [], empty: "None found." },
+          { title: "Uses", count: 0, items: [], empty: "None found." },
         ]);
         expect(panel.notices).toEqual([
           {
@@ -627,7 +637,7 @@ describe("buildView", () => {
       },
     ];
     const graph = fixtureGraph({ nodes: notAnalyzed });
-    const titles = (view: View) => view.panel.sections.map((s) => s.title.split(" · ")[0]);
+    const titles = (view: View) => view.panel.sections.map((s) => s.title);
 
     test("flag their rows and cards", () => {
       const view = buildView(graph, state());
@@ -676,7 +686,7 @@ describe("buildView", () => {
         {
           tone: "info",
           title: "main allows direct GraphQL access",
-          body: "Clients can run create, update, delete, read on its types without going through a function. That access is not shown here.",
+          body: "Clients can run create, update, delete, read on its tables without going through a function. That access is not shown here.",
         },
       ]);
       const one = fixtureGraph({ nodes: [notAnalyzed[2]!] });
@@ -768,10 +778,10 @@ describe("buildView", () => {
     expect(notify.panel.sections).toEqual([]);
     expect(notify.panel.notices).toEqual([]);
     const script = buildView(graph, state({ selected: "executor:script" }));
-    expect(script.panel.sections.map((s) => s.title.split(" · ")[0])).toContain("Reads");
+    expect(script.panel.sections.map((s) => s.title)).toContain("Reads");
     const kickoff = buildView(graph, state({ selected: "executor:kickoff" }));
     expect(kickoff.panel.sections.map((s) => [s.title, s.items.map((i) => i.label)])).toEqual([
-      ["Starts · 1", ["fulfil"]],
+      ["Starts", ["fulfil"]],
     ]);
   });
 
@@ -853,10 +863,7 @@ describe("direct GraphQL access", () => {
 
   test("the overview counts the accessible types when only some are", () => {
     const graph = withAccess("read", { Order: "read", Customer: "", AuditLog: "" });
-    expect(infoTitles(graph)).toEqual(["main allows direct GraphQL access (1 of 3 types)"]);
-    expect(card(buildView(graph, state()), "tailordb:main").fact).toBe(
-      "3 types · direct GraphQL access on",
-    );
+    expect(infoTitles(graph)).toEqual(["main (1 of 3 tables) allows direct GraphQL access"]);
     expect(infoTitles(fixtureGraph())).toEqual(["main allows direct GraphQL access"]);
   });
 
@@ -867,16 +874,70 @@ describe("direct GraphQL access", () => {
         .map((notice) => notice.body);
     const readOnly = withAccess("read", { Order: "read", Customer: "read", AuditLog: "read" });
     expect(infoBodies(readOnly)).toEqual([
-      "Clients can run read on its types without going through a function. That access is not shown here.",
+      "Clients can run read on its tables without going through a function. That access is not shown here.",
     ]);
     expect(infoBodies(fixtureGraph())).toEqual([
-      "Clients can run create, update, delete, read on its types without going through a function. That access is not shown here.",
+      "Clients can run create, update, delete, read on its tables without going through a function. That access is not shown here.",
+    ]);
+  });
+
+  test("several namespaces with access share one notice", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        {
+          id: "tailordb:analytics",
+          kind: "tailordb",
+          name: "analytics",
+          attrs: { gqlOperations: "read" },
+        },
+        {
+          id: "tailordbType:analytics/Event",
+          kind: "tailordbType",
+          name: "Event",
+          parent: "tailordb:analytics",
+          attrs: { gqlOperations: "read" },
+        },
+      ],
+    });
+    const info = buildView(graph, state()).panel.notices.filter((notice) => notice.tone === "info");
+    expect(info).toEqual([
+      {
+        tone: "info",
+        title: "analytics and main allow direct GraphQL access",
+        body: "Clients can run create, update, delete, read on their tables without going through a function. That access is not shown here.",
+      },
+    ]);
+  });
+
+  test("the namespace panel states its access", () => {
+    const attributesOf = (graph: AppGraph) =>
+      buildView(graph, state({ selected: "tailordb:main" })).panel.attributes;
+    expect(attributesOf(fixtureGraph())).toEqual([
+      ["Summary", "3 tables"],
+      ["Direct GraphQL access", "On"],
+    ]);
+    expect(attributesOf(withAccess("", { Order: "", Customer: "", AuditLog: "" }))).toEqual([
+      ["Summary", "3 tables"],
+      ["Direct GraphQL access", "Off"],
     ]);
   });
 
   test("no type accessible: no notice and no access fact", () => {
     const graph = withAccess("", { Order: "", Customer: "", AuditLog: "" });
     expect(infoTitles(graph)).toEqual([]);
-    expect(card(buildView(graph, state()), "tailordb:main").fact).toBe("3 types");
+    expect(card(buildView(graph, state()), "tailordb:main").fact).toBe("3 tables");
+  });
+});
+
+describe("selectedIdOf", () => {
+  test("names a selected card, a selected row, or nothing", () => {
+    const graph = fixtureGraph();
+    expect(selectedIdOf(buildView(graph, state({ selected: "tailordb:main" })))).toBe(
+      "tailordb:main",
+    );
+    expect(selectedIdOf(buildView(graph, state({ selected: "tailordbType:main/Order" })))).toBe(
+      "tailordbType:main/Order",
+    );
+    expect(selectedIdOf(buildView(graph, state()))).toBeUndefined();
   });
 });
