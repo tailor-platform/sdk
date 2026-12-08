@@ -473,7 +473,7 @@ button:hover {
   color: var(--foreground);
 }
 
-.table-card.is-related:not(.is-selected) {
+.table-card.is-related:where(:not(.is-selected)) {
   border-color: var(--muted-foreground);
   color: var(--foreground);
 }
