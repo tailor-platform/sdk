@@ -73,6 +73,13 @@ export function Editor({
               color: "var(--popover-foreground)",
               border: "1px solid var(--border)",
             },
+            ".cm-panels input, .cm-panels button": {
+              backgroundColor: "var(--studio-sunk)",
+              backgroundImage: "none",
+              color: "var(--popover-foreground)",
+              border: "1px solid var(--border)",
+            },
+            ".cm-panels label": { color: "var(--popover-foreground)" },
             ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
               backgroundColor: "var(--accent)",
               color: "var(--accent-foreground)",
