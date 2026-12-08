@@ -89,14 +89,21 @@ Pages re-render on polling and on every click, so these keep the UI steady:
 
 ```bash
 pnpm install
-pnpm --filter "./packages/sdk-plugin-*" --filter ./packages/shared run build
+pnpm build
 cd example && node ../packages/sdk-plugin-studio/bin/cli.mjs --port 7777
 ```
 
-This is what `tailor studio` runs, using the workspace builds. Open `http://127.0.0.1:7777/<tab-id>`. A rebuilt plugin `dist` is picked up on reload; a change to
-the shell (`sdk-plugin-studio`) needs a restart. Before calling a UI change done, drive it in a
-browser: click the controls you changed, take screenshots in both themes, and measure that elements
-next to them did not move (compare `getBoundingClientRect()` before and after the click).
+This is what `tailor studio` runs, using the workspace builds. The plugins import the built
+`@tailor-platform/sdk`, so build the whole workspace once on a fresh checkout; after that, rebuild
+only the packages you change (`pnpm --filter <package> run build`). Open
+`http://127.0.0.1:7777/<tab-id>`.
+
+Studio imports each plugin's UI handler once at startup, and pages that inline their HTML, CSS or
+the theme (`studioThemeCss`) are built into that handler. Restart Studio after rebuilding a
+handler, the shell, or `packages/shared`; a reload is enough only for assets a handler reads from
+disk on each request. Before calling a UI change done, drive it in a browser: click the controls
+you changed, take screenshots in both themes, and measure that elements next to them did not move
+(compare `getBoundingClientRect()` before and after the click).
 
 ## Checks
 
