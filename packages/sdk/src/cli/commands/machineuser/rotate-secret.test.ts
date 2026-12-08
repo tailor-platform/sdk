@@ -1,0 +1,116 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { runCommand } from "@politty/zod";
+import { describe, expect, test, vi } from "vitest";
+import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { prompt } from "#/cli/ui/prompt";
+import { rotateSecretCommand } from "./rotate-secret";
+
+vi.mock("#/cli/platform/operator-context", () => ({
+  loadOperatorWorkspaceContext: vi.fn(),
+}));
+
+vi.mock("#/cli/config/config-loader", () => ({
+  loadConfigFile: vi.fn(),
+}));
+
+vi.mock("#/cli/ui/prompt", () => ({
+  prompt: { text: vi.fn() },
+}));
+
+vi.mock("#/cli/args/readonly-guard", () => ({
+  assertWritable: vi.fn(),
+}));
+
+function mockContextClient() {
+  const client = mockOperatorClient({
+    rotateAuthMachineUserClientSecret: {
+      machineUser: { name: "bot", clientId: "client-id", clientSecret: "new-secret" },
+    },
+  });
+  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
+  return client;
+}
+
+describe("machineuser rotate-secret command", () => {
+  test("rotates a qualified machine user without loading the config file", async () => {
+    const client = mockContextClient();
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+
+    expect(result.success).toBe(true);
+    expect(loadConfigFile).not.toHaveBeenCalled();
+    expect(client.rotateAuthMachineUserClientSecret).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      authNamespace: "my-auth",
+      name: "bot",
+    });
+    expect(JSON.parse(stdout.output)).toEqual({
+      authNamespace: "my-auth",
+      name: "bot",
+      clientId: "client-id",
+      clientSecret: "new-secret",
+    });
+  });
+
+  test("resolves the Auth service of a bare name from the config file", async () => {
+    const client = mockContextClient();
+    vi.mocked(loadConfigFile).mockResolvedValue({
+      kind: "config",
+      config: { name: "my-app", auth: { name: "app-auth", machineUsers: {} } } as LoadedConfig,
+      plugins: [],
+    });
+
+    const result = await runCommand(rotateSecretCommand, ["bot", "--yes"]);
+
+    expect(result.success).toBe(true);
+    expect(client.rotateAuthMachineUserClientSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ authNamespace: "app-auth", name: "bot" }),
+    );
+  });
+
+  test("suggests <auth>/<name> when a bare name has no config file to resolve it", async () => {
+    const client = mockContextClient();
+    vi.mocked(loadConfigFile).mockRejectedValue(
+      CLIError({ code: "CONFIG_NOT_FOUND", message: "Configuration file not found" }),
+    );
+
+    const result = await runCommand(rotateSecretCommand, ["bot", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({
+      code: "NAMESPACE_REQUIRED",
+      suggestion: expect.stringContaining("<auth>/<name>"),
+    });
+    expect(client.rotateAuthMachineUserClientSecret).not.toHaveBeenCalled();
+  });
+
+  test("does not rotate when the entered name does not match", async () => {
+    const client = mockContextClient();
+    vi.mocked(prompt.text).mockResolvedValue("other");
+
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: "MACHINE_USER_SECRET_ROTATION_CANCELLED" });
+    expect(client.rotateAuthMachineUserClientSecret).not.toHaveBeenCalled();
+  });
+
+  test("reports a machine user the platform does not find", async () => {
+    const client = mockContextClient();
+    client.rotateAuthMachineUserClientSecret.mockRejectedValue(
+      new ConnectError("not found", Code.NotFound),
+    );
+
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: "MACHINE_USER_NOT_FOUND" });
+  });
+});

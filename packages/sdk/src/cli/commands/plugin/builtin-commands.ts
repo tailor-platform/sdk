@@ -16,6 +16,7 @@ export const BUILTIN_COMMAND_NAMES = [
   "executor",
   "function",
   "generate",
+  "idpclient",
   "init",
   "login",
   "logout",

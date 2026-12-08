@@ -27,7 +27,7 @@ const templateFiles: [output: string, commands: string[]][] = [
   ["user", ["login", "logout", "auth", "user"]],
   ["organization", ["organization"]],
   ["workspace", ["workspace", "profile"]],
-  ["auth", ["authconnection", "machineuser", "oauth2client"]],
+  ["auth", ["authconnection", "machineuser", "oauth2client", "idpclient"]],
   ["workflow", ["workflow"]],
   ["function", ["function"]],
   ["executor", ["executor"]],

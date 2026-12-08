@@ -37,7 +37,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `ai.md`: Make choice, boolean, and ordered score decisions from application state through AI Gateway with the System One client from @tailor-platform/sdk/ai.
 - `cli-reference.md`: Reference for the tailor CLI, including usage, global options, JSON output, workspace selection, and an index of every command.
 - `cli/application.md`: Create, generate, deploy, inspect, and remove the application defined in tailor.config.ts, and call Tailor Platform APIs directly with tailor api.
-- `cli/auth.md`: Manage Auth service resources from the tailor CLI: authorize and revoke auth connections, get machine user tokens, and inspect OAuth2 clients.
+- `cli/auth.md`: Manage Auth service resources from the tailor CLI: authorize and revoke auth connections, get machine user tokens and rotate their secrets, inspect OAuth2 clients, and rotate IdP client secrets.
 - `cli/completion.md`: Generate shell completion scripts for the tailor CLI in bash, zsh, and fish.
 - `cli/crashreport.md`: List local crash report files and submit crash reports to help improve the Tailor Platform SDK.
 - `cli/data.md`: Clone application data from one workspace to another and inspect asynchronous data operations with the tailor CLI.

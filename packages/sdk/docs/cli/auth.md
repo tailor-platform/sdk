@@ -1,10 +1,10 @@
 ---
-description: "Manage Auth service resources from the tailor CLI: authorize and revoke auth connections, get machine user tokens, and inspect OAuth2 clients."
+description: "Manage Auth service resources from the tailor CLI: authorize and revoke auth connections, get machine user tokens and rotate their secrets, inspect OAuth2 clients, and rotate IdP client secrets."
 ---
 
 # Auth Resource Commands
 
-Commands for managing Auth service resources (auth connections, machine users, and OAuth2 clients).
+Commands for managing Auth service resources (auth connections, machine users, and OAuth2 clients) and IdP clients.
 
 ## authconnection
 
@@ -151,10 +151,11 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 **Commands**
 
-| Command                                   | Description                                                  |
-| ----------------------------------------- | ------------------------------------------------------------ |
-| [`machineuser list`](#machineuser-list)   | List the machine users of the Auth services the config uses. |
-| [`machineuser token`](#machineuser-token) | Get an access token for a machine user.                      |
+| Command                                                   | Description                                                    |
+| --------------------------------------------------------- | -------------------------------------------------------------- |
+| [`machineuser list`](#machineuser-list)                   | List the machine users of the Auth services the config uses.   |
+| [`machineuser token`](#machineuser-token)                 | Get an access token for a machine user.                        |
+| [`machineuser rotate-secret`](#machineuser-rotate-secret) | Replace a machine user's client secret, keeping its client ID. |
 
 ### machineuser list
 
@@ -177,6 +178,37 @@ tailor machineuser list [options]
 | `--limit <LIMIT>`               | `-l`  | Maximum number of items to return (0 or omit: unlimited)                                                | No       | -        | -                              |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+### machineuser rotate-secret
+
+Replace a machine user's client secret, keeping its client ID.
+
+**Usage**
+
+```
+tailor machineuser rotate-secret [options] <name>
+```
+
+**Arguments**
+
+| Argument | Description                                                                                                             | Required |
+| -------- | ----------------------------------------------------------------------------------------------------------------------- | -------- |
+| `name`   | Machine user name, or `<auth>/<name>` to name its Auth service too. Without a config file, `<auth>/<name>` is required. | Yes      |
+
+**Options**
+
+| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
+| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
+| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
+
+See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+**Notes**
+
+The old secret stops working at once, and access tokens already issued to the machine user are revoked, although requests made with them may still succeed for a few minutes. The new secret is printed only once.
 
 ### machineuser token
 
@@ -294,3 +326,83 @@ Returns the OAuth2 client credentials with the following fields:
 - `grantTypes` - Supported grant types
 - `redirectUris` - Registered redirect URIs
 - `createdAt` - Creation timestamp
+
+## idpclient
+
+Manage IdP clients in your Tailor Platform application.
+
+**Usage**
+
+```
+tailor idpclient <command>
+```
+
+See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+**Commands**
+
+| Command                                               | Description                                                                                     |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [`idpclient rotate-secret`](#idpclient-rotate-secret) | Replace an IdP client's client secret, keeping its client ID.                                   |
+| [`idpclient resync-secret`](#idpclient-resync-secret) | Write an IdP client's current secret to the vault tailor deploy keeps for it, without rotating. |
+
+### idpclient resync-secret
+
+Write an IdP client's current secret to the vault tailor deploy keeps for it, without rotating.
+
+**Usage**
+
+```
+tailor idpclient resync-secret [options] <name>
+```
+
+**Arguments**
+
+| Argument | Description                                                                                                        | Required |
+| -------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
+| `name`   | IdP client name, or `<idp>/<name>` to name its IdP service too. Without a config file, `<idp>/<name>` is required. | Yes      |
+
+**Options**
+
+| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
+| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
+
+See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+**Notes**
+
+Use it when `rotate-secret` rotated the secret but could not write it to the vault. Running it again changes nothing further.
+
+### idpclient rotate-secret
+
+Replace an IdP client's client secret, keeping its client ID.
+
+**Usage**
+
+```
+tailor idpclient rotate-secret [options] <name>
+```
+
+**Arguments**
+
+| Argument | Description                                                                                                        | Required |
+| -------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
+| `name`   | IdP client name, or `<idp>/<name>` to name its IdP service too. Without a config file, `<idp>/<name>` is required. | Yes      |
+
+**Options**
+
+| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
+| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
+| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
+
+See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+**Notes**
+
+The old secret stops working at once. Tokens already issued to the client are not revoked. When the client was deployed by `tailor deploy`, the new secret is also written to the vault its Auth service's builtin IdP reads, so logins keep working. If that write fails, the new secret is still printed and the command exits with an error; run `resync-secret` to write the vault again without rotating. The new secret is printed only once.

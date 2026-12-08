@@ -1,0 +1,124 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { arg } from "@politty/zod";
+import { z } from "zod";
+import {
+  confirmationArgs,
+  deploymentArgs,
+  recoveryContextArgs,
+  SKIP_CONFIRMATION_SUGGESTION,
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError } from "#/cli/errors/errors";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
+import { assertDefined } from "#/utils/assert";
+import { resolveIdPClientTarget } from "./resolve";
+import { writeClientSecretToVault, type VaultWriteResult } from "./vault";
+
+interface RotatedIdPClientSecret {
+  idpNamespace: string;
+  name: string;
+  clientId: string;
+  clientSecret: string;
+  vault: VaultWriteResult;
+}
+
+export const rotateSecretCommand = defineAppCommand({
+  name: "rotate-secret",
+  description: "Replace an IdP client's client secret, keeping its client ID.",
+  notes:
+    "The old secret stops working at once. Tokens already issued to the client are not revoked. When the client was deployed by `tailor deploy`, the new secret is also written to the vault its Auth service's builtin IdP reads, so logins keep working. If that write fails, the new secret is still printed and the command exits with an error; run `resync-secret` to write the vault again without rotating. The new secret is printed only once.",
+  args: z.strictObject({
+    ...deploymentArgs,
+    ...confirmationArgs,
+    name: arg(z.string(), {
+      positional: true,
+      description:
+        "IdP client name, or `<idp>/<name>` to name its IdP service too. Without a config file, `<idp>/<name>` is required.",
+    }),
+  }),
+  run: async (args) => {
+    await assertWritable({ profile: args.profile });
+    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+      profile: args.profile,
+      workspaceId: args["workspace-id"],
+    });
+    const target = await resolveIdPClientTarget(args.name, args.config);
+    const qualified = `${target.namespaceName}/${target.name}`;
+
+    if (!args.yes) {
+      const confirmation = await prompt.text({
+        message: `Enter the IdP client name to confirm the secret rotation ("${args.name}"):`,
+        suggestion: SKIP_CONFIRMATION_SUGGESTION,
+      });
+      if (confirmation !== args.name) {
+        throw CLIError({
+          code: "IDP_CLIENT_SECRET_ROTATION_CANCELLED",
+          message: "Secret rotation cancelled: the entered name did not match.",
+          suggestion:
+            "Run the command again and enter the name exactly as shown, or pass --yes to skip the confirmation.",
+        });
+      }
+    }
+
+    let clientId: string;
+    let clientSecret: string;
+    try {
+      const { client: idpClient } = await client.rotateIdPClientSecret({
+        workspaceId,
+        namespaceName: target.namespaceName,
+        name: target.name,
+      });
+      const rotated = assertDefined(idpClient, "client missing in response");
+      ({ clientId, clientSecret } = rotated);
+      logger.registerSecret(clientSecret);
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.NotFound) {
+        throw CLIError({
+          code: "IDP_CLIENT_NOT_FOUND",
+          message: `IdP client "${qualified}" not found.`,
+          context: { idpNamespace: target.namespaceName, idpClient: target.name },
+          cause: error,
+        });
+      }
+      throw error;
+    }
+
+    const base = { idpNamespace: target.namespaceName, name: target.name, clientId, clientSecret };
+    let vault: VaultWriteResult;
+    try {
+      vault = await writeClientSecretToVault({ client, workspaceId, target, clientSecret });
+    } catch (error) {
+      logger.out(base);
+      throw CLIError({
+        code: "IDP_CLIENT_VAULT_UPDATE_FAILED",
+        message: `Client secret of IdP client "${qualified}" was rotated, but writing it to its vault failed.`,
+        details:
+          "Logins through the builtin IdP that uses this client fail until the vault holds the new secret. The new secret is printed above.",
+        suggestion: "Run resync-secret to write the current secret to the vault without rotating.",
+        next: {
+          command: "tailor",
+          args: [
+            "idpclient",
+            "resync-secret",
+            qualified,
+            ...recoveryContextArgs({ profile: args.profile, workspaceId }),
+          ],
+        },
+        context: { idpNamespace: target.namespaceName, idpClient: target.name },
+        cause: error,
+      });
+    }
+
+    logger.success(`Client secret of IdP client "${qualified}" rotated.`);
+    if (vault === "no-vault") {
+      logger.warn(
+        `IdP client "${qualified}" has no vault kept by tailor deploy, so only the client was updated. Update every consumer of the client with the new secret.`,
+      );
+    }
+    const result: RotatedIdPClientSecret = { ...base, vault };
+    logger.out(result);
+  },
+});
