@@ -7,7 +7,7 @@ import open from "open";
 import * as path from "pathe";
 import { z } from "zod";
 import { analyzeInChildProcess } from "./fresh-analysis";
-import { createArchitectureUiHandler } from "./ui";
+import { createArchitectureUiHandler } from "./ui-handler";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
 const LOCAL_HOST = "127.0.0.1";

@@ -43,7 +43,7 @@ The JSON output has a `version`, the `app` it describes, and its `nodes` and `ed
 
 In `tailor studio`, the analysis starts when Studio starts, and the Architecture tab shows its result. Studio does not watch files, so edits appear after `Refresh`. If the analysis at start fails, the tab analyzes again when you open it.
 
-In `tailor studio`, the Architecture tab analyzes the project each time it is opened or `Refresh` is pressed, and a TailorDB type links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
+In `tailor studio`, a TailorDB type in the Architecture tab links to the ERD tab. The tab shows the local definition regardless of the profile selected in the Studio header.
 
 ## What the graph shows
 
