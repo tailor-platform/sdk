@@ -136,6 +136,7 @@
 }
 
 .fr-run {
+  min-height: min-content;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;

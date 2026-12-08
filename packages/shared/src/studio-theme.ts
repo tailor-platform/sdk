@@ -7,7 +7,7 @@ const lightTokens = `
   --popover: #ffffff;
   --popover-foreground: #1c1917;
   --muted: #f5f4f2;
-  --muted-foreground: #78716c;
+  --muted-foreground: #736c67;
   --border: #e7e5e4;
   --input: #e7e5e4;
   --primary: #535ae8;
