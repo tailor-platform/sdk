@@ -89,7 +89,7 @@ export const uiCommand = defineAppCommand({
         watch: args["function-watch"],
         getSelection: () => workspace.selection(),
         onSelectionChange: (listener) => workspace.subscribe(listener),
-        noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
+        noWorkspaceReason: "Select a profile in the header at the top of the page.",
       });
       const tabs = [
         ...(await Promise.all(DEFAULT_TABS.map((spec) => discoverTab(spec, projectDir)))),
