@@ -296,6 +296,8 @@ read them:
 - `MIGRATION_TEST_SOURCE_INVALID`: a source namespace's tables do not match its checkpoint, or,
   without a checkpoint, do not match `0000`.
 - `MIGRATION_TEST_SOURCE_AHEAD`: a source namespace's checkpoint is past the latest local migration.
+  Pull the latest migration files if the checkout is behind; otherwise run `migration status` to
+  compare the source workspace's checkpoint with the local history.
 - `MIGRATION_TEST_SOURCE_REPAIR_PENDING`: a source namespace's checkpoint is waiting for the reset
   to `0000` that a deploy applies after a re-baseline. When any namespace waiting for that reset
   also records a migration in progress, `test` reports the error that deploy stops with instead.

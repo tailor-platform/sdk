@@ -632,6 +632,35 @@ export function assertSourceMatchesCheckpoints(
   }
 }
 
+type SourceAheadInput = {
+  namespace: string;
+  migrationNumber: number;
+  latest: number;
+};
+
+/**
+ * Reject a source namespace whose checkpoint is past the latest local migration.
+ * @param input - The source namespace, its checkpoint number, and the latest local migration number
+ * @param source - The source workspace the recovery commands target
+ */
+export function assertSourceNotAheadOfLocalHistory(
+  input: SourceAheadInput,
+  source: MigrationTestSource,
+): void {
+  const { namespace, migrationNumber, latest } = input;
+  if (migrationNumber <= latest) return;
+  const statusHint = formatNamespaceMigrationHint({
+    ...migrationCommandContext(source),
+    namespace,
+    subcommand: ["status"],
+  });
+  throw CLIError({
+    code: "MIGRATION_TEST_SOURCE_AHEAD",
+    message: `Source namespace "${namespace}" is at migration ${migrationNumber}, but the local history ends at ${latest}.`,
+    suggestion: `${PULL_LATEST_MIGRATIONS_SUGGESTION} Otherwise run ${statusHint} to compare the source workspace's checkpoint with the local migration history.`,
+  });
+}
+
 /**
  * Resolve the migration number a source namespace is at, the way `deploy` does:
  * a namespace that has tables but no migration label is at 0.
@@ -945,12 +974,10 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
       findSourceCheck(remoteChecks, namespace.namespace),
     );
     const latest = getLatestMigrationNumber(namespace.migrationsDir);
-    if (migrationNumber > latest) {
-      throw CLIError({
-        code: "MIGRATION_TEST_SOURCE_AHEAD",
-        message: `Source namespace "${namespace.namespace}" is at migration ${migrationNumber}, but the local history ends at ${latest}.`,
-      });
-    }
+    assertSourceNotAheadOfLocalHistory(
+      { namespace: namespace.namespace, migrationNumber, latest },
+      source,
+    );
     const snapshot = reconstructSnapshotFromMigrations(namespace.migrationsDir, migrationNumber);
     if (!snapshot) {
       throw CLIError({

@@ -16,6 +16,7 @@ import {
   assertCloneTargetRegion,
   assertSourceBaselineFresh,
   assertSourceMatchesCheckpoints,
+  assertSourceNotAheadOfLocalHistory,
   createMigrationTestBaselineSnapshots,
   deleteExistingUserProfileConfig,
   assertTargetMatchesLocation,
@@ -1035,6 +1036,34 @@ describe("migration test runtime", () => {
           sourceCheck({ namespace: "other", remoteMigrationNumber: 3 }),
           sourceCheck({ namespace: "cleaned", remoteMigrationNumber: 2, unfinishedRemovals: [] }),
         ],
+        sourceContext,
+      ),
+    ).not.toThrow();
+  });
+
+  test("tells a source ahead of the local history to pull the latest migration files", () => {
+    let thrown: unknown;
+    try {
+      assertSourceNotAheadOfLocalHistory(
+        { namespace: "main", migrationNumber: 9, latest: 2 },
+        sourceContext,
+      );
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toMatchObject({
+      code: "MIGRATION_TEST_SOURCE_AHEAD",
+      message: expect.stringContaining('"main" is at migration 9, but the local history ends at 2'),
+      suggestion: expect.stringContaining("Pull the latest migration files"),
+    });
+    expect((thrown as { suggestion: string }).suggestion).toContain("status --namespace main");
+  });
+
+  test("accepts a source at or behind the local history", () => {
+    expect(() =>
+      assertSourceNotAheadOfLocalHistory(
+        { namespace: "main", migrationNumber: 2, latest: 2 },
         sourceContext,
       ),
     ).not.toThrow();
