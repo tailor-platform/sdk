@@ -79,7 +79,7 @@ function setPanelOpen(root: HTMLElement, shell: Shell, open: boolean): void {
   if (!open) shell.panelToggle.focus();
 }
 
-const SEARCH_LABEL = "Find a resource, type or function";
+const SEARCH_LABEL = "Find a resource, table or function";
 
 const shells = new WeakMap<HTMLElement, Shell>();
 

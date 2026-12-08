@@ -68,6 +68,15 @@ export function Editor({
             "&.cm-editor": { backgroundColor: "var(--studio-sunk)" },
             ".cm-content": { caretColor: "var(--foreground)" },
             ".cm-cursor": { borderLeftColor: "var(--foreground)" },
+            ".cm-tooltip, .cm-panels": {
+              backgroundColor: "var(--popover)",
+              color: "var(--popover-foreground)",
+              border: "1px solid var(--border)",
+            },
+            ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+              backgroundColor: "var(--accent)",
+              color: "var(--accent-foreground)",
+            },
             ".cm-gutters": {
               backgroundColor: "var(--studio-sunk)",
               borderRight: "1px solid var(--border)",

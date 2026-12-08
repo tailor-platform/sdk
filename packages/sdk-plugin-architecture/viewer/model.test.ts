@@ -418,7 +418,7 @@ describe("buildView", () => {
         {
           tone: "info",
           title: "2 functions have references that could not be resolved",
-          body: "They may also read or write this type: listOrders, order-audit",
+          body: "They may also read or write this table: listOrders, order-audit",
         },
       ],
     );
@@ -713,12 +713,12 @@ describe("buildView", () => {
         {
           tone: "info",
           title: "1 function has references that could not be resolved",
-          body: "They may also read or write this type: order-audit",
+          body: "They may also read or write this table: order-audit",
         },
         {
           tone: "info",
           title: "3 functions were not analyzed",
-          body: "They may also read or write this type: cleanup, getCustomer, pack",
+          body: "They may also read or write this table: cleanup, getCustomer, pack",
         },
       ]);
       expect(buildView(graph, state({ selected: "secretVault:payments" })).panel.notices).toEqual([
@@ -865,6 +865,13 @@ describe("direct GraphQL access", () => {
     const graph = withAccess("read", { Order: "read", Customer: "", AuditLog: "" });
     expect(infoTitles(graph)).toEqual(["main (1 of 3 tables) allows direct GraphQL access"]);
     expect(infoTitles(fixtureGraph())).toEqual(["main allows direct GraphQL access"]);
+    expect(
+      buildView(graph, state())
+        .panel.notices.filter((notice) => notice.tone === "info")
+        .map((notice) => notice.body),
+    ).toEqual([
+      "Clients can run read on 1 of its 3 tables without going through a function. That access is not shown here.",
+    ]);
   });
 
   test("the overview notice names the operations clients can run", () => {

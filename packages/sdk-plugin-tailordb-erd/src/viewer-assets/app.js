@@ -1210,7 +1210,7 @@ function renderAll(options = {}) {
   layout = computeLayout(schema);
   applyManualNodePositions();
   elements.emptyState.textContent =
-    schema.tables.length === 0 ? "No TailorDB types found." : "No visible tables.";
+    schema.tables.length === 0 ? "No TailorDB tables found." : "No visible tables.";
   elements.emptyState.hidden = visibleTables().length > 0;
   renderHeader();
   renderTableList();

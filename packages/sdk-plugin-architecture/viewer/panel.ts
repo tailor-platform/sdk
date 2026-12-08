@@ -210,17 +210,31 @@ function listOf(items: string[]): string {
 function directAccessNotice(g: GraphIndex): PanelView["notices"][number] | undefined {
   const dbs = nodesOfKind(g, "tailordb").filter(directGraphqlAccess);
   if (dbs.length === 0) return undefined;
+  const shares = new Map(
+    dbs.map((db) => {
+      const types = childrenOf(g, db.id, "tailordbType");
+      const accessible = types.filter(directGraphqlAccess).length;
+      return [db, accessible < types.length ? { accessible, total: types.length } : undefined];
+    }),
+  );
   const names = dbs.map((db) => {
-    const types = childrenOf(g, db.id, "tailordbType");
-    const accessible = types.filter(directGraphqlAccess).length;
-    return accessible < types.length
-      ? `${db.name} (${accessible} of ${types.length} tables)`
-      : db.name;
+    const share = shares.get(db);
+    return share === undefined
+      ? db.name
+      : `${db.name} (${share.accessible} of ${share.total} tables)`;
   });
   const one = dbs.length === 1;
-  const grants = one
-    ? `${operationsOf(dbs[0])} on its tables`
-    : listOf(dbs.map((db) => `${operationsOf(db)} on ${db.name} tables`));
+  const scopeOf = (db: GraphNode) => {
+    const share = shares.get(db);
+    if (one)
+      return share === undefined
+        ? "its tables"
+        : `${share.accessible} of its ${share.total} tables`;
+    return share === undefined
+      ? `${db.name} tables`
+      : `${share.accessible} of ${share.total} ${db.name} tables`;
+  };
+  const grants = listOf(dbs.map((db) => `${operationsOf(db)} on ${scopeOf(db)}`));
   return {
     tone: "info",
     title: `${listOf(names)} ${one ? "allows" : "allow"} direct GraphQL access`,
@@ -465,7 +479,7 @@ function typePanel(g: GraphIndex, node: GraphNode, erdHref: string | undefined):
         false,
       ),
     ),
-    notices: unresolvedNotice(g, "read or write this type"),
+    notices: unresolvedNotice(g, "read or write this table"),
     links: erdHref === undefined ? [] : [{ label: "Open in ERD", href: erdHref }],
   };
 }
