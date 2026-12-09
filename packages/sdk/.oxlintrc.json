@@ -489,13 +489,20 @@
       "rules": {
         "local/no-plain-error": "error",
         "local/no-raw-zod-error": "error",
-        "local/no-hand-built-context-args": "error"
+        "local/no-hand-built-context-args": "error",
+        "local/no-computed-abort-timeout": "error"
       }
     },
     {
       "files": ["src/cli/errors/errors.ts"],
       "rules": {
         "local/no-plain-error": "off"
+      }
+    },
+    {
+      "files": ["src/cli/platform/read-within-deadline.ts"],
+      "rules": {
+        "local/no-computed-abort-timeout": "off"
       }
     },
     {
@@ -530,7 +537,8 @@
         "typescript/no-non-null-assertion": "off",
         "local/no-plain-error": "off",
         "local/no-raw-zod-error": "off",
-        "local/no-hand-built-context-args": "off"
+        "local/no-hand-built-context-args": "off",
+        "local/no-computed-abort-timeout": "off"
       }
     },
     {

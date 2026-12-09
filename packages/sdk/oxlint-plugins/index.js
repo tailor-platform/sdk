@@ -927,5 +927,56 @@ export default {
         };
       },
     },
+
+    "no-computed-abort-timeout": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban AbortSignal.timeout with a delay that is not a constant in CLI modules, so a read bounded by a deadline goes through readWithinDeadline(). connect's timeoutMs call option, an AbortController aborted by setTimeout, and AbortSignal reached under another name are left to review.",
+        },
+        messages: {
+          computed:
+            "Bound a read by a deadline with readWithinDeadline() from #/cli/platform/read-within-deadline, which tells the deadline's abort apart from the read's own failures. Call AbortSignal.timeout directly only with a numeric literal or a const holding one.",
+        },
+        schema: [],
+      },
+      create(context) {
+        function unwrap(node) {
+          let target = node;
+          while (target?.type === "TSAsExpression") target = target.expression;
+          return target;
+        }
+        function propertyName(member) {
+          return member.computed ? member.property.value : member.property.name;
+        }
+        function isAbortSignal(node) {
+          const target = unwrap(node);
+          if (target.type === "Identifier") return target.name === "AbortSignal";
+          if (target.type !== "MemberExpression") return false;
+          return (
+            unwrap(target.object).name === "globalThis" && propertyName(target) === "AbortSignal"
+          );
+        }
+        function isLiteral(node) {
+          return node?.type === "Literal";
+        }
+        function isConstant(node) {
+          if (isLiteral(node)) return true;
+          if (node?.type !== "Identifier") return false;
+          const definition = resolveVariable(context, node, node.name)?.defs[0];
+          return definition?.parent?.kind === "const" && isLiteral(definition.node.init);
+        }
+        return {
+          CallExpression(node) {
+            const callee = unwrap(node.callee);
+            if (callee.type !== "MemberExpression" || propertyName(callee) !== "timeout") return;
+            if (isAbortSignal(callee.object) && !isConstant(node.arguments[0])) {
+              context.report({ node, messageId: "computed" });
+            }
+          },
+        };
+      },
+    },
   },
 };
