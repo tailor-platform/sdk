@@ -49,10 +49,13 @@ export async function discoverTab(spec: TabSpec, projectDir: string): Promise<Ta
     fs.readFileSync(path.join(packageDir, "package.json"), "utf8"),
   ) as {
     tailorUi?: unknown;
+    tailorUiTabs?: unknown;
   };
   if (packageJson.tailorUi === undefined) return { id, title, state: "no-ui-support" };
 
-  const manifest = parseUiManifests(packageJson.tailorUi).find((candidate) => candidate.id === id);
+  const manifest = parseUiManifests(packageJson.tailorUi, packageJson.tailorUiTabs).find(
+    (candidate) => candidate.id === id,
+  );
   if (manifest === undefined) return { id, title, state: "no-ui-support" };
   const entry = pathToFileURL(path.resolve(packageDir, manifest.entry)).href;
   const handler = ((await import(entry)) as { default?: unknown }).default;

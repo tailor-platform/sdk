@@ -83,10 +83,8 @@ describe("discoverTab", () => {
   test("mounts the tab with its id from a plugin that declares several", async () => {
     install(
       {
-        tailorUi: [
-          { id: "other", title: "Other", kind: "module", entry: "./dist/other.js" },
-          { id: "fake", title: "Fake", kind: "module", entry: "./dist/ui.js" },
-        ],
+        tailorUi: { id: "other", title: "Other", kind: "module", entry: "./dist/other.js" },
+        tailorUiTabs: [{ id: "fake", title: "Fake", kind: "module", entry: "./dist/ui.js" }],
       },
       {
         "dist/other.js": 'export default () => new Response("other");\n',

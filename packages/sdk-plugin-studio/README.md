@@ -43,12 +43,17 @@ A plugin that provides a tab declares its UI in `package.json`. The shell does n
 }
 ```
 
-A plugin that provides several tabs declares an array of them, each with its own `id` and `entry`:
+A plugin that provides several tabs declares its first tab in `tailorUi` and the others in `tailorUiTabs`, each with its own `id` and `entry`. `tailorUi` stays a single object because older Studio versions read only that field and fail on anything else:
 
 ```json
 {
-  "tailorUi": [
-    { "id": "my-overview", "title": "Overview", "kind": "module", "entry": "./dist/overview.js" },
+  "tailorUi": {
+    "id": "my-overview",
+    "title": "Overview",
+    "kind": "module",
+    "entry": "./dist/overview.js"
+  },
+  "tailorUiTabs": [
     { "id": "my-details", "title": "Details", "kind": "module", "entry": "./dist/details.js" }
   ]
 }

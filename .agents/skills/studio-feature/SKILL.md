@@ -34,7 +34,8 @@ the theme switch, and the selection it shares with the pages.
 
 1. Declare the page in the plugin's `package.json`:
    `"tailorUi": { "id": "<id>", "title": "<Title>", "kind": "module", "entry": "./dist/ui.js" }`
-   (or an array of them when one package serves several tabs).
+   When one package serves several tabs, put the others in a `tailorUiTabs` array; keep
+   `tailorUi` a single object, since older Studio versions fail on anything else.
 2. The entry's default export is a `UiHandler`:
    `(request, { basePath, getSelection, onSelectionChange }) => Response`. Build every URL from
    `basePath`; the page is served under `/plugins/<id>/`, and the hash of `/<id>#...` is passed on
