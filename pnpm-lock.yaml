@@ -447,7 +447,7 @@ snapshots:
 				"@secretlint/core": "14.1.0",
 				"@standard-schema/spec": "1.1.0",
 				"@tailor-platform/function-kysely-tailordb": "0.1.3",
-				"@toiroakr/chisel": "0.4.2",
+				"@toiroakr/chisel": "0.4.25",
 				"@toiroakr/read-multiline": "0.4.3",
 				"amaro": "1.3.0",
 				"chokidar": "5.0.0",
@@ -3842,8 +3842,8 @@ snapshots:
 			"integrity": "sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==",
 		},
 
-		"@toiroakr/chisel@0.4.2": {
-			"integrity": "sha512-2cv35zJq6sU9fY7df6HUa+8xbvRcZU2bE6J/rOq2oxuDZVy9hqdyn4sovqsCGUh8YmC7+zFuOAu6qr4QW/z9mg==",
+		"@toiroakr/chisel@0.4.25": {
+			"integrity": "sha512-YVhB4NlkbRztIw2AhsPALHh/IebaAw+SLW7R+lbl7jBzkJcI4kA0I5c0kpJOX3DMNI7FKdp7gty+2mAdXp6V1A==",
 			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
 			"hasBin": true,
 			"peerDependencies": {

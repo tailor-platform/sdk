@@ -1,17 +1,19 @@
 import * as c from "@toiroakr/chisel/runtime";
 
-const State = c.object({ settled: c.enum(["pending", "kept", "rolledBack"] as const) });
+const State = c.object({
+  settled: c.enum(["pending", "kept", "rolledBack"] as const).describe("what the migration left"),
+});
 
 const Command = c.variants("type", {
   preFailed: c.object({
-    rollsBackOnFailure: c.boolean(),
-    inProgress: c.boolean(),
-    outcomeUnknown: c.boolean(),
-    partiallyApplied: c.boolean(),
-    runEnded: c.boolean(),
+    rollsBackOnFailure: c.boolean().describe("the migration rolls back when its script fails"),
+    inProgress: c.boolean().describe("a migration was running when the failure came"),
+    outcomeUnknown: c.boolean().describe("whether the migration took effect is not known"),
+    partiallyApplied: c.boolean().describe("the migration was applied in part"),
+    runEnded: c.boolean().describe("the deploy run had already ended"),
   }),
   keepSchema: c.object({}),
-  rollback: c.object({ recordMayExist: c.boolean() }),
+  rollback: c.object({ recordMayExist: c.boolean().describe("records of the table may exist") }),
 });
 
 type FailureState = c.Infer<typeof State>;
