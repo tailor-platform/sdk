@@ -43,11 +43,6 @@ jobs:
 
       - uses: $/.github/actions/install-deps
 
-      # install-deps also builds this plugin; kept as a safety net since `tailor
-      # tailordb erd` dispatches to this plugin's bin.
-      - name: Build ERD plugin
-        run: pnpm --filter @tailor-platform/sdk-plugin-tailordb-erd run build
-
       - uses: tailor-platform/actions/erd-schema-export@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:
           namespace: ${{ matrix.namespace }}
@@ -82,14 +77,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # install-deps builds the SDK once, so the `tailor` CLI bin resolves.
       - name: Install deps
         uses: $/.github/actions/install-deps
-
-      # install-deps also builds this plugin; kept as a safety net since `tailor
-      # tailordb erd` dispatches to this plugin's bin.
-      - name: Build ERD plugin
-        run: pnpm --filter @tailor-platform/sdk-plugin-tailordb-erd run build
 
       - uses: tailor-platform/actions/erd-schema-preview@1be302caca016cdcbbc33beb3cd492300b8116e8 # v2.11.1
         with:

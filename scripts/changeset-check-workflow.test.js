@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { matchesGlob } from "node:path";
 import { describe, expect, test } from "vitest";
 import { pluginPackages } from "./plugin-packages.js";
@@ -84,9 +84,13 @@ describe("changeset-check workflow", () => {
   });
 
   test.each(
-    filterPatterns("packages")
-      .map((pattern) => /^packages\/([^/*]+)\/\*\*$/.exec(pattern)?.[1])
-      .filter((name) => name !== undefined && name !== "sdk-codemod"),
+    globSync("packages/*/package.json", { cwd: new URL("..", import.meta.url) })
+      .map((file) => file.split(/[\\/]/)[1])
+      .filter(
+        (name) =>
+          name !== "sdk-codemod" &&
+          matchesFilter(filterPatterns("packages"), `packages/${name}/package.json`),
+      ),
   )("covers the shipped sources of packages/%s, which the packages filter lists", (name) => {
     const shipped = [
       `packages/${name}/src/index.ts`,
@@ -103,7 +107,7 @@ describe("changeset-check workflow", () => {
   test.each(pluginPackages().map(({ dir }) => dir))(
     "lists packages/%s, a plugin package, in the packages filter",
     (dir) => {
-      expect(filterPatterns("packages")).toContain(`packages/${dir}/**`);
+      expect(matchesFilter(filterPatterns("packages"), `packages/${dir}/package.json`)).toBe(true);
     },
   );
 

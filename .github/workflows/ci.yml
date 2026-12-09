@@ -28,11 +28,6 @@ jobs:
       - name: Install deps
         uses: $/.github/actions/install-deps
 
-      # Install deps builds the SDK once so the CLI bin links resolve; build
-      # the remaining packages here before downstream checks.
-      - name: Build packages
-        run: pnpm -r --filter '!@tailor-platform/sdk' run build
-
       - name: Run lint
         id: lint
         continue-on-error: true

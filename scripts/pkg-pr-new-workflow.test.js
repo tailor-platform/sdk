@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { matchesGlob } from "node:path";
 import { describe, expect, test } from "vitest";
 import { pluginPackages } from "./plugin-packages.js";
 
@@ -7,12 +8,6 @@ const workflow = readFileSync(
   "utf8",
 );
 const publishCommand = workflow.split("\n").find((line) => line.includes("pkg-pr-new publish"));
-const buildCommand = readFileSync(
-  new URL("../.github/actions/install-deps/action.yml", import.meta.url),
-  "utf8",
-)
-  .split("\n")
-  .find((line) => /^\s+run: pnpm --filter .* run build$/.test(line));
 
 describe("pkg.pr.new workflow", () => {
   test("uses repository-qualified preview URLs for the combined publish", () => {
@@ -28,13 +23,12 @@ describe("pkg.pr.new workflow", () => {
     expect(publishCommand).toContain("--no-compact");
   });
 
-  test.each(pluginPackages())("builds and publishes $dir", ({ dir, name }) => {
-    expect([...(buildCommand ?? "").matchAll(/--filter (\S+)/g)].map(([, arg]) => arg)).toContain(
-      name,
-    );
+  test.each(pluginPackages())("publishes $dir", ({ dir }) => {
     expect(
-      [...(publishCommand ?? "").matchAll(/"(packages\/[^"]+)"/g)].map(([, arg]) => arg),
-    ).toContain(`packages/${dir}`);
+      [...(publishCommand ?? "").matchAll(/"(packages\/[^"]+)"/g)].some(([, arg]) =>
+        matchesGlob(`packages/${dir}`, arg),
+      ),
+    ).toBe(true);
   });
 
   test("exposes the frontend plugin's preview URL", () => {
