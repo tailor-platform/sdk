@@ -165,8 +165,8 @@ function SeedFrame() {
                 <div className="seed-body">
                   <div className="seed-content">
                     <div className="seed-toolbar" role="group" aria-label="Row controls">
-                      <StudioRowFilter className="seed-row-filter" />
                       <StudioReloadButton />
+                      <StudioRowFilter className="seed-row-filter" />
                       <StudioDeleteSelectedButton />
                       <span className="seed-spacer" />
                       <StudioAddRowButton />
