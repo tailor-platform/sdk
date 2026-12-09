@@ -121,11 +121,15 @@ function getAffectedTableNames(migration: PendingMigration): Set<string> {
  * Get the tables a migration's Pre-phase writes: the affected tables its snapshot defines.
  * A resumed migration's rollback needs these, because a table an earlier deploy already
  * wrote can match the desired schema now and never enter this deploy's attempted set.
+ * @param migrationSnapshots - Migration snapshots of this apply
  * @param {PendingMigration} migration - Pending migration
  * @returns {Set<string>} Names of the tables the Pre-phase writes
  */
-export function getPreMigrationTargetTableNames(migration: PendingMigration): Set<string> {
-  const snapshotTables = migrationSnapshotCache.load(migration).tables;
+export function getPreMigrationTargetTableNames(
+  migrationSnapshots: MigrationSnapshotCache,
+  migration: PendingMigration,
+): Set<string> {
+  const snapshotTables = migrationSnapshots.load(migration).tables;
   return new Set([...getAffectedTableNames(migration)].filter((name) => name in snapshotTables));
 }
 
@@ -151,6 +155,7 @@ function entriesOfNamespace<T extends NamespacedEntry>(
  * omits them: the tables the migration adds and a later pending migration removes or renames away,
  * which the migration creates for its script and the migration that removes them deletes again. A
  * namespace without local definitions is left alone.
+ * @param tracking - What this apply has done so far
  * @param changeSet - TailorDB change set
  * @param migration - The migration about to run
  * @param finalMigration - The last pending migration of the namespace
@@ -158,6 +163,7 @@ function entriesOfNamespace<T extends NamespacedEntry>(
  * @returns Names of the tables
  */
 function missingTableNames(
+  tracking: ApplyTracking,
   changeSet: TailorDBChangeSet,
   migration: PendingMigration,
   finalMigration: PendingMigration,
@@ -166,7 +172,8 @@ function missingTableNames(
   if (!phaseSettings.tailorDBInputs.some((input) => input.namespace === migration.namespace)) {
     return [];
   }
-  const finalTables = migrationSnapshotCache.load(finalMigration).tables;
+  const { processedTables, deletedResources } = tracking;
+  const finalTables = tracking.migrationSnapshots.load(finalMigration).tables;
   const deleted = new Set(
     entriesOfNamespace(changeSet.type.deletes, migration.namespace).map((entry) => entry.name),
   );
@@ -187,12 +194,18 @@ function missingTableNames(
  * schema follows the history like any other table's, so the script sees the shape its migration
  * defines. An unchanged table the migration adds is left out: rolling the migration back deletes
  * the tables it adds.
+ * @param tracking - What this apply has done so far
  * @param changeSet - TailorDB change set
  * @param migration - The migration about to run
  * @returns Names of the tables
  */
-function planlessTableNames(changeSet: TailorDBChangeSet, migration: PendingMigration): string[] {
-  const snapshotTables = migrationSnapshotCache.load(migration).tables;
+function planlessTableNames(
+  tracking: ApplyTracking,
+  changeSet: TailorDBChangeSet,
+  migration: PendingMigration,
+): string[] {
+  const { processedTables, deletedResources } = tracking;
+  const snapshotTables = tracking.migrationSnapshots.load(migration).tables;
   const planned = new Set(
     [
       ...entriesOfNamespace(changeSet.type.creates, migration.namespace),
@@ -233,55 +246,80 @@ type GqlPermissionUndoEntry = {
 };
 
 /**
- * Track which tables have been created/updated across migrations, keyed by
- * {@link namespacedTableKey}
+ * Tables and GraphQL permissions an apply created, wrote, or took over (step 2), and the
+ * permissions its cleanup removed, keyed by {@link namespacedTableKey}.
  */
-export const processedTables = {
-  created: new Set<string>(),
-  updated: new Set<string>(),
-  gqlPermissionsProcessed: new Set<string>(),
-  gqlPermissionsRemovedByCleanup: new Set<string>(),
-  reset() {
-    this.created.clear();
-    this.updated.clear();
-    this.gqlPermissionsProcessed.clear();
-    this.gqlPermissionsRemovedByCleanup.clear();
-  },
-};
+interface ProcessedTables {
+  created: Set<string>;
+  gqlPermissionsProcessed: Set<string>;
+  gqlPermissionsRemovedByCleanup: Set<string>;
+}
+
+/** Tables and GraphQL permissions an apply deleted, keyed by {@link namespacedTableKey}. */
+export interface DeletedResources {
+  types: Set<string>;
+  gqlPermissions: Set<string>;
+}
 
 /**
- * Snapshot cache for per-migration schema lookups during a single apply run.
+ * Per-migration schema lookups of one apply.
  *
  * Only the initial baseline `0000/schema.json` is stored on disk; later migrations
  * ship `diff.json` only. To get the schema state AFTER migration N we replay the
  * initial snapshot through all diffs up to N via `reconstructSnapshotFromMigrations`.
- * Results are memoized per (namespace, migration number) for the apply run.
+ * Results are memoized per (namespace, migration number).
  */
-export const migrationSnapshotCache = {
-  cache: new Map<string, SchemaSnapshot>(),
-  reset() {
-    this.cache.clear();
-  },
-  load(migration: PendingMigration): SchemaSnapshot {
-    const key = `${migration.namespace}/${migration.number}`;
-    let snapshot = this.cache.get(key);
-    if (!snapshot) {
-      const reconstructed = reconstructSnapshotFromMigrations(
-        migration.migrationsDir,
-        migration.number,
-      );
-      if (!reconstructed) {
-        throw CLIError({
-          code: "MIGRATION_HISTORY_INVALID",
-          message: `Cannot reconstruct snapshot for ${migration.namespace} migration ${migration.number}: no migrations found in ${migration.migrationsDir}`,
-        });
+export interface MigrationSnapshotCache {
+  load(migration: PendingMigration): SchemaSnapshot;
+}
+
+function createMigrationSnapshotCache(): MigrationSnapshotCache {
+  const cache = new Map<string, SchemaSnapshot>();
+  return {
+    load(migration) {
+      const key = `${migration.namespace}/${migration.number}`;
+      let snapshot = cache.get(key);
+      if (!snapshot) {
+        const reconstructed = reconstructSnapshotFromMigrations(
+          migration.migrationsDir,
+          migration.number,
+        );
+        if (!reconstructed) {
+          throw CLIError({
+            code: "MIGRATION_HISTORY_INVALID",
+            message: `Cannot reconstruct snapshot for ${migration.namespace} migration ${migration.number}: no migrations found in ${migration.migrationsDir}`,
+          });
+        }
+        snapshot = reconstructed;
+        cache.set(key, snapshot);
       }
-      snapshot = reconstructed;
-      this.cache.set(key, snapshot);
-    }
-    return snapshot;
-  },
-};
+      return snapshot;
+    },
+  };
+}
+
+/** What one apply has created, taken over, deleted, and read so far, which later steps read to decide what to write. */
+export interface ApplyTracking {
+  processedTables: ProcessedTables;
+  deletedResources: DeletedResources;
+  migrationSnapshots: MigrationSnapshotCache;
+}
+
+/**
+ * Start tracking one apply.
+ * @returns Tracking with nothing recorded
+ */
+export function createApplyTracking(): ApplyTracking {
+  return {
+    processedTables: {
+      created: new Set(),
+      gqlPermissionsProcessed: new Set(),
+      gqlPermissionsRemovedByCleanup: new Set(),
+    },
+    deletedResources: { types: new Set(), gqlPermissions: new Set() },
+    migrationSnapshots: createMigrationSnapshotCache(),
+  };
+}
 
 /** How the migration phases of one deploy write table settings. */
 export type MigrationPhaseSettings = {
@@ -329,6 +367,7 @@ export function generateMigrationPhaseManifest(
  * Create the GraphQL permission a snapshot defines for a table this deploy created from that
  * snapshot, so the namespace holds the schema a later deploy verifies a resumed migration against.
  * The migration that removes the table deletes the permission first.
+ * @param tracking - What this apply has done so far
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param namespaceName - Namespace of the table
@@ -336,6 +375,7 @@ export function generateMigrationPhaseManifest(
  * @param permission - GraphQL permission the snapshot defines for the table, if any
  */
 export async function createSnapshotGqlPermission(
+  tracking: ApplyTracking,
   client: OperatorClient,
   workspaceId: string,
   namespaceName: string,
@@ -344,8 +384,8 @@ export async function createSnapshotGqlPermission(
 ): Promise<void> {
   if (!permission) return;
   const key = namespacedTableKey(namespaceName, tableName);
-  processedTables.gqlPermissionsProcessed.add(key);
-  deletedResources.gqlPermissions.delete(key);
+  tracking.processedTables.gqlPermissionsProcessed.add(key);
+  tracking.deletedResources.gqlPermissions.delete(key);
   await client.createTailorDBGQLPermission({
     workspaceId,
     namespaceName,
@@ -355,12 +395,13 @@ export async function createSnapshotGqlPermission(
 }
 
 function buildSnapshotTypeManifest(
+  migrationSnapshots: MigrationSnapshotCache,
   migration: PendingMigration,
   tableName: string,
   phaseSettings: MigrationPhaseSettings,
   typeChanges?: Map<string, FieldDiffChange>,
 ): MessageInitShape<typeof TailorDBTypeSchema> | undefined {
-  const snapshot = migrationSnapshotCache.load(migration);
+  const snapshot = migrationSnapshots.load(migration);
   const snapshotType = snapshot.tables[tableName];
   if (!snapshotType) return undefined;
   const typeScriptsChange = migration.diff.changes.find(
@@ -394,6 +435,7 @@ export async function awaitAllSettledOrThrow(
 
 /**
  * Execute pre-migration phase for a single migration
+ * @param tracking - What this apply has done so far
  * @param {OperatorClient} client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param {TailorDBChangeSet} changeSet - TailorDB change set
@@ -405,6 +447,7 @@ export async function awaitAllSettledOrThrow(
  * @returns {Promise<void>} Promise that resolves when pre-migration phase completes
  */
 export async function executeSingleMigrationPrePhase(
+  tracking: ApplyTracking,
   client: OperatorClient,
   workspaceId: string,
   changeSet: TailorDBChangeSet,
@@ -424,10 +467,12 @@ export async function executeSingleMigrationPrePhase(
   const tableKey = (tableName: string) => namespacedTableKey(migration.namespace, tableName);
   const typeCreates = entriesOfNamespace(changeSet.type.creates, migration.namespace);
   const typeUpdates = entriesOfNamespace(changeSet.type.updates, migration.namespace);
+  const { processedTables, deletedResources, migrationSnapshots } = tracking;
   const createdBeforeMigration = new Set(processedTables.created);
   const prePhaseManifest = (tableName: string) => {
     const typeChanges = preMigrationChanges.get(tableName);
     const snapshotType = buildSnapshotTypeManifest(
+      migrationSnapshots,
       migration,
       tableName,
       phaseSettings,
@@ -464,8 +509,14 @@ export async function executeSingleMigrationPrePhase(
     await client.createTailorDBType(clonedRequest);
   }
 
-  const planlessBeforeCreates = planlessTableNames(changeSet, migration);
-  for (const tableName of missingTableNames(changeSet, migration, finalMigration, phaseSettings)) {
+  const planlessBeforeCreates = planlessTableNames(tracking, changeSet, migration);
+  for (const tableName of missingTableNames(
+    tracking,
+    changeSet,
+    migration,
+    finalMigration,
+    phaseSettings,
+  )) {
     const tailordbType = prePhaseManifest(tableName);
     if (!tailordbType) continue;
 
@@ -478,11 +529,12 @@ export async function executeSingleMigrationPrePhase(
       tailordbType,
     });
     await createSnapshotGqlPermission(
+      tracking,
       client,
       workspaceId,
       migration.namespace,
       tableName,
-      migrationSnapshotCache.load(migration).tables[tableName]?.permissions?.gql,
+      migrationSnapshots.load(migration).tables[tableName]?.permissions?.gql,
     );
   }
 
@@ -498,7 +550,6 @@ export async function executeSingleMigrationPrePhase(
     const tailordbType = prePhaseManifest(tableName);
     if (!tailordbType) continue;
 
-    processedTables.updated.add(tableKey(tableName));
     attemptedTables.add(tableName);
     await client.updateTailorDBType(
       omitUndefined({
@@ -515,7 +566,6 @@ export async function executeSingleMigrationPrePhase(
     const tailordbType = prePhaseManifest(tableName);
     if (!tailordbType) continue;
 
-    processedTables.updated.add(tableKey(tableName));
     attemptedTables.add(tableName);
     const clonedRequest = structuredClone(update.request);
     clonedRequest.tailordbType = tailordbType;
@@ -526,7 +576,6 @@ export async function executeSingleMigrationPrePhase(
     const tailordbType = prePhaseManifest(tableName);
     if (!tailordbType) continue;
 
-    processedTables.updated.add(tableKey(tableName));
     attemptedTables.add(tableName);
     await client.updateTailorDBType({
       workspaceId,
@@ -535,7 +584,7 @@ export async function executeSingleMigrationPrePhase(
     });
   }
 
-  const currentTableNames = new Set(Object.keys(migrationSnapshotCache.load(migration).tables));
+  const currentTableNames = new Set(Object.keys(migrationSnapshots.load(migration).tables));
   const gqlPermissionCreatesForNamespace = entriesOfNamespace(
     changeSet.gqlPermission.creates,
     migration.namespace,
@@ -567,7 +616,12 @@ export async function executeSingleMigrationPrePhase(
     for (const create of missingTypeCreates) {
       const tableName = create.request.tailordbType?.name;
       if (!tableName) continue;
-      const snapshotType = buildSnapshotTypeManifest(migration, tableName, phaseSettings);
+      const snapshotType = buildSnapshotTypeManifest(
+        migrationSnapshots,
+        migration,
+        tableName,
+        phaseSettings,
+      );
       if (!snapshotType) continue;
       processedTables.created.add(tableKey(tableName));
       attemptedTables.add(tableName);
@@ -600,19 +654,6 @@ export async function executeSingleMigrationPrePhase(
   }
 }
 
-/**
- * Track which tables/permissions have been deleted across migrations, keyed by
- * {@link namespacedTableKey}
- */
-export const deletedResources = {
-  types: new Set<string>(),
-  gqlPermissions: new Set<string>(),
-  reset() {
-    this.types.clear();
-    this.gqlPermissions.clear();
-  },
-};
-
 /** What a rollback could not revert, by kind. */
 export interface RollbackLeftovers {
   /** Tables whose schema the rollback could not revert. */
@@ -627,6 +668,7 @@ export interface RollbackLeftovers {
  * permission to undo is the one that differs between the prior checkpoint and the last pending
  * migration, not only between two adjacent snapshots. This covers a run an earlier deploy wrote,
  * which left no undo record here, and a permission an earlier migration of this deploy installed.
+ * @param migrationSnapshots - Migration snapshots of this apply
  * @param migration - The migration to roll back
  * @param finalMigration - The last pending migration of the namespace, whose snapshot the
  * deployment ends at
@@ -637,6 +679,7 @@ export interface RollbackLeftovers {
  * @returns Per table, the permission of the prior checkpoint, or none when it had none
  */
 export function gqlPermissionUndoFromSnapshots(
+  migrationSnapshots: MigrationSnapshotCache,
   migration: PendingMigration,
   finalMigration: PendingMigration = migration,
   recordedTables?: ReadonlySet<string>,
@@ -648,8 +691,8 @@ export function gqlPermissionUndoFromSnapshots(
     migration.number - 1,
   );
   if (!priorSnapshot) return undo;
-  const currentTables = migrationSnapshotCache.load(migration).tables;
-  const finalTables = migrationSnapshotCache.load(finalMigration).tables;
+  const currentTables = migrationSnapshots.load(migration).tables;
+  const finalTables = migrationSnapshots.load(finalMigration).tables;
   for (const [tableName, priorTable] of Object.entries(priorSnapshot.tables)) {
     const currentTable = currentTables[tableName];
     if (!currentTable) continue;
@@ -715,6 +758,7 @@ export async function rollbackSingleMigrationAfterFailure(
 
 /**
  * Execute post-migration phase for a single migration: Apply final tables (with required: true)
+ * @param tracking - What this apply has done so far
  * @param {OperatorClient} client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param {TailorDBChangeSet} changeSet - TailorDB change set
@@ -724,6 +768,7 @@ export async function rollbackSingleMigrationAfterFailure(
  * @returns {Promise<void>} Promise that resolves when post-migration phase completes
  */
 export async function executeSingleMigrationPostPhase(
+  tracking: ApplyTracking,
   client: OperatorClient,
   workspaceId: string,
   changeSet: TailorDBChangeSet,
@@ -740,6 +785,8 @@ export async function executeSingleMigrationPostPhase(
     ...preMigrationIndexChanges.keys(),
   ]);
   const affectedTables = getAffectedTableNames(migration);
+  const snapshotManifest = (tableName: string) =>
+    buildSnapshotTypeManifest(tracking.migrationSnapshots, migration, tableName, phaseSettings);
 
   // Tables - apply schema as of migration N (= snapshot[N]) with all breaking
   // changes enforced. The prePhase sent the same schema with breaking fields
@@ -752,7 +799,7 @@ export async function executeSingleMigrationPostPhase(
       if (!tableName || !affectedTables.has(tableName) || !adjustedTypes.has(tableName)) {
         continue;
       }
-      const snapshotType = buildSnapshotTypeManifest(migration, tableName, phaseSettings);
+      const snapshotType = snapshotManifest(tableName);
       if (!snapshotType) continue;
       attemptedTables.add(tableName);
       await client.updateTailorDBType(
@@ -770,7 +817,7 @@ export async function executeSingleMigrationPostPhase(
       if (!tableName || !affectedTables.has(tableName) || !adjustedTypes.has(tableName)) {
         continue;
       }
-      const snapshotType = buildSnapshotTypeManifest(migration, tableName, phaseSettings);
+      const snapshotType = snapshotManifest(tableName);
       if (!snapshotType) continue;
       attemptedTables.add(tableName);
       await client.updateTailorDBType(
@@ -783,9 +830,9 @@ export async function executeSingleMigrationPostPhase(
     }
 
     // Tables the plan neither creates nor updates
-    for (const tableName of planlessTableNames(changeSet, migration)) {
+    for (const tableName of planlessTableNames(tracking, changeSet, migration)) {
       if (!adjustedTypes.has(tableName)) continue;
-      const snapshotType = buildSnapshotTypeManifest(migration, tableName, phaseSettings);
+      const snapshotType = snapshotManifest(tableName);
       if (!snapshotType) continue;
       attemptedTables.add(tableName);
       await client.updateTailorDBType({
@@ -1141,7 +1188,8 @@ function describeUnrestored(unrestored: readonly RestrictedTables[]): string {
 }
 
 /**
- * Delete the tables that have a planned deletion, each with its GraphQL permission first, and record them in {@link deletedResources}.
+ * Delete the tables that have a planned deletion, each with its GraphQL permission first, and record them in `deletedResources`.
+ * @param deletedResources - What this apply has deleted so far
  * @param client - Operator client instance
  * @param changeSet - TailorDB change set
  * @param namespace - Namespace of the tables
@@ -1150,6 +1198,7 @@ function describeUnrestored(unrestored: readonly RestrictedTables[]): string {
  * @returns The tables this call deleted
  */
 export async function deletePlannedTables(
+  deletedResources: DeletedResources,
   client: OperatorClient,
   changeSet: TailorDBChangeSet,
   namespace: string,
@@ -1205,6 +1254,7 @@ export async function deletePlannedTables(
  * created that the plan holds no deletion for (the workspace lacked them and the final schema
  * omits them). Each table the deploy created is forgotten as created, with its permission, so a
  * later migration that adds the same name creates both again.
+ * @param tracking - What this apply has done so far
  * @param client - Operator client instance
  * @param changeSet - TailorDB change set
  * @param workspaceId - Workspace ID
@@ -1212,12 +1262,14 @@ export async function deletePlannedTables(
  * @param tableNames - Tables the migration removes
  */
 export async function deleteRemovedTables(
+  tracking: ApplyTracking,
   client: OperatorClient,
   changeSet: TailorDBChangeSet,
   workspaceId: string,
   namespace: string,
   tableNames: ReadonlySet<string>,
 ): Promise<void> {
+  const { processedTables, deletedResources } = tracking;
   const tableKey = (tableName: string) => namespacedTableKey(namespace, tableName);
   const createdByDeploy = [...tableNames].filter((tableName) =>
     processedTables.created.has(tableKey(tableName)),
@@ -1239,6 +1291,7 @@ export async function deleteRemovedTables(
   }
 
   const typesDeleted = await deletePlannedTables(
+    deletedResources,
     client,
     changeSet,
     namespace,
