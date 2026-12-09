@@ -8,15 +8,18 @@ import {
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
-import {
-  loadAccessToken,
-  loadPlatformClientConfig,
-  loadStoredAccessTokenWithoutRefresh,
-  platformConfigExists,
-} from "#/cli/platform/context";
+import { platformConfigFile } from "#/cli/platform/config-dir";
+import { platformConfigExists, writePlatformConfig } from "#/cli/platform/context";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { invalidYAMLPlatformConfig } from "#/cli/test-helpers/platform-config";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  platformLoginForTest,
+  testAccessToken,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { CIPromptError, logger, setJsonDefaultAgent } from "#/cli/ui/logger";
 import { readBannerState, writeBannerState } from "./backoff";
 import {
@@ -34,19 +37,6 @@ vi.mock("std-env", async (importOriginal) => ({
   get isCI() {
     return ciState.isCI;
   },
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(),
-  loadStoredAccessTokenWithoutRefresh: vi.fn(),
-  loadPlatformClientConfig: vi.fn().mockResolvedValue(undefined),
-  platformConfigExists: vi.fn(),
 }));
 
 function setTTY(value: boolean): Disposable {
@@ -84,11 +74,13 @@ const warning = (id: string, title: string): MessageInitShape<typeof Notificatio
   title,
 });
 
+let deps: FakeCliDeps;
+
 function mockLookup(
   listMyNotifications: OperatorClientMocks<"listMyNotifications">["listMyNotifications"],
 ) {
   const client = mockOperatorClient({ listMyNotifications });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client.listMyNotifications;
 }
 
@@ -106,15 +98,15 @@ describe("notification banner", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    configDir = tempPlatformConfigDirForTest();
+    configDir = platformLoginForTest({
+      profiles: Object.fromEntries(
+        ["staging", "first", "last"].map((name) => [name, { workspaceId: testWorkspaceId }]),
+      ),
+    });
+    deps = fakeCliDeps();
     tty = setTTY(true);
     resetNotificationLookupForTests();
     ciState.isCI = false;
-    vi.mocked(platformConfigExists).mockReturnValue(true);
-    vi.mocked(loadStoredAccessTokenWithoutRefresh).mockResolvedValue({
-      accessToken: "stored-token",
-      platformConfig: undefined,
-    });
     resolved([]);
   });
 
@@ -130,7 +122,7 @@ describe("notification banner", () => {
   }
 
   async function run(argv: string[], context: RunContext = {}) {
-    startNotificationLookup(argv);
+    startNotificationLookup(argv, deps);
     await lookupSettledForTests();
     await printNotificationBanner(context);
   }
@@ -177,9 +169,7 @@ describe("notification banner", () => {
 
     await run(["workspace", "list", "--profile", "staging"]);
 
-    expect(loadStoredAccessTokenWithoutRefresh).toHaveBeenCalledWith({ profile: "staging" });
-    expect(loadAccessToken).not.toHaveBeenCalled();
-    expect(initOperatorClient).toHaveBeenCalledWith("stored-token", undefined, {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("staging"), undefined, {
       renewToken: false,
     });
     expect(stderr.text()).toContain("Region degraded");
@@ -188,16 +178,33 @@ describe("notification banner", () => {
   test("uses the profile the command will use: the last one, in any spelling", async () => {
     await run(["--profile", "first", "workspace", "list", "-p=last"]);
 
-    expect(loadStoredAccessTokenWithoutRefresh).toHaveBeenCalledWith({ profile: "last" });
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(
+      testProfileToken("last"),
+      undefined,
+      expect.anything(),
+    );
   });
 
   test("skips the lookup instead of refreshing a stored login that is due for renewal", async () => {
-    vi.mocked(loadStoredAccessTokenWithoutRefresh).mockResolvedValue(undefined);
+    writePlatformConfig({
+      version: 3,
+      min_sdk_version: "2.0.0",
+      users: {
+        "due@example.com": {
+          storage: "file",
+          access_token: testAccessToken,
+          refresh_token: "refresh-token",
+          token_expires_at: new Date(Date.now() - 1000).toISOString(),
+        },
+      },
+      profiles: {},
+      current_user: "due@example.com",
+    });
     using stderr = captureStderr();
 
     await run(["workspace", "list"]);
 
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect(stderr.text()).toBe("");
     expect(fs.existsSync(stateFile())).toBe(false);
   });
@@ -280,24 +287,25 @@ describe("notification banner", () => {
     { name: "an empty token", token: "" },
   ])("reads no login or config when there is $name and no config file", async ({ token }) => {
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", token);
-    vi.mocked(platformConfigExists).mockReturnValue(false);
+    configDir = tempPlatformConfigDirForTest();
 
     await run(["workspace", "list"]);
 
-    expect(loadStoredAccessTokenWithoutRefresh).not.toHaveBeenCalled();
-    expect(loadPlatformClientConfig).not.toHaveBeenCalled();
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
+    expect(platformConfigExists()).toBe(false);
     expect(fs.existsSync(stateFile())).toBe(false);
   });
 
   test("uses an environment token without touching the config", async () => {
-    vi.mocked(platformConfigExists).mockReturnValue(false);
+    configDir = tempPlatformConfigDirForTest();
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "env-token");
 
     await run(["workspace", "list"]);
 
-    expect(loadAccessToken).not.toHaveBeenCalled();
-    expect(initOperatorClient).toHaveBeenCalledWith("env-token", undefined, { renewToken: false });
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("env-token", undefined, {
+      renewToken: false,
+    });
+    expect(platformConfigExists()).toBe(false);
   });
 
   test("does not run in CI even on a terminal", async () => {
@@ -308,7 +316,7 @@ describe("notification banner", () => {
     await run(["workspace", "list"]);
 
     expect(list).not.toHaveBeenCalled();
-    expect(loadStoredAccessTokenWithoutRefresh).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect(stderr.text()).toBe("");
   });
 
@@ -337,7 +345,7 @@ describe("notification banner", () => {
           options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
         });
       });
-      startNotificationLookup(["workspace", "list"]);
+      startNotificationLookup(["workspace", "list"], deps);
       for (let i = 0; i < 50 && !signal; i++) await new Promise((r) => setImmediate(r));
 
       await vi.advanceTimersByTimeAsync(2_999);
@@ -354,9 +362,9 @@ describe("notification banner", () => {
   });
 
   test("records nothing when the command ends before the request was sent", async () => {
-    vi.mocked(loadStoredAccessTokenWithoutRefresh).mockImplementation(() => new Promise(() => {}));
     const list = resolved([warning("a", "x")]);
-    startNotificationLookup(["workspace", "list"]);
+    deps.initOperatorClient.mockImplementation(() => new Promise(() => {}));
+    startNotificationLookup(["workspace", "list"], deps);
     await new Promise((r) => setImmediate(r));
 
     await printNotificationBanner({});
@@ -367,7 +375,7 @@ describe("notification banner", () => {
 
   test("persists the backoff as soon as a lookup fails, before the command ends", async () => {
     mockLookup(() => Promise.reject(new ConnectError("unavailable", Code.Unavailable)));
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
 
     await lookupSettledForTests();
 
@@ -375,7 +383,7 @@ describe("notification banner", () => {
   });
 
   test("does not back off when the lookup failed before sending anything", async () => {
-    vi.mocked(loadStoredAccessTokenWithoutRefresh).mockRejectedValue(new Error("keyring locked"));
+    deps.initOperatorClient.mockRejectedValue(new Error("client unavailable"));
 
     await run(["workspace", "list"]);
 
@@ -383,11 +391,14 @@ describe("notification banner", () => {
   });
 
   test("swallows a login that cannot be loaded", async () => {
-    vi.mocked(loadStoredAccessTokenWithoutRefresh).mockRejectedValue(new Error("no user"));
+    const configFile = platformConfigFile();
+    if (!configFile) throw new Error("no config file path");
+    fs.writeFileSync(configFile, invalidYAMLPlatformConfig);
     using stderr = captureStderr();
 
     await run(["workspace", "list"]);
 
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect(stderr.text()).toBe("");
   });
 
@@ -398,7 +409,7 @@ describe("notification banner", () => {
       return new Promise(() => {});
     });
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
     await vi.waitFor(() => expect(signal).toBeDefined());
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -431,7 +442,7 @@ describe("notification banner", () => {
         }),
     );
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
     await vi.waitFor(() => expect(answer).toBeDefined());
 
     const printing = printNotificationBanner({});
@@ -451,7 +462,7 @@ describe("notification banner", () => {
       signal = options?.signal;
       return new Promise(() => {});
     });
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
     await vi.waitFor(() => expect(signal).toBeDefined());
 
     let printed = false;
@@ -471,7 +482,7 @@ describe("notification banner", () => {
         options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
       });
     });
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
     await vi.waitFor(() => expect(signal).toBeDefined());
 
     await printNotificationBanner({});
@@ -501,7 +512,7 @@ describe("notification banner", () => {
       ["XDG_CONFIG_HOME", "/other-config"],
     ] as const) {
       resetNotificationLookupForTests();
-      startNotificationLookup(["workspace", "list"]);
+      startNotificationLookup(["workspace", "list"], deps);
       await lookupSettledForTests();
       vi.stubEnv(name, value);
       await printNotificationBanner({});
@@ -514,7 +525,7 @@ describe("notification banner", () => {
   test("still prints when only settings the login does not depend on changed", async () => {
     resolved([warning("a", "Region degraded")]);
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
     await lookupSettledForTests();
     // The project config path, not where the stored logins live.
     vi.stubEnv("TAILOR_CONFIG_PATH", "./tailor.config.ts");
@@ -533,7 +544,7 @@ describe("notification banner", () => {
       signal = options?.signal;
       return new Promise(() => {});
     });
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
     await vi.waitFor(() => expect(signal).toBeDefined());
     vi.stubEnv("TAILOR_NOTIFICATION_BANNER", "off");
 
@@ -548,7 +559,7 @@ describe("notification banner", () => {
   test("prints nothing when JSON mode was turned on by the command's global args", async () => {
     resolved([warning("a", "x")]);
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"]);
+    startNotificationLookup(["workspace", "list"], deps);
     await lookupSettledForTests();
     logger.setJsonMode(true);
 

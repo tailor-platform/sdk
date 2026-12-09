@@ -168,7 +168,7 @@ void runMain(mainCommand, {
     // Best-effort unread-notification lookup for the post-command banner, started after the
     // env files so it sees their values. It runs alongside the command; cleanup prints it,
     // waiting at most 150 ms for an answer.
-    startNotificationLookup(process.argv.slice(2));
+    startNotificationLookup(process.argv.slice(2), defaultCliDeps);
   },
   // CLI plugin dispatch: an unknown subcommand at any level execs the external
   // `tailor-<path...>-<name>` binary, forwarding args and injecting context.
