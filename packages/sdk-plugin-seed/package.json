@@ -39,7 +39,7 @@
     "publint": "publint --strict"
   },
   "dependencies": {
-    "@lines-db/studio": "0.16.10",
+    "@lines-db/studio": "0.17.0",
     "@politty/zod": "0.7.9",
     "lines-db": "0.19.5",
     "open": "11.0.4",

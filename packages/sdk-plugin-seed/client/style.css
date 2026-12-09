@@ -14,7 +14,7 @@ body,
   overflow: hidden;
 }
 .seed-editor,
-.lines-db-studio {
+.seed-studio {
   height: 100%;
 }
 .lines-db-studio {
@@ -52,21 +52,53 @@ body,
   font-family: var(--studio-font-sans);
   font-size: 14px;
 }
-.seed-table-heading {
+.seed-studio {
+  display: grid;
+  grid-template-columns: clamp(8rem, 22vw, 15rem) minmax(0, 1fr);
+}
+.seed-tables,
+.seed-studio-main {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  flex-direction: column;
+  min-height: 0;
   min-width: 0;
 }
-.seed-table-heading strong {
-  font-size: 14px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.seed-tables {
+  border-right: 1px solid var(--border);
 }
-.seed-table-heading span {
-  color: var(--muted-foreground);
-  white-space: nowrap;
+.seed-table-search {
+  margin: 8px;
+}
+.seed-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 16px;
+  background: var(--card);
+}
+.seed-toolbar + .seed-toolbar {
+  border-top: 1px solid var(--border);
+}
+.seed-row-filter {
+  width: min(16rem, 100%);
+}
+.seed-form-toggle {
+  margin-left: auto;
+}
+.seed-notifications:not(:empty) {
+  padding: 8px 16px;
+}
+.seed-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+}
+.seed-row-form {
+  width: min(22rem, 35vw);
+  border-left: 1px solid var(--border);
 }
 .seed-dataset {
   display: flex;
@@ -79,17 +111,12 @@ body,
   max-width: 180px;
   background: var(--card);
 }
-.lines-db-studio main > header {
-  min-height: 48px;
-  background: var(--card);
-  padding: 8px 16px;
-}
-.lines-db-studio main > header input,
-.lines-db-studio main > header button,
+.seed-toolbar input,
+.seed-toolbar button,
 .lines-db-studio nav button {
   font-size: 14px;
 }
-.lines-db-studio main > header button {
+.seed-toolbar button {
   min-height: 32px;
 }
 .lines-db-studio [role="group"][aria-label="Values shown"] {
@@ -170,7 +197,7 @@ body,
   padding: 48px 16px;
 }
 @media (max-width: 640px) {
-  .lines-db-studio main > header {
+  .seed-toolbar {
     padding-inline: 12px;
   }
   .seed-dataset select {

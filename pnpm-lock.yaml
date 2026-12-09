@@ -616,7 +616,7 @@ snapshots:
 		"packages/sdk-plugin-seed": {
 			"name": "@tailor-platform/sdk-plugin-seed",
 			"dependencies": {
-				"@lines-db/studio": "0.16.10",
+				"@lines-db/studio": "0.17.0",
 				"@politty/zod": "0.7.9",
 				"lines-db": "0.19.5",
 				"open": "11.0.4",
@@ -2259,8 +2259,8 @@ snapshots:
 			},
 		},
 
-		"@lines-db/studio@0.16.10": {
-			"integrity": "sha512-6kV9wW5bItB1XTddOD66h3JSlweVspkOsDCtfz9/vRSLO7+JbPLH/q82BMOoEFGtK489QxyrXLTEDi+k+1ENug==",
+		"@lines-db/studio@0.17.0": {
+			"integrity": "sha512-OeKyxkwmtotIWdkqQWpgwRGMxKAXeQnIFgToqRwx3HNGXygf4LdowaYaGxY9dh5AQ1C0qtEMoScVeOzyfa7G4Q==",
 			"engines": {"node": ">=22.18.0"},
 			"peerDependencies": {
 				"lines-db": {
