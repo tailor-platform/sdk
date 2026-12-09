@@ -40,12 +40,12 @@ export const getCommand = defineAppCommand({
         name: staticwebsite.name,
         description: staticwebsite.description,
         url: staticwebsite.url,
-        allowedIpAddresses: logger.jsonMode
-          ? staticwebsite.allowedIpAddresses
-          : staticwebsite.allowedIpAddresses.join("\n"),
+        allowedIpAddresses: staticwebsite.allowedIpAddresses,
       };
 
-      logger.out(info);
+      logger.out(info, {
+        display: { allowedIpAddresses: (value) => (value as string[]).join("\n") },
+      });
     } catch (error) {
       if (error instanceof ConnectError && error.code === Code.NotFound) {
         throw CLIError({

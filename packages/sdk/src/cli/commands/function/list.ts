@@ -6,7 +6,6 @@ import { parseOptions } from "#/cli/args/parse-options";
 import { fetchPaged } from "#/cli/platform/client";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { functionRegistryInfo, type FunctionRegistryInfo } from "./transform";
@@ -82,7 +81,6 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
     const listed = await fetchWithinLimit(args.limit, (limit) =>
       listFunctionRegistries({
         workspaceId: args["workspace-id"],
@@ -91,17 +89,7 @@ export const listCommand = defineAppCommand({
         limit,
       }),
     );
-    const registries = listed.items;
-
-    const formatted = jsonOutput
-      ? registries
-      : registries.map(({ createdAt, updatedAt, ...rest }) => ({
-          ...rest,
-          createdAt: humanizeRelativeTime(createdAt),
-          updatedAt: humanizeRelativeTime(updatedAt),
-        }));
-
-    logger.out(formatted);
+    logger.out(listed.items);
     await reportTruncation(listed, args.limit);
   },
 });

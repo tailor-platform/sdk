@@ -68,7 +68,6 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
     const listed = await fetchWithinLimit(args.limit, (limit) =>
       listStaticWebsites({
         workspaceId: args["workspace-id"],
@@ -77,28 +76,15 @@ export const listCommand = defineAppCommand({
         limit,
       }),
     );
-    const websites = listed.items;
-
-    const formatted = jsonOutput
-      ? websites
-      : websites.map(({ allowedIpAddresses, ...rest }) => {
-          if (allowedIpAddresses.length === 0) {
-            return {
-              ...rest,
-              allowedIpAddresses: "No allowed IP addresses",
-            };
-          }
-
-          const count = allowedIpAddresses.length;
-          const label = count === 1 ? "1 IP address" : `${count} IP addresses`;
-
-          return {
-            ...rest,
-            allowedIpAddresses: label,
-          };
-        });
-
-    logger.out(formatted);
+    logger.out(listed.items, {
+      display: {
+        allowedIpAddresses: (value) => {
+          const count = (value as string[]).length;
+          if (count === 0) return "No allowed IP addresses";
+          return count === 1 ? "1 IP address" : `${count} IP addresses`;
+        },
+      },
+    });
     await reportTruncation(listed, args.limit);
   },
 });

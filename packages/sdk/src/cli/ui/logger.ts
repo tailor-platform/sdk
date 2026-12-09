@@ -506,7 +506,7 @@ function writeOutText(text: string): void {
 
 /**
  * The CLI logger. Diagnostics go to stderr; `out()` writes primary output to
- * stdout as a table, or as JSON when `jsonMode` is on. `--json` and
+ * stdout as a table or as its `text` rendering, or as JSON when `jsonMode` is on. `--json` and
  * `--verbose` feed the `jsonMode` / `verbose` state, which CLI plugins share
  * with the SDK code paths they call.
  */
