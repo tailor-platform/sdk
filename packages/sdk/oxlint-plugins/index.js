@@ -627,16 +627,99 @@ export default {
         type: "problem",
         docs: {
           description:
-            "Require logger mock factories in tests to take importOriginal, so the mock keeps the logger module's other exports.",
+            "Require logger mock factories in tests to take importOriginal, so the mock keeps the logger module's other exports, and to take a mocked logger from mockCliLogger, so it keeps the logger's other members.",
         },
         messages: {
           factory:
             "Take importOriginal in the logger mock factory and spread its result; a factory without it drops the logger module's other exports, which modules this test imports indirectly may read.",
+          handBuilt:
+            "Build the mocked logger with mockCliLogger from @tailor-platform/shared/test-helpers/cli-logger in vi.hoisted; a hand-built logger lacks every member it does not list, such as jsonMode and verbose, which the code under test may read.",
         },
         schema: [],
       },
       create(context) {
         const loggerModule = "src/cli/ui/logger";
+        const pluginLoggerModule = "@tailor-platform/sdk/cli";
+        const helper = "mockCliLogger";
+        const functionTypes = new Set([
+          "ArrowFunctionExpression",
+          "FunctionExpression",
+          "FunctionDeclaration",
+        ]);
+        function unwrap(node) {
+          let current = node;
+          while (
+            current?.type === "TSAsExpression" ||
+            current?.type === "TSSatisfiesExpression" ||
+            current?.type === "TSNonNullExpression" ||
+            current?.type === "TSTypeAssertion" ||
+            current?.type === "ParenthesizedExpression" ||
+            current?.type === "AwaitExpression"
+          ) {
+            current = current.type === "AwaitExpression" ? current.argument : current.expression;
+          }
+          return current;
+        }
+        function isViCall(node, names) {
+          const callee = node?.type === "CallExpression" ? node.callee : undefined;
+          return (
+            callee?.type === "MemberExpression" &&
+            !callee.computed &&
+            callee.object.type === "Identifier" &&
+            callee.object.name === "vi" &&
+            names.includes(callee.property.name)
+          );
+        }
+        function isHelperCall(node) {
+          return (
+            node?.type === "CallExpression" &&
+            node.callee.type === "Identifier" &&
+            node.callee.name === helper
+          );
+        }
+        function containsHelperCall(node) {
+          if (node === null || typeof node !== "object") return false;
+          if (Array.isArray(node)) return node.some(containsHelperCall);
+          if (isHelperCall(node)) return true;
+          return Object.entries(node).some(
+            ([key, child]) => key !== "parent" && containsHelperCall(child),
+          );
+        }
+        function ownReturns(node, found) {
+          if (node === null || typeof node !== "object") return found;
+          if (Array.isArray(node)) {
+            for (const child of node) ownReturns(child, found);
+            return found;
+          }
+          if (functionTypes.has(node.type)) return found;
+          if (node.type === "ReturnStatement") found.push(node.argument);
+          for (const [key, child] of Object.entries(node)) {
+            if (key !== "parent") ownReturns(child, found);
+          }
+          return found;
+        }
+        function loggerProperties(factory) {
+          const returned =
+            factory.body.type === "BlockStatement"
+              ? ownReturns(factory.body.body, [])
+              : [factory.body];
+          return returned
+            .map(unwrap)
+            .filter((node) => node?.type === "ObjectExpression")
+            .flatMap((object) => object.properties)
+            .filter(
+              (property) => property.type === "Property" && memberKeyName(property) === "logger",
+            );
+        }
+        function isHelperLogger(value) {
+          const node = unwrap(value);
+          if (isHelperCall(node)) return true;
+          if (node?.type !== "Identifier") return false;
+          const declarator = resolveVariable(context, node, node.name)?.defs[0]?.node;
+          if (declarator?.type !== "VariableDeclarator") return false;
+          const init = unwrap(declarator.init);
+          return isViCall(init, ["hoisted"]) && containsHelperCall(init.arguments[0]);
+        }
         function specifier(node) {
           const literal = node?.type === "ImportExpression" ? node.source : node;
           return literal?.type === "Literal" && typeof literal.value === "string"
@@ -652,25 +735,25 @@ export default {
         }
         return {
           CallExpression(node) {
-            const { callee } = node;
+            if (!isViCall(node, ["mock", "doMock"])) return;
+            const [target, factory] = node.arguments;
+            const spec = specifier(target);
+            if (spec === undefined) return;
+            const sdkLogger = isLoggerModule(spec);
+            if (!sdkLogger && spec !== pluginLoggerModule) return;
             if (
-              callee.type !== "MemberExpression" ||
-              callee.computed ||
-              callee.object.type !== "Identifier" ||
-              callee.object.name !== "vi" ||
-              (callee.property.name !== "mock" && callee.property.name !== "doMock")
+              factory?.type !== "ArrowFunctionExpression" &&
+              factory?.type !== "FunctionExpression"
             ) {
               return;
             }
-            const [target, factory] = node.arguments;
-            const spec = specifier(target);
-            if (spec === undefined || !isLoggerModule(spec)) return;
-            if (
-              (factory?.type === "ArrowFunctionExpression" ||
-                factory?.type === "FunctionExpression") &&
-              factory.params.length === 0
-            ) {
+            if (sdkLogger && factory.params.length === 0) {
               context.report({ node: factory, messageId: "factory" });
+            }
+            for (const property of loggerProperties(factory)) {
+              if (!isHelperLogger(property.value)) {
+                context.report({ node: property, messageId: "handBuilt" });
+              }
             }
           },
         };
