@@ -2,8 +2,7 @@
 import * as c from "@toiroakr/chisel/runtime";
 
 export type Truth = c.Truth;
-export const { and, implies, at } = c;
-const { or, not, iff, ite } = c;
+export const { and, iff, implies, ite, at, or, not } = c;
 const emit = (value: Truth) => c.choose(value, true, false);
 
 /** The places of the machine a mutant written in `migration-deploy-mutants.ts` replaces. */
@@ -12,11 +11,23 @@ export const SITES = {
   script: "tables while a script runs",
   records: "records after a script",
   fresh: "start with no tables",
+  restores: "tables a rollback restores",
+  rolledTables: "tables after a rollback",
+  rolledRecords: "records after a rollback",
 } as const;
 
 /** What the machine's state and command are to the types: their fields are named at run time. */
 type DeployState = Record<string, unknown>;
 type DeployCommand = Record<string, unknown>;
+
+const STEP_LABELS: Record<string, string> = {
+  Start: "start",
+  Script: "script running",
+  Commit: "committed",
+  Held: "waiting for the deploy to end",
+  Done: "done",
+  RolledBack: "rolled back",
+};
 
 export type MaintenanceMode = "DuringMigrations" | "DuringDeploy" | "Off";
 
@@ -26,6 +37,10 @@ export interface DeployMachineConfig {
   maintenance: readonly MaintenanceMode[];
   /** `pair` draws whether a table exists and its shape separately, so absent tables are common. */
   slot?: "enum" | "pair";
+  /** Lets a script fail, which rolls the migration back. */
+  failure?: boolean;
+  /** Holds a rollback to `keepsRecords` too, which the Platform does not enforce for an enum. */
+  strictRollback?: boolean;
 }
 
 /** A shape as five booleans: field present, required, unique; enum value X, enum value Y. */
@@ -76,6 +91,8 @@ export const keepsRecords = (s: Shape, d: Shape): Truth =>
     implies(and(s.fu, d.fp), d.fu),
     implies(and(hasEnum(s), hasEnum(d)), subset(d, s)),
   );
+export const platformAcceptsRestore = (s: Shape, d: Shape): Truth =>
+  and(implies(s.fr, d.fr), implies(and(s.fu, d.fp), d.fu));
 export const keepsFields = (s: Shape, d: Shape): Truth =>
   and(implies(d.fp, s.fp), implies(hasEnum(d), hasEnum(s)));
 export const takesValues = (s: Shape, d: Shape): Truth =>
@@ -137,27 +154,51 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     Array.from({ length: N + 1 }, (_, i) => [`h${i}`, HistorySchema]),
   );
   const optionalFields = Object.fromEntries(
-    Array.from({ length: N }, (_, i) => [`opt${i + 1}`, Bool]),
+    Array.from({ length: N }, (_, i) => [
+      `opt${i + 1}`,
+      Bool.describe(`migration ${i + 1} ships a script`),
+    ]),
   );
+  const stepNames = [
+    "Start",
+    "Script",
+    "Commit",
+    "Held",
+    "Done",
+    ...(config.failure ? ["RolledBack"] : []),
+  ] as [string, ...string[]];
   const stateOf = (own: Record<string, c.Schema<unknown>>) =>
     c.fields({
-      n: c.int().min(1).max(N),
+      n: c.int().min(1).max(N).describe("how many migrations are pending"),
       cp: c
         .int()
         .min(0)
-        .max(N - 1),
-      maintenance: c.enum(["DuringMigrations", "DuringDeploy", "Off"] as const),
-      step: c.enum(["Start", "Script", "Commit", "Held", "Done"] as const),
-      idx: c.int().min(0).max(N),
-      restricted: Bool,
-      fresh: Bool,
+        .max(N - 1)
+        .describe("how many migrations are already applied"),
+      maintenance: c
+        .enum(["DuringMigrations", "DuringDeploy", "Off"] as const, {
+          labels: {
+            DuringMigrations: "restricted while migrations run",
+            DuringDeploy: "restricted until the deploy ends",
+            Off: "not restricted",
+          },
+        })
+        .describe("how long the namespace is restricted"),
+      step: c
+        .enum(stepNames, {
+          labels: Object.fromEntries(stepNames.map((name) => [name, STEP_LABELS[name]])),
+        })
+        .describe("the step of the deploy"),
+      idx: c.int().min(0).max(N).describe("the migration in progress"),
+      restricted: Bool.describe("whether the namespace is restricted now"),
+      fresh: Bool.describe("whether the workspace started with no tables"),
       tables: perTable(flagged("here")),
       records: perTable(flagged("rec")),
       ...historyFields,
       ...optionalFields,
       ...own,
     });
-  const StateSchema = stateOf({});
+  const StateSchema = stateOf(config.failure ? { prev: perTable(Bool) } : {});
 
   type Schema = Record<string, Slot>;
   type Records = Record<string, Held>;
@@ -206,12 +247,20 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       return { rec, ...mapShape((key) => and(rec, scope(key), r[key])) };
     });
 
-  const update = (state: c.LooseTerm) => {
+  const dropWhere = (records: Records, when: (table: string) => Truth): Records =>
+    byTable((table) => {
+      const r = records[table]!;
+      const keep = not(when(table));
+      return { rec: and(keep, r.rec), ...mapShape((key) => and(keep, r[key])) };
+    });
+
+  const update = (state: c.LooseTerm, command: c.LooseTerm) => {
     const history: Schema[] = Array.from({ length: N + 1 }, (_, i) =>
       readHistory(at(state, `h${i}`)),
     );
     const current = readSchema(at(state, "tables"));
     const held = readRecords(at(state, "records"));
+    const failing: Truth = config.failure ? at(command, "op").$eq("fail") : false;
     const mode = (name: string) => at(state, "maintenance").$eq(name);
     const stepIs = (name: string) => at(state, "step").$eq(name);
     const scripted = (i: number): Truth =>
@@ -232,8 +281,9 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       tables: Schema;
       restricted: Truth;
       records: Records;
+      prev?: Records;
     }
-    const branches: { when: Truth; next: Next }[] = [];
+    const branches: { when: Truth; next: Next; rollback?: true }[] = [];
     const enter = (guard: Truth, i: number) => {
       const before = history[i - 1]!;
       const after = history[i]!;
@@ -294,6 +344,66 @@ export function buildDeployMachine(config: DeployMachineConfig) {
           records: written,
         },
       });
+      if (config.failure) {
+        const wrote = and(failing, at(command, "wrote").$eq(true));
+        const scriptAccepts = and(
+          ...TABLES.map((table) =>
+            or(not(written[table]!.rec), keepsRecords(current[table]!, written[table]!)),
+          ),
+        );
+        const source: Records = byTable(
+          (table) => ite(wrote, written[table]!, held[table]!) as Held,
+        );
+        const restoring = c.mutationSite(
+          SITES.restores,
+          byTable((table) =>
+            or(
+              not(source[table]!.rec),
+              not(before[table]!.here),
+              platformAcceptsRestore(before[table]!, source[table]!),
+            ),
+          ),
+          { byTable },
+        ) as unknown as Record<string, Truth>;
+        const restores = (table: string): Truth => restoring[table]!;
+        const rolled = c.mutationSite(
+          SITES.rolledTables,
+          byTable((table) => ite(restores(table), before[table]!, current[table]!) as Slot),
+          { current },
+        );
+        branches.push({
+          rollback: true,
+          when: and(
+            failing,
+            stepIs("Script"),
+            at(state, "idx").$eq(i),
+            or(not(wrote), scriptAccepts),
+          ),
+          next: {
+            step: "RolledBack",
+            idx: null,
+            prev: source,
+            tables: rolled,
+            restricted: and(
+              not(mode("Off")),
+              or(
+                ...(i === 1 ? [at(state, "fresh").$eq(true)] : []),
+                ...TABLES.map((table) => not(restores(table))),
+              ),
+            ),
+            records: c.mutationSite(SITES.rolledRecords, carry(before, current, source, rolled), {
+              before,
+              current,
+              held,
+              source,
+              rolled,
+              carry,
+              byTable,
+              dropWhere,
+            }),
+          },
+        });
+      }
       if (i < N) {
         enter(and(stepIs("Commit"), at(state, "idx").$eq(i), at(state, "n").$gt(i)), i + 1);
       }
@@ -322,9 +432,15 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       restricted: emit(after.restricted),
       tables: byTable((table) => flags(["here", ...SHAPE_KEYS], after.tables[table]!)),
       records: byTable((table) => flags(["rec", ...SHAPE_KEYS], after.records[table]!)),
+      ...(config.failure
+        ? { prev: byTable((table) => emit((after.prev ?? held)[table]!.rec)) }
+        : {}),
     });
     const next = c.cond(
-      branches.map(({ when, next: after }) => [when, stateAfter(after)] as const),
+      branches.map(
+        ({ when, next: after, rollback }) =>
+          [rollback ? when : and(not(failing), when), stateAfter(after)] as const,
+      ),
       state,
     );
     return { state: next } as unknown as c.MachineCommand<DeployState, DeployCommand>;
@@ -336,6 +452,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     step: literal("Start"),
     idx: literal(0),
     restricted: literal(false),
+    ...(config.failure ? { prev: perTable(Bool) } : {}),
   });
   const atCheckpoint = (
     state: c.LooseTerm,
@@ -368,7 +485,23 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       atCheckpoint(state, (history) => byTable((table) => viewOf(at(history, table), flag)), none),
     );
   };
-  const derive = { tables: startingView("here"), records: startingView("rec") };
+  const derive: Record<string, (state: c.LooseTerm) => unknown> = {
+    tables: startingView("here"),
+    records: startingView("rec"),
+  };
+  if (config.failure) {
+    const noRecords = byTable(() => false);
+    derive.prev = (state) =>
+      c.choose(
+        startsEmpty(state),
+        noRecords,
+        atCheckpoint(
+          state,
+          (history) => byTable((table) => emit(decodeSlot(at(history, table), slotMode).here)),
+          noRecords,
+        ),
+      );
+  }
   const where = (state: c.LooseTerm) =>
     and(
       at(state, "cp").$lt(at(state, "n")),
@@ -378,7 +511,12 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       ),
     );
 
-  const command = c.enum(["advance"] as const) as unknown as c.Schema<DeployCommand>;
+  const command = (config.failure
+    ? c.variants("op", {
+        advance: c.object({}),
+        fail: c.object({ wrote: Bool }),
+      })
+    : c.enum(["advance"] as const)) as unknown as c.Schema<DeployCommand>;
   return c.machine<DeployState, DeployCommand>("migration deploy", {
     state: StateSchema,
     command,
@@ -387,6 +525,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       derive: Object.fromEntries(Object.entries(derive).map(([key, from]) => [key, from])),
       where,
     },
-    update,
+    update: (state, drawn) => update(state, drawn),
   });
 }

@@ -1,7 +1,27 @@
 import * as c from "@toiroakr/chisel/runtime";
-import { at, relaxedShape, type Shape, SITES, type Slot } from "./migration-deploy-machine";
+import { internalError } from "../../../../shared/errors";
+import {
+  and,
+  at,
+  ite,
+  not,
+  relaxedShape,
+  type Shape,
+  SITES,
+  type Slot,
+} from "./migration-deploy-machine";
 
 type Tables = Record<string, Slot>;
+type Flags = Readonly<Record<string, c.Truth>>;
+
+function must<T>(value: T | undefined): T {
+  if (value === undefined) throw internalError("A mutant read a table the machine does not have");
+  return value;
+}
+
+function recordsOf(records: unknown, table: string): Flags {
+  return must((records as Record<string, Flags | undefined>)[table]);
+}
 
 const RELAX_VARIANTS = {
   "no-relax": (_before: Shape, after: Shape): Shape => after,
@@ -47,6 +67,22 @@ interface RecordsSite {
 interface FreshSite {
   state: c.LooseTerm;
 }
+interface RestoresSite {
+  byTable: (f: (table: string) => unknown) => unknown;
+}
+interface RolledTablesSite {
+  current: Tables;
+}
+interface RolledRecordsSite {
+  before: Tables;
+  current: Tables;
+  held: Record<string, { rec: c.Truth }>;
+  source: unknown;
+  rolled: Tables;
+  carry: (before: Tables, current: Tables, held: unknown, shown: Tables) => unknown;
+  byTable: (f: (table: string) => unknown) => Record<string, unknown>;
+  dropWhere: (records: unknown, when: (table: string) => c.Truth) => unknown;
+}
 
 /** Each way the deploy flow can break, as the places of the machine it replaces. */
 export const DEPLOY_MUTANTS: Record<string, Record<string, unknown>> = {
@@ -70,5 +106,53 @@ export const DEPLOY_MUTANTS: Record<string, Record<string, unknown>> = {
   },
   "fresh-ignored": {
     [SITES.fresh]: ({ state }: FreshSite) => at(state, "n").$lt(0),
+  },
+  "rollback-ignores-conflict": {
+    [SITES.restores]: ({ byTable }: RestoresSite) => byTable(() => true),
+  },
+  "rollback-never-restores": {
+    [SITES.rolledTables]: ({ current }: RolledTablesSite) => current,
+  },
+  "rollback-keeps-dropped-records": {
+    [SITES.rolledRecords]: ({
+      before,
+      current,
+      source,
+      rolled,
+      carry,
+      byTable,
+    }: RolledRecordsSite) =>
+      byTable((table) =>
+        ite(
+          must(before[table]).here,
+          recordsOf(carry(before, current, source, rolled), table),
+          recordsOf(source, table),
+        ),
+      ),
+  },
+  "rollback-empties-kept-records": {
+    [SITES.rolledRecords]: ({
+      before,
+      current,
+      source,
+      rolled,
+      carry,
+      dropWhere,
+    }: RolledRecordsSite) =>
+      dropWhere(carry(before, current, source, rolled), (table) => must(before[table]).here),
+  },
+  "rollback-empties-written-records": {
+    [SITES.rolledRecords]: ({
+      before,
+      current,
+      held,
+      source,
+      rolled,
+      carry,
+      dropWhere,
+    }: RolledRecordsSite) =>
+      dropWhere(carry(before, current, source, rolled), (table) =>
+        and(must(before[table]).here, not(must(held[table]).rec)),
+      ),
   },
 };

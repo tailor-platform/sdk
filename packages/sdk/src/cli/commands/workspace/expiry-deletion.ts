@@ -3,15 +3,24 @@ import { internalError } from "#/cli/shared/errors";
 import type { WorkspaceExpiryRead } from "./expiry";
 
 const ExpiryRead = c.variants("state", {
-  readFailed: c.object({}),
-  unset: c.object({}),
-  invalid: c.object({ value: c.rawString() }),
-  recorded: c.object({ expiresAt: c.jsDate(), now: c.jsDate() }),
+  readFailed: c.describe(c.object({}), "the workspace's labels could not be read"),
+  unset: c.describe(c.object({}), "the workspace carries no expiry label"),
+  invalid: c.describe(
+    c.object({ value: c.rawString() }),
+    "the expiry label holds a value this CLI could not have written",
+  ),
+  recorded: c.describe(
+    c.object({ expiresAt: c.jsDate(), now: c.jsDate() }),
+    "the expiry label holds a valid expiry time",
+  ),
 });
 
 const Verdict = c.variants("verdict", {
-  candidate: c.object({}),
-  keep: c.object({ reason: c.enum(["readFailed", "unset", "invalid", "notExpired"]) }),
+  candidate: c.describe(c.object({}), "the workspace is offered for deletion"),
+  keep: c.describe(
+    c.object({ reason: c.enum(["readFailed", "unset", "invalid", "notExpired"]) }),
+    "the workspace is left alone",
+  ),
 });
 
 export const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {

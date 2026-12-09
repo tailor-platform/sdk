@@ -5,10 +5,17 @@ import {
   buildDeployMachine,
   decodeSlot,
   type DeployMachineConfig,
+  iff,
   implies,
+  ite,
   keepsFields,
   keepsRecords,
   mapShape,
+  not,
+  or,
+  platformAcceptsRestore,
+  relaxedShape,
+  scriptSlot,
   takesValues,
   type Truth,
 } from "./migration-deploy-machine";
@@ -34,6 +41,17 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
     all(
       Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
         config.tables.map((table) => implies(inScript(state, i), body(i, table))),
+      ),
+    );
+  const forEachRolledBack = (state: c.LooseTerm, body: (i: number, table: string) => Truth) =>
+    all(
+      Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
+        config.tables.map((table) =>
+          implies(
+            and(at(state, "step").$eq("RolledBack"), at(state, "idx").$eq(i)),
+            body(i, table),
+          ),
+        ),
       ),
     );
   const symmetry = symmetric
@@ -91,18 +109,94 @@ export function deploySpecification(config: DeployMachineConfig, symmetric = fal
           ),
         );
       }),
+      ...(config.failure
+        ? [
+            invariant<unknown>("rollbackRestoresWhatTheRecordsAllow", (term) => {
+              const state = at(term);
+              return forEachRolledBack(state, (i, table) => {
+                const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
+                const shown = at(state, "tables", table);
+                const records = at(state, "records", table);
+                return implies(
+                  or(
+                    not(at(records, "rec").$eq(true)),
+                    not(before.here),
+                    platformAcceptsRestore(before, readShape(records)),
+                  ),
+                  all([
+                    iff(at(shown, "here").$eq(true), before.here),
+                    ...Object.values(mapShape((key) => iff(readShape(shown)[key], before[key]))),
+                  ]),
+                );
+              });
+            }),
+            invariant<unknown>("rollbackDropsTheRecordsOfADroppedTable", (term) => {
+              const state = at(term);
+              return forEachRolledBack(state, (_i, table) =>
+                implies(
+                  at(state, "tables", table, "here").$eq(false),
+                  at(state, "records", table, "rec").$eq(false),
+                ),
+              );
+            }),
+            invariant<unknown>("rollbackLeavesATableOnlyWhereRecordsConflict", (term) => {
+              const state = at(term);
+              return forEachRolledBack(state, (i, table) => {
+                const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
+                const after = decodeSlot(at(state, `h${i}`, table), slot);
+                const shown = at(state, "tables", table);
+                const records = at(state, "records", table);
+                const left = scriptSlot(relaxedShape, before, after);
+                return implies(
+                  and(
+                    at(records, "rec").$eq(true),
+                    before.here,
+                    not(platformAcceptsRestore(before, readShape(records))),
+                  ),
+                  all([
+                    iff(at(shown, "here").$eq(true), left.here),
+                    ...Object.values(mapShape((key) => iff(readShape(shown)[key], left[key]))),
+                  ]),
+                );
+              });
+            }),
+            invariant<unknown>("rollbackKeepsRecordsOfKeptTables", (term) => {
+              const state = at(term);
+              return all(
+                Array.from({ length: config.maxMigrations }, (_, k) => k + 1).flatMap((i) =>
+                  config.tables.map((table) => {
+                    const before = decodeSlot(at(state, `h${i - 1}`, table), slot);
+                    return implies(
+                      all([
+                        at(state, "step").$eq("RolledBack"),
+                        at(state, "idx").$eq(i),
+                        before.here,
+                        at(state, "prev", table).$eq(true),
+                      ]),
+                      at(state, "records", table, "rec").$eq(true),
+                    );
+                  }),
+                ),
+              );
+            }),
+          ]
+        : []),
       invariant<unknown>("tablesKeepRecords", (term) => {
         const state = at(term);
+        const rolledBack = at(state, "step").$eq("RolledBack");
         return all(
-          config.tables.map((table) =>
-            implies(
+          config.tables.map((table) => {
+            const shown = readShape(at(state, "tables", table));
+            const held = readShape(at(state, "records", table));
+            // The Platform accepts a shape that drops an enum value the records hold, so a rollback can leave them unreadable.
+            const rejects = config.failure && !config.strictRollback;
+            return implies(
               at(state, "records", table, "rec").$eq(true),
-              keepsRecords(
-                readShape(at(state, "tables", table)),
-                readShape(at(state, "records", table)),
-              ),
-            ),
-          ),
+              rejects
+                ? ite(rolledBack, platformAcceptsRestore(shown, held), keepsRecords(shown, held))
+                : keepsRecords(shown, held),
+            );
+          }),
         );
       }),
     ],

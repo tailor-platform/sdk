@@ -50,14 +50,26 @@ function failingRelaxPairs(mutation?: RelaxMutation) {
   return { pairs: SLOTS.length ** 2, failing, first };
 }
 
-function check(config: DeployMachineConfig, options: Parameters<typeof checkMachine>[1] = {}) {
+const ROLLBACK_MUTANTS = Object.keys(DEPLOY_MUTANTS).filter((name) => name.startsWith("rollback-"));
+const STEADY_MUTANTS = Object.keys(DEPLOY_MUTANTS).filter((name) => !name.startsWith("rollback-"));
+
+function check(
+  config: DeployMachineConfig,
+  options: Parameters<typeof checkMachine>[1] = {},
+  mutants: Record<string, Record<string, unknown>> = Object.fromEntries(
+    Object.entries(DEPLOY_MUTANTS).filter(([name]) =>
+      config.failure ? name.startsWith("rollback-") : !name.startsWith("rollback-"),
+    ),
+  ),
+) {
   const report = checkMachine(deploySpecification(config), {
     maxStates: 10_000_000,
-    mutants: DEPLOY_MUTANTS,
+    mutants,
     ...options,
   });
   return {
     status: report.status,
+    lastCommand: report.counterexample?.commands.at(-1)?.op,
     mutants: Object.fromEntries(
       (report.mutants ?? []).map((item) => [item.description, item.status]),
     ),
@@ -70,6 +82,8 @@ const FULL: DeployMachineConfig = {
   maxMigrations: 4,
   maintenance: MODES,
 };
+const FAILING_SMALL: DeployMachineConfig = { ...SMALL, failure: true };
+const FAILING_FULL: DeployMachineConfig = { ...FULL, failure: true };
 const SAMPLE = { sampleStarts: 1000, seed: 1 };
 
 describe("deploy flow machine", () => {
@@ -116,7 +130,7 @@ describe("deploy flow machine", () => {
       expect(result.status).toBe("held");
     });
 
-    test.each(Object.keys(DEPLOY_MUTANTS))("%s breaks an invariant", (name) => {
+    test.each(STEADY_MUTANTS)("%s breaks an invariant", (name) => {
       expect(result.mutants[name]).toBe("killed");
     });
   });
@@ -131,10 +145,35 @@ describe("deploy flow machine", () => {
       expect(result.status).not.toBe("broken");
     });
 
-    test.each(Object.keys(DEPLOY_MUTANTS))(
-      "%s breaks an invariant on a sample of starts",
+    test.each(STEADY_MUTANTS)("%s breaks an invariant on a sample of starts", (name) => {
+      expect(result.mutants[name]).toBe("killed");
+    });
+  });
+
+  describe("a script that fails and rolls the migration back", () => {
+    test("keeps every invariant with one table and one migration", { timeout: 120_000 }, () => {
+      expect(check(FAILING_SMALL).status).toBe("held");
+    });
+
+    test(
+      "leaves records unreadable when the rollback drops an enum value they hold, until it stops narrowing the enum",
+      { timeout: 120_000 },
+      () => {
+        const report = check({ ...FAILING_SMALL, strictRollback: true }, {}, {});
+        expect(report.status).toBe("broken");
+        expect(report.lastCommand).toBe("fail");
+      },
+    );
+
+    test("keeps every invariant on a sample of starts", { timeout: 120_000 }, () => {
+      expect(check(FAILING_FULL, SAMPLE).status).not.toBe("broken");
+    });
+
+    test.each(ROLLBACK_MUTANTS)(
+      "%s breaks an invariant with one table and one migration",
+      { timeout: 120_000 },
       (name) => {
-        expect(result.mutants[name]).toBe("killed");
+        expect(check(FAILING_SMALL).mutants[name]).toBe("killed");
       },
     );
   });
