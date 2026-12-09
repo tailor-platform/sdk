@@ -135,7 +135,7 @@ jobs:
             #### Reverse Check (docs changed but implementation not updated)
             - If documentation was changed, verify the implementation matches
             - Look for docs describing features that don't exist yet or have been removed
-            - If the PR adds, changes, or removes a difference from the Platform under "Real SQL execution with PGlite" in `packages/sdk/docs/testing.md`, verify that it follows "SQL Parity Suite" in `docs/testing.md`
+            - If the PR adds, changes, or removes a statement in `packages/sdk/docs/**` of where TailorDB's SQL differs from PGlite's, as under "Real SQL execution with PGlite" in `packages/sdk/docs/testing.md`, or a caveat there that states only the Platform side of such a difference, as on the pages the `documented()` reasons in `packages/sdk/e2e/sql-parity.test.ts` name, verify that it follows "SQL Parity Suite" in `docs/testing.md`
 
             #### Beta Marks
             - Scope: all of `packages/sdk/docs/**`, including `*.template.md`, not only the Target Documentation list above

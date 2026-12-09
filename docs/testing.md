@@ -81,12 +81,14 @@ Located in `packages/sdk/e2e/`. CI runs these only in the `sdk-e2e.yml` workflow
 
 `e2e/sql-parity.test.ts` runs each case in `e2e/fixtures/sql-parity/cases.ts` on a deployed namespace and on PGlite, and checks PGlite's outcome against TailorDB's as the file's header describes. `KNOWN_GAPS` lists the cases where they differ; a listed case that starts to match fails the suite, which asks to remove its entry.
 
-The PGlite limits in `packages/sdk/docs/testing.md` ("Real SQL execution with PGlite") tell users where TailorDB's SQL behaves differently: what a statement returns (its values and types), or whether TailorDB accepts it. When a change adds, changes, or removes such a difference, keep it pinned by a case:
+The PGlite limits in `packages/sdk/docs/testing.md` ("Real SQL execution with PGlite") tell users where TailorDB's SQL behaves differently: what a statement returns (its values and types), or whether TailorDB accepts it. Other pages can state such a difference too, or only its Platform side as a caveat. When a change adds, changes, or removes such a statement on any page, keep the difference pinned by a case:
 
-- A difference the change states gets its case, added or updated in the same PR, and the case goes into `KNOWN_GAPS` with its reason wrapped in `documented()`, naming each page that tells users about the gap, including a page that states only the Platform side as a caveat, as `packages/sdk/docs/configuration.md` does for a decimal literal. Run the suite with the case left out of `KNOWN_GAPS` (the `e2e-test` skill covers credentials and cleanup), and quote in the PR the failure line that shows the difference.
+- A difference the change states gets its case, added or updated in the same PR, and the case goes into `KNOWN_GAPS` with its reason wrapped in `documented()`, naming by its repository path each page that states the gap or its Platform side. Run the suite with the case left out of `KNOWN_GAPS` (the `e2e-test` skill covers credentials and cleanup), and quote in the PR the failure line that shows the difference.
 - A change that drops a page's statement of a gap while the case still differs also drops that page from the gap's `documented()` reason.
 - When a gap closes, the failure shows its `documented()` reason: update the pages it names in the PR that removes the entry.
 - A gap no page names on its own, covered only by a general statement such as "PGlite also runs some orderings TailorDB rejects", keeps a plain reason.
+
+`scripts/sql-parity-rule.test.js` fails until the `sql-parity` rule's paths in `.agents/rules.json` list exactly the `packages/sdk/docs/` pages the reasons name, so an edit to any of those pages loads the rule that points here.
 
 What PGlite does not reproduce (hooks, validations, permissions, and vector ranking under the `stubVectorSimilarity` stand-in) is outside the suite.
 

@@ -46,6 +46,7 @@ jobs:
               - pnpm-lock.yaml
             changes:
               - *metrics
+              - .agents/rules.json
               - .github/actions/**
               - .github/scripts/neutralize-mentions.mjs
               - .github/workflows/changeset-check.yml
