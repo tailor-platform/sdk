@@ -77,7 +77,9 @@ import {
   acceptsMigrationWrites,
   awaitAllSettledOrThrow,
   captureMigrationRestrictionState,
-  deletedResources,
+  createApplyTracking,
+  type ApplyTracking,
+  type DeletedResources,
   deletePlannedTables,
   deleteRemovedTables,
   executeSingleMigrationPostPhase,
@@ -88,9 +90,8 @@ import {
   restoreMigrationRestrictions,
   getPreMigrationTargetTableNames,
   gqlPermissionUndoFromSnapshots,
-  migrationSnapshotCache,
+  type MigrationSnapshotCache,
   namespacedTableKey,
-  processedTables,
   releaseRecordedMaintenanceMode,
   type MigrationPhaseSettings,
   readUnrestoredTables,
@@ -407,6 +408,7 @@ export async function preflightTailorDB(
 /**
  * Return a partially applied migration's tables to their Pre-phase shape after
  * its Post-phase stopped partway, so the next deploy finds the schema it resumes from.
+ * @param tracking - What this apply has done so far
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param changeSet - TailorDB change set
@@ -417,6 +419,7 @@ export async function preflightTailorDB(
  * @param gqlPermissionUndo - Records how to undo each GraphQL permission the migration wrote
  */
 async function reapplyPrePhaseAfterPostPhaseFailure(
+  tracking: ApplyTracking,
   client: OperatorClient,
   workspaceId: string,
   changeSet: TailorDBChangeSet,
@@ -428,6 +431,7 @@ async function reapplyPrePhaseAfterPostPhaseFailure(
 ): Promise<void> {
   try {
     await executeSingleMigrationPrePhase(
+      tracking,
       client,
       workspaceId,
       changeSet,
@@ -507,6 +511,7 @@ async function clearRolledBackRecord(
 /**
  * Leave a partially applied migration's tables in their Pre-phase shape and
  * restricted, restoring only the namespace's tables the migration never touched.
+ * @param migrationSnapshots - Migration snapshots of this apply
  * @param namespaceName - Namespace of the partially applied migration
  * @param migration - The partially applied migration
  * @param restorationSnapshots - Snapshots to restore, updated in place
@@ -515,6 +520,7 @@ async function clearRolledBackRecord(
  * @returns Names of the tables left restricted
  */
 function keepMigrationTablesRestricted(
+  migrationSnapshots: MigrationSnapshotCache,
   namespaceName: string,
   migration: PendingMigration,
   restorationSnapshots: Map<string, SchemaSnapshot>,
@@ -524,7 +530,7 @@ function keepMigrationTablesRestricted(
   const committed = restorationSnapshots.get(namespaceName);
   const migrationTables = new Set([
     ...Object.keys(committed?.tables ?? {}),
-    ...Object.keys(migrationSnapshotCache.load(migration).tables),
+    ...Object.keys(migrationSnapshots.load(migration).tables),
     ...getTablesDeletedAfterCheckpoint(migration.diff),
   ]);
   if (!committed) return restrictedByDeploy(namespaceName, migrationTables, history);
@@ -764,9 +770,15 @@ async function applyCreateUpdate(
     );
   }
 
-  deletedResources.reset();
+  const tracking = createApplyTracking();
   for (const [namespace, { tableNames }] of unfinishedRemovals) {
-    await deletePlannedTables(client, changeSet, namespace, new Set(tableNames));
+    await deletePlannedTables(
+      tracking.deletedResources,
+      client,
+      changeSet,
+      namespace,
+      new Set(tableNames),
+    );
     await clearCleanupRecord(client, migrationContext.workspaceId, namespace);
   }
 
@@ -781,10 +793,11 @@ async function applyCreateUpdate(
       validation,
       migrationsRequiringScripts,
       migrationCtx,
+      tracking,
       holdMaintenanceMode: maintenanceMode === "deploy" ? options.holdMaintenanceMode : undefined,
     });
   } else {
-    await applyWithoutMigrations(client, changeSet, migrationContext);
+    await applyWithoutMigrations(client, changeSet, migrationContext, tracking.deletedResources);
   }
 
   // Skip when pending migrations ran: each already bumped the label, and
@@ -837,6 +850,7 @@ interface MigrationApplyInput {
   validation: ValidateAndDetectResult;
   migrationsRequiringScripts: PendingMigration[];
   migrationCtx: MigrationContext | undefined;
+  tracking: ApplyTracking;
   /** Set only when a `"deploy"` maintenance mode is held for the caller to release. */
   holdMaintenanceMode: ApplyTailorDBOptions["holdMaintenanceMode"];
 }
@@ -911,13 +925,9 @@ async function applyWithMigrations(
   input: MigrationApplyInput,
 ): Promise<MaintenanceReport | undefined> {
   const { holdMaintenanceMode, ...flowInput } = input;
-  const { client, changeSet, migrationContext, phaseSettings, validation } = input;
+  const { client, changeSet, migrationContext, phaseSettings, validation, tracking } = input;
   // Migration flow: Execute each migration sequentially (pre -> script -> post)
   // This ensures intermediate states are properly handled when scripts depend on them
-
-  // Reset tracking state for this migration run
-  processedTables.reset();
-  migrationSnapshotCache.reset();
 
   const migratingNamespaces = new Set(validation.pendingMigrations.map((m) => m.namespace));
   const restrictionState = await captureMigrationRestrictionState(
@@ -929,7 +939,7 @@ async function applyWithMigrations(
   // Create/update services once at the beginning (services don't need per-migration handling)
   await executeServicesCreation(client, changeSet);
 
-  const pending = indexPendingMigrations(validation.pendingMigrations);
+  const pending = indexPendingMigrations(validation.pendingMigrations, tracking.migrationSnapshots);
   const preMigrationSnapshots = loadPreMigrationSnapshots(pending.firstByNamespace);
   const flow: MigrationFlow = {
     ...flowInput,
@@ -1008,7 +1018,7 @@ async function applyWithMigrations(
   const maintenance = held ? undefined : finishMaintenance(flow);
 
   await applyDeferredGqlPermissions(flow, deferredGqlPermissionKeys);
-  await applyRemainingDeletions(client, changeSet, (del) =>
+  await applyRemainingDeletions(client, changeSet, tracking.deletedResources, (del) =>
     excludeFromRestoration(restoration, del),
   );
 
@@ -1026,7 +1036,10 @@ async function applyWithMigrations(
   return maintenance;
 }
 
-function indexPendingMigrations(pendingMigrations: PendingMigration[]): PendingMigrationIndex {
+function indexPendingMigrations(
+  pendingMigrations: PendingMigration[],
+  migrationSnapshots: MigrationSnapshotCache,
+): PendingMigrationIndex {
   const index: PendingMigrationIndex = {
     firstByNamespace: new Map(),
     lastByNamespace: new Map(),
@@ -1045,7 +1058,7 @@ function indexPendingMigrations(pendingMigrations: PendingMigration[]): PendingM
     const deleted = index.deletedTables.get(migration.namespace) ?? new Set<string>();
     for (const tableName of getTablesDeletedAfterCheckpoint(migration.diff)) deleted.add(tableName);
     index.deletedTables.set(migration.namespace, deleted);
-    for (const tableName of Object.keys(migrationSnapshotCache.load(migration).tables)) {
+    for (const tableName of Object.keys(migrationSnapshots.load(migration).tables)) {
       index.snapshotTableKeys.add(`${migration.namespace}/${tableName}`);
     }
   }
@@ -1163,7 +1176,9 @@ function isOutsideMigrations(flow: MigrationFlow, namespaceName: string | undefi
  * @returns `<namespace>/<table>` of the GraphQL permissions to apply once migrations settle
  */
 async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise<Set<string>> {
-  const { client, changeSet, migrationContext, phaseSettings, pending, validation } = flow;
+  const { client, changeSet, migrationContext, phaseSettings, pending, validation, tracking } =
+    flow;
+  const { processedTables } = tracking;
   const deferredGqlPermissionKeys = new Set(
     [...changeSet.gqlPermission.creates, ...changeSet.gqlPermission.updates]
       .filter((permission) => {
@@ -1213,6 +1228,7 @@ async function applyChangesBeforeMigrations(flow: MigrationFlow): Promise<Set<st
       const firstMigration = pending.firstByNamespace.get(namespaceName);
       if (firstMigration && getTablesDeletedAfterCheckpoint(firstMigration.diff).has(tableName)) {
         await createSnapshotGqlPermission(
+          tracking,
           client,
           migrationContext.workspaceId,
           namespaceName,
@@ -1256,12 +1272,12 @@ async function createRemovedBaselineTables(
   namespaceName: string,
   removedTables: ReadonlySet<string>,
 ): Promise<void> {
-  const { client, migrationContext, phaseSettings } = flow;
+  const { client, migrationContext, phaseSettings, tracking } = flow;
   const snapshot = flow.preMigrationSnapshots.get(namespaceName);
   const candidates = [...removedTables].filter(
     (tableName) =>
       snapshot?.tables[tableName] !== undefined &&
-      !processedTables.created.has(namespacedTableKey(namespaceName, tableName)),
+      !tracking.processedTables.created.has(namespacedTableKey(namespaceName, tableName)),
   );
   if (!snapshot || candidates.length === 0) return;
   const remoteTables = new Set(
@@ -1280,13 +1296,14 @@ async function createRemovedBaselineTables(
   for (const tableName of candidates) {
     const priorTable = snapshot.tables[tableName];
     if (!priorTable || remoteTables.has(tableName)) continue;
-    processedTables.created.add(namespacedTableKey(namespaceName, tableName));
+    tracking.processedTables.created.add(namespacedTableKey(namespaceName, tableName));
     await client.createTailorDBType({
       workspaceId: migrationContext.workspaceId,
       namespaceName,
       tailordbType: generateMigrationPhaseManifest(priorTable, namespaceName, phaseSettings),
     });
     await createSnapshotGqlPermission(
+      tracking,
       client,
       migrationContext.workspaceId,
       namespaceName,
@@ -1384,6 +1401,7 @@ async function runPreMigrationPhase(
     // Pre-migration phase: Create/update tables with breaking fields as optional
     await withSpan("apply.tailorDB.migration.prePhase", () =>
       executeSingleMigrationPrePhase(
+        flow.tracking,
         client,
         flow.migrationContext.workspaceId,
         changeSet,
@@ -1455,6 +1473,7 @@ async function runPostMigrationPhase(
   try {
     await withSpan("apply.tailorDB.migration.postPhase", () =>
       executeSingleMigrationPostPhase(
+        flow.tracking,
         client,
         flow.migrationContext.workspaceId,
         changeSet,
@@ -1467,6 +1486,7 @@ async function runPostMigrationPhase(
     if (!rollsBackOnFailure && (inProgress || runsSteps)) {
       runLog.partial.set(migration.namespace, migration);
       await reapplyPrePhaseAfterPostPhaseFailure(
+        flow.tracking,
         client,
         flow.migrationContext.workspaceId,
         changeSet,
@@ -1481,6 +1501,7 @@ async function runPostMigrationPhase(
     const failure = await rollbackMigration(flow, attempt, restoration, runLog, error, true);
     if (isRollbackSkippedWithRecord(failure)) {
       await reapplyPrePhaseAfterPostPhaseFailure(
+        flow.tracking,
         client,
         flow.migrationContext.workspaceId,
         changeSet,
@@ -1543,6 +1564,7 @@ async function rollbackMigration(
   }
   const attemptedTables = new Set(attempt.attemptedTables);
   for (const tableName of readRollbackScope(
+    flow.tracking.migrationSnapshots,
     migration,
     finalMigration,
     gqlPermissionUndo,
@@ -1577,6 +1599,7 @@ async function rollbackMigration(
  * Pre-phase already set, records the permission that Pre-phase installed as the one to restore. A
  * failure to read the prior checkpoint is logged, so the rollback of this deploy's own writes and
  * the original error go ahead.
+ * @param migrationSnapshots - Migration snapshots of this apply
  * @param migration - The migration being rolled back
  * @param finalMigration - The last pending migration of the namespace
  * @param gqlPermissionUndo - Undo records of this attempt, updated in place
@@ -1584,15 +1607,19 @@ async function rollbackMigration(
  * @returns The tables to roll back besides those this deploy wrote
  */
 function readRollbackScope(
+  migrationSnapshots: MigrationSnapshotCache,
   migration: PendingMigration,
   finalMigration: PendingMigration,
   gqlPermissionUndo: GqlPermissionUndo,
   resumed: boolean,
 ): ReadonlySet<string> {
   try {
-    const tables = resumed ? getPreMigrationTargetTableNames(migration) : new Set<string>();
+    const tables = resumed
+      ? getPreMigrationTargetTableNames(migrationSnapshots, migration)
+      : new Set<string>();
     const recordedTables = resumed ? new Set(gqlPermissionUndo.keys()) : undefined;
     for (const [tableName, undo] of gqlPermissionUndoFromSnapshots(
+      migrationSnapshots,
       migration,
       finalMigration,
       recordedTables,
@@ -1634,7 +1661,7 @@ function settleRolledBackRestorationSettings(
     input,
     flow.migrationContext.executorUsedTables,
   );
-  const migrationTables = migrationSnapshotCache.load(migration).tables;
+  const migrationTables = flow.tracking.migrationSnapshots.load(migration).tables;
   for (const [tableName, captured] of restoration.settings.get(migration.namespace) ?? []) {
     if (!committedSnapshot.tables[tableName] && !migrationTables[tableName]) {
       settings.set(tableName, captured);
@@ -1653,7 +1680,7 @@ async function commitMigration(
   const { migration, resumesPrePhase, runsSteps, runsMain } = attempt;
   const previousRestorationSnapshot = restoration.snapshots.get(migration.namespace);
   const previousRestorationSettings = restoration.settings.get(migration.namespace);
-  const postMigrationSnapshot = migrationSnapshotCache.load(migration);
+  const postMigrationSnapshot = flow.tracking.migrationSnapshots.load(migration);
   restoration.snapshots.set(migration.namespace, postMigrationSnapshot);
   const expectedHistoryId = flow.validation.migrationHistoryIds[migration.namespace] ?? null;
   const recordsMaintenanceMode = phaseSettings.restricted;
@@ -1719,6 +1746,7 @@ async function commitMigration(
 
   try {
     await deleteRemovedTables(
+      flow.tracking,
       client,
       changeSet,
       migrationContext.workspaceId,
@@ -1985,6 +2013,7 @@ function keepPartialMigrationsRestricted(
   }
   for (const [namespaceName, migration] of runLog.partial) {
     const tables = keepMigrationTablesRestricted(
+      flow.tracking.migrationSnapshots,
       namespaceName,
       migration,
       restoration.snapshots,
@@ -2137,6 +2166,7 @@ function finishMaintenance(flow: MigrationFlow): MaintenanceReport | undefined {
 
 function collectLocalDefinitionWrites(flow: MigrationFlow): LocalDefinitionWrites {
   const { changeSet, migrationContext } = flow;
+  const { processedTables, migrationSnapshots } = flow.tracking;
   const creates = new Map<string, TailorDBChangeSet["type"]["creates"]>();
   const createKeys = new Set<string>();
   for (const create of changeSet.type.creates) {
@@ -2154,7 +2184,7 @@ function collectLocalDefinitionWrites(flow: MigrationFlow): LocalDefinitionWrite
       (entry) => entry.namespace === namespaceName,
     );
     if (!input) continue;
-    const settledTables = migrationSnapshotCache.load(lastMigration).tables;
+    const settledTables = migrationSnapshots.load(lastMigration).tables;
     const manifest = (type: TailorDBSnapshotType) =>
       generateTailorDBTypeManifestFromSnapshot(type, {
         subscribed: migrationContext.executorUsedTables.has(namespaceName, type.name),
@@ -2347,6 +2377,7 @@ async function applyDeferredGqlPermissions(
   deferredKeys: ReadonlySet<string>,
 ): Promise<void> {
   const { client, changeSet } = flow;
+  const { processedTables } = flow.tracking;
   const isDue = (entry: NamespacedEntry) => {
     const key = `${entry.request.namespaceName}/${entry.name}`;
     return (
@@ -2380,11 +2411,13 @@ type TableDeletion = TailorDBChangeSet["type"]["deletes"][number];
  * Delete the planned GraphQL permissions and tables that no migration has deleted.
  * @param client - Operator client instance
  * @param changeSet - TailorDB change set
+ * @param deletedResources - What this apply has deleted so far
  * @param onTableDeleted - Called once each table is deleted
  */
 async function applyRemainingDeletions(
   client: OperatorClient,
   changeSet: TailorDBChangeSet,
+  deletedResources: DeletedResources,
   onTableDeleted: (del: TableDeletion) => void,
 ): Promise<void> {
   await Promise.all(
@@ -2426,6 +2459,7 @@ async function applyWithoutMigrations(
   client: OperatorClient,
   changeSet: TailorDBChangeSet,
   migrationContext: TailorDBPlanResult["context"],
+  deletedResources: DeletedResources,
 ): Promise<void> {
   await executeServicesCreation(client, changeSet);
 
@@ -2459,7 +2493,7 @@ async function applyWithoutMigrations(
     ),
   ]);
 
-  await applyRemainingDeletions(client, changeSet, () => {});
+  await applyRemainingDeletions(client, changeSet, deletedResources, () => {});
 }
 
 /**
