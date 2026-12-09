@@ -115,56 +115,56 @@ function SeedFrame() {
                 <StudioTableList />
               </aside>
               <main className="seed-studio-main">
-                <header>
-                  <div className="seed-toolbar" role="group" aria-label="Table controls">
-                    <StudioTableTitle className="studio-mono" />
-                    <StudioRowCount />
-                    <StudioSchemaButton />
-                    <StudioViewSwitch />
-                    <StudioReloadButton />
-                    <label className="seed-dataset">
-                      Dataset
-                      <select
-                        ref={datasetSelect}
-                        className="studio-input"
-                        aria-label="Dataset"
-                        value={session.dataset}
-                        onChange={(event) => {
-                          const next = event.target.value;
-                          if (
-                            window.confirm(
-                              "Switch datasets? Any unsaved changes will be discarded.",
-                            )
-                          ) {
-                            restoreDatasetFocus.current = true;
-                            setSelection({ dataset: next });
-                          }
-                        }}
-                      >
-                        {session.choices.map((choice) => (
-                          <option key={choice.id} value={choice.id}>
-                            {choice.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div className="seed-toolbar" role="group" aria-label="Row controls">
-                    <StudioRowFilter className="seed-row-filter" />
-                    <StudioAddRowButton />
-                    <StudioDeleteSelectedButton />
-                    <StudioRowFormToggle className="seed-form-toggle" />
-                  </div>
+                <header className="seed-toolbar" role="group" aria-label="Table controls">
+                  <label className="seed-dataset">
+                    Dataset
+                    <select
+                      ref={datasetSelect}
+                      className="studio-input"
+                      aria-label="Dataset"
+                      value={session.dataset}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        if (
+                          window.confirm("Switch datasets? Any unsaved changes will be discarded.")
+                        ) {
+                          restoreDatasetFocus.current = true;
+                          setSelection({ dataset: next });
+                        }
+                      }}
+                    >
+                      {session.choices.map((choice) => (
+                        <option key={choice.id} value={choice.id}>
+                          {choice.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <StudioTableTitle className="studio-mono" />
+                  <StudioRowCount />
+                  <StudioSchemaButton className="seed-end" />
+                  <StudioReloadButton />
                 </header>
-                <StudioNotifications className="seed-notifications" />
-                <div className="seed-workbench">
-                  <StudioDataGrid />
+                <div className="seed-body">
+                  <div className="seed-content">
+                    <div className="seed-toolbar" role="group" aria-label="Row controls">
+                      <StudioRowFilter className="seed-row-filter" />
+                      <StudioAddRowButton />
+                      <StudioDeleteSelectedButton />
+                      <StudioViewSwitch className="seed-end" />
+                      <StudioRowFormToggle />
+                    </div>
+                    <StudioNotifications className="seed-notifications" />
+                    <div className="seed-workbench">
+                      <StudioDataGrid />
+                    </div>
+                  </div>
+                  <StudioRowForm presentation="inline" className="seed-row-form" />
                 </div>
                 <footer>
                   <StudioSaveBar />
                 </footer>
               </main>
-              <StudioRowForm presentation="inline" className="seed-row-form" />
               <StudioSchemaDialog />
               <StudioNewRecordDialog />
             </StudioProvider>
