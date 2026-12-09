@@ -457,7 +457,7 @@ describe("visible same-run namespaces", () => {
   type VisibleConfig = Parameters<typeof collectVisibleIdpNames>[0];
   const visibleConfig = (
     services: object,
-    subgraphs: Array<{ Type: string; Name: string }> = [],
+    subgraphs: VisibleConfig["applications"][number]["subgraphs"] = [],
   ): VisibleConfig => ({
     application: services as VisibleConfig["application"],
     applications: [{ subgraphs }],

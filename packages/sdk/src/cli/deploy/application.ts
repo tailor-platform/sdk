@@ -45,7 +45,7 @@ import {
 import { createOwnershipTracker } from "./owned-resource";
 import { expectedLocalStaticWebsiteNames } from "./staticwebsite";
 import type { ApplyPhase, PlanContext } from "#/cli/deploy/types";
-import type { ConfigServices } from "#/cli/services/application";
+import type { ApplicationSubgraph, ConfigServices } from "#/cli/services/application";
 import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 
 /**
@@ -608,34 +608,23 @@ function buildHttpAdapters(
   });
 }
 
+const SUBGRAPH_SERVICE_TYPES = {
+  tailordb: Subgraph_ServiceType.TAILORDB,
+  pipeline: Subgraph_ServiceType.PIPELINE,
+  idp: Subgraph_ServiceType.IDP,
+  auth: Subgraph_ServiceType.AUTH,
+} as const satisfies Record<ApplicationSubgraph["Type"], Subgraph_ServiceType>;
+
 /**
  * Convert a config subgraph to the subgraph the Platform records for an application.
  * @param subgraph - Subgraph from the application's config
  * @returns The subgraph's service type and namespace
  */
 export function protoSubgraph(
-  subgraph: Readonly<{ Type: string; Name: string }>,
+  subgraph: ApplicationSubgraph,
 ): Pick<Subgraph, "serviceType" | "serviceNamespace"> {
-  // TODO(remiposo): Make it type-safe
-  let serviceType: Subgraph_ServiceType;
-  switch (subgraph.Type) {
-    case "tailordb":
-      serviceType = Subgraph_ServiceType.TAILORDB;
-      break;
-    case "pipeline":
-      serviceType = Subgraph_ServiceType.PIPELINE;
-      break;
-    case "idp":
-      serviceType = Subgraph_ServiceType.IDP;
-      break;
-    case "auth":
-      serviceType = Subgraph_ServiceType.AUTH;
-      break;
-    default:
-      throw internalError(`Unknown subgraph type: ${subgraph.Type}`);
-  }
   return {
-    serviceType,
+    serviceType: SUBGRAPH_SERVICE_TYPES[subgraph.Type],
     serviceNamespace: subgraph.Name,
   };
 }

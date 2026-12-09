@@ -1,12 +1,19 @@
 import * as path from "pathe";
 import { authNamespacesDefining } from "#/cli/platform/machine-user";
 import { nodeId, type GraphEdge, type GraphNode, type NodeKind, type Relation } from "./graph";
-import type { Application } from "#/cli/services/application";
+import type { Application, ApplicationSubgraph } from "#/cli/services/application";
 import type { Executor } from "#/types/executor.generated";
 
 type Attrs = NonNullable<GraphNode["attrs"]>;
 
 type NodeOptions = { parent?: string; attrs?: Attrs; file?: string };
+
+const SUBGRAPH_NODE_KINDS = {
+  tailordb: "tailordb",
+  pipeline: "resolverNamespace",
+  idp: "idp",
+  auth: "auth",
+} as const satisfies Record<ApplicationSubgraph["Type"], NodeKind>;
 
 const GQL_OPERATIONS = ["create", "update", "delete", "read"] as const;
 
@@ -133,10 +140,7 @@ export function buildConfigGraph(
     ...application.idpServices.map((idp) => nodeId("idp", idp.name)),
   ]);
   for (const { Type, Name } of application.subgraphs) {
-    const kind = { tailordb: "tailordb", pipeline: "resolverNamespace", idp: "idp", auth: "auth" }[
-      Type
-    ] as NodeKind | undefined;
-    if (kind === undefined) continue;
+    const kind = SUBGRAPH_NODE_KINDS[Type];
     const id = nodeId(kind, Name);
     addEdge(appId, id, "expose");
     if (!localServiceIds.has(id)) {

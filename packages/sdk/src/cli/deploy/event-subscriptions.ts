@@ -24,6 +24,7 @@ import {
   collectVisibleTailorDBTypeNamespaces,
   soleNamespace,
 } from "./visible-resources";
+import type { ApplicationSubgraph } from "#/cli/services/application";
 import type { Executor } from "#/types/executor.generated";
 import type { BuiltDeploymentTarget } from "./deployment-target";
 import type { DependentAppsByResource, DeployDependencyReason } from "./label";
@@ -652,7 +653,7 @@ function externalTailorDBNamespaces(target: BuiltDeploymentTarget): ReadonlyArra
 
 function externalSubgraphNames(
   target: BuiltDeploymentTarget,
-  subgraphType: string,
+  subgraphType: ApplicationSubgraph["Type"],
   localNames: ReadonlySet<string>,
 ): string[] {
   return target.applications
