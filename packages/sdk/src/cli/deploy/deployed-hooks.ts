@@ -26,8 +26,11 @@ interface LoadDeployedApplicationsParams {
   workspaceId: string;
   targets: readonly BuiltDeploymentTarget[];
 }
-interface RunDeployedHooksParams extends LoadDeployedApplicationsParams {
-  deployed?: readonly DeployedTarget[] | undefined;
+interface RunDeployedHooksParams {
+  client: OperatorClient;
+  workspaceId: string;
+  hooks: readonly DeployedHook[];
+  deployed: readonly DeployedTarget[];
   profile?: string | undefined;
 }
 
@@ -37,7 +40,7 @@ export interface DeployedTarget {
   applications: DeployedApplication[];
 }
 
-interface DeployedHookOutput {
+export interface DeployedHookOutput {
   /** Application whose defineConfig() config registers the hook; absent for a workspace config. */
   application?: string;
   pluginId: string;
@@ -252,12 +255,36 @@ export interface DeployedHookRef {
  * @param plugin - Plugin with the hook
  * @returns The plugin id, with the application for a defineConfig() config
  */
-export function deployedHookRef(
+function deployedHookRef(
   target: Pick<BuiltDeploymentTarget, "source">,
   plugin: Pick<Plugin, "id">,
 ): DeployedHookRef {
   const application = sourceApplicationName(target.source);
   return { ...(application !== undefined && { application }), pluginId: plugin.id };
+}
+
+interface DeployedHook {
+  /** Index of the hook's target in the targets the deployed information was loaded for. */
+  index: number;
+  target: BuiltDeploymentTarget;
+  plugin: Plugin;
+  hook: NonNullable<Plugin["onDeployed"]>;
+  ref: DeployedHookRef;
+}
+
+/**
+ * Collect the onDeployed hooks of the targets' plugins in config and plugin registration order.
+ * @param targets - Targets of the deploy
+ * @returns Each hook with its target, plugin, and reference
+ */
+export function collectDeployedHooks(targets: readonly BuiltDeploymentTarget[]): DeployedHook[] {
+  return targets.flatMap((target, index) =>
+    target.plugins.flatMap((plugin) =>
+      plugin.onDeployed
+        ? [{ target, index, plugin, hook: plugin.onDeployed, ref: deployedHookRef(target, plugin) }]
+        : [],
+    ),
+  );
 }
 
 /**
@@ -280,30 +307,13 @@ function copyJsonOutputs(outputs: unknown): Record<string, JsonValue> {
 
 /**
  * Run deploy hooks in config and plugin registration order after resources are applied.
- * @param params - Deployed targets and workspace client
+ * @param params - Hooks to run, the deployed information of their targets, and workspace client
  * @returns Outputs supplied by the hooks
  */
 export async function runDeployedHooks(
   params: RunDeployedHooksParams,
 ): Promise<DeployedHookOutput[]> {
-  const { client, workspaceId, targets } = params;
-  const hooks = targets.flatMap((target, index) =>
-    target.plugins.flatMap((plugin) =>
-      plugin.onDeployed
-        ? [{ target, index, plugin, hook: plugin.onDeployed, ref: deployedHookRef(target, plugin) }]
-        : [],
-    ),
-  );
-  if (hooks.length === 0) return [];
-
-  const deployed =
-    params.deployed ??
-    (await loadDeployedTargets(params).catch((error: unknown) => {
-      throw deployedHookLoadFailure(
-        error,
-        hooks.map(({ ref }) => deployedHookLabel(ref)),
-      );
-    }));
+  const { client, workspaceId, hooks, deployed } = params;
   const publishableSites = (
     sites: Readonly<Partial<Record<string, DeployedStaticWebsite>>>,
   ): Record<string, PublishableStaticWebsite> =>

@@ -9,7 +9,7 @@ import {
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { deployFromCLI } from "#/cli/deploy/deploy";
+import { deployFromCLI, printDeployResult } from "#/cli/deploy/deploy";
 import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
 
 export const deployCommand = defineAppCommand({
@@ -63,7 +63,7 @@ export const deployCommand = defineAppCommand({
     await assertWritable({ profile: args.profile });
     const { initTelemetry } = await import("#/cli/telemetry/index");
     await initTelemetry();
-    await deployFromCLI(
+    const result = await deployFromCLI(
       {
         workspaceId: args["workspace-id"],
         profile: args.profile,
@@ -82,5 +82,6 @@ export const deployCommand = defineAppCommand({
       },
       { verbose: args.verbose, json: args.json },
     );
+    if (result !== undefined && "status" in result) printDeployResult(result);
   },
 });

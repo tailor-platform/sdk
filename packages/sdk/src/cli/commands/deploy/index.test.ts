@@ -11,10 +11,14 @@ import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 const mocks = vi.hoisted(() => ({
   assertWritable: vi.fn(),
   deployFromCLI: vi.fn(),
+  printDeployResult: vi.fn(),
   initTelemetry: vi.fn(),
 }));
 
-vi.mock("#/cli/deploy/deploy", () => ({ deployFromCLI: mocks.deployFromCLI }));
+vi.mock("#/cli/deploy/deploy", () => ({
+  deployFromCLI: mocks.deployFromCLI,
+  printDeployResult: mocks.printDeployResult,
+}));
 vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: mocks.assertWritable }));
 vi.mock("#/cli/telemetry/index", () => ({ initTelemetry: mocks.initTelemetry }));
 
@@ -163,5 +167,14 @@ describe("deployCommand", () => {
       expect.not.objectContaining(cliContext),
       cliContext,
     );
+  });
+
+  test("prints the result of an applied deploy", async () => {
+    const applied = { summary: {}, status: "applied", workspaceId: "ws" };
+    mocks.deployFromCLI.mockResolvedValueOnce(applied);
+
+    await runCommand(deployCommand, []);
+
+    expect(mocks.printDeployResult).toHaveBeenCalledExactlyOnceWith(applied);
   });
 });

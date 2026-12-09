@@ -55,9 +55,10 @@ import { assertNoSingleRunTransferHandoff } from "./custom-domain-transfer-guard
 import { assertResourcesFromOwnConfig } from "./define-app-guard";
 import { fetchMissingDependentApps } from "./dependency-records";
 import {
+  collectDeployedHooks,
   deployedHookLabel,
   deployedHookLoadFailure,
-  deployedHookRef,
+  type DeployedHookOutput,
   loadDeployedTargets,
   runDeployedHooks,
 } from "./deployed-hooks";
@@ -135,6 +136,7 @@ import {
 import { planWorkflow } from "./workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "./workflow-execution-policy";
 import { resolveDeployWorkspace } from "./workspace";
+import type { DeployedApplication } from "#/plugin/types";
 import type { DeployApplication } from "./deploy-application";
 import type {
   PlanContext,
@@ -177,7 +179,7 @@ interface DeployInternalContext {
   migrationTestBaselines?: ReadonlyMap<string, TailorDBMigrationTestBaseline> | undefined;
   migrationTestSnapshots?: TailorDBMigrationTestSnapshots | undefined;
   migrationMachineUserOverride?: string | undefined;
-  suppressResultOutput?: boolean | undefined;
+  loadApplications?: boolean | undefined;
   skipDeployedHooks?: boolean | undefined;
 }
 
@@ -930,7 +932,7 @@ export function assertEnvResolvedAfterRebuild(
  * event handlers or reference the final schema); every migration test deploy
  * omits workspace-bound static website custom domains.
  * @param application - Application built from the user's config
- * @param internalContext - Internal deployment behavior used by composed CLI workflows
+ * @param internalContext - Behavior the deploy entry points choose; only the migration test overrides are read here
  * @returns The application as the migration test deploy manages it
  */
 export function adjustApplicationForMigrationTest(
@@ -956,6 +958,22 @@ export function adjustApplicationForMigrationTest(
 }
 
 type WorkspaceSdkVersionNotRecorded = { type: "workspaceSdkVersionNotRecorded"; details: string };
+
+type DeployWarning =
+  | ({ type: "onAppLabelsDropped" } & RemainingApplyResult["droppedOnAppLabels"][number])
+  | WorkspaceSdkVersionNotRecorded;
+
+/** What an applied deploy reports; `tailor deploy --json` prints it as is. */
+interface DeployResult {
+  summary: PlanSummary;
+  status: "applied";
+  workspaceId: string;
+  /** Present when the deploy was asked to load the deployed applications. */
+  applications?: DeployedApplication[] | undefined;
+  tailordbMaintenance?: RemainingApplyResult["maintenance"];
+  deployedHooks?: DeployedHookOutput[];
+  warnings?: DeployWarning[];
+}
 
 /**
  * Record on the workspace the SDK version that applied its resources, keeping its other labels.
@@ -988,8 +1006,8 @@ async function recordWorkspaceSdkVersion(
  * Deploy the configured application to the Tailor platform.
  * @param options - Deploy execution options
  * @param cliContext - Global CLI arguments to preserve in recovery actions
- * @param internalContext - Internal deployment behavior used by composed CLI workflows
- * @returns Promise that resolves to `{ bundledScripts, httpAdapterScripts }` when `buildOnly` is true, otherwise void
+ * @param internalContext - Behavior the entry points choose: loading the deployed applications into the result, skipping hooks, and migration test overrides
+ * @returns `{ bundledScripts, httpAdapterScripts }` for a build-only run, undefined for a dry run, otherwise the applied deploy's result
  */
 async function deployInternal(
   options?: DeployOptions,
@@ -1188,13 +1206,8 @@ async function deployInternal(
     // `env` themselves right before executing.
     const needsUrlResolution = needsEnvRebuild(deployments, expectedLocalStaticWebsiteNames);
 
-    const pendingDeployedHooks = internalContext?.skipDeployedHooks
-      ? []
-      : targets.flatMap((target) =>
-          target.plugins
-            .filter((plugin) => plugin.onDeployed)
-            .map((plugin) => deployedHookRef(target, plugin)),
-        );
+    const hooks = internalContext?.skipDeployedHooks ? [] : collectDeployedHooks(targets);
+    const pendingDeployedHooks = hooks.map(({ ref }) => ref);
     const reviewOptions = { yes: options?.yes ?? false, noValidate: options?.noValidate };
     let planSummary = await reviewDeploymentPlans({
       ...reviewOptions,
@@ -1264,8 +1277,9 @@ async function deployInternal(
       ...(workspaceSdkVersionWarning ? [workspaceSdkVersionWarning] : []),
     ];
 
+    const loadApplications = internalContext?.loadApplications && labelRejections.length === 0;
     const deployed =
-      logger.jsonMode && !internalContext?.suppressResultOutput && labelRejections.length === 0
+      pendingDeployedHooks.length > 0 || loadApplications
         ? await loadDeployedTargets({ client, workspaceId, targets }).catch((error: unknown) => {
             if (pendingDeployedHooks.length)
               throw deployedHookLoadFailure(error, pendingDeployedHooks.map(deployedHookLabel));
@@ -1280,15 +1294,15 @@ async function deployInternal(
             });
           })
         : undefined;
-    const deployedHooks = internalContext?.skipDeployedHooks
-      ? []
-      : await runDeployedHooks({
+    const deployedHooks = deployed
+      ? await runDeployedHooks({
           client,
           workspaceId,
-          targets,
+          hooks,
           deployed,
           profile: options?.profile,
-        });
+        })
+      : [];
     if (labelRejections.length > 0) throw applicationLabelLimitError(labelRejections);
 
     const reclaimedRuns = (
@@ -1303,33 +1317,40 @@ async function deployInternal(
       logger.info(`Removed the resources of ${reclaimedRuns} finished \`workflow run\` run(s).`);
     }
 
-    if (!internalContext?.suppressResultOutput) {
-      if (logger.jsonMode) {
-        logger.out({
-          summary: planSummary,
-          status: "applied",
-          workspaceId,
-          applications: deployed?.flatMap((entry) => entry.applications),
-          ...(tailordbMaintenance.length ? { tailordbMaintenance } : {}),
-          ...(deployedHooks.length ? { deployedHooks } : {}),
-          ...(warnings.length ? { warnings } : {}),
-        });
-      } else {
-        logger.success("Successfully applied changes.");
-      }
-    }
-
-    return undefined;
+    const result: DeployResult = {
+      summary: planSummary,
+      status: "applied",
+      workspaceId,
+      applications: loadApplications ? deployed?.flatMap((entry) => entry.applications) : undefined,
+      ...(tailordbMaintenance.length ? { tailordbMaintenance } : {}),
+      ...(deployedHooks.length ? { deployedHooks } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    };
+    return result;
   });
+}
+
+/**
+ * Print an applied deploy's result: as JSON in JSON mode, otherwise as a success line.
+ * @param result - Result of the applied deploy
+ */
+export function printDeployResult(result: DeployResult): void {
+  if (logger.jsonMode) logger.out(result);
+  else logger.success("Successfully applied changes.");
 }
 
 /**
  * Deploy using the programmatic CLI API.
  * @param options - Deploy execution options
- * @returns Deploy result
+ * @returns `{ bundledScripts, httpAdapterScripts }` for a build-only run (`buildOnly`, or `TAILOR_DEPLOY_BUILD_ONLY=true`), otherwise undefined
  */
-export function deploy(options?: DeployOptions) {
-  return deployInternal(options);
+export async function deploy(options?: DeployOptions) {
+  const result = await deployInternal(options, undefined, { loadApplications: logger.jsonMode });
+  if (result !== undefined && "status" in result) {
+    printDeployResult(result);
+    return undefined;
+  }
+  return result;
 }
 
 /**
@@ -1347,7 +1368,6 @@ export function deployMigrationTestBaseline(
   return deployInternal(options, undefined, {
     migrationTestBaselines: baselines,
     migrationTestSnapshots: baselineSnapshots,
-    suppressResultOutput: true,
     skipDeployedHooks: true,
   });
 }
@@ -1367,7 +1387,6 @@ export function deployMigrationTestTarget(
   return deployInternal(options, undefined, {
     migrationTestSnapshots: snapshots,
     migrationMachineUserOverride: machineUser,
-    suppressResultOutput: true,
     skipDeployedHooks: true,
   });
 }
@@ -1376,8 +1395,8 @@ export function deployMigrationTestTarget(
  * Deploy from the command adapter while preserving global CLI arguments in recovery actions.
  * @param options - Deploy execution options
  * @param cliContext - Global CLI arguments already applied by the command runner
- * @returns Deploy result
+ * @returns The applied deploy's result, which the command prints with {@link printDeployResult}; `{ bundledScripts, httpAdapterScripts }` for a build-only run; undefined for a dry run
  */
 export function deployFromCLI(options: DeployOptions | undefined, cliContext: DeployCLIContext) {
-  return deployInternal(options, cliContext);
+  return deployInternal(options, cliContext, { loadApplications: logger.jsonMode });
 }
