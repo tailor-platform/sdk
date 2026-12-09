@@ -1,9 +1,6 @@
-import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError } from "@connectrpc/connect";
-import { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import * as path from "pathe";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
-import { CLIError, toError } from "#/cli/errors/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
 import { resolveStaticWebsiteUrlsInEnv } from "#/cli/services/static-website-urls";
 import {
@@ -12,7 +9,6 @@ import {
 } from "#/cli/tailordb/migrate/config";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
 import {
-  formatMigrationGenerateHint,
   formatNamespaceMigrationHint,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
@@ -29,16 +25,10 @@ import {
   getMigrationFiles,
   type TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
-import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
-import {
-  handleOptionalToRequiredError,
-  isRequiredFieldNullValuesError,
-} from "#/cli/tailordb/migrate/types";
+import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
-import { isRequestUnchanged } from "../compare";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
-import { tailordbTypeComparison } from "./compare";
 import {
   clearMigrationInProgress,
   removeRunResources,
@@ -53,10 +43,7 @@ import {
   captureMigrationRestrictionState,
   createApplyTracking,
   type DeletedResources,
-  generateMigrationPhaseManifest,
-  namespacedTableKey,
   type MigrationPhaseSettings,
-  resolveMigrationSnapshotSettings,
   type RestrictedTables,
 } from "./migration-execution";
 import {
@@ -69,6 +56,7 @@ import {
   type MigrationAttempt,
   migrationWithEarlierPrePhase,
 } from "./migration-flow";
+import { applyLocalDefinitions, applyDeferredGqlPermissions } from "./migration-local-definitions";
 import { runPreMigrationPhase, runPostMigrationPhase } from "./migration-phases";
 import {
   indexPendingMigrations,
@@ -96,7 +84,6 @@ import {
 } from "./migration-validation";
 import {
   isRecreated,
-  type NamespacedEntry,
   plansTable,
   type planTailorDB,
   recreatedTablesOf,
@@ -545,13 +532,6 @@ interface MigrationApplyInput extends MigrationFlowInput {
   holdMaintenanceMode: ApplyTailorDBOptions["holdMaintenanceMode"];
 }
 
-interface LocalDefinitionWrites {
-  /** Planned creates that the migrations did not perform, by namespace. */
-  creates: Map<string, TailorDBChangeSet["type"]["creates"]>;
-  /** Local definitions that differ from the last pending migration, by namespace and table name. */
-  updates: Map<string, Record<string, TailorDBSnapshotType>>;
-}
-
 async function applyWithMigrations(
   input: MigrationApplyInput,
 ): Promise<MaintenanceReport | undefined> {
@@ -733,238 +713,6 @@ async function runMigration(
   await runPreMigrationPhase(flow, attempt, restoration, runLog);
   await runPostMigrationPhase(flow, attempt, restoration, runLog);
   await commitMigration(flow, attempt, restoration, runLog);
-}
-
-function collectLocalDefinitionWrites(flow: MigrationFlow): LocalDefinitionWrites {
-  const { changeSet, migrationContext } = flow;
-  const { processedTables, migrationSnapshots } = flow.tracking;
-  const creates = new Map<string, TailorDBChangeSet["type"]["creates"]>();
-  const createKeys = new Set<string>();
-  for (const create of changeSet.type.creates) {
-    const namespaceName = create.request.namespaceName;
-    const tableName = create.request.tailordbType?.name;
-    if (!namespaceName || !tableName || !flow.migratingNamespaces.has(namespaceName)) continue;
-    const key = namespacedTableKey(namespaceName, tableName);
-    if (processedTables.created.has(key)) continue;
-    creates.set(namespaceName, [...(creates.get(namespaceName) ?? []), create]);
-    createKeys.add(key);
-  }
-  const updates = new Map<string, Record<string, TailorDBSnapshotType>>();
-  for (const [namespaceName, lastMigration] of flow.pending.lastByNamespace) {
-    const input = migrationContext.tailorDBInputs.find(
-      (entry) => entry.namespace === namespaceName,
-    );
-    if (!input) continue;
-    const settledTables = migrationSnapshots.load(lastMigration).tables;
-    const manifest = (type: TailorDBSnapshotType) =>
-      generateTailorDBTypeManifestFromSnapshot(type, {
-        subscribed: migrationContext.executorUsedTables.has(namespaceName, type.name),
-        namespaceGqlOperations: input.config.gqlOperations,
-      });
-    const differing = Object.entries(input.types).filter(([tableName, localType]) => {
-      const key = namespacedTableKey(namespaceName, tableName);
-      if (createKeys.has(key)) return false;
-      const settledType = settledTables[tableName];
-      if (settledType) {
-        return !isRequestUnchanged(
-          tailordbTypeComparison,
-          { tailordbType: manifest(localType) },
-          { tailordbType: create(TailorDBTypeSchema, manifest(settledType)) },
-        );
-      }
-      return (
-        processedTables.created.has(key) ||
-        changeSet.type.updates.some(
-          (update) => update.request.namespaceName === namespaceName && update.name === tableName,
-        )
-      );
-    });
-    if (differing.length > 0) updates.set(namespaceName, Object.fromEntries(differing));
-  }
-  return { creates, updates };
-}
-
-/**
- * Whether existing records refused a table update. The platform reports a unique index over
- * duplicated values as AlreadyExists.
- * @param error - Failure of the update
- * @returns True when the records refused it
- */
-function isRefusedByRecords(error: unknown): boolean {
-  return (
-    (error instanceof ConnectError && error.code === Code.AlreadyExists) ||
-    isRequiredFieldNullValuesError(error)
-  );
-}
-
-interface FailedLocalDefinition {
-  namespaceName: string;
-  tableName: string;
-  /** Tables created for local definitions before the failure, by namespace. */
-  created: ReadonlyMap<string, readonly string[]>;
-  refusedByRecords: boolean;
-}
-
-function localDefinitionError(
-  flow: MigrationFlow,
-  failed: FailedLocalDefinition,
-  error: unknown,
-): Error {
-  const { namespaceName, tableName, refusedByRecords } = failed;
-  const failure = toError(error);
-  const lastMigration = assertDefined(
-    flow.pending.lastByNamespace.get(namespaceName),
-    "local definitions are written only to namespaces with pending migrations",
-  );
-  const created = [...failed.created].map(([namespace, tables]) => ({ namespace, tables }));
-  const generateCommand = formatMigrationGenerateHint(flow.migrationContext.config.path);
-  return withErrorDiagnostics(failure, {
-    code: "MIGRATION_LOCAL_DEFINITIONS_FAILED",
-    suggestion: [
-      `The pending migrations completed, and the existing tables of namespace '${namespaceName}' keep the definitions of migration ${namespaceName}/${formatMigrationNumber(lastMigration.number)}.`,
-      created.length > 0 &&
-        `Tables created for their local definitions remain: ${created.map((entry) => `namespace '${entry.namespace}': ${entry.tables.join(", ")}`).join("; ")}.`,
-      refusedByRecords &&
-        `The local definition of table '${tableName}' conflicts with its existing records and is not in any migration: run ${generateCommand} to add it with a migration script that updates those records, then deploy again.`,
-      getErrorDiagnostics(failure).suggestion,
-      !refusedByRecords &&
-        `Once the cause is fixed, deploy again to apply the local definition of table '${tableName}'.`,
-    ]
-      .filter(Boolean)
-      .join(" "),
-    context: { namespace: namespaceName, table: tableName, created },
-  });
-}
-
-/**
- * Under --no-schema-check, apply the local definitions the pending migrations do not
- * include, once every migration has committed. Each migration writes its own snapshot so
- * its script sees the schema it was written for; the local definition is the final state.
- * Planned creates the migrations did not perform go first, so updates can refer to them.
- * Restoration then lifts maintenance mode onto these definitions instead of the last
- * migration's snapshot.
- * @param flow - Migration flow
- * @param restoration - What the tables return to, updated in place once every write succeeds
- * @returns The failure of a write, which leaves restoration at the last migration's snapshot
- */
-async function applyLocalDefinitions(
-  flow: MigrationFlow,
-  restoration: RestorationState,
-): Promise<MigrationFailure | undefined> {
-  const { client, migrationContext, phaseSettings } = flow;
-  if (!migrationContext.noSchemaCheck) return undefined;
-  const { creates, updates } = collectLocalDefinitionWrites(flow);
-  if (creates.size === 0 && updates.size === 0) return undefined;
-
-  const created = new Map<string, string[]>();
-  flow.timeline?.enter("postMigration");
-  try {
-    for (const [namespaceName, namespaceCreates] of creates) {
-      for (const create of namespaceCreates) {
-        const tableName = create.name;
-        try {
-          await client.createTailorDBType(create.request);
-        } catch (error) {
-          return {
-            error: localDefinitionError(
-              flow,
-              { namespaceName, tableName, created, refusedByRecords: false },
-              error,
-            ),
-          };
-        }
-        created.set(namespaceName, [...(created.get(namespaceName) ?? []), tableName]);
-      }
-    }
-    for (const [namespaceName, tables] of updates) {
-      for (const [tableName, localType] of Object.entries(tables)) {
-        try {
-          await client.updateTailorDBType({
-            workspaceId: migrationContext.workspaceId,
-            namespaceName,
-            tailordbType: generateMigrationPhaseManifest(localType, namespaceName, phaseSettings),
-          });
-        } catch (error) {
-          return {
-            error: localDefinitionError(
-              flow,
-              { namespaceName, tableName, created, refusedByRecords: isRefusedByRecords(error) },
-              error,
-            ),
-          };
-        }
-      }
-    }
-  } finally {
-    flow.timeline?.enter("restore");
-  }
-
-  for (const [namespaceName, tables] of updates) {
-    const snapshot = assertDefined(
-      restoration.snapshots.get(namespaceName),
-      "every migrating namespace that passed checkpoint verification has a snapshot to restore",
-    );
-    restoration.snapshots.set(namespaceName, {
-      ...snapshot,
-      tables: { ...snapshot.tables, ...tables },
-    });
-    const input = assertDefined(
-      migrationContext.tailorDBInputs.find((entry) => entry.namespace === namespaceName),
-      "local definitions come from the namespace's deploy input",
-    );
-    const settings = restoration.settings.get(namespaceName);
-    if (!settings) continue;
-    restoration.settings.set(
-      namespaceName,
-      new Map([
-        ...settings,
-        ...resolveMigrationSnapshotSettings(
-          { ...snapshot, tables },
-          input,
-          migrationContext.executorUsedTables,
-        ),
-      ]),
-    );
-  }
-  for (const namespaceName of flow.migratingNamespaces) {
-    const tableNames = [
-      ...(creates.get(namespaceName) ?? []).map((create) => create.name),
-      ...Object.keys(updates.get(namespaceName) ?? {}),
-    ].toSorted();
-    if (tableNames.length === 0) continue;
-    const lastMigration = assertDefined(
-      flow.pending.lastByNamespace.get(namespaceName),
-      "every migrating namespace has a last pending migration",
-    );
-    logger.info(
-      `Applied local definitions that migration ${namespaceName}/${formatMigrationNumber(lastMigration.number)} does not include, after the pending migrations: ${tableNames.join(", ")}.`,
-    );
-  }
-  return undefined;
-}
-
-async function applyDeferredGqlPermissions(
-  flow: MigrationFlow,
-  deferredKeys: ReadonlySet<string>,
-): Promise<void> {
-  const { client, changeSet } = flow;
-  const { processedTables } = flow.tracking;
-  const isDue = (entry: NamespacedEntry) => {
-    const key = `${entry.request.namespaceName}/${entry.name}`;
-    return (
-      deferredKeys.has(key) ||
-      (processedTables.gqlPermissionsRemovedByCleanup.has(key) &&
-        !processedTables.gqlPermissionsProcessed.has(key))
-    );
-  };
-  await Promise.all([
-    ...changeSet.gqlPermission.creates
-      .filter(isDue)
-      .map((create) => client.createTailorDBGQLPermission(create.request)),
-    ...changeSet.gqlPermission.updates
-      .filter(isDue)
-      .map((update) => client.updateTailorDBGQLPermission(update.request)),
-  ]);
 }
 
 async function applyWithoutMigrations(
