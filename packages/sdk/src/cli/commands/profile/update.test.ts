@@ -1,8 +1,7 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { fetchAll, initOAuth2Client, initOperatorClient } from "#/cli/platform/client";
 import { fetchLatestToken, readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
@@ -10,6 +9,7 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { updateCommand } from "./update";
 import type * as ContextModule from "#/cli/platform/context";
@@ -23,24 +23,6 @@ function writeProfiles(profiles: Parameters<typeof writePlatformConfig>[0]["prof
     current_user: null,
   });
 }
-
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
 
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -58,22 +40,16 @@ vi.mock("#/cli/platform/context", async (importOriginal) => ({
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-profile-update-");
-  xdg.dir = tmp.dir;
-  await runSuite();
-});
+let configDir: string;
 
 aroundEach(async (runTest) => {
+  configDir = tempPlatformConfigDirForTest();
   resetKeyringState();
   vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
 
   await runTest();
 
   vi.unstubAllEnvs();
-  // Clean up the on-disk config between tests so prior writes don't leak.
-  const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-  if (fs.existsSync(configPath)) fs.rmSync(configPath);
 });
 
 describe("profile update --permission", () => {
@@ -255,7 +231,7 @@ describe("profile update --permission", () => {
       profiles: { rw: { user: "platform-user-sub", workspace_id: validUUID } },
       current_user: null,
     });
-    const lockPath = path.join(xdg.dir, "tailor-platform", "config.yaml.lock");
+    const lockPath = path.join(configDir, "config.yaml.lock");
     writeHeldConfigLock(lockPath);
     setTimeout(() => {
       void (async () => {
@@ -332,8 +308,6 @@ describe("profile update --platform", () => {
     await runTest();
 
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("stores platform settings and validates the workspace against that platform", async () => {

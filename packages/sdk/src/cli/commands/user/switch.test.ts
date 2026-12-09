@@ -1,40 +1,15 @@
-import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import * as path from "pathe";
-import { afterEach, aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { switchCommand } from "./switch";
-
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
-
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-user-switch-");
-  xdg.dir = tmp.dir;
-  await runSuite();
-});
 
 describe("user switch", () => {
   beforeEach(() => {
+    tempPlatformConfigDirForTest();
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     vi.stubEnv("TAILOR_PLATFORM_URL", undefined);
@@ -42,8 +17,6 @@ describe("user switch", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("stores the subject-keyed user when switching by email metadata", async () => {

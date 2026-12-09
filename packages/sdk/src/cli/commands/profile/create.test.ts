@@ -1,44 +1,19 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
+import { fakeKeyringPasswords } from "#/cli/test-helpers/fake-keyring";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { createCommand, createProfile } from "./create";
 import type * as ClientModule from "#/cli/platform/client";
 
-const xdg = vi.hoisted(() => ({ dir: "" }));
-const keyringPasswords = vi.hoisted(() => new Map<string, string>());
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 const otherUUID = "abcdef12-3456-4abc-8def-abcdef123456";
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    private key: string;
-    constructor(service: string, account: string) {
-      this.key = `${service}:${account}`;
-    }
-    setPassword(password: string) {
-      keyringPasswords.set(this.key, password);
-    }
-    getPassword(): string | null {
-      return keyringPasswords.get(this.key) ?? null;
-    }
-    deletePassword() {
-      keyringPasswords.delete(this.key);
-    }
-  },
-}));
 
 const clientMocks = vi.hoisted(() => ({
   fetchUserInfo: vi.fn(),
@@ -58,23 +33,21 @@ vi.mock("#/cli/platform/client", async (importOriginal) => {
   };
 });
 
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-profile-create-");
-  xdg.dir = tmp.dir;
-  await runSuite();
+let configDir: string;
+
+aroundEach(async (runTest) => {
+  configDir = tempPlatformConfigDirForTest();
+  await runTest();
 });
 
 describe("profile create with a migrating legacy email user", () => {
   beforeEach(() => {
     resetKeyringState();
-    keyringPasswords.clear();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("writes the resolved subject as profile.user when the legacy email key migrates", async () => {
@@ -119,7 +92,7 @@ describe("profile create with a migrating legacy email user", () => {
     const config = await readPlatformConfig();
     expect(config.profiles.myprofile?.user).toBe("platform-user-sub");
     expect(config.users["platform-user-sub"]).toMatchObject({ storage: "keyring" });
-    expect(keyringPasswords.get("tailor-platform-cli:platform-user-sub")).toBe(
+    expect(fakeKeyringPasswords.get("tailor-platform-cli:platform-user-sub")).toBe(
       JSON.stringify({ accessToken: "new-access-token", refreshToken: "new-refresh-token" }),
     );
     expect(config.users["legacy@example.com"]).toBeUndefined();
@@ -129,14 +102,11 @@ describe("profile create with a migrating legacy email user", () => {
 describe("profile create while another process updates the config", () => {
   beforeEach(() => {
     resetKeyringState();
-    keyringPasswords.clear();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("does not overwrite a profile another process created while the token was refreshed", async () => {
@@ -161,7 +131,7 @@ describe("profile create while another process updates the config", () => {
       current_user: "platform-user-sub",
     });
     const otherProfile = { user: "platform-user-sub", workspace_id: otherUUID };
-    const lockPath = path.join(xdg.dir, "tailor-platform", "config.yaml.lock");
+    const lockPath = path.join(configDir, "config.yaml.lock");
     writeHeldConfigLock(lockPath);
     setTimeout(() => {
       void (async () => {
@@ -240,7 +210,6 @@ describe("profile create while another process updates the config", () => {
 describe("createProfile with the platform taken from the environment", () => {
   beforeEach(() => {
     resetKeyringState();
-    keyringPasswords.clear();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     clientMocks.initOperatorClient.mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
     clientMocks.fetchAll.mockResolvedValue([{ id: validUUID }]);
@@ -248,8 +217,6 @@ describe("createProfile with the platform taken from the environment", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   function loginOn(userKey: string) {

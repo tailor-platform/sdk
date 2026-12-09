@@ -1,26 +1,18 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { createPrompt } from "@toiroakr/read-multiline";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { queryCommand } from "#/cli/commands/query";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { ttyStreams } from "#/cli/test-helpers/tty-streams";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { getReplHistoryPath, query, type QueryEngine, resolveReplCommand } from "./index";
-
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
 
 vi.mock("@toiroakr/read-multiline", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -68,12 +60,6 @@ vi.mock("./sql-type-extractor", () => ({
 vi.mock("./type-field-order", () => ({
   loadTypeFieldOrder: vi.fn(),
 }));
-
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-xdg-");
-  xdg.dir = tmp.dir;
-  await runSuite();
-});
 
 function sqlRowKeys(result: unknown): string[] {
   return Object.keys((result as { rows: Record<string, unknown>[] }).rows[0]!);
@@ -978,8 +964,7 @@ describe("getReplHistoryPath", () => {
       "query-history-sql-team_dev_prod-ws_1..2.json",
     ],
   ])("resolves the path when %s (%s)", (_desc, engine, profile, workspaceId, expectedFile) => {
-    expect(getReplHistoryPath(engine, profile, workspaceId)).toBe(
-      `${xdg.dir}/tailor-platform/${expectedFile}`,
-    );
+    const configDir = tempPlatformConfigDirForTest();
+    expect(getReplHistoryPath(engine, profile, workspaceId)).toBe(`${configDir}/${expectedFile}`);
   });
 });

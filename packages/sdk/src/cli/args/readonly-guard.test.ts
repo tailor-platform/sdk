@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
 import { assertWritable } from "./readonly-guard";
 
@@ -170,34 +170,11 @@ function isRunnableCommandFile(source: string): boolean {
   return /\brun\s*[:(]/.test(source);
 }
 
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
-
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-readonly-");
-  xdg.dir = tmp.dir;
-  await runSuite();
-});
-
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 
 describe("assertWritable", () => {
   aroundEach(async (runTest) => {
+    tempPlatformConfigDirForTest();
     vi.resetModules();
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);

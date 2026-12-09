@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { createCommand } from "#/cli/commands/workspace/create";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
@@ -12,30 +12,13 @@ import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context"
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { createWorkspace } from "./create";
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
-
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
 
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -97,10 +80,9 @@ function createWorkspaceReceivedFolderId(client: ReturnType<typeof stubClient>):
   return request !== undefined && Object.hasOwn(request, "folderId");
 }
 
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-workspace-create-");
-  xdg.dir = tmp.dir;
-  await runSuite();
+aroundEach(async (runTest) => {
+  tempPlatformConfigDirForTest();
+  await runTest();
 });
 
 describe("workspace create", () => {
@@ -113,8 +95,6 @@ describe("workspace create", () => {
     stubClient();
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   async function runCreate(...extraArgs: string[]) {
@@ -358,8 +338,6 @@ describe("workspace create --ttl", () => {
     seedConfig();
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   async function runCreateJson(...extraArgs: string[]) {
@@ -671,7 +649,7 @@ describe("workspace create with user defaults", () => {
   }
 
   aroundEach(async (runTest) => {
-    envFilePath = path.join(xdg.dir, "workspace-create.env");
+    envFilePath = path.join(tempDirForTest("workspace-create-env-"), "workspace-create.env");
     vi.clearAllMocks();
     resetKeyringState();
     for (const name of [
@@ -689,9 +667,6 @@ describe("workspace create with user defaults", () => {
     });
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
-    if (fs.existsSync(envFilePath)) fs.rmSync(envFilePath);
   });
 
   async function runCreateWithDefaults(...extraArgs: string[]) {

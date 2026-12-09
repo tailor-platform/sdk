@@ -7,7 +7,6 @@ import {
 import { createPrompt } from "@toiroakr/read-multiline";
 import * as path from "pathe";
 import { parse as parseSql, type Statement } from "pgsql-ast-parser";
-import { xdgConfig } from "xdg-basedir";
 import { z } from "zod";
 import { parseOptions } from "#/cli/args/parse-options";
 import { loadAuthApplication } from "#/cli/config/auth-applications";
@@ -34,6 +33,7 @@ import {
 } from "#/cli/errors/errors";
 import { executeScript } from "#/cli/function/script-executor";
 import { fetchMachineUserToken, initOperatorClient } from "#/cli/platform/client";
+import { platformConfigDir } from "#/cli/platform/config-dir";
 import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
 import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
@@ -483,7 +483,8 @@ export function getReplHistoryPath(
   profile: string | undefined,
   workspaceId: string | undefined,
 ): string | undefined {
-  if (!xdgConfig) {
+  const configDir = platformConfigDir();
+  if (!configDir) {
     return undefined;
   }
   const scope = [profile, workspaceId]
@@ -492,7 +493,7 @@ export function getReplHistoryPath(
     .join("-");
   const engineSlug = engine === "sql" ? "sql" : "gql";
   const suffix = scope ? `-${scope}` : "";
-  return path.join(xdgConfig, "tailor-platform", `query-history-${engineSlug}${suffix}.json`);
+  return path.join(configDir, `query-history-${engineSlug}${suffix}.json`);
 }
 
 // TODO: Empty input and REPL commands (e.g. \help, \q) are treated as valid by

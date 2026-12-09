@@ -439,6 +439,7 @@ You can use environment variables to configure workspace and authentication:
 | `TAILOR_CRASH_REPORTS_LOCAL`                 | Local crash log writing: `on` (default) or `off`                                                                                                         |
 | `TAILOR_CRASH_REPORTS_REMOTE`                | Automatic crash report submission: `off` (default) or `on`                                                                                               |
 | `TAILOR_NOTIFICATION_BANNER`                 | Unread WARNING/CRITICAL notifications listed after a command in an interactive terminal: `on` (default) or `off`                                         |
+| `XDG_CONFIG_HOME`                            | Absolute path under which the CLI keeps `tailor-platform/` (stored logins, profiles, crash reports, query history). Defaults to `~/.config`              |
 
 ### Authentication Token Priority
 
@@ -446,7 +447,7 @@ Token resolution follows this priority order:
 
 1. `TAILOR_PLATFORM_TOKEN` environment variable
 2. Profile specified via `--profile` option or `TAILOR_PLATFORM_PROFILE`
-3. Current user from platform config (`~/.config/tailor-platform/config.yaml`)
+3. Current user from platform config (`$XDG_CONFIG_HOME/tailor-platform/config.yaml`, by default `~/.config/tailor-platform/config.yaml`)
 
 Config-backed login tokens are scoped to the Platform API URL. Profiles with `--platform-url` use the token saved for that URL, so switching profiles can also switch between Platform API environments.
 

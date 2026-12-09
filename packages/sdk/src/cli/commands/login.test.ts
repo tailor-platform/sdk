@@ -1,7 +1,6 @@
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
 import {
@@ -14,6 +13,7 @@ import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context"
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { loginCommand } from "./login";
 
@@ -25,29 +25,12 @@ function failureText(result: FailureTextResult): string {
   return [error.message, error.details, error.suggestion].filter(Boolean).join("\n");
 }
 
-const xdg = vi.hoisted(() => ({ dir: "" }));
 const openMock = vi.hoisted(() => vi.fn());
 const getAuthorizeUriMock = vi.hoisted(() => vi.fn());
 const getTokenFromCodeRedirectMock = vi.hoisted(() => vi.fn());
 
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
 vi.mock("open", () => ({
   default: openMock,
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
 }));
 
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
@@ -78,10 +61,9 @@ async function fetchCallbackResponse(
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("sdk-login-test-");
-  xdg.dir = tmp.dir;
-  await runSuite();
+aroundEach(async (runTest) => {
+  tempPlatformConfigDirForTest();
+  await runTest();
 });
 
 describe("login --profile", () => {

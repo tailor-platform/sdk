@@ -144,7 +144,7 @@ export default defineConfig({
         test: {
           // The remaining tests share module evaluation across files
           // (isolate:false) to cut module-import time. Safe because no
-          // `vi.mock`/`vi.useFakeTimers` is involved.
+          // per-file `vi.mock`/`vi.useFakeTimers` is involved.
           name: "unit-core",
           isolate: false,
           include: sharedUnitTests,

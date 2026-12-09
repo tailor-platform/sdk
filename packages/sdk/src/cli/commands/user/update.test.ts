@@ -1,34 +1,14 @@
-import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import * as path from "pathe";
-import { afterEach, aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { isCLIError } from "#/cli/errors/errors";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { updateCommand } from "./update";
-
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
 
 const organizationId = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa";
 const folderId = "bbbbbbbb-2222-4bbb-8bbb-bbbbbbbbbbbb";
@@ -70,14 +50,9 @@ function errorCode(result: Awaited<ReturnType<typeof runUpdate>>) {
   return isCLIError(error) ? error.code : String(error);
 }
 
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-user-update-");
-  xdg.dir = tmp.dir;
-  await runSuite();
-});
-
 describe("user update", () => {
   beforeEach(() => {
+    tempPlatformConfigDirForTest();
     resetKeyringState();
     for (const name of [
       "TAILOR_PLATFORM_PROFILE",
@@ -92,8 +67,6 @@ describe("user update", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("stores the default organization and folder on the current user", async () => {

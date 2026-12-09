@@ -1,3 +1,7 @@
+import { makeTempDir, removeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { afterAll, aroundEach, vi } from "vitest";
+import { fakeKeyringPasswords } from "./src/cli/test-helpers/fake-keyring";
+
 // SDK unit tests use the Node environment; consumer tests receive Temporal
 // from tailor-runtime instead.
 if (!("Temporal" in globalThis)) {
@@ -28,3 +32,20 @@ export function stripDeveloperEnv(env: NodeJS.ProcessEnv): void {
 }
 
 stripDeveloperEnv(process.env);
+
+// Tests must not read or write the developer's stored logins: the CLI's
+// per-user files go to a directory of this test file, or of the test through
+// `tempPlatformConfigDirForTest`, and the OS keyring is an in-memory fake.
+const xdgConfigHome = makeTempDir("tailor-sdk-xdg-");
+process.env.XDG_CONFIG_HOME = xdgConfigHome;
+afterAll(() => {
+  removeTempDir(xdgConfigHome);
+});
+
+vi.mock("@napi-rs/keyring", () => import("./src/cli/test-helpers/fake-keyring"));
+
+// Cleared before the test's own `aroundEach`, which may seed tokens.
+aroundEach(async (runTest) => {
+  fakeKeyringPasswords.clear();
+  await runTest();
+});

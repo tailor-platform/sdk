@@ -1,9 +1,7 @@
 import * as fs from "node:fs";
 import { parseYAML, stringifyYAML, YAMLException } from "confbox/yaml";
 import { findUpSync } from "find-up-simple";
-import * as path from "pathe";
 import { lt as semverLt } from "semver";
-import { xdgConfig } from "xdg-basedir";
 import { z } from "zod";
 import {
   CONFIG_FILE_NAME,
@@ -34,6 +32,7 @@ import {
   type AccessTokenSource,
   type PlatformClientConfig,
 } from "./client";
+import { platformConfigFile } from "./config-dir";
 import { type ConfigLockOptions, isConfigLockTimeout, withConfigLock } from "./config-lock";
 import { acceptsPinnedMachineUser } from "./machine-user";
 import { tightenSecretFilePermissions, writeSecretFile } from "./secret-file";
@@ -173,15 +172,17 @@ export type AuthStatus = {
   tokenStatus: "environment" | "valid" | "refreshable" | "expired" | "missing";
 };
 
-function platformConfigPath() {
-  if (!xdgConfig) {
+function requirePlatformConfigFile(): string {
+  const file = platformConfigFile();
+  if (!file) {
     throw CLIError({
       code: "USER_CONFIG_DIRECTORY_NOT_FOUND",
       message: "User home directory not found",
-      suggestion: "Set HOME or XDG_CONFIG_HOME so the CLI can locate its config directory.",
+      suggestion:
+        "Set HOME, or set XDG_CONFIG_HOME to an absolute path, so the CLI can locate its config directory.",
     });
   }
-  return path.join(xdgConfig, "tailor-platform", "config.yaml");
+  return file;
 }
 
 /**
@@ -190,8 +191,8 @@ function platformConfigPath() {
  * @returns true when the config file is present
  */
 export function platformConfigExists(): boolean {
-  if (!xdgConfig) return false;
-  return fs.existsSync(platformConfigPath());
+  const file = platformConfigFile();
+  return file !== undefined && fs.existsSync(file);
 }
 
 type ProfilePlatformSettings = {
@@ -486,7 +487,7 @@ async function warnIfNewerConfigAvailable(config: WarnIfNewerConfigAvailableConf
  * @returns Parsed platform configuration
  */
 export async function readPlatformConfig(): Promise<PfConfig> {
-  const configPath = platformConfigPath();
+  const configPath = requirePlatformConfigFile();
 
   if (!fs.existsSync(configPath)) {
     const config: PfConfig = {
@@ -606,7 +607,7 @@ function platformConfigInvalidError(
  */
 export function writePlatformConfig(config: PfConfig) {
   writeSecretFile(
-    platformConfigPath(),
+    requirePlatformConfigFile(),
     stringifyYAML({
       ...config,
       min_sdk_version: V3_MIN_SDK_VERSION,
@@ -1222,7 +1223,7 @@ export async function withPlatformConfigLock<T>(
   fn: () => Promise<T>,
   options?: ConfigLockOptions,
 ): Promise<T> {
-  return await withConfigLock(`${platformConfigPath()}.lock`, fn, options);
+  return await withConfigLock(`${requirePlatformConfigFile()}.lock`, fn, options);
 }
 
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
