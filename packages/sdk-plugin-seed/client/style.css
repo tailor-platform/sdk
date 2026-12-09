@@ -125,8 +125,8 @@ body,
   height: 49px;
 }
 .seed-studio [data-side="in"] [class*="bg-secondary"] {
-  background: var(--foreground);
-  color: var(--background);
+  background: color-mix(in srgb, var(--foreground) 22%, transparent);
+  color: var(--foreground);
 }
 .seed-dataset {
   display: flex;
