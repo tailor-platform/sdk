@@ -341,9 +341,6 @@ export const RESTRICTION_EFFECT =
 const RESTRICTED_TABLES_RECOVERY =
   "Deploy again: once it finishes, the deploy writes the tables' configured settings back.";
 
-export const ROLLBACK_LEFTOVER_RECOVERY =
-  "Deploy again to run the migration again: a table left with the migration's pre-migration schema does not stop it. If that deploy stops with remote schema drift on these tables, check them in the workspace and delete or repair them by hand.";
-
 interface LeftRestrictedOptions {
   /** How the tables are released. */
   recovery?: string | undefined;
