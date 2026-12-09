@@ -102,6 +102,21 @@ describe("auth status", () => {
     });
   });
 
+  test.each([["environment-secret"], [undefined]])(
+    "counts empty workspace and profile variables as unset (TAILOR_PLATFORM_TOKEN=%s)",
+    async (token) => {
+      writeConfig();
+      if (token) vi.stubEnv("TAILOR_PLATFORM_TOKEN", token);
+      vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "");
+      vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
+
+      await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({
+        workspaceId,
+      });
+      await expect(loadAuthStatus()).resolves.toMatchObject({ profile: null, workspaceId: null });
+    },
+  );
+
   test("ignores TAILOR_TOKEN", async () => {
     writeConfig();
     vi.stubEnv("TAILOR_TOKEN", "environment-secret");

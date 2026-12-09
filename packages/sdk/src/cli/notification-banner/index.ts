@@ -1,5 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { requestedJsonModeSource } from "#/cli/args/args";
+import { readRawEnv, resolveProfileName, type CLIEnvVarName } from "#/cli/args/env-vars";
 import { isCLIError } from "#/cli/errors/errors";
 import { explicitProfileFromArgs } from "#/cli/plugin/plugin";
 import { CIPromptError, interactiveTerminal, logger } from "#/cli/ui/logger";
@@ -35,16 +36,16 @@ const PAGE_SIZE = 20;
  * logins live under `XDG_CONFIG_HOME`, so the project config path (`TAILOR_CONFIG_PATH`) is not
  * part of this.
  */
-const LOOKUP_ENV = [
+const LOOKUP_ENV: readonly CLIEnvVarName[] = [
   "TAILOR_NOTIFICATION_BANNER",
   "TAILOR_PLATFORM_PROFILE",
   "TAILOR_PLATFORM_TOKEN",
   "TAILOR_PLATFORM_URL",
   "XDG_CONFIG_HOME",
-] as const;
+];
 
 function lookupEnv(): string {
-  return JSON.stringify(LOOKUP_ENV.map((name) => process.env[name] ?? null));
+  return JSON.stringify(LOOKUP_ENV.map((name) => readRawEnv(name) ?? null));
 }
 /** A lookup unanswered after this long while the command runs is aborted and counted as failed. */
 const LOOKUP_TIMEOUT_MS = 3_000;
@@ -144,7 +145,7 @@ async function runLookup(
 
   // Same precedence as the command: last occurrence wins, `--profile x` / `--profile=x` / `-p x` / `-p=x`.
   const explicitProfile = explicitProfileFromArgs(argv);
-  const profile = explicitProfile ?? process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(explicitProfile);
   let accessToken: string;
   let platformConfig: Awaited<ReturnType<typeof context.loadPlatformClientConfig>>;
   if (envToken === undefined) {

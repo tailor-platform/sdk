@@ -240,8 +240,6 @@ const startAuthServer = async (args: ProfileLoginOptions = {}) => {
   });
 };
 
-const MACHINE_USER_CLIENT_SECRET_ENV = "TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET";
-
 async function loginAsMachineUser(
   args: { clientId: string; clientSecret?: string | undefined } & ProfileLoginOptions,
 ): Promise<LoggedInUser> {
@@ -249,7 +247,7 @@ async function loginAsMachineUser(
     args.clientSecret ??
     (await prompt.password({
       message: "Client secret",
-      suggestion: `Set ${MACHINE_USER_CLIENT_SECRET_ENV} or pass --client-secret.`,
+      suggestion: "Set TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET or pass --client-secret.",
     }));
   const tokens = await fetchPlatformMachineUserToken(
     args.clientId,
@@ -303,7 +301,7 @@ export const loginCommand = defineAppCommand({
         }),
         "client-secret": arg(z.string().optional(), {
           description: "Client secret",
-          env: MACHINE_USER_CLIENT_SECRET_ENV,
+          env: "TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET",
         }),
         profile: arg(z.string().optional(), {
           alias: "p",

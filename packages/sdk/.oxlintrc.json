@@ -511,6 +511,13 @@
       }
     },
     {
+      "files": ["src/**/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/test-helpers/**", "**/__test_fixtures__/**"],
+      "rules": {
+        "local/no-direct-tailor-env": "error"
+      }
+    },
+    {
       "files": ["**/*.test.ts"],
       "rules": {
         "no-restricted-imports": "off",

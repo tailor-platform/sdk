@@ -7,9 +7,6 @@ import { parseBoolean } from "#/cli/args/parse-boolean";
 import { renderTable } from "./ascii-table";
 import { formatRelativeTime } from "./relative-time";
 
-/** Environment variable selecting JSON as the default output for every command. */
-export const JSON_OUTPUT_ENV_VAR = "TAILOR_JSON_OUTPUT";
-
 /**
  * Whether the process is attached to an interactive terminal outside CI.
  * @returns True when both stdin and stdout are TTYs and CI is not detected
@@ -35,19 +32,19 @@ function jsonModeRemedy(source: JsonModeSource): string {
   const agent = _jsonDefaultAgent;
   switch (source) {
     case "agent":
-      return ` JSON output is enabled because an AI coding agent${agent ? ` (${agent})` : ""} was detected; pass --json=false or set ${JSON_OUTPUT_ENV_VAR}=false to restore prompts.`;
+      return ` JSON output is enabled because an AI coding agent${agent ? ` (${agent})` : ""} was detected; pass --json=false or set TAILOR_JSON_OUTPUT=false to restore prompts.`;
     case "flag":
       return agent
         ? " JSON output is enabled by --json; pass --json=false instead to restore prompts."
         : " JSON output is enabled by --json; drop it to restore prompts.";
     case "env":
       return agent
-        ? ` JSON output is enabled by ${JSON_OUTPUT_ENV_VAR}; set it to false to restore prompts.`
-        : ` JSON output is enabled by ${JSON_OUTPUT_ENV_VAR}; unset it to restore prompts.`;
+        ? " JSON output is enabled by TAILOR_JSON_OUTPUT; set it to false to restore prompts."
+        : " JSON output is enabled by TAILOR_JSON_OUTPUT; unset it to restore prompts.";
     case "both":
       return agent
-        ? ` JSON output is enabled by --json and ${JSON_OUTPUT_ENV_VAR}; pass --json=false instead of the flag to restore prompts.`
-        : ` JSON output is enabled by --json and ${JSON_OUTPUT_ENV_VAR}; drop the flag and unset the variable to restore prompts.`;
+        ? " JSON output is enabled by --json and TAILOR_JSON_OUTPUT; pass --json=false instead of the flag to restore prompts."
+        : " JSON output is enabled by --json and TAILOR_JSON_OUTPUT; drop the flag and unset the variable to restore prompts.";
   }
 }
 

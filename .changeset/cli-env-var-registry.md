@@ -1,0 +1,5 @@
+---
+"@tailor-platform/sdk": patch
+---
+
+The CLI reads `TAILOR_CRASH_REPORTS_LOCAL` and `TAILOR_CRASH_REPORTS_REMOTE` like its other on/off variables: `false`, `0`, or `no` now turns local crash logs off, and `true`, `1`, or `yes` turns automatic crash report submission on, where before only `off` and `on` did. `tailor auth status` treats an empty `TAILOR_PLATFORM_WORKSPACE_ID` or `TAILOR_PLATFORM_PROFILE` as unset, reporting the profile's workspace or `null` instead of an empty string, and an empty `TAILOR_PLATFORM_PROFILE` no longer appears as `""` in an error's `context.profile`. When `--json` refuses a prompt while `TAILOR_JSON_OUTPUT` holds a value that `--json` does not accept, the message now also says to unset the variable. The environment variable table of the CLI reference now lists `TAILOR_JSON_OUTPUT`, `TAILOR_BUILD_OUTPUT_DIR`, `TAILOR_CI_ALLOW_ID_INJECTION`, `TAILOR_INLINE_SOURCEMAP`, and `TAILOR_QUERY_NEWLINE_ON_ENTER`, the values a boolean variable takes, and each variable's default.

@@ -1,3 +1,4 @@
+import { resolveProfileName } from "#/cli/args/env-vars";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { readPlatformConfig } from "#/cli/platform/context";
 import { profileUpdateArgs } from "./args";
@@ -12,7 +13,7 @@ interface AssertWritableOptions {
  *
  * Resolves the active profile in this order:
  * 1. `opts.profile` (CLI flag)
- * 2. `process.env.TAILOR_PLATFORM_PROFILE`
+ * 2. `TAILOR_PLATFORM_PROFILE`
  *
  * If neither is set, no profile is in scope so the call is allowed. This is
  * intentional: `TAILOR_PLATFORM_TOKEN` direct access (CI / machine user) and
@@ -29,7 +30,7 @@ export async function assertWritable(opts?: AssertWritableOptions): Promise<void
   // through to TAILOR_PLATFORM_PROFILE, matching loadAccessToken /
   // loadWorkspaceId. Otherwise the loaders would still resolve a readonly
   // profile from the env var while this guard returns silently.
-  const profileName = opts?.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profileName = resolveProfileName(opts?.profile);
   if (!profileName) return;
   const config = await readPlatformConfig();
   const profile = config.profiles[profileName];

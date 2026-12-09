@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
+import { readStringEnv } from "#/cli/args/env-vars";
 import { isContentMapperEnabled } from "#/cli/config/content-mapper-config";
 import { idpConfigList } from "#/cli/config/idp-config";
 import { logger } from "#/cli/ui/logger";
@@ -509,7 +510,7 @@ export function generateTypeDefinitionFromWorkspace(
  * @returns Absolute path to the type definition file
  */
 export function resolveTypeDefinitionPath(configPath: string): string {
-  const envPath = process.env.TAILOR_DTS_PATH;
+  const envPath = readStringEnv("TAILOR_DTS_PATH");
   if (envPath) {
     return path.resolve(envPath);
   }
@@ -587,7 +588,7 @@ interface UserTypes {
 
 async function writeUserTypes(configPath: string, build: () => UserTypes): Promise<void> {
   try {
-    if (!process.env.TAILOR_DTS_PATH && isContentMapperEnabled(configPath)) {
+    if (!readStringEnv("TAILOR_DTS_PATH") && isContentMapperEnabled(configPath)) {
       const existing = resolveTypeDefinitionPath(configPath);
       if (fs.existsSync(existing)) {
         logger.warn(

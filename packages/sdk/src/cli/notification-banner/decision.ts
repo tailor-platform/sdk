@@ -1,7 +1,4 @@
-import { parseBoolean } from "#/cli/args/parse-boolean";
-
-/** Environment variable that turns the post-command notification banner off (`off`, `0`, `false`). */
-const BANNER_ENV_VAR = "TAILOR_NOTIFICATION_BANNER";
+import { readBooleanEnv } from "#/cli/args/env-vars";
 
 /**
  * Top-level commands after which the banner is never shown: the notification commands
@@ -102,7 +99,7 @@ export function lookupSkipReason(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
 ): LookupSkipReason | undefined {
-  if (parseBoolean(env[BANNER_ENV_VAR]) === false) return "disabled";
+  if (!readBooleanEnv("TAILOR_NOTIFICATION_BANNER", env)) return "disabled";
   if (tokensBeforeSeparator(argv).some((token) => HELP_FLAGS.has(token))) return "help";
   const [command, subcommand] = commandPathFromArgv(argv);
   if (command === undefined) return "no-command";

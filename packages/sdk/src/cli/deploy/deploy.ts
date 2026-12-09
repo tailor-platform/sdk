@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { recoveryContextArgs } from "#/cli/args/args";
-import { parseBoolean } from "#/cli/args/parse-boolean";
+import { readBooleanEnv } from "#/cli/args/env-vars";
 import { getDistDir } from "#/cli/bundler/dist-dir";
 import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
@@ -1021,8 +1021,7 @@ async function deployInternal(
 
     const configPaths = parseDeployConfigPaths(options?.configPath);
     const dryRun = options?.dryRun ?? false;
-    const buildOnly =
-      options?.buildOnly ?? parseBoolean(process.env.TAILOR_DEPLOY_BUILD_ONLY) === true;
+    const buildOnly = options?.buildOnly ?? readBooleanEnv("TAILOR_DEPLOY_BUILD_ONLY");
     const preflightConfigs = buildOnly
       ? []
       : await withSpan("config.preflight", () =>

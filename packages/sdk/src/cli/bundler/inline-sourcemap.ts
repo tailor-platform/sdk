@@ -1,4 +1,4 @@
-import { parseBoolean } from "#/cli/args/parse-boolean";
+import { readBooleanEnv } from "#/cli/args/env-vars";
 
 /**
  * Resolve whether inline sourcemaps should be enabled.
@@ -11,8 +11,5 @@ import { parseBoolean } from "#/cli/args/parse-boolean";
  * @returns Whether inline sourcemaps should be enabled
  */
 export function resolveInlineSourcemap(configValue?: boolean): boolean {
-  if (configValue !== undefined) return configValue;
-  const envValue = parseBoolean(process.env.TAILOR_INLINE_SOURCEMAP);
-  if (envValue !== undefined) return envValue;
-  return true;
+  return configValue ?? readBooleanEnv("TAILOR_INLINE_SOURCEMAP");
 }

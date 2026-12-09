@@ -1,3 +1,4 @@
+import { readStringEnv } from "#/cli/args/env-vars";
 import { CLIError } from "#/cli/errors/errors";
 import { getPlatformBaseUrl, userAgent, type PlatformClientConfig } from "#/cli/platform/client";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
@@ -29,7 +30,7 @@ export async function apiCall(options: ApiCallOptions): Promise<ApiCallResult> {
       profile: options.profile,
     });
   } catch (error) {
-    if (!process.env.TAILOR_PLATFORM_TOKEN) throw error;
+    if (!readStringEnv("TAILOR_PLATFORM_TOKEN")) throw error;
   }
 
   let endpointPath: string;

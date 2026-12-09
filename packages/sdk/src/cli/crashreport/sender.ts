@@ -1,3 +1,4 @@
+import { readStringEnv } from "#/cli/args/env-vars";
 import type { CrashReport } from "./report";
 
 const SEND_TIMEOUT_MS = 5000;
@@ -51,7 +52,7 @@ mutation SubmitCrashReport(
  */
 export async function sendCrashReport(report: CrashReport, ua: string): Promise<boolean> {
   try {
-    const endpoint = process.env.TAILOR_CRASH_REPORT_ENDPOINT || PRODUCTION_ENDPOINT;
+    const endpoint = readStringEnv("TAILOR_CRASH_REPORT_ENDPOINT") ?? PRODUCTION_ENDPOINT;
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {

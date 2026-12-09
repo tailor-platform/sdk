@@ -1912,6 +1912,15 @@ describe("loadAccessToken", () => {
         next: { command: "tailor", args: ["login"] },
       });
     });
+
+    test("reports an empty TAILOR_PLATFORM_PROFILE as no profile", async () => {
+      vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
+      const error = await loadAccessToken().catch((error: unknown) => error);
+      expect(errorToJson(error).error).toMatchObject({
+        code: "AUTH_TOKEN_NOT_FOUND",
+        context: { profile: null },
+      });
+    });
   });
 });
 

@@ -411,6 +411,8 @@ describe("requestedJsonModeSource", () => {
     { argv: ["workspace", "list", "--json=false"], env: undefined, expected: undefined },
     { argv: ["workspace", "list"], env: "1", expected: "env" },
     { argv: ["workspace", "list", "--json"], env: "true", expected: "both" },
+    { argv: ["workspace", "list", "--json"], env: "yes", expected: "both" },
+    { argv: ["workspace", "list", "--json"], env: "false", expected: "flag" },
     { argv: ["workspace", "list", "--json=false"], env: "1", expected: undefined },
     { argv: ["workspace", "list"], env: "false", expected: undefined },
     { argv: ["workspace", "list", "--json", "--json=false"], env: undefined, expected: undefined },
@@ -651,17 +653,25 @@ describe("createCommonArgs effects", () => {
     },
   );
 
-  test("records both JSON sources when the flag and environment enable it", async () => {
-    vi.stubEnv("TAILOR_JSON_OUTPUT", "true");
-    using setJsonMode = vi.spyOn(logger, "setJsonMode");
-    const command = defineAppCommand({ name: "noop", description: "noop", run: () => {} });
-    const result = await runCommand(command, ["--json"], {
-      // Parse global args the same way the CLI entrypoint does.
-      globalArgs: z.strictObject(createCommonArgs()),
-    });
-    expect(result.exitCode).toBe(0);
-    expect(setJsonMode).toHaveBeenCalledWith(true, "both");
-  });
+  test.each([
+    { output: "true", source: "both" },
+    { output: "garbage", source: "both" },
+    { output: "", source: "both" },
+    { output: "false", source: "flag" },
+  ])(
+    "records $source as what selected JSON output for --json with TAILOR_JSON_OUTPUT=$output",
+    async ({ output, source }) => {
+      vi.stubEnv("TAILOR_JSON_OUTPUT", output);
+      using setJsonMode = vi.spyOn(logger, "setJsonMode");
+      const command = defineAppCommand({ name: "noop", description: "noop", run: () => {} });
+      const result = await runCommand(command, ["--json"], {
+        // Parse global args the same way the CLI entrypoint does.
+        globalArgs: z.strictObject(createCommonArgs()),
+      });
+      expect(result.exitCode).toBe(0);
+      expect(setJsonMode).toHaveBeenCalledWith(true, source);
+    },
+  );
 
   test.each([
     { output: undefined, argv: [] as string[], expected: true },

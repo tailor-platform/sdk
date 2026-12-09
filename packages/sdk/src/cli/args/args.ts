@@ -6,14 +6,9 @@ import * as path from "pathe";
 import { z } from "zod";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
-import {
-  JSON_OUTPUT_ENV_VAR,
-  jsonDefaultAgent,
-  logger,
-  type JsonModeSource,
-} from "#/cli/ui/logger";
+import { jsonDefaultAgent, logger, type JsonModeSource } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
-import { parseBoolean } from "./parse-boolean";
+import { readRawEnv, readStringEnv } from "./env-vars";
 
 type ArgsShape = Record<string, z.ZodType>;
 export type MachineUserInputSource = "option" | "env";
@@ -140,7 +135,7 @@ export function resolveMachineUserInputSource(
   if (machineUser === undefined) return undefined;
   if (options.valueIsExplicit) return "option";
   if (hasMachineUserFlag(argv)) return "option";
-  return process.env.TAILOR_PLATFORM_MACHINE_USER_NAME === machineUser ? "env" : "option";
+  return readStringEnv("TAILOR_PLATFORM_MACHINE_USER_NAME") === machineUser ? "env" : "option";
 }
 
 // ============================================================================
@@ -276,14 +271,31 @@ export function jsonFlagRequested(argv: readonly string[]): boolean {
  */
 export function requestedJsonModeSource(argv: readonly string[]): JsonModeSource | undefined {
   const flag = globalFlagValue(argv, JSON_ARG_NAME, JSON_ARG_ALIAS);
-  const env = process.env[JSON_OUTPUT_ENV_VAR];
-  const envEnabled =
-    env !== undefined && parseGlobalFlag([`--${JSON_ARG_NAME}=${env}`], JSON_ARG_NAME) === true;
-  if (flag === true) return envEnabled ? "both" : "flag";
+  if (flag === true) return jsonFlagSource();
   if (flag !== undefined) return undefined;
-  if (envEnabled) return "env";
-  if (env === undefined && jsonDefaultAgent() !== undefined) return "agent";
-  return undefined;
+  const env = readRawEnv("TAILOR_JSON_OUTPUT");
+  if (env !== undefined) return parseJsonOutputEnv(env) === true ? "env" : undefined;
+  return jsonDefaultAgent() !== undefined ? "agent" : undefined;
+}
+
+/**
+ * Read a `TAILOR_JSON_OUTPUT` value the way `--json` reads it.
+ * @param value - The variable's value
+ * @returns `true`, `false`, or a value `--json` rejects unchanged
+ */
+function parseJsonOutputEnv(value: string): unknown {
+  return parseGlobalFlag([`--${JSON_ARG_NAME}=${value}`], JSON_ARG_NAME);
+}
+
+/**
+ * Name what selected JSON output when the command line turns `--json` on: both it and
+ * `TAILOR_JSON_OUTPUT` when the variable is set to anything `--json` does not read as false, since
+ * restoring prompts then takes unsetting the variable too.
+ * @returns What selected JSON output
+ */
+function jsonFlagSource(): "both" | "flag" {
+  const env = readRawEnv("TAILOR_JSON_OUTPUT");
+  return env !== undefined && parseJsonOutputEnv(env) !== false ? "both" : "flag";
 }
 
 /**
@@ -318,9 +330,7 @@ function jsonArgSource(source: ArgSource | undefined): JsonModeSource {
   if (source === "env") return "env";
   // Only a recorded AI coding agent makes the default true.
   if (source === "default") return "agent";
-  return source === "cli" && parseBoolean(process.env[JSON_OUTPUT_ENV_VAR]) === true
-    ? "both"
-    : "flag";
+  return source === "cli" ? jsonFlagSource() : "flag";
 }
 
 export interface CommonArgsOptions {
@@ -372,7 +382,7 @@ export function createCommonArgs(options: CommonArgsOptions = {}) {
         alias: JSON_ARG_ALIAS,
         description: "Output as JSON",
         negation: true,
-        env: JSON_OUTPUT_ENV_VAR,
+        env: "TAILOR_JSON_OUTPUT",
         effect: (value, { args }) => {
           globalArgsWereApplied = true;
           logger.setJsonMode(value, jsonArgSource(args.$source?.(JSON_ARG_NAME)));
@@ -635,7 +645,7 @@ export const multiConfigArg = {
  * @returns TAILOR_CONFIG_PATH; an empty value counts as not set
  */
 export function readDeployConfigPathEnv(): string | undefined {
-  return process.env.TAILOR_CONFIG_PATH || undefined;
+  return readStringEnv("TAILOR_CONFIG_PATH");
 }
 
 /**

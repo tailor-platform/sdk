@@ -837,5 +837,67 @@ export default {
         };
       },
     },
+
+    "no-direct-tailor-env": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban reading, writing, or destructuring a TAILOR_* variable on process.env outside the CLI environment variable registry. An env object reached under another name is left to review.",
+        },
+        messages: {
+          direct:
+            "Read CLI environment variables through the accessors in #/cli/args/env-vars (readStringEnv, readBooleanEnv, ...), and register a new variable in cliEnvVars there.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const isTailorName = (name) => typeof name === "string" && name.startsWith("TAILOR_");
+        const unwrap = (node) => (node.type === "ChainExpression" ? node.expression : node);
+        function isProcess(node) {
+          const target = unwrap(node);
+          if (target.type === "Identifier") return target.name === "process";
+          return (
+            target.type === "MemberExpression" &&
+            !target.computed &&
+            target.object.type === "Identifier" &&
+            target.object.name === "globalThis" &&
+            target.property.name === "process"
+          );
+        }
+        function isProcessEnv(node) {
+          const target = unwrap(node);
+          return (
+            target.type === "MemberExpression" &&
+            !target.computed &&
+            target.property.name === "env" &&
+            isProcess(target.object)
+          );
+        }
+        function keyName(node) {
+          if (!node.computed) return node.property.name;
+          const key = node.property;
+          if (key.type === "Literal") return key.value;
+          if (key.type === "TemplateLiteral" && key.expressions.length === 0) {
+            return key.quasis[0].value.cooked;
+          }
+        }
+        return {
+          MemberExpression(node) {
+            if (isProcessEnv(node.object) && isTailorName(keyName(node))) {
+              context.report({ node, messageId: "direct" });
+            }
+          },
+          VariableDeclarator(node) {
+            if (node.id.type !== "ObjectPattern" || !node.init || !isProcessEnv(node.init)) return;
+            for (const property of node.id.properties) {
+              if (property.type !== "Property") continue;
+              const name = property.computed ? property.key.value : property.key.name;
+              if (isTailorName(name)) context.report({ node: property, messageId: "direct" });
+            }
+          },
+        };
+      },
+    },
   },
 };

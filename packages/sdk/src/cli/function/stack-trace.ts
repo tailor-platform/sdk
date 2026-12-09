@@ -13,6 +13,7 @@ import * as fs from "node:fs";
 import { TraceMap, generatedPositionFor, originalPositionFor } from "@jridgewell/trace-mapping";
 import * as path from "pathe";
 import { isDependencySource } from "#/cli/bundler/sourcemap-sources";
+import { getConfiguredEditorCommand } from "#/cli/ui/editor";
 import { styles } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 
@@ -201,7 +202,7 @@ export function mapStackFrames(
  * @returns "vscode" if the editor looks like VS Code, otherwise null (use file://)
  */
 function detectEditorScheme(): string | null {
-  const editor = process.env.VISUAL || process.env.EDITOR || "";
+  const editor = getConfiguredEditorCommand() ?? "";
   if (/\bcode\b/.test(editor)) return "vscode";
   return null;
 }

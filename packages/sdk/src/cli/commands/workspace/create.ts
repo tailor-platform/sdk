@@ -2,6 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { locationIds, recoveryContextArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { readStringEnv } from "#/cli/args/env-vars";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
 import {
@@ -36,9 +37,10 @@ import type { ProfileInfo } from "#/cli/profile/types";
 
 function profilePlatformSettings(platformConfig?: PlatformClientConfig) {
   const hasOAuth2ClientId =
-    platformConfig?.oauth2ClientId || process.env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID;
+    platformConfig?.oauth2ClientId || readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID");
   // Not getConsoleBaseUrl(): it prefers a URL inferred from platform_url over TAILOR_PLATFORM_CONSOLE_URL.
-  const explicitConsoleUrl = platformConfig?.consoleUrl ?? process.env.TAILOR_PLATFORM_CONSOLE_URL;
+  const explicitConsoleUrl =
+    platformConfig?.consoleUrl ?? readStringEnv("TAILOR_PLATFORM_CONSOLE_URL");
 
   return {
     ...(isDefaultPlatform(platformConfig)

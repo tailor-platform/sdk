@@ -3,6 +3,7 @@ import { accessSync, constants, readdirSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { type CommonArgsOptions, loadEnvFilesFromArgv } from "#/cli/args/args";
+import { resolveProfileName } from "#/cli/args/env-vars";
 import {
   getOAuth2ClientId,
   getPlatformBaseUrl,
@@ -258,7 +259,7 @@ interface PluginContextOptions {
 async function resolveActiveUser(profile?: string): Promise<string | undefined> {
   if (readEnvironmentToken()) return undefined;
   const config = await readPlatformConfig();
-  const selectedProfile = profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const selectedProfile = resolveProfileName(profile);
   const profileEntry = selectedProfile ? config.profiles[selectedProfile] : undefined;
   const user = selectedProfile ? profileEntry?.user : config.current_user;
   if (!user) return undefined;

@@ -2,6 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
 import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
 import {
   readEnvironmentToken,
@@ -61,7 +62,7 @@ export const updateCommand = defineAppCommand({
     const config = await readPlatformConfig();
     const selected = resolveSelectedUserEntry(config, { profile: args.profile });
     if (!selected) {
-      const profileName = args.profile || process.env.TAILOR_PLATFORM_PROFILE;
+      const profileName = resolveProfileName(args.profile);
       throw profileNotFoundError(assertDefined(profileName, "Only a named profile can be missing"));
     }
     const { profile: profileName, user, userEntry: entry } = selected;

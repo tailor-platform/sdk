@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
 import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
 import {
   hasUserTokenEntry,
@@ -15,7 +16,7 @@ export const currentCommand = defineAppCommand({
   args: z.strictObject({ profile: workspaceArgs.profile }),
   run: async (args) => {
     const config = await readPlatformConfig();
-    const profile = args.profile || process.env.TAILOR_PLATFORM_PROFILE;
+    const profile = resolveProfileName(args.profile);
     const profileEntry = profile ? config.profiles[profile] : undefined;
     if (profile && !profileEntry) {
       throw profileNotFoundError(profile);

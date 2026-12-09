@@ -1,6 +1,7 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
 import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
 import { errorSummary, profileNotFoundError } from "#/cli/errors/errors";
 import { defaultPlatformBaseUrl, initOAuth2Client, isDefaultPlatform } from "#/cli/platform/client";
 import {
@@ -27,7 +28,7 @@ export const logoutCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    await withPlatformConfigLock(() => logout(args.profile || process.env.TAILOR_PLATFORM_PROFILE));
+    await withPlatformConfigLock(() => logout(resolveProfileName(args.profile)));
   },
 });
 

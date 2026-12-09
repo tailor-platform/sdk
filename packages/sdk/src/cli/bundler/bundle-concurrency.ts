@@ -1,6 +1,6 @@
 import * as os from "node:os";
 import pLimit from "p-limit";
-import { parsePositiveInt } from "#/cli/args/parse-positive-int";
+import { readPositiveIntEnv } from "#/cli/args/env-vars";
 
 /**
  * Resolve the maximum number of bundle operations to run in parallel.
@@ -16,7 +16,7 @@ import { parsePositiveInt } from "#/cli/args/parse-positive-int";
  * @returns Concurrency cap (always >= 1)
  */
 export function resolveBundleConcurrency(): number {
-  return parsePositiveInt(process.env.TAILOR_BUNDLE_CONCURRENCY) ?? Math.max(1, os.cpus().length);
+  return readPositiveIntEnv("TAILOR_BUNDLE_CONCURRENCY") ?? Math.max(1, os.cpus().length);
 }
 
 /**

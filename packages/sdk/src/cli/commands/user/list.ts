@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
 import { profileNotFoundError } from "#/cli/errors/errors";
 import { type PlatformClientConfig } from "#/cli/platform/client";
 import {
@@ -65,7 +66,7 @@ export const listCommand = defineAppCommand({
   run: async (args) => {
     const config = await readPlatformConfig();
     const jsonOutput = logger.jsonMode;
-    const activeProfile = args.profile || process.env.TAILOR_PLATFORM_PROFILE;
+    const activeProfile = resolveProfileName(args.profile);
     const currentUserKey = activeCurrentUserKey(config, activeProfile);
 
     const users = Object.keys(config.users);

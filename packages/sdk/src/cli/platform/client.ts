@@ -13,6 +13,7 @@ import {
   type UnaryResponse,
 } from "@connectrpc/connect";
 import { z } from "zod";
+import { readStringEnv } from "#/cli/args/env-vars";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError, internalError, isCLIError, toError } from "#/cli/errors/errors";
 import { invalidDataError } from "#/cli/errors/validation-errors";
@@ -37,11 +38,11 @@ export type PlatformClientConfig = {
 const tokenPlatformConfigs = new Map<string, PlatformClientConfig>();
 
 function getEnvPlatformUrl(): string | undefined {
-  return process.env.TAILOR_PLATFORM_URL || undefined;
+  return readStringEnv("TAILOR_PLATFORM_URL");
 }
 
 function getEnvOAuth2ClientId(): string | undefined {
-  return process.env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID || undefined;
+  return readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID");
 }
 
 export function normalizeBaseUrl(value: string): string {
@@ -60,7 +61,7 @@ export function normalizeBaseUrl(value: string): string {
 export function getEffectivePlatformConfig(config: PlatformClientConfig = {}) {
   const platformUrl = config.platformUrl ?? getEnvPlatformUrl();
   const oauth2ClientId = config.oauth2ClientId ?? getEnvOAuth2ClientId();
-  const consoleUrl = config.consoleUrl ?? process.env.TAILOR_PLATFORM_CONSOLE_URL;
+  const consoleUrl = config.consoleUrl ?? readStringEnv("TAILOR_PLATFORM_CONSOLE_URL");
   const effective = {
     ...(platformUrl ? { platformUrl } : {}),
     ...(oauth2ClientId ? { oauth2ClientId } : {}),
@@ -127,8 +128,8 @@ export function getConsoleBaseUrl(config: PlatformClientConfig = {}) {
     const inferredUrl = inferConsoleBaseUrl(config.platformUrl);
     if (inferredUrl !== defaultConsoleBaseUrl) return inferredUrl;
   }
-  if (process.env.TAILOR_PLATFORM_CONSOLE_URL)
-    return normalizeBaseUrl(process.env.TAILOR_PLATFORM_CONSOLE_URL);
+  const envConsoleUrl = readStringEnv("TAILOR_PLATFORM_CONSOLE_URL");
+  if (envConsoleUrl) return normalizeBaseUrl(envConsoleUrl);
   return inferConsoleBaseUrl(getPlatformBaseUrl(config));
 }
 

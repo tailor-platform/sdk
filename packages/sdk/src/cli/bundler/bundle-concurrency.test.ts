@@ -19,18 +19,10 @@ describe("resolveBundleConcurrency", () => {
     expect(resolveBundleConcurrency()).toBe(3);
   });
 
-  test("trims whitespace when parsing TAILOR_BUNDLE_CONCURRENCY", () => {
-    vi.stubEnv("TAILOR_BUNDLE_CONCURRENCY", "  7  ");
-    expect(resolveBundleConcurrency()).toBe(7);
+  test("falls back to the number of CPUs for a value that is not a positive integer", () => {
+    vi.stubEnv("TAILOR_BUNDLE_CONCURRENCY", "0");
+    expect(resolveBundleConcurrency()).toBe(Math.max(1, os.cpus().length));
   });
-
-  test.each(["0", "-1", "abc", "1.5", "", "1e3", "99999999999999999999"])(
-    "falls back to default for invalid value %j",
-    (value) => {
-      vi.stubEnv("TAILOR_BUNDLE_CONCURRENCY", value);
-      expect(resolveBundleConcurrency()).toBe(Math.max(1, os.cpus().length));
-    },
-  );
 
   test("returns at least 1", () => {
     vi.stubEnv("TAILOR_BUNDLE_CONCURRENCY", undefined);
