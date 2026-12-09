@@ -41,10 +41,6 @@ export const cliErrorCodes = {
       "`.github/tailor.lock` records the same app id for two configs, a config's `id` differs from the app id the lock records for that config, or a config's `id` is the one the lock records for another config that still exists.",
     beta: true,
   },
-  APP_ID_INVALID: {
-    description:
-      "`tailor deploy` cannot record a config as depending on a resource that the run deploys, because the config's app id is not a lowercase UUID. A config depends on such a resource when one of its executors subscribes to the events of a resource that another config in the run deploys.",
-  },
   APP_ID_LOCK_INVALID: {
     description:
       "`.github/tailor.lock` is not valid JSON, has no numeric `version`, or has an invalid `appIds` or `workspaces` section, or `.github` or the lock file is a symbolic link.",
@@ -107,10 +103,6 @@ export const cliErrorCodes = {
   AUTH_MACHINE_USER_NOT_FOUND: {
     description:
       "an Auth service's `scim.machineUserName` or `hooks.beforeLogin.invoker` names a machine user that the same `defineAuth` does not list in `machineUsers`. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.authNamespace` names the Auth service, and `error.context.missing` lists each field and the machine user it names.",
-  },
-  AUTH_NAMESPACE_CONFLICT: {
-    description:
-      "configs deployed in the same `tailor deploy` define Auth services with the same name but different `idProvider`s.",
   },
   AUTH_NOT_FOUND: {
     description:
@@ -1040,16 +1032,6 @@ export const cliErrorCodes = {
       "the migration schemas that `tailor tailordb migration test` deploys to the target workspace name a TailorDB namespace that the config does not define.",
     beta: true,
   },
-  MIGRATION_TEST_SNAPSHOT_NOT_FOUND: {
-    description:
-      "the schema of a namespace's latest local migration could not be rebuilt from the migration files.",
-    beta: true,
-  },
-  MIGRATION_TEST_SOURCE_AHEAD: {
-    description:
-      "a source namespace's checkpoint is past the latest local migration. `tailor tailordb migration test` checks the checkpoints against the local migration history first and reports this case as `MIGRATION_TEST_SOURCE_INVALID`.",
-    beta: true,
-  },
   MIGRATION_TEST_SOURCE_CHANGED: {
     description:
       "with `--data clone`, the source workspace changed between preparing the test and cloning its data: a namespace's tables or checkpoint no longer match what the test prepared.",
@@ -1245,10 +1227,6 @@ export const cliErrorCodes = {
   PROFILE_USER_MISMATCH: {
     description:
       "`tailor login` with a profile authenticated a different user from the one the profile is configured for; the authenticated user is saved anyway. `error.context` names the `profile`, its `configuredUser`, and the `authenticatedUser`.",
-  },
-  PRUNE_AGE_INVALID: {
-    description:
-      "a workspace age is not a whole number followed by `s`, `m`, `h`, or `d`, such as `30m` or `7d`.",
   },
   PRUNE_CANCELLED: {
     description:
@@ -1717,10 +1695,6 @@ export const cliErrorCodes = {
     description:
       "`tailor workflow resume` was given an execution that the Platform reports is not in a state it can resume.",
   },
-  WORKFLOW_EXECUTION_NOT_SUCCESSFUL: {
-    description:
-      "with `--until success`, the wait ended at a status other than `SUCCESS`, and the execution neither failed nor was canceled.",
-  },
   WORKFLOW_EXECUTION_NOT_SUSPENDED: {
     description:
       "with `--until suspended`, the workflow execution succeeded without stopping at a wait point.",
@@ -1922,10 +1896,6 @@ export const cliErrorCodes = {
   WORKSPACE_RESTORATION_CANCELLED: {
     description:
       "the `tailor workspace restore` confirmation was answered with something other than `yes`.",
-  },
-  WORKSPACE_ROLE_INVALID: {
-    description:
-      "the role given to `tailor workspace user invite` or `tailor workspace user update` is not a workspace role.",
   },
   WORKSPACE_SELECTION_REQUIRED: {
     description:

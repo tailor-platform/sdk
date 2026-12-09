@@ -1,4 +1,5 @@
 import { runCommand } from "@politty/zod";
+import { WorkspacePlatformUserRole } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 import { describe, expect, test, vi } from "vitest";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
@@ -16,9 +17,10 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 }));
 
 describe("workspace user invite", () => {
-  test("prints the user, role, and workspace under JSON output", async () => {
+  test("sends the role and prints the user, role, and workspace under JSON output", async () => {
+    const client = mockOperatorClient({ inviteWorkspacePlatformUser: {} });
     vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({
-      client: mockOperatorClient({ inviteWorkspacePlatformUser: {} }),
+      client,
       workspaceId: "workspace-1",
     });
     using _json = jsonMode();
@@ -33,6 +35,11 @@ describe("workspace user invite", () => {
     ]);
 
     expect(result.success).toBe(true);
+    expect(client.inviteWorkspacePlatformUser).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      email: "user@example.com",
+      role: WorkspacePlatformUserRole.EDITOR,
+    });
     expect(JSON.parse(stdout.output)).toEqual({
       changed: true,
       workspaceId: "workspace-1",

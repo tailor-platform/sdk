@@ -18,7 +18,6 @@ A code that a release reported stays listed: when a later release stops reportin
 - `API_OPTIONS_INVALID`: `tailor api` was given `--field` with a `--body` that is not a JSON object.
 - `API_REQUEST_FAILED`: the Platform answered a `tailor api` call with an error status. `error.context.status` is the HTTP status, and the message includes the response body.
 - `APP_ID_CONFLICT` (Beta): `.github/tailor.lock` records the same app id for two configs, a config's `id` differs from the app id the lock records for that config, or a config's `id` is the one the lock records for another config that still exists.
-- `APP_ID_INVALID`: `tailor deploy` cannot record a config as depending on a resource that the run deploys, because the config's app id is not a lowercase UUID. A config depends on such a resource when one of its executors subscribes to the events of a resource that another config in the run deploys.
 - `APP_ID_LOCK_INVALID` (Beta): `.github/tailor.lock` is not valid JSON, has no numeric `version`, or has an invalid `appIds` or `workspaces` section, or `.github` or the lock file is a symbolic link.
 - `APP_ID_LOCK_NOT_FOUND` (Beta): `.github/tailor.lock` no longer exists when `tailor deploy` writes the app ids it resolved from it, for example because it was deleted while the deploy ran.
 - `APP_ID_LOCK_UNREADABLE` (Beta): `.github/tailor.lock` exists but could not be read.
@@ -34,7 +33,6 @@ A code that a release reported stays listed: when a later release stops reportin
 - `AUTH_CONNECTION_NOT_OAUTH2`: the auth connection given to `tailor authconnection authorize` is not an OAuth2 connection.
 - `AUTH_CONNECTION_REVOCATION_CANCELLED`: the name entered to confirm `tailor authconnection revoke` does not match the auth connection's name.
 - `AUTH_MACHINE_USER_NOT_FOUND`: an Auth service's `scim.machineUserName` or `hooks.beforeLogin.invoker` names a machine user that the same `defineAuth` does not list in `machineUsers`. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.authNamespace` names the Auth service, and `error.context.missing` lists each field and the machine user it names.
-- `AUTH_NAMESPACE_CONFLICT`: configs deployed in the same `tailor deploy` define Auth services with the same name but different `idProvider`s.
 - `AUTH_NOT_FOUND`: a machine user or OAuth2 client given as `<auth>/<name>` names an Auth service that the config does not define. `error.context.authNamespaces` lists the Auth services that can be named.
 - `AUTH_TOKEN_EXPIRED`: the saved access token of the selected user has expired and cannot be refreshed, or still is not usable after a refresh. `error.context.profile` names the profile in use, or is `null`.
 - `AUTH_TOKEN_NOT_FOUND`: the CLI has no credentials to call the Platform: `TAILOR_PLATFORM_TOKEN` is not set and neither the selected profile nor the current user has a saved login, or the OS keyring holds no credentials for the saved user.
@@ -244,8 +242,6 @@ A code that a release reported stays listed: when a later release stops reportin
 - `MIGRATION_TEST_REGION_MISMATCH` (Beta): with `--data clone` and `--target-workspace-id`, the target workspace is in a different region from the source workspace.
 - `MIGRATION_TEST_SEED_FAILED` (Beta): with `--data seed` (the default), the script that loads the seed data into the target workspace failed or reported a failure for a namespace.
 - `MIGRATION_TEST_SNAPSHOT_INVALID` (Beta): the migration schemas that `tailor tailordb migration test` deploys to the target workspace name a TailorDB namespace that the config does not define.
-- `MIGRATION_TEST_SNAPSHOT_NOT_FOUND` (Beta): the schema of a namespace's latest local migration could not be rebuilt from the migration files.
-- `MIGRATION_TEST_SOURCE_AHEAD` (Beta): a source namespace's checkpoint is past the latest local migration. `tailor tailordb migration test` checks the checkpoints against the local migration history first and reports this case as `MIGRATION_TEST_SOURCE_INVALID`.
 - `MIGRATION_TEST_SOURCE_CHANGED` (Beta): with `--data clone`, the source workspace changed between preparing the test and cloning its data: a namespace's tables or checkpoint no longer match what the test prepared.
 - `MIGRATION_TEST_SOURCE_CHECKPOINT_MISSING` (Beta): a namespace with migrations has not been deployed to the source workspace.
 - `MIGRATION_TEST_SOURCE_CLEANUP_PENDING` (Beta): a source namespace still has tables that the migration at its checkpoint removed.
@@ -290,7 +286,6 @@ A code that a release reported stays listed: when a later release stops reportin
 - `PROFILE_READONLY`: the active profile, from `--profile` or `TAILOR_PLATFORM_PROFILE`, is read-only (`--permission read`), and the command would change Platform resources, for example by deploying or by creating, updating, or deleting a resource.
 - `PROFILE_UPDATE_EMPTY`: `tailor profile update` was given no property to change.
 - `PROFILE_USER_MISMATCH`: `tailor login` with a profile authenticated a different user from the one the profile is configured for; the authenticated user is saved anyway. `error.context` names the `profile`, its `configuredUser`, and the `authenticatedUser`.
-- `PRUNE_AGE_INVALID`: a workspace age is not a whole number followed by `s`, `m`, `h`, or `d`, such as `30m` or `7d`.
 - `PRUNE_CANCELLED`: the `tailor workspace prune` confirmation was declined, so no workspace was deleted.
 - `PRUNE_INCOMPLETE`: `tailor workspace prune` could not delete one or more of the workspaces it selected; it deleted the others. With JSON output, the result lists the failures under `failed`.
 - `PRUNE_LIMIT_EXCEEDED`: more workspaces matched the filters of `tailor workspace prune` than `--limit` allows, so the command deleted none.
@@ -407,7 +402,6 @@ A code that a release reported stays listed: when a later release stops reportin
 - `WORKFLOW_EXECUTION_FAILED`: a workflow execution that the command waited for ended as `FAILED`. The workflow commands report it when they wait (`tailor workflow wait`, and the `--wait` of `tailor workflow start`, `tailor workflow resume`, and `tailor workflow executions`), and `tailor executor trigger --wait` and `tailor executor jobs --wait` report it for the workflow execution that the executor job started.
 - `WORKFLOW_EXECUTION_NOT_FOUND`: the Platform reports no workflow execution with the ID that the command reads, waits for, or resumes: an execution ID given to a `tailor workflow` command, or an execution the command follows, such as the one an executor job started (`tailor executor trigger --wait`, `tailor executor jobs --wait`), the run of `tailor workflow run`, or the run of a migration's `migrate.ts` in `tailor deploy`.
 - `WORKFLOW_EXECUTION_NOT_RESUMABLE`: `tailor workflow resume` was given an execution that the Platform reports is not in a state it can resume.
-- `WORKFLOW_EXECUTION_NOT_SUCCESSFUL`: with `--until success`, the wait ended at a status other than `SUCCESS`, and the execution neither failed nor was canceled.
 - `WORKFLOW_EXECUTION_NOT_SUSPENDED`: with `--until suspended`, the workflow execution succeeded without stopping at a wait point.
 - `WORKFLOW_EXECUTION_POLICY_DUPLICATE`: two or more policies in the config's `workflow.executionPolicies` have the same `name`. `tailor deploy` checks this while planning, so `--dry-run` reports it too.
 - `WORKFLOW_EXECUTION_POLICY_INVALID`: a policy in the config's `workflow.executionPolicies` is invalid: its `key` ends with `*`, its name, key, or `concurrencyPolicy` breaks the execution policy rules, or a `matchType: "prefix"` policy was not created with `defineWorkflowExecutionPolicy()` or `defineWorkflowExecutionPolicies()`. `tailor deploy` checks this while planning, so `--dry-run` reports it too.
@@ -458,7 +452,6 @@ A code that a release reported stays listed: when a later release stops reportin
 - `WORKSPACE_ORGANIZATION_REQUIRED`: a new workspace has no organization to belong to: `tailor workspace create` got none from `--organization-id`, `TAILOR_PLATFORM_ORGANIZATION_ID`, or the user's default organization, or the user belongs to no organization when an interactive `tailor deploy` creates a workspace without one.
 - `WORKSPACE_REGION_INVALID`: the `--region` of `tailor workspace create` is not one of the regions the Platform offers; the message lists them.
 - `WORKSPACE_RESTORATION_CANCELLED`: the `tailor workspace restore` confirmation was answered with something other than `yes`.
-- `WORKSPACE_ROLE_INVALID`: the role given to `tailor workspace user invite` or `tailor workspace user update` is not a workspace role.
 - `WORKSPACE_SELECTION_REQUIRED`: `tailor deploy` was given no workspace and found no saved selection it could use, and the account has workspaces to choose from, but the run cannot prompt. `error.context.workspaces` lists the accessible workspaces.
 - `WORKSPACE_TTL_WRITE_FAILED`: `tailor workspace create --ttl` created the workspace but could not confirm that the expiry was recorded on it; the write may still have landed. `error.context.workspaceId` names the workspace and `error.context.requestedExpiresAt` the requested expiry.
 - `WORKSPACE_USER_REMOVAL_CANCELLED`: the `tailor workspace user remove` confirmation was answered with something other than `yes`.

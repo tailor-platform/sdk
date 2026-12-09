@@ -946,12 +946,6 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
       findSourceCheck(remoteChecks, namespace.namespace),
     );
     const latest = getLatestMigrationNumber(namespace.migrationsDir);
-    if (migrationNumber > latest) {
-      throw CLIError({
-        code: "MIGRATION_TEST_SOURCE_AHEAD",
-        message: `Source namespace "${namespace.namespace}" is at migration ${migrationNumber}, but the local history ends at ${latest}.`,
-      });
-    }
     const snapshot = reconstructSnapshotFromMigrations(namespace.migrationsDir, migrationNumber);
     if (!snapshot) {
       throw CLIError({
@@ -964,13 +958,10 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
       snapshot,
       historyId: snapshot.rebaseline?.historyId ?? null,
     });
-    const targetSnapshot = reconstructSnapshotFromMigrations(namespace.migrationsDir, latest);
-    if (!targetSnapshot) {
-      throw CLIError({
-        code: "MIGRATION_TEST_SNAPSHOT_NOT_FOUND",
-        message: `No target migration snapshot found for namespace "${namespace.namespace}".`,
-      });
-    }
+    const targetSnapshot = assertDefined(
+      reconstructSnapshotFromMigrations(namespace.migrationsDir, latest),
+      `Target migration snapshot of namespace "${namespace.namespace}" missing`,
+    );
     targetSnapshots.set(namespace.namespace, targetSnapshot);
     if (migrationNumber < latest) {
       pendingNamespaces.push(namespace.namespace);

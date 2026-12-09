@@ -343,13 +343,6 @@ export function getWorkflowWaitFailure(
       context,
     });
   }
-  if (until === "success" && result.statusClass !== "success") {
-    return CLIError({
-      code: "WORKFLOW_EXECUTION_NOT_SUCCESSFUL",
-      message: `Workflow execution '${result.id}' reached ${result.status} before success.`,
-      context,
-    });
-  }
   if (until === "suspended" && result.statusClass !== "suspended") {
     return CLIError({
       code: "WORKFLOW_EXECUTION_NOT_SUSPENDED",
