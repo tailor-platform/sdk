@@ -24,7 +24,7 @@ const STEP_LABELS: Record<string, string> = {
   Start: "start",
   Script: "script running",
   Commit: "committed",
-  Held: "held until the deploy ends",
+  Held: "waiting for the deploy to end",
   Done: "done",
   RolledBack: "rolled back",
 };
