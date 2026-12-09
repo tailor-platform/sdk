@@ -21,6 +21,7 @@ import { deployCommand } from "./commands/deploy";
 import { executorCommand } from "./commands/executor";
 import { functionCommand } from "./commands/function";
 import { generateCommand } from "./commands/generate";
+import { idpclientCommand } from "./commands/idpclient";
 import { initCommand } from "./commands/init";
 import { loginCommand } from "./commands/login";
 import { logoutCommand } from "./commands/logout";
@@ -96,6 +97,7 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
       executor: executorCommand,
       function: functionCommand,
       generate: generateCommand,
+      idpclient: idpclientCommand,
       init: initCommand,
       login: loginCommand,
       logout: logoutCommand,

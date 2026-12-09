@@ -687,20 +687,24 @@ Commands for managing workspaces and profiles.
 
 Commands for managing Auth service resources.
 
-| Command                                                            | Description                                                                           |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| [authconnection](./cli/auth.md#authconnection)                     | Manage auth connections.                                                              |
-| [authconnection authorize](./cli/auth.md#authconnection-authorize) | Authorize an auth connection via OAuth2 flow.                                         |
-| [authconnection delete](./cli/auth.md#authconnection-delete)       | Delete an auth connection entirely.                                                   |
-| [authconnection list](./cli/auth.md#authconnection-list)           | List all auth connections.                                                            |
-| [authconnection open](./cli/auth.md#authconnection-open)           | Open the auth connections page in the Tailor Platform Console.                        |
-| [authconnection revoke](./cli/auth.md#authconnection-revoke)       | Revoke an auth connection's tokens (keeps the connection; use 'delete' to remove it). |
-| [machineuser](./cli/auth.md#machineuser)                           | Manage machine users in your Tailor Platform application.                             |
-| [machineuser list](./cli/auth.md#machineuser-list)                 | List the machine users of the Auth services the config uses.                          |
-| [machineuser token](./cli/auth.md#machineuser-token)               | Get an access token for a machine user.                                               |
-| [oauth2client](./cli/auth.md#oauth2client)                         | Manage OAuth2 clients in your Tailor Platform application.                            |
-| [oauth2client list](./cli/auth.md#oauth2client-list)               | List the OAuth2 clients of the Auth services the config uses.                         |
-| [oauth2client get](./cli/auth.md#oauth2client-get)                 | Get OAuth2 client credentials (including client secret).                              |
+| Command                                                              | Description                                                                                       |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [authconnection](./cli/auth.md#authconnection)                       | Manage auth connections.                                                                          |
+| [authconnection authorize](./cli/auth.md#authconnection-authorize)   | Authorize an auth connection via OAuth2 flow.                                                     |
+| [authconnection delete](./cli/auth.md#authconnection-delete)         | Delete an auth connection entirely.                                                               |
+| [authconnection list](./cli/auth.md#authconnection-list)             | List all auth connections.                                                                        |
+| [authconnection open](./cli/auth.md#authconnection-open)             | Open the auth connections page in the Tailor Platform Console.                                    |
+| [authconnection revoke](./cli/auth.md#authconnection-revoke)         | Revoke an auth connection's tokens (keeps the connection; use 'delete' to remove it).             |
+| [machineuser](./cli/auth.md#machineuser)                             | Manage machine users in your Tailor Platform application.                                         |
+| [machineuser list](./cli/auth.md#machineuser-list)                   | List the machine users of the Auth services the config uses.                                      |
+| [machineuser rotate-secret](./cli/auth.md#machineuser-rotate-secret) | Replace a machine user's client secret, keeping its client ID.                                    |
+| [machineuser token](./cli/auth.md#machineuser-token)                 | Get an access token for a machine user.                                                           |
+| [oauth2client](./cli/auth.md#oauth2client)                           | Manage OAuth2 clients in your Tailor Platform application.                                        |
+| [oauth2client list](./cli/auth.md#oauth2client-list)                 | List the OAuth2 clients of the Auth services the config uses.                                     |
+| [oauth2client get](./cli/auth.md#oauth2client-get)                   | Get OAuth2 client credentials (including client secret).                                          |
+| [idpclient](./cli/auth.md#idpclient)                                 | Manage IdP clients in your Tailor Platform application.                                           |
+| [idpclient resync-secret](./cli/auth.md#idpclient-resync-secret)     | Write an IdP client's current secret to the vault tailor deploy creates for it, without rotating. |
+| [idpclient rotate-secret](./cli/auth.md#idpclient-rotate-secret)     | Replace an IdP client's client secret, keeping its client ID.                                     |
 
 ### [Workflow Commands](./cli/workflow.md)
 

@@ -1623,6 +1623,8 @@ describe("retryInterceptor", () => {
       "ExecScript", // starts another execution
       "InviteWorkspacePlatformUser", // may send another invitation
       "ResumeWorkflowExecution", // resumes the execution again
+      "RotateAuthMachineUserClientSecret", // issues another secret and revokes tokens again
+      "RotateIdPClientSecret", // issues another secret
       "StartJobFunction", // starts another execution
       "StartWorkflow", // starts another execution
       "TriggerExecutor", // triggers another job

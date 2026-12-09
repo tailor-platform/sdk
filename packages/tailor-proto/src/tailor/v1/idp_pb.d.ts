@@ -484,3 +484,45 @@ export declare type DeleteIdPClientResponse = Message<"tailor.v1.DeleteIdPClient
  */
 export declare const DeleteIdPClientResponseSchema: GenMessage<DeleteIdPClientResponse>;
 
+/**
+ * @generated from message tailor.v1.RotateIdPClientSecretRequest
+ */
+export declare type RotateIdPClientSecretRequest = Message<"tailor.v1.RotateIdPClientSecretRequest"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string namespace_name = 2;
+   */
+  namespaceName: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message tailor.v1.RotateIdPClientSecretRequest.
+ * Use `create(RotateIdPClientSecretRequestSchema)` to create a new message.
+ */
+export declare const RotateIdPClientSecretRequestSchema: GenMessage<RotateIdPClientSecretRequest>;
+
+/**
+ * @generated from message tailor.v1.RotateIdPClientSecretResponse
+ */
+export declare type RotateIdPClientSecretResponse = Message<"tailor.v1.RotateIdPClientSecretResponse"> & {
+  /**
+   * @generated from field: tailor.v1.IdPClient client = 1;
+   */
+  client?: IdPClient;
+};
+
+/**
+ * Describes the message tailor.v1.RotateIdPClientSecretResponse.
+ * Use `create(RotateIdPClientSecretResponseSchema)` to create a new message.
+ */
+export declare const RotateIdPClientSecretResponseSchema: GenMessage<RotateIdPClientSecretResponse>;
+
