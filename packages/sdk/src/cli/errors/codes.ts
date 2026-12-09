@@ -1830,10 +1830,6 @@ export const cliErrorCodes = {
     description:
       "`tailor workflow run` could not read the result of its run: the run finished but its result was unreadable, or the run's temporary workflow was removed while the command waited, before the result was read. `error.context.runId` and `error.context.executionId` identify the run.",
   },
-  WORKFLOW_RUN_TIMEOUT_TOO_LONG: {
-    description:
-      "the `--timeout` of `tailor workflow run` or `tailor function run --async` is longer than 2147483647 ms (about 24 days).",
-  },
   WORKFLOW_RUN_WAIT_TIMEOUT: {
     description:
       "`--timeout` elapsed before the run of `tailor workflow run` ended. The run keeps going and its temporary resources stay in place; `error.context.runId` and `error.context.executionId` identify it.",
@@ -1979,6 +1975,11 @@ export const cliErrorCodes = {
  * Codes a released version reported and this one no longer does. `check:error-codes` fails when a
  * released code is in neither this map nor `cliErrorCodes`.
  */
-export const removedCliErrorCodes = {} as const satisfies Record<string, RemovedCLIErrorCodeEntry>;
+export const removedCliErrorCodes = {
+  WORKFLOW_RUN_TIMEOUT_TOO_LONG: {
+    description:
+      "the `--timeout` of `tailor workflow run` or `tailor function run --async` was longer than 2147483647 ms (about 24 days).",
+  },
+} as const satisfies Record<string, RemovedCLIErrorCodeEntry>;
 
 export type CLIErrorCode = keyof typeof cliErrorCodes;

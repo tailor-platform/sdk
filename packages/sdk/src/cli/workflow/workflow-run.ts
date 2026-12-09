@@ -79,9 +79,6 @@ type WaitingCommand = "workflow run" | "function run";
 /** Longest poll interval a waiter may use: it must poll again well within {@link FINISHED_GRACE_MS}. */
 const MAX_POLL_INTERVAL_MS = 60_000;
 
-/** Longest wait a timer can count: a longer one ends at once. */
-const MAX_WAIT_TIMEOUT_MS = 2_147_483_647;
-
 interface StartWorkflowRunBaseParams {
   client: OperatorClient;
   workspaceId: string;
@@ -818,24 +815,6 @@ export function assertPollInterval(
     suggestion:
       "Use a shorter --interval: a finished run is only kept for a few minutes, " +
       "so a waiter polling less often could lose its result.",
-    command,
-  });
-}
-
-/**
- * Refuse a wait longer than a timer can count, which would end the wait as soon as the run starts.
- * @param timeoutMs - Longest time to wait in milliseconds, or infinity to wait without a limit
- * @param command - Command that waits, named in the error
- */
-export function assertWaitTimeout(
-  timeoutMs: number,
-  command: WaitingCommand = "workflow run",
-): void {
-  if (timeoutMs <= MAX_WAIT_TIMEOUT_MS || timeoutMs === Number.POSITIVE_INFINITY) return;
-  throw CLIError({
-    code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
-    message: `--timeout must not exceed ${MAX_WAIT_TIMEOUT_MS} ms (about 24 days).`,
-    suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
     command,
   });
 }

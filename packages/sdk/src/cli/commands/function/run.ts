@@ -40,7 +40,7 @@ import {
 } from "#/cli/function/run-function";
 import { exitAfterOutput } from "#/cli/process/exit-after-output";
 import { logger, styles } from "#/cli/ui/logger";
-import { assertPollInterval, assertWaitTimeout, pruneHint } from "#/cli/workflow/workflow-run";
+import { assertPollInterval, pruneHint } from "#/cli/workflow/workflow-run";
 import { createRunId, createRunIdSuffix } from "#/cli/workflow/workflow-run-labels";
 import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import type { ScriptExecutionResult } from "#/cli/function/script-executor";
@@ -340,7 +340,6 @@ async function prepareAsyncRun(options: AsyncOptions): Promise<AsyncWait> {
   assertPollInterval(pollInterval, "function run");
   const timeoutMs =
     options.timeout === undefined ? Number.POSITIVE_INFINITY : parseDuration(options.timeout);
-  assertWaitTimeout(timeoutMs, "function run");
   await assertWritable({ profile: options.profile });
   return { pollInterval, timeoutMs };
 }

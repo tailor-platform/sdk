@@ -403,15 +403,16 @@ describe("workflow run", () => {
     expect(startWorkflowRun).not.toHaveBeenCalled();
   });
 
-  test("refuses a --timeout a timer cannot count, before creating anything", async () => {
+  test("waits as long as a --timeout longer than a timer can count says", async () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await invoke(runCommand, [scriptPath, "--timeout", "50000m", "-m", "admin"]);
+    await invoke(runCommand, [scriptPath, "--timeout", "50000m", "-m", "admin"]);
 
-    expect(result.error).toMatchObject({ code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG" });
-    expect(startWorkflowRun).not.toHaveBeenCalled();
+    expect(awaitWorkflowRun).toHaveBeenCalledWith(
+      expect.objectContaining({ timeoutMs: 3_000_000_000 }),
+    );
   });
 
   test("refuses a file whose function type cannot be detected as one that defines no workflow job", async () => {

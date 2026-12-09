@@ -509,6 +509,18 @@ describe("function run --json", () => {
       );
     });
 
+    test("waits as long as a --timeout longer than a timer can count says", async () => {
+      using _stdout = captureStdout();
+      using _stderr = captureStderr();
+      using _json = jsonMode();
+
+      await runAsync("--timeout", "50000m");
+
+      expect(awaitFunctionAsyncRun).toHaveBeenCalledWith(
+        expect.objectContaining({ timeoutMs: 3_000_000_000 }),
+      );
+    });
+
     test("refuses a poll interval longer than a finished run is kept, before anything is created", async () => {
       using _stdout = captureStdout();
       using _stderr = captureStderr();

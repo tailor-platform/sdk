@@ -436,7 +436,6 @@ A code that a release reported stays listed: when a later release stops reportin
 - `WORKFLOW_RUN_MAIN_JOB_IMPORTED`: `tailor workflow run` was given no `--job`, and the file does not export the main job of the workflow it exports as default: the job is defined in another file.
 - `WORKFLOW_RUN_OPTIONS_CONFLICT`: `tailor workflow run` was given both `--arg` and `--arg-file`.
 - `WORKFLOW_RUN_OUTCOME_UNAVAILABLE`: `tailor workflow run` could not read the result of its run: the run finished but its result was unreadable, or the run's temporary workflow was removed while the command waited, before the result was read. `error.context.runId` and `error.context.executionId` identify the run.
-- `WORKFLOW_RUN_TIMEOUT_TOO_LONG`: the `--timeout` of `tailor workflow run` or `tailor function run --async` is longer than 2147483647 ms (about 24 days).
 - `WORKFLOW_RUN_WAIT_TIMEOUT`: `--timeout` elapsed before the run of `tailor workflow run` ended. The run keeps going and its temporary resources stay in place; `error.context.runId` and `error.context.executionId` identify it.
 - `WORKFLOW_RUN_WORKFLOW_REQUIRED`: the file passed to `tailor workflow run` defines no workflow job to run: it exports no job created with `createWorkflowJob`, or the CLI detects it as a resolver or an executor instead.
 - `WORKFLOW_SOURCE_PARSE_FAILED`: a file that the CLI reads while bundling workflow jobs (`tailor deploy`, `tailor workflow run`) has a syntax error: a file that defines workflow jobs, or one it scans for `.start()` calls. `error.context.file` names the file.
@@ -471,3 +470,7 @@ A code that a release reported stays listed: when a later release stops reportin
 - `WORKSPACE_SELECTION_REQUIRED`: `tailor deploy` was given no workspace and found no saved selection it could use, and the account has workspaces to choose from, but the run cannot prompt. `error.context.workspaces` lists the accessible workspaces.
 - `WORKSPACE_TTL_WRITE_FAILED`: `tailor workspace create --ttl` created the workspace but could not confirm that the expiry was recorded on it; the write may still have landed. `error.context.workspaceId` names the workspace and `error.context.requestedExpiresAt` the requested expiry.
 - `WORKSPACE_USER_REMOVAL_CANCELLED`: the `tailor workspace user remove` confirmation was answered with something other than `yes`.
+
+## Removed Codes
+
+- `WORKFLOW_RUN_TIMEOUT_TOO_LONG`: the `--timeout` of `tailor workflow run` or `tailor function run --async` was longer than 2147483647 ms (about 24 days).
