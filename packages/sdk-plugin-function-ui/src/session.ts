@@ -19,8 +19,12 @@ interface SessionEntry {
   message: SessionMessage;
 }
 
+/** Where a run would go now: the selected workspace, or why there is none. */
+export type SessionTarget = { workspace: string } | { noWorkspaceReason: string };
+
 export type SessionEvent =
   | { type: "reset" }
+  | ({ type: "target" } & SessionTarget)
   | { type: "status"; status: SessionStatus; running: boolean; reason?: string }
   | { type: "entry"; entry: SessionEntry };
 
@@ -146,6 +150,13 @@ export function createRunSession(options: SessionOptions) {
     setRunning(isBusy(phase));
   }
 
+  function target(): SessionTarget {
+    const selection = options.getSelection();
+    return selectionArgs(selection).length === 0
+      ? { noWorkspaceReason: options.noWorkspaceReason }
+      : { workspace: describeWorkspace(selection) };
+  }
+
   function awaitExit(handle: RunHandle) {
     exiting.add(handle.exited);
     void handle.exited.then(() => exiting.delete(handle.exited));
@@ -235,7 +246,10 @@ export function createRunSession(options: SessionOptions) {
       setStatus("stopped", text);
     },
 
+    target,
+
     checkSelection(): void {
+      emit({ type: "target", ...target() });
       const run = active;
       if (run === undefined) return;
       const next = options.getSelection();

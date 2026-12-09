@@ -21,7 +21,7 @@ tailor studio
 tailor studio --port 8080 --open
 ```
 
-The server listens on `127.0.0.1` only. It is meant for a machine you use alone: any other user or process on the same machine can reach the port, and what a tab does runs with your stored login. The checks on each request keep other web pages in your browser out; they do not authenticate a client on the same machine. Each tab comes from a plugin, such as the TailorDB ERD viewer from `@tailor-platform/sdk-plugin-tailordb-erd` or the architecture viewer from `@tailor-platform/sdk-plugin-architecture`; a tab whose plugin is not installed shows how to install it.
+The server listens on `127.0.0.1` only. It is meant for a machine you use alone: any other user or process on the same machine can reach the port, and what a tab does runs with your stored login. The checks on each request keep other web pages in your browser out; they do not authenticate a client on the same machine. Each tab comes from a plugin, such as the TailorDB ERD viewer from `@tailor-platform/sdk-plugin-tailordb-erd` or the Architecture and Data flow tabs from `@tailor-platform/sdk-plugin-architecture`; a tab whose plugin is not installed shows how to install it. The tabs are listed in the order Architecture, Data flow, ERD, Function run.
 
 ## Profile
 
@@ -43,7 +43,25 @@ A plugin that provides a tab declares its UI in `package.json`. The shell does n
 }
 ```
 
-`entry` must have a default export of type `UiHandler`, a Web-standard `(request, context) => Response`:
+A plugin that provides several tabs declares its first tab in `tailorUi` and the others in `tailorUiTabs`, each with its own `id` and `entry`. `tailorUi` stays a single object because older Studio versions read only that field and fail on anything else:
+
+```json
+{
+  "tailorUi": {
+    "id": "my-overview",
+    "title": "Overview",
+    "kind": "module",
+    "entry": "./dist/overview.js"
+  },
+  "tailorUiTabs": [
+    { "id": "my-details", "title": "Details", "kind": "module", "entry": "./dist/details.js" }
+  ]
+}
+```
+
+The shell mounts the tab whose `id` it asks the package for; an installed version that does not declare that `id` shows the tab as not providing a UI yet. Entries of one package are loaded into the same process, so they can share state, such as one analysis, through a module they both import.
+
+Each `entry` must have a default export of type `UiHandler`, a Web-standard `(request, context) => Response`:
 
 ```ts
 import { selectionArgs, type UiHandler } from "@tailor-platform/sdk-plugin-studio";
@@ -59,5 +77,6 @@ export default handler;
 - A `tailor` command a tab starts for the selection must run with `selectionEnv(getSelection())` as its environment. `tailor studio` starts with the startup user's `TAILOR_PLATFORM_TOKEN`, the startup profile's `TAILOR_PLATFORM_URL` and `TAILOR_PLATFORM_OAUTH2_CLIENT_ID`, and its workspace in `TAILOR_PLATFORM_WORKSPACE_ID`. The CLI prefers the token and the workspace to `--profile` and uses the platform for what the profile does not store, so without `selectionEnv` a command for another profile runs with the wrong user's credentials, on the wrong platform or in the wrong workspace. While nothing is selected the four are kept.
 - `onSelectionChange(listener)` calls `listener` whenever the choice changes, from any open window, and returns the function that stops it. A listener that throws is reported in the server log and does not stop the other listeners or fail the change. A tab that keeps work running against the selection can stop it there instead of polling `getSelection()`.
 - A handler may return a streaming `text/event-stream` response.
-- `id` is the tab's route (`/<id>`), so `api`, `plugins` and `assets` are rejected.
+- `id` is the tab's route (`/<id>`), so `api`, `plugins` and `assets` are rejected. Two tabs of one package cannot share an `id`.
+- A hash in the tab's URL (`/<id>#...`) is passed on to the plugin's page (`/plugins/<id>/#...`), so a link from another tab can open a tab in a given state.
 - Only `kind: "module"` is supported. `kind: "process"` is reserved for plugins that run as a separate process and is rejected for now.

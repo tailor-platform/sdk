@@ -79,12 +79,69 @@ export function edgesOut(
   return (g.outgoing.get(id) ?? []).filter((edge) => relations.includes(edge.relation));
 }
 
-export function isFlagged(node: GraphNode): boolean {
-  return (
-    (node.unresolved?.length ?? 0) > 0 ||
-    node.attrs?.declared === false ||
-    node.attrs?.analyzed === false
+export function edgesIn(
+  g: GraphIndex,
+  id: string,
+  ...relations: GraphEdge["relation"][]
+): GraphEdge[] {
+  return (g.incoming.get(id) ?? []).filter((edge) => relations.includes(edge.relation));
+}
+
+type SourceRef = NonNullable<GraphNode["source"]>;
+
+/** A line whose reference the analysis could not follow, and how many functions reach it. */
+export interface Untraced {
+  source: string;
+  functions: number;
+  reason: "name" | "notAnalyzed";
+}
+
+/**
+ * Show a source path from the project, without the `../` that leads out of the config's folder.
+ * @param source - File and line as the analysis recorded them
+ * @returns `file:line`, or the file alone when the line is unknown
+ */
+export function where(source: SourceRef): string {
+  const file = source.file.replace(/^(?:\.\.?\/)+/, "");
+  return source.line === undefined ? file : `${file}:${source.line}`;
+}
+
+/**
+ * The lines the analysis could not follow in these nodes: a name held in a variable, or a
+ * function whose code was not analyzed. Each line counts once, with the functions that reach it.
+ * @param nodes - Nodes to look in
+ * @returns The lines, the one most functions reach first
+ */
+export function untracedOf(nodes: GraphNode[]): Untraced[] {
+  const lines = new Map<string, Untraced>();
+  const add = (key: string, source: string, reason: Untraced["reason"]) => {
+    const line = lines.get(key);
+    if (line) line.functions += 1;
+    else lines.set(key, { source, functions: 1, reason });
+  };
+  const keyOf = (source: SourceRef) => `${source.file}:${source.line ?? ""}`;
+  for (const node of nodes) {
+    const refs = new Map(node.unresolved?.map((source) => [keyOf(source), source]));
+    for (const [key, source] of refs) add(key, where(source), "name");
+    if (node.attrs?.analyzed === false)
+      add(`node:${node.id}`, node.source ? where(node.source) : node.name, "notAnalyzed");
+  }
+  return [...lines.values()].toSorted(
+    (a, b) => b.functions - a.functions || a.source.localeCompare(b.source),
   );
+}
+
+/**
+ * Names of the nodes code uses that the config does not declare, such as a secret.
+ * @param nodes - Nodes to look in
+ * @returns Their names with what holds them, such as `vault/secret`; a holder whose own
+ *   entries are listed is left out
+ */
+export function undeclaredOf(nodes: GraphNode[]): string[] {
+  const names = nodes
+    .filter((node) => node.attrs?.declared === false)
+    .map((node) => node.id.slice(node.id.indexOf(":") + 1));
+  return names.filter((name) => !names.some((other) => other.startsWith(`${name}/`)));
 }
 
 /**

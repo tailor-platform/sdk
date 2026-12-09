@@ -115,7 +115,11 @@ describe("buildView", () => {
         ],
       }),
     );
-    expect(view.edges.toSorted((a, b) => (a.from + a.to < b.from + b.to ? -1 : 1))).toEqual([
+    expect(
+      view.edges
+        .map(({ from, to, style }) => ({ from, to, style }))
+        .toSorted((a, b) => (a.from + a.to < b.from + b.to ? -1 : 1)),
+    ).toEqual([
       { from: "application:shop", to: "auth:main-auth", style: "solid" },
       { from: "application:shop", to: "resolverNamespace:orders", style: "solid" },
       { from: "application:shop", to: "tailordb:main", style: "solid" },
@@ -129,6 +133,70 @@ describe("buildView", () => {
     ]);
   });
 
+  test("each line lists the relations behind it, writes first, with where they were found", () => {
+    const view = buildView(
+      fixtureGraph({
+        edges: [
+          {
+            from: "resolver:orders/createOrder",
+            to: "tailordbType:main/AuditLog",
+            relation: "write",
+            origin: "code",
+            source: { file: "../resolvers/create-order.ts", line: 31 },
+          },
+        ],
+      }),
+    );
+    const line = view.edges.find(
+      (edge) => edge.from === "resolverNamespace:orders" && edge.to === "tailordb:main",
+    );
+    expect(line?.lines.map((l) => [l.who.name, l.verb, l.what.name, l.source])).toEqual([
+      ["createOrder", "writes", "AuditLog", "resolvers/create-order.ts:31"],
+      ["createOrder", "writes", "Order", undefined],
+      ["createOrder", "reads", "Customer", undefined],
+      ["createOrder", "reads", "Order", undefined],
+      ["getCustomer", "reads", "Customer", undefined],
+      ["listOrders", "reads", "Order", undefined],
+    ]);
+  });
+
+  test("a trigger says which events of the table run the executor", () => {
+    const view = buildView(fixtureGraph());
+    const line = view.edges.find((edge) => edge.from === EXECUTORS_CARD);
+    expect(line?.lines.map((l) => [l.who.name, l.verb, l.what.name, l.source])).toEqual([
+      ["order-audit", "writes", "AuditLog", undefined],
+      ["order-audit", "runs on create of", "Order", "executors/order-audit.ts"],
+    ]);
+  });
+
+  test("a workflow trigger says which events of the workflow run the executor", () => {
+    const view = buildView(
+      fixtureGraph({
+        nodes: [
+          ...workflowNodes,
+          {
+            id: "executor:notify",
+            kind: "executor",
+            name: "notify",
+            attrs: {
+              trigger: "workflow",
+              triggerDetail:
+                "workflow.workflow_execution.failed,workflow.workflow_execution.job_execution.wait_started",
+            },
+          },
+        ],
+        edges: [
+          { from: "executor:notify", to: "workflow:fulfil", relation: "trigger", origin: "config" },
+        ],
+      }),
+    );
+    const lines = view.edges.flatMap((edge) => edge.lines);
+    expect(lines.find((l) => l.who.name === "notify")).toMatchObject({
+      verb: "runs on failed, wait started of",
+      what: { name: "fulfil" },
+    });
+  });
+
   test("an empty graph yields four empty columns and no lines", () => {
     const view = buildView({ version: 1, app: { name: "empty" }, nodes: [], edges: [] });
     expect(view.columns.map((column) => column.cards)).toEqual([[], [], [], []]);
@@ -136,7 +204,7 @@ describe("buildView", () => {
     expect(view.kinds).toEqual([]);
   });
 
-  test("a service defined outside this project says so and is not flagged", () => {
+  test("a service defined outside this project says so and has no findings", () => {
     const view = buildView(
       fixtureGraph({
         nodes: [
@@ -146,11 +214,12 @@ describe("buildView", () => {
     );
     expect(card(view, "tailordb:shared")).toMatchObject({
       meta: "TailorDB · external",
-      flagged: false,
+      undeclared: [],
+      untraced: [],
     });
   });
 
-  test("a card is flagged when it or something inside it has unresolved references", () => {
+  test("a card lists what its code uses undeclared, and the lines the analysis could not follow", () => {
     const view = buildView(
       fixtureGraph({
         nodes: [
@@ -164,7 +233,23 @@ describe("buildView", () => {
             kind: "resolver",
             name: "listOrders",
             parent: "resolverNamespace:orders",
-            unresolved: [{ file: "resolvers/list-orders.ts", line: 3 }],
+            unresolved: [
+              { file: "../shared/lookup.ts", line: 3 },
+              { file: "../shared/lookup.ts", line: 3 },
+            ],
+          },
+          {
+            id: "resolver:orders/getOrder",
+            kind: "resolver",
+            name: "getOrder",
+            parent: "resolverNamespace:orders",
+            unresolved: [{ file: "../shared/lookup.ts", line: 3 }],
+          },
+          {
+            id: "secretVault:payments",
+            kind: "secretVault",
+            name: "payments",
+            attrs: { declared: false },
           },
           {
             id: "secret:payments/api-key",
@@ -176,10 +261,81 @@ describe("buildView", () => {
         ],
       }),
     );
-    expect(card(view, "resolverNamespace:orders").flagged).toBe(true);
-    expect(card(view, "secretVault:payments").flagged).toBe(true);
-    expect(card(view, WORKFLOWS_CARD).flagged).toBe(true);
-    expect(card(view, "tailordb:main").flagged).toBe(false);
-    expect(card(view, EXECUTORS_CARD).flagged).toBe(false);
+    expect(card(view, "resolverNamespace:orders")).toMatchObject({
+      undeclared: [],
+      untraced: [{ source: "shared/lookup.ts:3", functions: 2, reason: "name" }],
+    });
+    expect(card(view, "secretVault:payments")).toMatchObject({
+      undeclared: ["payments/api-key"],
+      untraced: [],
+    });
+    expect(card(view, WORKFLOWS_CARD).untraced).toEqual([
+      expect.objectContaining({ reason: "notAnalyzed", functions: 1 }),
+    ]);
+    expect(card(view, "tailordb:main")).toMatchObject({ undeclared: [], untraced: [] });
+    expect(card(view, EXECUTORS_CARD)).toMatchObject({ undeclared: [], untraced: [] });
+  });
+
+  test("two jobs in one file that were not analyzed count as two", () => {
+    const view = buildView(
+      fixtureGraph({
+        nodes: [
+          { id: "workflow:fulfil", kind: "workflow", name: "fulfil" },
+          ...["pack", "ship"].map((name): GraphNode => ({
+            id: `workflowJob:${name}`,
+            kind: "workflowJob",
+            name,
+            parent: "workflow:fulfil",
+            source: { file: "workflows/fulfil.ts" },
+            attrs: { analyzed: false },
+          })),
+        ],
+      }),
+    );
+    expect(card(view, WORKFLOWS_CARD).untraced).toHaveLength(2);
+  });
+
+  test("two files that read the same once shortened stay apart", () => {
+    const view = buildView(
+      fixtureGraph({
+        nodes: [
+          {
+            id: "resolver:orders/listOrders",
+            kind: "resolver",
+            name: "listOrders",
+            parent: "resolverNamespace:orders",
+            unresolved: [
+              { file: "shared/lookup.ts", line: 3 },
+              { file: "../shared/lookup.ts", line: 3 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(card(view, "resolverNamespace:orders").untraced).toEqual([
+      { source: "shared/lookup.ts:3", functions: 1, reason: "name" },
+      { source: "shared/lookup.ts:3", functions: 1, reason: "name" },
+    ]);
+  });
+
+  test("inside Studio, resolver, executor, workflow and TailorDB cards link to the Data flow", () => {
+    const view = buildView(fixtureGraph({ nodes: workflowNodes }), "/data-flow");
+    const hrefs = Object.fromEntries(
+      view.columns.flatMap((column) => column.cards.map((c) => [c.id, c.href])),
+    );
+    expect(hrefs).toEqual({
+      "application:shop": undefined,
+      "auth:main-auth": undefined,
+      "resolverNamespace:orders": "/data-flow#scope=resolverNamespace%3Aorders",
+      [EXECUTORS_CARD]: "/data-flow#scope=executors",
+      [WORKFLOWS_CARD]: "/data-flow#scope=workflows",
+      "tailordb:main": "/data-flow#scope=tailordb%3Amain",
+      "secretVault:payments": undefined,
+    });
+    expect(
+      buildView(fixtureGraph())
+        .columns.flatMap((column) => column.cards)
+        .every((c) => c.href === undefined),
+    ).toBe(true);
   });
 });

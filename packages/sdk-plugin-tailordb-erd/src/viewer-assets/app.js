@@ -22,10 +22,13 @@ const SHOW_MODE_OPTIONS = [
 ];
 
 const elements = {
-  main: document.querySelector(".main"),
   title: document.getElementById("erd-title"),
+  kind: document.getElementById("erd-kind"),
+  kindLabel: document.getElementById("erd-kind-label"),
   revision: document.getElementById("revision"),
   search: document.getElementById("search"),
+  tablesButton: document.getElementById("tables-button"),
+  tablesMenu: document.getElementById("tables-menu"),
   tableSummary: document.getElementById("table-count-summary"),
   toggleAllTables: document.getElementById("toggle-all-tables"),
   tableList: document.getElementById("table-list"),
@@ -450,11 +453,19 @@ function eyeIcon(hidden) {
   `;
 }
 
+function plural(count, noun) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 function renderHeader() {
   elements.title.textContent = erdDiff ? "ERD diff" : "ERD";
+  elements.kind.hidden = false;
+  elements.kindLabel.textContent = `TailorDB · ${schema.namespace}`;
+  elements.kind.title = elements.kindLabel.textContent;
+  const counts = `${plural(schema.tables.length, "table")}, ${plural(schema.relations.length, "relation")}`;
   elements.revision.textContent = erdDiff
-    ? `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations · +${erdDiff.summary.added} ~${erdDiff.summary.changed} -${erdDiff.summary.removed}`
-    : `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations`;
+    ? `${counts} · ${erdDiff.summary.added} added, ${erdDiff.summary.changed} changed, ${erdDiff.summary.removed} removed`
+    : counts;
   const visibleCount = visibleTables().length;
   elements.tableSummary.textContent =
     visibleCount === schema.tables.length
@@ -468,7 +479,14 @@ function renderHeader() {
   elements.toggleAllTables.title = allTableVisibilityLabel;
 }
 
+function focusedTableListControl() {
+  const active = document.activeElement;
+  if (!active || !elements.tableList.contains(active)) return undefined;
+  return { table: active.dataset.table, className: active.classList[0] };
+}
+
 function renderTableList() {
+  const focused = focusedTableListControl();
   const tables = schema.tables.filter(matchesSearch);
   elements.tableList.innerHTML = tables
     .map((table) => {
@@ -503,10 +521,19 @@ function renderTableList() {
       `;
     })
     .join("");
+  if (tables.length === 0) {
+    elements.tableList.innerHTML = `<p class="table-list-empty">No table matches the search.</p>`;
+  }
+  if (focused) {
+    [...elements.tableList.querySelectorAll(`.${focused.className}`)]
+      .find((button) => button.dataset.table === focused.table)
+      ?.focus();
+  }
 
   elements.tableList.querySelectorAll(".table-select").forEach((button) => {
     button.addEventListener("click", () => {
-      selectTable(button.dataset.table);
+      setTablesMenuOpen(false, { restoreFocus: true });
+      if (button.dataset.table !== selectedTable) selectTable(button.dataset.table);
     });
   });
   elements.tableList.querySelectorAll(".table-visibility-toggle").forEach((button) => {
@@ -953,9 +980,9 @@ function renderShowModeControls() {
   const selectedOption = showModeOption(showMode) ?? showModeOption(DEFAULT_SHOW_MODE);
   elements.showMode.innerHTML = `
     <span>${escapeHtml(selectedOption.label)}</span>
-    <span class="show-mode-caret" aria-hidden="true"></span>
+    <span class="caret" aria-hidden="true"></span>
   `;
-  elements.showMode.setAttribute("aria-label", `Show mode: ${selectedOption.label}`);
+  elements.showMode.setAttribute("aria-label", `Fields shown: ${selectedOption.label}`);
   elements.showModeMenu.innerHTML = SHOW_MODE_OPTIONS.map(
     (option) => `
       <button
@@ -1015,14 +1042,37 @@ function setViewMode(nextViewMode) {
   renderAll({ center: false });
 }
 
-function setShowModeMenuOpen(open) {
+function setShowModeMenuOpen(open, options = {}) {
+  const wasOpen = !elements.showModeMenu.hidden;
   elements.showMode.setAttribute("aria-expanded", String(open));
   elements.showModeMenu.hidden = !open;
+  if (open) {
+    setTablesMenuOpen(false);
+    elements.showModeMenu.querySelector('[aria-checked="true"]')?.focus();
+  } else if (wasOpen && options.restoreFocus) {
+    elements.showMode.focus();
+  }
+}
+
+function setTablesMenuOpen(open, options = {}) {
+  const wasOpen = !elements.tablesMenu.hidden;
+  elements.tablesButton.setAttribute("aria-expanded", String(open));
+  elements.tablesMenu.hidden = !open;
+  if (open) {
+    setShowModeMenuOpen(false);
+    (
+      elements.tableList.querySelector('.table-select[aria-current="true"]') ??
+      elements.tableList.querySelector(".table-select") ??
+      elements.toggleAllTables
+    ).focus();
+  } else if (wasOpen && options.restoreFocus) {
+    elements.tablesButton.focus();
+  }
 }
 
 function setShowMode(nextShowMode) {
   if (!showModeOption(nextShowMode)) return;
-  setShowModeMenuOpen(false);
+  setShowModeMenuOpen(false, { restoreFocus: true });
   if (showMode === nextShowMode) return;
 
   showMode = nextShowMode;
@@ -1285,7 +1335,7 @@ function panBy(deltaX, deltaY) {
 }
 
 function startCanvasPan(event) {
-  if (event.button !== 0 || event.target.closest("button, input, .canvas-toolbar")) return;
+  if (event.button !== 0 || event.target.closest("button, input")) return;
   cancelViewportAnimation();
 
   activeCanvasPan = {
@@ -1355,6 +1405,15 @@ function wireInteractions() {
   elements.showMode.addEventListener("click", () => {
     setShowModeMenuOpen(elements.showModeMenu.hidden);
   });
+  elements.tablesButton.addEventListener("click", () => {
+    setTablesMenuOpen(elements.tablesMenu.hidden);
+  });
+  elements.tablesMenu.addEventListener("focusout", (event) => {
+    const next = event.relatedTarget;
+    if (next && !elements.tablesMenu.contains(next) && next !== elements.tablesButton) {
+      setTablesMenuOpen(false);
+    }
+  });
   elements.viewModeCurrent.addEventListener("click", () => setViewMode("current"));
   elements.viewModeDiff.addEventListener("click", () => setViewMode("diff"));
   elements.copyLink.addEventListener("click", async () => {
@@ -1371,7 +1430,7 @@ function wireInteractions() {
       suppressNextCanvasClick = false;
       return;
     }
-    if (event.target.closest("button, input, .canvas-toolbar")) return;
+    if (event.target.closest("button, input")) return;
     clearTableSelection();
   });
   elements.canvas.addEventListener(
@@ -1404,9 +1463,14 @@ function wireInteractions() {
     if (!event.target.closest(".show-mode-control")) {
       setShowModeMenuOpen(false);
     }
+    if (!event.target.closest("#tables-menu, #tables-button")) {
+      setTablesMenuOpen(false);
+    }
   });
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") setShowModeMenuOpen(false);
+    if (event.key !== "Escape") return;
+    setShowModeMenuOpen(false, { restoreFocus: true });
+    setTablesMenuOpen(false, { restoreFocus: true });
   });
   window.addEventListener("resize", () => {
     if (!userAdjustedViewport) applyInitialView();

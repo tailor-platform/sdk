@@ -3,7 +3,6 @@ import type { NodeKind } from "@tailor-platform/sdk/cli";
 
 export type Child = Node | string | false | undefined;
 
-const FLAG_LABEL = "Has references that could not be resolved";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -34,8 +33,8 @@ export function icon(kind: NodeKind, small = false): HTMLElement {
   return el;
 }
 
-export function flag(): HTMLElement {
-  const el = h("span", { class: "flag", role: "img", "aria-label": FLAG_LABEL, title: FLAG_LABEL });
+export function flag(label: string): HTMLElement {
+  const el = h("span", { class: "flag", role: "img", "aria-label": label, title: label });
   el.innerHTML = FLAG_ICON;
   return el;
 }

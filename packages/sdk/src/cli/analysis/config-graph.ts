@@ -163,7 +163,7 @@ export function buildConfigGraph(
     application.tailorDBServices
       .filter((service) => typeName in service.types)
       .map((service) => service.namespace);
-  for (const service of application.tailorDBServices) {
+  for (const [order, service] of application.tailorDBServices.entries()) {
     const types = Object.entries(service.types).map(([typeName, type]) => ({
       typeName,
       gqlOperations: enabledGqlOperations(
@@ -174,6 +174,7 @@ export function buildConfigGraph(
     const id = addNode("tailordb", [service.namespace], {
       attrs: {
         gqlOperations: GQL_OPERATIONS.filter((operation) => accessible.has(operation)).join(","),
+        order,
       },
     });
     for (const { typeName, gqlOperations } of types) {
@@ -237,7 +238,10 @@ export function buildConfigGraph(
   const { workflowService } = application;
   const workflowSources = workflowService?.workflowSources ?? [];
   for (const { workflow, sourceFile } of workflowSources) {
-    addNode("workflow", [workflow.name], { file: sourceFile });
+    addNode("workflow", [workflow.name], {
+      attrs: { mainJob: nodeId("workflowJob", workflow.mainJob.name) },
+      file: sourceFile,
+    });
   }
   const mainJobParents = new Map(
     workflowSources.map(({ workflow }) => [

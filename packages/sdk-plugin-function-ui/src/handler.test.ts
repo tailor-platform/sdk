@@ -189,7 +189,36 @@ describe("GET /events", () => {
         arg: "",
         status: "idle",
         running: false,
+        workspace: "test",
       },
+    ]);
+  });
+
+  test("says why nothing can run while no workspace is selected", async () => {
+    const { handler } = await setup({ selection: {} });
+
+    const response = await handler(events());
+    const [first] = await readFrames(response, (frames) => frames.length >= 1);
+
+    expect(dataOf(first!)).toMatchObject({
+      noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
+    });
+    expect(dataOf(first!)).not.toHaveProperty("workspace");
+  });
+
+  test("tells a page the workspace a run would go to when the selection changes", async () => {
+    const selection: { profile?: string } = {};
+    const { handler, session } = await setup({ selection });
+    const response = await handler(events());
+    const pending = readFrames(response, (frames) => frames.length >= 2);
+
+    selection.profile = "dev";
+    session.checkSelection();
+    const frames = await pending;
+
+    expect([frames[1]!.split("\n")[0], dataOf(frames[1]!)]).toEqual([
+      "event: target",
+      { workspace: "dev" },
     ]);
   });
 

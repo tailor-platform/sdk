@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -23,7 +24,7 @@ import { locateArgPath, normalizeArg } from "../src/arg";
 import { HISTORY_LIMIT, prependEntry } from "../src/history";
 import { createSaver } from "../src/saver";
 import { parseEventFrame, splitFrames } from "../src/stream";
-import { parseArgumentErrors, type TailorErrorItem } from "../src/tailor-errors";
+import { parseArgumentErrors, parseTailorErrors, type TailorErrorItem } from "../src/tailor-errors";
 import { scopeTheme } from "../src/theme";
 import { Editor } from "./Editor";
 import type { FunctionRunRecord } from "@tailor-platform/sdk/cli";
@@ -32,7 +33,7 @@ import "./style.css";
 type EntryBody =
   | { type: "run"; record: FunctionRunRecord }
   | { type: "failure" | "note"; text: string };
-type Entry = EntryBody & { id: number };
+type Entry = EntryBody & { id: number; at: string };
 
 const themeCss = `${scopeTheme(light, ":root:not(.dark)")}${scopeTheme(dark, ".dark")}${studioThemeCss}`;
 
@@ -66,55 +67,77 @@ function Code({ text, language }: { text: string; language: "json" | "plain" }) 
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+const KINDS: Record<string, { label: string; color: string }> = {
+  resolver: { label: "Resolver", color: "var(--kind-resolver)" },
+  executor: { label: "Executor", color: "var(--kind-executor)" },
+  "workflow-job": { label: "Workflow job", color: "var(--kind-workflow)" },
+  plain: { label: "Function", color: "var(--muted-foreground)" },
+};
+
+function KindBadge({ record }: { record: FunctionRunRecord }) {
+  const kind = record.functionType === undefined ? undefined : KINDS[record.functionType];
+  if (kind === undefined) return null;
   return (
-    <section className="studio-section">
-      <h3>{title}</h3>
-      {children}
-    </section>
+    <span className="studio-kind fr-kind" style={{ "--tc": kind.color } as CSSProperties}>
+      <span className="fr-kind-mark" aria-hidden="true" />
+      {record.functionName ? `${kind.label} · ${record.functionName}` : kind.label}
+    </span>
   );
 }
 
-function shortId(id: string): string {
-  return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
+function formatTime(at: string): string {
+  return new Date(at).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
 }
 
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function RunCard({ record }: { record: FunctionRunRecord }) {
+function RunCard({ record, at }: { record: FunctionRunRecord; at: string }) {
   const ok = record.success === true;
+  const errors = ok ? [] : parseTailorErrors(record.error);
   return (
     <article className="fr-run">
-      <div className="studio-ident">
-        <div className="studio-kind">
-          <span className={`studio-state studio-state--${ok ? "ok" : "error"}`}>
-            {ok ? "Succeeded" : "Failed"}
-          </span>
-          {record.functionType ? <span>· {capitalize(record.functionType)}</span> : null}
-        </div>
-        <div className="studio-name">{record.functionName ?? record.scriptName}</div>
-        {record.executionId ? (
-          <p className="studio-desc studio-mono" title={record.executionId}>
-            exec {shortId(record.executionId)}
-          </p>
-        ) : null}
+      <div className="fr-run-head">
+        <span className={`fr-outcome fr-outcome--${ok ? "ok" : "error"}`}>
+          {ok ? (
+            <Icon size={16}>
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </Icon>
+          ) : (
+            <Icon size={16}>
+              <path d="M6 6l12 12M18 6L6 18" />
+            </Icon>
+          )}
+          {ok ? "Succeeded" : "Failed"}
+        </span>
+        <span className="fr-run-name studio-mono">{record.functionName ?? record.scriptName}</span>
+        <time className="fr-run-time" dateTime={at}>
+          {formatTime(at)}
+        </time>
       </div>
-      {record.error ? (
-        <Section title="Error">
-          <Code text={record.error} language="plain" />
-        </Section>
+      {errors.length > 0 ? (
+        <ul className="studio-code fr-arg-errors">
+          {errors.map((item, index) => (
+            <li key={index}>
+              {item.path.length > 0 ? `${item.path.join(".")}: ` : ""}
+              {item.message}
+            </li>
+          ))}
+        </ul>
+      ) : record.error ? (
+        <Code text={record.error} language="plain" />
       ) : null}
-      {record.result ? (
-        <Section title="Result">
-          <Code text={prettyJson(record.result)} language="json" />
-        </Section>
-      ) : null}
+      {record.result ? <Code text={prettyJson(record.result)} language="json" /> : null}
       {record.logs?.trim() ? (
-        <Section title="Logs">
+        <div className="fr-logs">
+          <h3>Logs</h3>
           <Code text={record.logs} language="plain" />
-        </Section>
+        </div>
+      ) : null}
+      {record.executionId ? (
+        <div className="fr-run-id studio-mono">{record.executionId}</div>
       ) : null}
     </article>
   );
@@ -178,12 +201,17 @@ interface Paths {
   absolute?: { file: string; argFile: string; resultFile?: string };
 }
 
-interface ServerState extends Paths {
+interface ServerState extends Paths, Target {
   code: string;
   arg: string;
   status: Status;
   running?: boolean;
   reason?: string;
+}
+
+interface Target {
+  workspace?: string;
+  noWorkspaceReason?: string;
 }
 
 type Status = "idle" | "watching" | "stopped";
@@ -208,12 +236,12 @@ async function readEvents(
   }
 }
 
-function Icon({ children }: { children: ReactNode }) {
+function Icon({ children, size = 14 }: { children: ReactNode; size?: number }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="14"
-      height="14"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -238,19 +266,17 @@ function PathWithCopy({
   label: string;
 }) {
   const [result, setResult] = useState<"copied" | "failed" | null>(null);
-  if (shown === "") return <span className="fr-title">{title}</span>;
+  if (shown === "") return <h2 className="fr-title">{title}</h2>;
   const finish = (outcome: "copied" | "failed") => {
     setResult(outcome);
     setTimeout(() => setResult(null), 1500);
   };
   return (
     <>
-      <span className="fr-title">
-        {title}{" "}
-        <code className="fr-path" title={text}>
-          {shown}
-        </code>
-      </span>
+      <h2 className="fr-title">{title}</h2>
+      <code className="fr-path" title={text}>
+        {shown}
+      </code>
       <button
         type="button"
         className="fr-copy"
@@ -265,15 +291,15 @@ function PathWithCopy({
         }}
       >
         {result === "copied" ? (
-          <Icon>
+          <Icon size={16}>
             <path d="M5 12l5 5L20 7" />
           </Icon>
         ) : result === "failed" ? (
-          <Icon>
+          <Icon size={16}>
             <path d="M6 6l12 12M18 6L6 18" />
           </Icon>
         ) : (
-          <Icon>
+          <Icon size={16}>
             <rect x="9" y="9" width="11" height="11" rx="2" />
             <path d="M5 15V6a2 2 0 0 1 2-2h9" />
           </Icon>
@@ -303,6 +329,8 @@ function App() {
   const [paths, setPaths] = useState<Paths>({ file: "", argFile: "" });
   const [status, setStatus] = useState<Status>("idle");
   const [running, setRunning] = useState(false);
+  const [reason, setReason] = useState<string | undefined>();
+  const [target, setTarget] = useState<Target>({});
   const [argHeight, setArgHeight] = useState(DEFAULT_ARG_HEIGHT);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [argErrors, setArgErrors] = useState<TailorErrorItem[]>([]);
@@ -337,6 +365,8 @@ function App() {
         });
         setStatus(state.status);
         setRunning(state.running === true);
+        setReason(state.reason);
+        setTarget({ workspace: state.workspace, noWorkspaceReason: state.noWorkspaceReason });
         setEntries([]);
         setArgErrors([]);
         setLoaded(true);
@@ -344,12 +374,15 @@ function App() {
         setEntries([]);
         setArgErrors([]);
       } else if (event === "status") {
-        const next = data as { status: Status; running?: boolean };
+        const next = data as { status: Status; running?: boolean; reason?: string };
         setStatus(next.status);
         setRunning(next.running === true);
+        setReason(next.reason);
+      } else if (event === "target") {
+        setTarget(data as Target);
       } else if (event === "entry") {
-        const { seq, message } = data as { seq: number; message: EntryBody };
-        setEntries((current) => prependEntry(current, { ...message, id: seq }, HISTORY_LIMIT));
+        const { seq, at, message } = data as { seq: number; at: string; message: EntryBody };
+        setEntries((current) => prependEntry(current, { ...message, id: seq, at }, HISTORY_LIMIT));
         if (message.type === "run") setArgErrors(parseArgumentErrors(message.record.error));
       } else if (event === "file") {
         const change = data as { code?: string; arg?: string; origin?: string };
@@ -403,7 +436,11 @@ function App() {
     if (notSaved !== undefined) {
       const text = `Not started: the latest edit was not saved (${notSaved}).`;
       setEntries((current) =>
-        prependEntry(current, { type: "failure", text, id: --localId.current }, HISTORY_LIMIT),
+        prependEntry(
+          current,
+          { type: "failure", text, id: --localId.current, at: new Date().toISOString() },
+          HISTORY_LIMIT,
+        ),
       );
       return;
     }
@@ -411,7 +448,11 @@ function App() {
     if (!response.ok) {
       const text = (await response.text()).trim() || "Request failed";
       setEntries((current) =>
-        prependEntry(current, { type: "failure", text, id: --localId.current }, HISTORY_LIMIT),
+        prependEntry(
+          current,
+          { type: "failure", text, id: --localId.current, at: new Date().toISOString() },
+          HISTORY_LIMIT,
+        ),
       );
     }
   }
@@ -421,29 +462,67 @@ function App() {
   }
 
   const watching = status === "watching";
+  const latestRun = entries.find((entry) => entry.type === "run");
+  const blocked = !watching && target.noWorkspaceReason !== undefined;
+  const stateLabel = running
+    ? "Running"
+    : watching
+      ? "Watching"
+      : status === "stopped"
+        ? "Stopped"
+        : "Idle";
+  const stateDetail = blocked
+    ? target.noWorkspaceReason
+    : status === "stopped" && reason !== undefined && reason.replace(/\.$/, "") !== stateLabel
+      ? reason
+      : undefined;
   return (
     <form
       className="studio-page"
       onSubmit={(event) => {
         event.preventDefault();
-        void start();
+        if (!blocked) void start();
       }}
     >
       <style>{themeCss}</style>
       <header className="studio-page-header">
         <div className="studio-page-heading">
-          <h1 className="studio-page-title">Function run</h1>
+          <div className="studio-page-title-row">
+            <h1 className="studio-page-title">Function run</h1>
+            {latestRun?.type === "run" ? <KindBadge record={latestRun.record} /> : null}
+          </div>
           <p className="studio-page-meta">
-            Runs on the selected workspace, and again on each change while watching
+            {target.workspace === undefined
+              ? "Runs on the selected workspace, and again on each change while watching"
+              : `Runs on ${target.workspace}, and again each time the function or its argument changes.`}
           </p>
         </div>
         <span className="studio-spacer" />
-        <Button type="button" variant="outline" disabled={!watching} onClick={stop}>
-          Stop
-        </Button>
-        <Button type="submit" disabled={watching || !loaded}>
-          Run and watch
-        </Button>
+        <div className="fr-status" role="status">
+          <span
+            className={`studio-state${running ? " studio-state--warn fr-state-running" : watching ? " studio-state--ok" : ""}`}
+          >
+            {stateLabel}
+          </span>
+          {stateDetail === undefined ? null : (
+            <span className="fr-status-detail" id="fr-status-detail" title={stateDetail}>
+              {stateDetail}
+            </span>
+          )}
+        </div>
+        {watching ? (
+          <Button type="button" variant="outline" onClick={stop}>
+            Stop
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            disabled={!loaded || blocked}
+            aria-describedby={blocked ? "fr-status-detail" : undefined}
+          >
+            Run and watch
+          </Button>
+        )}
       </header>
       <div className="fr-body">
         {saveError === undefined ? null : (
@@ -467,7 +546,7 @@ function App() {
             <Splitter height={argHeight} onChange={setArgHeight} pane={leftPane} />
             <div className="fr-label" id="argument-label">
               <PathWithCopy
-                title="Argument (JSON5)"
+                title="Argument"
                 shown={paths.argFile}
                 copied={paths.absolute?.argFile ?? paths.argFile}
                 label="argument"
@@ -496,25 +575,21 @@ function App() {
           <div className="fr-pane">
             <div className="fr-label">
               <PathWithCopy
-                title="Output"
+                title="Runs"
                 shown={paths.resultFile ?? ""}
                 copied={paths.absolute?.resultFile ?? paths.resultFile ?? ""}
                 label="result file"
               />
-              {running ? (
-                <span className="fr-running" role="status">
-                  <span className="fr-spinner" aria-hidden="true" />
-                  Running…
-                </span>
-              ) : null}
             </div>
             <div className="fr-output" aria-busy={running}>
               {entries.length === 0 ? (
-                <div className="fr-empty">Run the function to see its output here.</div>
+                <div className="fr-empty">
+                  Each run of the function shows up here, newest first.
+                </div>
               ) : null}
               {entries.map((entry) =>
                 entry.type === "run" ? (
-                  <RunCard key={entry.id} record={entry.record} />
+                  <RunCard key={entry.id} record={entry.record} at={entry.at} />
                 ) : (
                   <div
                     key={entry.id}
@@ -529,12 +604,6 @@ function App() {
           </div>
         </div>
       </div>
-      <footer className="studio-bottom-bar">
-        <span className="fr-state" data-state={running ? "running" : status}>
-          <span className="fr-state-dot" aria-hidden="true" />
-          {running ? "Running" : watching ? "Watching" : status === "stopped" ? "Stopped" : "Idle"}
-        </span>
-      </footer>
     </form>
   );
 }

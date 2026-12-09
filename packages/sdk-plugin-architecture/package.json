@@ -66,5 +66,13 @@
     "title": "Architecture",
     "kind": "module",
     "entry": "./dist/ui.js"
-  }
+  },
+  "tailorUiTabs": [
+    {
+      "id": "data-flow",
+      "title": "Data flow",
+      "kind": "module",
+      "entry": "./dist/data-flow-ui.js"
+    }
+  ]
 }

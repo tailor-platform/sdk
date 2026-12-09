@@ -1,7 +1,3 @@
-import { analyzeInChildProcess } from "./fresh-analysis";
-import { createArchitectureUiHandler } from "./ui-handler";
+import { studioHandlers } from "./studio-ui";
 
-export default createArchitectureUiHandler({
-  analyzeOnStart: true,
-  analyze: (signal) => analyzeInChildProcess(signal ? { signal } : {}),
-});
+export default studioHandlers.architecture;

@@ -14,7 +14,11 @@ function blockPattern(id: string): RegExp {
 
 /** Settings the host passes to the viewer. */
 export interface ViewerOptions {
-  /** URL of the ERD viewer that a TailorDB type links to; without it, types have no ERD link. */
+  /** Show the data flow of one table at a time instead of the overview. */
+  view?: "dataFlow";
+  /** URL of the Data flow tab that overview cards link to; without it, cards are not links. */
+  dataFlowHref?: string;
+  /** URL of the ERD tab that a table links to; without it, tables have no ERD link. */
   erdHref?: string;
 }
 
