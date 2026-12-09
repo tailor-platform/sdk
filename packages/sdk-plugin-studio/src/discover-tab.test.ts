@@ -84,7 +84,7 @@ describe("discoverTab", () => {
     await expect(discoverTab(SPEC, project)).rejects.toThrow(/default export/);
   });
 
-  test("offers the Architecture tab after the ERD tab, installed with its own package", () => {
+  test("offers Seed, ERD and Architecture tabs from their own packages", () => {
     expect(DEFAULT_TABS).toEqual([
       { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
       {
@@ -92,6 +92,7 @@ describe("discoverTab", () => {
         title: "Architecture",
         packageName: "@tailor-platform/sdk-plugin-architecture",
       },
+      { id: "seed", title: "Seed", packageName: "@tailor-platform/sdk-plugin-seed" },
     ]);
   });
 });

@@ -165,6 +165,8 @@ Restore with the same `--namespace` or table names the dump was taken with: `--t
 
 ## Editing seed data in the browser
 
+The same editor is available as the **Seed** tab in `tailor studio` when `@tailor-platform/sdk-plugin-studio` is installed. Its Dataset selector opens base data alone or layers a dataset or configured combination on top of it. Saved edits return to their source files; switching datasets asks you to discard unsaved changes.
+
 `tailor seed studio` opens the seed data in a local web UI ([lines-db](https://github.com/toiroakr/lines-db) studio), so rows can be browsed, edited, added, and deleted in a grid or a row form instead of by hand in the JSONL files. It serves the data directory under the seedPlugin `distPath` at `http://127.0.0.1:4848` until you stop it with Ctrl+C. Pass a directory to open that directory instead; a dataset directory such as `seed/data/cogs` is checked against the schema files of the directory above it.
 
 ```bash

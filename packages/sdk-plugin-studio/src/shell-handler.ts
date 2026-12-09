@@ -12,10 +12,10 @@ export interface UiHandlerContext {
   onSelectionChange: (listener: () => void) => () => void;
 }
 
-export type UiHandler = (
+export type UiHandler = ((
   request: Request,
   context: UiHandlerContext,
-) => Response | Promise<Response>;
+) => Response | Promise<Response>) & { close?: () => void | Promise<void> };
 
 export type Tab =
   | { id: string; title: string; state: "mounted"; handler: UiHandler }
