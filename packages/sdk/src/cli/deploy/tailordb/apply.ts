@@ -57,12 +57,9 @@ import {
   isMigrationOutcomeUnknown,
   isMigrationPartiallyApplied,
   isMigrationRunEnded,
-  isMigrationStartRefused,
   isRollbackSkippedWithRecord,
   removeRunResources,
   resolveMigrationMachineUsers,
-  rolledBackError,
-  rollbackSkippedError,
   updateMigrationLabel,
   type MigrationContext,
   type MigrationMachineUsers,
@@ -82,8 +79,6 @@ import {
   generateMigrationPhaseManifest,
   type GqlPermissionUndo,
   restoreMigrationRestrictions,
-  getPreMigrationTargetTableNames,
-  gqlPermissionUndoFromSnapshots,
   type MigrationSnapshotCache,
   namespacedTableKey,
   type MigrationPhaseSettings,
@@ -91,7 +86,6 @@ import {
   ROLLBACK_LEFTOVER_RECOVERY,
   RESTRICTION_EFFECT,
   resolveMigrationSnapshotSettings,
-  rollbackSingleMigrationAfterFailure,
   warnTablesLeftRestricted,
   type MigrationRestrictionState,
   type RestrictedTables,
@@ -113,6 +107,7 @@ import {
   applyChangesBeforeMigrations,
   optionalToRequiredSuggestion,
 } from "./migration-preparation";
+import { rollbackMigration } from "./migration-rollback";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
@@ -137,7 +132,7 @@ import {
   type TailorDBChangeSet,
   type TailorDBPlanResult,
 } from "./plan";
-import type { MigrationRunKind, PendingMigration } from "#/cli/tailordb/migrate/types";
+import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { ApplyPhase } from "../types";
 
 /**
@@ -448,64 +443,6 @@ async function reapplyPrePhaseAfterPostPhaseFailure(
         (error instanceof Error ? error.message : String(error)),
     );
     logger.log("The original migration error is reported below.");
-  }
-}
-
-type RecordState = "cleared" | "in-progress" | "unknown";
-
-/**
- * Read whether the migration's record is gone with its checkpoint still the one before it, or
- * remains with that checkpoint. A record of another migration, a checkpoint that moved on, or a
- * state that cannot be read means a concurrent deploy may own the schema, so nothing is assumed.
- * @param client - Operator client instance
- * @param workspaceId - Workspace ID
- * @param migration - Migration whose record was being cleared
- * @returns What the remote state confirms about the record
- */
-async function readRecordState(
-  client: OperatorClient,
-  workspaceId: string,
-  migration: PendingMigration,
-): Promise<RecordState> {
-  try {
-    const state = await fetchRemoteMigrationState(
-      client,
-      resourceTrn(workspaceId, "tailordb", migration.namespace),
-    );
-    if (state.inProgressInvalid) return "unknown";
-    const checkpoint = state.number ?? (migration.number === 1 ? 0 : null);
-    if (checkpoint !== migration.number - 1) return "unknown";
-    if (state.inProgress === null) return "cleared";
-    return state.inProgress.number === migration.number ? "in-progress" : "unknown";
-  } catch {
-    return "unknown";
-  }
-}
-
-async function clearRolledBackRecord(
-  client: OperatorClient,
-  workspaceId: string,
-  migration: PendingMigration,
-  kind: MigrationRunKind,
-): Promise<RecordState> {
-  const { namespace } = migration;
-  try {
-    await clearMigrationInProgress(client, workspaceId, namespace);
-    return "cleared";
-  } catch (error) {
-    const state = await readRecordState(client, workspaceId, migration);
-    if (state === "cleared") return state;
-    logger.warn(
-      `Could not clear the in-progress record of migration ${namespace}/${formatMigrationNumber(migration.number)}: ` +
-        (error instanceof Error ? error.message : String(error)),
-    );
-    logger.log(
-      "Its schema is left as it is, the migration stays in progress, and its tables stay in maintenance mode; " +
-        (kind === "main"
-          ? "settle it with 'tailor tailordb migration resolve'."
-          : "deploy again to resume it."),
-    );
-    return state;
   }
 }
 
@@ -1169,160 +1106,6 @@ async function runPostMigrationPhase(
     }
     throw failure;
   }
-}
-
-/**
- * Roll a failed migration's schema back. A migration that asked to be rolled back, or whose `main`
- * run is recorded, clears its in-progress record first, because a record that survives a rollback
- * describes a schema the namespace no longer has.
- * @param flow - Migration flow
- * @param attempt - Attempt that failed
- * @param restoration - What the tables return to, updated in place
- * @param runLog - Receives what the rollback could not revert
- * @param error - The failure that triggered the rollback
- * @param recordMayExist - Whether the migration may still be recorded as in progress; a failure that
- * settled the record itself, such as a Pre-phase schema error, leaves nothing to clear
- * @returns The error to raise in place of the failure
- */
-async function rollbackMigration(
-  flow: MigrationFlow,
-  attempt: MigrationAttempt,
-  restoration: RestorationState,
-  runLog: MigrationRunLog,
-  error: unknown,
-  recordMayExist: boolean,
-): Promise<unknown> {
-  const { client, migrationContext, phaseSettings } = flow;
-  const {
-    migration,
-    finalMigration,
-    rollsBackOnFailure,
-    runsMain,
-    resumesPrePhase,
-    gqlPermissionUndo,
-  } = attempt;
-  const { workspaceId } = migrationContext;
-  const kind = runsMain ? "main" : "steps";
-  const clearsRecord = (rollsBackOnFailure || runsMain) && recordMayExist;
-  const record = clearsRecord
-    ? await clearRolledBackRecord(client, workspaceId, migration, kind)
-    : "cleared";
-  if (record !== "cleared") {
-    runLog.partial.set(migration.namespace, migration);
-    return rollbackSkippedError(
-      migration,
-      error,
-      phaseSettings.restricted,
-      { confirmed: record === "in-progress", kind },
-      deployCommandContext(migrationContext),
-    );
-  }
-  const attemptedTables = new Set(attempt.attemptedTables);
-  for (const tableName of readRollbackScope(
-    flow.tracking.migrationSnapshots,
-    migration,
-    finalMigration,
-    gqlPermissionUndo,
-    resumesPrePhase,
-  )) {
-    attemptedTables.add(tableName);
-  }
-  runLog.unrolledBack.push({
-    migration,
-    ...(await rollbackSingleMigrationAfterFailure(
-      client,
-      migration,
-      workspaceId,
-      phaseSettings,
-      attemptedTables,
-      gqlPermissionUndo,
-    )),
-  });
-  if (rollsBackOnFailure || clearsRecord) {
-    await removeRunResources(client, workspaceId, migration.namespace, migration.number);
-  }
-  if (isMigrationStartRefused(error)) return error;
-  if (resumesPrePhase) settleRolledBackRestorationSettings(flow, migration, restoration);
-  return rollsBackOnFailure ? rolledBackError(migration, error) : error;
-}
-
-/**
- * Read what the rollback has to undo beyond what this attempt recorded: the GraphQL permission each
- * table had at the prior checkpoint, and for a resumed migration also the tables an earlier deploy's
- * Pre-phase wrote. A resumed migration's snapshot-derived permissions replace this deploy's undo
- * records, because a forced update after an SDK upgrade, or a write over a permission the earlier
- * Pre-phase already set, records the permission that Pre-phase installed as the one to restore. A
- * failure to read the prior checkpoint is logged, so the rollback of this deploy's own writes and
- * the original error go ahead.
- * @param migrationSnapshots - Migration snapshots of this apply
- * @param migration - The migration being rolled back
- * @param finalMigration - The last pending migration of the namespace
- * @param gqlPermissionUndo - Undo records of this attempt, updated in place
- * @param resumed - Whether an earlier deploy may have applied the migration's Pre-phase
- * @returns The tables to roll back besides those this deploy wrote
- */
-function readRollbackScope(
-  migrationSnapshots: MigrationSnapshotCache,
-  migration: PendingMigration,
-  finalMigration: PendingMigration,
-  gqlPermissionUndo: GqlPermissionUndo,
-  resumed: boolean,
-): ReadonlySet<string> {
-  try {
-    const tables = resumed
-      ? getPreMigrationTargetTableNames(migrationSnapshots, migration)
-      : new Set<string>();
-    const recordedTables = resumed ? new Set(gqlPermissionUndo.keys()) : undefined;
-    for (const [tableName, undo] of gqlPermissionUndoFromSnapshots(
-      migrationSnapshots,
-      migration,
-      finalMigration,
-      recordedTables,
-    )) {
-      if (resumed || !gqlPermissionUndo.has(tableName)) gqlPermissionUndo.set(tableName, undo);
-    }
-    return tables;
-  } catch (error) {
-    logger.warn(
-      `Could not read migration ${migration.namespace}/${formatMigrationNumber(migration.number)} or its prior checkpoint: ` +
-        (error instanceof Error ? error.message : String(error)),
-    );
-    logger.log("Only what this deploy wrote is rolled back.");
-    return new Set();
-  }
-}
-
-/**
- * Point the settings a rolled-back migration's tables are restored to at the schema they
- * returned to. The settings captured at the start of a deploy that resumes a migration, or runs
- * again one whose Pre-phase an earlier deploy left without recording it, are the restrictions that
- * deploy applied, which would stay in place after the rollback, also on a table the rollback deleted.
- * @param flow - Migration flow
- * @param migration - The migration that was rolled back
- * @param restoration - What the tables return to, updated in place
- */
-function settleRolledBackRestorationSettings(
-  flow: MigrationFlow,
-  migration: PendingMigration,
-  restoration: RestorationState,
-): void {
-  const input = flow.migrationContext.tailorDBInputs.find(
-    (entry) => entry.namespace === migration.namespace,
-  );
-  const committedSnapshot = restoration.snapshots.get(migration.namespace);
-  if (!input || !committedSnapshot) return;
-  const settings = resolveMigrationSnapshotSettings(
-    committedSnapshot,
-    input,
-    flow.migrationContext.executorUsedTables,
-  );
-  const migrationTables = flow.tracking.migrationSnapshots.load(migration).tables;
-  for (const [tableName, captured] of restoration.settings.get(migration.namespace) ?? []) {
-    if (!committedSnapshot.tables[tableName] && !migrationTables[tableName]) {
-      settings.set(tableName, captured);
-    }
-  }
-  restoration.settings.set(migration.namespace, settings);
 }
 
 async function commitMigration(

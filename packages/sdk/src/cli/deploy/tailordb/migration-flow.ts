@@ -11,7 +11,6 @@ import type {
   ApplyTracking,
   GqlPermissionUndo,
   MigrationPhaseSettings,
-  RollbackLeftovers,
   MigrationRestrictionState,
 } from "./migration-execution";
 import type { MaintenanceTimeline } from "./migration-timing";
@@ -66,6 +65,14 @@ export interface RestorationState {
   /** Checkpoint a namespace must still be at for its next migration to start and its tables to be restored. */
   checkpoints: Map<string, ExpectedMigrationCheckpoint>;
   skipped: Set<string>;
+}
+
+/** What a rollback could not revert, by kind. */
+export interface RollbackLeftovers {
+  /** Tables whose schema the rollback could not revert. */
+  tables: string[];
+  /** Tables whose GraphQL permission the rollback could not revert. */
+  permissions: string[];
 }
 
 export interface MigrationRunLog {
