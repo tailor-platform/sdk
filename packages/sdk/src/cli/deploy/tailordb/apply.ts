@@ -14,7 +14,6 @@ import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
 import {
   formatMigrationGenerateHint,
   formatNamespaceMigrationHint,
-  migrationCommandContext,
   type MigrationCommandContext,
 } from "#/cli/tailordb/migrate/hints";
 import {
@@ -96,11 +95,21 @@ import {
   RESTRICTION_EFFECT,
   resolveMigrationSnapshotSettings,
   rollbackSingleMigrationAfterFailure,
-  type RollbackLeftovers,
   warnTablesLeftRestricted,
   type MigrationRestrictionState,
   type RestrictedTables,
 } from "./migration-execution";
+import {
+  deployCommandContext,
+  type MigrationFlowInput,
+  type MigrationFailure,
+  type MigrationFlow,
+  type RestorationState,
+  type MigrationRunLog,
+  type PendingMigrationIndex,
+  type MigrationAttempt,
+  migrationWithEarlierPrePhase,
+} from "./migration-flow";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
@@ -127,14 +136,6 @@ import {
 } from "./plan";
 import type { MigrationRunKind, PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { ApplyPhase } from "../types";
-
-function deployCommandContext(context: TailorDBPlanResult["context"]): MigrationCommandContext {
-  return migrationCommandContext({
-    workspaceId: context.workspaceId,
-    profile: context.migrationRecoveryProfile,
-    configPath: context.config.path,
-  });
-}
 
 /**
  * Reconcile each namespace's migration checkpoint and history ID to
@@ -839,71 +840,10 @@ function completedStepsRequiredFieldSuggestion(migration: PendingMigration): str
   );
 }
 
-interface MigrationApplyInput {
-  client: OperatorClient;
-  changeSet: TailorDBChangeSet;
-  migrationContext: TailorDBPlanResult["context"];
-  phaseSettings: MigrationPhaseSettings;
-  validation: ValidateAndDetectResult;
-  migrationsRequiringScripts: PendingMigration[];
-  migrationCtx: MigrationContext | undefined;
-  tracking: ApplyTracking;
+interface MigrationApplyInput extends MigrationFlowInput {
   /** Set only when a `"deploy"` maintenance mode is held for the caller to release. */
   holdMaintenanceMode: ApplyTailorDBOptions["holdMaintenanceMode"];
 }
-
-interface PendingMigrationIndex {
-  firstByNamespace: Map<string, PendingMigration>;
-  lastByNamespace: Map<string, PendingMigration>;
-  deletedTables: Map<string, Set<string>>;
-  /** `<namespace>/<table>` of every table in some pending migration's snapshot. */
-  snapshotTableKeys: Set<string>;
-}
-
-interface MigrationFlow extends Omit<MigrationApplyInput, "holdMaintenanceMode"> {
-  migratingNamespaces: ReadonlySet<string>;
-  pending: PendingMigrationIndex;
-  /** Schema state before each namespace's first pending migration. */
-  preMigrationSnapshots: Map<string, SchemaSnapshot>;
-  /** Settings captured before this deploy restricted any table. */
-  restrictionState: MigrationRestrictionState;
-  /** Captured settings, with a maintenance mode an earlier deploy recorded released. */
-  settingsBeforeMaintenanceMode: MigrationRestrictionState;
-  timeline: MaintenanceTimeline | undefined;
-}
-
-/** What each migrating namespace's tables return to once the migrations settle. */
-interface RestorationState {
-  snapshots: Map<string, SchemaSnapshot>;
-  settings: MigrationRestrictionState;
-  /** Checkpoint a namespace must still be at for its next migration to start and its tables to be restored. */
-  checkpoints: Map<string, ExpectedMigrationCheckpoint>;
-  skipped: Set<string>;
-}
-
-interface MigrationRunLog {
-  reached: Set<PendingMigration>;
-  partial: Map<string, PendingMigration>;
-  unrolledBack: ({ migration: PendingMigration } & RollbackLeftovers)[];
-  touchedTables: { namespace: string; tables: ReadonlySet<string> }[];
-  recordedNamespaces: Set<string>;
-}
-
-interface MigrationAttempt {
-  migration: PendingMigration;
-  /** The last pending migration of the namespace. */
-  finalMigration: PendingMigration;
-  attemptedTables: Set<string>;
-  inProgress: boolean;
-  /** Whether an earlier deploy may have applied this migration's Pre-phase, recorded or not. */
-  resumesPrePhase: boolean;
-  runsSteps: boolean;
-  runsMain: boolean;
-  rollsBackOnFailure: boolean;
-  gqlPermissionUndo: GqlPermissionUndo;
-}
-
-type MigrationFailure = { error: unknown };
 
 interface MigrationOutcome {
   failure: MigrationFailure | undefined;
@@ -1125,23 +1065,6 @@ function releaseRecordedMaintenanceModes(
     }
   }
   return released;
-}
-
-/**
- * The migration of a namespace whose Pre-phase an earlier deploy may have applied: the one
- * recorded as in progress, or the one an interrupted deploy left without recording it.
- * @param validation - Validation result of this deploy
- * @param namespace - TailorDB namespace
- * @returns The migration's number, or `undefined` when no earlier deploy left one
- */
-function migrationWithEarlierPrePhase(
-  validation: ValidateAndDetectResult,
-  namespace: string,
-): number | undefined {
-  return (
-    validation.inProgressMigrations[namespace]?.number ??
-    validation.interruptedMigrations[namespace]
-  );
 }
 
 function isOutsideMigrations(flow: MigrationFlow, namespaceName: string | undefined): boolean {
