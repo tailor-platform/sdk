@@ -87,6 +87,25 @@ body,
 .lines-db-studio main > header button {
   min-height: 32px;
 }
+.lines-db-studio [role="group"][aria-label="Values shown"] {
+  align-items: center;
+  border: 0;
+}
+.lines-db-studio [role="group"][aria-label="Values shown"]::before {
+  content: attr(aria-label);
+  margin-inline-end: 8px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.lines-db-studio [role="group"][aria-label="Values shown"] > button {
+  border-block: 1px solid var(--border);
+}
+.lines-db-studio [role="group"][aria-label="Values shown"] > button:first-child {
+  border-inline-start: 1px solid var(--border);
+}
+.lines-db-studio [role="group"][aria-label="Values shown"] > button:last-child {
+  border-inline-end: 1px solid var(--border);
+}
 .lines-db-studio input {
   font-family: var(--studio-font-sans);
 }
