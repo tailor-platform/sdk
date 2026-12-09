@@ -159,17 +159,17 @@ function SeedFrame() {
                   <StudioTableTitle className="studio-mono" />
                   <StudioRowCount />
                   <span className="seed-spacer" />
+                  <StudioViewSwitch visibility="always" />
                   <StudioSchemaButton />
-                  <StudioReloadButton />
                 </header>
                 <div className="seed-body">
                   <div className="seed-content">
                     <div className="seed-toolbar" role="group" aria-label="Row controls">
                       <StudioRowFilter className="seed-row-filter" />
-                      <StudioAddRowButton />
+                      <StudioReloadButton />
                       <StudioDeleteSelectedButton />
                       <span className="seed-spacer" />
-                      <StudioViewSwitch />
+                      <StudioAddRowButton />
                       <StudioRowFormToggle />
                     </div>
                     <StudioNotifications className="seed-notifications" />
