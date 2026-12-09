@@ -1,5 +1,4 @@
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { loadPlatformClientConfig } from "#/cli/platform/context";
+import { aroundEach, describe, expect, test } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
@@ -10,23 +9,18 @@ import {
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
 import { listWorkspacesWith, listWorkspacesWithExpiry } from "./list";
 
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadPlatformClientConfig: vi.fn(),
-}));
-
 describe("listWorkspaces", () => {
   test("uses the selected profile for authentication and Platform selection", async () => {
-    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
-    const platformConfig = { platformUrl: "https://api.staging.tailor.tech" };
+    const platformConfig = { consoleUrl: "https://console.staging.tailor.tech" };
+    platformLoginForTest({
+      profiles: { staging: { workspaceId: testWorkspaceId, ...platformConfig } },
+    });
     const client = mockOperatorClient({
       listWorkspaces: { workspaces: [], nextPageToken: "" },
     });
     const deps = fakeCliDeps({ client });
-    vi.mocked(loadPlatformClientConfig).mockResolvedValue(platformConfig);
 
     await expect(listWorkspacesWith(deps, { profile: "staging" })).resolves.toEqual([]);
-    expect(loadPlatformClientConfig).toHaveBeenCalledWith({ profile: "staging" });
     expect(deps.initOperatorClient).toHaveBeenCalledWith(
       testProfileToken("staging"),
       platformConfig,
@@ -47,8 +41,6 @@ describe("listWorkspaces", () => {
 describe("listWorkspacesWithExpiry", () => {
   aroundEach(async (runTest) => {
     platformLoginForTest();
-    vi.clearAllMocks();
-    vi.mocked(loadPlatformClientConfig).mockResolvedValue({});
     await runTest();
   });
 

@@ -10,7 +10,6 @@ import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
 
 const mocks = vi.hoisted(() => ({
-  assertWritable: vi.fn(),
   deployFromCLI: vi.fn(),
   printDeployResult: vi.fn(),
   initTelemetry: vi.fn(),
@@ -20,7 +19,6 @@ vi.mock("#/cli/deploy/deploy", () => ({
   deployFromCLI: mocks.deployFromCLI,
   printDeployResult: mocks.printDeployResult,
 }));
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: mocks.assertWritable }));
 vi.mock("#/cli/telemetry/index", () => ({ initTelemetry: mocks.initTelemetry }));
 
 const deps = fakeCliDeps();

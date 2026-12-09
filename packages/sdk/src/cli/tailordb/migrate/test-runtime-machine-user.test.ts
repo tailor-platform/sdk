@@ -18,11 +18,6 @@ import {
 import { createMigrationTestDependencies } from "./test-runtime";
 import type { MigrationTestOptions } from "./test-types";
 
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadPlatformClientConfig: vi.fn().mockResolvedValue({}),
-}));
-
 interface FixtureOptions {
   auth?: boolean;
   machineUsers?: Record<string, object>;

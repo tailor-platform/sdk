@@ -16,10 +16,6 @@ const openMock = vi.hoisted(() => vi.fn());
 
 vi.mock("open", () => ({ default: openMock }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn().mockResolvedValue(undefined),
-}));
-
 const providerUrl = "https://idp.example.com";
 const discoveryUrl = `${providerUrl}/.well-known/openid-configuration`;
 

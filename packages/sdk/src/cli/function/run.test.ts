@@ -3,7 +3,6 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { assertWritable } from "#/cli/args/readonly-guard";
 import { bundleSettingsOf } from "#/cli/bundler/build-options";
 import {
   awaitFunctionAsyncRun,
@@ -12,9 +11,7 @@ import {
 import { functionCommand } from "#/cli/commands/function/index";
 import { runFunctionCommand } from "#/cli/commands/function/run";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { CLIError } from "#/cli/errors/errors";
 import { executeScriptReportingStart } from "#/cli/function/script-executor";
-import { loadMachineUserName } from "#/cli/platform/context";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -35,11 +32,6 @@ vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadMachineUserName: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock("#/cli/function/script-executor", () => ({
   executeScriptReportingStart: vi.fn(),
 }));
@@ -49,9 +41,6 @@ vi.mock("#/cli/commands/function/function-async-run", () => ({
   awaitFunctionAsyncRun: vi.fn(),
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn().mockResolvedValue(undefined),
-}));
 vi.mock("#/cli/workflow/workflow-run-sweep", () => ({
   sweepBeforeRun: vi.fn(),
 }));
@@ -115,7 +104,6 @@ describe("function run --json", () => {
     vi.mocked(startFunctionRunWatch).mockClear();
     vi.mocked(verifyScriptSchemaSnapshot).mockReset();
     vi.mocked(loadScriptSchemaSnapshot).mockReset().mockReturnValue(null);
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {
@@ -165,12 +153,14 @@ describe("function run --json", () => {
   });
 
   test("uses machine user from profile default when --machine-user flag is absent", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId, machineUser: "profile-bot" } },
+    });
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [scriptPath], { deps });
+    await runCommand(runFunctionCommand, [scriptPath, "--profile", "dev"], { deps });
 
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
       expect.objectContaining({ name: "profile-bot" }),
@@ -179,12 +169,11 @@ describe("function run --json", () => {
   });
 
   test("falls back to first config machine user when profile default is absent", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [scriptPath], { deps });
+    await runCommand(runFunctionCommand, [scriptPath, "--profile", "dev"], { deps });
 
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
       expect.objectContaining({ name: "admin" }),
@@ -342,9 +331,9 @@ describe("function run --json", () => {
 
     test("gives no hint for a read-only profile, which --async refuses", async () => {
       vi.mocked(executeScriptReportingStart).mockResolvedValue(stopped);
-      vi.mocked(assertWritable).mockRejectedValueOnce(
-        CLIError({ code: "PROFILE_READONLY", message: 'Profile "dev" is read-only.' }),
-      );
+      platformLoginForTest({
+        profiles: { dev: { workspaceId: testWorkspaceId, readonly: true } },
+      });
       vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
       using stdout = captureStdout();
       using _stderr = captureStderr();
@@ -781,19 +770,14 @@ describe("function run --json", () => {
   });
 
   test("forwards the --machine-user flag to machine user resolution and uses the resolved name", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("flag-or-profile-bot");
-
     using _stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
     await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "flag-bot"], { deps });
 
-    expect(loadMachineUserName).toHaveBeenCalledWith(
-      expect.objectContaining({ machineUser: "flag-bot", machineUserSource: "option" }),
-    );
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "flag-or-profile-bot" }),
+      expect.objectContaining({ name: "flag-bot" }),
     );
   });
 

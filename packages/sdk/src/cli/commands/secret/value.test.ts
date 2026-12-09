@@ -10,10 +10,6 @@ import { updateSecretCommand } from "./update";
 import { MAX_PIPED_SECRET_KIB, resolveSecretValue } from "./value";
 import type * as LoggerModule from "#/cli/ui/logger";
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 vi.mock("./check-vault-managed", () => ({
   checkVaultManaged: vi.fn().mockResolvedValue({ isManaged: false }),
   releaseVaultOwnership: vi.fn(),

@@ -8,26 +8,21 @@ import { MachineUserSummarySchema } from "@tailor-platform/tailor-proto/auth_res
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { fetchMachineUserToken } from "#/cli/platform/client";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  machineUserTokenRoute,
+  platformHttpForTest,
+  type PlatformHttpRequest,
+} from "#/cli/test-helpers/platform-http";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault, writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
 import { listCommand, listMachineUsersWith, type MachineUserInfo } from "./list";
 import { getMachineUserTokenWith } from "./token";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  fetchMachineUserToken: vi.fn(async () => ({
-    access_token: "machine-token",
-    token_type: "Bearer",
-    expires_in: 3600,
-  })),
-}));
 
 type DeployedMachineUsers = Record<string, Array<{ name: string; createdAt: string }>>;
 
@@ -89,15 +84,27 @@ function workspaceClient(deployed: DeployedMachineUsers = DEPLOYED) {
 const qualifiedNames = (users: MachineUserInfo[]) =>
   users.map(({ authNamespace, name }) => `${authNamespace}/${name}`);
 
+const tokenRequests = (requests: PlatformHttpRequest[]) =>
+  requests.map(({ url, body }) => {
+    const form = new URLSearchParams(body);
+    return {
+      url: url.href,
+      clientId: form.get("client_id"),
+      clientSecret: form.get("client_secret"),
+    };
+  });
+
 describe("machineuser with a workspace config", () => {
   let dir: string;
   let configPath: string;
   let deps: FakeCliDeps;
+  let httpRequests: PlatformHttpRequest[];
 
   beforeEach(() => {
     dir = tempDirForTest(".workspace-machineuser-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     platformLoginForTest({ workspaceId: testWorkspaceId });
+    httpRequests = platformHttpForTest(machineUserTokenRoute("machine-token"));
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
     silenceLogger("log", "info", "success", "debug");
@@ -172,21 +179,25 @@ describe("machineuser with a workspace config", () => {
         accessToken: "machine-token",
       });
 
-      expect(fetchMachineUserToken).toHaveBeenCalledWith(
-        "https://shop.example",
-        "corp-auth-seeder",
-        "secret",
-      );
+      expect(tokenRequests(httpRequests)).toEqual([
+        {
+          url: "https://shop.example/oauth2/token",
+          clientId: "corp-auth-seeder",
+          clientSecret: "secret",
+        },
+      ]);
     });
 
     test("takes a machine user qualified by its Auth service", async () => {
       await getMachineUserTokenWith(deps, { configPath, name: "partner-auth/admin" });
 
-      expect(fetchMachineUserToken).toHaveBeenCalledWith(
-        "https://partner.example",
-        "partner-auth-admin",
-        "secret",
-      );
+      expect(tokenRequests(httpRequests)).toEqual([
+        {
+          url: "https://partner.example/oauth2/token",
+          clientId: "partner-auth-admin",
+          clientSecret: "secret",
+        },
+      ]);
     });
 
     test("rejects a machine user name that several Auth services define", async () => {
@@ -195,7 +206,7 @@ describe("machineuser with a workspace config", () => {
       ).rejects.toMatchObject({
         code: "MACHINE_USER_AMBIGUOUS",
       });
-      expect(fetchMachineUserToken).not.toHaveBeenCalled();
+      expect(httpRequests).toEqual([]);
     });
 
     test("stops when no application uses the Auth service of the machine user", async () => {
@@ -222,7 +233,7 @@ ${brandedDefault(
         code: "MACHINE_USER_TOKEN_APP_NOT_FOUND",
         context: { applications: ["shop"] },
       });
-      expect(fetchMachineUserToken).not.toHaveBeenCalled();
+      expect(httpRequests).toEqual([]);
     });
   });
 });

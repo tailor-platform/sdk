@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOAuth2Client } from "#/cli/platform/client";
 import {
   loadAccessToken,
   readPlatformConfig,
@@ -14,21 +13,28 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  type PlatformHttpRequest,
+  platformHttpForTest,
+  platformOAuth2Paths,
+} from "#/cli/test-helpers/platform-http";
 import { logoutCommand } from "./logout";
-
-const revokeMock = vi.hoisted(() => vi.fn());
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOAuth2Client: vi.fn(() => ({
-    revoke: revokeMock,
-  })),
-}));
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 const futureDate = new Date(Date.now() + 3600 * 1000).toISOString();
 
 let configDir: string;
+let revokeStatus: number;
+let platformRequests: PlatformHttpRequest[];
+
+function revokeRequests() {
+  return platformRequests
+    .filter(({ url }) => url.pathname === platformOAuth2Paths.revoke)
+    .map(({ url, body }) => ({
+      origin: url.origin,
+      params: Object.fromEntries(new URLSearchParams(body)),
+    }));
+}
 
 aroundEach(async (runTest) => {
   configDir = tempPlatformConfigDirForTest();
@@ -79,6 +85,10 @@ describe("logout --profile", () => {
     );
     config.current_user = "u@example.com";
     writePlatformConfig(config);
+    revokeStatus = 200;
+    platformRequests = platformHttpForTest({
+      [`POST ${platformOAuth2Paths.revoke}`]: () => new Response(null, { status: revokeStatus }),
+    });
 
     await runTest();
 
@@ -89,18 +99,16 @@ describe("logout --profile", () => {
     const result = await runCommand(logoutCommand, ["--profile", "dev"]);
 
     expect(result.success).toBe(true);
-    expect(initOAuth2Client).toHaveBeenCalledWith({
-      platformUrl: "https://api.dev.tailor.tech",
-      oauth2ClientId: "dev-client",
-    });
-    expect(revokeMock).toHaveBeenCalledWith(
+    expect(revokeRequests()).toEqual([
       {
-        accessToken: "dev-access-token",
-        refreshToken: "dev-refresh-token",
-        expiresAt: Date.parse(futureDate),
+        origin: "https://api.dev.tailor.tech",
+        params: {
+          token: "dev-refresh-token",
+          token_type_hint: "refresh_token",
+          client_id: "dev-client",
+        },
       },
-      "refresh_token",
-    );
+    ]);
     const config = await readPlatformConfig();
     expect(config.current_user).toBe("u@example.com");
     await expect(loadAccessToken()).resolves.toBe("default-access-token");
@@ -144,7 +152,7 @@ describe("logout --profile", () => {
   });
 
   test("reports an unrevoked token that was still deleted under JSON output", async () => {
-    revokeMock.mockRejectedValueOnce(new Error("revocation endpoint unavailable"));
+    revokeStatus = 503;
     using _json = jsonMode();
     using stdout = captureStdout();
 
@@ -345,14 +353,15 @@ describe("logout --profile", () => {
     const result = await runCommand(logoutCommand, []);
 
     expect(result.success).toBe(true);
-    expect(revokeMock).toHaveBeenCalledWith(
+    expect(revokeRequests()).toEqual([
       {
-        accessToken: "legacy-access-token",
-        refreshToken: "legacy-refresh-token",
-        expiresAt: Date.parse(futureDate),
+        origin: "https://api.dev.tailor.tech",
+        params: expect.objectContaining({
+          token: "legacy-refresh-token",
+          token_type_hint: "refresh_token",
+        }),
       },
-      "refresh_token",
-    );
+    ]);
     const config = await readPlatformConfig();
     expect(config.current_user).toBeNull();
     expect(config.users["u@example.com"]).toBeUndefined();

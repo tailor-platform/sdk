@@ -23,7 +23,6 @@ const client = mockOperatorClient({
 });
 const deps = fakeCliDeps({ client });
 
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   ...configLoader,

@@ -4,17 +4,18 @@ import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
-import {
-  closeConnectionPool,
-  fetchPlatformMachineUserToken,
-  fetchUserInfo,
-  initOAuth2Client,
-} from "#/cli/platform/client";
+import { closeConnectionPool } from "#/cli/platform/client";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  type PlatformHttpRequest,
+  type PlatformHttpRoute,
+  platformHttpForTest,
+  platformOAuth2Paths,
+} from "#/cli/test-helpers/platform-http";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { logger } from "#/cli/ui/logger";
 import { loginCommand } from "./login";
@@ -28,8 +29,6 @@ function failureText(result: FailureTextResult): string {
 }
 
 const openMock = vi.hoisted(() => vi.fn());
-const getAuthorizeUriMock = vi.hoisted(() => vi.fn());
-const getTokenFromCodeRedirectMock = vi.hoisted(() => vi.fn());
 
 vi.mock("open", () => ({
   default: openMock,
@@ -38,21 +37,45 @@ vi.mock("open", () => ({
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   closeConnectionPool: vi.fn(),
-  fetchPlatformMachineUserToken: vi.fn(),
-  fetchUserInfo: vi.fn(),
-  initOAuth2Client: vi.fn(() => ({
-    authorizationCode: {
-      getAuthorizeUri: getAuthorizeUriMock,
-      getTokenFromCodeRedirect: getTokenFromCodeRedirectMock,
-    },
-  })),
 }));
+
+const tokenExpiresAt = "2099-01-01T00:00:00.000Z";
+const tokenLifetimeSeconds = 3600;
+
+type IssuedToken = { access_token: string; refresh_token?: string };
+
+function tokenRoute(token: IssuedToken): Record<string, PlatformHttpRoute> {
+  return {
+    [`POST ${platformOAuth2Paths.token}`]: () =>
+      Response.json({ token_type: "Bearer", expires_in: tokenLifetimeSeconds, ...token }),
+  };
+}
+
+type UserInfo = { sub: string; email: string };
+
+function browserLoginRoutes(userInfo: UserInfo): Record<string, PlatformHttpRoute> {
+  return {
+    ...tokenRoute({ access_token: "browser-token", refresh_token: "browser-refresh-token" }),
+    "GET /auth/platform/userinfo": () => Response.json(userInfo),
+  };
+}
+
+function requestLines(requests: PlatformHttpRequest[]): string[] {
+  return requests.map(({ method, url }) => `${method} ${url.origin}${url.pathname}`);
+}
+
+function formParams(request: PlatformHttpRequest | undefined): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(request?.body));
+}
+
+function callbackPath(authorizeUri: string): string {
+  const state = new URL(authorizeUri).searchParams.get("state") ?? "";
+  return `/callback?code=browser-code&state=${state}`;
+}
 
 type CallbackResponse = { status: number; contentType: string | null; body: string };
 
-async function fetchCallbackResponse(
-  path = "/callback?code=browser-code&state=s",
-): Promise<CallbackResponse> {
+async function fetchCallbackResponse(path: string): Promise<CallbackResponse> {
   const res = await fetch(`http://localhost:8085${path}`, { headers: { connection: "close" } });
   return {
     status: res.status,
@@ -84,15 +107,19 @@ describe("login --profile", () => {
       },
       current_user: null,
     });
-    await runTest();
+    vi.useFakeTimers({
+      now: Date.parse(tokenExpiresAt) - tokenLifetimeSeconds * 1000,
+      toFake: ["Date"],
+    });
+    try {
+      await runTest();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("rejects a profile user mismatch with a profile update command", async () => {
-    vi.mocked(fetchPlatformMachineUserToken).mockResolvedValue({
-      accessToken: "dev-token",
-      refreshToken: "",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
+    const requests = platformHttpForTest(tokenRoute({ access_token: "dev-token" }));
 
     const result = await runCommand(loginCommand, [
       "--profile",
@@ -105,9 +132,14 @@ describe("login --profile", () => {
     ]);
 
     expect(result.success).toBe(false);
-    expect(fetchPlatformMachineUserToken).toHaveBeenCalledWith("machine-client", "secret", {
-      platformUrl: "https://api.dev.tailor.tech",
-    });
+    expect(requestLines(requests)).toEqual([
+      `GET https://api.dev.tailor.tech${platformOAuth2Paths.discovery}`,
+      "POST https://api.dev.tailor.tech/oauth2/platform/token",
+    ]);
+    expect(requests[1]?.headers.get("authorization")).toBe(
+      `Basic ${btoa("machine-client:secret")}`,
+    );
+    expect(formParams(requests[1])).toEqual({ grant_type: "client_credentials" });
     expect(failureText(result)).toContain(
       'Profile "dev" is configured for "u@example.com", but login authenticated "machine-client".',
     );
@@ -120,44 +152,36 @@ describe("login --profile", () => {
     expect(pfConfig.current_user).toBeNull();
     expect(pfConfig.users["https://api.dev.tailor.tech|machine-client"]).toMatchObject({
       storage: "keyring",
-      token_expires_at: "2099-01-01T00:00:00.000Z",
+      token_expires_at: tokenExpiresAt,
     });
     expect(closeConnectionPool).toHaveBeenCalledTimes(1);
   });
 
   test("rejects a browser profile user mismatch with a profile update command", async () => {
     using _argv = tailorArgv(["login", "--profile", "dev", "-e", ".env"]);
-    getAuthorizeUriMock.mockResolvedValue("https://auth.example.test/authorize");
-    getTokenFromCodeRedirectMock.mockResolvedValue({
-      accessToken: "browser-token",
-      refreshToken: "browser-refresh-token",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
-    vi.mocked(fetchUserInfo).mockResolvedValue({
-      sub: "browser@example.com",
-      email: "browser@example.com",
-    });
-    openMock.mockImplementation(async () => {
-      await fetch("http://localhost:8085/callback?code=browser-code&state=browser-state");
+    const requests = platformHttpForTest(
+      browserLoginRoutes({ sub: "browser@example.com", email: "browser@example.com" }),
+    );
+    openMock.mockImplementation(async (authorizeUri: string) => {
+      await fetch(`http://localhost:8085${callbackPath(authorizeUri)}`);
     });
 
     const result = await runCommand(loginCommand, ["--profile", "dev"]);
 
     expect(result.success).toBe(false);
-    expect(initOAuth2Client).toHaveBeenCalledWith({
-      platformUrl: "https://api.dev.tailor.tech",
+    expect(requestLines(requests)).toEqual([
+      `GET https://api.dev.tailor.tech${platformOAuth2Paths.discovery}`,
+      "POST https://api.dev.tailor.tech/oauth2/platform/token",
+      "GET https://api.dev.tailor.tech/auth/platform/userinfo",
+    ]);
+    expect(formParams(requests[1])).toEqual({
+      grant_type: "authorization_code",
+      code: "browser-code",
+      redirect_uri: "http://localhost:8085/callback",
+      code_verifier: expect.any(String),
+      client_id: expect.any(String),
     });
-    expect(getTokenFromCodeRedirectMock).toHaveBeenCalledWith(
-      "http://localhost:8085/callback?code=browser-code&state=browser-state",
-      {
-        redirectUri: "http://localhost:8085/callback",
-        state: expect.any(String),
-        codeVerifier: expect.any(String),
-      },
-    );
-    expect(fetchUserInfo).toHaveBeenCalledWith("browser-token", {
-      platformUrl: "https://api.dev.tailor.tech",
-    });
+    expect(requests[2]?.headers.get("authorization")).toBe("Bearer browser-token");
     expect(failureText(result)).toContain(
       'Profile "dev" is configured for "u@example.com", but login authenticated "browser@example.com".',
     );
@@ -176,25 +200,16 @@ describe("login --profile", () => {
     expect(pfConfig.current_user).toBeNull();
     expect(pfConfig.users["https://api.dev.tailor.tech|browser@example.com"]).toMatchObject({
       storage: "keyring",
-      token_expires_at: "2099-01-01T00:00:00.000Z",
+      token_expires_at: tokenExpiresAt,
     });
     expect(closeConnectionPool).toHaveBeenCalledTimes(1);
   });
 
   test("returns an HTML page telling the user to close the tab after a successful browser login", async () => {
-    getAuthorizeUriMock.mockResolvedValue("https://auth.example.test/authorize");
-    getTokenFromCodeRedirectMock.mockResolvedValue({
-      accessToken: "browser-token",
-      refreshToken: "browser-refresh-token",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
-    vi.mocked(fetchUserInfo).mockResolvedValue({
-      sub: "browser-sub",
-      email: "browser@example.com",
-    });
+    platformHttpForTest(browserLoginRoutes({ sub: "browser-sub", email: "browser@example.com" }));
     let pending: Promise<CallbackResponse> | undefined;
-    openMock.mockImplementation(async () => {
-      pending = fetchCallbackResponse();
+    openMock.mockImplementation(async (authorizeUri: string) => {
+      pending = fetchCallbackResponse(callbackPath(authorizeUri));
       await pending;
     });
 
@@ -223,19 +238,12 @@ describe("login --profile", () => {
       },
       current_user: null,
     });
-    getAuthorizeUriMock.mockResolvedValue("https://auth.example.test/authorize");
-    getTokenFromCodeRedirectMock.mockResolvedValue({
-      accessToken: "browser-token",
-      refreshToken: "browser-refresh-token",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
-    vi.mocked(fetchUserInfo).mockResolvedValue({
-      sub: "browser@example.com",
-      email: "browser@example.com",
-    });
+    platformHttpForTest(
+      browserLoginRoutes({ sub: "browser@example.com", email: "browser@example.com" }),
+    );
     let pending: Promise<CallbackResponse> | undefined;
-    openMock.mockImplementation(async () => {
-      pending = fetchCallbackResponse();
+    openMock.mockImplementation(async (authorizeUri: string) => {
+      pending = fetchCallbackResponse(callbackPath(authorizeUri));
       await pending;
     });
 
@@ -251,7 +259,7 @@ describe("login --profile", () => {
   });
 
   test("shows the message of a CLIError on the failure page and warns when the browser launcher failed", async () => {
-    getAuthorizeUriMock.mockResolvedValue("https://auth.example.test/authorize");
+    platformHttpForTest();
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     let pending: Promise<CallbackResponse> | undefined;
     openMock.mockImplementation(async () => {
@@ -271,11 +279,16 @@ describe("login --profile", () => {
   });
 
   test("does not expose internal error messages on the failure page", async () => {
-    getAuthorizeUriMock.mockResolvedValue("https://auth.example.test/authorize");
-    getTokenFromCodeRedirectMock.mockRejectedValue(new Error("secret-internal-detail"));
+    platformHttpForTest({
+      [`POST ${platformOAuth2Paths.token}`]: () =>
+        Response.json(
+          { error: "invalid_grant", error_description: "secret-internal-detail" },
+          { status: 400 },
+        ),
+    });
     let pending: Promise<CallbackResponse> | undefined;
-    openMock.mockImplementation(async () => {
-      pending = fetchCallbackResponse();
+    openMock.mockImplementation(async (authorizeUri: string) => {
+      pending = fetchCallbackResponse(callbackPath(authorizeUri));
       await pending;
     });
 
@@ -288,7 +301,11 @@ describe("login --profile", () => {
   });
 
   test("fails login when the authorization URL cannot be prepared", async () => {
-    getAuthorizeUriMock.mockRejectedValue(new TypeError("fetch failed"));
+    platformHttpForTest({
+      [`GET ${platformOAuth2Paths.discovery}`]: () => {
+        throw new TypeError("fetch failed");
+      },
+    });
 
     const result = await runCommand(loginCommand, ["--profile", "dev"]);
 
@@ -313,11 +330,7 @@ describe("login --profile", () => {
       },
       current_user: null,
     });
-    vi.mocked(fetchPlatformMachineUserToken).mockResolvedValue({
-      accessToken: "dev-token",
-      refreshToken: "",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
+    platformHttpForTest(tokenRoute({ access_token: "dev-token" }));
 
     const result = await runCommand(loginCommand, [
       "--profile",
@@ -350,11 +363,7 @@ describe("login --profile", () => {
       },
       current_user: null,
     });
-    vi.mocked(fetchPlatformMachineUserToken).mockResolvedValue({
-      accessToken: "dev-token",
-      refreshToken: "",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
+    platformHttpForTest(tokenRoute({ access_token: "dev-token" }));
 
     const result = await runCommand(loginCommand, [
       "--profile=-dev",
@@ -375,11 +384,7 @@ describe("login --profile", () => {
   });
 
   test("uses Windows-compatible recovery command arguments on Windows", async () => {
-    vi.mocked(fetchPlatformMachineUserToken).mockResolvedValue({
-      accessToken: "dev-token",
-      refreshToken: "",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
+    platformHttpForTest(tokenRoute({ access_token: "dev-token" }));
     const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
     Object.defineProperty(process, "platform", { value: "win32" });
 
@@ -419,11 +424,7 @@ describe("login --profile", () => {
       },
       current_user: null,
     });
-    vi.mocked(fetchPlatformMachineUserToken).mockResolvedValue({
-      accessToken: "dev-token",
-      refreshToken: "",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
+    platformHttpForTest(tokenRoute({ access_token: "dev-token" }));
     const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
     Object.defineProperty(process, "platform", { value: "win32" });
 
@@ -455,11 +456,7 @@ describe("login --profile", () => {
   });
 
   test("prints the machine user under JSON output", async () => {
-    vi.mocked(fetchPlatformMachineUserToken).mockResolvedValue({
-      accessToken: "machine-token",
-      refreshToken: "",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
+    platformHttpForTest(tokenRoute({ access_token: "machine-token" }));
     using _json = jsonMode();
     using stdout = captureStdout();
 
@@ -480,6 +477,7 @@ describe("login --profile", () => {
   });
 
   test("names the client secret sources when it cannot prompt for the secret", async () => {
+    const requests = platformHttpForTest();
     using _json = jsonMode();
 
     const result = await runCommand(loginCommand, [
@@ -493,22 +491,13 @@ describe("login --profile", () => {
     const suggestion = getErrorDiagnostics(result.error as Error).suggestion;
     expect(suggestion).toContain("TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET");
     expect(suggestion).toContain("--client-secret");
-    expect(fetchPlatformMachineUserToken).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
   });
 
   test("prints the browser user under JSON output", async () => {
-    getAuthorizeUriMock.mockResolvedValue("https://auth.example.test/authorize");
-    getTokenFromCodeRedirectMock.mockResolvedValue({
-      accessToken: "browser-token",
-      refreshToken: "browser-refresh-token",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
-    vi.mocked(fetchUserInfo).mockResolvedValue({
-      sub: "browser-sub",
-      email: "browser@example.com",
-    });
-    openMock.mockImplementation(async () => {
-      await fetch("http://localhost:8085/callback?code=browser-code&state=browser-state");
+    platformHttpForTest(browserLoginRoutes({ sub: "browser-sub", email: "browser@example.com" }));
+    openMock.mockImplementation(async (authorizeUri: string) => {
+      await fetch(`http://localhost:8085${callbackPath(authorizeUri)}`);
     });
     using _json = jsonMode();
     using stdout = captureStdout();
@@ -543,11 +532,7 @@ describe("login --profile", () => {
       },
       current_user: "default@example.com",
     });
-    vi.mocked(fetchPlatformMachineUserToken).mockResolvedValue({
-      accessToken: "dev-token",
-      refreshToken: "",
-      expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-    });
+    platformHttpForTest(tokenRoute({ access_token: "dev-token" }));
 
     const result = await runCommand(loginCommand, [
       "--profile",
@@ -567,7 +552,7 @@ describe("login --profile", () => {
     });
     expect(pfConfig.users["https://api.dev.tailor.tech|machine-client"]).toMatchObject({
       storage: "keyring",
-      token_expires_at: "2099-01-01T00:00:00.000Z",
+      token_expires_at: tokenExpiresAt,
     });
   });
 });

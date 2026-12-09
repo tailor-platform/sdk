@@ -1,27 +1,26 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchPaged } from "#/cli/platform/client";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { webhookCommand } from "./webhook";
-import type * as ClientModule from "#/cli/platform/client";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ClientModule>()),
-  fetchPaged: vi.fn(),
-}));
 
 describe("executor webhook list", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    deps = fakeCliDeps({ client: mockOperatorClient({}) });
-    vi.mocked(fetchPaged).mockResolvedValue([
-      { executorName: "on-webhook", url: "https://example.com/hook", disabled: false },
-    ]);
+    deps = fakeCliDeps({
+      client: mockOperatorClient({
+        listExecutorIncomingWebhooks: {
+          webhooks: [
+            { executorName: "on-webhook", url: "https://example.com/hook", disabled: false },
+          ],
+          nextPageToken: "",
+        },
+      }),
+    });
     await runTest();
   });
 

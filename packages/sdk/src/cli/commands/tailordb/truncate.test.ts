@@ -17,9 +17,6 @@ const client = mockOperatorClient({
 });
 
 // Mock dependencies
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn().mockResolvedValue({

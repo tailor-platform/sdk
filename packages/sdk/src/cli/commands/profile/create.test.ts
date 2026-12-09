@@ -9,28 +9,28 @@ import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { fakeKeyringPasswords } from "#/cli/test-helpers/fake-keyring";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  type PlatformHttpRoute,
+  platformHttpForTest,
+  platformOAuth2Paths,
+} from "#/cli/test-helpers/platform-http";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { createCommand, createProfileWith } from "./create";
-import type * as ClientModule from "#/cli/platform/client";
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 const otherUUID = "abcdef12-3456-4abc-8def-abcdef123456";
 
-const clientMocks = vi.hoisted(() => ({
-  fetchUserInfo: vi.fn(),
-  refreshToken: vi.fn(),
-  fetchAll: vi.fn(),
-}));
+const refreshRoute: Record<string, PlatformHttpRoute> = {
+  [`POST ${platformOAuth2Paths.token}`]: () =>
+    Response.json({
+      token_type: "Bearer",
+      access_token: "new-access-token",
+      refresh_token: "new-refresh-token",
+      expires_in: 3600,
+    }),
+};
 
-vi.mock("#/cli/platform/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof ClientModule>();
-  return {
-    ...actual,
-    fetchUserInfo: clientMocks.fetchUserInfo,
-    fetchAll: clientMocks.fetchAll,
-    initOAuth2Client: () => ({ refreshToken: clientMocks.refreshToken }),
-  };
-});
+const listedWorkspaces = { workspaces: [{ id: validUUID }], nextPageToken: "" };
 
 let configDir: string;
 
@@ -53,17 +53,12 @@ describe("profile create with a migrating legacy email user", () => {
     using _logger = silenceLogger("out", "success");
 
     const pastDate = new Date(Date.now() - 3600 * 1000).toISOString();
-    clientMocks.refreshToken.mockResolvedValue({
-      accessToken: "new-access-token",
-      refreshToken: "new-refresh-token",
-      expiresAt: Date.now() + 3600 * 1000,
+    platformHttpForTest({
+      ...refreshRoute,
+      "GET /auth/platform/userinfo": () =>
+        Response.json({ sub: "platform-user-sub", email: "legacy@example.com" }),
     });
-    clientMocks.fetchUserInfo.mockResolvedValue({
-      sub: "platform-user-sub",
-      email: "legacy@example.com",
-    });
-    const deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: {} }) });
-    clientMocks.fetchAll.mockResolvedValue([{ id: validUUID }]);
+    const deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: listedWorkspaces }) });
 
     writePlatformConfig({
       version: 3,
@@ -108,11 +103,7 @@ describe("profile create while another process updates the config", () => {
 
   test("does not overwrite a profile another process created while the token was refreshed", async () => {
     const deps = fakeCliDeps();
-    clientMocks.refreshToken.mockResolvedValue({
-      accessToken: "new-access-token",
-      refreshToken: "new-refresh-token",
-      expiresAt: Date.now() + 3600 * 1000,
-    });
+    platformHttpForTest(refreshRoute);
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
@@ -152,13 +143,16 @@ describe("profile create while another process updates the config", () => {
 
   test("keeps a profile another process created while the workspaces were listed", async () => {
     using _logger = silenceLogger("out", "success");
-    const deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: {} }) });
     const otherProfile = { user: "platform-user-sub", workspace_id: otherUUID };
-    clientMocks.fetchAll.mockImplementation(async () => {
-      const config = await readPlatformConfig();
-      config.profiles.other = otherProfile;
-      writePlatformConfig(config);
-      return [{ id: validUUID }];
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
+        listWorkspaces: async () => {
+          const config = await readPlatformConfig();
+          config.profiles.other = otherProfile;
+          writePlatformConfig(config);
+          return listedWorkspaces;
+        },
+      }),
     });
     writePlatformConfig({
       version: 3,
@@ -206,8 +200,7 @@ describe("createProfile with the platform taken from the environment", () => {
   beforeEach(() => {
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
-    deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: {} }) });
-    clientMocks.fetchAll.mockResolvedValue([{ id: validUUID }]);
+    deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: listedWorkspaces }) });
   });
 
   afterEach(() => {

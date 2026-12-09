@@ -4,7 +4,7 @@ import {
   ExecutorTargetType,
   ExecutorTriggerType,
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -16,21 +16,6 @@ import {
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { triggerCommand, triggerExecutor, triggerExecutorWith } from "./trigger";
 import type { OperatorClient } from "#/cli/platform/client";
-import type * as ClientModule from "#/cli/platform/client";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ClientModule>()),
-  fetchAll: async <T>(
-    fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>,
-  ): Promise<T[]> => {
-    const [items] = await fn("", 1000);
-    return items;
-  },
-}));
-
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
 
 function createClient() {
   return mockOperatorClient({

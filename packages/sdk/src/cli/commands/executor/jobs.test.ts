@@ -16,7 +16,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, beforeEach, describe, expect, test } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import {
@@ -32,20 +32,9 @@ import {
   watchExecutorJobWith,
 } from "./jobs";
 import type { OperatorClient } from "#/cli/platform/client";
-import type * as ClientModule from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ListExecutorJobAttemptsResponseSchema } from "@tailor-platform/tailor-proto/executor_pb";
 import type { ExecutorJobSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ClientModule>()),
-  fetchAll: async <T>(
-    fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>,
-  ): Promise<T[]> => {
-    const [items] = await fn("", 1000);
-    return items;
-  },
-}));
 
 beforeEach(() => {
   platformLoginForTest({ workspaceId: testWorkspaceId });

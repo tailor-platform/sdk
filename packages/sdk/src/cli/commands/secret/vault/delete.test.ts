@@ -15,10 +15,6 @@ vi.mock("#/cli/ui/prompt", () => ({
   },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 vi.mock("../check-vault-managed", () => ({
   checkVaultManaged: vi.fn().mockResolvedValue({ isManaged: false }),
   releaseVaultOwnership: vi.fn(),

@@ -7,13 +7,8 @@ import {
   type Workspace,
 } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { assertWritable } from "#/cli/args/readonly-guard";
 import { isCLIError } from "#/cli/errors/errors";
-import {
-  loadPlatformClientConfig,
-  loadUserWorkspaceDefaults,
-  readPlatformConfig,
-} from "#/cli/platform/context";
+import { readPlatformConfig } from "#/cli/platform/context";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import {
@@ -24,17 +19,8 @@ import {
 import { prompt } from "#/cli/ui/prompt";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
-import type * as ContextModule from "#/cli/platform/context";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { RunResult } from "@politty/zod";
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof ContextModule>()),
-  loadPlatformClientConfig: vi.fn().mockResolvedValue(undefined),
-  loadUserWorkspaceDefaults: vi.fn().mockResolvedValue({
-    organizationId: "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa",
-  }),
-}));
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -53,15 +39,12 @@ vi.mock("#/cli/ui/prompt", () => ({
   },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 const NOW = new Date("2026-09-07T12:00:00Z");
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
 const FOLDER_A = "33333333-3333-4333-8333-333333333333";
 const FOLDER_B = "44444444-4444-4444-8444-444444444444";
+const DEFAULT_ORG = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa";
 
 let deps: FakeCliDeps;
 
@@ -288,7 +271,7 @@ describe("selectPruneCandidates", () => {
 
 describe("workspace prune command", () => {
   aroundEach(async (runTest) => {
-    platformLoginForTest();
+    platformLoginForTest({ defaults: { organizationId: DEFAULT_ORG } });
     vi.clearAllMocks();
     deps = fakeCliDeps();
     logger.jsonMode = false;
@@ -329,7 +312,6 @@ describe("workspace prune command", () => {
         expect.stringContaining("Every workspace visible to this login"),
       );
       expect(logger.warn).toHaveBeenCalledBefore(client.listWorkspaces);
-      expect(loadUserWorkspaceDefaults).not.toHaveBeenCalled();
       expect(client.deleteWorkspace).toHaveBeenCalledTimes(mode === "--dry-run" ? 0 : 2);
     },
   );
@@ -461,7 +443,6 @@ describe("workspace prune command", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(assertWritable).toHaveBeenCalledWith({ profile: undefined });
     expect(prompt.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         message: expect.stringContaining("2 workspace(s)"),
@@ -652,8 +633,11 @@ describe("workspace prune command", () => {
     ]);
   });
 
-  test("forwards --profile to authentication and the read-only guard", async () => {
-    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
+  test("forwards --profile to authentication", async () => {
+    const platformConfig = { consoleUrl: "https://console.staging.tailor.tech" };
+    platformLoginForTest({
+      profiles: { staging: { workspaceId: testWorkspaceId, ...platformConfig } },
+    });
     stubClient([]);
 
     const result = await runCommand(
@@ -663,9 +647,28 @@ describe("workspace prune command", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(assertWritable).toHaveBeenCalledWith({ profile: "staging" });
-    expect(deps.initOperatorClient.mock.calls[0]?.[0]).toBe(testProfileToken("staging"));
-    expect(loadPlatformClientConfig).toHaveBeenCalledWith({ profile: "staging" });
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(
+      testProfileToken("staging"),
+      platformConfig,
+    );
+  });
+
+  test("refuses a read-only --profile before listing workspaces", async () => {
+    platformLoginForTest({
+      profiles: { staging: { workspaceId: testWorkspaceId, readonly: true } },
+    });
+    const client = stubClient([workspace("e2e-ws-1")]);
+
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--profile", "staging", "--yes"],
+      { deps },
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: "PROFILE_READONLY" });
+    expect(client.listWorkspaces).not.toHaveBeenCalled();
+    expect(client.deleteWorkspace).not.toHaveBeenCalled();
   });
 
   test("removes local profiles that pointed at the deleted workspaces", async () => {
@@ -1169,7 +1172,6 @@ describe("workspace prune command", () => {
       expect(result.error.suggestion).toContain("on the command line");
       expect(result.error.message).not.toContain("user update");
       expect(client.listWorkspaces).not.toHaveBeenCalled();
-      expect(loadUserWorkspaceDefaults).not.toHaveBeenCalled();
     });
 
     test("accepts a folder as the location", async () => {

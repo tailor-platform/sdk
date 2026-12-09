@@ -4,7 +4,6 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { resumeCommand } from "#/cli/commands/workflow/resume";
 import { startCommand } from "#/cli/commands/workflow/start";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { loadMachineUserName } from "#/cli/platform/context";
 import {
   captureStderr,
   captureStdout,
@@ -16,17 +15,11 @@ import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { resolveWorkflow } from "./get";
 import { startWorkflowByName, startWorkflowWith } from "./start";
-import type * as ContextModule from "#/cli/platform/context";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   WorkflowExecutionSchema,
   WorkflowJobExecutionSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof ContextModule>()),
-  loadMachineUserName: vi.fn(),
-}));
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -80,7 +73,6 @@ describe("startWorkflow", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("legacy-user");
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       plugins: [],
@@ -91,6 +83,7 @@ describe("startWorkflow", () => {
 
     client = createClient();
     platformLoginForTest({ workspaceId: testWorkspaceId });
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "legacy-user");
     deps = fakeCliDeps({ client });
 
     vi.mocked(resolveWorkflow).mockImplementation(async (_client, _workspaceId, workflowName) => {
@@ -277,15 +270,13 @@ describe("startWorkflow", () => {
   );
 
   test("uses machine user from profile default when --machine-user flag is absent", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
-
-    await startWorkflowByName(deps, { name: "my-workflow" });
-
-    expect(loadMachineUserName).toHaveBeenCalledWith({
-      machineUser: undefined,
-      machineUserSource: undefined,
-      profile: undefined,
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId, machineUser: "profile-bot" } },
     });
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
+
+    await startWorkflowByName(deps, { name: "my-workflow", profile: "dev" });
+
     expect(client.startWorkflow).toHaveBeenCalledWith(
       expect.objectContaining({
         authInvoker: expect.objectContaining({ machineUserName: "profile-bot" }),
@@ -296,15 +287,15 @@ describe("startWorkflow", () => {
   test("forwards the machineUser option to machine user resolution", async () => {
     await startWorkflowByName(deps, { name: "my-workflow", machineUser: "flag-bot" });
 
-    expect(loadMachineUserName).toHaveBeenCalledWith({
-      machineUser: "flag-bot",
-      machineUserSource: undefined,
-      profile: undefined,
-    });
+    expect(client.startWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authInvoker: expect.objectContaining({ machineUserName: "flag-bot" }),
+      }),
+    );
   });
 
   test("throws when no machine user source is available", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
 
     await expect(startWorkflowByName(deps, { name: "my-workflow" })).rejects.toThrow(
       "Machine user is required",

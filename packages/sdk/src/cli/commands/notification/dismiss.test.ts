@@ -1,15 +1,11 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { assertWritable } from "#/cli/args/readonly-guard";
-import { CLIError } from "#/cli/errors/errors";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
-import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { dismissCommand } from "./dismiss";
-
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 
 const ID = "0d2c0f1e-5c2b-4e3a-9c1d-2f6a7b8c9d0e";
 
@@ -28,21 +24,18 @@ describe("notification dismiss", () => {
     platformLoginForTest();
     vi.clearAllMocks();
     deps = fakeCliDeps();
-    vi.mocked(assertWritable).mockResolvedValue(undefined);
     await runTest();
     vi.unstubAllEnvs();
   });
 
   test("refuses on a read-only profile before calling the platform", async () => {
+    platformLoginForTest({ profiles: { ro: { workspaceId: testWorkspaceId, readonly: true } } });
     const dismiss = mockClient();
-    vi.mocked(assertWritable).mockRejectedValue(
-      CLIError({ code: "PROFILE_READONLY", message: "read-only" }),
-    );
 
     const result = await runCommand(dismissCommand, [ID, "--profile", "ro"], { deps });
 
     expect(result.success).toBe(false);
-    expect(assertWritable).toHaveBeenCalledWith({ profile: "ro" });
+    expect(result.error).toMatchObject({ code: "PROFILE_READONLY" });
     expect(dismiss).not.toHaveBeenCalled();
   });
 

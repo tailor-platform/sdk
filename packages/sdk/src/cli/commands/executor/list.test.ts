@@ -1,19 +1,12 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchPaged } from "#/cli/platform/client";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { listCommand } from "./list";
-import type * as ClientModule from "#/cli/platform/client";
 import type { ExecutorExecutor } from "@tailor-platform/tailor-proto/executor_resource_pb";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ClientModule>()),
-  fetchPaged: vi.fn(),
-}));
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
@@ -23,13 +16,16 @@ const webhookExecutor = {
   triggerConfig: { config: { case: "incomingWebhook", value: {} } },
 } as unknown as ExecutorExecutor;
 
+function executorsClient(executors: ExecutorExecutor[]) {
+  return mockOperatorClient({ listExecutorExecutors: { executors, nextPageToken: "" } });
+}
+
 describe("executor list", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
     platformLoginForTest({ profiles: { dev: { workspaceId }, dev$1: { workspaceId } } });
-    deps = fakeCliDeps({ client: mockOperatorClient({}) });
-    vi.mocked(fetchPaged).mockResolvedValue([webhookExecutor]);
+    deps = fakeCliDeps({ client: executorsClient([webhookExecutor]) });
     await runTest();
   });
 
@@ -72,7 +68,8 @@ describe("executor list", () => {
       disabled: false,
       triggerConfig: { config: { case: "schedule", value: {} } },
     } as unknown as ExecutorExecutor;
-    vi.mocked(fetchPaged).mockResolvedValue([scheduleExecutor, webhookExecutor]);
+    const client = executorsClient([scheduleExecutor, webhookExecutor]);
+    deps.initOperatorClient.mockResolvedValue(client);
     using stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     using info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
 
@@ -81,7 +78,9 @@ describe("executor list", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(fetchPaged).toHaveBeenCalledWith(expect.any(Function), { limit: 2 });
+    expect(client.listExecutorExecutors).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspaceId, pageSize: 2 }),
+    );
     const printed = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
     expect(printed).toContain("nightly");
     expect(printed).not.toContain("on-webhook");

@@ -21,7 +21,6 @@ import { listCommand } from "./list";
 import { repairCommand } from "./repair";
 import { statusCommand } from "./status";
 
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("#/cli/ui/prompt", () => ({ prompt: { confirm: vi.fn() } }));
 
 beforeEach(() => {

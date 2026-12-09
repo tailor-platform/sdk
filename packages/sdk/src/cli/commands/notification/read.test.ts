@@ -6,7 +6,6 @@ import {
   NotificationSeverity,
 } from "@tailor-platform/tailor-proto/notification_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { loadConsoleBaseUrl } from "#/cli/platform/context";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
@@ -20,11 +19,6 @@ import { readCommand } from "./read";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { NotificationSchema } from "@tailor-platform/tailor-proto/notification_resource_pb";
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadConsoleBaseUrl: vi.fn(),
-}));
 
 const ID_A = "0d2c0f1e-5c2b-4e3a-9c1d-2f6a7b8c9d0e";
 const ID_B = "1d2c0f1e-5c2b-4e3a-9c1d-2f6a7b8c9d0e";
@@ -43,6 +37,16 @@ function notification(id: string, title = "Scheduled maintenance") {
     scopeRefs: [],
     arrivedAt: timestampFromDate(arrivedAt),
   } satisfies MessageInitShape<typeof NotificationSchema>;
+}
+
+function notificationWithPathAction() {
+  return {
+    ...notification(ID_A),
+    actions: [
+      { label: "Open workspace", url: "/workspaces/6739b373/settings" },
+      { label: "Status page", url: "https://status.example.com/" },
+    ],
+  };
 }
 
 function mockClient<K extends keyof OperatorClient = never>(overrides?: OperatorClientMocks<K>) {
@@ -75,10 +79,13 @@ function captureStdout() {
 
 describe("notification read", () => {
   aroundEach(async (runTest) => {
-    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
+    platformLoginForTest({
+      profiles: {
+        staging: { workspaceId: testWorkspaceId, consoleUrl: "https://console.example.test" },
+      },
+    });
     vi.clearAllMocks();
     deps = fakeCliDeps();
-    vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.example.test");
     await runTest();
     vi.unstubAllEnvs();
   });
@@ -145,40 +152,39 @@ describe("notification read", () => {
   });
 
   test("resolves a same-origin path action against the Console of the active profile", async () => {
-    mockClient({
-      getMyNotification: {
-        notification: {
-          ...notification(ID_A),
-          actions: [
-            { label: "Open workspace", url: "/workspaces/6739b373/settings" },
-            { label: "Status page", url: "https://status.example.com/" },
-          ],
-        },
-      },
-    });
+    mockClient({ getMyNotification: { notification: notificationWithPathAction() } });
     using stdout = captureStdout();
 
     const result = await runCommand(readCommand, [ID_A, "--profile", "staging"], { deps });
 
     expect(result.success).toBe(true);
-    expect(loadConsoleBaseUrl).toHaveBeenCalledWith({
-      profile: "staging",
-      allowMissingProfile: true,
-    });
     expect(stdout.text()).toContain(
       "Open workspace: https://console.example.test/workspaces/6739b373/settings",
     );
     expect(stdout.text()).toContain("Status page: https://status.example.com/");
   });
 
+  test("resolves a same-origin path action against the default Console when the profile is missing", async () => {
+    platformLoginForTest({ envToken: "env-token" });
+    mockClient({ getMyNotification: { notification: notificationWithPathAction() } });
+    using stdout = captureStdout();
+
+    const result = await runCommand(readCommand, [ID_A, "--profile", "missing"], { deps });
+
+    expect(result.success).toBe(true);
+    expect(stdout.text()).toContain(
+      "Open workspace: https://console.tailor.tech/workspaces/6739b373/settings",
+    );
+  });
+
   test("does not look up the Console when every action is already absolute", async () => {
+    vi.stubEnv("TAILOR_PLATFORM_CONSOLE_URL", "not a url");
     mockClient();
     using _stdout = captureStdout();
 
     const result = await runCommand(readCommand, [ID_A], { deps });
 
     expect(result.success).toBe(true);
-    expect(loadConsoleBaseUrl).not.toHaveBeenCalled();
   });
 
   test("still prints what it fetched, with accurate marks, when a later mark-read batch fails", async () => {

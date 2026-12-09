@@ -32,17 +32,6 @@ vi.mock(import("./secrets-state"), async (importOriginal) => {
   };
 });
 
-vi.mock(import("#/cli/platform/client"), async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    fetchAll: async <T>(fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>) => {
-      const [items] = await fn("", 100);
-      return items;
-    },
-  };
-});
-
 vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));

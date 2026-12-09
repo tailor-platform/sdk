@@ -28,10 +28,6 @@ vi.mock("#/cli/ui/prompt", () => ({
   },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 const otherWorkspaceId = "87654321-4321-4cba-8fed-210987654321";
 

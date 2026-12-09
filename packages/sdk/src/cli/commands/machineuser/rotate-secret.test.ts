@@ -19,10 +19,6 @@ vi.mock("#/cli/ui/prompt", () => ({
   prompt: { text: vi.fn() },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 let deps: FakeCliDeps;
 
 function mockContextClient() {

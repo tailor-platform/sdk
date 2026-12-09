@@ -14,10 +14,6 @@ import { deleteCommand, deleteFolder } from "./delete";
 import type { OperatorClient } from "#/cli/platform/client";
 import type * as LoggerModule from "#/cli/ui/logger";
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
     confirm: vi.fn(),

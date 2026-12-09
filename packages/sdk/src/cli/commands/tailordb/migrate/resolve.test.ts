@@ -36,10 +36,6 @@ vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: { confirm: vi.fn() },
 }));

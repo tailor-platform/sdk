@@ -18,10 +18,6 @@ vi.mock("#/cli/ui/prompt", () => ({
   prompt: { text: vi.fn() },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 function builtinIdPConfig(namespaceName: string, name: string, clientId = "client-id") {
   return {
     name: `${namespaceName}-${name}`,

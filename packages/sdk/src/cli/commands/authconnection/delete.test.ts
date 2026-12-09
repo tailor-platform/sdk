@@ -15,10 +15,6 @@ vi.mock("#/cli/ui/prompt", () => ({
   },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 function mockContextClient() {
   const client = mockOperatorClient({ deleteAuthConnection: {} });
   platformLoginForTest({ workspaceId: testWorkspaceId });

@@ -17,7 +17,6 @@ import type * as TestRuntime from "#/cli/tailordb/migrate/test-runtime";
 
 const mocks = vi.hoisted(() => ({ dependencies: undefined as unknown }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 vi.mock("#/cli/tailordb/migrate/test-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof TestRuntime>()),
   createMigrationTestDependencies: () => mocks.dependencies,

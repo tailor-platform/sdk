@@ -1,9 +1,9 @@
 import { runCommand } from "@politty/zod";
 import open from "open";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { openAuthConnectionCommand } from "./open";
 import type { ChildProcess } from "node:child_process";
 
@@ -11,15 +11,9 @@ vi.mock("open", () => ({
   default: vi.fn(),
 }));
 
-vi.mock("#/cli/platform/context", () => ({
-  loadConsoleBaseUrl: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
-
 describe("authconnection open --json", () => {
   aroundEach(async (runTest) => {
-    vi.mocked(loadWorkspaceId).mockResolvedValue("12345678-1234-4abc-8def-123456789012");
-    vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.tailor.tech");
+    platformLoginForTest({ workspaceId: "12345678-1234-4abc-8def-123456789012" });
     vi.mocked(open).mockResolvedValue({} as ChildProcess);
 
     await runTest();
@@ -50,19 +44,21 @@ describe("authconnection open --json", () => {
   });
 
   test("allows a missing profile when the workspace ID is overridden", async () => {
-    using _stdout = captureStdout();
+    using stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    using _json = jsonMode();
 
-    await runCommand(openAuthConnectionCommand, [
+    const result = await runCommand(openAuthConnectionCommand, [
       "--profile",
       "missing",
       "--workspace-id",
       "12345678-1234-4abc-8def-123456789012",
     ]);
 
-    expect(loadConsoleBaseUrl).toHaveBeenCalledWith({
-      profile: "missing",
-      allowMissingProfile: true,
+    expect(result.success).toBe(true);
+    expect(JSON.parse(stdout.output)).toMatchObject({
+      consoleUrl:
+        "https://console.tailor.tech/workspaces/12345678-1234-4abc-8def-123456789012/services/auth-connections",
     });
   });
 });

@@ -7,12 +7,6 @@ import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { reclaimWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { pruneCommand } from "./prune";
-import type * as ContextModule from "#/cli/platform/context";
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof ContextModule>()),
-  loadMachineUserName: vi.fn().mockResolvedValue(undefined),
-}));
 
 vi.mock("#/cli/workflow/workflow-run", async (importActual) => ({
   ...(await importActual<object>()),

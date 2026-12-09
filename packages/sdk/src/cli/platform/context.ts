@@ -1012,7 +1012,7 @@ export function registerTokenSecrets(tokens: UserTokens): void {
  * @param loginFailure - Builds the error for credentials the keyring does not hold
  * @returns Access token and optional refresh token
  */
-export async function resolveTokens(
+async function resolveTokens(
   userEntry: PfUser,
   user: string,
   label: string,

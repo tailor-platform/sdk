@@ -5,15 +5,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { executeScript } from "#/cli/function/script-executor";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { machineUserTokenRoute, platformHttpForTest } from "#/cli/test-helpers/platform-http";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { query, queryWith } from "./index";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  fetchMachineUserToken: vi.fn(async () => ({ access_token: "machine-token" })),
-}));
 
 vi.mock("./query-bundler", () => ({
   bundleQueryScript: vi.fn(async () => "bundled"),
@@ -77,6 +73,7 @@ describe("query with a workspace config", () => {
     dir = tempDirForTest(".workspace-query-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
     platformLoginForTest({ workspaceId: testWorkspaceId });
+    platformHttpForTest(machineUserTokenRoute("machine-token"));
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));

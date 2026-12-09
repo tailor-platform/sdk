@@ -142,7 +142,6 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
     replace: "±",
   },
 }));
-vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
 
 // Removal desires no static website, so it plans no custom domain change.
 const DELETE_LISTS_REMOVAL_NEVER_PLANS = new Set([
