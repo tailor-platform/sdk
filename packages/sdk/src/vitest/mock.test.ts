@@ -35,10 +35,12 @@ describe("mock", () => {
       });
       await client.connect();
       await client.queryObject("SELECT * FROM users WHERE id = $1", ["1"]);
+      await client.queryObject("SELECT 1");
       await client.end();
 
       expect(db.executedQueries).toEqual([
         { query: "SELECT * FROM users WHERE id = $1", params: ["1"] },
+        { query: "SELECT 1", params: [] },
       ]);
       expect(db.createdClients).toMatchObject([{ namespace: "test", ended: true }]);
     });
