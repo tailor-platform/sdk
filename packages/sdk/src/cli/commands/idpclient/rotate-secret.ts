@@ -10,6 +10,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { isRotationRefused } from "#/cli/platform/rotation";
 import { logger } from "#/cli/ui/logger";
@@ -78,8 +79,11 @@ function idpClientCommand(
   };
 }
 
-async function prepareRotation(options: RotateIdPClientSecretOptions): Promise<RotationTarget> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+async function prepareRotation(
+  deps: CliDeps,
+  options: RotateIdPClientSecretOptions,
+): Promise<RotationTarget> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -217,7 +221,20 @@ async function performRotation(params: PerformRotationParams): Promise<RotatedId
 export async function rotateIdPClientSecret(
   options: RotateIdPClientSecretOptions,
 ): Promise<RotatedIdPClientSecret> {
-  const prepared = await prepareRotation(options);
+  return await rotateIdPClientSecretWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link rotateIdPClientSecret} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - IdP client and workspace to rotate in
+ * @returns The client with its new secret
+ */
+export async function rotateIdPClientSecretWith(
+  deps: CliDeps,
+  options: RotateIdPClientSecretOptions,
+): Promise<RotatedIdPClientSecret> {
+  const prepared = await prepareRotation(deps, options);
   return await performRotation({ ...prepared, printSecretOnVaultFailure: false });
 }
 
@@ -233,7 +250,7 @@ export const rotateSecretCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const prepared = await prepareRotation({
+    const prepared = await prepareRotation(cliDeps(args), {
       name: args.name,
       workspaceId: args["workspace-id"],
       profile: args.profile,

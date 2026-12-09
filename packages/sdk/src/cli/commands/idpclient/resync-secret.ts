@@ -4,6 +4,7 @@ import { deploymentArgs, recoveryContextArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -39,7 +40,20 @@ export interface ResyncedIdPClientSecret {
 export async function resyncIdPClientSecret(
   options: ResyncIdPClientSecretOptions,
 ): Promise<ResyncedIdPClientSecret> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await resyncIdPClientSecretWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link resyncIdPClientSecret} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - IdP client and workspace to resync in
+ * @returns The IdP client whose vault was written
+ */
+export async function resyncIdPClientSecretWith(
+  deps: CliDeps,
+  options: ResyncIdPClientSecretOptions,
+): Promise<ResyncedIdPClientSecret> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -110,7 +124,7 @@ export const resyncSecretCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const resynced = await resyncIdPClientSecret({
+    const resynced = await resyncIdPClientSecretWith(cliDeps(args), {
       name: args.name,
       workspaceId: args["workspace-id"],
       profile: args.profile,

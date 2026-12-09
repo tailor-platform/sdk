@@ -352,7 +352,9 @@ test("adds hook outputs to the JSON deployment result", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   using _json = jsonMode();
   register(() => ({ outputs: { value: 42 } }));
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
     status: "applied",
     applications: [expect.objectContaining({ url: "https://app" })],
     deployedHooks: [{ application: "app", pluginId: "hook", outputs: { value: 42 } }],
@@ -416,7 +418,9 @@ test.each([
     using _logger = silenceLogger("info", "warn", "success", "out", "log");
     using _json = jsonMode(json);
     mocks.target.plugins = registered;
-    await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toEqual({
+    await expect(
+      deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+    ).resolves.toEqual({
       summary: expect.any(Object),
       status: "applied",
       workspaceId: "ws",
@@ -599,7 +603,9 @@ test("fails a JSON deploy on rejected application labels without loading the res
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   using _json = jsonMode();
   rejectApplicationLabels();
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).rejects.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).rejects.toMatchObject({
     code: "DEPLOY_LABEL_LIMIT_EXCEEDED",
   });
   expect(client.getApplication).not.toHaveBeenCalled();
@@ -651,7 +657,9 @@ test("includes how long TailorDB migrations kept tables in maintenance mode in J
     droppedOnAppLabels: [],
   });
 
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
     status: "applied",
     tailordbMaintenance: [maintenance],
   });
@@ -664,7 +672,7 @@ test("includes a static website in JSON when the config has no application", asy
     new ConnectError("application not found", Code.NotFound),
   );
 
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toEqual({
+  await expect(deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {})).resolves.toEqual({
     summary: expect.any(Object),
     status: "applied",
     workspaceId: "ws",
@@ -694,7 +702,9 @@ test("includes AI Gateway URLs and public OAuth clients in JSON", async () => {
     ],
   };
   mocks.target.applications = [{ name: "app", subgraphs: [], authNamespace: "auth", settings: {} }];
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
     applications: [
       expect.objectContaining({
         aiGateways: [{ name: "ai", url: "https://ai" }],
@@ -708,7 +718,7 @@ test.each([
   {
     entry: "tailor deploy --json",
     json: true,
-    run: () => deployFromCLI({ yes: true, noValidate: true }, {}),
+    run: () => deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
   },
   {
     entry: "deploy() in human mode",
@@ -853,7 +863,9 @@ test("runs the onDeployed hooks of a workspace config and reports their outputs 
   using _json = jsonMode();
   useWorkspaceTarget();
   register(() => ({ outputs: { published: true } }));
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
     deployedHooks: [{ pluginId: "hook", outputs: { published: true } }],
   });
 });
@@ -886,7 +898,7 @@ test("reports every application of a workspace config in JSON", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   using _json = jsonMode();
   useWorkspaceTarget();
-  const result = (await deployFromCLI({ yes: true, noValidate: true }, {})) as {
+  const result = (await deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {})) as {
     applications: object[];
   };
   expect(result.applications).toEqual([
@@ -965,7 +977,9 @@ test("reports the sdk-on-app labels the Platform had no room for in the JSON res
       { resourceType: "tailordb.service", name: "shared-db", applications: ["ops", "web"] },
     ],
   });
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
     warnings: [
       {
         type: "onAppLabelsDropped",
@@ -1036,7 +1050,9 @@ test("warns that a workspace with no room for more labels does not record the SD
     domain: "www.example.com",
     message: "transferred",
   });
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toMatchObject({
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
     status: "applied",
     warnings: [
       { type: "skippedSecret", resourceType: "secret.secret", name: "vault/api-key" },

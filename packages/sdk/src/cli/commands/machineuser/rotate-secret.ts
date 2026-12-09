@@ -8,6 +8,7 @@ import { loadConfigForBareName } from "#/cli/config/bare-name-config";
 import { machineUserAuths } from "#/cli/config/config-file";
 import { CLIError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { isRotationRefused } from "#/cli/platform/rotation";
@@ -107,7 +108,20 @@ async function rotateResolvedMachineUserSecret(
 export async function rotateMachineUserSecret(
   options: RotateMachineUserSecretOptions,
 ): Promise<RotatedMachineUserSecret> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await rotateMachineUserSecretWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link rotateMachineUserSecret} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Machine user and workspace to rotate in
+ * @returns The machine user with its new client secret
+ */
+export async function rotateMachineUserSecretWith(
+  deps: CliDeps,
+  options: RotateMachineUserSecretOptions,
+): Promise<RotatedMachineUserSecret> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -131,7 +145,7 @@ export const rotateSecretCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

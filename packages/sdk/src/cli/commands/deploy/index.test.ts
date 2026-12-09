@@ -188,7 +188,7 @@ describe("deployCommand", () => {
   ])("passes a $status result to printDeployResult", async (result) => {
     mocks.deployFromCLI.mockResolvedValueOnce(result);
 
-    await runCommand(deployCommand, []);
+    await runCommand(deployCommand, [], { deps });
 
     expect(mocks.printDeployResult).toHaveBeenCalledExactlyOnceWith(result);
   });
