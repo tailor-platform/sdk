@@ -54,7 +54,7 @@ body,
 }
 .seed-studio {
   display: grid;
-  grid-template-columns: clamp(8rem, 22vw, 15rem) minmax(0, 1fr);
+  grid-template-columns: clamp(8rem, 22vw, 15rem) minmax(0, 1fr) auto;
 }
 .seed-tables,
 .seed-studio-main {
@@ -91,10 +91,13 @@ body,
   padding: 8px 16px;
 }
 .seed-workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   flex: 1;
   min-height: 0;
+}
+.seed-workbench > * {
+  flex: 1;
+  min-width: 0;
 }
 .seed-row-form {
   width: min(22rem, 35vw);
