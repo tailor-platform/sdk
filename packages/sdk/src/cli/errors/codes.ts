@@ -481,6 +481,58 @@ export const cliErrorCodes = {
     description:
       "an HTTP adapter's code, including the modules it imports, imports a Node.js built-in module such as `fs` or `crypto`. `error.context.name` names the adapter and `error.context.specifier` the import.",
   },
+  IDP_CLIENT_AMBIGUOUS: {
+    description:
+      "an IdP client given by name alone to `tailor idpclient rotate-secret` or `tailor idpclient resync-secret` is defined in several IdP services of the config. `error.context.idpClient` holds the name and `error.context.idpNamespaces` the IdP services that define it.",
+  },
+  IDP_CLIENT_INVALID: {
+    description:
+      "an IdP client given to `tailor idpclient rotate-secret` or `tailor idpclient resync-secret` is neither `<name>` nor `<idp>/<name>`. `error.context.idpClient` holds the value.",
+  },
+  IDP_CLIENT_NOT_FOUND: {
+    description:
+      "the IdP client that `tailor idpclient rotate-secret` or `tailor idpclient resync-secret` works on does not exist: none of the config's IdP services defines a client given by name alone, or the Platform reports no client with that name in the IdP service. `error.context.idpClient` holds the client's name.",
+  },
+  IDP_CLIENT_SECRET_ROTATION_CANCELLED: {
+    description:
+      "the name entered at the `tailor idpclient rotate-secret` confirmation did not match the IdP client's name.",
+  },
+  IDP_CLIENT_SECRET_ROTATION_UNCERTAIN: {
+    description:
+      "`tailor idpclient rotate-secret` failed in a way that may still have replaced the IdP client's secret. `error.context.idpNamespace` and `error.context.idpClient` name the client.",
+  },
+  IDP_CLIENT_SECRET_UNSETTLED: {
+    description:
+      "the IdP client's secret kept changing while `tailor idpclient rotate-secret` or `tailor idpclient resync-secret` wrote it to the client's vault, as when another rotation of the same client runs. `error.context.idpNamespace` and `error.context.idpClient` name the client.",
+  },
+  IDP_CLIENT_VAULT_AMBIGUOUS: {
+    description:
+      "the vault that `tailor deploy` creates for the IdP client has the same name as the vault of another IdP client, so `tailor idpclient rotate-secret` or `tailor idpclient resync-secret` does not write it. `error.context.sharedWith` lists the other clients.",
+  },
+  IDP_CLIENT_VAULT_NAME_MISMATCH: {
+    description:
+      "the `--vault-name` given to `tailor idpclient rotate-secret` or `tailor idpclient resync-secret` is not the vault `tailor deploy` creates for the IdP client. `error.context.vaultName` holds the value.",
+  },
+  IDP_CLIENT_VAULT_NOT_FOUND: {
+    description:
+      "`tailor idpclient resync-secret` found no vault created by `tailor deploy` for the IdP client. `error.context.idpNamespace` and `error.context.idpClient` name the client.",
+  },
+  IDP_CLIENT_VAULT_SYNC_UNVERIFIED: {
+    description:
+      "`tailor idpclient rotate-secret` or `tailor idpclient resync-secret` wrote the IdP client's secret to its vault, but could not read the client's secret again to confirm the vault still matches it. `error.context.idpNamespace` and `error.context.idpClient` name the client.",
+  },
+  IDP_CLIENT_VAULT_UNREFERENCED: {
+    description:
+      "a vault with the name `tailor deploy` gives the IdP client's vault exists, but no Auth service's built-in IdP reads the client's secret from it, and `--vault-name` does not name it. `error.context.vaultName` holds the vault's name.",
+  },
+  IDP_CLIENT_VAULT_UPDATE_FAILED: {
+    description:
+      "`tailor idpclient rotate-secret` rotated the IdP client's secret, but writing the new secret to the client's vault failed. `error.context.idpNamespace` and `error.context.idpClient` name the client.",
+  },
+  IDP_CONFIG_REQUIRED: {
+    description:
+      "an IdP client is given by name alone to `tailor idpclient rotate-secret` or `tailor idpclient resync-secret`, and the config file defines no IdP service to find it in.",
+  },
   IDP_NOT_FOUND: {
     description:
       "while `tailor deploy` applies an Auth service whose `idProvider` is a built-in IdP (`idp.provider()`), the Platform reports no IdP with that name, or no client with that name in it.",
@@ -569,6 +621,14 @@ export const cliErrorCodes = {
   MACHINE_USER_REQUIRED: {
     description:
       "no machine user is selected to run as. `tailor query`, `tailor function run`, `tailor workflow run`, `tailor workflow start`, and `tailor machineuser token` got none from an option or argument, `TAILOR_PLATFORM_MACHINE_USER_NAME`, or the profile, and for `function run` and `workflow run` the config does not have exactly one Auth service with a machine user to run as by default. When a pending migration has a `migrate.ts`, no machine user is selected to run the scripts of its namespace, for example because a workspace config with several Auth services sets no `migration.machineUser`, and `error.context.file` names the config.",
+  },
+  MACHINE_USER_SECRET_ROTATION_CANCELLED: {
+    description:
+      "the name entered at the `tailor machineuser rotate-secret` confirmation did not match the machine user's name.",
+  },
+  MACHINE_USER_SECRET_ROTATION_UNCERTAIN: {
+    description:
+      "`tailor machineuser rotate-secret` failed in a way that may still have replaced the machine user's secret. `error.context.authNamespace` and `error.context.machineUser` name the machine user.",
   },
   MACHINE_USER_TOKEN_APP_NOT_FOUND: {
     description:
@@ -1086,6 +1146,10 @@ export const cliErrorCodes = {
   },
   MISSING_NAME_FILTER: {
     description: "`tailor workspace prune` was given `--older-than` without any `--name`.",
+  },
+  NAMESPACE_REQUIRED: {
+    description:
+      "a name given without its namespace, such as a machine user to `tailor machineuser rotate-secret` or an IdP client to `tailor idpclient rotate-secret`, needs a config file to resolve its namespace, and none was found. `error.context.name` holds the name.",
   },
   NOTIFICATION_NOT_FOUND: {
     description:
