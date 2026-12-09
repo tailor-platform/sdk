@@ -38,12 +38,13 @@ describe("resolveStaticWebsiteUrls", () => {
     const resolved = await resolveStaticWebsiteUrls(
       client,
       "ws-1",
-      ["my-site:url", "my-site:url/callback", "https://literal.example.com"],
+      ["my-site:url", "my-site:url/", "my-site:url/callback", "https://literal.example.com"],
       "CORS",
     );
 
     expect(resolved).toEqual([
       "https://site.example.com",
+      "https://site.example.com/",
       "https://site.example.com/callback",
       "https://literal.example.com",
     ]);
