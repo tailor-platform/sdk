@@ -1,5 +1,6 @@
 import * as vm from "node:vm";
 import { relationKindByType } from "@tailor-platform/sdk/cli";
+import { followHostThemeScript } from "@tailor-platform/shared/studio-theme";
 import { describe, expect, test } from "vitest";
 import { buildViewerHtml } from "./viewer";
 import type { TailorDbErdSchema } from "./types";
@@ -93,9 +94,9 @@ describe("buildViewerHtml", () => {
     // Embedded as JSON data, not an executable global assignment.
     expect(html).not.toContain("window.__ERD_SCHEMA__");
     expect(extractJsonBlock(html, "erd-schema")).toMatchObject({ namespace: "tailordb" });
-    // Only the data blocks and the inlined module may close a <script> element;
+    // Only the theme script, the data blocks and the inlined module may close a <script> element;
     // any "</script" leaking from the inlined JS must be escaped.
-    expect(html.match(/<\/script>/g)).toHaveLength(3);
+    expect(html.match(/<\/script>/g)).toHaveLength(4);
   });
 
   test("embeds the SDK's relation kind of each relation type for the viewer", () => {
@@ -183,8 +184,28 @@ describe("buildViewerHtml", () => {
 
     expect(html).toContain('<script type="application/json" id="erd-schema">');
     expect(html).toContain('<script type="application/json" id="erd-diff">');
-    expect(html).toContain("function diffDetail(");
-    expect(html).toContain("diff-detail");
-    expect(html.match(/<\/script>/g)).toHaveLength(4);
+    expect(html).toContain("function diffWord(");
+    expect(html).toContain("studio-state--");
+    expect(html.match(/<\/script>/g)).toHaveLength(5);
+  });
+});
+
+describe("Studio theme", () => {
+  test("inlines the Studio theme and the theme-follow script", () => {
+    const html = buildViewerHtml({ schema: buildSchema() });
+    expect(html).toContain("--studio-sunk");
+    expect(html.indexOf("--studio-sunk")).toBeLessThan(html.indexOf(".table-nav"));
+    expect(html).toContain(followHostThemeScript);
+    expect(html.indexOf(followHostThemeScript)).toBeLessThan(html.indexOf("<body"));
+  });
+
+  test("uses only colors the Studio theme defines", () => {
+    const html = buildViewerHtml({ schema: buildSchema() });
+    expect(html).not.toMatch(/var\(--(danger|warning|success)\)/);
+  });
+
+  test("inspector rows grow with their content", () => {
+    const html = buildViewerHtml({ schema: buildSchema() });
+    expect(html).toMatch(/\.studio-row \{[^}]*height: auto/);
   });
 });

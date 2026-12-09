@@ -1,20 +1,31 @@
-html {
-  font-size: 112.5%;
-}
-
-.fr-root {
+.fr-body {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  height: 100vh;
-  padding: 0.75rem;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 16px;
 }
 
-.fr-bar {
+.fr-state {
   align-items: center;
-  display: flex;
-  gap: 0.5rem;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.fr-state-dot {
+  background: var(--muted-foreground);
+  border-radius: 50%;
+  height: 8px;
+  width: 8px;
+}
+
+.fr-state[data-state="watching"] .fr-state-dot {
+  background: var(--studio-ok);
+}
+
+.fr-state[data-state="running"] .fr-state-dot {
+  background: var(--studio-warn);
 }
 
 .fr-main {
@@ -36,7 +47,7 @@ html {
   align-items: center;
   color: var(--muted-foreground, inherit);
   display: flex;
-  font-size: 0.8125rem;
+  font-size: 14px;
   font-weight: 500;
   min-height: 1.5rem;
   min-width: 0;
@@ -85,12 +96,12 @@ html {
 }
 
 .fr-frame[data-invalid="true"] {
-  border-color: var(--destructive, #dc2626);
+  border-color: var(--studio-error);
 }
 
 .fr-invalid {
-  color: var(--destructive, #dc2626);
-  font-size: 0.8125rem;
+  color: var(--studio-error);
+  font-size: 14px;
 }
 
 .fr-save-error {
@@ -124,16 +135,50 @@ html {
   overflow-y: auto;
 }
 
+.fr-run {
+  min-height: min-content;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.fr-run .studio-ident {
+  padding: 12px 16px 10px;
+}
+
+.fr-run .studio-name {
+  font-size: 16px;
+}
+
+.fr-run .studio-code {
+  margin-bottom: 10px;
+}
+
 .fr-empty {
   color: var(--muted-foreground, inherit);
-  font-size: 0.875rem;
+  font-size: 14px;
   padding: 1rem 0;
 }
 
 @media (max-width: 800px) {
+  .fr-body {
+    overflow-y: auto;
+  }
+
   .fr-main {
+    flex: none;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+
+  .fr-editor {
+    flex: none;
+    height: 320px;
+  }
+
+  .fr-output {
+    overflow-y: visible;
   }
 }
 
@@ -144,7 +189,7 @@ html {
 }
 
 .fr-path {
-  font-family: ui-monospace, monospace;
+  font-family: var(--studio-font-mono);
   font-weight: 400;
 }
 
@@ -168,15 +213,20 @@ html {
 }
 
 .fr-copy[data-result="copied"] {
-  color: var(--success, #16a34a);
+  color: var(--studio-ok);
 }
 
 .fr-copy[data-result="failed"] {
-  color: var(--destructive, #dc2626);
+  color: var(--studio-error);
 }
 
 .fr-copy:hover,
 .fr-copy:focus-visible {
   background: var(--muted, transparent);
   color: inherit;
+}
+
+.fr-output .fr-notice {
+  margin: 0;
+  white-space: pre-wrap;
 }

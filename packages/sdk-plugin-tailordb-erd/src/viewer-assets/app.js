@@ -1,6 +1,6 @@
-const TABLE_WIDTH = 260;
-const TABLE_HEIGHT = 62;
-const FIELD_ROW_HEIGHT = 28;
+const TABLE_WIDTH = 300;
+const TABLE_HEIGHT = 66;
+const FIELD_ROW_HEIGHT = 32;
 const FIELD_SECTION_BORDER_HEIGHT = 1;
 const X_GAP = 240;
 const Y_GAP = 56;
@@ -12,7 +12,8 @@ const DRAG_THRESHOLD = 4;
 const FIT_PADDING = 80;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2.2;
-const DEFAULT_SHOW_MODE = "TABLE_NAME";
+const READABLE_ZOOM = 0.85;
+const DEFAULT_SHOW_MODE = "ALL_FIELDS";
 const DEFAULT_VIEW_MODE = "diff";
 const SHOW_MODE_OPTIONS = [
   { value: "ALL_FIELDS", label: "All Fields" },
@@ -22,7 +23,7 @@ const SHOW_MODE_OPTIONS = [
 
 const elements = {
   main: document.querySelector(".main"),
-  namespace: document.getElementById("namespace"),
+  title: document.getElementById("erd-title"),
   revision: document.getElementById("revision"),
   search: document.getElementById("search"),
   tableSummary: document.getElementById("table-count-summary"),
@@ -171,9 +172,16 @@ function diffBadge(action, detail) {
   return `<span class="diff-badge diff-badge-${action}" title="${escapeHtml(title)}">${DIFF_MARKS[action]}</span>`;
 }
 
-function diffDetail(change) {
-  if (!change?.detail) return "";
-  return `<span class="diff-detail">${escapeHtml(change.detail)}</span>`;
+const DIFF_TONES = {
+  added: "ok",
+  changed: "warn",
+  removed: "error",
+};
+
+function diffWord(action, detail) {
+  if (!action) return "";
+  const title = detail ? `${DIFF_LABELS[action]}: ${detail}` : DIFF_LABELS[action];
+  return `<span class="studio-state studio-state--${DIFF_TONES[action]}" title="${escapeHtml(title)}">${DIFF_LABELS[action]}</span>`;
 }
 
 function tableDiffChange(tableName) {
@@ -443,10 +451,10 @@ function eyeIcon(hidden) {
 }
 
 function renderHeader() {
-  elements.namespace.textContent = erdDiff ? `${schema.namespace} diff` : schema.namespace;
+  elements.title.textContent = erdDiff ? "ERD diff" : "ERD";
   elements.revision.textContent = erdDiff
-    ? `${schema.tables.length} tables / ${schema.relations.length} relations / +${erdDiff.summary.added} ~${erdDiff.summary.changed} -${erdDiff.summary.removed} / ${erdDiff.baseRevision} -> ${erdDiff.headRevision}`
-    : `${schema.tables.length} tables / ${schema.relations.length} relations / ${schema.revision}`;
+    ? `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations · +${erdDiff.summary.added} ~${erdDiff.summary.changed} -${erdDiff.summary.removed}`
+    : `${schema.namespace} · ${schema.tables.length} tables · ${schema.relations.length} relations`;
   const visibleCount = visibleTables().length;
   elements.tableSummary.textContent =
     visibleCount === schema.tables.length
@@ -479,7 +487,7 @@ function renderTableList() {
               <span class="table-list-icon" aria-hidden="true"></span>
               <span class="table-list-label">
                 <span class="table-list-name">${escapeHtml(table.name)}</span>
-                ${diffBadge(action, change?.detail)}
+                ${diffWord(action, change?.detail)}
               </span>
             </button>
             <button
@@ -522,10 +530,12 @@ function tableFieldRows(table) {
           return `
             <div class="table-field ${isKeyColumn(column) ? "is-key" : ""} ${diffClass(action)}">
               <span class="field-name">
-                <span class="field-name-text">${escapeHtml(column.name)}</span>
+                <span class="field-name-text" title="${escapeHtml(column.name)}">${escapeHtml(column.name)}</span>
                 ${diffBadge(action, change?.detail)}
               </span>
-              <span class="field-type">${escapeHtml(column.type)}${column.array ? "[]" : ""}</span>
+              <span class="field-type" title="${escapeHtml(column.type)}${column.array ? "[]" : ""}"
+                >${escapeHtml(column.type)}${column.array ? "[]" : ""}</span
+              >
             </div>
           `;
         })
@@ -555,7 +565,7 @@ function renderNodes() {
           <div class="table-head">
             <span class="table-icon" aria-hidden="true"></span>
             <div class="table-name-wrap">
-              <div class="table-name">${escapeHtml(table.name)}</div>
+              <div class="table-name" title="${escapeHtml(table.name)}">${escapeHtml(table.name)}</div>
               ${diffBadge(action, change?.detail)}
             </div>
           </div>
@@ -766,153 +776,169 @@ function renderEdges() {
     .join("");
 }
 
-function relationRows(table, direction) {
+function detailRow({ name, value = "", sub = [], action, change, selectTable }) {
+  const subLines = [...sub, change?.detail].filter(Boolean);
+  const tag = selectTable ? "button" : "div";
+  const attrs = selectTable ? ` type="button" data-select-table="${escapeHtml(selectTable)}"` : "";
+  return `<li class="${diffClass(action)}">
+    <${tag} class="studio-row"${attrs}>
+      <span class="studio-row-name">${escapeHtml(name)}</span>
+      <span class="studio-row-value">${diffWord(action, change?.detail)}${value ? `<code>${escapeHtml(value)}</code>` : ""}</span>
+      ${subLines.map((line) => `<span class="studio-row-sub">${escapeHtml(line)}</span>`).join("")}
+    </${tag}>
+  </li>`;
+}
+
+function detailSection(title, count, body) {
+  return `<section class="studio-section">
+    <h3>${escapeHtml(title)}${count === undefined ? "" : ` <span class="studio-count">${count}</span>`}</h3>
+    ${body}
+  </section>`;
+}
+
+function detailRows(rows, empty) {
+  return rows.length
+    ? `<ul class="studio-rows">${rows.join("")}</ul>`
+    : `<p class="studio-empty">${escapeHtml(empty)}</p>`;
+}
+
+function relationSection(table, direction) {
   const relations = schema.relations.filter((relation) =>
     direction === "out" ? relation.sourceTable === table.name : relation.targetTable === table.name,
   );
-  if (relations.length === 0) return `<p>None</p>`;
-  return `
-    <div class="detail-list">
-      ${relations
-        .map((relation) => {
-          const label =
-            direction === "out"
-              ? `${relation.sourceColumns.join(", ")} -> ${relation.targetTable}.${relation.targetColumns.join(", ")}`
-              : `${relation.sourceTable}.${relation.sourceColumns.join(", ")} -> ${relation.targetColumns.join(", ")}`;
-          const change = relationDiffChange(relation);
-          const action = change?.action;
-          return `<div class="detail-row ${diffClass(action)}">
-            <div>
-              <span class="detail-name">
-                <strong>${escapeHtml(label)}</strong>
-                ${diffBadge(action, change?.detail)}
-              </span>
-              ${diffDetail(change)}
-            </div>
-            <code>${escapeHtml(relation.kind)}</code>
-          </div>`;
-        })
-        .join("")}
-    </div>
-  `;
+  const rows = relations.map((relation) => {
+    const other = direction === "out" ? relation.targetTable : relation.sourceTable;
+    const change = relationDiffChange(relation);
+    return detailRow({
+      name: other,
+      value: relation.sourceColumns.join(", "),
+      action: change?.action,
+      change,
+      selectTable: tableByName(other) ? other : undefined,
+    });
+  });
+  return detailSection(
+    direction === "out" ? "References" : "Referenced by",
+    relations.length,
+    detailRows(
+      rows,
+      direction === "out"
+        ? "This table references no other table."
+        : "No table references this one.",
+    ),
+  );
 }
 
-function columnPills(column) {
-  const pills = [];
-  if (column.primaryKey) pills.push("primary");
-  if (column.required) pills.push("required");
-  if (column.array) pills.push("array");
-  if (column.unique) pills.push("unique");
-  if (column.index) pills.push("index");
-  if (column.relation) pills.push(`${column.relation.targetTable}.${column.relation.targetColumn}`);
-  if (column.enumValues?.length) pills.push(...column.enumValues);
-  if (column.validations) pills.push(`${column.validations} validations`);
-  if (column.hooks?.create) pills.push("create hook");
-  if (column.hooks?.update) pills.push("update hook");
-  return pills.length
-    ? `<div class="pill-wrap">${pills.map((pill) => `<span class="pill">${escapeHtml(pill)}</span>`).join("")}</div>`
-    : "";
+function fieldAttributes(column) {
+  const attributes = [];
+  if (column.primaryKey) attributes.push("primary");
+  if (column.required) attributes.push("required");
+  if (column.unique) attributes.push("unique");
+  if (column.index) attributes.push("indexed");
+  if (column.relation)
+    attributes.push(`→ ${column.relation.targetTable}.${column.relation.targetColumn}`);
+  if (column.validations)
+    attributes.push(
+      `${column.validations} ${column.validations === 1 ? "validation" : "validations"}`,
+    );
+  if (column.hooks?.create) attributes.push("create hook");
+  if (column.hooks?.update) attributes.push("update hook");
+  const lines = [];
+  if (column.description) lines.push(column.description);
+  if (attributes.length) lines.push(attributes.join(" · "));
+  if (column.enumValues?.length) lines.push(column.enumValues.join(" · "));
+  return lines;
+}
+
+function renderOverview() {
+  const pluginTables = schema.tables.filter((table) => table.source?.kind === "plugin").length;
+  const facts = [
+    ["Tables", `${schema.tables.length}${pluginTables ? ` · ${pluginTables} from plugins` : ""}`],
+    ["Relations", String(schema.relations.length)],
+  ];
+  if (erdDiff) {
+    facts.push(
+      ["Added", String(erdDiff.summary.added)],
+      ["Changed", String(erdDiff.summary.changed)],
+      ["Removed", String(erdDiff.summary.removed)],
+      ["Revisions", `${erdDiff.baseRevision} → ${erdDiff.headRevision}`],
+    );
+  } else {
+    facts.push(["Revision", schema.revision]);
+  }
+  return `
+    <div class="studio-ident">
+      <div class="studio-kind"><span class="table-icon" aria-hidden="true"></span>TailorDB</div>
+      <h2 class="studio-name">${escapeHtml(schema.namespace)}</h2>
+      <p class="studio-desc">Select a table to see its fields and references.</p>
+    </div>
+    <section class="studio-section">
+      <dl class="studio-facts">
+        ${facts.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}
+      </dl>
+    </section>
+  `;
 }
 
 function renderDetails() {
   const table = selectedTable ? tableByName(selectedTable) : undefined;
+  elements.details.hidden = false;
   if (!table) {
-    elements.details.hidden = true;
-    elements.details.innerHTML = "";
-    elements.main.classList.add("is-details-collapsed");
+    elements.details.innerHTML = renderOverview();
     return;
   }
 
   const tableChange = tableDiffChange(table.name);
   const tableAction = tableDiffAction(table.name);
-  elements.details.hidden = false;
-  elements.main.classList.remove("is-details-collapsed");
+  const facts = [["Plural", table.pluralForm]];
+  if (table.source?.kind === "plugin") {
+    facts.push([
+      "Source",
+      `${table.source.pluginId}${table.source.generatedTypeKind ? ` · ${table.source.generatedTypeKind}` : ""}`,
+    ]);
+  }
+  const fieldRows = table.columns.map((column) => {
+    const change = columnDiffChange(table.name, column.name);
+    return detailRow({
+      name: column.name,
+      value: `${column.type}${column.array ? "[]" : ""}`,
+      sub: fieldAttributes(column),
+      action: change?.action,
+      change,
+    });
+  });
+  const indexRows = table.indexes.map((index) => {
+    const change = indexDiffChange(table.name, index.name);
+    return detailRow({
+      name: index.name,
+      value: index.fields.join(", "),
+      sub: index.unique ? ["unique"] : [],
+      action: change?.action,
+      change,
+    });
+  });
   elements.details.innerHTML = `
-    <div class="details-inner">
-      <section>
-        <h2>
-          <span class="table-icon" aria-hidden="true"></span>
-          <span class="detail-name">
-            <span>${escapeHtml(table.name)}</span>
-            ${diffBadge(tableAction, tableChange?.detail)}
-          </span>
-        </h2>
-        <p>${escapeHtml(table.description || table.pluralForm)}</p>
-        ${diffDetail(tableChange)}
-      </section>
-      <section class="details-section">
-        <h3>Outgoing Relations</h3>
-        ${relationRows(table, "out")}
-      </section>
-      <section class="details-section">
-        <h3>Incoming Relations</h3>
-        ${relationRows(table, "in")}
-      </section>
-      <section class="details-section">
-        <h3>Columns</h3>
-        <div class="detail-list">
-          ${table.columns
-            .map((column) => {
-              const change = columnDiffChange(table.name, column.name);
-              const action = change?.action;
-              return `
-                <div class="detail-row ${diffClass(action)}">
-                  <div>
-                    <span class="detail-name">
-                      <strong>${escapeHtml(column.name)}</strong>
-                      ${diffBadge(action, change?.detail)}
-                    </span>
-                    ${diffDetail(change)}
-                    ${column.description ? `<p>${escapeHtml(column.description)}</p>` : ""}
-                    ${columnPills(column)}
-                  </div>
-                  <code>${escapeHtml(column.type)}${column.array ? "[]" : ""}</code>
-                </div>
-              `;
-            })
-            .join("")}
-        </div>
-      </section>
-      ${
-        table.indexes.length
-          ? `<section class="details-section">
-              <h3>Indexes</h3>
-              <div class="detail-list">
-                ${table.indexes
-                  .map((index) => {
-                    const change = indexDiffChange(table.name, index.name);
-                    const action = change?.action;
-                    return `
-                      <div class="detail-row ${diffClass(action)}">
-                        <div>
-                          <span class="detail-name">
-                            <strong>${escapeHtml(index.name)}</strong>
-                            ${diffBadge(action, change?.detail)}
-                          </span>
-                          ${diffDetail(change)}
-                        </div>
-                        <code>${escapeHtml(index.fields.join(", "))}${index.unique ? " unique" : ""}</code>
-                      </div>
-                    `;
-                  })
-                  .join("")}
-              </div>
-            </section>`
-          : ""
-      }
-      ${
-        table.source?.kind === "plugin"
-          ? `<section class="details-section">
-              <h3>Source</h3>
-              <div class="detail-row">
-                <strong>${escapeHtml(table.source.pluginId)}</strong>
-                <code>${escapeHtml(table.source.generatedTypeKind || "plugin")}</code>
-              </div>
-            </section>`
-          : ""
-      }
+    <div class="studio-ident">
+      <div class="studio-kind"><span class="table-icon" aria-hidden="true"></span>Table ${diffWord(tableAction, tableChange?.detail)}</div>
+      <h2 class="studio-name">${escapeHtml(table.name)}</h2>
+      ${table.description ? `<p class="studio-desc">${escapeHtml(table.description)}</p>` : ""}
+      ${tableChange?.detail ? `<p class="studio-desc">${escapeHtml(tableChange.detail)}</p>` : ""}
     </div>
+    <section class="studio-section">
+      <dl class="studio-facts">
+        ${facts.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd><code>${escapeHtml(value)}</code></dd>`).join("")}
+      </dl>
+    </section>
+    ${relationSection(table, "out")}
+    ${relationSection(table, "in")}
+    ${detailSection("Fields", table.columns.length, detailRows(fieldRows, "This table has no fields."))}
+    ${table.indexes.length ? detailSection("Indexes", table.indexes.length, detailRows(indexRows, "")) : ""}
   `;
+  elements.details.querySelectorAll("[data-select-table]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.dataset.selectTable !== selectedTable) selectTable(button.dataset.selectTable);
+    });
+  });
 }
 
 function checkIcon() {
@@ -1120,6 +1146,34 @@ function fitView() {
   applyTransform();
 }
 
+function openingView() {
+  cancelViewportAnimation();
+  if (!layout || visibleTables().length === 0) return;
+  const bounds = visibleLayoutBounds();
+  const rect = elements.canvas.getBoundingClientRect();
+  const fitScale = Math.min(
+    (rect.width - FIT_PADDING) / Math.max(bounds.width, 1),
+    (rect.height - FIT_PADDING) / Math.max(bounds.height, 1),
+  );
+  if (fitScale >= READABLE_ZOOM) {
+    fitView();
+    return;
+  }
+  const z = READABLE_ZOOM;
+  const pad = FIT_PADDING / 2;
+  const width = bounds.width * z;
+  viewport = {
+    z,
+    x: Math.round(
+      width <= rect.width - FIT_PADDING
+        ? (rect.width - width) / 2 - bounds.x * z
+        : pad - bounds.x * z,
+    ),
+    y: Math.round(pad - bounds.y * z),
+  };
+  applyTransform();
+}
+
 function centerVisibleBounds() {
   if (!layout || visibleTables().length === 0) return;
   const bounds = visibleLayoutBounds();
@@ -1149,14 +1203,14 @@ function applyInitialView() {
     centerVisibleBounds();
     return;
   }
-  fitView();
+  openingView();
 }
 
 function renderAll(options = {}) {
   layout = computeLayout(schema);
   applyManualNodePositions();
   elements.emptyState.textContent =
-    schema.tables.length === 0 ? "No TailorDB types found." : "No visible tables.";
+    schema.tables.length === 0 ? "No TailorDB tables found." : "No visible tables.";
   elements.emptyState.hidden = visibleTables().length > 0;
   renderHeader();
   renderTableList();
@@ -1362,7 +1416,7 @@ function wireInteractions() {
 function showStatus(message, danger = false) {
   elements.status.hidden = false;
   elements.status.textContent = message;
-  elements.status.style.color = danger ? "var(--danger)" : "var(--accent)";
+  elements.status.style.color = danger ? "var(--studio-error)" : "var(--primary)";
   clearTimeout(showStatus.timer);
   showStatus.timer = setTimeout(() => {
     elements.status.hidden = true;
@@ -1411,7 +1465,7 @@ async function main() {
     applyInitialView();
     startPolling();
   } catch (error) {
-    elements.namespace.textContent = "TailorDB ERD";
+    elements.title.textContent = "ERD";
     elements.revision.textContent = "Schema load failed";
     showStatus(String(error), true);
   }

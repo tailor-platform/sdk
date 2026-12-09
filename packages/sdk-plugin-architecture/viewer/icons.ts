@@ -11,7 +11,7 @@ import {
   Workflow,
   Zap,
 } from "lucide-static";
-import { KIND_LABELS } from "./panel";
+import { KIND_LABELS } from "./graph";
 import type { CardKind } from "./model";
 import type { NodeKind } from "@tailor-platform/sdk/cli";
 

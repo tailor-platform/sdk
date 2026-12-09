@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { followHostThemeScript, studioThemeCss } from "@tailor-platform/shared/studio-theme";
 import * as path from "pathe";
 import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "../viewer/embedded-ids";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -69,7 +70,11 @@ export function renderViewerHtml(
   const safeJs = assets.js.replace(/<\/script/gi, "<\\/script");
 
   return assets.html
-    .replace(STYLES_LINK, () => `<style>\n${assets.css}\n</style>`)
+    .replace(
+      STYLES_LINK,
+      () =>
+        `<style>\n${studioThemeCss}\n${assets.css}\n</style>\n    <script>${followHostThemeScript}</script>`,
+    )
     .replace(VIEWER_SCRIPT, () => `${blocks}<script type="module">\n${safeJs}\n</script>`);
 }
 

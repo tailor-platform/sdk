@@ -7,28 +7,43 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div id="app" class="app">
-      <header class="toolbar">
-        <div class="brand">
-          <span class="brand-mark">T</span>
-          <div>
-            <h1 id="namespace">TailorDB ERD</h1>
-            <p id="revision">Loading schema</p>
-          </div>
+    <div id="app" class="app studio-page">
+      <header class="toolbar studio-page-header">
+        <div class="studio-page-heading">
+          <h1 id="erd-title" class="studio-page-title">ERD</h1>
+          <p id="revision" class="studio-page-meta">Loading schema</p>
         </div>
+        <span class="studio-spacer"></span>
         <div class="toolbar-search">
-          <input id="search" type="search" autocomplete="off" placeholder="Search" />
+          <input
+            id="search"
+            class="studio-input"
+            type="search"
+            autocomplete="off"
+            placeholder="Search"
+          />
         </div>
         <div class="toolbar-actions">
-          <div id="view-mode-control" class="view-mode-control" aria-label="ERD view mode" hidden>
+          <div
+            id="view-mode-control"
+            class="view-mode-control studio-segmented"
+            aria-label="ERD view mode"
+            hidden
+          >
             <button id="view-mode-current" class="view-mode-button" type="button">Current</button>
             <button id="view-mode-diff" class="view-mode-button" type="button">Diff</button>
           </div>
-          <button id="copy-link" class="primary-action" type="button">Copy Link</button>
+          <button
+            id="copy-link"
+            class="primary-action studio-button studio-button--primary"
+            type="button"
+          >
+            Copy link
+          </button>
         </div>
       </header>
       <main class="main">
-        <aside class="table-nav">
+        <aside class="table-nav studio-list">
           <div class="nav-head">
             <div class="nav-title">
               <h2>Tables</h2>
@@ -49,28 +64,28 @@
             <svg id="edges" class="edges" aria-hidden="true"></svg>
             <div id="nodes" class="nodes"></div>
           </div>
-          <div id="empty-state" class="empty-state" hidden>No TailorDB types found.</div>
+          <div id="empty-state" class="empty-state" hidden>No TailorDB tables found.</div>
           <div id="status" class="status" hidden></div>
-          <div class="canvas-toolbar" aria-label="Canvas controls">
-            <button id="zoom-out" type="button" title="Zoom out">-</button>
-            <span id="zoom-label">100%</span>
-            <button id="zoom-in" type="button" title="Zoom in">+</button>
-            <span class="toolbar-divider"></span>
-            <button id="fit-view" type="button">Fit</button>
-            <div class="show-mode-control">
-              <button
-                id="show-mode"
-                class="show-mode-button"
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded="false"
-              ></button>
-              <div id="show-mode-menu" class="show-mode-menu" role="menu" hidden></div>
-            </div>
-          </div>
         </section>
-        <aside id="details" class="details"></aside>
+        <aside id="details" class="details studio-inspector"></aside>
       </main>
+      <footer class="canvas-toolbar studio-bottom-bar" aria-label="Canvas controls">
+        <button id="zoom-out" type="button" title="Zoom out">-</button>
+        <span id="zoom-label">100%</span>
+        <button id="zoom-in" type="button" title="Zoom in">+</button>
+        <span class="toolbar-divider"></span>
+        <button id="fit-view" type="button">Fit</button>
+        <div class="show-mode-control">
+          <button
+            id="show-mode"
+            class="show-mode-button"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+          ></button>
+          <div id="show-mode-menu" class="show-mode-menu" role="menu" hidden></div>
+        </div>
+      </footer>
     </div>
     <script src="./app.js" type="module"></script>
   </body>

@@ -1,7 +1,8 @@
 import { javascript, javascriptLanguage } from "@codemirror/lang-javascript";
+import { syntaxHighlighting } from "@codemirror/language";
 import { linter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { Compartment, EditorState } from "@codemirror/state";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import { EditorView, placeholder as placeholderExtension } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useEffect, useRef } from "react";
@@ -60,19 +61,35 @@ export function Editor({
             : javascriptLanguage.configure({ top: "SingleExpression" }).extension,
           EditorView.contentAttributes.of({ "aria-label": label }),
           ...(placeholder === undefined ? [] : [placeholderExtension(placeholder)]),
-          theme.current.of(latest.current.dark ? oneDark : []),
+          theme.current.of(latest.current.dark ? syntaxHighlighting(oneDarkHighlightStyle) : []),
           EditorView.theme({
-            "&": { fontSize: "0.9375rem", height: "100%" },
-            ".cm-scroller": { overflow: "auto", fontFamily: "ui-monospace, monospace" },
-            "&.cm-editor": { backgroundColor: "var(--card)" },
+            "&": { fontSize: "14px", height: "100%", color: "var(--foreground)" },
+            ".cm-scroller": { overflow: "auto", fontFamily: "var(--studio-font-mono)" },
+            "&.cm-editor": { backgroundColor: "var(--studio-sunk)" },
+            ".cm-content": { caretColor: "var(--foreground)" },
+            ".cm-cursor": { borderLeftColor: "var(--foreground)" },
+            ".cm-tooltip, .cm-panels": {
+              backgroundColor: "var(--popover)",
+              color: "var(--popover-foreground)",
+              border: "1px solid var(--border)",
+            },
+            ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+              backgroundColor: "var(--accent)",
+              color: "var(--accent-foreground)",
+            },
             ".cm-gutters": {
-              backgroundColor: "var(--card)",
+              backgroundColor: "var(--studio-sunk)",
               borderRight: "1px solid var(--border)",
               color: "var(--muted-foreground)",
             },
-            ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--muted)" },
+            ".cm-activeLine, .cm-activeLineGutter": {
+              backgroundColor: "color-mix(in srgb, var(--border) 45%, transparent)",
+            },
+            "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
+              backgroundColor: "var(--accent)",
+            },
             ".cm-lintRange-error": {
-              backgroundColor: "color-mix(in srgb, var(--destructive, #dc2626) 18%, transparent)",
+              backgroundColor: "color-mix(in srgb, var(--studio-error) 18%, transparent)",
             },
           }),
           EditorView.updateListener.of((update) => {
@@ -87,7 +104,9 @@ export function Editor({
   }, []);
 
   useEffect(() => {
-    view.current?.dispatch({ effects: theme.current.reconfigure(dark ? oneDark : []) });
+    view.current?.dispatch({
+      effects: theme.current.reconfigure(dark ? syntaxHighlighting(oneDarkHighlightStyle) : []),
+    });
   }, [dark]);
 
   useEffect(() => {
