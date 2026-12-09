@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { CLIError } from "#/cli/errors/errors";
 import { withTimeout } from "./progress";
 
-const boom = () => CLIError({ code: "TEST_TIMEOUT", message: "boom" });
+const boom = () => CLIError({ code: "CONFIG_LOCK_TIMEOUT", message: "boom" });
 
 function pendingTimeoutCount(): number {
   return process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
@@ -14,7 +14,7 @@ describe("withTimeout", () => {
   });
 
   test("rejects with the error the factory builds when the promise is too slow", async () => {
-    const timeout = CLIError({ code: "TEST_TIMEOUT", message: "boom" });
+    const timeout = CLIError({ code: "CONFIG_LOCK_TIMEOUT", message: "boom" });
 
     await expect(withTimeout(new Promise<never>(() => {}), 5, () => timeout)).rejects.toBe(timeout);
   });

@@ -238,14 +238,14 @@ describe("atUserModule", () => {
 
   test("keeps the other diagnostics of the error", () => {
     const error = withErrorDiagnostics(new Error("bad"), {
-      code: "PLUGIN_FAILED",
+      code: "PLUGIN_GENERATION_FAILED",
       suggestion: "Fix the plugin.",
     });
 
     atUserModule(error, file);
 
     expect(getErrorDiagnostics(error)).toEqual({
-      code: "PLUGIN_FAILED",
+      code: "PLUGIN_GENERATION_FAILED",
       suggestion: "Fix the plugin.",
       location: { file },
     });

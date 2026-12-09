@@ -2,6 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { plainRedacted, redactSecrets } from "#/cli/ui/logger";
 import { getErrorDiagnostics } from "./error-diagnostics";
 import { errorSuggestion, isCLIError, locatedMessage, type CLIErrorNextAction } from "./errors";
+import type { CLIErrorCode } from "./codes";
 import type { Jsonifiable } from "type-fest";
 
 /**
@@ -95,11 +96,30 @@ function buildErrorEnvelope(error: unknown, options?: ErrorToJsonOptions): Error
   };
 }
 
+const RPC_ERROR_CODES: Readonly<Record<Code, CLIErrorCode>> = {
+  [Code.Canceled]: "RPC_CANCELED",
+  [Code.Unknown]: "RPC_UNKNOWN",
+  [Code.InvalidArgument]: "RPC_INVALID_ARGUMENT",
+  [Code.DeadlineExceeded]: "RPC_DEADLINE_EXCEEDED",
+  [Code.NotFound]: "RPC_NOT_FOUND",
+  [Code.AlreadyExists]: "RPC_ALREADY_EXISTS",
+  [Code.PermissionDenied]: "RPC_PERMISSION_DENIED",
+  [Code.ResourceExhausted]: "RPC_RESOURCE_EXHAUSTED",
+  [Code.FailedPrecondition]: "RPC_FAILED_PRECONDITION",
+  [Code.Aborted]: "RPC_ABORTED",
+  [Code.OutOfRange]: "RPC_OUT_OF_RANGE",
+  [Code.Unimplemented]: "RPC_UNIMPLEMENTED",
+  [Code.Internal]: "RPC_INTERNAL",
+  [Code.Unavailable]: "RPC_UNAVAILABLE",
+  [Code.DataLoss]: "RPC_DATA_LOSS",
+  [Code.Unauthenticated]: "RPC_UNAUTHENTICATED",
+};
+
 function baseErrorEnvelope(error: unknown, options?: ErrorToJsonOptions): ErrorEnvelope {
   if (isCLIError(error)) {
     return {
       error: {
-        code: error.code || "CLI_ERROR",
+        code: error.code,
         message: locatedMessage(error),
         ...(error.details ? { details: error.details } : {}),
         ...(error.suggestion ? { suggestion: error.suggestion } : {}),
@@ -115,14 +135,9 @@ function baseErrorEnvelope(error: unknown, options?: ErrorToJsonOptions): ErrorE
     };
   }
   if (error instanceof ConnectError) {
-    const codeName = Code[error.code];
-    const stableCode =
-      typeof codeName === "string"
-        ? codeName.replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase()
-        : `CODE_${error.code}`;
     return {
       error: {
-        code: `RPC_${stableCode}`,
+        code: RPC_ERROR_CODES[error.code],
         message: locatedMessage(error),
         ...(options?.includeStack && error.stack ? { stack: error.stack } : {}),
       },
@@ -132,14 +147,16 @@ function baseErrorEnvelope(error: unknown, options?: ErrorToJsonOptions): ErrorE
     const suggestion = errorSuggestion(error);
     return {
       error: {
-        code: error.name === "CIPromptError" ? "INTERACTIVE_PROMPT_REQUIRED" : "UNEXPECTED_ERROR",
+        code: (error.name === "CIPromptError"
+          ? "INTERACTIVE_PROMPT_REQUIRED"
+          : "UNEXPECTED_ERROR") satisfies CLIErrorCode,
         message: locatedMessage(error),
         ...(suggestion ? { suggestion } : {}),
         ...(options?.includeStack && error.stack ? { stack: error.stack } : {}),
       },
     };
   }
-  return { error: { code: "UNKNOWN_ERROR", message: String(error) } };
+  return { error: { code: "UNKNOWN_ERROR" satisfies CLIErrorCode, message: String(error) } };
 }
 
 /**

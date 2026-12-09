@@ -558,7 +558,7 @@ async function currentAccessToken(source: AccessTokenSource): Promise<string> {
         error,
       ),
       {
-        ...(isCLIError(error) && error.code ? { code: error.code } : {}),
+        ...(isCLIError(error) ? { code: error.code } : {}),
         ...(isCLIError(error) && error.suggestion ? { suggestion: error.suggestion } : {}),
         causes: { authentication: error },
       },

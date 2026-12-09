@@ -33,7 +33,7 @@ A heading or list item in `packages/sdk/docs/**` dedicated to one beta API or be
 
 ## CLI docs are generated
 
-`packages/sdk/docs/cli-reference.md` and `packages/sdk/docs/cli/*.md` are generated. Change them through their templates or command definitions as the "CLI Documentation" section of `AGENTS.md` describes.
+`packages/sdk/docs/cli-reference.md` and `packages/sdk/docs/cli/*.md` are generated. Change them through their templates or command definitions as the "CLI Documentation" section of `AGENTS.md` describes, and `docs/cli/error-codes.md` through the error code registry, `packages/sdk/src/cli/errors/codes.ts`.
 
 ## Keep this rule and the CI check in sync
 

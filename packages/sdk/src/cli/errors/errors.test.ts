@@ -240,15 +240,6 @@ describe("errorToJson", () => {
     expect(errorToJson(error, { includeStack: true }).error.stack).toBe(error.stack);
     expect(errorToJson(error).error).not.toHaveProperty("stack");
   });
-
-  test("falls back safely for an unknown Connect RPC code", () => {
-    expect(errorToJson(new ConnectError("unknown code", 99 as Code))).toEqual({
-      error: {
-        code: "RPC_CODE_99",
-        message: expect.stringContaining("unknown code"),
-      },
-    });
-  });
 });
 
 describe("CLIError formatting", () => {
@@ -268,7 +259,7 @@ describe("CLIError formatting", () => {
 
   test("indents every line of a multi-line details string", () => {
     const error = CLIError({
-      code: "DEPLOY_FAILED",
+      code: "DEPLOY_VALIDATION_FAILED",
       message: "Deploy failed.",
       details: "first line\nsecond line",
     });
@@ -362,7 +353,7 @@ describe("CLIError redaction", () => {
   test("redacts a multi-line secret in details and suggestion", () => {
     logger.registerSecret("sk-first\nsk-second");
     const error = CLIError({
-      code: "AUTH_FAILED",
+      code: "AUTH_TOKEN_EXPIRED",
       message: "Authentication failed.",
       details: "sent sk-first\nsk-second",
       suggestion: "rotate sk-first\nsk-second",
@@ -381,7 +372,7 @@ describe("CLIError redaction", () => {
     using _platform = vi.spyOn(process, "platform", "get").mockReturnValue("linux");
     logger.registerSecret("it's-secret");
     const error = CLIError({
-      code: "AUTH_FAILED",
+      code: "AUTH_TOKEN_EXPIRED",
       message: "Authentication failed.",
       next: { command: "tailor", args: ["login", "--token", "it's-secret"] },
     });
@@ -398,7 +389,7 @@ describe("CLIError redaction", () => {
     using _platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     logger.registerSecret("it's-%secret%");
     const error = CLIError({
-      code: "AUTH_FAILED",
+      code: "AUTH_TOKEN_EXPIRED",
       message: "Authentication failed.",
       next: { command: "tailor", args: ["login", "--token", "it's-%secret%"] },
     });
@@ -415,7 +406,7 @@ describe("CLIError redaction", () => {
     using _platform = vi.spyOn(process, "platform", "get").mockReturnValue("linux");
     logger.registerSecret("it's-secret");
     const error = CLIError({
-      code: "AUTH_FAILED",
+      code: "AUTH_TOKEN_EXPIRED",
       message: "Authentication failed.",
       suggestion: `Run ${formatCommandHint({ command: "tailor", args: ["login", "--token", "it's-secret"] })}.`,
     });
@@ -442,7 +433,7 @@ describe("CLIError cause", () => {
   });
 
   test("leaves cause unset when not provided", () => {
-    expect(Object.hasOwn(CLIError({ code: "X", message: "x" }), "cause")).toBe(false);
+    expect(Object.hasOwn(CLIError({ code: "CONFIG_INVALID", message: "x" }), "cause")).toBe(false);
   });
 });
 

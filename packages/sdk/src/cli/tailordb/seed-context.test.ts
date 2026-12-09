@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
 import { loadSeedContext } from "./seed-context";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
 import type { Plugin, TailorDBNamespaceData } from "#/plugin/types";
@@ -327,7 +328,7 @@ describe("loadSeedContext", () => {
     const error = await loadSeedContext().catch((caught: unknown) => caught);
 
     expect(isCLIError(error)).toBe(true);
-    expect(error).toMatchObject({ code: "SEED_IDP_USER_AUTH_AMBIGUOUS" });
+    expect(error).toMatchObject({ code: "SEED_IDP_USER_AUTH_AMBIGUOUS" satisfies CLIErrorCode });
   });
 
   test("treats a null machineUserName as unset", async () => {

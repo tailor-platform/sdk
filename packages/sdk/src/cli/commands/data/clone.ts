@@ -216,7 +216,7 @@ async function $clone(options: CloneOptions & { yes?: boolean }) {
       targetWorkspaceId: ref.targetWorkspaceId,
       operationId,
       timeout: Infinity,
-      errorCodePrefix: "DATA_CLONE",
+      failedCode: "DATA_CLONE_FAILED",
       onStatus: reportStatus,
     }),
   );

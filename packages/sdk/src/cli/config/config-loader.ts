@@ -22,6 +22,7 @@ import { isPluginValidationError } from "#/utils/plugin-validation-error";
 import { assertEnvHasNoSecrets, resolveEnvValue } from "./env-secret-scan";
 import { installCliTailordbStub } from "./mock";
 import { currentImportNonce, IMPORT_NONCE_PARAM } from "./user-modules";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 import type { AssertUniqueLocalTailorDBTypeNamesArgs } from "#/cli/services/tailordb/type-name-validation";
 import type { AppConfig, EnvEntry, EnvValue } from "#/configure/config/types";
 import type { WorkspaceRepresentation } from "#/parser/app-config/types";
@@ -304,6 +305,15 @@ export function toLoadedWorkspaceConfig(
 }
 
 /**
+ * Carry a plugin's own validation code, which `cliErrorCodes` cannot list, as the CLI error code.
+ * @param code - Code the plugin's `PluginValidationError` reports
+ * @returns The plugin's code, or `CLI_ERROR` when it is empty
+ */
+function pluginReportedCode(code: string): CLIErrorCode {
+  return (code || "CLI_ERROR") as CLIErrorCode;
+}
+
+/**
  * Point a failure raised while importing the config at the source it came from.
  *
  * Unparsable source names the file it was found in, which is the imported
@@ -319,7 +329,7 @@ export function atConfigSource(error: unknown, resolvedPath: string): unknown {
     return atUserModule(
       withErrorDiagnostics(
         CLIError({
-          code: error.code,
+          code: pluginReportedCode(error.code),
           message: error.message,
           suggestion: error.suggestion,
           context: error.context,

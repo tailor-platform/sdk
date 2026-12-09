@@ -41,6 +41,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `cli/completion.md`: Generate shell completion scripts for the tailor CLI in bash, zsh, and fish.
 - `cli/crashreport.md`: List local crash report files and submit crash reports to help improve the Tailor Platform SDK.
 - `cli/data.md`: Clone application data from one workspace to another and inspect asynchronous data operations with the tailor CLI.
+- `cli/error-codes.md`: Look up what each error code that the tailor CLI reports in `error.code` means.
 - `cli/executor.md`: List and inspect executors, view executor jobs, and trigger executors manually with the tailor CLI.
 - `cli/function.md`: Inspect function registries, view function execution logs, and run one-off functions on the Tailor Platform without deploying.
 - `cli/notification.md`: List, read and dismiss the platform notifications sent to you from the tailor CLI.

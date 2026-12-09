@@ -1,4 +1,5 @@
 import { CLIError } from "#/cli/errors/errors";
+import type { CLIErrorCode } from "#/cli/errors/codes";
 import type { AuthInvokerObject } from "#/types/auth.generated";
 
 /** A machine user named on the command line, optionally qualified by its Auth service. */
@@ -7,12 +8,22 @@ export interface MachineUserRef {
   name: string;
 }
 
+/** The error codes of a kind of Auth member. */
+interface AuthMemberErrorCodes {
+  /** The value is neither a name nor `<auth>/<name>`. */
+  invalid: CLIErrorCode;
+  /** No Auth service defines the name. */
+  notFound: CLIErrorCode;
+  /** Several Auth services define the name. */
+  ambiguous: CLIErrorCode;
+}
+
 /** A kind of thing an Auth service defines by name, such as a machine user. */
 export interface AuthMemberKind {
   /** What it is called in messages, e.g. `machine user`. */
   noun: string;
-  /** Prefix of its error codes, e.g. `MACHINE_USER`. */
-  codePrefix: string;
+  /** Its error codes, e.g. `MACHINE_USER_INVALID`. */
+  codes: AuthMemberErrorCodes;
   /** Key naming it in error context, e.g. `machineUser`. */
   contextKey: string;
   /** Where the config defines it, e.g. `auth.machineUsers`. */
@@ -21,7 +32,11 @@ export interface AuthMemberKind {
 
 const MACHINE_USER: AuthMemberKind = {
   noun: "machine user",
-  codePrefix: "MACHINE_USER",
+  codes: {
+    invalid: "MACHINE_USER_INVALID",
+    notFound: "MACHINE_USER_NOT_FOUND",
+    ambiguous: "MACHINE_USER_AMBIGUOUS",
+  },
   contextKey: "machineUser",
   configField: "auth.machineUsers",
 };
@@ -32,7 +47,7 @@ function parseAuthMemberRef(value: string, kind: AuthMemberKind): MachineUserRef
   if (parts.length === 1 && first) return { name: first };
   if (parts.length === 2 && first && second) return { authNamespace: first, name: second };
   throw CLIError({
-    code: `${kind.codePrefix}_INVALID`,
+    code: kind.codes.invalid,
     message: `${capitalized(kind.noun)} "${value}" is neither a name nor <auth>/<name>.`,
     suggestion: `Pass the ${kind.noun}'s name, or its Auth service and name as <auth>/<name>.`,
     context: { [kind.contextKey]: value },
@@ -113,7 +128,7 @@ function memberNotFound(
   available: string[],
 ): CLIError {
   return CLIError({
-    code: `${kind.codePrefix}_NOT_FOUND`,
+    code: kind.codes.notFound,
     message:
       authNamespaces.length === 1
         ? `Auth service "${authNamespaces[0]}" defines no ${kind.noun} "${name}".`
@@ -171,7 +186,7 @@ export function resolveAuthMember(params: ResolveAuthMemberParams): {
   }
   if (alsoDefining.length > 0) {
     throw CLIError({
-      code: `${kind.codePrefix}_AMBIGUOUS`,
+      code: kind.codes.ambiguous,
       message: `${capitalized(kind.noun)} "${name}" is defined in several Auth services: ${defining.join(", ")}.`,
       suggestion: `Name the Auth service as <auth>/<name>, for example ${found}/${name}.`,
       context: { [`${kind.contextKey}s`]: [{ [kind.contextKey]: name, authNamespaces: defining }] },
