@@ -106,6 +106,21 @@ describe("confirmOwnerConflict", () => {
     expect(message).not.toContain("Re-tag");
   });
 
+  test("leaves out the renaming hint when the resources belong to several applications", async () => {
+    const conflicts: OwnerConflict[] = ["old-app", "other-app"].map((currentOwner) => ({
+      resourceType: "executor",
+      resourceLabel: "Executor",
+      resourceName: `ex-${currentOwner}`,
+      currentOwner,
+    }));
+    await confirmOwnerConflict(conflicts, "new-app", "prompt");
+
+    expect(prompt.confirm).toHaveBeenCalledExactlyOnceWith({
+      message: 'Update these resources to be managed by "new-app"?',
+      default: false,
+    });
+  });
+
   test("prompts twice when both scenarios are present", async () => {
     const conflicts: OwnerConflict[] = [
       {

@@ -225,13 +225,18 @@ describe("remove command", () => {
   test("deletes nothing when the confirmation is declined", async () => {
     mockClient();
     mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
-    using _confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+    using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
 
     const result = await runCommand(removeCommand, []);
 
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({
+      message: "Are you sure you want to remove all resources?",
+      default: false,
+    });
     expect(result.error).toMatchObject({
       code: "REMOVE_CANCELLED",
-      suggestion: expect.any(String),
+      message: "Remove cancelled. No resources were deleted.",
+      suggestion: "Run again and confirm, or pass --yes.",
     });
     expect(Object.values(APPLY_BY_PLAN).flatMap((apply) => apply.mock.calls)).toEqual([]);
   });
