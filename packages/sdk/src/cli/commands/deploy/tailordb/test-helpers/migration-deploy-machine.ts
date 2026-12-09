@@ -20,6 +20,15 @@ export const SITES = {
 type DeployState = Record<string, unknown>;
 type DeployCommand = Record<string, unknown>;
 
+const STEP_LABELS: Record<string, string> = {
+  Start: "start",
+  Script: "script running",
+  Commit: "committed",
+  Held: "held until the deploy ends",
+  Done: "done",
+  RolledBack: "rolled back",
+};
+
 export type MaintenanceMode = "DuringMigrations" | "DuringDeploy" | "Off";
 
 export interface DeployMachineConfig {
@@ -145,7 +154,10 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     Array.from({ length: N + 1 }, (_, i) => [`h${i}`, HistorySchema]),
   );
   const optionalFields = Object.fromEntries(
-    Array.from({ length: N }, (_, i) => [`opt${i + 1}`, Bool]),
+    Array.from({ length: N }, (_, i) => [
+      `opt${i + 1}`,
+      Bool.describe(`migration ${i + 1} ships a script`),
+    ]),
   );
   const stepNames = [
     "Start",
@@ -157,16 +169,29 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   ] as [string, ...string[]];
   const stateOf = (own: Record<string, c.Schema<unknown>>) =>
     c.fields({
-      n: c.int().min(1).max(N),
+      n: c.int().min(1).max(N).describe("how many migrations are pending"),
       cp: c
         .int()
         .min(0)
-        .max(N - 1),
-      maintenance: c.enum(["DuringMigrations", "DuringDeploy", "Off"] as const),
-      step: c.enum(stepNames),
-      idx: c.int().min(0).max(N),
-      restricted: Bool,
-      fresh: Bool,
+        .max(N - 1)
+        .describe("how many migrations are already applied"),
+      maintenance: c
+        .enum(["DuringMigrations", "DuringDeploy", "Off"] as const, {
+          labels: {
+            DuringMigrations: "restricted while migrations run",
+            DuringDeploy: "restricted until the deploy ends",
+            Off: "not restricted",
+          },
+        })
+        .describe("how long the namespace is restricted"),
+      step: c
+        .enum(stepNames, {
+          labels: Object.fromEntries(stepNames.map((name) => [name, STEP_LABELS[name]])),
+        })
+        .describe("the step of the deploy"),
+      idx: c.int().min(0).max(N).describe("the migration in progress"),
+      restricted: Bool.describe("whether the namespace is restricted now"),
+      fresh: Bool.describe("whether the workspace started with no tables"),
       tables: perTable(flagged("here")),
       records: perTable(flagged("rec")),
       ...historyFields,
