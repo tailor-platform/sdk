@@ -6,15 +6,12 @@ import {
   followHostTheme,
   studioThemeCss,
 } from "@tailor-platform/shared/studio-theme";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { SeedSession } from "../src/ui";
 import "./style.css";
 
 followHostTheme(browserThemeHost(window));
-const scopedTokens = studioThemeCss
-  .split("body {")[0]!
-  .replace(/:root(?:\.dark|:not\(\.light\))?/g, "$& .lines-db-studio");
 
 function SeedFrame() {
   const [selection, setSelection] = useState({ dataset: "base" });
@@ -23,6 +20,15 @@ function SeedFrame() {
   >();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
+  const datasetSelect = useRef<HTMLSelectElement>(null);
+  const restoreDatasetFocus = useRef(false);
+
+  useEffect(() => {
+    if (!loading && restoreDatasetFocus.current) {
+      datasetSelect.current?.focus();
+      restoreDatasetFocus.current = false;
+    }
+  }, [loading]);
 
   useEffect(() => {
     const { dataset } = selection;
@@ -57,55 +63,94 @@ function SeedFrame() {
   }, [selection]);
 
   return (
-    <>
-      <style>{studioThemeCss + scopedTokens}</style>
-      {error && (
-        <div role="alert" className="seed-notice">
-          {error}
+    <div className="studio-page seed-page">
+      <style>{studioThemeCss}</style>
+      <header className="studio-page-header">
+        <div className="studio-page-heading">
+          <h1 className="studio-page-title">Seed</h1>
+          <p className="studio-page-meta">Browse and edit local seed data</p>
         </div>
-      )}
-      {loading && (
-        <div role="status" className="seed-notice">
-          Loading seed data…
-        </div>
-      )}
-      {session && !loading && (
-        <Studio
-          client={session.client}
-          hide={{ themeToggle: true }}
-          renderTitle={(table) => (
-            <div className="seed-title">
-              <strong>{table?.name ?? "Seed"}</strong>
-              {table && (
-                <span>
-                  {table.shown} of {table.rowCount} rows
-                </span>
-              )}
+      </header>
+      <section className="seed-workspace" aria-label="Seed editor" aria-busy={loading}>
+        {error && (
+          <div role="alert" className="studio-notice studio-notice--error seed-notice">
+            <div>
+              <b>Could not open seed data</b>
+              <p>{error}</p>
             </div>
-          )}
-          headerEnd={
-            <label className="seed-dataset">
-              Dataset
-              <select
-                aria-label="Dataset"
-                value={session.dataset}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (window.confirm("Switch datasets? Any unsaved changes will be discarded."))
-                    setSelection({ dataset: next });
-                }}
-              >
-                {session.choices.map((choice) => (
-                  <option key={choice.id} value={choice.id}>
-                    {choice.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          }
-        />
-      )}
-    </>
+            <button type="button" className="studio-button" onClick={() => setError(undefined)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {loading && (
+          <div role="status" className="seed-loading">
+            Loading seed data…
+          </div>
+        )}
+        {session && (
+          <div className="seed-editor" inert={loading}>
+            <Studio
+              client={session.client}
+              hide={{ themeToggle: true }}
+              renderTitle={(table) => (
+                <div className="seed-table-heading">
+                  <strong className="studio-mono">{table?.name ?? "Tables"}</strong>
+                  {table && (
+                    <span>
+                      {table.shown} of {table.rowCount} {table.rowCount === 1 ? "row" : "rows"}
+                    </span>
+                  )}
+                </div>
+              )}
+              headerEnd={
+                <label className="seed-dataset">
+                  Dataset
+                  <select
+                    ref={datasetSelect}
+                    className="studio-input"
+                    aria-label="Dataset"
+                    value={session.dataset}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      if (
+                        window.confirm("Switch datasets? Any unsaved changes will be discarded.")
+                      ) {
+                        restoreDatasetFocus.current = true;
+                        setSelection({ dataset: next });
+                      }
+                    }}
+                  >
+                    {session.choices.map((choice) => (
+                      <option key={choice.id} value={choice.id}>
+                        {choice.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              }
+            />
+          </div>
+        )}
+        {!session && !loading && (
+          <div className="studio-empty seed-empty">
+            <p>Generate seed data to browse and edit its tables.</p>
+            <button
+              type="button"
+              className="studio-button"
+              onClick={() => setSelection({ ...selection })}
+            >
+              Reload seed data
+            </button>
+          </div>
+        )}
+      </section>
+      <footer className="studio-bottom-bar">
+        <span>Local files</span>
+        <span className="studio-spacer" />
+        <span>Changes are validated when you save</span>
+      </footer>
+    </div>
   );
 }
 
