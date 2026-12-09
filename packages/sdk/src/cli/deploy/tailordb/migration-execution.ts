@@ -246,8 +246,8 @@ type GqlPermissionUndoEntry = {
 };
 
 /**
- * Tables an apply created or took over, and GraphQL permissions it wrote or its cleanup removed,
- * keyed by {@link namespacedTableKey}.
+ * Tables and GraphQL permissions an apply created, wrote, or took over (step 2), and the
+ * permissions its cleanup removed, keyed by {@link namespacedTableKey}.
  */
 interface ProcessedTables {
   created: Set<string>;
@@ -298,7 +298,7 @@ function createMigrationSnapshotCache(): MigrationSnapshotCache {
   };
 }
 
-/** What one apply has written, deleted, and read so far, so later steps skip what an earlier one did. */
+/** What one apply has created, taken over, deleted, and read so far, which later steps read to decide what to write. */
 export interface ApplyTracking {
   processedTables: ProcessedTables;
   deletedResources: DeletedResources;
