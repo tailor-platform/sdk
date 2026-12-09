@@ -74,7 +74,7 @@ body,
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
+  min-height: 49px;
   padding: 8px 16px;
   background: var(--card);
 }
@@ -119,6 +119,14 @@ body,
 .seed-row-form {
   width: min(22rem, 35vw);
   border-left: 1px solid var(--border);
+}
+.seed-row-form > :first-child {
+  box-sizing: border-box;
+  height: 49px;
+}
+.seed-studio [data-side="in"] [class*="bg-secondary"] {
+  background: var(--foreground);
+  color: var(--background);
 }
 .seed-dataset {
   display: flex;
