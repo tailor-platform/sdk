@@ -34,7 +34,7 @@ import {
 import { executeScript } from "#/cli/function/script-executor";
 import { fetchMachineUserToken } from "#/cli/platform/client";
 import { platformConfigDir } from "#/cli/platform/config-dir";
-import { loadMachineUserName } from "#/cli/platform/context";
+import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
 import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
@@ -203,11 +203,11 @@ async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
     });
   }
 
-  const accessToken = await deps.loadAccessToken({
+  const accessToken = await loadAccessToken({
     profile: validated.profile,
   });
   const client = await deps.initOperatorClient(accessToken);
-  const workspaceId = await deps.loadWorkspaceId({
+  const workspaceId = await loadWorkspaceId({
     workspaceId: validated.workspaceId,
     profile: validated.profile,
   });

@@ -17,6 +17,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { rebaselineCommand } from "./rebaseline";
 import { migrationDbConfig } from "./test-helpers/migration-config";
@@ -155,7 +156,8 @@ describe("tailordb migration rebaseline", () => {
       nextPageToken: "",
     });
     client.listTailorDBGQLPermissions.mockResolvedValue({ permissions: [], nextPageToken: "" });
-    deps = fakeCliDeps({ client, workspaceId, accessToken: "mock-token" });
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
     vi.mocked(prompt.confirm).mockResolvedValue(true);
 
     await runTest();
@@ -646,7 +648,6 @@ describe("tailordb migration rebaseline", () => {
 
   test("keeps the activated baseline when the checkpoint update fails", async () => {
     client.setMetadata.mockRejectedValue(new Error("metadata unavailable"));
-    deps.loadWorkspaceId.mockResolvedValueOnce("87654321-4321-4cba-8fed-210987654321");
 
     const result = await runCommand(
       rebaselineCommand,

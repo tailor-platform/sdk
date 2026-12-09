@@ -461,12 +461,6 @@
             ],
             "patterns": [
               {
-                "group": ["**/platform/context"],
-                "importNames": ["loadAccessToken", "loadWorkspaceId"],
-                "allowTypeImports": true,
-                "message": "Take Platform access from the command's deps (cliDeps(args) from '#/cli/platform/deps') so tests can pass fakes."
-              },
-              {
                 "group": ["**/platform/client"],
                 "importNames": ["initOperatorClient"],
                 "allowTypeImports": true,

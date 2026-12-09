@@ -4,6 +4,7 @@ import { positiveIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
 import { fetchAll, type OperatorClient } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { listOrganizations, listOrganizationsWith } from "./list";
@@ -126,7 +127,7 @@ async function buildOrgTree(
 export async function organizationTree(
   options?: OrganizationTreeOptions,
 ): Promise<OrganizationTreeJson[]> {
-  const accessToken = await defaultCliDeps.loadAccessToken();
+  const accessToken = await loadAccessToken();
   const client = await defaultCliDeps.initOperatorClient(accessToken);
 
   let orgs: UserOrganizationInfo[];
@@ -179,7 +180,7 @@ export const treeCommand = defineAppCommand({
   }),
   run: async (args) => {
     const deps = cliDeps(args);
-    const accessToken = await deps.loadAccessToken();
+    const accessToken = await loadAccessToken();
     const client = await deps.initOperatorClient(accessToken);
 
     let orgs: UserOrganizationInfo[];

@@ -4,11 +4,14 @@ import { fetchPaged } from "#/cli/platform/client";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { listCommand } from "./list";
+import type * as ClientModule from "#/cli/platform/client";
 import type { ExecutorExecutor } from "@tailor-platform/tailor-proto/executor_resource_pb";
 
-vi.mock("#/cli/platform/client", () => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClientModule>()),
   fetchPaged: vi.fn(),
 }));
 
@@ -24,7 +27,8 @@ describe("executor list", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    deps = fakeCliDeps({ client: mockOperatorClient({}), workspaceId: workspaceId });
+    platformLoginForTest({ profiles: { dev: { workspaceId }, dev$1: { workspaceId } } });
+    deps = fakeCliDeps({ client: mockOperatorClient({}) });
     vi.mocked(fetchPaged).mockResolvedValue([webhookExecutor]);
     await runTest();
   });

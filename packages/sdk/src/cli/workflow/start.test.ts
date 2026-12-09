@@ -13,15 +13,18 @@ import {
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { resolveWorkflow } from "./get";
 import { startWorkflowByName, startWorkflowWith } from "./start";
+import type * as ContextModule from "#/cli/platform/context";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   WorkflowExecutionSchema,
   WorkflowJobExecutionSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
-vi.mock("#/cli/platform/context", () => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof ContextModule>()),
   loadMachineUserName: vi.fn(),
 }));
 
@@ -87,7 +90,8 @@ describe("startWorkflow", () => {
     } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
 
     client = createClient();
-    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client });
 
     vi.mocked(resolveWorkflow).mockImplementation(async (_client, _workspaceId, workflowName) => {
       return {
@@ -110,7 +114,7 @@ describe("startWorkflow", () => {
 
     expect(loadConfigFile).toHaveBeenCalledTimes(1);
     expect(client.getApplication).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       applicationName: "my-app",
     });
     expect(client.startWorkflow).toHaveBeenCalledWith(

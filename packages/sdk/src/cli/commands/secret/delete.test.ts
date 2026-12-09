@@ -5,6 +5,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { deleteSecretCommand } from "./delete";
 
@@ -25,7 +26,8 @@ vi.mock("./check-vault-managed", () => ({
 
 function mockContextClient() {
   const client = mockOperatorClient({ deleteSecretManagerSecret: {} });
-  const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const deps = fakeCliDeps({ client });
   return { client, deps };
 }
 
@@ -60,12 +62,8 @@ describe("secret delete command", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(deps.loadWorkspaceId).toHaveBeenCalledWith({
-      profile: undefined,
-      workspaceId: undefined,
-    });
     expect(client.deleteSecretManagerSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
     });
@@ -85,7 +83,7 @@ describe("secret delete command", () => {
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({
       changed: true,
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       vaultName: "api-keys",
       name: "stripe",
       vaultOwnershipReleased: false,

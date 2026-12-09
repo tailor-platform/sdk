@@ -1,34 +1,55 @@
 import { describe, expect, test } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { loadOperatorWorkspaceContext } from "./operator-context";
 
+const requestedWorkspaceId = "99999999-8888-4777-8666-555555555555";
+
 describe("loadOperatorWorkspaceContext", () => {
-  test("loads the token, client, and workspace in order", async () => {
-    const client = mockOperatorClient({ getWorkspace: {} });
-    const deps = fakeCliDeps({ client, workspaceId: "workspace-id", accessToken: "access-token" });
+  test("creates the client with the profile's token and returns the requested workspace", async () => {
+    platformLoginForTest({ profiles: { development: { workspaceId: testWorkspaceId } } });
+    const client = mockOperatorClient({});
+    const deps = fakeCliDeps({ client });
 
     await expect(
       loadOperatorWorkspaceContext(deps, {
         profile: "development",
-        workspaceId: "requested-workspace-id",
+        workspaceId: requestedWorkspaceId,
         clientOptions: { createsPlannedResources: true },
       }),
-    ).resolves.toEqual({ client, workspaceId: "workspace-id" });
+    ).resolves.toEqual({ client, workspaceId: requestedWorkspaceId });
 
-    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "development" });
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("access-token", undefined, {
-      createsPlannedResources: true,
-    });
-    expect(deps.loadWorkspaceId).toHaveBeenCalledWith({
-      profile: "development",
-      workspaceId: "requested-workspace-id",
-    });
-    expect(deps.loadAccessToken.mock.invocationCallOrder[0]).toBeLessThan(
-      deps.initOperatorClient.mock.invocationCallOrder[0]!,
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(
+      testProfileToken("development"),
+      undefined,
+      {
+        createsPlannedResources: true,
+      },
     );
-    expect(deps.initOperatorClient.mock.invocationCallOrder[0]).toBeLessThan(
-      deps.loadWorkspaceId.mock.invocationCallOrder[0]!,
-    );
+  });
+
+  test("returns the profile's workspace when none is requested", async () => {
+    platformLoginForTest({ profiles: { development: { workspaceId: testWorkspaceId } } });
+    const client = mockOperatorClient({});
+
+    await expect(
+      loadOperatorWorkspaceContext(fakeCliDeps({ client }), { profile: "development" }),
+    ).resolves.toEqual({ client, workspaceId: testWorkspaceId });
+  });
+
+  test("reports a missing login before an invalid workspace ID", async () => {
+    tempPlatformConfigDirForTest();
+    const deps = fakeCliDeps({ client: mockOperatorClient({}) });
+
+    await expect(
+      loadOperatorWorkspaceContext(deps, { workspaceId: "not-a-workspace-id" }),
+    ).rejects.toMatchObject({ code: "AUTH_TOKEN_NOT_FOUND" });
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 });

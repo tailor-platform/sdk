@@ -27,6 +27,7 @@ import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { createRunId, functionRunResourceName } from "#/cli/workflow/workflow-run-labels";
 import {
   composeExecutionErrorString,
@@ -488,7 +489,7 @@ function mockClient(responses: FunctionExecution[]) {
   }
   return {
     getFunctionExecution: client.getFunctionExecution,
-    deps: fakeCliDeps({ client, workspaceId: "workspace-1" }),
+    deps: fakeCliDeps({ client }),
   };
 }
 
@@ -505,6 +506,7 @@ describe("logs command detail output", () => {
   );
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     vi.clearAllMocks();
     await runTest();
   });
@@ -752,7 +754,7 @@ describe("logs command detail output", () => {
         execution: functionExecution({ status: FunctionExecution_Status.RUNNING }),
       },
     });
-    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    const deps = fakeCliDeps({ client });
 
     const result = await runCommand(
       logsCommand,
@@ -764,7 +766,7 @@ describe("logs command detail output", () => {
     expect(result.error?.message).toContain("Timed out");
     expect(result.error?.message).toContain("RUNNING");
     expect(client.getFunctionExecution).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1", executionId: "exec-1" },
+      { workspaceId: testWorkspaceId, executionId: "exec-1" },
       { signal: expect.any(AbortSignal) },
     );
   });
@@ -779,7 +781,7 @@ describe("logs command detail output", () => {
     client.getFunctionExecution.mockResolvedValueOnce({
       execution: functionExecution({ status: FunctionExecution_Status.RUNNING }),
     });
-    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    const deps = fakeCliDeps({ client });
 
     const result = await runCommand(
       logsCommand,
@@ -810,7 +812,7 @@ describe("logs command detail output", () => {
           logEntries: entries,
         }),
       });
-    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    const deps = fakeCliDeps({ client });
 
     const result = await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"], {
       deps,
@@ -831,7 +833,7 @@ describe("logs command detail output", () => {
         execution: functionExecution({ status: FunctionExecution_Status.RUNNING }),
       })
       .mockRejectedValueOnce(new ConnectError("denied", Code.PermissionDenied));
-    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    const deps = fakeCliDeps({ client });
 
     const result = await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"], {
       deps,
@@ -915,6 +917,7 @@ describe("logs command detail output", () => {
 
 describe("logs command list output", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     vi.clearAllMocks();
     await runTest();
   });
@@ -944,7 +947,6 @@ describe("logs command list output", () => {
           nextPageToken: "more",
         }),
       }),
-      workspaceId: "workspace-1",
     });
 
     const result = await runCommand(logsCommand, [], { deps });
@@ -961,7 +963,6 @@ describe("logs command list output", () => {
       client: mockOperatorClient({
         listFunctionExecutions: async () => ({ executions, nextPageToken: "" }),
       }),
-      workspaceId: "workspace-1",
     });
   }
 

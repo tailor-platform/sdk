@@ -9,6 +9,11 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { listCommand } from "./list";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { NotificationSchema } from "@tailor-platform/tailor-proto/notification_resource_pb";
@@ -68,8 +73,11 @@ function tableRows(output: string): string[][] {
 
 describe("notification list", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId }, prod: { workspaceId: testWorkspaceId } },
+    });
     vi.clearAllMocks();
-    deps = fakeCliDeps({ accessToken: "scoped-token" });
+    deps = fakeCliDeps();
     mockClient({ notifications: [], nextPageToken: "", totalCount: 0n });
     await runTest();
     vi.unstubAllEnvs();
@@ -82,8 +90,7 @@ describe("notification list", () => {
     const result = await runCommand(listCommand, ["--profile", "prod"], { deps });
 
     expect(result.success).toBe(true);
-    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "prod" });
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("prod"));
   });
 
   test("lists the whole inbox newest first with no filters by default", async () => {

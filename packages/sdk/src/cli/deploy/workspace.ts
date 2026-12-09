@@ -9,6 +9,7 @@ import {
 } from "#/cli/errors/errors";
 import { getPlatformBaseUrl, type OperatorClient } from "#/cli/platform/client";
 import {
+  loadAccessToken,
   loadPlatformClientConfig,
   tryLoadWorkspaceId,
   type UserWorkspaceDefaults,
@@ -551,7 +552,7 @@ export async function resolveDeployWorkspace(
     workspaceId: options.workspaceId,
     profile: options.profile,
   });
-  const accessToken = await deps.loadAccessToken({ profile: options.profile });
+  const accessToken = await loadAccessToken({ profile: options.profile });
   const platformConfig = await loadPlatformClientConfig({
     profile: options.profile,
     allowMissingProfile: explicitWorkspaceId !== undefined,

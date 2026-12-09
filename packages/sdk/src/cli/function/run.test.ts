@@ -19,6 +19,7 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import { definePlugins } from "#/configure/config/index";
@@ -34,7 +35,8 @@ vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/platform/context", () => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal()),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -97,6 +99,10 @@ describe("function run --json", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({
+      workspaceId: testWorkspaceId,
+      profiles: { dev: { workspaceId: testWorkspaceId } },
+    });
     using tmp = tempDir("function-run-json-test-");
     const tmpDir = tmp.dir;
     scriptPath = path.join(tmpDir, "fn.js");
@@ -124,7 +130,7 @@ describe("function run --json", () => {
       plugins: [],
     } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
     client = createClient();
-    deps = fakeCliDeps({ client, workspaceId: "12345678-1234-4abc-8def-123456789012" });
+    deps = fakeCliDeps({ client });
     vi.mocked(executeScriptReportingStart).mockResolvedValue({
       success: true,
       logs: "",
@@ -431,7 +437,7 @@ describe("function run --json", () => {
 
       expect(startFunctionAsyncRun).toHaveBeenCalledWith(
         expect.objectContaining({
-          workspaceId: "12345678-1234-4abc-8def-123456789012",
+          workspaceId: testWorkspaceId,
           code: "export default async function main() { return { ok: true }; }",
           arg: { a: 1 },
           invoker: expect.objectContaining({ namespace: "auth", machineUserName: "admin" }),
@@ -729,7 +735,7 @@ describe("function run --json", () => {
     await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], { deps });
 
     expect(verifyScriptSchemaSnapshot).toHaveBeenCalledWith(
-      expect.objectContaining({ sidecar, workspaceId: "12345678-1234-4abc-8def-123456789012" }),
+      expect.objectContaining({ sidecar, workspaceId: testWorkspaceId }),
     );
     expect(JSON.parse(stdout.output)).toMatchObject({ success: true });
   });

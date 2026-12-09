@@ -14,6 +14,7 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { readCommand } from "./read";
 import type { OperatorClient } from "#/cli/platform/client";
@@ -74,8 +75,9 @@ function captureStdout() {
 
 describe("notification read", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
     vi.clearAllMocks();
-    deps = fakeCliDeps({ accessToken: "scoped-token" });
+    deps = fakeCliDeps();
     vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.example.test");
     await runTest();
     vi.unstubAllEnvs();

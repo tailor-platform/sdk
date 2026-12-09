@@ -61,12 +61,11 @@ const methodMocks = [
 
 const injectedDeps = [
   'import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";',
-  'fakeCliDeps({ client: {} as never, workspaceId: "w" });',
+  "fakeCliDeps({ client: {} as never });",
   "deps.initOperatorClient.mockResolvedValue({} as never);",
   "deps.initOperatorClient.mockReset().mockResolvedValueOnce({} as any);",
-  'fakeCliDeps({ client, workspaceId: "w" });',
+  "fakeCliDeps({ client });",
   "deps.initOperatorClient.mockResolvedValue(client);",
-  'deps.loadWorkspaceId.mockResolvedValue("w" as never);',
   "other({ client: {} as never });",
   "deps.initOperatorClient.call(undefined, {} as never);",
   "",

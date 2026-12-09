@@ -5,6 +5,7 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { waitCommand } from "./wait";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { WorkflowExecutionSchema } from "@tailor-platform/tailor-proto/workflow_resource_pb";
@@ -24,13 +25,13 @@ describe("workflow wait command", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     deps = fakeCliDeps({
       client: mockOperatorClient({
         getWorkflowExecution: {
           execution: execution(WorkflowExecution_Status.SUCCESS),
         },
       }),
-      workspaceId: "workspace-1",
     });
     await runTest();
   });

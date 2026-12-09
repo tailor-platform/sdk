@@ -4,6 +4,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { releaseVaultOwnership } from "./check-vault-managed";
 import { createSecretCommand } from "./create";
@@ -25,7 +26,8 @@ vi.mock("./check-vault-managed", () => ({
 
 function mockContextClient() {
   const client = mockOperatorClient({ createSecretManagerSecret: {} });
-  const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const deps = fakeCliDeps({ client });
   return { client, deps };
 }
 
@@ -65,7 +67,7 @@ describe("secret create command", () => {
 
     expect(result.success).toBe(true);
     expect(client.createSecretManagerSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
       secretmanagerSecretValue: "sk_live",
@@ -88,7 +90,7 @@ describe("secret create command", () => {
     expect(prompt.confirm).not.toHaveBeenCalled();
     expect(JSON.parse(stdout.output)).toEqual({
       changed: true,
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       vaultName: "api-keys",
       name: "stripe",
       vaultOwnershipReleased: true,

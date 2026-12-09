@@ -5,12 +5,20 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { listCommand } from "./list";
 
 describe("user pat list", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId }, prod: { workspaceId: testWorkspaceId } },
+    });
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     vi.clearAllMocks();
     deps = fakeCliDeps({
@@ -20,7 +28,6 @@ describe("user pat list", () => {
           nextPageToken: "",
         },
       }),
-      accessToken: "scoped-token",
     });
     await runTest();
     vi.unstubAllEnvs();
@@ -33,8 +40,7 @@ describe("user pat list", () => {
     const result = await runCommand(listCommand, ["--profile", ""], { deps });
 
     expect(result.success).toBe(true);
-    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "" });
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("dev"));
   });
 
   test("uses the environment profile when --profile is omitted", async () => {
@@ -44,8 +50,7 @@ describe("user pat list", () => {
     const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
-    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "dev" });
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("dev"));
   });
 
   test("prefers an explicit profile over TAILOR_PLATFORM_PROFILE", async () => {
@@ -55,8 +60,7 @@ describe("user pat list", () => {
     const result = await runCommand(listCommand, ["--profile", "prod"], { deps });
 
     expect(result.success).toBe(true);
-    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "prod" });
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("prod"));
   });
 
   test("renders scopes, usage timestamps, and a never-used token as never", async () => {

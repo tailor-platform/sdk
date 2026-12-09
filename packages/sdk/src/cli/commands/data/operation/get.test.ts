@@ -3,6 +3,7 @@ import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { getCommand } from "./get";
 
@@ -14,6 +15,7 @@ const baseArgs = ["--from", "src", "--to", "dst", "--operation-id", "op-1"];
 describe("data operation get", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    platformLoginForTest();
   });
 
   test("checks the status once and exits without --wait", async () => {

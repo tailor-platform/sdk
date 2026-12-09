@@ -5,13 +5,16 @@ import { fetchMachineUserToken } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { getMachineUserTokenWith, tokenCommand } from "./token";
 
-vi.mock("#/cli/platform/context", () => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal()),
   loadMachineUserName: vi.fn(),
 }));
 
-vi.mock("#/cli/platform/client", () => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
+  ...(await importOriginal()),
   fetchMachineUserToken: vi.fn(),
 }));
 
@@ -35,6 +38,7 @@ describe("getMachineUserToken", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: { name: "my-app" } as LoadedConfig,
@@ -42,7 +46,7 @@ describe("getMachineUserToken", () => {
     });
 
     client = createClient();
-    deps = fakeCliDeps({ client, workspaceId: "workspace-1", accessToken: "mock-token" });
+    deps = fakeCliDeps({ client });
     vi.mocked(fetchMachineUserToken).mockResolvedValue({
       token_type: "Bearer",
       access_token: "machine-token",

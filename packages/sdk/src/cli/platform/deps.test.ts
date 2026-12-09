@@ -1,14 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import { initOperatorClient } from "./client";
-import { loadAccessToken, loadWorkspaceId } from "./context";
 import { cliDeps, defaultCliDeps } from "./deps";
 
 const client = vi.hoisted(() => ({}));
 
-vi.mock("./context", () => ({
-  loadAccessToken: vi.fn(async () => "stored-token"),
-  loadWorkspaceId: vi.fn(async () => "workspace-1"),
-}));
 vi.mock("./client", () => ({ initOperatorClient: vi.fn(async () => client) }));
 
 describe("cliDeps", () => {
@@ -20,11 +15,6 @@ describe("cliDeps", () => {
 });
 
 describe("defaultCliDeps", () => {
-  test("loads the access token with the real loader", async () => {
-    await expect(defaultCliDeps.loadAccessToken({ profile: "dev" })).resolves.toBe("stored-token");
-    expect(loadAccessToken).toHaveBeenCalledWith({ profile: "dev" });
-  });
-
   test("creates the client with the real factory", async () => {
     const options = { createsPlannedResources: true };
 
@@ -32,12 +22,5 @@ describe("defaultCliDeps", () => {
       client,
     );
     expect(initOperatorClient).toHaveBeenCalledWith("token", undefined, options);
-  });
-
-  test("loads the workspace ID with the real loader", async () => {
-    await expect(
-      defaultCliDeps.loadWorkspaceId({ profile: "dev", workspaceId: undefined }),
-    ).resolves.toBe("workspace-1");
-    expect(loadWorkspaceId).toHaveBeenCalledWith({ profile: "dev", workspaceId: undefined });
   });
 });

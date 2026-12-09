@@ -7,6 +7,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { authorizeAuthConnectionCommand } from "./authorize";
 
@@ -26,7 +27,11 @@ let deps: FakeCliDeps;
 
 aroundEach(async (runTest) => {
   vi.stubGlobal("fetch", fetchMock);
-  deps = fakeCliDeps({ workspaceId: "workspace-id", accessToken: "access-token" });
+  platformLoginForTest({
+    workspaceId: testWorkspaceId,
+    profiles: { dev: { workspaceId: testWorkspaceId }, dev$1: { workspaceId: testWorkspaceId } },
+  });
+  deps = fakeCliDeps();
   mockOAuth2Connection("");
 
   try {
@@ -133,14 +138,14 @@ describe("authconnection authorize", () => {
     expect(exchangeOrder).toBeDefined();
     expect(registerOrder).toBeLessThan(exchangeOrder as number);
     expect(client.exchangeAuthConnectionAuthorizationCode).toHaveBeenCalledWith({
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       connectionName: "my-connection",
       authorizationCode: "test-authorization-code",
       redirectUri: "http://localhost:8080/callback",
     });
     expect(JSON.parse(stdout.output)).toEqual({
       changed: true,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       name: "my-connection",
     });
   });
@@ -238,7 +243,7 @@ describe("authconnection authorize", () => {
           "--profile",
           "dev",
           "--workspace-id",
-          "workspace-id",
+          testWorkspaceId,
         ],
         { deps },
       );
@@ -246,7 +251,7 @@ describe("authconnection authorize", () => {
       expect(result.success).toBe(false);
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining(
-          "tailor authconnection open --workspace-id=workspace-id --profile=dev",
+          `tailor authconnection open --workspace-id=${testWorkspaceId} --profile=dev`,
         ),
       );
     } finally {
@@ -279,7 +284,7 @@ describe("authconnection authorize", () => {
           "--profile",
           "dev$1",
           "--workspace-id",
-          "workspace-id",
+          testWorkspaceId,
         ],
         { deps },
       );
@@ -287,7 +292,7 @@ describe("authconnection authorize", () => {
       expect(result.success).toBe(false);
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining(
-          `instead:\n  \`tailor authconnection open --workspace-id=workspace-id '--profile=dev$1'\` in PowerShell or \`tailor authconnection open --workspace-id=workspace-id "--profile=dev$1"\` in cmd.exe`,
+          `instead:\n  \`tailor authconnection open --workspace-id=${testWorkspaceId} '--profile=dev$1'\` in PowerShell or \`tailor authconnection open --workspace-id=${testWorkspaceId} "--profile=dev$1"\` in cmd.exe`,
         ),
       );
     } finally {

@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
@@ -8,6 +8,7 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { deleteCommand, deleteFolder } from "./delete";
 import type { OperatorClient } from "#/cli/platform/client";
@@ -55,6 +56,10 @@ function runDelete(client: OperatorClient, args: string[] = argv) {
 }
 
 describe("organization folder delete", () => {
+  beforeEach(() => {
+    platformLoginForTest();
+  });
+
   test("deletes the folder after the existence check succeeds", async () => {
     const client = mockClient({});
     const deps = fakeCliDeps({ client });
@@ -62,7 +67,7 @@ describe("organization folder delete", () => {
     const result = await runCommand(deleteCommand, argv, { deps });
 
     expect(result.error).toBeUndefined();
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testAccessToken);
     expect(client.deleteOrganizationFolder).toHaveBeenCalledWith({
       organizationId: ORGANIZATION_ID,
       folderId: FOLDER_ID,

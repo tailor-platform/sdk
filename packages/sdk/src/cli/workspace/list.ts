@@ -3,6 +3,7 @@ import { parseOptions } from "#/cli/args/parse-options";
 import { fetchPaged, type PlatformClientConfig } from "#/cli/platform/client";
 import {
   fetchLatestToken,
+  loadAccessToken,
   loadPlatformClientConfig,
   readPlatformConfig,
 } from "#/cli/platform/context";
@@ -42,7 +43,7 @@ export async function listWorkspacesWith(
   options?: ListWorkspacesOptions,
 ): Promise<WorkspaceInfo[]> {
   const profile = parseOptions(profileNameSchema.optional(), options?.profile);
-  const accessToken = await deps.loadAccessToken({ profile });
+  const accessToken = await loadAccessToken({ profile });
   const platformConfig = await loadPlatformClientConfig({ profile });
   const client = await deps.initOperatorClient(accessToken, platformConfig);
   return listWorkspacesWithClient(client, options);
@@ -78,7 +79,7 @@ export async function listWorkspacesWithExpiry(
   options?: ListWorkspacesOptions,
 ): Promise<LimitedItems<WorkspaceInfoWithExpiry>> {
   const profile = parseOptions(profileNameSchema.optional(), options?.profile);
-  const accessToken = await deps.loadAccessToken({ profile });
+  const accessToken = await loadAccessToken({ profile });
   const platformConfig = await loadPlatformClientConfig({ profile });
   const client = await deps.initOperatorClient(accessToken, platformConfig);
   const listed = await fetchWithinLimit(options?.limit, (limit) =>

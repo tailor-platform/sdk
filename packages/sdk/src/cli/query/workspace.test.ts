@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { executeScript } from "#/cli/function/script-executor";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { query, queryWith } from "./index";
@@ -75,11 +76,12 @@ describe("query with a workspace config", () => {
   beforeEach(() => {
     dir = tempDirForTest(".workspace-query-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
-    deps = fakeCliDeps({ client: workspaceClient(), workspaceId: "workspace-id" });
+    deps = fakeCliDeps({ client: workspaceClient() });
   });
 
   afterEach(() => {

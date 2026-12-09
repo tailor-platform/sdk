@@ -11,6 +11,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
@@ -62,10 +63,14 @@ describe("show", () => {
   }
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({
+      workspaceId: testWorkspaceId,
+      profiles: { dev: { workspaceId: testWorkspaceId } },
+    });
     mockConfig({ aiGateways: [{ name: "gateway-a" }, { name: "gateway-b" }] });
 
     client = createClient();
-    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    deps = fakeCliDeps({ client });
     await runTest();
   });
 
@@ -104,11 +109,11 @@ describe("show", () => {
       { name: "gateway-b", url: "https://gateway-b.example.com" },
     ]);
     expect(client.getAIGateway).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       aigatewayName: "gateway-a",
     });
     expect(client.getAIGateway).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       aigatewayName: "gateway-b",
     });
     expect(client.getAIGateway).toHaveBeenCalledTimes(2);
@@ -125,11 +130,11 @@ describe("show", () => {
 
     expect(info.aiGateways).toEqual([{ name: "gateway-a", url: "https://gateway-a.example.com" }]);
     expect(client.getAIGateway).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       aigatewayName: "gateway-a",
     });
     expect(client.getAIGateway).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       aigatewayName: "gateway-b",
     });
     expect(client.getAIGateway).toHaveBeenCalledTimes(2);
@@ -188,11 +193,11 @@ describe("show", () => {
         { name: "site-b", url: "https://site-b.example.com", description: "site-b frontend" },
       ]);
       expect(client.getStaticWebsite).toHaveBeenCalledWith({
-        workspaceId: "workspace-1",
+        workspaceId: testWorkspaceId,
         name: "site-a",
       });
       expect(client.getStaticWebsite).toHaveBeenCalledWith({
-        workspaceId: "workspace-1",
+        workspaceId: testWorkspaceId,
         name: "site-b",
       });
       expect(client.getStaticWebsite).toHaveBeenCalledTimes(2);
@@ -274,7 +279,7 @@ describe("show", () => {
         { name: "mobile", clientId: "mobile-id" },
       ]);
       expect(client.listAuthOAuth2Clients).toHaveBeenCalledWith(
-        expect.objectContaining({ workspaceId: "workspace-1", namespaceName: "my-auth" }),
+        expect.objectContaining({ workspaceId: testWorkspaceId, namespaceName: "my-auth" }),
       );
     });
 
@@ -502,7 +507,7 @@ describe("show", () => {
       expect(result.error).toBeUndefined();
       const output = JSON.parse(stdout.output);
       expect(output).toEqual({
-        workspaceId: "workspace-1",
+        workspaceId: testWorkspaceId,
         workspaceName: "my-workspace",
         workspaceRegion: "us",
         applications: [
@@ -539,11 +544,11 @@ describe("show", () => {
           expect.objectContaining({
             name: app,
             url: `https://${app}.example.com`,
-            workspaceId: "workspace-1",
+            workspaceId: testWorkspaceId,
           }),
         );
         expect(client.getApplication).toHaveBeenCalledWith({
-          workspaceId: "workspace-1",
+          workspaceId: testWorkspaceId,
           applicationName: app,
         });
         expect(client.getApplication).toHaveBeenCalledTimes(1);
@@ -556,7 +561,7 @@ describe("show", () => {
 
       const info = await showWith(deps, { configPath });
 
-      expect(info).toEqual(expect.objectContaining({ name: "shop", workspaceId: "workspace-1" }));
+      expect(info).toEqual(expect.objectContaining({ name: "shop", workspaceId: testWorkspaceId }));
     });
 
     test("rejects --app that the config does not define, listing the applications it does", async () => {
@@ -620,7 +625,9 @@ describe("show", () => {
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"backoffice"'));
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringMatching(
-          /`tailor deploy --workspace-id=workspace-1 --profile=dev --config=\S+`/,
+          new RegExp(
+            `\`tailor deploy --workspace-id=${testWorkspaceId} --profile=dev --config=\\S+\``,
+          ),
         ),
       );
     });

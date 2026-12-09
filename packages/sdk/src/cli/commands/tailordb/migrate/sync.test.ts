@@ -16,6 +16,7 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { syncCommand } from "./sync";
 import { migrationDbConfig } from "./test-helpers/migration-config";
@@ -92,6 +93,8 @@ vi.mock("#/cli/services/application", () => ({
   generatePluginFilesIfNeeded: vi.fn(() => state.pluginExecutorFiles),
 }));
 
+const workspaceId = "12345678-1234-4abc-8def-123456789012";
+
 function mockConfig(namespaces: string[] = ["tailordb"]): void {
   vi.mocked(loadConfigFile).mockResolvedValue({
     kind: "config",
@@ -143,11 +146,8 @@ describe("tailordb migration sync", () => {
       },
     });
     client.setMetadata.mockResolvedValue({});
-    deps = fakeCliDeps({
-      client,
-      workspaceId: "12345678-1234-4abc-8def-123456789012",
-      accessToken: "mock-token",
-    });
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
 
     await runTest();
 
@@ -169,7 +169,7 @@ describe("tailordb migration sync", () => {
     const result = await runCommand(syncCommand, ["1", "--yes"], { deps });
 
     expect(result.success).toBe(true);
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("mock-token", undefined, {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testAccessToken, undefined, {
       createsPlannedResources: true,
     });
     // Snapshot at 0001 contains User (existing → update) and Post (new → create);

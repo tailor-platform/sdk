@@ -3,6 +3,7 @@ import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import { aroundEach, describe, expect, test } from "vitest";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { listFunctionRegistriesWith } from "./list";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionRegistrySchema } from "@tailor-platform/tailor-proto/function_registry_pb";
@@ -25,8 +26,9 @@ describe("listFunctionRegistries", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     client = createClient();
-    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    deps = fakeCliDeps({ client });
     await runTest();
   });
 
@@ -46,7 +48,7 @@ describe("listFunctionRegistries", () => {
 
       expect(client.listFunctionRegistries).toHaveBeenCalledWith(
         expect.objectContaining({
-          workspaceId: "workspace-1",
+          workspaceId: testWorkspaceId,
           sortBy: "updated_at",
           ...(pageDirection !== undefined && { pageDirection }),
         }),

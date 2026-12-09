@@ -13,23 +13,27 @@ import {
   loadPlatformClientConfig,
   loadUserWorkspaceDefaults,
   readPlatformConfig,
-  writePlatformConfig,
 } from "#/cli/platform/context";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
+import type * as ContextModule from "#/cli/platform/context";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { RunResult } from "@politty/zod";
 
-vi.mock("#/cli/platform/context", () => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof ContextModule>()),
   loadPlatformClientConfig: vi.fn().mockResolvedValue(undefined),
   loadUserWorkspaceDefaults: vi.fn().mockResolvedValue({
     organizationId: "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa",
   }),
-  readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
-  writePlatformConfig: vi.fn(),
 }));
 
 const logger = await vi.hoisted(async () => {
@@ -114,6 +118,13 @@ function stubClient(workspaces: Workspace[], expiries: Record<string, Date | Err
   });
   deps.initOperatorClient.mockResolvedValue(client);
   return client;
+}
+
+async function profileWorkspaceIds(): Promise<Record<string, string | undefined>> {
+  const { profiles } = await readPlatformConfig();
+  return Object.fromEntries(
+    Object.entries(profiles).map(([name, profile]) => [name, profile?.workspace_id]),
+  );
 }
 
 function expectFailure(result: RunResult, message: string): void {
@@ -277,6 +288,7 @@ describe("selectPruneCandidates", () => {
 
 describe("workspace prune command", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest();
     vi.clearAllMocks();
     deps = fakeCliDeps();
     logger.jsonMode = false;
@@ -641,6 +653,7 @@ describe("workspace prune command", () => {
   });
 
   test("forwards --profile to authentication and the read-only guard", async () => {
+    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
     stubClient([]);
 
     const result = await runCommand(
@@ -651,18 +664,15 @@ describe("workspace prune command", () => {
 
     expect(result.success).toBe(true);
     expect(assertWritable).toHaveBeenCalledWith({ profile: "staging" });
-    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "staging" });
+    expect(deps.initOperatorClient.mock.calls[0]?.[0]).toBe(testProfileToken("staging"));
     expect(loadPlatformClientConfig).toHaveBeenCalledWith({ profile: "staging" });
   });
 
   test("removes local profiles that pointed at the deleted workspaces", async () => {
     const client = stubClient([workspace("e2e-ws-1"), workspace("e2e-ws-2")]);
-    vi.mocked(readPlatformConfig).mockResolvedValue({
-      profiles: {
-        stale: { workspace_id: "id-e2e-ws-1" },
-        live: { workspace_id: "id-other" },
-      },
-    } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+    platformLoginForTest({
+      profiles: { stale: { workspaceId: "id-e2e-ws-1" }, live: { workspaceId: "id-other" } },
+    });
 
     const result = await runCommand(
       pruneCommand,
@@ -672,9 +682,7 @@ describe("workspace prune command", () => {
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).toHaveBeenCalledTimes(2);
-    expect(writePlatformConfig).toHaveBeenCalledWith({
-      profiles: { live: { workspace_id: "id-other" } },
-    });
+    expect(await profileWorkspaceIds()).toEqual({ live: "id-other" });
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("1 local profile(s)"));
   });
 
@@ -896,12 +904,9 @@ describe("workspace prune command", () => {
   test("removes local profiles for workspaces whose delete failed", async () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     client.deleteWorkspace.mockRejectedValue(new Error("transport timeout"));
-    vi.mocked(readPlatformConfig).mockResolvedValue({
-      profiles: {
-        stale: { workspace_id: "id-e2e-ws-1" },
-        live: { workspace_id: "id-other" },
-      },
-    } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+    platformLoginForTest({
+      profiles: { stale: { workspaceId: "id-e2e-ws-1" }, live: { workspaceId: "id-other" } },
+    });
 
     const result = await runCommand(
       pruneCommand,
@@ -910,9 +915,7 @@ describe("workspace prune command", () => {
     );
 
     expectFailure(result, "Failed to delete 1 workspace(s)");
-    expect(writePlatformConfig).toHaveBeenCalledWith({
-      profiles: { live: { workspace_id: "id-other" } },
-    });
+    expect(await profileWorkspaceIds()).toEqual({ live: "id-other" });
   });
 
   test("reports when nothing matched", async () => {
@@ -983,6 +986,7 @@ describe("workspace prune command", () => {
       const target = workspace("ws-renewed-during-read");
       const expiries = { [target.id]: hoursAgo(1) };
       const client = stubClient([target], expiries);
+      platformLoginForTest({ profiles: { retained: { workspaceId: target.id } } });
       client.getWorkspace.mockImplementation(async () => {
         expiries[target.id] = new Date(NOW.getTime() + 86_400_000);
         return { workspace: target };
@@ -997,7 +1001,7 @@ describe("workspace prune command", () => {
       expect(result.success).toBe(true);
       expect(client.getWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: target.id });
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
-      expect(writePlatformConfig).not.toHaveBeenCalled();
+      expect(await profileWorkspaceIds()).toEqual({ retained: target.id });
     });
 
     test.each(["workspace", "metadata"])(
@@ -1005,12 +1009,9 @@ describe("workspace prune command", () => {
       async (missingAt) => {
         const target = workspace("ws-disappeared");
         const client = stubClient([target], { [target.id]: hoursAgo(1) });
-        vi.mocked(readPlatformConfig).mockResolvedValue({
-          profiles: {
-            stale: { workspace_id: target.id },
-            live: { workspace_id: "id-other" },
-          },
-        } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+        platformLoginForTest({
+          profiles: { stale: { workspaceId: target.id }, live: { workspaceId: "id-other" } },
+        });
         vi.mocked(prompt.confirm).mockImplementation(async () => {
           const missing = new ConnectError("workspace not found", Code.NotFound);
           client.getMetadata.mockRejectedValue(missing);
@@ -1025,18 +1026,14 @@ describe("workspace prune command", () => {
         expect(result.success).toBe(true);
         expect(client.deleteWorkspace).not.toHaveBeenCalled();
         expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("already deleted"));
-        expect(writePlatformConfig).toHaveBeenCalledExactlyOnceWith({
-          profiles: { live: { workspace_id: "id-other" } },
-        });
+        expect(await profileWorkspaceIds()).toEqual({ live: "id-other" });
       },
     );
 
     test("keeps the workspace and its profiles when the final expiry read is denied", async () => {
       const target = workspace("ws-expiry-denied");
       const client = stubClient([target], { [target.id]: hoursAgo(1) });
-      vi.mocked(readPlatformConfig).mockResolvedValue({
-        profiles: { retained: { workspace_id: target.id } },
-      } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+      platformLoginForTest({ profiles: { retained: { workspaceId: target.id } } });
       client.getWorkspace.mockImplementation(async () => {
         client.getMetadata.mockRejectedValue(new ConnectError("denied", Code.PermissionDenied));
         return { workspace: target };
@@ -1050,15 +1047,13 @@ describe("workspace prune command", () => {
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
-      expect(writePlatformConfig).not.toHaveBeenCalled();
+      expect(await profileWorkspaceIds()).toEqual({ retained: target.id });
     });
 
     test("keeps local profiles when the final workspace read is denied", async () => {
       const target = workspace("ws-details-denied");
       const client = stubClient([target], { [target.id]: hoursAgo(1) });
-      vi.mocked(readPlatformConfig).mockResolvedValue({
-        profiles: { retained: { workspace_id: target.id } },
-      } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+      platformLoginForTest({ profiles: { retained: { workspaceId: target.id } } });
       vi.mocked(prompt.confirm).mockImplementation(async () => {
         const denied = new ConnectError("denied", Code.PermissionDenied);
         client.getWorkspace.mockRejectedValue(denied);
@@ -1072,7 +1067,7 @@ describe("workspace prune command", () => {
 
       expectFailure(result, "Failed to delete 1 workspace(s)");
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
-      expect(writePlatformConfig).not.toHaveBeenCalled();
+      expect(await profileWorkspaceIds()).toEqual({ retained: target.id });
     });
 
     test("keeps a workspace that records no expiry", async () => {

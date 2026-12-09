@@ -17,6 +17,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { assertDefined } from "#/utils/assert";
@@ -166,6 +167,7 @@ describe("tailordb migration commands with a workspace config", () => {
     configPath = path.join(dir, "tailor.config.ts");
     migrationsDir = path.join(dir, "migrations", "ledger");
     stubProjectEnv(dir);
+    platformLoginForTest({ workspaceId: platform.workspaceId });
     logs = silenceCommandLogs();
     remote = fakePlatform();
   });
@@ -177,7 +179,7 @@ describe("tailordb migration commands with a workspace config", () => {
 
   async function run(command: AnyCommand, args: string[]): Promise<void> {
     const result = await runCommand(command, [...args, "--config", configPath], {
-      deps: fakeCliDeps({ client: remote.client, workspaceId: platform.workspaceId }),
+      deps: fakeCliDeps({ client: remote.client }),
     });
     if (!result.success) throw result.error;
   }

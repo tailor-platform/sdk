@@ -6,6 +6,7 @@ import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-di
 import { CLIError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
 import {
+  loadAccessToken,
   loadPlatformClientConfig,
   loadUserWorkspaceDefaults,
   readEnvironmentToken,
@@ -124,7 +125,7 @@ export async function prepareWorkspaceCreation(
   const provided = parseCreateWorkspaceOptions(options);
   const { organizationId, folderId, defaults } = await resolveWorkspaceCreationLocation(provided);
   const validated = validateCreateWorkspaceOptions({ ...provided, organizationId, folderId });
-  const accessToken = await deps.loadAccessToken({ profile: validated.profile });
+  const accessToken = await loadAccessToken({ profile: validated.profile });
   const platformConfig = await loadPlatformClientConfig({ profile: validated.profile });
   const client = await deps.initOperatorClient(accessToken, platformConfig);
   await validateRegion(validated.region, client);

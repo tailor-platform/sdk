@@ -6,6 +6,7 @@ import { CLIError } from "#/cli/errors/errors";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { dismissCommand } from "./dismiss";
 
 vi.mock("#/cli/args/readonly-guard", () => ({ assertWritable: vi.fn() }));
@@ -24,8 +25,9 @@ function mockClient(
 
 describe("notification dismiss", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest();
     vi.clearAllMocks();
-    deps = fakeCliDeps({ accessToken: "scoped-token" });
+    deps = fakeCliDeps();
     vi.mocked(assertWritable).mockResolvedValue(undefined);
     await runTest();
     vi.unstubAllEnvs();

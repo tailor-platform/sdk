@@ -15,12 +15,13 @@ import {
   WorkflowExecutionSchema,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { executionsCommand } from "#/cli/commands/workflow/executions";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   getWorkflowExecutionWith,
@@ -55,6 +56,10 @@ const runningJob = {
 } satisfies MessageInitShape<typeof WorkflowJobExecutionSchema>;
 
 describe("getWorkflowExecution", () => {
+  beforeEach(() => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+  });
+
   test("returns wait diagnostics when waiting times out", async () => {
     const deps = fakeCliDeps({
       client: mockOperatorClient({
@@ -62,7 +67,6 @@ describe("getWorkflowExecution", () => {
           execution: execution(WorkflowExecution_Status.PENDING),
         },
       }),
-      workspaceId: "workspace-1",
     });
 
     const { wait } = await getWorkflowExecutionWith(deps, {
@@ -110,7 +114,7 @@ describe("getWorkflowExecution", () => {
         }),
       },
     });
-    const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    const deps = fakeCliDeps({ client });
 
     const { execution: detail } = await getWorkflowExecutionWith(deps, {
       executionId: "execution-1",
@@ -118,7 +122,7 @@ describe("getWorkflowExecution", () => {
     });
 
     expect(client.getFunctionExecution).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       executionId: "fn-exec-1",
     });
     expect(detail.jobDetails).toEqual([
@@ -159,7 +163,6 @@ describe("getWorkflowExecution", () => {
           }),
         },
       }),
-      workspaceId: "workspace-1",
     });
 
     const { execution: detail } = await getWorkflowExecutionWith(deps, {
@@ -180,7 +183,6 @@ describe("getWorkflowExecution", () => {
         },
         getFunctionExecution: () => Promise.reject(new ConnectError("gone", Code.NotFound)),
       }),
-      workspaceId: "workspace-1",
     });
 
     const { execution: detail } = await getWorkflowExecutionWith(deps, {
@@ -204,7 +206,6 @@ describe("getWorkflowExecution", () => {
         },
         getFunctionExecution: () => Promise.reject(new ConnectError("try later", Code.Unavailable)),
       }),
-      workspaceId: "workspace-1",
     });
 
     const { execution: detail } = await getWorkflowExecutionWith(deps, {
@@ -369,7 +370,8 @@ function mockWorkflowClient(
       };
     },
   });
-  return { client, deps: fakeCliDeps({ client, workspaceId: "workspace-1" }) };
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  return { client, deps: fakeCliDeps({ client }) };
 }
 
 // Each list is in creation order, oldest first.

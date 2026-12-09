@@ -25,6 +25,7 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { prompt } from "#/cli/ui/prompt";
@@ -177,12 +178,13 @@ function mockClient<K extends keyof OperatorClient = never>(methods?: OperatorCl
 
 function runRemove(client: OperatorClient) {
   return runCommand(removeCommand, ["--yes"], {
-    deps: fakeCliDeps({ client, workspaceId: "workspace-id" }),
+    deps: fakeCliDeps({ client }),
   });
 }
 
 describe("remove command", () => {
   beforeEach(() => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     mocks.plans = emptyPlanResults();
     vi.mocked(planWorkflowJobFunctionExecutionPolicy).mockReset();
     vi.mocked(applyWorkflowJobFunctionExecutionPolicy).mockReset();
@@ -204,7 +206,7 @@ describe("remove command", () => {
       expect.stringContaining("Workflow execution policies:\n  - premium"),
     );
     expect(client.deleteWorkflowJobFunctionExecutionPolicy).toHaveBeenCalledWith({
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       executionPolicyName: "premium",
     });
     expect(logger.success).toHaveBeenNthCalledWith(
@@ -306,7 +308,7 @@ describe("remove command", () => {
 
     expect(logger.out).toHaveBeenCalledWith({
       changed: true,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       application: "my-app",
       complete: true,
       removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
@@ -321,7 +323,7 @@ describe("remove command", () => {
 
     expect(logger.out).toHaveBeenCalledWith({
       changed: false,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       application: "my-app",
       complete: true,
       removed: [],
@@ -441,7 +443,7 @@ describe("remove command", () => {
   test("lists workflow job functions under their own heading, and returns the removed resources in listing order", async () => {
     mockClient();
     mocks.plans.workflow.jobFunctionDeletes.push({
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       jobFunctionName: "process-order",
     });
     mocks.plans.tailorDB.changeSet.type.deletes.push({
@@ -518,7 +520,7 @@ describe("remove command", () => {
 
     expect(logger.out).toHaveBeenCalledWith({
       changed: false,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       application: "my-app",
       complete: false,
       removed: [],

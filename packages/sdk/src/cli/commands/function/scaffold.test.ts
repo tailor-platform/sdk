@@ -17,6 +17,11 @@ import { loadTailorDBNamespaces } from "#/cli/tailordb/tailordb-namespaces";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testAccessToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
@@ -110,10 +115,8 @@ describe("function scaffold", () => {
     vi.mocked(loadConfigFile).mockReset();
     vi.mocked(fetchRemoteSchemaSnapshot).mockReset();
     vi.mocked(loadTailorDBNamespaces).mockReset();
-    deps = fakeCliDeps({
-      client: mockOperatorClient({}),
-      workspaceId: "12345678-1234-4abc-8def-123456789012",
-    });
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client: mockOperatorClient({}) });
     mockLocalNamespace();
   });
 
@@ -296,8 +299,6 @@ describe("function scaffold", () => {
       configPath: undefined,
       namespaces: ["tailordb"],
     });
-    expect(deps.loadAccessToken).not.toHaveBeenCalled();
-    expect(deps.loadWorkspaceId).not.toHaveBeenCalled();
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect(fetchRemoteSchemaSnapshot).not.toHaveBeenCalled();
   });
@@ -317,11 +318,10 @@ describe("function scaffold", () => {
     );
     expect(snapshot.source).toBe("remote");
     expect(loadTailorDBNamespaces).not.toHaveBeenCalled();
-    expect(deps.loadAccessToken).toHaveBeenCalledOnce();
-    expect(deps.loadWorkspaceId).toHaveBeenCalledOnce();
+    expect(deps.initOperatorClient.mock.calls.map(([token]) => token)).toEqual([testAccessToken]);
     expect(fetchRemoteSchemaSnapshot).toHaveBeenCalledWith(
       expect.anything(),
-      "12345678-1234-4abc-8def-123456789012",
+      testWorkspaceId,
       "tailordb",
     );
   });
@@ -562,7 +562,7 @@ describe("function scaffold", () => {
 
     expect(fetchRemoteSchemaSnapshot).toHaveBeenCalledWith(
       expect.anything(),
-      "12345678-1234-4abc-8def-123456789012",
+      testWorkspaceId,
       "theirs",
     );
   });
@@ -599,7 +599,7 @@ describe("function scaffold", () => {
     expect(loadTailorDBNamespaces).not.toHaveBeenCalled();
     expect(fetchRemoteSchemaSnapshot).toHaveBeenCalledWith(
       expect.anything(),
-      "12345678-1234-4abc-8def-123456789012",
+      testWorkspaceId,
       "theirs",
     );
   });

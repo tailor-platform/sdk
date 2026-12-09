@@ -8,6 +8,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { listCommand, listMachineUsersWith, type MachineUserInfo } from "./list";
 
 vi.mock("#/cli/config/config-loader", () => ({
@@ -29,6 +30,7 @@ describe("machineuser list", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: { name: "my-app" } as LoadedConfig,
@@ -36,7 +38,6 @@ describe("machineuser list", () => {
     });
 
     deps = fakeCliDeps({
-      workspaceId: "workspace-1",
       client: mockOperatorClient({
         getApplication: { application: { authNamespace: "auth-ns" } },
         listAuthMachineUsers: { machineUsers: [machineUser], nextPageToken: "" },

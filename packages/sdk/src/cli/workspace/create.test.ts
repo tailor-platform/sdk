@@ -7,7 +7,7 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { createCommand } from "#/cli/commands/workspace/create";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
-import { loadAccessToken, readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -80,7 +80,6 @@ function createWorkspaceReceivedFolderId(client: ReturnType<typeof stubClient>):
 aroundEach(async (runTest) => {
   tempPlatformConfigDirForTest();
   deps = fakeCliDeps();
-  deps.loadAccessToken.mockImplementation(loadAccessToken);
   await runTest();
 });
 

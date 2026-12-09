@@ -5,9 +5,8 @@ import open from "open";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { loadConsoleBaseUrl } from "#/cli/platform/context";
+import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
-import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { openCommand } from "./open";
@@ -26,6 +25,7 @@ vi.mock(import("#/cli/config/config-loader"), async (importOriginal) => {
 vi.mock("#/cli/platform/context", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConsoleBaseUrl: vi.fn(),
+  loadWorkspaceId: vi.fn(),
 }));
 
 async function writeWorkspaceConfig(apps: string): Promise<string> {
@@ -41,10 +41,8 @@ async function writeWorkspaceConfig(apps: string): Promise<string> {
 }
 
 describe("open --json", () => {
-  let deps: FakeCliDeps;
-
   aroundEach(async (runTest) => {
-    deps = fakeCliDeps({ workspaceId: "12345678-1234-4abc-8def-123456789012" });
+    vi.mocked(loadWorkspaceId).mockResolvedValue("12345678-1234-4abc-8def-123456789012");
     vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.tailor.tech");
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
@@ -70,7 +68,7 @@ describe("open --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(openCommand, [], { deps });
+    await runCommand(openCommand, []);
 
     expect(JSON.parse(stdout.output)).toEqual({
       consoleUrl:
@@ -88,7 +86,7 @@ describe("open --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(openCommand, ["--profile", "dev"], { deps });
+    await runCommand(openCommand, ["--profile", "dev"]);
 
     expect(JSON.parse(stdout.output)).toEqual({
       consoleUrl:
@@ -104,11 +102,12 @@ describe("open --json", () => {
     using _stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
-    await runCommand(
-      openCommand,
-      ["--profile", "missing", "--workspace-id", "12345678-1234-4abc-8def-123456789012"],
-      { deps },
-    );
+    await runCommand(openCommand, [
+      "--profile",
+      "missing",
+      "--workspace-id",
+      "12345678-1234-4abc-8def-123456789012",
+    ]);
 
     expect(loadConsoleBaseUrl).toHaveBeenCalledWith({
       profile: "missing",
@@ -124,7 +123,7 @@ describe("open --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(openCommand, ["--config", configPath], { deps });
+    await runCommand(openCommand, ["--config", configPath]);
 
     expect(JSON.parse(stdout.output)).toEqual({
       consoleUrl:
@@ -142,7 +141,7 @@ describe("open --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(openCommand, ["--config", configPath, "--app", "backoffice"], { deps });
+    await runCommand(openCommand, ["--config", configPath, "--app", "backoffice"]);
 
     expect(JSON.parse(stdout.output)).toEqual({
       consoleUrl:

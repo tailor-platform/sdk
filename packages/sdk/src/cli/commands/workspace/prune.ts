@@ -7,7 +7,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, errorSummary, indentContinuation } from "#/cli/errors/errors";
 import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
 import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
-import { loadPlatformClientConfig } from "#/cli/platform/context";
+import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
 import { cliDeps } from "#/cli/platform/deps";
 import { formatTimestamp } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
@@ -415,7 +415,7 @@ export const pruneCommand = defineAppCommand({
       );
     }
     const deps = cliDeps(args);
-    const accessToken = await deps.loadAccessToken({ profile: args.profile });
+    const accessToken = await loadAccessToken({ profile: args.profile });
     const platformConfig = await loadPlatformClientConfig({ profile: args.profile });
     const client = await deps.initOperatorClient(accessToken, platformConfig);
 

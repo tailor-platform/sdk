@@ -14,6 +14,7 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import {
   awaitWorkflowRun,
   reclaimFinishedWorkflowRuns,
@@ -21,13 +22,15 @@ import {
 } from "#/cli/workflow/workflow-run";
 import { assertJobSource, outcomeBundle, runCommand } from "./run";
 import { bundleWorkflowRunJobs } from "./run-jobs";
+import type * as ContextModule from "#/cli/platform/context";
 
 vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/platform/context", () => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof ContextModule>()),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -103,9 +106,9 @@ describe("workflow run", () => {
       plugins: [],
     } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
     vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
+    platformLoginForTest({ workspaceId: WORKSPACE_ID });
     deps = fakeCliDeps({
       client: mockOperatorClient({ getAuthMachineUser: { machineUser: { id: "mu-1" } } }),
-      workspaceId: WORKSPACE_ID,
     });
     vi.mocked(detectFunctionType).mockResolvedValue({
       type: "workflow-job",

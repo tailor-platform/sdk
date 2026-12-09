@@ -3,8 +3,7 @@ import open from "open";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { loadConsoleBaseUrl } from "#/cli/platform/context";
-import { cliDeps } from "#/cli/platform/deps";
+import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/platform/context";
 import { logger } from "#/cli/ui/logger";
 
 export const openAuthConnectionCommand = defineAppCommand({
@@ -12,7 +11,7 @@ export const openAuthConnectionCommand = defineAppCommand({
   description: "Open the auth connections page in the Tailor Platform Console.",
   args: z.strictObject({ ...workspaceArgs }),
   run: async (args) => {
-    const workspaceId = await cliDeps(args).loadWorkspaceId({
+    const workspaceId = await loadWorkspaceId({
       workspaceId: args["workspace-id"],
       profile: args.profile,
     });

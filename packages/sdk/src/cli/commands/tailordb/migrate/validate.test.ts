@@ -27,12 +27,16 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { validateCommand } from "./validate";
 import type { CLIError } from "#/cli/errors/errors";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { WorkflowJobExecutionSchema } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
 const LEGACY_REVIEW_MARKER = "TODO(tailor-migration-review)";
+
+const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -161,11 +165,8 @@ describe("tailordb migration validate", () => {
     });
     client.getWorkflowExecution.mockReset();
     client.getFunctionExecution.mockReset();
-    deps = fakeCliDeps({
-      client,
-      workspaceId: "12345678-1234-4abc-8def-123456789012",
-      accessToken: "mock-token",
-    });
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
   });
 
   afterEach(() => {
@@ -981,7 +982,8 @@ describe("tailordb migration validate", () => {
     using stdout = captureStdout();
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 2, []);
-    deps.loadAccessToken.mockRejectedValue(new Error("Tailor Platform token not found."));
+    tempPlatformConfigDirForTest();
+    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "not-a-workspace-id");
 
     const result = await runCommand(validateCommand, [], { deps });
 
@@ -997,8 +999,6 @@ describe("tailordb migration validate", () => {
         error: expect.stringMatching(/Migration file validation failed/),
       },
     });
-    expect(deps.loadAccessToken).not.toHaveBeenCalled();
-    expect(deps.loadWorkspaceId).not.toHaveBeenCalled();
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
@@ -1006,7 +1006,7 @@ describe("tailordb migration validate", () => {
     using stdout = captureStdout();
     using _json = jsonMode();
     state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
-    deps.loadAccessToken.mockRejectedValue(new Error("Tailor Platform token not found."));
+    tempPlatformConfigDirForTest();
 
     const result = await runCommand(validateCommand, [], { deps });
 
@@ -1025,7 +1025,7 @@ describe("tailordb migration validate", () => {
   test("prints local findings before propagating credential failures", async () => {
     using stderr = captureStderr();
     state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
-    deps.loadAccessToken.mockRejectedValue(new Error("Tailor Platform token not found."));
+    tempPlatformConfigDirForTest();
 
     const result = await runCommand(validateCommand, [], { deps });
 

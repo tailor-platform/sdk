@@ -5,6 +5,7 @@ import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { resolveDeployWorkspace } from "./workspace";
 import type * as ClientModule from "#/cli/platform/client";
@@ -97,9 +98,10 @@ describe("resolveDeployWorkspace", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest();
     mocks.canPrompt.mockReturnValue(false);
     mocks.getPlatformBaseUrl.mockReturnValue("https://api.tailor.tech");
-    deps = fakeCliDeps({ client, accessToken: "access-token" });
+    deps = fakeCliDeps({ client });
     mocks.listWorkspacesWithClient.mockResolvedValue([]);
     mocks.loadPlatformClientConfig.mockResolvedValue(undefined);
     mocks.loadUserWorkspaceDefaults.mockResolvedValue(undefined);
@@ -316,7 +318,7 @@ describe("resolveDeployWorkspace", () => {
       profile: undefined,
       allowMissingProfile: true,
     });
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("access-token", undefined, {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testAccessToken, undefined, {
       createsPlannedResources: true,
     });
     expect(mocks.saveWorkspaceContext).toHaveBeenCalledWith({

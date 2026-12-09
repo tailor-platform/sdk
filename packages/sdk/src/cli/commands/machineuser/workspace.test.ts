@@ -13,6 +13,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault, writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
@@ -96,10 +97,11 @@ describe("machineuser with a workspace config", () => {
   beforeEach(() => {
     dir = tempDirForTest(".workspace-machineuser-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
     silenceLogger("log", "info", "success", "debug");
-    deps = fakeCliDeps({ client: workspaceClient(), workspaceId: "workspace-id" });
+    deps = fakeCliDeps({ client: workspaceClient() });
   });
 
   afterEach(() => {

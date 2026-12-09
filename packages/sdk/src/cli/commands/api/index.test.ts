@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { getMethodDescriptor } from "./proto-reflect";
 import { apiCommand, normalizeBodyFieldKeys } from "./index";
 
 const apiCallMock = vi.hoisted(() => vi.fn());
-vi.mock("./api-call", () => ({ apiCallWith: apiCallMock }));
+vi.mock("./api-call", () => ({ apiCall: apiCallMock }));
 
 describe("normalizeBodyFieldKeys", () => {
   test("collapses snake_case body keys to localName so injection cannot duplicate them", () => {
@@ -74,20 +73,22 @@ describe("api command workspaceId injection (end-to-end body contract)", () => {
   aroundEach(async (runTest) => {
     await runTest();
     apiCallMock.mockReset();
+    vi.unstubAllEnvs();
   });
 
   async function sentBody(args: string[]): Promise<Record<string, unknown>> {
     apiCallMock.mockResolvedValue({ status: 200, data: {} });
     using _stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    await runCommand(apiCommand, args, { deps: fakeCliDeps({ workspaceId: WS }) });
+    await runCommand(apiCommand, args);
     expect(apiCallMock).toHaveBeenCalledTimes(1);
-    const opts = apiCallMock.mock.calls[0]![1] as { body: string };
+    const opts = apiCallMock.mock.calls[0]![0] as { body: string };
     return JSON.parse(opts.body) as Record<string, unknown>;
   }
 
   test("sends a single workspaceId when --body provides it in snake_case", async () => {
     // The regression: the injection guard missed the snake_case key, appended a
     // second workspaceId, and the server rejected the duplicate field.
+    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", WS);
     const body = await sentBody([
       "AddCustomDomain",
       "-b",
@@ -99,6 +100,7 @@ describe("api command workspaceId injection (end-to-end body contract)", () => {
   });
 
   test("still injects workspaceId when it is absent from --body", async () => {
+    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", WS);
     const body = await sentBody([
       "AddCustomDomain",
       "-b",

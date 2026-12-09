@@ -2,6 +2,11 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadPlatformClientConfig } from "#/cli/platform/context";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { encodeExpiresAt, expiresAtLabelKey } from "./expiry";
 import { listWorkspacesWith, listWorkspacesWithExpiry } from "./list";
 
@@ -12,31 +17,36 @@ vi.mock("#/cli/platform/context", async (importOriginal) => ({
 
 describe("listWorkspaces", () => {
   test("uses the selected profile for authentication and Platform selection", async () => {
+    platformLoginForTest({ profiles: { staging: { workspaceId: testWorkspaceId } } });
     const platformConfig = { platformUrl: "https://api.staging.tailor.tech" };
     const client = mockOperatorClient({
       listWorkspaces: { workspaces: [], nextPageToken: "" },
     });
-    const deps = fakeCliDeps({ client, accessToken: "staging-token" });
+    const deps = fakeCliDeps({ client });
     vi.mocked(loadPlatformClientConfig).mockResolvedValue(platformConfig);
 
     await expect(listWorkspacesWith(deps, { profile: "staging" })).resolves.toEqual([]);
-    expect(deps.loadAccessToken).toHaveBeenCalledWith({ profile: "staging" });
     expect(loadPlatformClientConfig).toHaveBeenCalledWith({ profile: "staging" });
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("staging-token", platformConfig);
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(
+      testProfileToken("staging"),
+      platformConfig,
+    );
   });
 
   test("rejects an explicitly empty profile instead of falling back", async () => {
+    platformLoginForTest();
     const deps = fakeCliDeps();
 
     await expect(listWorkspacesWith(deps, { profile: "" })).rejects.toThrow(
       /^Profile must not be empty$/,
     );
-    expect(deps.loadAccessToken).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 });
 
 describe("listWorkspacesWithExpiry", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest();
     vi.clearAllMocks();
     vi.mocked(loadPlatformClientConfig).mockResolvedValue({});
     await runTest();

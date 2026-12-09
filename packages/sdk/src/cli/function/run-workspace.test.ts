@@ -8,6 +8,7 @@ import { runFunctionCommand } from "#/cli/commands/function/run";
 import { executeScriptReportingStart } from "#/cli/function/script-executor";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 
@@ -31,6 +32,7 @@ describe("function run with a workspace config", () => {
     configPath = writeWorkspaceProject(dir);
     scriptPath = path.join(dir, "fn.js");
     fs.writeFileSync(scriptPath, "export default async function main() { return {}; }");
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
@@ -44,7 +46,6 @@ describe("function run with a workspace config", () => {
           return { machineUser: { id: `${authNamespace}-${name}`, name } };
         },
       }),
-      workspaceId: "12345678-1234-4abc-8def-123456789012",
     });
   });
 

@@ -3,6 +3,7 @@ import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { startWorkflowByName, startWorkflowWith } from "./start";
@@ -28,7 +29,8 @@ describe("workflow start with a workspace config", () => {
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
     mock = workspaceClient();
-    deps = fakeCliDeps({ client: mock, workspaceId: "workspace-id" });
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client: mock });
   });
 
   afterEach(() => {

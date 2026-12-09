@@ -5,15 +5,15 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { domainListCommand } from "./list";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { CustomDomainSchema } from "@tailor-platform/tailor-proto/staticwebsite_resource_pb";
 
 function mockCustomDomains(customDomains: MessageInitShape<typeof CustomDomainSchema>[]) {
+  platformLoginForTest({ workspaceId: testWorkspaceId });
   return fakeCliDeps({
     client: mockOperatorClient({ listCustomDomains: { customDomains } }),
-    workspaceId: "mock-workspace-id",
-    accessToken: "mock-token",
   });
 }
 

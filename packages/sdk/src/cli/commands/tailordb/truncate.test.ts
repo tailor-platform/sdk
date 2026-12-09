@@ -3,6 +3,7 @@ import { describe, test, expect, vi, aroundEach } from "vitest";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { truncateCommand, truncateWith, type TruncateOptions } from "./truncate";
 import type * as LoggerModule from "#/cli/ui/logger";
 
@@ -62,7 +63,8 @@ describe("truncate command", () => {
     // Re-setup default mock behavior after clearAllMocks
     const { prompt } = await import("#/cli/ui/prompt");
     vi.mocked(prompt.confirm).mockResolvedValue(true);
-    deps = fakeCliDeps({ client, workspaceId: "mock-workspace-id" });
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client });
     await runTest();
     vi.restoreAllMocks();
   });
@@ -160,11 +162,11 @@ describe("truncate command", () => {
       });
       expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(2);
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "tailordb",
       });
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "anotherdb",
       });
     });
@@ -186,7 +188,7 @@ describe("truncate command", () => {
 
       expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(1);
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "owned",
       });
     });
@@ -216,7 +218,7 @@ describe("truncate command", () => {
 
       expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(1);
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "tailordb",
       });
     });
@@ -259,7 +261,7 @@ describe("truncate command", () => {
       expect(client.truncateTailorDBType).toHaveBeenCalledTimes(names.length);
       for (const tailordbTypeName of names) {
         expect(client.truncateTailorDBType).toHaveBeenCalledWith({
-          workspaceId: "mock-workspace-id",
+          workspaceId: testWorkspaceId,
           namespaceName: "tailordb",
           tailordbTypeName,
         });
@@ -345,7 +347,7 @@ describe("truncate command", () => {
       expect(result.success).toBe(true);
       expect(logger.out).toHaveBeenCalledWith({
         changed: true,
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         ...truncated,
       });
     });
@@ -364,7 +366,7 @@ describe("truncate command", () => {
       expect(result.success).toBe(true);
       expect(logger.out).toHaveBeenCalledWith({
         changed: false,
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaces: [],
         tables: [],
       });

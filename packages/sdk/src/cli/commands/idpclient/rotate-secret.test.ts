@@ -6,6 +6,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { rotateIdPClientSecretWith, rotateSecretCommand } from "./rotate-secret";
 
@@ -60,7 +61,8 @@ function mockContextClient() {
     createSecretManagerSecret: {},
     getIdPClient: { client: { name: "web", clientId: "client-id", clientSecret: "new-secret" } },
   });
-  deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  deps = fakeCliDeps({ client });
   return client;
 }
 
@@ -75,12 +77,12 @@ describe("idpclient rotate-secret command", () => {
     expect(result.success).toBe(true);
     expect(loadConfigFile).not.toHaveBeenCalled();
     expect(client.rotateIdPClientSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       namespaceName: "idp",
       name: "web",
     });
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "idp-idp-web",
       secretmanagerSecretName: "client-secret-idp-web",
       secretmanagerSecretValue: "new-secret",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { getWorkspaceWith } from "./get";
 
@@ -14,7 +15,8 @@ describe("getWorkspace", () => {
       },
       getMetadata,
     });
-    return fakeCliDeps({ client, workspaceId });
+    platformLoginForTest();
+    return fakeCliDeps({ client });
   }
 
   test("reports the recorded expiry", async () => {

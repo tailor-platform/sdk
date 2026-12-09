@@ -3,6 +3,8 @@ import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { createSecretCommand } from "./create";
 import { updateSecretCommand } from "./update";
 import { MAX_PIPED_SECRET_KIB, resolveSecretValue } from "./value";
@@ -141,7 +143,8 @@ function stubClient() {
     createSecretManagerSecret: {},
     updateSecretManagerSecret: {},
   });
-  const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const deps = fakeCliDeps({ client });
   return { client, deps };
 }
 
@@ -167,7 +170,7 @@ describe.each([
     expect(result.success).toBe(true);
     expect(logger.registerSecret).toHaveBeenCalledWith("sk_live_flag");
     expect(client[rpc]).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
       secretmanagerSecretValue: "sk_live_flag",
@@ -187,7 +190,7 @@ describe.each([
     expect(result.success).toBe(true);
     expect(logger.registerSecret).toHaveBeenCalledWith("sk_live_piped");
     expect(client[rpc]).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
       secretmanagerSecretValue: "sk_live_piped",
@@ -195,7 +198,8 @@ describe.each([
   });
 
   test("rejects a missing value before contacting the platform", async () => {
-    const { deps } = stubClient();
+    tempPlatformConfigDirForTest();
+    const deps = fakeCliDeps({ client: mockOperatorClient({}) });
     vi.spyOn(process, "stdin", "get").mockReturnValue(
       input([], true) as unknown as typeof process.stdin,
     );
@@ -206,6 +210,6 @@ describe.each([
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "SECRET_VALUE_REQUIRED" });
-    expect(deps.loadAccessToken).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 });

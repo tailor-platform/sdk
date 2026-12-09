@@ -3,6 +3,7 @@ import { organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { organizationInfo, type OrganizationInfo } from "./transform";
@@ -29,7 +30,7 @@ async function getOrganizationWith(
 ): Promise<OrganizationInfo> {
   const validated = parseOptions(getOrganizationOptionsSchema, options);
 
-  const accessToken = await deps.loadAccessToken();
+  const accessToken = await loadAccessToken();
   const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.getOrganization({

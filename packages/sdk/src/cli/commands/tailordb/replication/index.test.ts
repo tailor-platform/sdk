@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { type OperatorClient } from "#/cli/platform/client";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { listCommand as destinationListCommand } from "./destination/list";
@@ -26,10 +27,14 @@ vi.mock("#/cli/ui/prompt", () => ({ prompt: { confirm: vi.fn() } }));
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.mocked(prompt.confirm).mockReset();
+  platformLoginForTest({
+    workspaceId: testWorkspaceId,
+    profiles: { staging: { workspaceId: testWorkspaceId } },
+  });
 });
 
 function workspaceDeps(client: OperatorClient) {
-  return fakeCliDeps({ client, workspaceId: "workspace-id" });
+  return fakeCliDeps({ client });
 }
 
 describe("tailordb replication list", () => {
@@ -192,7 +197,7 @@ describe("tailordb replication repair", () => {
     expect(result.success).toBe(true);
     expect(prompt.confirm).not.toHaveBeenCalled();
     expect(client.repairTailorDBReplication).toHaveBeenCalledWith(
-      expect.objectContaining({ workspaceId: "workspace-id", name: "analytics", typeNames: [] }),
+      expect.objectContaining({ workspaceId: testWorkspaceId, name: "analytics", typeNames: [] }),
     );
     expect(success).toHaveBeenCalledWith(expect.stringContaining("Order"));
   });
@@ -267,7 +272,7 @@ describe("tailordb replication repair", () => {
 
     expect(info).toHaveBeenCalledWith(
       expect.stringContaining(
-        "`tailor tailordb replication status analytics --workspace-id=workspace-id --profile=staging`",
+        `\`tailor tailordb replication status analytics --workspace-id=${testWorkspaceId} --profile=staging\``,
       ),
     );
   });

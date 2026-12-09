@@ -7,6 +7,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { rotateMachineUserSecretWith, rotateSecretCommand } from "./rotate-secret";
 
@@ -30,7 +31,8 @@ function mockContextClient() {
       machineUser: { name: "bot", clientId: "client-id", clientSecret: "new-secret" },
     },
   });
-  deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  deps = fakeCliDeps({ client });
   return client;
 }
 
@@ -45,7 +47,7 @@ describe("machineuser rotate-secret command", () => {
     expect(result.success).toBe(true);
     expect(loadConfigFile).not.toHaveBeenCalled();
     expect(client.rotateAuthMachineUserClientSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       authNamespace: "my-auth",
       name: "bot",
     });

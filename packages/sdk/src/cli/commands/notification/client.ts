@@ -1,3 +1,4 @@
+import { loadAccessToken } from "#/cli/platform/context";
 import type { CliDeps } from "#/cli/platform/deps";
 
 /**
@@ -8,6 +9,6 @@ import type { CliDeps } from "#/cli/platform/deps";
  * @returns Operator client authenticated as the current user
  */
 export async function createNotificationClient(deps: CliDeps, activeProfile?: string) {
-  const accessToken = await deps.loadAccessToken({ profile: activeProfile });
+  const accessToken = await loadAccessToken({ profile: activeProfile });
   return await deps.initOperatorClient(accessToken);
 }

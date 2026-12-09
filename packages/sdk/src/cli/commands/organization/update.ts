@@ -5,6 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { organizationInfo, type OrganizationInfo } from "./transform";
@@ -34,7 +35,7 @@ async function updateOrganizationWith(
 ): Promise<OrganizationInfo> {
   const validated = parseOptions(updateOrganizationOptionsSchema, options);
 
-  const accessToken = await deps.loadAccessToken();
+  const accessToken = await loadAccessToken();
   const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.updateOrganization({

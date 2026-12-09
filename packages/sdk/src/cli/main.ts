@@ -181,7 +181,6 @@ void runMain(mainCommand, {
       args: [...precedingArgs, ...args],
       cliName,
       profile: readStringEnv("TAILOR_PLATFORM_PROFILE"),
-      deps: defaultCliDeps,
     }),
   cleanup: async ({ error }) => {
     if (error) {

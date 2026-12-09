@@ -5,6 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -27,7 +28,7 @@ export type RestoreWorkspaceResult = {
 async function loadOptions(deps: CliDeps, options: RestoreWorkspaceOptions) {
   const validated = parseOptions(restoreWorkspaceOptionsSchema, options);
 
-  const accessToken = await deps.loadAccessToken();
+  const accessToken = await loadAccessToken();
   const client = await deps.initOperatorClient(accessToken);
 
   return {

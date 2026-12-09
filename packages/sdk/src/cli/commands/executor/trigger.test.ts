@@ -13,10 +13,13 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { triggerCommand, triggerExecutor, triggerExecutorWith } from "./trigger";
 import type { OperatorClient } from "#/cli/platform/client";
+import type * as ClientModule from "#/cli/platform/client";
 
-vi.mock("#/cli/platform/client", () => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClientModule>()),
   fetchAll: async <T>(
     fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>,
   ): Promise<T[]> => {
@@ -43,7 +46,8 @@ describe("triggerExecutor", () => {
 
   aroundEach(async (runTest) => {
     client = createClient();
-    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client });
     await runTest();
   });
 
@@ -75,7 +79,7 @@ describe("triggerExecutor", () => {
 
     expect(result).toEqual({ jobId: "job-1" });
     expect(client.triggerExecutor).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       executorName: "my-executor",
       payload: { message: "hello" },
     });
@@ -92,7 +96,7 @@ describe("triggerExecutor", () => {
 
     expect(result.success).toBe(true);
     expect(client.triggerExecutor).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       executorName: "my-executor",
       payload: { email: "a@example.com" },
     });
@@ -131,7 +135,7 @@ describe("triggerExecutor", () => {
 
     expect(result.success).toBe(true);
     expect(client.triggerExecutor).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       executorName: "my-executor",
       payload: undefined,
       headers,
@@ -150,7 +154,7 @@ describe("triggerExecutor", () => {
 
     expect(result.success).toBe(true);
     expect(client.triggerExecutor).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       executorName: "my-executor",
       payload: { email: "a@example.com" },
       headers: { "x-test": "v1" },
@@ -167,7 +171,7 @@ describe("triggerExecutor", () => {
     });
 
     expect(client.triggerExecutor).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       executorName: "my-executor",
       payload: undefined,
       headers: { "x-request-id": "req-1", accept: ["application/json", "text/html"] },

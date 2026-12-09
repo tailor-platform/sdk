@@ -7,6 +7,11 @@ import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  platformLoginForTest,
+  testAccessToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { decodeExpiresAt, encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
@@ -52,7 +57,7 @@ aroundEach(async (runTest) => {
 describe("workspace ttl", () => {
   aroundEach(async (runTest) => {
     vi.clearAllMocks();
-    deps = fakeCliDeps({ workspaceId });
+    deps = fakeCliDeps();
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "mock-token");
@@ -72,7 +77,6 @@ describe("workspace ttl", () => {
       });
 
       expect(result.success).toBe(true);
-      expect(deps.loadWorkspaceId).toHaveBeenCalledWith({ profile: undefined, workspaceId });
       const written = client.setMetadata.mock.calls[0]?.[0];
       expect(written?.trn).toBe(workspaceTrn);
       const expiresAt = decodeExpiresAt(written?.labels?.[expiresAtLabelKey]);
@@ -196,9 +200,8 @@ describe("workspace ttl", () => {
       const result = await runCommand(clearCommand, ["--workspace-id", workspaceId], { deps });
 
       expect(result.success).toBe(true);
-      expect(deps.loadWorkspaceId).toHaveBeenCalledWith({ profile: undefined, workspaceId });
       const written = client.setMetadata.mock.calls[0]?.[0];
-      expect(written).toBeDefined();
+      expect(written?.trn).toBe(workspaceTrn);
       expect(expiresAtLabelKey in (written?.labels ?? {})).toBe(false);
       expect(written?.labels?.["sdk-name"]).toBe("keep-me");
     });
@@ -227,4 +230,17 @@ describe("workspace ttl", () => {
       expect(client.setMetadata).not.toHaveBeenCalled();
     });
   });
+});
+
+test("workspace ttl set targets the workspace the environment names, with the stored login", async () => {
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const client = mockOperatorClient({ getMetadata: { metadata: { labels: {} } }, setMetadata: {} });
+  const loginDeps = fakeCliDeps({ client });
+  using _logger = silenceLogger("success");
+
+  const result = await runCommand(setCommand, ["--ttl", "1h"], { deps: loginDeps });
+
+  expect(result.success).toBe(true);
+  expect(loginDeps.initOperatorClient.mock.calls[0]?.[0]).toBe(testAccessToken);
+  expect(client.setMetadata.mock.calls[0]?.[0]?.trn).toBe(`trn:v1:workspace:${testWorkspaceId}`);
 });

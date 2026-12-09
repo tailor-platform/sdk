@@ -3,6 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { aroundEach, describe, expect, test } from "vitest";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { getFunctionRegistryWith } from "./get";
 
@@ -15,8 +16,9 @@ describe("getFunctionRegistry", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     client = createClient();
-    deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+    deps = fakeCliDeps({ client });
     await runTest();
   });
 
@@ -45,7 +47,7 @@ describe("getFunctionRegistry", () => {
       updatedAt,
     });
     expect(client.getFunctionRegistry).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       name: "my-fn",
     });
   });

@@ -21,7 +21,7 @@ import { CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
 import { executeScript } from "#/cli/function/script-executor";
 import { bundleSeedScript } from "#/cli/generate/seed/bundler";
 import { getOrNull, type OperatorClient } from "#/cli/platform/client";
-import { loadPlatformClientConfig } from "#/cli/platform/context";
+import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
@@ -872,10 +872,10 @@ async function prepareMigrationTest(
   }
 
   const inputs = loaded.application.tailorDBServices.map(toTailorDBDeployInput);
-  const accessToken = await deps.loadAccessToken({ profile: options.profile });
+  const accessToken = await loadAccessToken({ profile: options.profile });
   const platformConfig = await loadPlatformClientConfig({ profile: options.profile });
   const client = await deps.initOperatorClient(accessToken, platformConfig);
-  const sourceWorkspaceId = await deps.loadWorkspaceId({
+  const sourceWorkspaceId = await loadWorkspaceId({
     workspaceId: options.workspaceId,
     profile: options.profile,
   });

@@ -8,6 +8,7 @@ import { describe, test, expect, vi, beforeEach } from "vitest";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
 import { cloneCommand } from "./clone";
@@ -36,6 +37,7 @@ const baseArgs = ["--from", "src", "--to", "dst", "--name", "my-app", "--yes"];
 describe("data clone", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    platformLoginForTest();
     configLoader.loadConfigFile.mockResolvedValue({
       kind: "config",
       config: { name: "config-app", path: "/project/tailor.config.ts" },

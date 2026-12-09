@@ -5,6 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { internalError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
@@ -30,7 +31,7 @@ export async function updateFolder(options: UpdateFolderOptions): Promise<Folder
 async function updateFolderWith(deps: CliDeps, options: UpdateFolderOptions): Promise<FolderInfo> {
   const validated = parseOptions(updateFolderOptionsSchema, options);
 
-  const accessToken = await deps.loadAccessToken();
+  const accessToken = await loadAccessToken();
   const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.updateOrganizationFolder({

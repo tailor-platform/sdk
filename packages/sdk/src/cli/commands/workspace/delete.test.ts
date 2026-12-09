@@ -2,18 +2,14 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { readPlatformConfig } from "#/cli/platform/context";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { type PlatformLoginOptions, platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { deleteCommand, deleteWorkspace } from "./delete";
 import type * as LoggerModule from "#/cli/ui/logger";
-
-vi.mock("#/cli/platform/context", () => ({
-  readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
-  writePlatformConfig: vi.fn(),
-}));
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -37,8 +33,10 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 }));
 
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
+const otherWorkspaceId = "87654321-4321-4cba-8fed-210987654321";
 
-function stubClient() {
+function stubClient(profiles: PlatformLoginOptions["profiles"] = {}) {
+  platformLoginForTest({ profiles });
   const client = mockOperatorClient({
     getWorkspace: {
       workspace: {
@@ -117,29 +115,26 @@ describe("workspace delete command", () => {
   });
 
   test("removes the local profile when the delete call fails", async () => {
-    const { client, deps } = stubClient();
+    const { client, deps } = stubClient({
+      stale: { workspaceId },
+      live: { workspaceId: otherWorkspaceId },
+    });
     vi.mocked(prompt.text).mockResolvedValue("sample-space");
     client.deleteWorkspace.mockRejectedValue(new Error("transport timeout"));
-    vi.mocked(readPlatformConfig).mockResolvedValue({
-      profiles: {
-        stale: { workspace_id: workspaceId },
-        live: { workspace_id: "id-other" },
-      },
-    } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
 
     const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId], { deps });
 
     expect(result.success).toBe(false);
-    expect(writePlatformConfig).toHaveBeenCalledWith({
-      profiles: { live: { workspace_id: "id-other" } },
+    expect((await readPlatformConfig()).profiles).toEqual({
+      live: expect.objectContaining({ workspace_id: otherWorkspaceId }),
     });
   });
 
   test("prints the deleted workspace and its removed profiles under JSON output", async () => {
-    const { deps } = stubClient();
-    vi.mocked(readPlatformConfig).mockResolvedValue({
-      profiles: { dev: { workspace_id: workspaceId }, other: { workspace_id: "other" } },
-    } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+    const { deps } = stubClient({
+      dev: { workspaceId },
+      other: { workspaceId: otherWorkspaceId },
+    });
     using _json = jsonMode();
 
     const result = await runCommand(deleteCommand, ["--workspace-id", workspaceId, "--yes"], {

@@ -2,6 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { positiveIntArg } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { logger } from "#/cli/ui/logger";
@@ -33,7 +34,7 @@ export async function listOrganizationsWith(
   options?: ListOrganizationsOptions,
 ): Promise<UserOrganizationInfo[]> {
   const limit = options?.limit;
-  const accessToken = await deps.loadAccessToken();
+  const accessToken = await loadAccessToken();
   const client = await deps.initOperatorClient(accessToken);
 
   const { userOrganizations } = await client.listUserOrganizations({});

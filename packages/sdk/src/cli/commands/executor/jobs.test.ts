@@ -16,7 +16,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import {
@@ -24,6 +24,7 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import {
   getExecutorWaitFailure,
   getExecutorWaitFailureMessage,
@@ -31,11 +32,13 @@ import {
   watchExecutorJobWith,
 } from "./jobs";
 import type { OperatorClient } from "#/cli/platform/client";
+import type * as ClientModule from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ListExecutorJobAttemptsResponseSchema } from "@tailor-platform/tailor-proto/executor_pb";
 import type { ExecutorJobSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 
-vi.mock("#/cli/platform/client", () => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClientModule>()),
   fetchAll: async <T>(
     fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>,
   ): Promise<T[]> => {
@@ -43,6 +46,10 @@ vi.mock("#/cli/platform/client", () => ({
     return items;
   },
 }));
+
+beforeEach(() => {
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+});
 
 function executorJob(status: ExecutorJobStatus): MessageInitShape<typeof ExecutorJobSchema> {
   return {
@@ -64,7 +71,7 @@ function mockClient<K extends keyof OperatorClient = never>(
     }),
     overrides,
   );
-  const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  const deps = fakeCliDeps({ client });
   return { client, deps };
 }
 

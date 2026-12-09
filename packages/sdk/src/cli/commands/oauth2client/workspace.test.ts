@@ -15,6 +15,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
@@ -100,7 +101,8 @@ describe("oauth2client with a workspace config", () => {
     configPath = path.join(dir, "tailor.config.ts");
     fs.writeFileSync(configPath, WORKSPACE_CONFIG);
     silenceLogger("log", "info", "success", "debug");
-    deps = fakeCliDeps({ client: workspaceClient(), workspaceId: "workspace-id" });
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client: workspaceClient() });
   });
 
   afterEach(() => {

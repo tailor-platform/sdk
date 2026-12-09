@@ -454,7 +454,7 @@ describe(".oxlintrc.json import boundaries", () => {
     expect(unmatched(targetGlobs, modules)).toEqual([]);
   });
 
-  test("cli modules may not import the Platform loaders that commands take from deps, except type-only", () => {
+  test("cli modules may not import the Operator client factory that commands take from deps, except type-only", () => {
     const command = "src/cli/commands/example.ts";
     expect(
       lintImports({
@@ -475,7 +475,7 @@ describe(".oxlintrc.json import boundaries", () => {
           "export const used = loadAccessToken;",
         ].join("\n"),
       }),
-    ).toEqual(flagged(command, [1, 2, 3, 5, 6], "restricted"));
+    ).toEqual(flagged(command, [3, 6], "restricted"));
   });
 
   test("every override file entry without a glob names an existing file", () => {

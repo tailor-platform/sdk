@@ -16,6 +16,8 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { statusCommand } from "./status";
 import { migrationDbConfig } from "./test-helpers/migration-config";
 
@@ -29,7 +31,8 @@ vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-const workspaceArg = "--workspace-id=12345678-1234-4abc-8def-123456789012";
+const workspaceId = "12345678-1234-4abc-8def-123456789012";
+const workspaceArg = `--workspace-id=${workspaceId}`;
 
 describe("tailordb migration status --json", () => {
   let deps: FakeCliDeps;
@@ -63,11 +66,8 @@ describe("tailordb migration status --json", () => {
         },
       },
     });
-    deps = fakeCliDeps({
-      client,
-      workspaceId: "12345678-1234-4abc-8def-123456789012",
-      accessToken: "mock-token",
-    });
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
 
     await runTest();
 
@@ -515,7 +515,7 @@ describe("tailordb migration status --json", () => {
       path.join(state.migrationsDir, "0002", "diff.json"),
       JSON.stringify({ version: MAX_SUPPORTED_MIGRATION_FILE_VERSION + 1 }),
     );
-    deps.loadAccessToken.mockRejectedValueOnce(new Error("authentication unavailable"));
+    tempPlatformConfigDirForTest();
     using stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
@@ -532,7 +532,6 @@ describe("tailordb migration status --json", () => {
         ),
       },
     ]);
-    expect(deps.loadAccessToken).not.toHaveBeenCalled();
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 

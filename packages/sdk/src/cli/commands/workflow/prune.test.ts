@@ -4,12 +4,14 @@ import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output"
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { reclaimWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { pruneCommand } from "./prune";
+import type * as ContextModule from "#/cli/platform/context";
 
-vi.mock("#/cli/platform/context", () => ({
+vi.mock("#/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof ContextModule>()),
   loadMachineUserName: vi.fn().mockResolvedValue(undefined),
-  readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
 }));
 
 vi.mock("#/cli/workflow/workflow-run", async (importActual) => ({
@@ -30,7 +32,11 @@ function prepare(result: Partial<Awaited<ReturnType<typeof reclaimWorkflowRuns>>
       deferred: [],
       ...result,
     });
-  return fakeCliDeps({ client: mockOperatorClient({}), workspaceId: WORKSPACE_ID });
+  platformLoginForTest({
+    workspaceId: WORKSPACE_ID,
+    profiles: { staging: { workspaceId: WORKSPACE_ID } },
+  });
+  return fakeCliDeps({ client: mockOperatorClient({}) });
 }
 
 describe("workflow prune", () => {

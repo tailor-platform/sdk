@@ -1,10 +1,11 @@
 import { runCommand } from "@politty/zod";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { restoreCommand, restoreWorkspace } from "./restore";
 
@@ -21,6 +22,10 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
 describe("workspace restore command", () => {
+  beforeEach(() => {
+    platformLoginForTest();
+  });
+
   test("fails without restoring when the confirmation is not yes", async () => {
     const client = mockOperatorClient({ restoreWorkspace: {} });
     const deps = fakeCliDeps({ client });

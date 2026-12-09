@@ -4,6 +4,7 @@ import { orderArg, organizationArgs, paginationArgs, toPageDirection } from "#/c
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { fetchPaged } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { logger } from "#/cli/ui/logger";
@@ -37,7 +38,7 @@ async function listFoldersWith(
 
   const { organizationId, parentFolderId, order, limit } = validated;
 
-  const accessToken = await deps.loadAccessToken();
+  const accessToken = await loadAccessToken();
   const client = await deps.initOperatorClient(accessToken);
 
   const pageDirection = toPageDirection(order);

@@ -18,6 +18,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { resolveCommand } from "./resolve";
 import { requiredFieldNullValuesError } from "./test-helpers/platform-errors";
@@ -102,6 +103,8 @@ function remoteLabels(labels: Record<string, string>): void {
 
 const LOCAL_HISTORY_ID = "h0123456789abcdef0123456789abcdef";
 
+const workspaceId = "12345678-1234-4abc-8def-123456789012";
+
 describe("tailordb migration resolve", () => {
   let deps: FakeCliDeps;
 
@@ -140,11 +143,8 @@ describe("tailordb migration resolve", () => {
     state.removeMigrationWorkflowResources.mockResolvedValue(undefined);
     state.assertNoActiveMigrationExecution.mockResolvedValue(undefined);
     remoteLabels({ "sdk-migration": "m0001", "sdk-migration-in-progress": "m0002" });
-    deps = fakeCliDeps({
-      client,
-      workspaceId: "12345678-1234-4abc-8def-123456789012",
-      accessToken: "mock-token",
-    });
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
 
     await runTest();
 
@@ -458,7 +458,7 @@ describe("tailordb migration resolve", () => {
     const result = await runCommand(resolveCommand, ["--complete", "--yes"], { deps });
 
     expect(result.success).toBe(true);
-    expect(deps.initOperatorClient).toHaveBeenCalledWith("mock-token", undefined, {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testAccessToken, undefined, {
       createsPlannedResources: true,
     });
     expect(

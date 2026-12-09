@@ -5,6 +5,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { revokeAuthConnectionCommand } from "./revoke";
 
@@ -20,7 +21,8 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 
 function mockContextClient() {
   const client = mockOperatorClient({ revokeAuthConnection: {} });
-  const deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const deps = fakeCliDeps({ client });
   return { client, deps };
 }
 
@@ -48,7 +50,7 @@ describe("authconnection revoke command", () => {
 
     expect(result.success).toBe(true);
     expect(client.revokeAuthConnection).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       connectionName: "google",
     });
   });
@@ -65,7 +67,7 @@ describe("authconnection revoke command", () => {
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual({
       changed: true,
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       name: "google",
     });
   });

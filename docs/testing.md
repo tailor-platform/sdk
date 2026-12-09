@@ -128,7 +128,9 @@ Build an `OperatorClient` mock with `mockOperatorClient()` from `packages/sdk/sr
 
 ### Platform Access in Command Tests
 
-Commands take the access token, operator client, and workspace ID from `cliDeps(args)` (`packages/sdk/src/cli/platform/deps.ts`), so a command test passes them to `runCommand(command, argv, { deps: fakeCliDeps({ client, workspaceId }) })` or `runCliCommand(command, argv, { deps })` instead of mocking `#/cli/platform/client` or `#/cli/platform/context`. `fakeCliDeps()` (`packages/sdk/src/cli/test-helpers/cli-deps.ts`) returns `vi.fn` members, so a test can assert on the profile and workspace ID a command loads with. A command run without `deps` fails when it calls `cliDeps(args)`, instead of loading the developer's real credentials. Loaders outside `CliDeps`, such as `loadPlatformClientConfig`, are still mocked by module.
+Commands create their operator client with `cliDeps(args).initOperatorClient` (`packages/sdk/src/cli/platform/deps.ts`), so a command test passes a client to `runCommand(command, argv, { deps: fakeCliDeps({ client }) })` or `runCliCommand(command, argv, { deps })` instead of mocking `#/cli/platform/client`. `fakeCliDeps()` (`packages/sdk/src/cli/test-helpers/cli-deps.ts`) returns a `vi.fn` spy, so a test can assert on the token a command connects with. A command run without `deps` fails when it calls `cliDeps(args)`, instead of connecting to the Platform.
+
+Commands read the access token and workspace ID with the real `loadAccessToken` and `loadWorkspaceId`, so a test gives them what they read instead of mocking `#/cli/platform/context`: `platformLoginForTest()` (`packages/sdk/src/cli/test-helpers/platform-login.ts`) stores the current user's login with `testAccessToken`, stores the profiles it is given, and sets `TAILOR_PLATFORM_WORKSPACE_ID` and `TAILOR_PLATFORM_TOKEN` when asked, all undone when the test ends. A workspace ID must be a UUID, as `loadWorkspaceId` checks; `testWorkspaceId` is one. Loaders that `platformLoginForTest()` does not cover, such as `loadPlatformClientConfig`, are still mocked by module.
 
 ### Logger Mocks
 

@@ -5,10 +5,13 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { webhookCommand } from "./webhook";
 import { executorCommand } from ".";
+import type * as ClientModule from "#/cli/platform/client";
 
-vi.mock("#/cli/platform/client", () => ({
+vi.mock("#/cli/platform/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClientModule>()),
   fetchPaged: vi.fn(),
 }));
 
@@ -16,10 +19,8 @@ describe("executor list --json", () => {
   let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    deps = fakeCliDeps({
-      client: mockOperatorClient({}),
-      workspaceId: "12345678-1234-4abc-8def-123456789012",
-    });
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client: mockOperatorClient({}) });
     vi.mocked(fetchPaged).mockResolvedValue([]);
     await runTest();
   });

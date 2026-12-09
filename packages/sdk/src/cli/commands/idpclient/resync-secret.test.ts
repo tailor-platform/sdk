@@ -3,6 +3,7 @@ import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { resyncIdPClientSecretWith, resyncSecretCommand } from "./resync-secret";
 
 vi.mock("#/cli/args/readonly-guard", () => ({
@@ -37,7 +38,8 @@ function mockContextClient() {
     getSecretManagerVault: { vault: { name: "idp-idp-web" } },
     updateSecretManagerSecret: {},
   });
-  deps = fakeCliDeps({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  deps = fakeCliDeps({ client });
   return client;
 }
 
@@ -49,7 +51,7 @@ describe("idpclient resync-secret command", () => {
 
     expect(result.success).toBe(true);
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "idp-idp-web",
       secretmanagerSecretName: "client-secret-idp-web",
       secretmanagerSecretValue: "current-secret",
@@ -91,7 +93,7 @@ describe("resyncIdPClientSecret", () => {
     mockContextClient();
 
     await expect(resyncIdPClientSecretWith(deps, { name: "idp/web" })).resolves.toEqual({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       idpNamespace: "idp",
       name: "web",
     });

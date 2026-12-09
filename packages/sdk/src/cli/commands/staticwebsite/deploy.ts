@@ -6,6 +6,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { cliDeps } from "#/cli/platform/deps";
 import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "#/cli/staticwebsite/deploy";
 import { logger } from "#/cli/ui/logger";
@@ -46,14 +47,14 @@ export const deployCommand = defineAppCommand({
     await assertWritable({ profile: args.profile });
     logger.info(`Deploying static website "${args.name}" from directory: ${args.dir}`);
     const deps = cliDeps(args);
-    const accessToken = await deps.loadAccessToken({
+    const accessToken = await loadAccessToken({
       profile: args.profile,
     });
     const client = await deps.initOperatorClient(accessToken);
 
     const name = args.name;
     const dir = path.resolve(process.cwd(), args.dir);
-    const workspaceId = await deps.loadWorkspaceId({
+    const workspaceId = await loadWorkspaceId({
       workspaceId: args["workspace-id"],
       profile: args.profile,
     });

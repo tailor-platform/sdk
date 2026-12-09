@@ -7,6 +7,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { configApplications, requireApplication } from "#/cli/config/config-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError, formatCommandHint, internalError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
 import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
 import { logger } from "#/cli/ui/logger";
@@ -105,9 +106,7 @@ async function $clone(deps: CliDeps, options: CloneOptions & { yes?: boolean }) 
     });
   }
 
-  const client = await deps.initOperatorClient(
-    await deps.loadAccessToken({ profile: options.profile }),
-  );
+  const client = await deps.initOperatorClient(await loadAccessToken({ profile: options.profile }));
   try {
     await client.getApplication({
       workspaceId: options.targetWorkspaceId,

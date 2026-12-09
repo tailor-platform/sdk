@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { cliDeps } from "#/cli/platform/deps";
+import { loadAccessToken } from "#/cli/platform/context";
 import { logger } from "#/cli/ui/logger";
 
 export const tokenCommand = defineAppCommand({
@@ -11,8 +11,8 @@ export const tokenCommand = defineAppCommand({
   args: z.strictObject({
     profile: workspaceArgs.profile,
   }),
-  run: async (args) => {
-    const token = await cliDeps(args).loadAccessToken({ profile: args.profile });
+  run: async ({ profile }) => {
+    const token = await loadAccessToken({ profile });
     logger.out(token);
   },
 });

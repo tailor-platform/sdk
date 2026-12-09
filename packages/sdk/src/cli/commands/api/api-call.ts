@@ -1,8 +1,7 @@
 import { readStringEnv } from "#/cli/args/env-vars";
 import { CLIError } from "#/cli/errors/errors";
 import { getPlatformBaseUrl, userAgent, type PlatformClientConfig } from "#/cli/platform/client";
-import { loadPlatformClientConfig } from "#/cli/platform/context";
-import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
 
 export interface ApiCallOptions {
   profile?: string | undefined;
@@ -22,17 +21,7 @@ export interface ApiCallResult {
  * @returns Response status and data
  */
 export async function apiCall(options: ApiCallOptions): Promise<ApiCallResult> {
-  return await apiCallWith(defaultCliDeps, options);
-}
-
-/**
- * {@link apiCall} with the given Platform access.
- * @param deps - Platform access
- * @param options - API call options (profile, endpoint, body)
- * @returns Response status and data
- */
-export async function apiCallWith(deps: CliDeps, options: ApiCallOptions): Promise<ApiCallResult> {
-  const accessToken = await deps.loadAccessToken({
+  const accessToken = await loadAccessToken({
     profile: options.profile,
   });
   let platformConfig: PlatformClientConfig | undefined;
