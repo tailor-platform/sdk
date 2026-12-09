@@ -24,8 +24,8 @@
   },
   "scripts": {
     "build": "tsdown",
-    "lint": "oxlint .",
-    "lint:fix": "oxlint . --fix",
+    "lint": "oxlint --report-unused-disable-directives-severity=error .",
+    "lint:fix": "oxlint --report-unused-disable-directives-severity=error . --fix",
     "knip": "knip",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
