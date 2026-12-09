@@ -330,7 +330,7 @@ function jsonArgSource(source: ArgSource | undefined): JsonModeSource {
   if (source === "env") return "env";
   // Only a recorded AI coding agent makes the default true.
   if (source === "default") return "agent";
-  return source === "cli" ? jsonFlagSource() : "flag";
+  return jsonFlagSource();
 }
 
 export interface CommonArgsOptions {

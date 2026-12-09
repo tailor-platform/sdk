@@ -377,6 +377,11 @@ describe("resolveMachineUserInputSource", () => {
     expect(resolveMachineUserInputSource("bot", ["query"])).toBe("env");
   });
 
+  test("reports option source when the value differs from the env and no flag is present", () => {
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "other");
+    expect(resolveMachineUserInputSource("bot", ["query"])).toBe("option");
+  });
+
   test("reports option source when a positional value was explicitly provided", () => {
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "bot");
     expect(

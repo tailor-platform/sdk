@@ -103,7 +103,7 @@ describe("auth status", () => {
   });
 
   test.each([["environment-secret"], [undefined]])(
-    "counts empty workspace and profile variables as unset (TAILOR_PLATFORM_TOKEN=%s)",
+    "reads TAILOR_PLATFORM_WORKSPACE_ID and TAILOR_PLATFORM_PROFILE, counting an empty value as unset (TAILOR_PLATFORM_TOKEN=%s)",
     async (token) => {
       writeConfig();
       if (token) vi.stubEnv("TAILOR_PLATFORM_TOKEN", token);
@@ -114,6 +114,11 @@ describe("auth status", () => {
         workspaceId,
       });
       await expect(loadAuthStatus()).resolves.toMatchObject({ profile: null, workspaceId: null });
+
+      vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "00000000-0000-4000-8000-000000000001");
+      await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({
+        workspaceId: "00000000-0000-4000-8000-000000000001",
+      });
     },
   );
 
