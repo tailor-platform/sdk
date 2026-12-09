@@ -274,13 +274,12 @@ async function followFunctionExecution(
     if (budget !== undefined && budget <= 0) throw timeoutError();
 
     let execution: FunctionExecution;
+    const signal = budget === undefined ? undefined : AbortSignal.timeout(budget);
     try {
-      execution = await fetchFunctionExecution({
-        ...options,
-        signal: budget === undefined ? undefined : AbortSignal.timeout(budget),
-      });
+      execution = await fetchFunctionExecution({ ...options, signal });
     } catch (error) {
-      if (timedOut()) throw timeoutError();
+      // The signal fires on the deadline, but its timer can run a few milliseconds ahead of the clock.
+      if (signal?.aborted || timedOut()) throw timeoutError();
       if (!isRetryableWaitError(error)) {
         throw error;
       }

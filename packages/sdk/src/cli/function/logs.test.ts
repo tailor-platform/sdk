@@ -16,7 +16,7 @@ import {
   FunctionLogSource,
 } from "@tailor-platform/tailor-proto/function_resource_pb";
 import * as path from "pathe";
-import { afterEach, aroundEach, describe, test, expect, vi } from "vitest";
+import { afterEach, aroundEach, describe, onTestFinished, test, expect, vi } from "vitest";
 import { logsCommand } from "#/cli/commands/function/logs";
 import { initOperatorClient } from "#/cli/platform/client";
 import {
@@ -778,14 +778,18 @@ describe("logs command detail output", () => {
     );
   });
 
-  test("--follow --timeout aborts a poll request that never answers", async () => {
+  test("--follow --timeout aborts a poll request that never answers, even before the clock reaches the deadline", async () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const client = mockOperatorClient({
       getFunctionExecution: (_request, options) =>
         new Promise((_resolve, reject) => {
           options?.signal?.addEventListener("abort", () =>
-            reject(new ConnectError("deadline", Code.DeadlineExceeded)),
+            reject(ConnectError.from(options.signal?.reason)),
           );
         }),
     });
@@ -803,8 +807,7 @@ describe("logs command detail output", () => {
       "30ms",
     ]);
 
-    expect(result.success).toBe(false);
-    expect(result.error?.message).toContain("Timed out");
+    expect(result.error).toMatchObject({ code: "FUNCTION_EXECUTION_TIMEOUT" });
     expect(result.error?.message).toContain("RUNNING");
   });
 
