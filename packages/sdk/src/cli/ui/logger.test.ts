@@ -1,6 +1,10 @@
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, test, expect, vi } from "vitest";
-import { captureStderr as captureRawStderr } from "#/cli/test-helpers/capture-output";
+import {
+  captureStderr as captureRawStderr,
+  captureStdoutStream,
+} from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   CIPromptError,
   formatLogLine,
@@ -224,6 +228,22 @@ describe("logger", () => {
       logger.registerSecret("out-should-not-redact-this-token");
       const output = captureStdout(() => logger.out("out-should-not-redact-this-token"));
       expect(output).toBe("out-should-not-redact-this-token\n");
+    });
+
+    test("text writes the data's human rendering instead of a table", () => {
+      const output = captureStdout(() =>
+        logger.out({ id: "abc" }, { text: (data) => `id is ${data.id}`, display: { id: null } }),
+      );
+      expect(output).toBe("id is abc\n");
+    });
+
+    test("writes the data as JSON under JSON output without rendering text", () => {
+      using _json = jsonMode();
+      using stdout = captureStdoutStream();
+      const text = vi.fn(() => "unused");
+      logger.out({ id: "abc" }, { text });
+      expect(stdout.output).toBe('{"id":"abc"}\n');
+      expect(text).not.toHaveBeenCalled();
     });
   });
 

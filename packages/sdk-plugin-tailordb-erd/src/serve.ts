@@ -420,7 +420,7 @@ export const erdServeCommand = defineAppCommand({
     });
 
     logger.newline();
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         namespace: primary.namespace,
         url: watchUrl,

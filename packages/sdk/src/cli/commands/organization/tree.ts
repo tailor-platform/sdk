@@ -196,7 +196,7 @@ export const treeCommand = defineAppCommand({
       orgs = await listOrganizations();
     }
 
-    if (args.json) {
+    if (logger.jsonMode) {
       const jsonResult: OrganizationTreeJson[] = [];
       for (const org of orgs) {
         const folders = await buildFolderTreeJson(

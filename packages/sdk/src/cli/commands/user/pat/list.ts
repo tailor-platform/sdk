@@ -15,7 +15,6 @@ export const listCommand = defineAppCommand({
   description: "List all personal access tokens.",
   args: z.strictObject({ ...paginationArgs(), profile: workspaceArgs.profile }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
     const client = await createPatOperatorClient(args.profile);
 
     const pageDirection = toPageDirection(args.order);
@@ -41,9 +40,6 @@ export const listCommand = defineAppCommand({
         No personal access tokens found.
         Please create a token using 'tailor user pat create' command.
       `);
-      if (!jsonOutput) {
-        return;
-      }
     }
 
     const patInfos: PersonalAccessTokenInfo[] = pats.map(transformPersonalAccessToken);

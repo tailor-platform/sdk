@@ -19,10 +19,11 @@ describe("printCreatedToken", () => {
     logger.jsonMode = false;
     const stderrOutput = captureStderr(() => {
       const stdoutOutput = captureStdout(() => {
-        printCreatedToken("token-name", "the-new-token-value", false, "created");
+        printCreatedToken("token-name", "the-new-token-value", true, "created");
       });
       expect(stdoutOutput).toContain("the-new-token-value");
       expect(stdoutOutput).toContain("Personal access token created successfully");
+      expect(stdoutOutput).toContain("scopes: read/write");
     });
     expect(stderrOutput).toBe("");
   });

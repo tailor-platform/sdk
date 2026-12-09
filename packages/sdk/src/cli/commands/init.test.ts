@@ -1,18 +1,22 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { initCommand } from "./init";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { SpawnSyncReturns } from "node:child_process";
 
 vi.mock("node:child_process", () => ({
   spawnSync: vi.fn(),
 }));
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    log: vi.fn(),
-    warn: vi.fn(),
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 vi.mock("#/cli/process/package-json", () => ({

@@ -6,9 +6,9 @@ import { initOperatorClient } from "#/cli/platform/client";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { deleteCommand } from "./delete";
+import type * as LoggerModule from "#/cli/ui/logger";
 
 vi.mock("#/cli/platform/client", () => ({
   initOperatorClient: vi.fn(),
@@ -20,14 +20,15 @@ vi.mock("#/cli/platform/context", () => ({
   writePlatformConfig: vi.fn(),
 }));
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    info: vi.fn(),
-    success: vi.fn(),
-    out: vi.fn(),
-    jsonMode: false,
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 vi.mock("#/cli/ui/prompt", () => ({

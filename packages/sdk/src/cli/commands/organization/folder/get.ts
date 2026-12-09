@@ -5,7 +5,6 @@ import { parseOptions } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
 import { initOperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
-import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
 
@@ -56,14 +55,6 @@ export const getCommand = defineAppCommand({
       folderId: args["folder-id"],
     });
 
-    const formattedFolder = args.json
-      ? folder
-      : {
-          ...folder,
-          createdAt: humanizeRelativeTime(folder.createdAt),
-          updatedAt: humanizeRelativeTime(folder.updatedAt),
-        };
-
-    logger.out(formattedFolder);
+    logger.out(folder);
   },
 });

@@ -1,16 +1,19 @@
 import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import { checkVaultManaged, releaseVaultOwnership } from "./check-vault-managed";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    warn: vi.fn(),
-    info: vi.fn(),
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 const TRN = "trn:v1:workspace:ws-1:vault:my-vault";

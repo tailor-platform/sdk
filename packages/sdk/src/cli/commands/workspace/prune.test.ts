@@ -18,10 +18,10 @@ import {
   writePlatformConfig,
 } from "#/cli/platform/context";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { RunResult } from "@politty/zod";
 
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
@@ -39,24 +39,16 @@ vi.mock("#/cli/platform/context", () => ({
   writePlatformConfig: vi.fn(),
 }));
 
-const loggerState = vi.hoisted(() => ({ jsonMode: false }));
-
-vi.mock("#/cli/ui/logger", async (importOriginal) => {
-  return {
-    ...(await importOriginal()),
-    logger: {
-      get jsonMode() {
-        return loggerState.jsonMode;
-      },
-      info: vi.fn(),
-      success: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-      out: vi.fn(),
-      newline: vi.fn(),
-    },
-  };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
+}));
 
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
@@ -291,7 +283,7 @@ describe("selectPruneCandidates", () => {
 describe("workspace prune command", () => {
   aroundEach(async (runTest) => {
     vi.clearAllMocks();
-    loggerState.jsonMode = false;
+    logger.jsonMode = false;
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", undefined);
     vi.stubEnv("TAILOR_PLATFORM_FOLDER_ID", undefined);
@@ -311,7 +303,7 @@ describe("workspace prune command", () => {
         workspace("e2e-ws-a", { createdAt: hoursAgo(240) }),
         workspace("e2e-ws-b", { organizationId: ORG_B, createdAt: hoursAgo(240) }),
       ]);
-      loggerState.jsonMode = mode === "--json";
+      logger.jsonMode = mode === "--json";
       const result = await runCommand(pruneCommand, [
         "--name",
         "e2e-ws-.*",
@@ -634,7 +626,7 @@ describe("workspace prune command", () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     client.deleteWorkspace.mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable));
 
-    loggerState.jsonMode = true;
+    logger.jsonMode = true;
 
     await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"]);
 
@@ -828,7 +820,7 @@ describe("workspace prune command", () => {
   });
 
   test("emits a single JSON result instead of the table in JSON mode", async () => {
-    loggerState.jsonMode = true;
+    logger.jsonMode = true;
     const client = stubClient([
       workspace("e2e-ws-1"),
       workspace("e2e-ws-protected", { deleteProtection: true }),

@@ -162,7 +162,7 @@ describe("deployCommand", () => {
       globalArgs: z.object(commonArgs),
     });
 
-    const cliContext = { verbose: true, json: true };
+    const cliContext = { verbose: true };
     expect(mocks.deployFromCLI).toHaveBeenCalledWith(
       expect.not.objectContaining(cliContext),
       cliContext,

@@ -309,7 +309,7 @@ export const architectureServeCommand = defineAppCommand({
     keepWatching(watcher, outsideFiles);
 
     logger.newline();
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({ url });
     } else {
       logger.success("Architecture server started.");

@@ -74,9 +74,7 @@ export const listCommand = defineAppCommand({
         No users found.
         Please login first using 'tailor login' command to register a user.
       `);
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 

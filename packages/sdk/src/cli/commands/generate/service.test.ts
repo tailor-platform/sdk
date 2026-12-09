@@ -7,7 +7,6 @@ import { errorToJson, serializeError } from "#/cli/errors/error-json";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { defineApplication, defineWorkspaceServices } from "#/cli/services/application";
 import { loadedWorkspace } from "#/cli/test-helpers/workspace-config";
-import { logger } from "#/cli/ui/logger";
 import { defineWorkspace } from "#/configure/config/workspace";
 import { defineAuth } from "#/configure/services/auth/index";
 import { PluginManager } from "#/plugin/manager";
@@ -15,6 +14,7 @@ import { createGenerationManager } from "./service";
 import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
 import type { Plugin } from "#/plugin/types";
 
@@ -30,27 +30,16 @@ vi.mock("node:fs", () => {
   };
 });
 
-vi.mock("#/cli/ui/logger", async (importOriginal) => {
-  const actual = await importOriginal<{
-    logger?: Record<string, unknown>;
-    styles?: Record<string, unknown>;
-    symbols?: Record<string, unknown>;
-  }>();
-  return {
-    ...actual,
-    logger: {
-      ...actual.logger,
-      log: vi.fn(),
-      debug: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-      info: vi.fn(),
-      success: vi.fn(),
-      newline: vi.fn(),
-      out: vi.fn(),
-    },
-  };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
+}));
 
 function loadedTailorDBService(namespace: string, tableNames: string[]): TailorDBService {
   const types = Object.fromEntries(

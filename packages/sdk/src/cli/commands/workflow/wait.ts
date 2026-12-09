@@ -82,7 +82,7 @@ export const waitCommand = defineAppCommand({
     ...workflowWaitControlArgs,
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode || args.json;
+    const jsonOutput = logger.jsonMode;
     const result = await waitWorkflowExecution({
       executionId: args.executionId,
       workspaceId: args["workspace-id"],

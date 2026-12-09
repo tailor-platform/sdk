@@ -44,7 +44,7 @@ export const erdDeployCommand = defineAppCommand({
 
     const deployResults = await Promise.all(
       buildResults.map(async (result) => {
-        if (!args.json) {
+        if (!logger.jsonMode) {
           logger.info(
             `Deploying ERD for namespace "${result.namespace}" to site "${result.erdSite}"...`,
           );
@@ -55,7 +55,7 @@ export const erdDeployCommand = defineAppCommand({
           workspaceId,
           result.erdSite,
           result.distDir,
-          !args.json,
+          !logger.jsonMode,
         );
 
         return {
@@ -68,7 +68,7 @@ export const erdDeployCommand = defineAppCommand({
     );
     logger.newline();
 
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out(deployResults);
     } else {
       for (const result of deployResults) {

@@ -128,7 +128,28 @@ Build an `OperatorClient` mock with `mockOperatorClient()` from `packages/sdk/sr
 
 ### Logger Mocks
 
-Mock `#/cli/ui/logger` with a factory that takes `importOriginal` and spreads its result before overriding `logger` or `styles`: `vi.mock("#/cli/ui/logger", async (importOriginal) => ({ ...(await importOriginal()), logger: { warn: vi.fn() } }))`. Most CLI modules import the logger module, directly or through another module such as `#/cli/errors/errors`, so a factory that returns only `logger` fails a test as soon as a module it imports indirectly reads another export, such as `JSON_OUTPUT_ENV_VAR`. To silence logger methods without a module mock, use `silenceLogger()` from `packages/sdk/src/cli/test-helpers/silence-logger.ts`. In `*.test.ts` files and files under `test-helpers/`, oxlint's `local/logger-mock-import-original` rejects a `vi.mock` or `vi.doMock` of the logger module, by `#/` or relative path, whose inline factory takes no parameter, including one that spreads `vi.importActual()` instead. It does not check a factory passed by name, or that a factory spreads what `importOriginal()` returns.
+Mock `#/cli/ui/logger` with a factory that takes `importOriginal` and spreads its result before overriding `logger` or `styles`. Most CLI modules import the logger module, directly or through another module such as `#/cli/errors/errors`, so a factory that returns only `logger` fails a test as soon as a module it imports indirectly reads another export, such as `JSON_OUTPUT_ENV_VAR`.
+
+Build the mocked `logger` with `mockCliLogger()` from `packages/shared/src/test-helpers/cli-logger.ts` in `vi.hoisted`: its methods are `vi.fn()` mocks, and its other members, such as `jsonMode` and `verbose`, read and write the real logger. A hand-built object lacks every member it does not list, so a test breaks as soon as the code under test reads one. CLI plugin tests mock `@tailor-platform/sdk/cli` the same way.
+
+```ts
+import type * as LoggerModule from "#/cli/ui/logger";
+
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
+}));
+```
+
+The helper is imported inside `vi.hoisted` because `vi.mock` factories run before the file's static imports. `verbose` falls back to the `DEBUG` and `RUNNER_DEBUG` environment variables, so a test whose code reads it sets `logger.verbose` itself. To silence logger methods without a module mock, use `silenceLogger()` from `packages/sdk/src/cli/test-helpers/silence-logger.ts`.
+
+In every package's `*.test.ts` files and files under `test-helpers/`, oxlint's `local/logger-mock-import-original` (`pnpm lint:vitest`) rejects a `vi.mock` or `vi.doMock` of the logger module, by `#/` or relative path, whose inline factory takes no parameter, including one that spreads `vi.importActual()` instead. For that module and `@tailor-platform/sdk/cli`, it also rejects a `logger` the factory returns other than a `mockCliLogger()` call or a variable bound to a `vi.hoisted()` that calls it. It does not check a factory passed by name, that a factory spreads what `importOriginal()` returns, or a `logger` that arrives through a spread such as `...sdk` or under a computed key.
 
 ### Temporary Directories
 

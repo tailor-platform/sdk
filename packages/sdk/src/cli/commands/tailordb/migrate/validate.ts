@@ -91,7 +91,6 @@ interface ValidateOptions {
   namespace?: string | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
-  json?: boolean | undefined;
   strict?: boolean | undefined;
   /** Steps a deploy would be asked to skip, keyed by namespace */
   migrationSkipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
@@ -991,7 +990,7 @@ async function validate(options: ValidateOptions): Promise<void> {
     profile: options.profile,
   });
 
-  if (options.json) {
+  if (logger.jsonMode) {
     logger.out(reports);
   } else {
     printValidationReports(reports);
@@ -1051,7 +1050,6 @@ export const validateCommand = defineAppCommand({
       namespace: args.namespace,
       workspaceId: args["workspace-id"],
       profile: args.profile,
-      json: logger.jsonMode,
       strict: args.strict,
       migrationSkipSteps: parseMigrationSkipSteps(args["migration-skip-steps"]),
     });

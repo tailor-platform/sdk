@@ -198,7 +198,6 @@ export const queryCommand = defineAppCommand({
         args["newline-on-enter"] ?? parseBoolean(process.env.TAILOR_QUERY_NEWLINE_ON_ENTER) ?? true;
       await runRepl({
         ...sharedOptions,
-        json: args.json,
         newlineOnEnter,
       });
       return;
@@ -208,6 +207,6 @@ export const queryCommand = defineAppCommand({
       ...sharedOptions,
       query: mode.query,
     });
-    printQueryResult(result, { json: args.json });
+    printQueryResult(result);
   },
 });

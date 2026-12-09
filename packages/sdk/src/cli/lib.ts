@@ -11,7 +11,7 @@ await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 // one @politty/zod copy.
 export { arg, defineCommand, runCommand, runMain } from "@politty/zod";
 export { logger, styles, type LogMode, type LogOptions, type OutOptions } from "./ui/logger";
-export { defineAppCommand } from "./args/command";
+export { definePublicAppCommand as defineAppCommand } from "./args/command";
 export { logBetaWarning } from "./ui/beta";
 export { prompt } from "./ui/prompt";
 export { WORKSPACE_NAME_MAX_LENGTH, workspaceNameSchema } from "./workspace/workspace-name";

@@ -652,7 +652,7 @@ export const seedApplyCommand = defineAppCommand({
     }
 
     if (!selection.hasEntitiesToProcess) {
-      if (args.json) {
+      if (logger.jsonMode) {
         logger.out({ success: true, processed: {} });
       }
       logger.success("No seed targets found.");
@@ -847,7 +847,7 @@ export const seedApplyCommand = defineAppCommand({
     }
 
     logger.newline();
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         success: allSuccess,
         processed: allProcessed,

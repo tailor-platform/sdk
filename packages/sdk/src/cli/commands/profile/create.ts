@@ -206,7 +206,7 @@ export const createCommand = defineAppCommand({
       oauth2ClientId: args["oauth2-client-id"],
       consoleUrl: args["console-url"],
     });
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Profile "${args.name}" created successfully.`);
     }
     logger.out(profileInfo);

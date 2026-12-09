@@ -401,7 +401,7 @@ Stack traces are mapped only when the execution includes a content hash for the 
     });
 
     if (args.executionId) {
-      const jsonOutput = logger.jsonMode || args.json;
+      const jsonOutput = logger.jsonMode;
       const fetchOptions = { client, workspaceId, executionId: args.executionId };
       const { execution, printedEntries, followed } = args.follow
         ? await followFunctionExecution({
@@ -464,7 +464,7 @@ Stack traces are mapped only when the execution includes a content hash for the 
 
       const logs = listed.items.map(toFunctionExecutionListInfo);
 
-      if (logs.length === 0 && !args.json) {
+      if (logs.length === 0 && !logger.jsonMode) {
         logger.info("No function execution logs found.");
         return;
       }

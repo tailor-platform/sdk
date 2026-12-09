@@ -3,6 +3,7 @@ import { describe, test, expect, vi, aroundEach } from "vitest";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { truncate, truncateCommand, type TruncateOptions } from "./truncate";
+import type * as LoggerModule from "#/cli/ui/logger";
 
 const client = mockOperatorClient({
   truncateTailorDBType: {},
@@ -41,16 +42,15 @@ vi.mock("#/cli/config/config-loader", () => ({
   }),
 }));
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    success: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    out: vi.fn(),
-    jsonMode: false,
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
   styles: {
     dim: vi.fn((s: string) => s),
   },
@@ -193,7 +193,6 @@ describe("truncate command", () => {
 
     test("warns and returns when only external namespaces exist", async () => {
       const { loadConfigFile } = await import("#/cli/config/config-loader");
-      const { logger } = await import("#/cli/ui/logger");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({
         kind: "config",
         plugins: [],
@@ -332,7 +331,6 @@ describe("truncate command", () => {
       ],
     ])("prints what was truncated for %s", async (_, argv, truncated) => {
       const { initOperatorClient } = await import("#/cli/platform/client");
-      const { logger } = await import("#/cli/ui/logger");
       vi.mocked(initOperatorClient).mockResolvedValueOnce(
         mockOperatorClient({
           truncateTailorDBType: {},
@@ -358,7 +356,6 @@ describe("truncate command", () => {
 
     test("reports no change when no owned namespace exists", async () => {
       const { loadConfigFile } = await import("#/cli/config/config-loader");
-      const { logger } = await import("#/cli/ui/logger");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({
         kind: "config",
         plugins: [],

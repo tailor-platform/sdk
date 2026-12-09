@@ -31,9 +31,7 @@ export const listCommand = defineAppCommand({
         Install an executable named "${cliName}-<name>" on your PATH or in node_modules/.bin,
         then run it with "${cliName} <name>".
       `);
-      if (logger.jsonMode) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 

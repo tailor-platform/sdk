@@ -107,11 +107,10 @@ export const readCommand = defineAppCommand({
     // still shown, each entry with an accurate markedRead, and the failure is rethrown after.
     const marked = new Set<string>();
     const print = () => {
-      if (logger.jsonMode) {
-        logger.out(shown.map((detail) => ({ ...detail, markedRead: marked.has(detail.id) })));
-      } else {
-        logger.out(shown.map(formatDetail).join("\n"));
-      }
+      logger.out(
+        shown.map((detail) => ({ ...detail, markedRead: marked.has(detail.id) })),
+        { text: () => shown.map(formatDetail).join("\n") },
+      );
     };
     if (!args["no-mark-read"]) {
       const ids = shown.map((detail) => detail.id);

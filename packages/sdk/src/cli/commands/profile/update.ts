@@ -209,7 +209,7 @@ export const updateCommand = defineAppCommand({
       }
     }
     writePlatformConfig(config);
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Profile "${args.name}" updated successfully`);
     }
 

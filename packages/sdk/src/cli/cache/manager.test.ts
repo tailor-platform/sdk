@@ -5,12 +5,17 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { readPackageJson } from "#/cli/process/package-json";
 import { hashFile } from "./hasher";
 import { createCacheManager, createProjectCacheManager, lockfileHashFor } from "./manager";
+import type * as LoggerModule from "#/cli/ui/logger";
+
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
 
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    debug: vi.fn(),
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 describe("createCacheManager", () => {
@@ -210,8 +215,7 @@ describe("createCacheManager", () => {
       expect(fs.existsSync(manifestPath())).toBe(true);
     });
 
-    test("cache is cleaned when sdkVersion differs", async () => {
-      const { logger } = await import("#/cli/ui/logger");
+    test("cache is cleaned when sdkVersion differs", () => {
       seedCache();
 
       makeManager({ enabled: true, sdkVersion: "2.0.0" });
@@ -222,8 +226,7 @@ describe("createCacheManager", () => {
       );
     });
 
-    test("cache is cleaned when lockfileHash differs", async () => {
-      const { logger } = await import("#/cli/ui/logger");
+    test("cache is cleaned when lockfileHash differs", () => {
       seedCache({ lockfileHash: "oldhash" });
 
       makeManager({ enabled: true, lockfileHash: "newhash" });
@@ -248,8 +251,7 @@ describe("createCacheManager", () => {
       expectBundleExists(true);
     });
 
-    test("cache is cleaned when manifest has lockfileHash but options does not", async () => {
-      const { logger } = await import("#/cli/ui/logger");
+    test("cache is cleaned when manifest has lockfileHash but options does not", () => {
       seedCache({ lockfileHash: "existinghash" });
 
       makeManager({ enabled: true });

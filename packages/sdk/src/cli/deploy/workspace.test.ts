@@ -8,6 +8,7 @@ import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { resolveDeployWorkspace } from "./workspace";
 import type * as ClientModule from "#/cli/platform/client";
 import type * as ContextModule from "#/cli/platform/context";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type * as CreateWorkspaceModule from "../workspace/create";
 import type { WorkspaceInfo } from "../workspace/transform";
 
@@ -22,9 +23,6 @@ const mocks = vi.hoisted(() => ({
   loadUserWorkspaceDefaults: vi.fn(),
   loadWorkspaceContext: vi.fn(),
   saveWorkspaceContext: vi.fn(),
-  info: vi.fn(),
-  success: vi.fn(),
-  warn: vi.fn(),
   select: vi.fn(),
   confirm: vi.fn(),
   text: vi.fn(),
@@ -54,13 +52,15 @@ vi.mock("#/cli/ui/prompt", () => ({
   },
 }));
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    info: mocks.info,
-    success: mocks.success,
-    warn: mocks.warn,
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 vi.mock("../workspace/create", async (importOriginal) => ({
@@ -191,9 +191,9 @@ describe("resolveDeployWorkspace", () => {
     });
 
     const announcement = `Creating the workspace in folder ${created.folderId} in organization ${created.organizationId}, the default set by \`tailor user update\`.`;
-    expect(mocks.info.mock.calls.filter(([message]) => message === announcement)).toHaveLength(1);
-    expect(mocks.info).toHaveBeenNthCalledWith(1, announcement);
-    expect(mocks.info).toHaveBeenCalledBefore(mocks.confirm);
+    expect(logger.info.mock.calls.filter(([message]) => message === announcement)).toHaveLength(1);
+    expect(logger.info).toHaveBeenNthCalledWith(1, announcement);
+    expect(logger.info).toHaveBeenCalledBefore(mocks.confirm);
   });
 
   test("does not announce the default location when dry-run cannot create the workspace", async () => {
@@ -209,7 +209,7 @@ describe("resolveDeployWorkspace", () => {
         dryRun: true,
       }),
     ).rejects.toMatchObject({ code: "WORKSPACE_CREATION_DISABLED_IN_DRY_RUN" });
-    expect(mocks.info).not.toHaveBeenCalledWith(
+    expect(logger.info).not.toHaveBeenCalledWith(
       expect.stringContaining("the default set by `tailor user update`"),
     );
   });
@@ -384,10 +384,10 @@ describe("resolveDeployWorkspace", () => {
     await expect(resolveDeployWorkspace()).resolves.toEqual({ client, workspaceId: id });
     expect(mocks.listWorkspacesWithClient).toHaveBeenCalledOnce();
     expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
-    expect(mocks.warn).toHaveBeenCalledWith(
+    expect(logger.warn).toHaveBeenCalledWith(
       `Using saved workspace selection: example-workspace (us-west, org: 33333333-3333-4333-8333-333333333333, id: ${id})`,
     );
-    expect(mocks.info).not.toHaveBeenCalled();
+    expect(logger.info).not.toHaveBeenCalled();
   });
 
   test("rejects stale project context before selecting a workspace", async () => {
@@ -991,10 +991,10 @@ describe("resolveDeployWorkspace", () => {
         'Create workspace "new-workspace" in asia-northeast (organization: 33333333-3333-4333-8333-333333333333)?',
       default: true,
     });
-    expect(mocks.info).toHaveBeenCalledWith(
+    expect(logger.info).toHaveBeenCalledWith(
       `Reuse this workspace by running \`tailor deploy --workspace-id=${created.id}\``,
     );
-    expect(mocks.info).toHaveBeenCalledWith(`Or set TAILOR_PLATFORM_WORKSPACE_ID=${created.id}.`);
+    expect(logger.info).toHaveBeenCalledWith(`Or set TAILOR_PLATFORM_WORKSPACE_ID=${created.id}.`);
   });
 
   test("rejects an explicitly empty partial creation identity with a stable error", async () => {
@@ -1203,7 +1203,7 @@ describe("resolveDeployWorkspace", () => {
         workspaceRegion: created.region,
       }),
     ).resolves.toEqual({ client, workspaceId: created.id });
-    expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining(created.id));
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(created.id));
   });
 
   test("stops when a multi-config workspace selection is only partially saved", async () => {
@@ -1260,7 +1260,7 @@ describe("resolveDeployWorkspace", () => {
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
       }),
     ).resolves.toEqual({ client, workspaceId: id });
-    expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining(id));
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(id));
   });
 
   test("treats duplicate config paths as one context save target", async () => {
@@ -1275,7 +1275,7 @@ describe("resolveDeployWorkspace", () => {
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/a/tailor.config.ts"),
       }),
     ).resolves.toEqual({ client, workspaceId: available.id });
-    expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining(available.id));
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(available.id));
   });
 
   test("surfaces an ambiguous creation failure without retrying", async () => {

@@ -179,7 +179,7 @@ export const createCommand = defineAppCommand({
     });
     let workspace: CreatedWorkspaceInfo;
     try {
-      if (defaults && !args.json) announceUserDefaults(defaults);
+      if (defaults && !logger.jsonMode) announceUserDefaults(defaults);
       workspace = await createValidatedWorkspaceWithClient(client, validated);
     } catch (error) {
       if (defaults) pointAtUserDefaults(error, defaults);
@@ -209,20 +209,20 @@ export const createCommand = defineAppCommand({
         ...(platformSettings.console_url ? { consoleUrl: platformSettings.console_url } : {}),
       };
 
-      if (!args.json) {
+      if (!logger.jsonMode) {
         logger.success(`Profile "${profileSetup.name}" created successfully.`);
       }
     }
 
     const { ttl, ...workspaceOutput } = workspace;
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Workspace "${workspaceDisplayName(workspace)}" created successfully.`);
       if (ttl?.state === "written") {
         logger.info(`Workspace becomes prunable at ${ttl.expiresAt.toISOString()}.`);
       }
     }
 
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         ...workspaceOutput,
         ...(ttl ? { ttl: ttlOutput(ttl) } : {}),

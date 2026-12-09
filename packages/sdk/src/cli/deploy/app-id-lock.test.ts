@@ -16,6 +16,7 @@ import {
   writeAppIds,
   type AppIdLock,
 } from "./app-id-lock";
+import type * as LoggerModule from "#/cli/ui/logger";
 
 const env = vi.hoisted(() => ({ isCI: false, canPrompt: true }));
 
@@ -30,12 +31,17 @@ vi.mock("#/cli/ui/prompt", () => ({
   prompt: { confirm: vi.fn() },
 }));
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: { info: vi.fn(), warn: vi.fn(), log: vi.fn() },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
-import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 
 const ID_A = "11111111-1111-4111-8111-111111111111";

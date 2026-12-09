@@ -46,7 +46,7 @@ export const executionsCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode || args.json;
+    const jsonOutput = logger.jsonMode;
     if (args.executionId) {
       const interval = parseDuration(args.interval);
 

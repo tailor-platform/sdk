@@ -53,7 +53,6 @@ export const listCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
     const client = await createNotificationClient(args.profile);
 
     const pageDirection = toPageDirection(args.order);
@@ -86,9 +85,6 @@ export const listCommand = defineAppCommand({
 
     if (listed.items.length === 0) {
       logger.info("No notifications.");
-      if (!jsonOutput) {
-        return;
-      }
     }
 
     const rows: NotificationInfo[] = listed.items.map(transformNotification);

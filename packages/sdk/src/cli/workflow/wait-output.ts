@@ -8,7 +8,6 @@ interface WorkflowWaitOutputOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   logs: boolean;
-  jsonOutput: boolean;
   until: WorkflowWaitUntil;
 }
 
@@ -28,7 +27,7 @@ export async function printWorkflowWaitResult(
       profile: options.profile,
       logs: true,
     });
-    if (options.jsonOutput) {
+    if (logger.jsonMode) {
       logger.out({ ...result, jobDetails: execution.jobDetails });
     } else {
       printExecutionWithLogs(execution);

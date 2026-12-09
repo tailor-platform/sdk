@@ -3,7 +3,7 @@ import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { queryCommand } from "#/cli/commands/query";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
-import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
@@ -830,13 +830,18 @@ describe("query", () => {
 
       const { out } = await runQueryCommand("gql", gqlQuery, gqlResult, "--json");
 
-      expect(out).toEqual([[{ result: { viewer: { id: "1" } } }]]);
+      expect(out).toEqual([[{ result: { viewer: { id: "1" } } }, { text: expect.any(Function) }]]);
     });
 
     test("prints the result as indented JSON text", async () => {
-      const { out } = await runQueryCommand("gql", gqlQuery, gqlResult);
+      const { executeScript } = await import("#/cli/function/script-executor");
+      vi.mocked(executeScript).mockResolvedValue({ success: true, logs: "", result: gqlResult });
+      using stdout = captureStdoutStream();
+      using _info = vi.spyOn(logger, "info").mockImplementation(() => {});
 
-      expect(out).toEqual([['{\n  "viewer": {\n    "id": "1"\n  }\n}']]);
+      await runCliCommand(queryCommand, ["--engine", "gql", "-q", gqlQuery]);
+
+      expect(stdout.output).toBe('{\n  "viewer": {\n    "id": "1"\n  }\n}\n');
     });
   });
 

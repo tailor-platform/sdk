@@ -3,7 +3,6 @@ import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import { createSecretCommand } from "./create";
 import { updateSecretCommand } from "./update";
 import { MAX_PIPED_SECRET_KIB, resolveSecretValue } from "./value";
@@ -22,16 +21,16 @@ vi.mock("./check-vault-managed", () => ({
   releaseVaultOwnership: vi.fn(),
 }));
 
-vi.mock("#/cli/ui/logger", async (importOriginal) => {
-  const original = await importOriginal<typeof LoggerModule>();
-  return {
-    ...original,
-    logger: Object.assign(Object.create(original.logger), {
-      registerSecret: vi.fn(),
-      success: vi.fn(),
-    }),
-  };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
+}));
 
 function input(
   chunks: (string | Buffer)[],

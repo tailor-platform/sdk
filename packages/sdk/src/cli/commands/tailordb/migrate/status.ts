@@ -58,7 +58,6 @@ interface StatusOptions {
   namespace?: string | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
-  json?: boolean | undefined;
 }
 
 interface PendingMigrationStatusInfo {
@@ -424,7 +423,7 @@ async function status(options: StatusOptions): Promise<void> {
   logBetaWarning("tailordb migration");
 
   const rows = await collectMigrationStatuses(options);
-  if (options.json) {
+  if (logger.jsonMode) {
     logger.out(rows);
   } else {
     printMigrationStatuses(rows);
@@ -459,7 +458,6 @@ export const statusCommand = defineAppCommand({
       namespace: args.namespace,
       workspaceId: args["workspace-id"],
       profile: args.profile,
-      json: logger.jsonMode,
     });
   },
 });

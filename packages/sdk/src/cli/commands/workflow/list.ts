@@ -53,7 +53,6 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
     const listed = await fetchWithinLimit(args.limit, (limit) =>
       listWorkflows({
         workspaceId: args["workspace-id"],
@@ -66,9 +65,6 @@ export const listCommand = defineAppCommand({
 
     if (workflows.length === 0) {
       logger.info("No workflows found.");
-      if (!jsonOutput) {
-        return;
-      }
     }
     logger.out(workflows);
     await reportTruncation(listed, args.limit);

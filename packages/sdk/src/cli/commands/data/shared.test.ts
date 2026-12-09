@@ -9,10 +9,15 @@ import {
 } from "./shared";
 import type * as loggerModule from "#/cli/ui/logger";
 
-const logged = vi.hoisted(() => ({ info: vi.fn() }));
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof loggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal<typeof loggerModule>()),
-  logger: { info: logged.info },
+  logger,
 }));
 
 const ref = { sourceWorkspaceId: "src", targetWorkspaceId: "dst", operationId: "op-1" };
@@ -45,7 +50,7 @@ describe("resume guidance", () => {
 
     expect(process.listenerCount("SIGINT")).toBe(before + 1);
     (process.listeners("SIGINT").at(-1) as () => void)();
-    expect(logged.info).toHaveBeenCalledWith(expect.stringContaining(resumeHint(ref)));
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining(resumeHint(ref)));
 
     finish();
     await running;
@@ -64,6 +69,6 @@ describe("resume guidance", () => {
   test("reports each status change in stream mode with a timestamp", () => {
     reportStatus(CloneOperationStatus.PROCESSING);
 
-    expect(logged.info).toHaveBeenCalledWith("status: processing", { mode: "stream" });
+    expect(logger.info).toHaveBeenCalledWith("status: processing", { mode: "stream" });
   });
 });

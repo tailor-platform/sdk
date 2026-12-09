@@ -60,7 +60,7 @@ export const updateCommand = defineAppCommand({
       name: args.name,
     });
 
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Organization "${organization.name}" updated successfully.`);
     }
 

@@ -22,6 +22,7 @@
     "./permission": "./src/permission.ts",
     "./export-failure": "./src/export-failure.ts",
     "./tailordb-sql": "./src/tailordb-sql.ts",
+    "./test-helpers/cli-logger": "./src/test-helpers/cli-logger.ts",
     "./test-helpers/temp-dir": "./src/test-helpers/temp-dir.ts",
     "./studio-theme": "./src/studio-theme.ts"
   },

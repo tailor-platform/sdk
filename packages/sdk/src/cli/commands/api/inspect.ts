@@ -37,10 +37,6 @@ export const inspectCommand = defineAppCommand({
         command: "api inspect",
       });
     }
-    if (logger.jsonMode) {
-      logger.out(renderInspectJson(method));
-    } else {
-      logger.out(renderInspectText(method));
-    }
+    logger.out(renderInspectJson(method), { text: () => renderInspectText(method) });
   },
 });

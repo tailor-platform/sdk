@@ -26,10 +26,10 @@ import {
 } from "#/cli/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
-import { logger } from "#/cli/ui/logger";
 import { removeCommand } from "./remove";
 import type * as ConfigLoader from "#/cli/config/config-loader";
 import type { PlanResults } from "#/cli/deploy/apply-phases";
+import type * as LoggerModule from "#/cli/ui/logger";
 
 const mocks = vi.hoisted(() => ({
   plans: undefined as unknown as PlanResults,
@@ -130,17 +130,15 @@ vi.mock("#/cli/platform/context", async (importOriginal) => ({
   loadAccessToken: vi.fn(async () => "token"),
   loadWorkspaceId: vi.fn(async () => "workspace-id"),
 }));
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    info: vi.fn(),
-    success: vi.fn(),
-    warn: vi.fn(),
-    log: vi.fn(),
-    newline: vi.fn(),
-    out: vi.fn(),
-    jsonMode: false,
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
   styles: {
     bold: (value: string) => value,
   },

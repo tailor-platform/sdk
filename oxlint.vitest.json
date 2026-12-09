@@ -63,7 +63,8 @@
         "scripts/**/*.test.js"
       ],
       "rules": {
-        "local/no-direct-mkdtemp": "error"
+        "local/no-direct-mkdtemp": "error",
+        "local/logger-mock-import-original": "error"
       }
     },
     {
