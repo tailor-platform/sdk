@@ -1,9 +1,10 @@
-import { Database, Network, Puzzle, SquareTerminal } from "lucide-react";
+import { Database, Sprout, Network, Puzzle, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 
 const ICONS: Record<string, typeof Database> = {
   "tailordb-erd": Database,
   architecture: Network,
+  seed: Sprout,
   "function-run": SquareTerminal,
 };
 

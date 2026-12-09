@@ -17,6 +17,7 @@ import { discoverTab, type TabSpec } from "./discover-tab";
 import { createSelectionStore } from "./selection-store";
 import { createShellHandler } from "./shell-handler";
 import { createWorkspaceContext, listProfiles, watchProfileChanges } from "./workspace-context";
+import type { Tab } from "./shell-handler";
 
 const DEFAULT_PORT = 7777;
 const PROFILE_REFRESH_MS = 5000;
@@ -28,6 +29,7 @@ export const DEFAULT_TABS: readonly TabSpec[] = [
     title: "Architecture",
     packageName: "@tailor-platform/sdk-plugin-architecture",
   },
+  { id: "seed", title: "Seed", packageName: "@tailor-platform/sdk-plugin-seed" },
 ];
 
 const clientDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "client");
@@ -82,6 +84,7 @@ export const uiCommand = defineAppCommand({
     });
     let functionRun: Awaited<ReturnType<typeof createFunctionRun>> | undefined;
     let server: Awaited<ReturnType<typeof startServer>> | undefined;
+    const tabs: Tab[] = [];
     try {
       functionRun = await createFunctionRun({
         projectDir,
@@ -91,15 +94,13 @@ export const uiCommand = defineAppCommand({
         onSelectionChange: (listener) => workspace.subscribe(listener),
         noWorkspaceReason: "Select a profile in the header at the top of the page.",
       });
-      const tabs = [
-        ...(await Promise.all(DEFAULT_TABS.map((spec) => discoverTab(spec, projectDir)))),
-        {
-          id: "function-run",
-          title: "Function run",
-          state: "mounted" as const,
-          handler: functionRun.handler,
-        },
-      ];
+      for (const spec of DEFAULT_TABS) tabs.push(await discoverTab(spec, projectDir));
+      tabs.push({
+        id: "function-run",
+        title: "Function run",
+        state: "mounted" as const,
+        handler: functionRun.handler,
+      });
       server = await startServer({
         port: args.port,
         createHandler: (port) =>
@@ -126,6 +127,9 @@ export const uiCommand = defineAppCommand({
     } finally {
       stopWatchingProfiles();
       await server?.close();
+      for (const tab of tabs) {
+        if (tab.state === "mounted") await tab.handler.close?.();
+      }
       await functionRun?.close();
     }
   },

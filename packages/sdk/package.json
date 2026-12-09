@@ -228,7 +228,7 @@
     "globals": "17.15.0",
     "inflection": "3.0.2",
     "kysely": "0.29.9",
-    "lines-db": "0.19.4",
+    "lines-db": "0.19.5",
     "mime-types": "3.0.2",
     "open": "11.0.4",
     "oxc-parser": "0.161.0",

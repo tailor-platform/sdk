@@ -1,0 +1,211 @@
+html,
+body,
+#root {
+  height: 100%;
+}
+.seed-page .studio-page-heading {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+.seed-workspace {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.seed-editor,
+.seed-studio {
+  height: 100%;
+}
+.lines-db-studio {
+  --radius: inherit;
+  --background: inherit;
+  --foreground: inherit;
+  --card: inherit;
+  --card-foreground: inherit;
+  --popover: inherit;
+  --popover-foreground: inherit;
+  --primary: inherit;
+  --primary-foreground: inherit;
+  --muted: inherit;
+  --muted-foreground: inherit;
+  --accent: inherit;
+  --accent-foreground: inherit;
+  --border: inherit;
+  --input: inherit;
+  --secondary: var(--studio-sunk);
+  --secondary-foreground: var(--foreground);
+  --sidebar: var(--card);
+  --header: var(--card);
+  --ring: var(--primary);
+  --destructive: var(--studio-error);
+  --success: var(--studio-ok);
+  --success-foreground: var(--primary-foreground);
+  --changed: color-mix(in oklab, var(--studio-warn) 12%, var(--card));
+  --changed-foreground: var(--studio-warn);
+  --added: color-mix(in oklab, var(--studio-ok) 10%, var(--card));
+  --removed: color-mix(in oklab, var(--studio-error) 10%, var(--card));
+  --color-amber-500: var(--studio-warn);
+  --font-sans: var(--studio-font-sans);
+  --font-mono: var(--studio-font-mono);
+  color-scheme: inherit;
+  font-family: var(--studio-font-sans);
+  font-size: 14px;
+}
+.seed-studio {
+  display: grid;
+  grid-template-columns: clamp(8rem, 22vw, 15rem) minmax(0, 1fr);
+}
+.seed-tables,
+.seed-studio-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.seed-tables {
+  border-right: 1px solid var(--border);
+}
+.seed-table-search {
+  margin: 8px;
+}
+.seed-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 16px;
+  background: var(--card);
+}
+.seed-toolbar + .seed-toolbar {
+  border-top: 1px solid var(--border);
+}
+.seed-row-filter {
+  width: min(16rem, 100%);
+}
+.seed-form-toggle {
+  margin-left: auto;
+}
+.seed-notifications:not(:empty) {
+  padding: 8px 16px;
+}
+.seed-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+}
+.seed-row-form {
+  width: min(22rem, 35vw);
+  border-left: 1px solid var(--border);
+}
+.seed-dataset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.seed-dataset select {
+  max-width: 180px;
+  background: var(--card);
+}
+.seed-toolbar input,
+.seed-toolbar button,
+.lines-db-studio nav button {
+  font-size: 14px;
+}
+.seed-toolbar button {
+  min-height: 32px;
+}
+.lines-db-studio [role="group"][aria-label="Values shown"] {
+  align-items: center;
+  border: 0;
+}
+.lines-db-studio [role="group"][aria-label="Values shown"]::before {
+  content: attr(aria-label);
+  margin-inline-end: 8px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.lines-db-studio [role="group"][aria-label="Values shown"] > button {
+  border-block: 1px solid var(--border);
+}
+.lines-db-studio [role="group"][aria-label="Values shown"] > button:first-child {
+  border-inline-start: 1px solid var(--border);
+}
+.lines-db-studio [role="group"][aria-label="Values shown"] > button:last-child {
+  border-inline-end: 1px solid var(--border);
+}
+.lines-db-studio input {
+  font-family: var(--studio-font-sans);
+}
+.lines-db-studio button:focus-visible,
+.lines-db-studio input:focus-visible,
+.lines-db-studio select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.lines-db-studio aside {
+  background: var(--card);
+}
+.lines-db-studio aside > div > span,
+.lines-db-studio aside > p,
+.lines-db-studio aside > button {
+  font-size: 14px;
+}
+.lines-db-studio th {
+  font-family: var(--studio-font-mono);
+  font-size: 14px;
+}
+.seed-notice {
+  position: absolute;
+  margin: 0;
+  inset-block-start: 12px;
+  inset-inline: 16px;
+  z-index: 50;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  background: var(--card);
+  box-shadow: var(--studio-shadow);
+}
+.seed-notice b {
+  color: var(--studio-error);
+}
+.seed-notice p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+.seed-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: color-mix(in oklab, var(--background) 85%, transparent);
+  color: var(--muted-foreground);
+}
+.seed-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 48px 16px;
+}
+@media (max-width: 640px) {
+  .seed-toolbar {
+    padding-inline: 12px;
+  }
+  .seed-dataset select {
+    max-width: 140px;
+  }
+  .seed-page > .studio-bottom-bar {
+    gap: 8px;
+    padding-inline: 12px;
+    font-size: 12px;
+  }
+}

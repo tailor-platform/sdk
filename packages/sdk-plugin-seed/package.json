@@ -22,10 +22,14 @@
     "./schema": {
       "types": "./dist/schema.d.ts",
       "default": "./dist/schema.js"
+    },
+    ".": {
+      "types": "./dist/ui.d.ts",
+      "default": "./dist/ui.js"
     }
   },
   "scripts": {
-    "build": "tsdown && politty generate-shim --entry ../dist/index.js",
+    "build": "tsdown && vite build && politty generate-shim --entry ../dist/index.js",
     "lint": "oxlint --type-aware .",
     "lint:fix": "oxlint --type-aware . --fix",
     "knip": "knip",
@@ -35,9 +39,9 @@
     "publint": "publint --strict"
   },
   "dependencies": {
-    "@lines-db/studio": "0.16.9",
+    "@lines-db/studio": "0.17.0",
     "@politty/zod": "0.7.9",
-    "lines-db": "0.19.4",
+    "lines-db": "0.19.5",
     "open": "11.0.4",
     "pathe": "2.0.3",
     "pkg-types": "2.4.0",
@@ -47,10 +51,16 @@
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "oxlint": "1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tsdown": "0.23.7",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "6.0.3",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
@@ -59,5 +69,11 @@
   "engines": {
     "bun": ">=1.2.0",
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "tailorUi": {
+    "id": "seed",
+    "title": "Seed",
+    "kind": "module",
+    "entry": "./dist/ui.js"
   }
 }
