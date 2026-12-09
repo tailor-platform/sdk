@@ -134,7 +134,6 @@ function SeedFrame() {
               <main className="seed-studio-main">
                 <header className="seed-toolbar" role="group" aria-label="Table controls">
                   <label className="seed-dataset">
-                    Dataset
                     <select
                       ref={datasetSelect}
                       className="studio-input"
