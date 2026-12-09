@@ -1,0 +1,43 @@
+html,
+body,
+#root {
+  height: 100%;
+}
+.lines-db-studio {
+  height: 100%;
+  font-family: var(--studio-font-sans);
+}
+.seed-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.seed-title strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.seed-title span,
+.seed-dataset {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.seed-dataset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.seed-dataset select {
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  max-width: 180px;
+}
+.seed-dataset select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.seed-notice {
+  padding: 16px;
+}

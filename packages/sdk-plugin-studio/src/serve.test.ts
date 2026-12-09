@@ -76,6 +76,38 @@ describe("uiCommand", () => {
     expect(order).toEqual(["server", "function run"]);
   });
 
+  test("closes plugin handlers when starting the server fails", async () => {
+    const closePlugin = vi.fn();
+    vi.mocked(discoverTab).mockResolvedValueOnce({
+      id: "seed",
+      title: "Seed",
+      state: "mounted",
+      handler: Object.assign(() => new Response(), { close: closePlugin }),
+    });
+    vi.mocked(startServer).mockRejectedValue(new Error("listen EACCES"));
+
+    await runCommand(uiCommand, ["--port", "0"], { globalArgs });
+
+    expect(closePlugin).toHaveBeenCalledOnce();
+  });
+
+  test("closes plugins already discovered when a later discovery fails", async () => {
+    const closePlugin = vi.fn();
+    vi.mocked(discoverTab)
+      .mockResolvedValueOnce({
+        id: "seed",
+        title: "Seed",
+        state: "mounted",
+        handler: Object.assign(() => new Response(), { close: closePlugin }),
+      })
+      .mockRejectedValueOnce(new Error("Cannot load UI"));
+
+    await runCommand(uiCommand, ["--port", "0"], { globalArgs });
+
+    expect(closePlugin).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   test("passes --function-file as it was given, for the function run to take from where the command was run", async () => {
     vi.mocked(startServer).mockRejectedValue(new Error("stop here"));
 
