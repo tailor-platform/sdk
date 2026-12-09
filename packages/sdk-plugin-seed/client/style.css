@@ -54,7 +54,7 @@ body,
 }
 .seed-studio {
   display: grid;
-  grid-template-columns: clamp(8rem, 22vw, 15rem) minmax(0, 1fr) auto;
+  grid-template-columns: clamp(8rem, 22vw, 15rem) minmax(0, 1fr);
 }
 .seed-tables,
 .seed-studio-main {
@@ -78,14 +78,31 @@ body,
   padding: 8px 16px;
   background: var(--card);
 }
-.seed-toolbar + .seed-toolbar {
-  border-top: 1px solid var(--border);
+.seed-studio-main > .seed-toolbar,
+.seed-content > .seed-toolbar {
+  border-bottom: 1px solid var(--border);
 }
 .seed-row-filter {
   width: min(16rem, 100%);
 }
-.seed-form-toggle {
+.seed-end {
   margin-left: auto;
+}
+.seed-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.seed-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.seed-studio {
+  --secondary: var(--accent);
+  --secondary-foreground: var(--accent-foreground);
 }
 .seed-notifications:not(:empty) {
   padding: 8px 16px;
