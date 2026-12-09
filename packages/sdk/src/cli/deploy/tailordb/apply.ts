@@ -43,7 +43,6 @@ import {
   handleOptionalToRequiredError,
   isRequiredFieldNullValuesError,
 } from "#/cli/tailordb/migrate/types";
-import { withSpan } from "#/cli/telemetry/index";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { isRequestUnchanged } from "../compare";
@@ -53,11 +52,6 @@ import {
   clearMaintenanceModeRecord,
   clearMigrationCleanupRecord,
   clearMigrationInProgress,
-  executeMigrations,
-  isMigrationOutcomeUnknown,
-  isMigrationPartiallyApplied,
-  isMigrationRunEnded,
-  isRollbackSkippedWithRecord,
   removeRunResources,
   resolveMigrationMachineUsers,
   updateMigrationLabel,
@@ -70,14 +64,10 @@ import {
   awaitAllSettledOrThrow,
   captureMigrationRestrictionState,
   createApplyTracking,
-  type ApplyTracking,
   type DeletedResources,
   deletePlannedTables,
   deleteRemovedTables,
-  executeSingleMigrationPostPhase,
-  executeSingleMigrationPrePhase,
   generateMigrationPhaseManifest,
-  type GqlPermissionUndo,
   restoreMigrationRestrictions,
   type MigrationSnapshotCache,
   namespacedTableKey,
@@ -100,6 +90,7 @@ import {
   type MigrationAttempt,
   migrationWithEarlierPrePhase,
 } from "./migration-flow";
+import { runPreMigrationPhase, runPostMigrationPhase } from "./migration-phases";
 import {
   indexPendingMigrations,
   loadPreMigrationSnapshots,
@@ -107,12 +98,7 @@ import {
   applyChangesBeforeMigrations,
   optionalToRequiredSuggestion,
 } from "./migration-preparation";
-import { rollbackMigration } from "./migration-rollback";
-import {
-  assertMigrationSkipSteps,
-  formatMigrationSkipSteps,
-  selectSkipStepsOfNamespaces,
-} from "./migration-skip-steps";
+import { assertMigrationSkipSteps, selectSkipStepsOfNamespaces } from "./migration-skip-steps";
 import {
   formatMaintenanceSummary,
   MaintenanceTimeline,
@@ -399,51 +385,6 @@ export async function preflightTailorDB(
   result: TailorDBPlanResult,
 ): Promise<void> {
   await validateTailorDBMigrationState(client, result);
-}
-
-/**
- * Return a partially applied migration's tables to their Pre-phase shape after
- * its Post-phase stopped partway, so the next deploy finds the schema it resumes from.
- * @param tracking - What this apply has done so far
- * @param client - Operator client instance
- * @param workspaceId - Workspace ID
- * @param changeSet - TailorDB change set
- * @param migration - Migration whose Post-phase failed
- * @param finalMigration - The last pending migration of the namespace
- * @param phaseSettings - How this deploy's migration phases write table settings
- * @param attemptedTables - Tables the migration's phases touched
- * @param gqlPermissionUndo - Records how to undo each GraphQL permission the migration wrote
- */
-async function reapplyPrePhaseAfterPostPhaseFailure(
-  tracking: ApplyTracking,
-  client: OperatorClient,
-  workspaceId: string,
-  changeSet: TailorDBChangeSet,
-  migration: PendingMigration,
-  finalMigration: PendingMigration,
-  phaseSettings: MigrationPhaseSettings,
-  attemptedTables: Set<string>,
-  gqlPermissionUndo: GqlPermissionUndo,
-): Promise<void> {
-  try {
-    await executeSingleMigrationPrePhase(
-      tracking,
-      client,
-      workspaceId,
-      changeSet,
-      migration,
-      finalMigration,
-      phaseSettings,
-      attemptedTables,
-      gqlPermissionUndo,
-    );
-  } catch (error) {
-    logger.warn(
-      `Could not return migration ${migration.namespace}/${formatMigrationNumber(migration.number)} to its pre-migration schema: ` +
-        (error instanceof Error ? error.message : String(error)),
-    );
-    logger.log("The original migration error is reported below.");
-  }
 }
 
 /**
@@ -758,20 +699,6 @@ async function applyCreateUpdate(
   return maintenance;
 }
 
-function completedStepsRequiredFieldSuggestion(migration: PendingMigration): string {
-  const steps = migration.scriptForm?.kind === "steps" ? migration.scriptForm.order : [];
-  const skipSteps = assertDefined(
-    formatMigrationSkipSteps(new Map([[migration.namespace, steps]])),
-    `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} kept a step run without steps.`,
-  );
-  return (
-    "Every step completed, so the next deploy retries only the schema changes and runs the steps again only when you add, remove, or rename a step, change the order the steps run in, or the earlier run is no longer available. " +
-    "Editing a completed step has no effect. " +
-    "To fill in the records without a value, rename the step that should fill them and update the `dependsOn` lists that name it, or add a step that fills them. " +
-    `Every step then runs again from the beginning; to keep the others from running twice, pass --migration-skip-steps ${skipSteps} to that deploy, leaving out a renamed step, which cannot be skipped.`
-  );
-}
-
 interface MigrationApplyInput extends MigrationFlowInput {
   /** Set only when a `"deploy"` maintenance mode is held for the caller to release. */
   holdMaintenanceMode: ApplyTailorDBOptions["holdMaintenanceMode"];
@@ -971,141 +898,6 @@ async function runMigration(
   await runPreMigrationPhase(flow, attempt, restoration, runLog);
   await runPostMigrationPhase(flow, attempt, restoration, runLog);
   await commitMigration(flow, attempt, restoration, runLog);
-}
-
-async function runPreMigrationPhase(
-  flow: MigrationFlow,
-  attempt: MigrationAttempt,
-  restoration: RestorationState,
-  runLog: MigrationRunLog,
-): Promise<void> {
-  const { client, changeSet, phaseSettings, migrationCtx } = flow;
-  const {
-    migration,
-    finalMigration,
-    attemptedTables,
-    inProgress,
-    rollsBackOnFailure,
-    gqlPermissionUndo,
-  } = attempt;
-  flow.timeline?.enter("preMigration");
-  try {
-    // Pre-migration phase: Create/update tables with breaking fields as optional
-    await withSpan("apply.tailorDB.migration.prePhase", () =>
-      executeSingleMigrationPrePhase(
-        flow.tracking,
-        client,
-        flow.migrationContext.workspaceId,
-        changeSet,
-        migration,
-        finalMigration,
-        phaseSettings,
-        attemptedTables,
-        gqlPermissionUndo,
-      ),
-    );
-
-    // Script execution (only if migrate.ts exists for this migration)
-    if (migration.hasScript && migrationCtx) {
-      await withSpan("apply.tailorDB.migration.script", () =>
-        executeMigrations(
-          migrationCtx,
-          [migration],
-          restoration.checkpoints,
-          flow.validation.inProgressMigrations,
-          flow.timeline,
-        ),
-      );
-    }
-  } catch (error) {
-    const shouldKeepPreMigrationSchema =
-      isMigrationOutcomeUnknown(error) ||
-      (rollsBackOnFailure
-        ? !isRollbackSafe(error, inProgress)
-        : inProgress || isMigrationPartiallyApplied(error));
-    if (shouldKeepPreMigrationSchema) {
-      runLog.partial.set(migration.namespace, migration);
-      throw error;
-    }
-    const recordMayExist = inProgress || isMigrationPartiallyApplied(error);
-    throw await rollbackMigration(flow, attempt, restoration, runLog, error, recordMayExist);
-  }
-}
-
-/**
- * Whether a failure of a migration that asked to be rolled back leaves no step writing. A resumed
- * migration's earlier workflow execution is only known to have ended when the runner observed it,
- * so a failure that happened before the runner (a Pre-phase or bundling error) does not count.
- * @param error - The failure of the Pre-phase or the script
- * @param inProgress - Whether an earlier deploy left the migration in progress
- * @returns True when rolling back cannot race a running step
- */
-function isRollbackSafe(error: unknown, inProgress: boolean): boolean {
-  if (isMigrationRunEnded(error)) return true;
-  return !inProgress && !isMigrationPartiallyApplied(error);
-}
-
-async function runPostMigrationPhase(
-  flow: MigrationFlow,
-  attempt: MigrationAttempt,
-  restoration: RestorationState,
-  runLog: MigrationRunLog,
-): Promise<void> {
-  const { client, changeSet, phaseSettings } = flow;
-  const {
-    migration,
-    finalMigration,
-    attemptedTables,
-    inProgress,
-    runsSteps,
-    rollsBackOnFailure,
-    gqlPermissionUndo,
-  } = attempt;
-  flow.timeline?.enter("postMigration");
-  try {
-    await withSpan("apply.tailorDB.migration.postPhase", () =>
-      executeSingleMigrationPostPhase(
-        flow.tracking,
-        client,
-        flow.migrationContext.workspaceId,
-        changeSet,
-        migration,
-        phaseSettings,
-        attemptedTables,
-      ),
-    );
-  } catch (error) {
-    if (!rollsBackOnFailure && (inProgress || runsSteps)) {
-      runLog.partial.set(migration.namespace, migration);
-      await reapplyPrePhaseAfterPostPhaseFailure(
-        flow.tracking,
-        client,
-        flow.migrationContext.workspaceId,
-        changeSet,
-        migration,
-        finalMigration,
-        phaseSettings,
-        attemptedTables,
-        gqlPermissionUndo,
-      );
-      handleOptionalToRequiredError(error, completedStepsRequiredFieldSuggestion(migration));
-    }
-    const failure = await rollbackMigration(flow, attempt, restoration, runLog, error, true);
-    if (isRollbackSkippedWithRecord(failure)) {
-      await reapplyPrePhaseAfterPostPhaseFailure(
-        flow.tracking,
-        client,
-        flow.migrationContext.workspaceId,
-        changeSet,
-        migration,
-        finalMigration,
-        phaseSettings,
-        attemptedTables,
-        gqlPermissionUndo,
-      );
-    }
-    throw failure;
-  }
 }
 
 async function commitMigration(
