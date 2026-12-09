@@ -159,12 +159,12 @@ function SeedFrame() {
                 <StudioNotifications className="seed-notifications" />
                 <div className="seed-workbench">
                   <StudioDataGrid />
-                  <StudioRowForm presentation="inline" className="seed-row-form" />
                 </div>
                 <footer>
                   <StudioSaveBar />
                 </footer>
               </main>
+              <StudioRowForm presentation="inline" className="seed-row-form" />
               <StudioSchemaDialog />
               <StudioNewRecordDialog />
             </StudioProvider>
