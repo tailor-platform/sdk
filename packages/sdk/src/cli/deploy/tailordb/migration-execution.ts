@@ -245,14 +245,17 @@ type GqlPermissionUndoEntry = {
     | undefined;
 };
 
-/** Tables and GraphQL permissions an apply wrote, keyed by {@link namespacedTableKey} */
+/**
+ * Tables an apply created or took over, and GraphQL permissions it wrote or its cleanup removed,
+ * keyed by {@link namespacedTableKey}.
+ */
 interface ProcessedTables {
   created: Set<string>;
   gqlPermissionsProcessed: Set<string>;
   gqlPermissionsRemovedByCleanup: Set<string>;
 }
 
-/** Tables and GraphQL permissions an apply deleted, keyed by {@link namespacedTableKey} */
+/** Tables and GraphQL permissions an apply deleted, keyed by {@link namespacedTableKey}. */
 export interface DeletedResources {
   types: Set<string>;
   gqlPermissions: Set<string>;

@@ -1,6 +1,6 @@
 /**
- * `deploy` is a public API, so one process can run two applies at once. Each keeps its own record
- * of the tables it created and deleted, and of the migration snapshots it read.
+ * Two applies running at the same time in one process each keep their own record of the tables
+ * they created and deleted, and of the migration snapshots they read.
  */
 
 import { describe, test, expect, vi, beforeEach } from "vitest";
@@ -23,6 +23,7 @@ import { applyTailorDB } from "./index";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { NamespaceWithMigrations } from "#/cli/tailordb/migrate/config";
 import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
+import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { TailorDBPlanResult } from "./plan";
 
 const state = vi.hoisted(() => ({
@@ -48,7 +49,6 @@ vi.mock("#/cli/tailordb/migrate/snapshot", async (importOriginal) => ({
 }));
 
 const MIGRATIONS_DIR = "/test/migrations";
-const WITH_MIGRATIONS = [{ namespace: "test-ns", migrationsDir: MIGRATIONS_DIR }];
 
 function requiredFieldAdded(tableName: string, fieldName: string): DiffChange {
   return {
@@ -56,7 +56,7 @@ function requiredFieldAdded(tableName: string, fieldName: string): DiffChange {
     tableName,
     fieldName,
     after: { type: "string", required: true },
-  } as unknown as DiffChange;
+  };
 }
 
 function nameField() {
@@ -81,8 +81,16 @@ function pauseOnCreate(tableName: string) {
 
 interface InterleavedApply {
   client: OperatorClient;
-  /** Builds the plan right before the apply starts, so the mocked detection finds its migrations. */
-  plan: () => TailorDBPlanResult;
+  checkpoint: RemoteCheckpoint;
+  plan: TailorDBPlanResult;
+  /** Migrations the mocked detection finds pending when this apply starts. */
+  pending: PendingMigration[];
+}
+
+function startApply(apply: InterleavedApply) {
+  state.namespacesWithMigrations = apply.plan.context.namespacesWithMigrations;
+  apply.plan.context.pendingMigrations = apply.checkpoint.mockPending(apply.pending);
+  return applyTailorDB(apply.client, apply.plan, "create-update");
 }
 
 /**
@@ -96,9 +104,14 @@ async function interleave(
   paused: ReturnType<typeof pauseOnCreate>,
   second: InterleavedApply,
 ): Promise<void> {
-  const firstApply = applyTailorDB(first.client, first.plan(), "create-update");
-  await Promise.race([paused.reached, firstApply]);
-  await applyTailorDB(second.client, second.plan(), "create-update");
+  vi.mocked(migrationModule.updateMigrationLabel).mockImplementation((client, ...rest) =>
+    (client === first.client ? first.checkpoint : second.checkpoint).record(client, ...rest),
+  );
+  const firstApply = startApply(first);
+  let reached = false;
+  await Promise.race([paused.reached.then(() => (reached = true)), firstApply]);
+  expect(reached, "the first apply settled before its pause").toBe(true);
+  await startApply(second);
   paused.resume();
   await firstApply;
 }
@@ -108,19 +121,11 @@ function writtenTables(client: OperatorClient) {
 }
 
 describe("applies running at the same time", () => {
-  let checkpointA: RemoteCheckpoint;
-  let checkpointB: RemoteCheckpoint;
-  let clientA: OperatorClient | undefined;
-
   beforeEach(() => {
-    state.namespacesWithMigrations = WITH_MIGRATIONS;
     vi.mocked(reconstructSnapshotFromMigrations).mockImplementation((dir, number) => {
       const tables = state.tablesByDir[dir];
       return tables ? snapshotAt(tables, number) : null;
     });
-    vi.mocked(migrationModule.updateMigrationLabel).mockImplementation((client, ...rest) =>
-      (client === clientA ? checkpointA : checkpointB).record(client, ...rest),
-    );
   });
 
   test("keep their own record of the tables they created", async () => {
@@ -139,37 +144,33 @@ describe("applies running at the same time", () => {
         },
       },
     };
-    const addRequiredFields = () =>
+    const addRequiredFields = () => [
       mkPendingMigration(
         [requiredFieldAdded("User", "email"), requiredFieldAdded("Order", "total")],
-        {
-          number: 1,
-          hasScript: false,
-        },
-      );
-    checkpointA = createRemoteCheckpoint(null);
-    checkpointB = createRemoteCheckpoint(null);
+        { number: 1, hasScript: false },
+      ),
+    ];
+    const checkpointA = createRemoteCheckpoint(null);
+    const checkpointB = createRemoteCheckpoint(null);
     const paused = pauseOnCreate("User");
-    clientA = checkpointA.createMockClient({ createTailorDBType: paused.createTailorDBType });
+    const clientA = checkpointA.createMockClient({
+      createTailorDBType: paused.createTailorDBType,
+    });
     const clientB = checkpointB.createMockClient();
 
     await interleave(
       {
         client: clientA,
-        plan: () => {
-          const plan = createPlanResult({ type: { creates: [typeEntry("User")] } });
-          plan.context.pendingMigrations = checkpointA.mockPending([addRequiredFields()]);
-          return plan;
-        },
+        checkpoint: checkpointA,
+        plan: createPlanResult({ type: { creates: [typeEntry("User")] } }),
+        pending: addRequiredFields(),
       },
       paused,
       {
         client: clientB,
-        plan: () => {
-          const plan = createPlanResult({ type: { creates: [typeEntry("Order")] } });
-          plan.context.pendingMigrations = checkpointB.mockPending([addRequiredFields()]);
-          return plan;
-        },
+        checkpoint: checkpointB,
+        plan: createPlanResult({ type: { creates: [typeEntry("Order")] } }),
+        pending: addRequiredFields(),
       },
     );
 
@@ -181,6 +182,7 @@ describe("applies running at the same time", () => {
   });
 
   test("read the snapshots of their own migration files", async () => {
+    state.tablesByDir = {};
     const migrationAdding = (migrationsDir: string, fieldName: string) => {
       state.tablesByDir[migrationsDir] = {
         0: { User: snapshotTable("User", nameField()) },
@@ -191,44 +193,40 @@ describe("applies running at the same time", () => {
           }),
         },
       };
-      return () =>
+      return [
         mkPendingMigration([requiredFieldAdded("User", fieldName)], {
           number: 1,
           hasScript: false,
           migrationsDir,
-        });
+        }),
+      ];
     };
-    state.tablesByDir = {};
-    const addEmail = migrationAdding("/a/migrations", "email");
-    const addPhone = migrationAdding("/b/migrations", "phone");
-    checkpointA = createRemoteCheckpoint(0);
-    checkpointB = createRemoteCheckpoint(0);
-    const paused = pauseOnCreate("Other");
-    clientA = checkpointA.createMockClient({ createTailorDBType: paused.createTailorDBType });
-    const clientB = checkpointB.createMockClient();
     const planOf = (migrationsDir: string, creates: ReturnType<typeof typeEntry>[]) =>
       createPlanResult({
         type: { creates, updates: [typeEntry("User")] },
         context: { namespacesWithMigrations: [{ namespace: "test-ns", migrationsDir }] },
       });
+    const checkpointA = createRemoteCheckpoint(0);
+    const checkpointB = createRemoteCheckpoint(0);
+    const paused = pauseOnCreate("Other");
+    const clientA = checkpointA.createMockClient({
+      createTailorDBType: paused.createTailorDBType,
+    });
+    const clientB = checkpointB.createMockClient();
 
     await interleave(
       {
         client: clientA,
-        plan: () => {
-          const plan = planOf("/a/migrations", [typeEntry("Other", { namespace: "other-ns" })]);
-          plan.context.pendingMigrations = checkpointA.mockPending([addEmail()]);
-          return plan;
-        },
+        checkpoint: checkpointA,
+        plan: planOf("/a/migrations", [typeEntry("Other", { namespace: "other-ns" })]),
+        pending: migrationAdding("/a/migrations", "email"),
       },
       paused,
       {
         client: clientB,
-        plan: () => {
-          const plan = planOf("/b/migrations", []);
-          plan.context.pendingMigrations = checkpointB.mockPending([addPhone()]);
-          return plan;
-        },
+        checkpoint: checkpointB,
+        plan: planOf("/b/migrations", []),
+        pending: migrationAdding("/b/migrations", "phone"),
       },
     );
 
@@ -247,20 +245,18 @@ describe("applies running at the same time", () => {
   });
 
   test("keep their own record of the tables they deleted", async () => {
-    state.tablesByDir = {
-      [MIGRATIONS_DIR]: {
-        0: { Legacy: snapshotTable("Legacy", { value: { type: "string", required: false } }) },
-        1: {},
-      },
-    };
+    const legacy = snapshotTable("Legacy", { value: { type: "string", required: false } });
+    state.tablesByDir = { [MIGRATIONS_DIR]: { 0: { Legacy: legacy }, 1: {} } };
     const deletesLegacy = {
       type: { deletes: [typeDeletion("Legacy")] },
       gqlPermission: { deletes: [gqlPermissionDeletion("Legacy")] },
     };
-    checkpointA = createRemoteCheckpoint(null);
-    checkpointB = createRemoteCheckpoint(0);
+    const checkpointA = createRemoteCheckpoint(null);
+    const checkpointB = createRemoteCheckpoint(0);
     const paused = pauseOnCreate("Order");
-    clientA = checkpointA.createMockClient({ createTailorDBType: paused.createTailorDBType });
+    const clientA = checkpointA.createMockClient({
+      createTailorDBType: paused.createTailorDBType,
+    });
     const clientB = checkpointB.createMockClient({
       listTailorDBTypes: { tailordbTypes: [{ name: "Legacy" }] },
     });
@@ -268,31 +264,25 @@ describe("applies running at the same time", () => {
     await interleave(
       {
         client: clientA,
-        plan: () => {
-          state.namespacesWithMigrations = [];
-          const plan = createPlanResult({
-            ...deletesLegacy,
-            type: { ...deletesLegacy.type, creates: [typeEntry("Order")] },
-            context: { namespacesWithMigrations: [] },
-          });
-          plan.context.pendingMigrations = checkpointA.mockPending([]);
-          return plan;
-        },
+        checkpoint: checkpointA,
+        plan: createPlanResult({
+          ...deletesLegacy,
+          type: { ...deletesLegacy.type, creates: [typeEntry("Order")] },
+          context: { namespacesWithMigrations: [] },
+        }),
+        pending: [],
       },
       paused,
       {
         client: clientB,
-        plan: () => {
-          state.namespacesWithMigrations = WITH_MIGRATIONS;
-          const plan = createPlanResult(deletesLegacy);
-          plan.context.pendingMigrations = checkpointB.mockPending([
-            mkPendingMigration([{ kind: "table_removed", tableName: "Legacy" } as DiffChange], {
-              number: 1,
-              hasScript: false,
-            }),
-          ]);
-          return plan;
-        },
+        checkpoint: checkpointB,
+        plan: createPlanResult(deletesLegacy),
+        pending: [
+          mkPendingMigration([{ kind: "table_removed", tableName: "Legacy", before: legacy }], {
+            number: 1,
+            hasScript: false,
+          }),
+        ],
       },
     );
 
