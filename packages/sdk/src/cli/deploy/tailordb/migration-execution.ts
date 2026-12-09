@@ -14,10 +14,10 @@ import {
   protoGqlPermission,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { logger } from "#/cli/ui/logger";
-import { isRecreated, type NamespacedEntry, type TailorDBChangeSet } from "./plan";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { NamespacedNames } from "#/cli/tailordb/publish-events";
+import type { NamespacedEntry, TailorDBChangeSet } from "./plan";
 import type { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
 type MigrationTableSettings = {
@@ -633,128 +633,4 @@ function describeUnrestored(unrestored: readonly RestrictedTables[]): string {
   return unrestored
     .map((entry) => `namespace '${entry.namespace}': ${entry.tables.join(", ") || "(unknown)"}`)
     .join("; ");
-}
-
-/**
- * Delete the tables that have a planned deletion, each with its GraphQL permission first, and record them in `deletedResources`.
- * @param deletedResources - What this apply has deleted so far
- * @param client - Operator client instance
- * @param changeSet - TailorDB change set
- * @param namespace - Namespace of the tables
- * @param tableNames - Tables to delete; those without a planned deletion are skipped
- * @param permissionsDeletedByDeploy - Permissions the deploy's own cleanup already deleted
- * @returns The tables this call deleted
- */
-export async function deletePlannedTables(
-  deletedResources: DeletedResources,
-  client: OperatorClient,
-  changeSet: TailorDBChangeSet,
-  namespace: string,
-  tableNames: ReadonlySet<string>,
-  permissionsDeletedByDeploy: ReadonlySet<string> = new Set(),
-): Promise<ReadonlySet<string>> {
-  const tableKey = (tableName: string) => namespacedTableKey(namespace, tableName);
-  const isKept = (name: string) => isRecreated(changeSet, namespace, name);
-  // The closing deletions skip a planned permission deletion the deploy's own cleanup already
-  // made, unless the plan creates the table again and a later removal must delete it once more.
-  for (const del of entriesOfNamespace(changeSet.gqlPermission.deletes, namespace)) {
-    if (permissionsDeletedByDeploy.has(del.name) && !isKept(del.name)) {
-      deletedResources.gqlPermissions.add(tableKey(del.name));
-    }
-  }
-  const gqlPermissionsToDelete = entriesOfNamespace(
-    changeSet.gqlPermission.deletes,
-    namespace,
-  ).filter(
-    (del) =>
-      tableNames.has(del.name) &&
-      !permissionsDeletedByDeploy.has(del.name) &&
-      !deletedResources.gqlPermissions.has(tableKey(del.name)),
-  );
-  for (const del of gqlPermissionsToDelete) {
-    await client.deleteTailorDBGQLPermission(del.request);
-    deletedResources.gqlPermissions.add(tableKey(del.name));
-  }
-
-  const typesToDelete = entriesOfNamespace(changeSet.type.deletes, namespace).filter(
-    (del) => tableNames.has(del.name) && !deletedResources.types.has(tableKey(del.name)),
-  );
-  for (const del of typesToDelete) {
-    await client.deleteTailorDBType(del.request);
-    deletedResources.types.add(tableKey(del.name));
-  }
-
-  for (const tableName of new Set([
-    ...gqlPermissionsToDelete.map((del) => del.name),
-    ...typesToDelete.map((del) => del.name),
-  ])) {
-    // A table the plan also creates is deleted again at each later removal.
-    if (!isKept(tableName)) continue;
-    deletedResources.types.delete(tableKey(tableName));
-    deletedResources.gqlPermissions.delete(tableKey(tableName));
-  }
-  return new Set(typesToDelete.map((del) => del.name));
-}
-
-/**
- * Delete the tables a migration removes, once its checkpoint is committed: first the GraphQL
- * permissions the deploy created for them, then the planned deletions, then the tables the deploy
- * created that the plan holds no deletion for (the workspace lacked them and the final schema
- * omits them). Each table the deploy created is forgotten as created, with its permission, so a
- * later migration that adds the same name creates both again.
- * @param tracking - What this apply has done so far
- * @param client - Operator client instance
- * @param changeSet - TailorDB change set
- * @param workspaceId - Workspace ID
- * @param namespace - Namespace of the tables
- * @param tableNames - Tables the migration removes
- */
-export async function deleteRemovedTables(
-  tracking: ApplyTracking,
-  client: OperatorClient,
-  changeSet: TailorDBChangeSet,
-  workspaceId: string,
-  namespace: string,
-  tableNames: ReadonlySet<string>,
-): Promise<void> {
-  const { processedTables, deletedResources } = tracking;
-  const tableKey = (tableName: string) => namespacedTableKey(namespace, tableName);
-  const createdByDeploy = [...tableNames].filter((tableName) =>
-    processedTables.created.has(tableKey(tableName)),
-  );
-
-  const permissionsDeleted = new Set<string>();
-  for (const tableName of createdByDeploy) {
-    if (!processedTables.gqlPermissionsProcessed.has(tableKey(tableName))) continue;
-    if (!deletedResources.gqlPermissions.has(tableKey(tableName))) {
-      await client.deleteTailorDBGQLPermission({
-        workspaceId,
-        namespaceName: namespace,
-        typeName: tableName,
-      });
-      permissionsDeleted.add(tableName);
-    }
-    processedTables.gqlPermissionsProcessed.delete(tableKey(tableName));
-    processedTables.gqlPermissionsRemovedByCleanup.add(tableKey(tableName));
-  }
-
-  const typesDeleted = await deletePlannedTables(
-    deletedResources,
-    client,
-    changeSet,
-    namespace,
-    tableNames,
-    permissionsDeleted,
-  );
-
-  for (const tableName of createdByDeploy) {
-    if (!typesDeleted.has(tableName) && !deletedResources.types.has(tableKey(tableName))) {
-      await client.deleteTailorDBType({
-        workspaceId,
-        namespaceName: namespace,
-        tailordbTypeName: tableName,
-      });
-    }
-    processedTables.created.delete(tableKey(tableName));
-  }
 }

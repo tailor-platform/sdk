@@ -50,7 +50,6 @@ import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label"
 import { tailordbTypeComparison } from "./compare";
 import {
   clearMaintenanceModeRecord,
-  clearMigrationCleanupRecord,
   clearMigrationInProgress,
   removeRunResources,
   resolveMigrationMachineUsers,
@@ -61,12 +60,9 @@ import {
 import {
   applyMigrationRestrictions,
   acceptsMigrationWrites,
-  awaitAllSettledOrThrow,
   captureMigrationRestrictionState,
   createApplyTracking,
   type DeletedResources,
-  deletePlannedTables,
-  deleteRemovedTables,
   generateMigrationPhaseManifest,
   restoreMigrationRestrictions,
   type MigrationSnapshotCache,
@@ -118,6 +114,13 @@ import {
   type TailorDBChangeSet,
   type TailorDBPlanResult,
 } from "./plan";
+import {
+  deletePlannedTables,
+  deleteRemovedTables,
+  clearCleanupRecord,
+  applyRemainingDeletions,
+  type TableDeletion,
+} from "./table-deletions";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { ApplyPhase } from "../types";
 
@@ -1007,21 +1010,6 @@ async function commitMigration(
     await clearCleanupRecord(client, migrationContext.workspaceId, migration.namespace);
 }
 
-async function clearCleanupRecord(
-  client: OperatorClient,
-  workspaceId: string,
-  namespaceName: string,
-): Promise<void> {
-  try {
-    await clearMigrationCleanupRecord(client, workspaceId, namespaceName);
-  } catch (error) {
-    logger.warn(
-      `The tables of namespace '${namespaceName}' that were pending deletion have been deleted, but the record of the pending deletion could not be removed: ${toError(error).message}`,
-    );
-    logger.log("A later deploy removes it.");
-  }
-}
-
 /**
  * Read a migration's checkpoint back after its update failed, and return only when the
  * remote checkpoint shows the update was committed.
@@ -1624,47 +1612,6 @@ async function applyDeferredGqlPermissions(
       .filter(isDue)
       .map((update) => client.updateTailorDBGQLPermission(update.request)),
   ]);
-}
-
-interface NamespacedDeletion {
-  name: string;
-  request: { namespaceName?: string | undefined };
-}
-
-function isDeleted(deleted: ReadonlySet<string>, del: NamespacedDeletion): boolean {
-  return deleted.has(`${del.request.namespaceName}/${del.name}`);
-}
-
-type TableDeletion = TailorDBChangeSet["type"]["deletes"][number];
-
-/**
- * Delete the planned GraphQL permissions and tables that no migration has deleted.
- * @param client - Operator client instance
- * @param changeSet - TailorDB change set
- * @param deletedResources - What this apply has deleted so far
- * @param onTableDeleted - Called once each table is deleted
- */
-async function applyRemainingDeletions(
-  client: OperatorClient,
-  changeSet: TailorDBChangeSet,
-  deletedResources: DeletedResources,
-  onTableDeleted: (del: TableDeletion) => void,
-): Promise<void> {
-  await Promise.all(
-    changeSet.gqlPermission.deletes
-      .filter((del) => !isDeleted(deletedResources.gqlPermissions, del))
-      .filter((del) => !isRecreated(changeSet, del.request.namespaceName ?? "", del.name))
-      .map((del) => client.deleteTailorDBGQLPermission(del.request)),
-  );
-  await awaitAllSettledOrThrow(
-    changeSet.type.deletes
-      .filter((del) => !isDeleted(deletedResources.types, del))
-      .filter((del) => !isRecreated(changeSet, del.request.namespaceName ?? "", del.name))
-      .map(async (del) => {
-        await client.deleteTailorDBType(del.request);
-        onTableDeleted(del);
-      }),
-  );
 }
 
 /**
