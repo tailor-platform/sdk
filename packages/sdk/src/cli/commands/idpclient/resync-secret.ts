@@ -1,7 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { arg } from "@politty/zod";
 import { z } from "zod";
-import { deploymentArgs } from "#/cli/args/args";
+import { deploymentArgs, recoveryContextArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
@@ -9,8 +8,9 @@ import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { assertDefined } from "#/utils/assert";
+import { idpClientArgs } from "./args";
 import { resolveIdPClientTarget } from "./resolve";
-import { assertVaultNotShared, writeClientSecretToVault } from "./vault";
+import { assertVaultNotShared, resolveVaultSync, writeClientSecretToVault } from "./vault";
 
 export interface ResyncIdPClientSecretOptions {
   /** IdP client name, or `<idp>/<name>`, which needs no config file. */
@@ -18,6 +18,11 @@ export interface ResyncIdPClientSecretOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   configPath?: string | undefined;
+  /**
+   * Vault to write the secret to when no Auth service's built-in IdP reads it for the client. Must
+   * be the vault `tailor deploy` creates for the client.
+   */
+  vaultName?: string | undefined;
 }
 
 export interface ResyncedIdPClientSecret {
@@ -27,7 +32,7 @@ export interface ResyncedIdPClientSecret {
 }
 
 /**
- * Write an IdP client's current secret to the vault `tailor deploy` keeps for it, without rotating.
+ * Write an IdP client's current secret to the vault `tailor deploy` creates for it, without rotating.
  * @param options - IdP client and workspace to resync in
  * @returns The IdP client whose vault was written
  */
@@ -42,6 +47,21 @@ export async function resyncIdPClientSecret(
   const qualified = `${target.namespaceName}/${target.name}`;
 
   await assertVaultNotShared({ client, workspaceId, target });
+  const syncVault = await resolveVaultSync({
+    client,
+    workspaceId,
+    target,
+    vaultName: options.vaultName,
+    retry: {
+      command: "tailor",
+      args: [
+        "idpclient",
+        "resync-secret",
+        qualified,
+        ...recoveryContextArgs({ profile: options.profile, workspaceId }),
+      ],
+    },
+  });
 
   let clientSecret: string;
   try {
@@ -64,11 +84,13 @@ export async function resyncIdPClientSecret(
     throw error;
   }
 
-  const { vault } = await writeClientSecretToVault({ client, workspaceId, target, clientSecret });
+  const { vault } = syncVault
+    ? await writeClientSecretToVault({ client, workspaceId, target, clientSecret })
+    : { vault: "no-vault" };
   if (vault === "no-vault") {
     throw CLIError({
       code: "IDP_CLIENT_VAULT_NOT_FOUND",
-      message: `IdP client "${qualified}" has no vault kept by tailor deploy.`,
+      message: `IdP client "${qualified}" has no vault created by tailor deploy.`,
       details: "Only IdP clients deployed by tailor deploy have a vault to resync.",
       context: { idpNamespace: target.namespaceName, idpClient: target.name },
     });
@@ -79,16 +101,12 @@ export async function resyncIdPClientSecret(
 export const resyncSecretCommand = defineAppCommand({
   name: "resync-secret",
   description:
-    "Write an IdP client's current secret to the vault tailor deploy keeps for it, without rotating.",
+    "Write an IdP client's current secret to the vault tailor deploy creates for it, without rotating.",
   notes:
-    "Use it when `rotate-secret` rotated the secret but could not write it to the vault. Each run writes the IdP client's current secret to the vault.",
+    "Use it when `rotate-secret` rotated the secret but could not write it to the vault. Each run writes the IdP client's current secret to the vault. A vault that no Auth service's builtin IdP reads for the client is written only when `--vault-name` names it.",
   args: z.strictObject({
     ...deploymentArgs,
-    name: arg(z.string(), {
-      positional: true,
-      description:
-        "IdP client name, or `<idp>/<name>` to name its IdP service too. Without a config file, `<idp>/<name>` is required.",
-    }),
+    ...idpClientArgs,
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
@@ -97,6 +115,7 @@ export const resyncSecretCommand = defineAppCommand({
       workspaceId: args["workspace-id"],
       profile: args.profile,
       configPath: args.config,
+      vaultName: args["vault-name"],
     });
 
     logger.success(

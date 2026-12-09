@@ -15,6 +15,24 @@ vi.mock("#/cli/args/readonly-guard", () => ({
 
 function mockContextClient() {
   const client = mockOperatorClient({
+    listAuthServices: { authServices: [{ namespace: { name: "app-auth" } }], nextPageToken: "" },
+    listAuthIDPConfigs: {
+      idpConfigs: [
+        {
+          name: "builtin",
+          config: {
+            config: {
+              case: "oidc",
+              value: {
+                clientIdKey: "client-id",
+                clientSecretKey: { vaultName: "idp-idp-web", secretKey: "client-secret-idp-web" },
+              },
+            },
+          },
+        },
+      ],
+      nextPageToken: "",
+    },
     getIdPClient: {
       client: { name: "web", clientId: "client-id", clientSecret: "current-secret" },
     },
@@ -38,6 +56,20 @@ describe("idpclient resync-secret command", () => {
       secretmanagerSecretName: "client-secret-idp-web",
       secretmanagerSecretValue: "current-secret",
     });
+  });
+
+  test("refuses a vault no built-in IdP reads for the client unless --vault-name names it", async () => {
+    const client = mockContextClient();
+    client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
+
+    const refused = await runCommand(resyncSecretCommand, ["idp/web"]);
+    expect(refused.success).toBe(false);
+    expect(refused.error).toMatchObject({ code: "IDP_CLIENT_VAULT_UNREFERENCED" });
+    expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
+
+    const named = await runCommand(resyncSecretCommand, ["idp/web", "--vault-name", "idp-idp-web"]);
+    expect(named.success).toBe(true);
+    expect(client.updateSecretManagerSecret).toHaveBeenCalledTimes(1);
   });
 
   test("fails for a client that has no vault", async () => {

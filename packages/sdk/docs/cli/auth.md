@@ -341,14 +341,14 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 **Commands**
 
-| Command                                               | Description                                                                                     |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [`idpclient rotate-secret`](#idpclient-rotate-secret) | Replace an IdP client's client secret, keeping its client ID.                                   |
-| [`idpclient resync-secret`](#idpclient-resync-secret) | Write an IdP client's current secret to the vault tailor deploy keeps for it, without rotating. |
+| Command                                               | Description                                                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [`idpclient rotate-secret`](#idpclient-rotate-secret) | Replace an IdP client's client secret, keeping its client ID.                                     |
+| [`idpclient resync-secret`](#idpclient-resync-secret) | Write an IdP client's current secret to the vault tailor deploy creates for it, without rotating. |
 
 ### idpclient resync-secret
 
-Write an IdP client's current secret to the vault tailor deploy keeps for it, without rotating.
+Write an IdP client's current secret to the vault tailor deploy creates for it, without rotating.
 
 **Usage**
 
@@ -364,17 +364,18 @@ tailor idpclient resync-secret [options] <name>
 
 **Options**
 
-| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
+| Option                          | Alias | Description                                                                                                                                           | Required | Default | Env                            |
+| ------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                                                                          | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                                                                     | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory)                                               | No       | -       | `TAILOR_CONFIG_PATH`           |
+| `--vault-name <VAULT_NAME>`     | -     | Vault to write the secret to, when no Auth service's built-in IdP reads it for this client. Must be the vault `tailor deploy` creates for the client. | No       | -       | -                              |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
 **Notes**
 
-Use it when `rotate-secret` rotated the secret but could not write it to the vault. Each run writes the IdP client's current secret to the vault.
+Use it when `rotate-secret` rotated the secret but could not write it to the vault. Each run writes the IdP client's current secret to the vault. A vault that no Auth service's builtin IdP reads for the client is written only when `--vault-name` names it.
 
 ### idpclient rotate-secret
 
@@ -394,15 +395,16 @@ tailor idpclient rotate-secret [options] <name>
 
 **Options**
 
-| Option                          | Alias | Description                                                                                             | Required | Default | Env                            |
-| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
-| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                            | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
-| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                       | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
-| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory) | No       | -       | `TAILOR_CONFIG_PATH`           |
-| `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
+| Option                          | Alias | Description                                                                                                                                           | Required | Default | Env                            |
+| ------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------------------------ |
+| `--workspace-id <WORKSPACE_ID>` | `-w`  | Workspace ID                                                                                                                                          | No       | -       | `TAILOR_PLATFORM_WORKSPACE_ID` |
+| `--profile <PROFILE>`           | `-p`  | Workspace profile                                                                                                                                     | No       | -       | `TAILOR_PLATFORM_PROFILE`      |
+| `--config <CONFIG>`             | `-c`  | Path to Tailor config file (default: the nearest tailor.config.ts in the current or a parent directory)                                               | No       | -       | `TAILOR_CONFIG_PATH`           |
+| `--yes`                         | `-y`  | Skip confirmation prompts                                                                                                                             | No       | `false` | -                              |
+| `--vault-name <VAULT_NAME>`     | -     | Vault to write the secret to, when no Auth service's built-in IdP reads it for this client. Must be the vault `tailor deploy` creates for the client. | No       | -       | -                              |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
 **Notes**
 
-The old secret stops working at once. Tokens already issued to the client are not revoked. When the client was deployed by `tailor deploy`, the new secret is also written to the vault its Auth service's builtin IdP reads, so logins keep working. If that write fails, the new secret is still printed and the command exits with an error; run `resync-secret` to write the vault again without rotating. The new secret is printed only once.
+The old secret stops working at once. Tokens already issued to the client are not revoked. When an Auth service's builtin IdP reads the client's secret from the vault `tailor deploy` creates for it, the new secret is also written there, so logins keep working. If that vault exists but nothing reads it for the client, the command stops before rotating unless `--vault-name` names it. If the write fails, the new secret is still printed and the command exits with an error; run `resync-secret` to write the vault again without rotating. The new secret is printed only once.

@@ -25,8 +25,35 @@ vi.mock("#/cli/args/readonly-guard", () => ({
   assertWritable: vi.fn(),
 }));
 
+function builtinIdPConfig(namespaceName: string, name: string, clientId = "client-id") {
+  return {
+    name: `${namespaceName}-${name}`,
+    config: {
+      config: {
+        case: "oidc" as const,
+        value: {
+          clientIdKey: clientId,
+          clientSecretKey: {
+            vaultName: `idp-${namespaceName}-${name}`,
+            secretKey: `client-secret-${namespaceName}-${name}`,
+          },
+        },
+      },
+    },
+  };
+}
+
 function mockContextClient() {
   const client = mockOperatorClient({
+    listAuthServices: { authServices: [{ namespace: { name: "app-auth" } }], nextPageToken: "" },
+    listAuthIDPConfigs: {
+      idpConfigs: [
+        builtinIdPConfig("idp", "web"),
+        builtinIdPConfig("my-idp", "web"),
+        builtinIdPConfig("second", "web"),
+      ],
+      nextPageToken: "",
+    },
     rotateIdPClientSecret: {
       client: { name: "web", clientId: "client-id", clientSecret: "new-secret" },
     },
@@ -85,9 +112,9 @@ describe("idpclient rotate-secret command", () => {
 
   test("writes the client's current secret when another rotation replaced it meanwhile", async () => {
     const client = mockContextClient();
-    client.getIdPClient
-      .mockResolvedValueOnce({ client: { clientSecret: "newer-secret" } })
-      .mockResolvedValueOnce({ client: { clientSecret: "newer-secret" } });
+    client.getIdPClient.mockResolvedValue({
+      client: { clientId: "client-id", clientSecret: "newer-secret" },
+    });
     using _json = jsonMode();
     using stdout = captureStdout();
 
@@ -104,7 +131,7 @@ describe("idpclient rotate-secret command", () => {
     const client = mockContextClient();
     let n = 0;
     client.getIdPClient.mockImplementation(async () => ({
-      client: { clientSecret: `changed-${n++}` },
+      client: { clientId: "client-id", clientSecret: `changed-${n++}` },
     }));
 
     const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
@@ -143,6 +170,87 @@ describe("idpclient rotate-secret command", () => {
     expect(client.getSecretManagerVault).not.toHaveBeenCalled();
   });
 
+  test("refuses an existing vault no built-in IdP reads for the client before rotating", async () => {
+    const client = mockContextClient();
+    client.listAuthIDPConfigs.mockResolvedValue({
+      idpConfigs: [builtinIdPConfig("idp", "web", "other-client-id")],
+      nextPageToken: "",
+    });
+
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_UNREFERENCED",
+      next: {
+        args: expect.arrayContaining(["rotate-secret", "idp/web", "--vault-name", "idp-idp-web"]),
+      },
+    });
+    expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
+  });
+
+  test("writes a vault no built-in IdP reads when --vault-name names it", async () => {
+    const client = mockContextClient();
+    client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
+
+    const result = await runCommand(rotateSecretCommand, [
+      "idp/web",
+      "--vault-name",
+      "idp-idp-web",
+      "--yes",
+    ]);
+
+    expect(result.success).toBe(true);
+    expect(client.updateSecretManagerSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ secretmanagerVaultName: "idp-idp-web" }),
+    );
+  });
+
+  test("refuses a --vault-name other than the vault tailor deploy creates for the client", async () => {
+    const client = mockContextClient();
+
+    const result = await runCommand(rotateSecretCommand, [
+      "idp/web",
+      "--vault-name",
+      "api-keys",
+      "--yes",
+    ]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NAME_MISMATCH" });
+    expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
+  });
+
+  test("only rotates a client that has neither a vault nor a built-in IdP reading it", async () => {
+    const client = mockContextClient();
+    client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
+    client.getSecretManagerVault.mockRejectedValue(new ConnectError("not found", Code.NotFound));
+
+    await expect(rotateIdPClientSecret({ name: "idp/web" })).resolves.toMatchObject({
+      vault: "no-vault",
+    });
+    expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
+  });
+
+  test("reports an unverified sync when the secret cannot be read again after the write", async () => {
+    const client = mockContextClient();
+    client.getIdPClient
+      .mockResolvedValueOnce({ client: { clientId: "client-id", clientSecret: "new-secret" } })
+      .mockRejectedValue(new ConnectError("deadline exceeded", Code.DeadlineExceeded));
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(client.updateSecretManagerSecret).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "new-secret" });
+    expect(result.error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_SYNC_UNVERIFIED",
+      next: { args: expect.arrayContaining(["resync-secret", "idp/web"]) },
+    });
+  });
+
   test("prints the new secret and points to resync-secret when the vault write fails", async () => {
     const client = mockContextClient();
     client.updateSecretManagerSecret.mockRejectedValue(
@@ -169,7 +277,9 @@ describe("idpclient rotate-secret command", () => {
     client.updateSecretManagerSecret.mockRejectedValue(
       new ConnectError("unavailable", Code.Unavailable),
     );
-    client.getIdPClient.mockResolvedValue({ client: { clientSecret: "newer-secret" } });
+    client.getIdPClient.mockResolvedValue({
+      client: { clientId: "client-id", clientSecret: "newer-secret" },
+    });
     using _json = jsonMode();
     using stdout = captureStdout();
 
