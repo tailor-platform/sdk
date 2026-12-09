@@ -13,7 +13,19 @@ pnpm add --save-dev @tailor-platform/eslint-plugin-sdk oxlint
 
 ## Oxlint
 
-Add the plugin and its rules to `.oxlintrc.json`:
+With Node.js 22.18 or later, extend the recommended config in `oxlint.config.ts`:
+
+```ts
+import { recommended } from "@tailor-platform/eslint-plugin-sdk";
+import { defineConfig } from "oxlint";
+
+export default defineConfig({ extends: [recommended] });
+```
+
+The config registers the `tailor-sdk` plugin and enables its rules as warnings.
+You can override individual rules in your own config.
+
+If you use `.oxlintrc.json`, add the plugin and its rules to that file:
 
 ```json
 {
