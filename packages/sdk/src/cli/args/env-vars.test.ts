@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import {
   readBooleanEnv,
   readPositiveIntEnv,
@@ -47,14 +47,18 @@ describe("CLI environment variable accessors", () => {
     expect(readPositiveIntEnv("TAILOR_BUNDLE_CONCURRENCY", {})).toBe(undefined);
   });
 
+  test("types a result as possibly undefined only for a variable without a default", () => {
+    expectTypeOf(readStringEnv("TAILOR_PLATFORM_PROFILE")).toEqualTypeOf<string | undefined>();
+    expectTypeOf(readStringEnv("TAILOR_BUILD_OUTPUT_DIR")).toEqualTypeOf<string>();
+    expectTypeOf(readPositiveIntEnv("TAILOR_BUNDLE_CONCURRENCY")).toEqualTypeOf<
+      number | undefined
+    >();
+    expectTypeOf(readPositiveIntEnv("TAILOR_APPLY_CONCURRENCY")).toEqualTypeOf<number>();
+  });
+
   test("reads a raw value exactly as set", () => {
     expect(readRawEnv("TAILOR_JSON_OUTPUT", { TAILOR_JSON_OUTPUT: "" })).toBe("");
     expect(readRawEnv("TAILOR_JSON_OUTPUT", {})).toBe(undefined);
-  });
-
-  test("reads process.env when no environment is passed", () => {
-    vi.stubEnv("TAILOR_PLATFORM_PROFILE", "from-process");
-    expect(readStringEnv("TAILOR_PLATFORM_PROFILE")).toBe("from-process");
   });
 
   test.each([

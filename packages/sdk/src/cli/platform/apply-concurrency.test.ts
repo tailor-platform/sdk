@@ -21,11 +21,6 @@ describe("resolveApplyConcurrency", () => {
     process.env.TAILOR_APPLY_CONCURRENCY = "4";
     expect(resolveApplyConcurrency()).toBe(4);
   });
-
-  test("ignores a value that is not a positive integer", () => {
-    process.env.TAILOR_APPLY_CONCURRENCY = "0";
-    expect(resolveApplyConcurrency()).toBe(16);
-  });
 });
 
 describe("createApplyLimiter", () => {

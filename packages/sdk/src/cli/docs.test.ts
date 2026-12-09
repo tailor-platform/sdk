@@ -83,7 +83,7 @@ describe("CLI environment variable reference", () => {
       .filter(([, entry]) => !entry.internal)
       .map(([name, entry]) => `| \`${name}\` | ${entry.description}${renderDefault(entry)} |`);
     return [
-      `The CLI reads the environment variables below. A boolean variable takes ${codeList(TRUTHY_VALUES)} to turn it on and ${codeList(FALSY_VALUES)} to turn it off, in any letter case; an empty or other value keeps its default.`,
+      `The CLI reads the environment variables below. A variable whose default is \`on\` or \`off\` takes ${codeList(TRUTHY_VALUES)} to turn it on and ${codeList(FALSY_VALUES)} to turn it off, in any letter case; an empty or other value keeps its default.`,
       "",
       "| Variable | Description |",
       "| --- | --- |",

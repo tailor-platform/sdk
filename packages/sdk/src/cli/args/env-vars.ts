@@ -30,8 +30,9 @@ interface FlagEnvVar extends CLIEnvVarBase {
 }
 
 /**
- * How the CLI reads an environment variable. An empty value counts as unset, and a value the kind
- * does not parse falls back to `default`.
+ * How the accessors below read an environment variable: an empty value counts as unset, and a value
+ * the kind does not parse falls back to `default`. An option that declares the variable in `env:`
+ * parses the value by its own rules instead.
  */
 export type CLIEnvVarEntry = StringEnvVar | BooleanEnvVar | PositiveIntEnvVar | FlagEnvVar;
 

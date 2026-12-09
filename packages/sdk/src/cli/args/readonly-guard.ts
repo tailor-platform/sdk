@@ -1,7 +1,7 @@
-import { resolveProfileName } from "#/cli/args/env-vars";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { readPlatformConfig } from "#/cli/platform/context";
 import { profileUpdateArgs } from "./args";
+import { resolveProfileName } from "./env-vars";
 
 interface AssertWritableOptions {
   /** Explicit profile name from command args. Falls back to TAILOR_PLATFORM_PROFILE. */

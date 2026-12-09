@@ -11,8 +11,8 @@ export interface CrashReportConfig {
 
 /**
  * Parse crash report configuration from environment variables.
- * Local crash log writing is on by default (TAILOR_CRASH_REPORTS_LOCAL), and remote sending off
- * (TAILOR_CRASH_REPORTS_REMOTE).
+ * Local crash log writing follows TAILOR_CRASH_REPORTS_LOCAL and remote sending
+ * TAILOR_CRASH_REPORTS_REMOTE, with their defaults in `cliEnvVars`.
  * Both are auto-disabled in CI environments.
  * @returns Crash report configuration
  */

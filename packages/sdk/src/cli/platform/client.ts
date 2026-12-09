@@ -37,14 +37,6 @@ export type PlatformClientConfig = {
 
 const tokenPlatformConfigs = new Map<string, PlatformClientConfig>();
 
-function getEnvPlatformUrl(): string | undefined {
-  return readStringEnv("TAILOR_PLATFORM_URL");
-}
-
-function getEnvOAuth2ClientId(): string | undefined {
-  return readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID");
-}
-
 export function normalizeBaseUrl(value: string): string {
   const url = new URL(value);
   url.hash = "";
@@ -59,8 +51,8 @@ export function normalizeBaseUrl(value: string): string {
  * @returns The effective settings, or undefined when none is set
  */
 export function getEffectivePlatformConfig(config: PlatformClientConfig = {}) {
-  const platformUrl = config.platformUrl ?? getEnvPlatformUrl();
-  const oauth2ClientId = config.oauth2ClientId ?? getEnvOAuth2ClientId();
+  const platformUrl = config.platformUrl ?? readStringEnv("TAILOR_PLATFORM_URL");
+  const oauth2ClientId = config.oauth2ClientId ?? readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID");
   const consoleUrl = config.consoleUrl ?? readStringEnv("TAILOR_PLATFORM_CONSOLE_URL");
   const effective = {
     ...(platformUrl ? { platformUrl } : {}),
@@ -102,7 +94,9 @@ function getPlatformConfigForToken(accessToken: string): PlatformClientConfig | 
 }
 
 export function getPlatformBaseUrl(config: PlatformClientConfig = {}) {
-  return normalizeBaseUrl(config.platformUrl ?? getEnvPlatformUrl() ?? defaultPlatformBaseUrl);
+  return normalizeBaseUrl(
+    config.platformUrl ?? readStringEnv("TAILOR_PLATFORM_URL") ?? defaultPlatformBaseUrl,
+  );
 }
 
 export function isDefaultPlatform(config?: PlatformClientConfig): boolean {
@@ -110,7 +104,11 @@ export function isDefaultPlatform(config?: PlatformClientConfig): boolean {
 }
 
 export function getOAuth2ClientId(config: PlatformClientConfig = {}) {
-  return config.oauth2ClientId ?? getEnvOAuth2ClientId() ?? defaultOAuth2ClientId;
+  return (
+    config.oauth2ClientId ??
+    readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID") ??
+    defaultOAuth2ClientId
+  );
 }
 
 function inferConsoleBaseUrl(platformBaseUrl: string) {

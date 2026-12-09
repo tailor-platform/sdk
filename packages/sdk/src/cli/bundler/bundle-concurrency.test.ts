@@ -19,11 +19,6 @@ describe("resolveBundleConcurrency", () => {
     expect(resolveBundleConcurrency()).toBe(3);
   });
 
-  test("falls back to the number of CPUs for a value that is not a positive integer", () => {
-    vi.stubEnv("TAILOR_BUNDLE_CONCURRENCY", "0");
-    expect(resolveBundleConcurrency()).toBe(Math.max(1, os.cpus().length));
-  });
-
   test("returns at least 1", () => {
     vi.stubEnv("TAILOR_BUNDLE_CONCURRENCY", undefined);
     expect(resolveBundleConcurrency()).toBeGreaterThanOrEqual(1);

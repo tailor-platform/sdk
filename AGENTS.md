@@ -71,7 +71,7 @@ Under an agent, the `tailor` CLI (not CLI plugins) defaults to JSON output; pref
 
 [politty](https://github.com/toiroakr/politty) generates `packages/sdk/docs/cli-reference.md` and `packages/sdk/docs/cli/<name>.md` from command definitions and the `*.template.md` beside each file, and `docs:update` overwrites the output in full. Edit the template or the command's `description` / `notes` instead.
 
-`docs:update` also writes `packages/sdk/docs/cli/error-codes.md` from the error code registry, `packages/sdk/src/cli/errors/codes.ts`: add, describe, or retire a `CLIError` code there instead. It writes the environment variable table of `cli-reference.template.md` from `packages/sdk/src/cli/args/env-vars.ts` the same way: register a variable the CLI reads there, and read it through that file's accessors.
+`docs:update` also writes `packages/sdk/docs/cli/error-codes.md` from the error code registry, `packages/sdk/src/cli/errors/codes.ts`: add, describe, or retire a `CLIError` code there instead. It writes the environment variable table of `cli-reference.template.md` from `packages/sdk/src/cli/args/env-vars.ts` the same way: register a `TAILOR_*` variable the CLI reads there, and read it through that file's accessors.
 
 `docs:check` catches a command listed in `templateFiles` (`packages/sdk/src/cli/docs.test.ts`) that appears in no template. It does not catch missing placeholders for top-level commands absent from `templateFiles` or for subcommands of a parent split into section placeholders; those commands are silently left out:
 
