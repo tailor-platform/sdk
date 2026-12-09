@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
@@ -118,13 +117,11 @@ describe("readReleasedCodes", () => {
     release(caller, "first", {});
     release(caller, "second", {});
     vi.stubEnv("GIT_DIR", path.join(caller, ".git"));
-
-    const fetchRepositories = () =>
-      readdirSync(tmpdir()).filter((name) => name.startsWith("tailor-released-codes-"));
-    const before = fetchRepositories();
+    const temp = tempDirForTest("error-codes-tmp-");
+    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, temp);
 
     expect(readReleasedCodes(url(released)).codes).toEqual(["A_CODE"]);
-    expect(fetchRepositories()).toEqual(before);
+    expect(readdirSync(temp)).toEqual([]);
     expect(
       execFileSync("git", ["rev-parse", "--is-shallow-repository"], {
         cwd: caller,
