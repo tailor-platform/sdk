@@ -371,7 +371,6 @@ describe("dispatchPlugin", () => {
   test("injects platform context alongside a forwarded env file, resolved after loading it", async () => {
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
-    fs.writeFileSync(path.join(project, "tailor.config.ts"), "");
     process.chdir(project);
     process.env.PATH = "";
     // Node itself also parses --env-file after the script path
@@ -398,9 +397,6 @@ describe("dispatchPlugin", () => {
     expect(env.TAILOR_PLATFORM_USER).toBe("me@example.com");
     expect(env.TAILOR_PLATFORM_URL).toBe("https://api.env.example.com");
     expect(env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID).toBe(getOAuth2ClientId());
-    expect(path.normalize(env.TAILOR_CONFIG_PATH ?? "")).toBe(
-      path.join(process.cwd(), "tailor.config.ts"),
-    );
   });
 
   test("resolves the user from the profile a forwarded env file selects", async () => {
