@@ -45,9 +45,15 @@ interface Confirmation {
   cancelled: ConfirmationCancelled;
 }
 
+const DEFAULT_CANCEL_SUGGESTIONS = {
+  DEPLOY_CANCELLED:
+    "Run again and confirm, or skip the confirmation with --yes (CLI) or { yes: true } (deploy()).",
+  REMOVE_CANCELLED: "Run the command again and confirm, or pass --yes to skip the confirmation.",
+} as const;
+
 /** The error a declined {@link Confirmation} raises. */
 interface ConfirmationCancelled {
-  code: "DEPLOY_CANCELLED" | "REMOVE_CANCELLED";
+  code: keyof typeof DEFAULT_CANCEL_SUGGESTIONS;
   /** What was left undone. */
   message: string;
   /** How to go ahead instead; defaults to confirming or passing `--yes` on the next run. */
@@ -75,8 +81,7 @@ export async function confirmOrCancel(
     throw CLIError({
       code,
       message,
-      suggestion:
-        suggestion ?? "Run the command again and confirm, or pass --yes to skip the confirmation.",
+      suggestion: suggestion ?? DEFAULT_CANCEL_SUGGESTIONS[code],
     });
   }
 }
