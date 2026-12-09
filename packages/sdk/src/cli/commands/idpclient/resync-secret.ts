@@ -81,7 +81,7 @@ export const resyncSecretCommand = defineAppCommand({
   description:
     "Write an IdP client's current secret to the vault tailor deploy keeps for it, without rotating.",
   notes:
-    "Use it when `rotate-secret` rotated the secret but could not write it to the vault. Running it again changes nothing further.",
+    "Use it when `rotate-secret` rotated the secret but could not write it to the vault. Each run writes the IdP client's current secret to the vault.",
   args: z.strictObject({
     ...deploymentArgs,
     name: arg(z.string(), {

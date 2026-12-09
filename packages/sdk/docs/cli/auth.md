@@ -374,7 +374,7 @@ See [Global Options](../cli-reference.md#global-options) for options available t
 
 **Notes**
 
-Use it when `rotate-secret` rotated the secret but could not write it to the vault. Running it again changes nothing further.
+Use it when `rotate-secret` rotated the secret but could not write it to the vault. Each run writes the IdP client's current secret to the vault.
 
 ### idpclient rotate-secret
 
