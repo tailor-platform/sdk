@@ -4,10 +4,17 @@ import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   makeTempDir,
   removeTempDir,
+  stubOsTempDir,
   tempDir,
   tempDirForTest,
   type TempDirOptions,
 } from "./temp-dir";
+
+const osTempDirVariables = () => ({
+  TMPDIR: process.env.TMPDIR,
+  TMP: process.env.TMP,
+  TEMP: process.env.TEMP,
+});
 
 function symlinkedDir(): Disposable & { readonly realDir: string; readonly linkDir: string } {
   const realDir = makeTempDir("shared-real-dir-");
@@ -53,7 +60,7 @@ describe.each([
 
   test("returns the real path of a new directory when the OS temp directory is a symlink", () => {
     using parent = symlinkedDir();
-    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, parent.linkDir);
+    stubOsTempDir(parent.linkDir);
     onTestFinished(() => {
       vi.unstubAllEnvs();
     });
@@ -85,5 +92,19 @@ describe("tempDirForTest", () => {
     dir = tempDirForTest("shared-temp-dir-for-test-");
 
     expect(fs.statSync(dir).isDirectory()).toBe(true);
+  });
+});
+
+describe("stubOsTempDir", () => {
+  test("sets every variable os.tmpdir() reads to the directory until the env stubs are undone", () => {
+    const before = osTempDirVariables();
+    const dir = tempDirForTest("shared-os-temp-dir-");
+
+    stubOsTempDir(dir);
+    const stubbed = osTempDirVariables();
+    vi.unstubAllEnvs();
+
+    expect(stubbed).toEqual({ TMPDIR: dir, TMP: dir, TEMP: dir });
+    expect(osTempDirVariables()).toEqual(before);
   });
 });

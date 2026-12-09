@@ -1,5 +1,9 @@
 import * as fs from "node:fs";
-import { makeTempDir, removeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import {
+  makeTempDir,
+  removeTempDir,
+  stubOsTempDir,
+} from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { vi } from "vitest";
 
@@ -20,7 +24,7 @@ export function symlinkedTmpdir(): Disposable & { readonly realDir: string } {
   const realDir = path.normalize(makeTempDir("sdk-real-tmp-"));
   const linkDir = `${realDir}-link`;
   fs.symlinkSync(realDir, linkDir);
-  for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, linkDir);
+  stubOsTempDir(linkDir);
   return {
     realDir,
     [Symbol.dispose]() {

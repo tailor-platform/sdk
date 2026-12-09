@@ -161,6 +161,8 @@ In every package under `packages/` and in the Vitest tests under `scripts/`, cre
 
 Each takes `{ parent }` to create the directory in an existing directory instead of the OS temp directory. A test whose files must resolve `@tailor-platform/sdk` or other packages from inside the package passes `{ parent: import.meta.dirname }`. In `packages/sdk`, give it a prefix that starts with `.`, so a directory a killed run leaves behind stays out of `git status` (`packages/sdk/.gitignore` ignores `src/**/.*/`).
 
+To point `os.tmpdir()` at an existing directory, call `stubOsTempDir(dir)` from the same module instead of stubbing `TMPDIR`, `TMP`, and `TEMP` yourself, and undo it with `vi.unstubAllEnvs()`.
+
 oxlint's `local/no-direct-mkdtemp` (run by `pnpm lint:vitest`) rejects every `mkdtemp`, `mkdtempSync`, and `mkdtempDisposable(Sync)` call, whatever the parent. Under `packages/`, it checks `*.test.ts` files, `test-helpers/` and `test-helpers.ts` files, `vitest.setup.ts` and `vitest.global-setup.ts`, and `packages/sdk/e2e/`; it also checks the Vitest tests under `scripts/`. It misses a directory created with `mkdirSync`, such as a fixed-name scratch directory, and calls through a renamed import or a computed member. `create-sdk` templates are not checked, since a generated project cannot import the helpers. The `node --test` scripts under `.github/scripts/` keep their own `mkdtemp` calls: `tempDirForTest` needs Vitest, and most of the workflows that run them check out the repository without installing dependencies.
 
 ### Stored Logins and Keyring

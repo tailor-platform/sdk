@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { stubOsTempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initOperatorClient } from "../src/cli/platform/client";
 import { loadAccessToken, loadUserWorkspaceDefaults } from "../src/cli/platform/context";
@@ -211,7 +211,7 @@ describe("teardown", () => {
   beforeEach(() => {
     tmpRoot = tempDirForTest("e2e-teardown-test-");
     trackingDir = path.join(tmpRoot, "e2e-workspaces");
-    vi.stubEnv("TMPDIR", tmpRoot);
+    stubOsTempDir(tmpRoot);
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", undefined);
     client.deleteWorkspace.mockReset().mockResolvedValue({});
     vi.mocked(loadAccessToken).mockReset().mockResolvedValue("profile-token");
