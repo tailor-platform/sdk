@@ -330,25 +330,6 @@ describe("confirmMigrationCheckpointRepairs", () => {
       "pending schema or data migrations",
     );
   });
-
-  test("rejects the deployment when the checkpoint repair is declined", async () => {
-    vi.mocked(prompt.confirm).mockResolvedValue(false);
-
-    await expect(
-      confirmMigrationCheckpointRepairs(
-        [
-          {
-            namespace: "tailordb",
-            from: 5,
-            to: 0,
-            fromHistoryId: null,
-            toHistoryId: "htailordb",
-          },
-        ],
-        "prompt",
-      ),
-    ).rejects.toThrow(/Apply cancelled/);
-  });
 });
 
 describe("confirmMissingDependentApps", () => {
@@ -396,12 +377,6 @@ describe("confirmMissingDependentApps", () => {
     );
   });
 
-  test("cancels the deploy when the answer is no", async () => {
-    vi.mocked(prompt.confirm).mockResolvedValue(false);
-
-    await expect(confirmMissingDependentApps(missing, "prompt")).rejects.toThrow(/Apply cancelled/);
-  });
-
   test("names publishSessionEvents as the option that keeps an Auth service publishing", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(false);
     const authMissing: MissingDependentApp[] = [
@@ -415,18 +390,12 @@ describe("confirmMissingDependentApps", () => {
       },
     ];
 
-    await expect(confirmMissingDependentApps(authMissing, "prompt")).rejects.toThrow(
-      "set publishSessionEvents explicitly",
-    );
+    await expect(confirmMissingDependentApps(authMissing, "prompt")).rejects.toMatchObject({
+      suggestion: expect.stringContaining("set publishSessionEvents explicitly"),
+    });
     expect(vi.mocked(logger.log).mock.calls.flat().join("\n")).toContain(
       "set publishSessionEvents on",
     );
-  });
-
-  test("continues without asking when --yes is passed", async () => {
-    await confirmMissingDependentApps(missing, "yes");
-
-    expect(prompt.confirm).not.toHaveBeenCalled();
   });
 });
 
@@ -476,11 +445,6 @@ describe("confirmWorkspaceTakeover", () => {
     expect(prompt.confirm).toHaveBeenCalledTimes(1);
   });
 
-  test("does not ask with dry-run", async () => {
-    await confirmWorkspaceTakeover(takeovers, "dry-run");
-    expect(prompt.confirm).not.toHaveBeenCalled();
-  });
-
   test.for([
     {
       label: "deletes too",
@@ -497,12 +461,5 @@ describe("confirmWorkspaceTakeover", () => {
     await confirmWorkspaceTakeover(takeovers, "yes");
     expect(prompt.confirm).not.toHaveBeenCalled();
     expect(logger.success).toHaveBeenCalledWith(message, { mode: "plain" });
-  });
-
-  test("cancels the deploy when the answer is no", async () => {
-    vi.mocked(prompt.confirm).mockResolvedValueOnce(false);
-    await expect(confirmWorkspaceTakeover(takeovers, "prompt")).rejects.toMatchObject({
-      code: "DEPLOY_CANCELLED",
-    });
   });
 });

@@ -1025,6 +1025,35 @@ describe("confirmDeploymentPlans", () => {
     },
   );
 
+  test.for(confirmationWarnings)(
+    "--yes reports going past '$warning' without prompting",
+    async ({ plan }) => {
+      using _logger = silenceLogger("warn", "log", "success", "newline");
+      using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+      await confirmDeploymentPlans({ ...plan(), yes: true });
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(logger.success).toHaveBeenCalledWith(
+        expect.stringMatching(/ \(--yes flag specified\)\.\.\.$/),
+        { mode: "plain" },
+      );
+    },
+  );
+
+  test.for(confirmationWarnings)(
+    "declining '$warning' cancels the deploy with a suggestion",
+    async ({ plan }) => {
+      using _logger = silenceLogger("warn", "log", "success", "newline");
+      using _confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+      await expect(confirmDeploymentPlans({ ...plan(), yes: false })).rejects.toMatchObject({
+        code: "DEPLOY_CANCELLED",
+        suggestion: expect.any(String),
+      });
+    },
+  );
+
   test.for(confirmationWarnings.filter(({ plan }) => !plan().missingDependentApps))(
     "does not repeat '$warning' for what the application already confirmed",
     async ({ warning, plan }) => {

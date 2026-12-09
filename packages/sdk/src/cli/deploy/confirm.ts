@@ -3,7 +3,6 @@ import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
 import { publishEventsOption } from "#/cli/tailordb/publish-events";
 import { styles, logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
-import ml from "#/utils/multiline";
 import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 import type { DependencyScope } from "./label";
 import type { ManagedResourceType } from "./managed-resource-type";
@@ -36,6 +35,51 @@ export interface WorkspaceTakeover extends UnmanagedResource {
 /** Whether a confirmation prompts, is accepted by `--yes`, or is only reported by `--dry-run`. */
 export type ConfirmMode = "prompt" | "yes" | "dry-run";
 
+/** A yes/no confirmation that `--yes` accepts and `--dry-run` skips. */
+interface Confirmation {
+  /** Question asked when the run prompts. */
+  question: string;
+  /** What the command goes on to do, reported in place of the question under `--yes`. */
+  proceeding: string;
+  /** Raised when the answer is no. */
+  cancelled: ConfirmationCancelled;
+}
+
+/** The error a declined {@link Confirmation} raises. */
+interface ConfirmationCancelled {
+  code: "DEPLOY_CANCELLED" | "REMOVE_CANCELLED";
+  /** What was left undone. */
+  message: string;
+  /** How to go ahead instead; defaults to confirming or passing `--yes` on the next run. */
+  suggestion?: string | undefined;
+}
+
+/**
+ * Ask a confirmation, report its acceptance under `--yes`, or skip it under `--dry-run`.
+ * @param mode - Whether to prompt, auto-confirm, or only report
+ * @param confirmation - The question, the `--yes` report, and the error a no raises
+ * @returns Promise that resolves when the command may go on
+ */
+export async function confirmOrCancel(
+  mode: ConfirmMode,
+  confirmation: Confirmation,
+): Promise<void> {
+  if (mode === "dry-run") return;
+  if (mode === "yes") {
+    logger.success(`${confirmation.proceeding} (--yes flag specified)...`, { mode: "plain" });
+    return;
+  }
+  const confirmed = await prompt.confirm({ message: confirmation.question, default: false });
+  if (!confirmed) {
+    const { code, message, suggestion } = confirmation.cancelled;
+    throw CLIError({
+      code,
+      message,
+      suggestion: suggestion ?? "Run again and confirm, or pass --yes.",
+    });
+  }
+}
+
 export async function confirmMigrationCheckpointRepairs(
   repairs: ReadonlyArray<MigrationCheckpointRepair>,
   mode: ConfirmMode,
@@ -57,18 +101,15 @@ export async function confirmMigrationCheckpointRepairs(
   logger.log("  The checkpoint reset itself changes only metadata.");
   logger.log("  This deployment may still apply pending schema or data migrations afterward.");
 
-  if (mode !== "prompt") return;
-  const confirmed = await prompt.confirm({
-    message:
+  await confirmOrCancel(mode, {
+    question:
       "Reset these migration checkpoints, align their history IDs, and continue with the deployment?",
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+    proceeding: "Resetting these migration checkpoints",
+    cancelled: {
       code: "DEPLOY_CANCELLED",
       message: "Apply cancelled: migration checkpoint reset was not confirmed.",
-    });
-  }
+    },
+  });
 }
 
 /**
@@ -114,27 +155,14 @@ async function confirmIdRegeneration(
 ): Promise<void> {
   logIdMismatch(`Application id was regenerated for "${appName}":`, conflicts);
 
-  if (mode === "dry-run") return;
-  if (mode === "yes") {
-    logger.success("Re-tagging resources with the new id (--yes flag specified)...", {
-      mode: "plain",
-    });
-    return;
-  }
-
-  const confirmed = await prompt.confirm({
-    message: `Re-tag these resources with the new id for "${appName}"?\n${styles.dim("(The app id recorded for this config was removed since the previous deploy, so a new one was generated)")}`,
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+  await confirmOrCancel(mode, {
+    question: `Re-tag these resources with the new id for "${appName}"?\n${styles.dim("(The app id recorded for this config was removed since the previous deploy, so a new one was generated)")}`,
+    proceeding: "Re-tagging resources with the new id",
+    cancelled: {
       code: "DEPLOY_CANCELLED",
-      message: ml`
-      Apply cancelled. Resources remain tagged with the previous id.
-      To override, run again and confirm, or use --yes flag.
-    `,
-    });
-  }
+      message: "Apply cancelled. Resources remain tagged with the previous id.",
+    },
+  });
 }
 
 function logIdMismatch(heading: string, conflicts: OwnerConflict[]): void {
@@ -154,25 +182,16 @@ async function confirmMissingConfigId(
 ): Promise<void> {
   logIdMismatch(`No application id resolved for "${appName}":`, conflicts);
 
-  if (mode === "dry-run") return;
-  if (mode === "yes") {
-    logger.success("Managing these resources by name (--yes flag specified)...", { mode: "plain" });
-    return;
-  }
-
-  const confirmed = await prompt.confirm({
-    message: `Drop that id and manage these resources by name for "${appName}"?\n${styles.dim("(the config resolves without an 'id', so ownership falls back to the application name)")}`,
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+  await confirmOrCancel(mode, {
+    question: `Drop that id and manage these resources by name for "${appName}"?\n${styles.dim("(the config resolves without an 'id', so ownership falls back to the application name)")}`,
+    proceeding: "Managing these resources by name",
+    cancelled: {
       code: "DEPLOY_CANCELLED",
-      message: ml`
-      Apply cancelled. Resources remain tagged with their current id.
-      Restore the app id for this config (in .github/tailor.lock, or the config's 'id') to keep owning them by id, or run again and confirm to own them by name.
-    `,
-    });
-  }
+      message: "Apply cancelled. Resources remain tagged with their current id.",
+      suggestion:
+        "Restore the app id for this config (in .github/tailor.lock, or the config's 'id') to keep owning them by id, or run again and confirm to own them by name.",
+    },
+  });
 }
 
 async function confirmNameMismatch(
@@ -194,31 +213,17 @@ async function confirmNameMismatch(
     logger.log(`    • ${styles.bold(c.resourceLabel)} ${styles.info(`"${c.resourceName}"`)}`);
   }
 
-  if (mode === "dry-run") return;
-  if (mode === "yes") {
-    logger.success("Updating resources (--yes flag specified)...", {
-      mode: "plain",
-    });
-    return;
-  }
-
-  const promptMessage =
-    currentOwners.length === 1
-      ? `Update these resources to be managed by "${appName}"?\n${styles.dim("(Common when renaming your application)")}`
-      : `Update these resources to be managed by "${appName}"?`;
-  const confirmed = await prompt.confirm({
-    message: promptMessage,
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+  await confirmOrCancel(mode, {
+    question:
+      currentOwners.length === 1
+        ? `Update these resources to be managed by "${appName}"?\n${styles.dim("(Common when renaming your application)")}`
+        : `Update these resources to be managed by "${appName}"?`,
+    proceeding: "Updating resources",
+    cancelled: {
       code: "DEPLOY_CANCELLED",
-      message: ml`
-      Apply cancelled. Resources remain managed by their current applications.
-      To override, run again and confirm, or use --yes flag.
-    `,
-    });
-  }
+      message: "Apply cancelled. Resources remain managed by their current applications.",
+    },
+  });
 }
 
 /** A resource a workspace config takes over or deletes, with what deleting it deletes too. */
@@ -270,31 +275,20 @@ export async function confirmWorkspaceTakeover(
     logger.log(styles.warning(DATA_LOSS_WARNING));
   }
 
-  if (mode === "dry-run") return;
-  if (mode === "yes") {
-    logger.success(
-      deletes.length > 0
-        ? "Taking over these resources and deleting the ones listed as deleted (--yes flag specified)..."
-        : "Moving these resources under this workspace config (--yes flag specified)...",
-      { mode: "plain" },
-    );
-    return;
-  }
-
-  const confirmed = await prompt.confirm({
-    message:
+  await confirmOrCancel(mode, {
+    question:
       deletes.length > 0
         ? "Take over these resources and delete the ones listed as deleted?"
         : "Move these resources under this workspace config's management?",
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+    proceeding:
+      deletes.length > 0
+        ? "Taking over these resources and deleting the ones listed as deleted"
+        : "Moving these resources under this workspace config",
+    cancelled: {
       code: "DEPLOY_CANCELLED",
       message: "Apply cancelled: the workspace config did not take over these resources.",
-      suggestion: "Run the deploy again and confirm, or pass --yes.",
-    });
-  }
+    },
+  });
 }
 
 /**
@@ -338,27 +332,14 @@ export async function confirmUnmanagedResources(
     );
   }
 
-  if (mode === "dry-run") return;
-  if (mode === "yes") {
-    logger.success(`Adding to ${managerOf(appName)} (--yes flag specified)...`, {
-      mode: "plain",
-    });
-    return;
-  }
-
-  const confirmed = await prompt.confirm({
-    message: `Allow tailor to manage these resources for ${managerOf(appName)}?`,
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+  await confirmOrCancel(mode, {
+    question: `Allow tailor to manage these resources for ${managerOf(appName)}?`,
+    proceeding: `Adding to ${managerOf(appName)}`,
+    cancelled: {
       code: "DEPLOY_CANCELLED",
-      message: ml`
-      Apply cancelled. Resources were left as they are.
-      To override, run again and confirm, or use --yes flag.
-    `,
-    });
-  }
+      message: "Apply cancelled. Resources were left as they are.",
+    },
+  });
 }
 
 function managerOf(appName: string | undefined): string {
@@ -396,27 +377,14 @@ export async function confirmImportantResourceDeletion(
   logger.newline();
   logger.log(styles.warning(DATA_LOSS_WARNING));
 
-  if (mode === "dry-run") return;
-  if (mode === "yes") {
-    logger.success("Deleting resources (--yes flag specified)...", {
-      mode: "plain",
-    });
-    return;
-  }
-
-  const confirmed = await prompt.confirm({
-    message: "Are you sure you want to delete these resources?",
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+  await confirmOrCancel(mode, {
+    question: "Are you sure you want to delete these resources?",
+    proceeding: "Deleting resources",
+    cancelled: {
       code: "DEPLOY_CANCELLED",
-      message: ml`
-      Apply cancelled. Resources will not be deleted.
-      To override, run again and confirm, or use --yes flag.
-    `,
-    });
-  }
+      message: "Apply cancelled. Resources will not be deleted.",
+    },
+  });
 }
 
 /** An application recorded as needing to take part in this deploy, but absent. */
@@ -472,23 +440,13 @@ export async function confirmMissingDependentApps(
   logger.log(`  To keep it, add their configs to --config, or set ${optionNames} on`);
   logger.log("  the resources above.");
 
-  if (mode === "dry-run") return;
-  if (mode === "yes") {
-    logger.warn("Continuing without them (--yes flag specified); applying turns publishing off.");
-    return;
-  }
-
-  const confirmed = await prompt.confirm({
-    message: "Continue without them?",
-    default: false,
-  });
-  if (!confirmed) {
-    throw CLIError({
+  await confirmOrCancel(mode, {
+    question: "Continue without them?",
+    proceeding: "Continuing without them, which turns publishing off",
+    cancelled: {
       code: "DEPLOY_CANCELLED",
-      message: ml`
-      Apply cancelled. Add the missing configs to --config,
-      or set ${optionNames} explicitly on the resources that should keep publishing.
-    `,
-    });
-  }
+      message: "Apply cancelled: applications recorded as depending on this deploy are missing.",
+      suggestion: `Add the missing configs to --config, or set ${optionNames} explicitly on the resources that should keep publishing.`,
+    },
+  });
 }
