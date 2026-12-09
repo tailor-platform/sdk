@@ -5,7 +5,7 @@ import * as path from "pathe";
 import { z } from "zod";
 import { appArg, deploymentArgs, resolveMachineUserInputSource } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseBoolean } from "#/cli/args/parse-boolean";
+import { readBooleanEnv } from "#/cli/args/env-vars";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { queryInputRequiredError } from "#/cli/query/errors";
 import {
@@ -195,7 +195,7 @@ export const queryCommand = defineAppCommand({
 
     if (mode.mode === "repl") {
       const newlineOnEnter =
-        args["newline-on-enter"] ?? parseBoolean(process.env.TAILOR_QUERY_NEWLINE_ON_ENTER) ?? true;
+        args["newline-on-enter"] ?? readBooleanEnv("TAILOR_QUERY_NEWLINE_ON_ENTER");
       await runRepl({
         ...sharedOptions,
         newlineOnEnter,

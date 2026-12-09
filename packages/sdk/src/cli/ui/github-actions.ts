@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "pathe";
 import { jsonFlagRequested } from "#/cli/args/args";
-import { parseBoolean } from "#/cli/args/parse-boolean";
+import { readBooleanEnv } from "#/cli/args/env-vars";
 import {
   getErrorDiagnostics,
   withErrorDiagnostics,
@@ -58,7 +58,7 @@ function escapeProperty(value: string): string {
 export function annotationsEnabled(jsonMode: boolean): boolean {
   if (jsonMode || jsonFlagRequested(process.argv.slice(2))) return false;
   if (process.env.GITHUB_ACTIONS !== "true") return false;
-  return parseBoolean(process.env.TAILOR_GITHUB_ACTIONS_ANNOTATIONS) !== false;
+  return readBooleanEnv("TAILOR_GITHUB_ACTIONS_ANNOTATIONS");
 }
 
 /**

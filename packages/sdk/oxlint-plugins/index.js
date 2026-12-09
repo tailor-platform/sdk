@@ -837,5 +837,95 @@ export default {
         };
       },
     },
+
+    "no-direct-tailor-env": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban reading, writing, deleting, or destructuring a TAILOR_* variable on process.env outside the CLI environment variable registry. An env object reached under another name, and `in` or `Object.hasOwn` checks, are left to review.",
+        },
+        messages: {
+          direct:
+            "Read CLI environment variables through the accessors in #/cli/args/env-vars (readStringEnv, readBooleanEnv, ...), and register a new variable in cliEnvVars there.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const isTailorName = (name) => typeof name === "string" && name.startsWith("TAILOR_");
+        const wrappers = new Set([
+          "ChainExpression",
+          "TSAsExpression",
+          "TSNonNullExpression",
+          "TSSatisfiesExpression",
+        ]);
+        function unwrap(node) {
+          let target = node;
+          while (wrappers.has(target.type)) target = target.expression;
+          return target;
+        }
+        function keyName(key, computed) {
+          if (!computed && key.type === "Identifier") return key.name;
+          if (key.type === "Literal") return key.value;
+          if (key.type === "TemplateLiteral" && key.expressions.length === 0) {
+            return key.quasis[0].value.cooked;
+          }
+        }
+        function isProcess(node) {
+          const target = unwrap(node);
+          if (target.type === "Identifier") return target.name === "process";
+          if (target.type !== "MemberExpression") return false;
+          return (
+            unwrap(target.object).name === "globalThis" &&
+            keyName(target.property, target.computed) === "process"
+          );
+        }
+        function isProcessEnv(node) {
+          const target = unwrap(node);
+          return (
+            target.type === "MemberExpression" &&
+            keyName(target.property, target.computed) === "env" &&
+            isProcess(target.object)
+          );
+        }
+        function sourceKind(node) {
+          if (!node) return undefined;
+          if (isProcessEnv(node)) return "env";
+          if (isProcess(node)) return "process";
+        }
+        function checkPattern(pattern, kind) {
+          const target = pattern.type === "AssignmentPattern" ? pattern.left : pattern;
+          if (target.type !== "ObjectPattern") return;
+          for (const property of target.properties) {
+            if (property.type !== "Property") continue;
+            const name = keyName(property.key, property.computed);
+            if (kind === "env" && isTailorName(name)) {
+              context.report({ node: property, messageId: "direct" });
+            } else if (kind === "process" && name === "env") {
+              checkPattern(property.value, "env");
+            }
+          }
+        }
+        function checkDestructuring(pattern, source) {
+          checkPattern(pattern, sourceKind(source));
+        }
+        return {
+          MemberExpression(node) {
+            if (isProcessEnv(node.object) && isTailorName(keyName(node.property, node.computed))) {
+              context.report({ node, messageId: "direct" });
+            }
+          },
+          VariableDeclarator(node) {
+            checkDestructuring(node.id, node.init);
+          },
+          AssignmentExpression(node) {
+            checkDestructuring(node.left, node.right);
+          },
+          AssignmentPattern(node) {
+            checkDestructuring(node.left, node.right);
+          },
+        };
+      },
+    },
   },
 };

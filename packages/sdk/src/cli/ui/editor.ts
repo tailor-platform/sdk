@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readStringEnv } from "#/cli/args/env-vars";
 import { CLIError } from "#/cli/errors/errors";
 
 const DEFAULT_EDITOR = "editor";
@@ -13,7 +14,10 @@ function normalizeEditorCommand(editor: string | undefined): string | undefined 
  * @returns Configured editor command, if any
  */
 export function getConfiguredEditorCommand(): string | undefined {
-  return normalizeEditorCommand(process.env.VISUAL) ?? normalizeEditorCommand(process.env.EDITOR);
+  return (
+    normalizeEditorCommand(readStringEnv("VISUAL")) ??
+    normalizeEditorCommand(readStringEnv("EDITOR"))
+  );
 }
 
 /**

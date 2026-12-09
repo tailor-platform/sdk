@@ -3,6 +3,7 @@ import { extractFields, isLazyCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { commonArgs, configArg, folderArgs, organizationArgs, workspaceArgs } from "./args/args";
+import { cliEnvVars } from "./args/env-vars";
 import { BUILTIN_COMMAND_NAMES } from "./commands/plugin/builtin-commands";
 import { mainCommand } from "./main";
 import type { AnyCommand, ExtractedFields, SubCommandValue } from "@politty/zod";
@@ -173,5 +174,26 @@ describe("CLI options", () => {
     expect(checked).toBeGreaterThan(0);
     expect([...mismatches]).toEqual([]);
     expect([...unusedExceptions]).toEqual([]);
+  });
+
+  test("reads only registered environment variables through option env declarations", async () => {
+    const unregistered = new Set<string>();
+    let checked = 0;
+
+    await walkMainCommands((command, path) => {
+      if (!command.args) return;
+
+      for (const field of collectFields(extractFields(command.args))) {
+        for (const name of [field.env ?? []].flat()) {
+          checked += 1;
+          if (!Object.hasOwn(cliEnvVars, name)) {
+            unregistered.add(`${path.join(" ")} --${field.cliName}: ${name}`);
+          }
+        }
+      }
+    });
+
+    expect(checked).toBeGreaterThan(0);
+    expect([...unregistered]).toEqual([]);
   });
 });

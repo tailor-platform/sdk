@@ -1,5 +1,6 @@
 import * as os from "node:os";
 import * as path from "pathe";
+import { readStringEnv } from "#/cli/args/env-vars";
 
 /**
  * Directory holding the CLI's per-user files (stored logins, crash reports, query history):
@@ -10,7 +11,7 @@ import * as path from "pathe";
  *   directory is set
  */
 export function platformConfigDir(): string | undefined {
-  const xdgConfigHome = process.env.XDG_CONFIG_HOME;
+  const xdgConfigHome = readStringEnv("XDG_CONFIG_HOME");
   const base = xdgConfigHome && path.isAbsolute(xdgConfigHome) ? xdgConfigHome : homeConfigDir();
   return base ? path.join(base, "tailor-platform") : undefined;
 }

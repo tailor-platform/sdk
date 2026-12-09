@@ -36,11 +36,8 @@ describe("lookupSkipReason", () => {
     expect(lookupSkipReason(["workspace", "list", "--profile", "x"], {})).toBeUndefined();
   });
 
-  test("honours TAILOR_NOTIFICATION_BANNER=off (and other false spellings)", () => {
+  test("honours TAILOR_NOTIFICATION_BANNER=off from the environment it is given", () => {
     expect(lookupSkipReason(["deploy"], { TAILOR_NOTIFICATION_BANNER: "off" })).toBe("disabled");
-    expect(lookupSkipReason(["deploy"], { TAILOR_NOTIFICATION_BANNER: "0" })).toBe("disabled");
-    expect(lookupSkipReason(["deploy"], { TAILOR_NOTIFICATION_BANNER: "on" })).toBeUndefined();
-    expect(lookupSkipReason(["deploy"], { TAILOR_NOTIFICATION_BANNER: "weird" })).toBeUndefined();
   });
 
   test("skips --help-all and its short form -H like the other help flags", () => {

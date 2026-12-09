@@ -1,5 +1,5 @@
-const TRUTHY_VALUES = new Set(["true", "t", "yes", "y", "on", "1"]);
-const FALSY_VALUES = new Set(["false", "f", "no", "n", "off", "0"]);
+export const TRUTHY_VALUES: ReadonlySet<string> = new Set(["true", "t", "yes", "y", "on", "1"]);
+export const FALSY_VALUES: ReadonlySet<string> = new Set(["false", "f", "no", "n", "off", "0"]);
 
 /**
  * Parse a string value as a boolean.

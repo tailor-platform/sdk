@@ -1,20 +1,12 @@
 import pLimit from "p-limit";
-import { parsePositiveInt } from "#/cli/args/parse-positive-int";
-
-/**
- * Default cap on concurrent operator RPCs when `TAILOR_APPLY_CONCURRENCY` is
- * unset. Chosen to tame the create burst (a fresh workspace fires one
- * `create*` per resource at once) that triggers the platform-side
- * `already_exists` race on compound creates, while still deploying quickly.
- */
-const DEFAULT_APPLY_CONCURRENCY = 16;
+import { readPositiveIntEnv } from "#/cli/args/env-vars";
 
 /**
  * Resolve the maximum number of operator RPCs to run in parallel.
  *
  * Resolution order:
  * 1. `TAILOR_APPLY_CONCURRENCY` env var (positive integer)
- * 2. `DEFAULT_APPLY_CONCURRENCY`
+ * 2. Its default in `cliEnvVars`
  *
  * A fresh-workspace apply creates every resource at once; firing all of them
  * concurrently overloads the platform, whose responses then come back as
@@ -29,7 +21,7 @@ const DEFAULT_APPLY_CONCURRENCY = 16;
  * @returns Concurrency cap (always >= 1)
  */
 export function resolveApplyConcurrency(): number {
-  return parsePositiveInt(process.env.TAILOR_APPLY_CONCURRENCY) ?? DEFAULT_APPLY_CONCURRENCY;
+  return readPositiveIntEnv("TAILOR_APPLY_CONCURRENCY");
 }
 
 /**

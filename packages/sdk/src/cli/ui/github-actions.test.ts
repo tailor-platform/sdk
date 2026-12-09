@@ -54,9 +54,9 @@ describe("github-actions", () => {
       expect(annotationsEnabled(true)).toBe(false);
     });
 
-    test.each(["false", "off", "0", "no"])("is off when disabled with %s", (value) => {
+    test("is off when TAILOR_GITHUB_ACTIONS_ANNOTATIONS disables it", () => {
       process.env.GITHUB_ACTIONS = "true";
-      process.env.TAILOR_GITHUB_ACTIONS_ANNOTATIONS = value;
+      process.env.TAILOR_GITHUB_ACTIONS_ANNOTATIONS = "off";
       expect(annotationsEnabled(false)).toBe(false);
     });
 
@@ -128,12 +128,6 @@ describe("github-actions", () => {
       process.env.GITHUB_ACTIONS = "true";
       using argv = vi.spyOn(process, "argv", "get");
       argv.mockReturnValue(["node", "tailor", "deploy", "--yes"]);
-      expect(annotationsEnabled(false)).toBe(true);
-    });
-
-    test("stays on for an unrecognized disable value", () => {
-      process.env.GITHUB_ACTIONS = "true";
-      process.env.TAILOR_GITHUB_ACTIONS_ANNOTATIONS = "maybe";
       expect(annotationsEnabled(false)).toBe(true);
     });
 

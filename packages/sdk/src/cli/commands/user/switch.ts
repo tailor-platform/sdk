@@ -2,6 +2,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
 import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
 import {
   platformConfigFromProfile,
@@ -24,7 +25,7 @@ export const switchCommand = defineAppCommand({
   }),
   run: async (args) => {
     const config = await readPlatformConfig();
-    const activeProfileName = args.profile || process.env.TAILOR_PLATFORM_PROFILE;
+    const activeProfileName = resolveProfileName(args.profile);
     const activeProfileEntry = activeProfileName ? config.profiles[activeProfileName] : undefined;
     if (activeProfileName && !activeProfileEntry) {
       throw profileNotFoundError(activeProfileName);

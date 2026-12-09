@@ -128,7 +128,7 @@ Build an `OperatorClient` mock with `mockOperatorClient()` from `packages/sdk/sr
 
 ### Logger Mocks
 
-Mock `#/cli/ui/logger` with a factory that takes `importOriginal` and spreads its result before overriding `logger` or `styles`. Most CLI modules import the logger module, directly or through another module such as `#/cli/errors/errors`, so a factory that returns only `logger` fails a test as soon as a module it imports indirectly reads another export, such as `JSON_OUTPUT_ENV_VAR`.
+Mock `#/cli/ui/logger` with a factory that takes `importOriginal` and spreads its result before overriding `logger` or `styles`. Most CLI modules import the logger module, directly or through another module such as `#/cli/errors/errors`, so a factory that returns only `logger` fails a test as soon as a module it imports indirectly reads another export, such as `jsonDefaultAgent`.
 
 Build the mocked `logger` with `mockCliLogger()` from `packages/shared/src/test-helpers/cli-logger.ts` in `vi.hoisted`: its methods are `vi.fn()` mocks, and its other members, such as `jsonMode` and `verbose`, read and write the real logger. A hand-built object lacks every member it does not list, so a test breaks as soon as the code under test reads one. CLI plugin tests mock `@tailor-platform/sdk/cli` the same way.
 

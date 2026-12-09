@@ -1,18 +1,14 @@
-import { parseBoolean } from "#/cli/args/parse-boolean";
+import { readBooleanEnv } from "#/cli/args/env-vars";
 
 /**
  * Resolve whether inline sourcemaps should be enabled.
  *
  * Resolution order:
  * 1. Config value (`inlineSourcemap` in defineConfig) — if explicitly set
- * 2. Environment variable `TAILOR_INLINE_SOURCEMAP` — if explicitly set
- * 3. Default: `true`
+ * 2. Environment variable `TAILOR_INLINE_SOURCEMAP`, else its default in `cliEnvVars`
  * @param configValue - The `inlineSourcemap` value from AppConfig
  * @returns Whether inline sourcemaps should be enabled
  */
 export function resolveInlineSourcemap(configValue?: boolean): boolean {
-  if (configValue !== undefined) return configValue;
-  const envValue = parseBoolean(process.env.TAILOR_INLINE_SOURCEMAP);
-  if (envValue !== undefined) return envValue;
-  return true;
+  return configValue ?? readBooleanEnv("TAILOR_INLINE_SOURCEMAP");
 }

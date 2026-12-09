@@ -9,6 +9,7 @@ import {
   profileUpdateArgs,
   recoveryContextArgs,
 } from "#/cli/args/args";
+import { readStringEnv, resolveProfileName } from "#/cli/args/env-vars";
 import {
   CLIError,
   formatCommandHint,
@@ -665,17 +666,15 @@ export async function loadWorkspaceId(opts?: LoadWorkspaceIdOptions): Promise<st
 export async function tryLoadWorkspaceId(
   opts?: LoadWorkspaceIdOptions,
 ): Promise<string | undefined> {
-  const profile = opts?.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(opts?.profile);
 
   if (opts?.workspaceId !== undefined) {
     return validateUUID(opts.workspaceId, "--workspace-id option");
   }
 
-  if (process.env.TAILOR_PLATFORM_WORKSPACE_ID) {
-    return validateUUID(
-      process.env.TAILOR_PLATFORM_WORKSPACE_ID,
-      "TAILOR_PLATFORM_WORKSPACE_ID environment variable",
-    );
+  const envWorkspaceId = readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID");
+  if (envWorkspaceId) {
+    return validateUUID(envWorkspaceId, "TAILOR_PLATFORM_WORKSPACE_ID environment variable");
   }
 
   if (profile) {
@@ -712,7 +711,7 @@ export async function loadMachineUserName(
     });
   }
 
-  const envMachineUser = process.env.TAILOR_PLATFORM_MACHINE_USER_NAME || undefined;
+  const envMachineUser = readStringEnv("TAILOR_PLATFORM_MACHINE_USER_NAME");
   const explicitMachineUser: ExplicitMachineUser | undefined = opts?.machineUser
     ? {
         source: opts.machineUserSource ?? "option",
@@ -723,7 +722,7 @@ export async function loadMachineUserName(
       : undefined;
   const explicit = explicitMachineUser?.value;
 
-  const profile = opts?.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(opts?.profile);
   if (!profile) return explicit;
 
   const pfConfig = await readPlatformConfig();
@@ -762,7 +761,7 @@ export async function loadMachineUserName(
  * @returns TAILOR_PLATFORM_TOKEN, or undefined when it is unset or empty
  */
 export function readEnvironmentToken(): string | undefined {
-  return process.env.TAILOR_PLATFORM_TOKEN || undefined;
+  return readStringEnv("TAILOR_PLATFORM_TOKEN");
 }
 
 /**
@@ -778,7 +777,7 @@ export function readEnvironmentToken(): string | undefined {
 export async function loadStoredAccessTokenWithoutRefresh(opts: {
   profile?: string | undefined;
 }): Promise<{ accessToken: string; platformConfig: PlatformClientConfig | undefined } | undefined> {
-  const profile = opts.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(opts.profile);
   const pfConfig = await readPlatformConfig();
   const profileEntry = profile ? pfConfig.profiles[profile] : undefined;
   if (profile && !profileEntry) return undefined;
@@ -798,7 +797,7 @@ export async function loadStoredAccessTokenWithoutRefresh(opts: {
  * @returns Resolved access token
  */
 export async function loadAccessToken(opts?: LoadAccessTokenOptions) {
-  const profile = opts?.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(opts?.profile);
   const envToken = readEnvironmentToken();
   if (envToken) {
     logger.registerSecret(envToken);
@@ -844,7 +843,7 @@ export async function loadAccessToken(opts?: LoadAccessTokenOptions) {
  * @returns Authentication status for the active environment and profile
  */
 export async function loadAuthStatus(opts?: LoadAccessTokenOptions): Promise<AuthStatus> {
-  const profile = opts?.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(opts?.profile);
   const envToken = readEnvironmentToken();
   if (envToken) {
     logger.registerSecret(envToken);
@@ -856,7 +855,8 @@ export async function loadAuthStatus(opts?: LoadAccessTokenOptions): Promise<Aut
       identity: null,
       identitySource: "environment",
       profile: profile ?? null,
-      workspaceId: process.env.TAILOR_PLATFORM_WORKSPACE_ID ?? profileEntry?.workspace_id ?? null,
+      workspaceId:
+        readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID") ?? profileEntry?.workspace_id ?? null,
       permission: profileEntry?.readonly === true ? "read" : "write",
       platformUrl: getPlatformBaseUrl(platformConfig),
       tokenStatus: "environment",
@@ -872,7 +872,7 @@ export async function loadAuthStatus(opts?: LoadAccessTokenOptions): Promise<Aut
   const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
   const platformUrl = getPlatformBaseUrl(platformConfig);
   const workspaceId =
-    process.env.TAILOR_PLATFORM_WORKSPACE_ID ?? profileEntry?.workspace_id ?? null;
+    readStringEnv("TAILOR_PLATFORM_WORKSPACE_ID") ?? profileEntry?.workspace_id ?? null;
 
   const identity = profileEntry?.user ?? config.current_user;
   const identitySource = profileEntry?.user ? "profile" : identity ? "default" : "none";
@@ -922,7 +922,7 @@ export type UserWorkspaceDefaults = {
  * @returns The selected user and entry, or undefined when the profile does not exist
  */
 export function resolveSelectedUserEntry(config: PfConfig, opts?: LoadAccessTokenOptions) {
-  const profile = opts?.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(opts?.profile);
   const profileEntry = profile ? config.profiles[profile] : undefined;
   if (profile && !profileEntry) return undefined;
   const user = profileEntry?.user ?? config.current_user;
@@ -960,7 +960,7 @@ export async function loadUserWorkspaceDefaults(
 export async function loadPlatformClientConfig(
   opts?: LoadPlatformClientConfigOptions,
 ): Promise<PlatformClientConfig | undefined> {
-  const profile = opts?.profile || process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(opts?.profile);
   if (!profile) {
     return undefined;
   }
@@ -1608,8 +1608,5 @@ export function loadConfigPath(configPath?: string): string | undefined {
   if (configPath) {
     return configPath;
   }
-  if (process.env.TAILOR_CONFIG_PATH) {
-    return process.env.TAILOR_CONFIG_PATH;
-  }
-  return findConfigFile(process.cwd());
+  return readStringEnv("TAILOR_CONFIG_PATH") ?? findConfigFile(process.cwd());
 }

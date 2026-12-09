@@ -1,11 +1,3 @@
-let distPath: string | null = null;
+import { readStringEnv } from "#/cli/args/env-vars";
 
-export const getDistDir = (): string => {
-  const configured = process.env.TAILOR_BUILD_OUTPUT_DIR;
-  if (configured && configured !== distPath) {
-    distPath = configured;
-  } else if (distPath === null) {
-    distPath = configured || ".tailor";
-  }
-  return distPath;
-};
+export const getDistDir = (): string => readStringEnv("TAILOR_BUILD_OUTPUT_DIR");

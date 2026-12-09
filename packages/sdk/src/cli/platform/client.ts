@@ -13,6 +13,7 @@ import {
   type UnaryResponse,
 } from "@connectrpc/connect";
 import { z } from "zod";
+import { readStringEnv } from "#/cli/args/env-vars";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError, internalError, isCLIError, toError } from "#/cli/errors/errors";
 import { invalidDataError } from "#/cli/errors/validation-errors";
@@ -36,14 +37,6 @@ export type PlatformClientConfig = {
 
 const tokenPlatformConfigs = new Map<string, PlatformClientConfig>();
 
-function getEnvPlatformUrl(): string | undefined {
-  return process.env.TAILOR_PLATFORM_URL || undefined;
-}
-
-function getEnvOAuth2ClientId(): string | undefined {
-  return process.env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID || undefined;
-}
-
 export function normalizeBaseUrl(value: string): string {
   const url = new URL(value);
   url.hash = "";
@@ -58,9 +51,9 @@ export function normalizeBaseUrl(value: string): string {
  * @returns The effective settings, or undefined when none is set
  */
 export function getEffectivePlatformConfig(config: PlatformClientConfig = {}) {
-  const platformUrl = config.platformUrl ?? getEnvPlatformUrl();
-  const oauth2ClientId = config.oauth2ClientId ?? getEnvOAuth2ClientId();
-  const consoleUrl = config.consoleUrl ?? process.env.TAILOR_PLATFORM_CONSOLE_URL;
+  const platformUrl = config.platformUrl ?? readStringEnv("TAILOR_PLATFORM_URL");
+  const oauth2ClientId = config.oauth2ClientId ?? readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID");
+  const consoleUrl = config.consoleUrl ?? readStringEnv("TAILOR_PLATFORM_CONSOLE_URL");
   const effective = {
     ...(platformUrl ? { platformUrl } : {}),
     ...(oauth2ClientId ? { oauth2ClientId } : {}),
@@ -101,7 +94,9 @@ function getPlatformConfigForToken(accessToken: string): PlatformClientConfig | 
 }
 
 export function getPlatformBaseUrl(config: PlatformClientConfig = {}) {
-  return normalizeBaseUrl(config.platformUrl ?? getEnvPlatformUrl() ?? defaultPlatformBaseUrl);
+  return normalizeBaseUrl(
+    config.platformUrl ?? readStringEnv("TAILOR_PLATFORM_URL") ?? defaultPlatformBaseUrl,
+  );
 }
 
 export function isDefaultPlatform(config?: PlatformClientConfig): boolean {
@@ -109,7 +104,11 @@ export function isDefaultPlatform(config?: PlatformClientConfig): boolean {
 }
 
 export function getOAuth2ClientId(config: PlatformClientConfig = {}) {
-  return config.oauth2ClientId ?? getEnvOAuth2ClientId() ?? defaultOAuth2ClientId;
+  return (
+    config.oauth2ClientId ??
+    readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID") ??
+    defaultOAuth2ClientId
+  );
 }
 
 function inferConsoleBaseUrl(platformBaseUrl: string) {
@@ -127,8 +126,8 @@ export function getConsoleBaseUrl(config: PlatformClientConfig = {}) {
     const inferredUrl = inferConsoleBaseUrl(config.platformUrl);
     if (inferredUrl !== defaultConsoleBaseUrl) return inferredUrl;
   }
-  if (process.env.TAILOR_PLATFORM_CONSOLE_URL)
-    return normalizeBaseUrl(process.env.TAILOR_PLATFORM_CONSOLE_URL);
+  const envConsoleUrl = readStringEnv("TAILOR_PLATFORM_CONSOLE_URL");
+  if (envConsoleUrl) return normalizeBaseUrl(envConsoleUrl);
   return inferConsoleBaseUrl(getPlatformBaseUrl(config));
 }
 

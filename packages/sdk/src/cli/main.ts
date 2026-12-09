@@ -6,6 +6,7 @@ import { withSkillCommand } from "@politty/zod/skill";
 import { dirname, resolve } from "pathe";
 import { resolvePackageJSON } from "pkg-types";
 import { z } from "zod";
+import { readStringEnv } from "#/cli/args/env-vars";
 import {
   commonArgs,
   globalArgsApplied,
@@ -51,7 +52,7 @@ import { dispatchPluginWithInstallHint } from "./plugin/plugin";
 import { readPackageJson } from "./process/package-json";
 import { registerTsHook } from "./process/register-ts-hook";
 import { annotateTerminalError } from "./ui/github-actions";
-import { JSON_OUTPUT_ENV_VAR, logger, setJsonDefaultAgent, styles } from "./ui/logger";
+import { logger, setJsonDefaultAgent, styles } from "./ui/logger";
 
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 
@@ -67,8 +68,8 @@ const cliReferencePath = resolve(dirname(packageJsonPath), "docs", "cli-referenc
 
 const agentHelp = `AI coding agent detected:
 
-- Unless \`--json=false\` or \`${JSON_OUTPUT_ENV_VAR}=false\` is set, commands that return structured results print JSON to stdout. Parse it instead of the table output, which is formatted for humans and may change.
-- CLI plugin commands keep the table unless you pass \`--json\` or set \`${JSON_OUTPUT_ENV_VAR}=true\`.
+- Unless \`--json=false\` or \`TAILOR_JSON_OUTPUT=false\` is set, commands that return structured results print JSON to stdout. Parse it instead of the table output, which is formatted for humans and may change.
+- CLI plugin commands keep the table unless you pass \`--json\` or set \`TAILOR_JSON_OUTPUT=true\`.
 - Pass \`--help-json\` to a command for machine-readable help.
 - Full command reference: \`${cliReferencePath}\``;
 
@@ -174,7 +175,7 @@ void runMain(mainCommand, {
       // pushed past a trailing `--` into positional territory.
       args: [...precedingArgs, ...args],
       cliName,
-      profile: process.env.TAILOR_PLATFORM_PROFILE,
+      profile: readStringEnv("TAILOR_PLATFORM_PROFILE"),
     }),
   cleanup: async ({ error }) => {
     if (error) {
