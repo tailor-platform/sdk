@@ -6,7 +6,7 @@ import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
-import { loadDeployedTargets, runDeployedHooks } from "./deployed-hooks";
+import { collectDeployedHooks, loadDeployedTargets, runDeployedHooks } from "./deployed-hooks";
 import type { DeployedContext, Plugin } from "#/plugin/types";
 import type { BuiltDeploymentTarget } from "./deployment-target";
 
@@ -95,22 +95,21 @@ function clientMock() {
 function plugin(onDeployed: NonNullable<Plugin["onDeployed"]>, id = "hook"): Plugin {
   return { id, description: "test", pluginConfig: { setting: true }, onDeployed };
 }
+async function runHooks(
+  params: Parameters<typeof loadDeployedTargets>[0] & { profile?: string | undefined },
+) {
+  return runDeployedHooks({
+    ...params,
+    hooks: collectDeployedHooks(params.targets),
+    deployed: await loadDeployedTargets(params),
+  });
+}
 
 describe("deployed hooks", () => {
-  test("does not fetch deployed information when there are no hooks", async () => {
-    const client = clientMock();
-    await expect(
-      runDeployedHooks({ client, workspaceId: "ws", targets: [target([])] }),
-    ).resolves.toEqual([]);
-    expect(client.getApplication).not.toHaveBeenCalled();
-    expect(client.getStaticWebsite).not.toHaveBeenCalled();
-    expect(client.getAIGateway).not.toHaveBeenCalled();
-    expect(client.listAuthOAuth2Clients).not.toHaveBeenCalled();
-  });
   test("passes deployed URLs and public OAuth client fields to the hook", async () => {
     const client = clientMock();
     const hook = vi.fn();
-    await runDeployedHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] });
+    await runHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] });
     expect(hook).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         workspaceId: "ws",
@@ -134,7 +133,7 @@ describe("deployed hooks", () => {
   test("passes the profile the deploy ran with to the hook", async () => {
     const client = clientMock();
     const hook = vi.fn();
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([plugin(hook)])],
@@ -146,7 +145,7 @@ describe("deployed hooks", () => {
   test("leaves the profile out of the hook context when the deploy was run without one", async () => {
     const client = clientMock();
     const hook = vi.fn();
-    await runDeployedHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] });
+    await runHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] });
     expect(hook).toHaveBeenCalledExactlyOnceWith(
       expect.not.objectContaining({ profile: expect.anything() }),
     );
@@ -154,7 +153,7 @@ describe("deployed hooks", () => {
 
   test("lets the hook run shell commands on the deploying machine", async () => {
     const client = clientMock();
-    const [stored] = await runDeployedHooks({
+    const [stored] = await runHooks({
       client,
       workspaceId: "ws",
       targets: [
@@ -175,7 +174,7 @@ describe("deployed hooks", () => {
     using tmp = tempDir("deployed-hooks-node-");
     const dir = tmp.dir;
     const client = clientMock();
-    const [stored] = await runDeployedHooks({
+    const [stored] = await runHooks({
       client,
       workspaceId: "ws",
       targets: [
@@ -197,7 +196,7 @@ describe("deployed hooks", () => {
       nextPageToken: "page2",
     });
     const hook = vi.fn();
-    await runDeployedHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] });
+    await runHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] });
     expect(client.listAuthOAuth2Clients).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ pageToken: "page2" }),
@@ -219,7 +218,7 @@ describe("deployed hooks", () => {
           ["b-web"],
         ]);
       }, id);
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([hook("1"), hook("2")], "a"), target([hook("3")], "b")],
@@ -230,7 +229,7 @@ describe("deployed hooks", () => {
     const client = clientMock();
     const outputs = { result: "done" };
     expect(
-      await runDeployedHooks({
+      await runHooks({
         client,
         workspaceId: "ws",
         targets: [target([plugin(() => {}, "silent"), plugin(() => ({ outputs }))])],
@@ -241,7 +240,7 @@ describe("deployed hooks", () => {
     const client = clientMock();
     const later = vi.fn();
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [
@@ -269,7 +268,7 @@ describe("deployed hooks", () => {
     Object.assign(external, {
       applications: [{ name: "app", subgraphs: [{}], authNamespace: "shared-auth", settings: {} }],
     });
-    await runDeployedHooks({ client, workspaceId: "ws", targets: [external] });
+    await runHooks({ client, workspaceId: "ws", targets: [external] });
     expect(client.listAuthOAuth2Clients).toHaveBeenCalledWith(
       expect.objectContaining({ namespaceName: "shared-auth" }),
     );
@@ -278,24 +277,11 @@ describe("deployed hooks", () => {
       oauth2Clients: [{ name: "web", clientId: "public" }],
     });
   });
-  test("reports applied resources when loading the hook context fails", async () => {
-    const client = clientMock();
-    client.getApplication.mockRejectedValue(new Error("network down"));
-    const hook = vi.fn();
-    await expect(
-      runDeployedHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] }),
-    ).rejects.toMatchObject({
-      code: "DEPLOYED_HOOK_FAILED",
-      message: expect.stringMatching(/applied successfully.*network down$/s),
-      details: "Hooks not run: hook (app: app)",
-    });
-    expect(hook).not.toHaveBeenCalled();
-  });
   test("rejects hook outputs that cannot be serialized to JSON", async () => {
     const client = clientMock();
     const outputs = { size: 1n } as unknown as Record<string, never>;
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [target([plugin(() => ({ outputs }))])],
@@ -323,7 +309,7 @@ describe("deployed hooks", () => {
   ])("rejects hook outputs containing %s and names its path", async (_, outputs, where) => {
     const client = clientMock();
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [
@@ -345,7 +331,7 @@ describe("deployed hooks", () => {
       },
     } as unknown as { outputs: Record<string, never> };
     await expect(
-      runDeployedHooks({ client, workspaceId: "ws", targets: [target([plugin(() => result)])] }),
+      runHooks({ client, workspaceId: "ws", targets: [target([plugin(() => result)])] }),
     ).resolves.toEqual([{ application: "app", pluginId: "hook", outputs: { value: 1 } }]);
     expect(reads).toBe(1);
   });
@@ -354,7 +340,7 @@ describe("deployed hooks", () => {
     const outputs: Record<string, unknown> = {};
     outputs.self = outputs;
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [target([plugin(() => ({ outputs: outputs as Record<string, never> }))])],
@@ -367,7 +353,7 @@ describe("deployed hooks", () => {
   test("keeps a __proto__ key in hook outputs as data", async () => {
     const client = clientMock();
     const outputs = JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, never>;
-    const [stored] = await runDeployedHooks({
+    const [stored] = await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([plugin(() => ({ outputs }))])],
@@ -379,7 +365,7 @@ describe("deployed hooks", () => {
     const client = clientMock();
     const outputs = { list: [1, "a", true, null, { deep: [] }], empty: {} };
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [target([plugin(() => ({ outputs }))])],
@@ -393,7 +379,7 @@ describe("deployed hooks", () => {
   ])("rejects hook outputs whose root is %s", async (_, outputs) => {
     const client = clientMock();
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [
@@ -412,7 +398,7 @@ describe("deployed hooks", () => {
     const event: Event = { when: new Date(0) };
     const client = clientMock();
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [target([plugin(() => ({ outputs: { event } }))])],
@@ -425,7 +411,7 @@ describe("deployed hooks", () => {
   test("names the application of each hook not run after a hook fails", async () => {
     const client = clientMock();
     await expect(
-      runDeployedHooks({
+      runHooks({
         client,
         workspaceId: "ws",
         targets: [
@@ -444,34 +430,19 @@ describe("deployed hooks", () => {
       details: "Hooks not run: hook (app: admin)",
     });
   });
-  test("names the application of each hook not run when loading the hook context fails", async () => {
-    const client = clientMock();
-    client.getApplication.mockRejectedValue(new Error("network down"));
-    await expect(
-      runDeployedHooks({
-        client,
-        workspaceId: "ws",
-        targets: [target([plugin(vi.fn())], "web"), target([plugin(vi.fn())], "admin")],
-      }),
-    ).rejects.toMatchObject({
-      details: "Hooks not run: hook (app: web), hook (app: admin)",
-    });
-  });
-  test("fails before running hooks when a static website has no URL assigned yet", async () => {
+  test("fails to load the deployed information when a static website has no URL assigned yet", async () => {
     const client = clientMock();
     client.getStaticWebsite.mockResolvedValue({ staticwebsite: { name: "app-web", url: "" } });
-    const hook = vi.fn();
     await expect(
-      runDeployedHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] }),
+      loadDeployedTargets({ client, workspaceId: "ws", targets: [target([])] }),
     ).rejects.toMatchObject({
-      code: "DEPLOYED_HOOK_FAILED",
-      message: expect.stringContaining('Static website "app-web" has no URL assigned yet'),
+      code: "STATIC_WEBSITE_URL_NOT_ASSIGNED",
+      message: 'Static website "app-web" has no URL assigned yet',
     });
-    expect(hook).not.toHaveBeenCalled();
   });
   test("lists the OAuth clients of an Auth namespace shared by several apps once", async () => {
     const client = clientMock();
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([plugin(vi.fn())], "a"), target([], "b")],
@@ -489,7 +460,7 @@ describe("deployed hooks", () => {
         },
       },
     } as unknown as Record<string, never>;
-    const [stored] = await runDeployedHooks({
+    const [stored] = await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([plugin(() => ({ outputs }))])],
@@ -500,7 +471,7 @@ describe("deployed hooks", () => {
   test("keeps the validated outputs even if the hook mutates them afterwards", async () => {
     const client = clientMock();
     const outputs: Record<string, never | string> = { value: "validated" };
-    const [stored] = await runDeployedHooks({
+    const [stored] = await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([plugin(() => ({ outputs }))])],
@@ -508,21 +479,18 @@ describe("deployed hooks", () => {
     outputs.value = "changed";
     expect(stored?.outputs).toEqual({ value: "validated" });
   });
-  test("fails when a configured AI Gateway is missing after deploy", async () => {
+  test("fails to load the deployed information when a configured AI Gateway is missing after deploy", async () => {
     const client = clientMock();
     client.getAIGateway.mockResolvedValue(omitUndefined({ aigateway: undefined }));
-    const hook = vi.fn();
     await expect(
-      runDeployedHooks({ client, workspaceId: "ws", targets: [target([plugin(hook)])] }),
+      loadDeployedTargets({ client, workspaceId: "ws", targets: [target([])] }),
     ).rejects.toMatchObject({
-      code: "DEPLOYED_HOOK_FAILED",
       message: expect.stringContaining('AI Gateway "ai" not found after deploy'),
     });
-    expect(hook).not.toHaveBeenCalled();
   });
   test("rejects missing publish directories with an absolute path", async () => {
     const client = clientMock();
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [
@@ -541,7 +509,7 @@ describe("deployed hooks", () => {
     const client = clientMock();
     const dir = "/restricted/deployed-hook-build";
     statFailure.next = permissionDenied(dir);
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [
@@ -557,7 +525,7 @@ describe("deployed hooks", () => {
   test("lists another application's static websites with their URLs but no publish", async () => {
     const client = clientMock();
     const hook = vi.fn();
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([], "web-app"), target([plugin(hook)], "admin-app")],
@@ -572,7 +540,7 @@ describe("deployed hooks", () => {
     using tmp = tempDir("deployed-hook-");
     const dir = tmp.dir;
     const client = clientMock();
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [
@@ -597,7 +565,7 @@ describe("deployed hooks", () => {
   test("gives the hook every static website of its config with publish", async () => {
     const client = clientMock();
     const hook = vi.fn();
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [target([], "web-app"), target([plugin(hook)], "admin-app")],
@@ -617,7 +585,7 @@ describe("deployed hooks", () => {
     test("gives the hook its static websites and every application", async () => {
       const client = clientMock();
       const hook = vi.fn();
-      await runDeployedHooks({
+      await runHooks({
         client,
         workspaceId: "ws",
         targets: [workspaceTarget([plugin(hook)], ["shop", "admin"])],
@@ -632,7 +600,7 @@ describe("deployed hooks", () => {
     test("fails the hook that reads application when the config deploys several", async () => {
       const client = clientMock();
       const later = vi.fn();
-      const error = await runDeployedHooks({
+      const error = await runHooks({
         client,
         workspaceId: "ws",
         targets: [
@@ -665,7 +633,7 @@ describe("deployed hooks", () => {
     test("gives the hook its only application, with publishable static websites", async () => {
       const client = clientMock();
       const hook = vi.fn();
-      await runDeployedHooks({
+      await runHooks({
         client,
         workspaceId: "ws",
         targets: [workspaceTarget([plugin(hook)], ["shop"])],
@@ -680,7 +648,7 @@ describe("deployed hooks", () => {
       const client = clientMock();
       const outputs = { published: true };
       expect(
-        await runDeployedHooks({
+        await runHooks({
           client,
           workspaceId: "ws",
           targets: [workspaceTarget([plugin(() => ({ outputs }))], ["shop", "admin"])],
@@ -695,7 +663,7 @@ describe("deployed hooks", () => {
     const file = join(dir, "file");
     await writeFile(file, "data");
     const client = clientMock();
-    await runDeployedHooks({
+    await runHooks({
       client,
       workspaceId: "ws",
       targets: [
