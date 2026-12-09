@@ -6,14 +6,12 @@ import { getDistDir } from "#/cli/bundler/dist-dir";
 import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError, internalError } from "#/cli/errors/errors";
-import {
-  getOrNull,
-  hasStaticWebsiteUrlPlaceholder,
-  isRequestFailure,
-  staticWebsiteNameFromPlaceholder,
-  type OperatorClient,
-} from "#/cli/platform/client";
+import { getOrNull, isRequestFailure, type OperatorClient } from "#/cli/platform/client";
 import { type ConfigServices } from "#/cli/services/application";
+import {
+  hasStaticWebsiteUrlPlaceholder,
+  staticWebsiteNameFromPlaceholder,
+} from "#/cli/services/static-website-urls";
 import {
   assertUniqueTailorDBTypeNamesWithExternal,
   type AssertUniqueTailorDBTypeNamesWithExternalArgs,

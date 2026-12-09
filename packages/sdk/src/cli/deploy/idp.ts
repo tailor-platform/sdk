@@ -24,9 +24,9 @@ import {
   fetchAllTolerant,
   getOrNull,
   isNotFoundError,
-  resolveStaticWebsiteUrls,
   type OperatorClient,
 } from "#/cli/platform/client";
+import { resolveStaticWebsiteUrls } from "#/cli/services/static-website-urls";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
 import { logger } from "#/cli/ui/logger";
 import { requestFieldViolations } from "#/parser/proto-rules";

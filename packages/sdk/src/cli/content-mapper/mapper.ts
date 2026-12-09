@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as path from "pathe";
 import { CONFIG_FILE_NAME } from "#/cli/args/args";
 import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { findConfigFile } from "#/cli/config/config-path";
 import { KYSELY_FILE_NAME, REGISTRY_FILE_NAME } from "#/cli/config/tailor-file-extension";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorSummary } from "#/cli/errors/errors";
@@ -9,7 +10,6 @@ import {
   generateTypeDefinitionFromConfig,
   generateTypeDefinitionFromWorkspace,
 } from "#/cli/generate/type-generator";
-import { findConfigFile } from "#/cli/platform/context";
 import { readPackageJson } from "#/cli/process/package-json";
 import { loadConfigNamespaces, loadWorkspaceNamespaces } from "#/cli/tailordb/tailordb-namespaces";
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";

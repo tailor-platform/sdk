@@ -13,14 +13,10 @@ import {
   type HttpAdapter,
   HttpAdapterSchema,
 } from "@tailor-platform/tailor-proto/http_adapter_resource_pb";
+import { listAuthIDPConfigsTolerant } from "#/cli/deploy/auth-readers";
 import { CLIError, internalError } from "#/cli/errors/errors";
-import {
-  fetchAllTolerant,
-  getOrNull,
-  listAuthIDPConfigsTolerant,
-  resolveStaticWebsiteUrls,
-  type OperatorClient,
-} from "#/cli/platform/client";
+import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { resolveStaticWebsiteUrls } from "#/cli/services/static-website-urls";
 import { symbols } from "#/cli/ui/logger";
 import { HTTP_METHODS } from "#/parser/service/http-adapter/index";
 import { assertDefined } from "#/utils/assert";

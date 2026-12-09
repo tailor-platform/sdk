@@ -17,11 +17,7 @@ import {
   configIssuesError,
 } from "#/cli/errors/validation-errors";
 import { type FlatIssue } from "#/cli/errors/zod-issues";
-import {
-  type ApplicationEnv,
-  resolveStaticWebsiteUrlsInEnv,
-  type OperatorClient,
-} from "#/cli/platform/client";
+import { type OperatorClient } from "#/cli/platform/client";
 import { bundleAuthHooks } from "#/cli/services/auth/bundler";
 import { createAuthService, type AuthService } from "#/cli/services/auth/service";
 import { bundleExecutors } from "#/cli/services/executor/bundler";
@@ -42,6 +38,10 @@ import {
   type PluginResolverSource,
   type ResolverService,
 } from "#/cli/services/resolver/service";
+import {
+  type ApplicationEnv,
+  resolveStaticWebsiteUrlsInEnv,
+} from "#/cli/services/static-website-urls";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import { createTailorDBService, type TailorDBService } from "#/cli/services/tailordb/service";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";

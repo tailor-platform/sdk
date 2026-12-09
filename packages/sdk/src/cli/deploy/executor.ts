@@ -15,7 +15,8 @@ import {
 } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { buildExecutorArgsExpr } from "#/cli/bundler/runtime-exprs";
 import { type CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
-import { type ApplicationEnv, type OperatorClient } from "#/cli/platform/client";
+import { type OperatorClient } from "#/cli/platform/client";
+import { type ApplicationEnv } from "#/cli/services/static-website-urls";
 import { tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
 import { logger } from "#/cli/ui/logger";
 import { stringifyFunction } from "#/parser/service/tailordb/index";

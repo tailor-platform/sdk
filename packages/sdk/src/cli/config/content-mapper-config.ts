@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { createFilesMatcher, parseTsconfig, type TsConfigJsonResolved } from "get-tsconfig";
 import * as path from "pathe";
-import { findConfigFile } from "#/cli/platform/context";
+import { findConfigFile } from "#/cli/config/config-path";
 import { TAILOR_FILE_EXTENSION } from "./tailor-file-extension";
 
 interface ContentMapperEntry {
