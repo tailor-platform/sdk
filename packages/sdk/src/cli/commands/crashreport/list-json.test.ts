@@ -51,13 +51,31 @@ describe("crashreport list --json", () => {
   });
 
   test.each([
-    ["emits an empty JSON array when the crash report directory is unavailable", listCommand],
-    ["honors logger jsonMode when parent command delegates without json args", crashReportCommand],
-  ] as const)("%s", async (_label, command) => {
+    [
+      "emits an empty JSON array when the crash report directory is unavailable",
+      listCommand,
+      (): string => "",
+    ],
+    [
+      "honors logger jsonMode when parent command delegates without json args",
+      crashReportCommand,
+      (): string => "",
+    ],
+    [
+      "emits an empty JSON array when the crash report directory does not exist",
+      listCommand,
+      (): string => path.join(tmpDir, "missing"),
+    ],
+    [
+      "emits an empty JSON array when the crash report directory holds no reports",
+      listCommand,
+      (): string => tmpDir,
+    ],
+  ] as const)("%s", async (_label, command, localDir) => {
     vi.mocked(parseCrashReportConfig).mockReturnValue({
       localEnabled: false,
       remoteEnabled: false,
-      localDir: "",
+      localDir: localDir(),
     });
 
     using stdout = captureStdout();
