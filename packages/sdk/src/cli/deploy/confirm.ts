@@ -35,13 +35,9 @@ export interface WorkspaceTakeover extends UnmanagedResource {
 /** Whether a confirmation prompts, is accepted by `--yes`, or is only reported by `--dry-run`. */
 export type ConfirmMode = "prompt" | "yes" | "dry-run";
 
-/** A yes/no confirmation that `--yes` accepts and `--dry-run` skips. */
 interface Confirmation {
-  /** Question asked when the run prompts. */
   question: string;
-  /** What the command goes on to do, reported in place of the question under `--yes`. */
   proceeding: string;
-  /** Raised when the answer is no. */
   cancelled: ConfirmationCancelled;
 }
 
@@ -51,21 +47,12 @@ const DEFAULT_CANCEL_SUGGESTIONS = {
   REMOVE_CANCELLED: "Run the command again and confirm, or pass --yes to skip the confirmation.",
 } as const;
 
-/** The error a declined {@link Confirmation} raises. */
 interface ConfirmationCancelled {
   code: keyof typeof DEFAULT_CANCEL_SUGGESTIONS;
-  /** What was left undone. */
   message: string;
-  /** How to go ahead instead; defaults to confirming or passing `--yes` on the next run. */
   suggestion?: string | undefined;
 }
 
-/**
- * Ask a confirmation, report its acceptance under `--yes`, or skip it under `--dry-run`.
- * @param mode - Whether to prompt, auto-confirm, or only report
- * @param confirmation - The question, the `--yes` report, and the error a no raises
- * @returns Promise that resolves when the command may go on
- */
 export async function confirmOrCancel(
   mode: ConfirmMode,
   confirmation: Confirmation,
