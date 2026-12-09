@@ -37,6 +37,7 @@ import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { protoEnumName } from "#/cli/platform/proto-enum";
+import { type DeadlineRead, readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
@@ -240,16 +241,10 @@ async function followFunctionExecution(
   options: FollowFunctionExecutionOptions,
 ): Promise<FollowFunctionExecutionResult> {
   const { interval, timeout, showProgress } = options;
-  const startedAt = Date.now();
+  const deadline = timeout === undefined ? undefined : Date.now() + timeout;
   let printedEntries = 0;
   let lastStatus: FunctionExecution_Status | undefined;
 
-  const remainingMs = (): number | undefined =>
-    timeout === undefined ? undefined : timeout - (Date.now() - startedAt);
-  const timedOut = (): boolean => {
-    const remaining = remainingMs();
-    return remaining !== undefined && remaining <= 0;
-  };
   const timeoutError = (): Error => {
     const lastStatusText =
       lastStatus === undefined ? "unknown" : functionExecutionStatusToString(lastStatus);
@@ -259,27 +254,23 @@ async function followFunctionExecution(
     });
   };
   const sleep = async (): Promise<void> => {
-    const remaining = remainingMs();
-    if (remaining === undefined) {
+    if (deadline === undefined) {
       await setTimeout(interval);
       return;
     }
+    const remaining = deadline - Date.now();
     if (remaining <= 0) throw timeoutError();
     await setTimeout(Math.min(interval, remaining));
   };
 
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
-    const budget = remainingMs();
-    if (budget !== undefined && budget <= 0) throw timeoutError();
-
-    let execution: FunctionExecution;
-    const signal = budget === undefined ? undefined : AbortSignal.timeout(budget);
+    let poll: DeadlineRead<FunctionExecution>;
     try {
-      execution = await fetchFunctionExecution({ ...options, signal });
+      poll = await readWithinDeadline(deadline, (signal) =>
+        fetchFunctionExecution({ ...options, signal }),
+      );
     } catch (error) {
-      // The signal fires on the deadline, but its timer can run a few milliseconds ahead of the clock.
-      if (signal?.aborted || timedOut()) throw timeoutError();
       if (!isRetryableWaitError(error)) {
         throw error;
       }
@@ -289,6 +280,8 @@ async function followFunctionExecution(
       await sleep();
       continue;
     }
+    if (poll.timedOut) throw timeoutError();
+    const execution = poll.value;
 
     if (showProgress) {
       if (lastStatus === undefined) {

@@ -16,7 +16,7 @@ import {
   FunctionLogSource,
 } from "@tailor-platform/tailor-proto/function_resource_pb";
 import * as path from "pathe";
-import { afterEach, aroundEach, describe, onTestFinished, test, expect, vi } from "vitest";
+import { afterEach, aroundEach, describe, test, expect, vi } from "vitest";
 import { logsCommand } from "#/cli/commands/function/logs";
 import { initOperatorClient } from "#/cli/platform/client";
 import {
@@ -24,6 +24,7 @@ import {
   captureStdout,
   captureStdoutStream,
 } from "#/cli/test-helpers/capture-output";
+import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
@@ -781,17 +782,9 @@ describe("logs command detail output", () => {
   test("--follow --timeout aborts a poll request that never answers, even before the clock reaches the deadline", async () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
+    freezeDate();
     const client = mockOperatorClient({
-      getFunctionExecution: (_request, options) =>
-        new Promise((_resolve, reject) => {
-          options?.signal?.addEventListener("abort", () =>
-            reject(ConnectError.from(options.signal?.reason)),
-          );
-        }),
+      getFunctionExecution: (_request, options) => neverAnswers(options?.signal),
     });
     client.getFunctionExecution.mockResolvedValueOnce({
       execution: functionExecution({ status: FunctionExecution_Status.RUNNING }),
