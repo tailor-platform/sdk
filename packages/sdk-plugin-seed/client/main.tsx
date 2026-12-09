@@ -142,7 +142,8 @@ function SeedFrame() {
                   </label>
                   <StudioTableTitle className="studio-mono" />
                   <StudioRowCount />
-                  <StudioSchemaButton className="seed-end" />
+                  <span className="seed-spacer" />
+                  <StudioSchemaButton />
                   <StudioReloadButton />
                 </header>
                 <div className="seed-body">
@@ -151,7 +152,8 @@ function SeedFrame() {
                       <StudioRowFilter className="seed-row-filter" />
                       <StudioAddRowButton />
                       <StudioDeleteSelectedButton />
-                      <StudioViewSwitch className="seed-end" />
+                      <span className="seed-spacer" />
+                      <StudioViewSwitch />
                       <StudioRowFormToggle />
                     </div>
                     <StudioNotifications className="seed-notifications" />

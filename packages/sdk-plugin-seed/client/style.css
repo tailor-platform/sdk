@@ -85,8 +85,8 @@ body,
 .seed-row-filter {
   width: min(16rem, 100%);
 }
-.seed-end {
-  margin-left: auto;
+.seed-spacer {
+  flex: 1;
 }
 .seed-body {
   display: flex;
