@@ -3,6 +3,11 @@ body,
 #root {
   height: 100%;
 }
+.seed-page .studio-page-heading {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
 .seed-workspace {
   position: relative;
   min-height: 0;
