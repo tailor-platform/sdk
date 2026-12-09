@@ -1,5 +1,24 @@
 import { createStudioClient } from "@lines-db/studio/client";
-import { Studio } from "@lines-db/studio/ui";
+import {
+  StudioAddRowButton,
+  StudioDataGrid,
+  StudioDeleteSelectedButton,
+  StudioNewRecordDialog,
+  StudioNotifications,
+  StudioProvider,
+  StudioReloadButton,
+  StudioRowCount,
+  StudioRowFilter,
+  StudioRowForm,
+  StudioRowFormToggle,
+  StudioSaveBar,
+  StudioSchemaButton,
+  StudioSchemaDialog,
+  StudioTableList,
+  StudioTableSearch,
+  StudioTableTitle,
+  StudioViewSwitch,
+} from "@lines-db/studio/ui";
 import "@lines-db/studio/ui/style.css";
 import {
   browserThemeHost,
@@ -90,46 +109,65 @@ function SeedFrame() {
         )}
         {session && (
           <div className="seed-editor" inert={loading}>
-            <Studio
-              client={session.client}
-              hide={{ themeToggle: true }}
-              renderTitle={(table) => (
-                <div className="seed-table-heading">
-                  <strong className="studio-mono">{table?.name ?? "Tables"}</strong>
-                  {table && (
-                    <span>
-                      {table.shown} of {table.rowCount} {table.rowCount === 1 ? "row" : "rows"}
-                    </span>
-                  )}
+            <StudioProvider client={session.client} className="seed-studio">
+              <aside className="seed-tables" aria-label="Seed tables">
+                <StudioTableSearch className="seed-table-search" />
+                <StudioTableList />
+              </aside>
+              <main className="seed-studio-main">
+                <header>
+                  <div className="seed-toolbar" role="group" aria-label="Table controls">
+                    <StudioTableTitle className="studio-mono" />
+                    <StudioRowCount />
+                    <StudioSchemaButton />
+                    <StudioViewSwitch />
+                    <StudioReloadButton />
+                    <label className="seed-dataset">
+                      Dataset
+                      <select
+                        ref={datasetSelect}
+                        className="studio-input"
+                        aria-label="Dataset"
+                        value={session.dataset}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          if (
+                            window.confirm(
+                              "Switch datasets? Any unsaved changes will be discarded.",
+                            )
+                          ) {
+                            restoreDatasetFocus.current = true;
+                            setSelection({ dataset: next });
+                          }
+                        }}
+                      >
+                        {session.choices.map((choice) => (
+                          <option key={choice.id} value={choice.id}>
+                            {choice.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="seed-toolbar" role="group" aria-label="Row controls">
+                    <StudioRowFilter className="seed-row-filter" />
+                    <StudioAddRowButton />
+                    <StudioDeleteSelectedButton />
+                    <StudioRowFormToggle className="seed-form-toggle" />
+                  </div>
+                </header>
+                <StudioNotifications className="seed-notifications" />
+                <div className="seed-workbench">
+                  <StudioDataGrid />
+                  <StudioRowForm presentation="inline" className="seed-row-form" />
                 </div>
-              )}
-              headerEnd={
-                <label className="seed-dataset">
-                  Dataset
-                  <select
-                    ref={datasetSelect}
-                    className="studio-input"
-                    aria-label="Dataset"
-                    value={session.dataset}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      if (
-                        window.confirm("Switch datasets? Any unsaved changes will be discarded.")
-                      ) {
-                        restoreDatasetFocus.current = true;
-                        setSelection({ dataset: next });
-                      }
-                    }}
-                  >
-                    {session.choices.map((choice) => (
-                      <option key={choice.id} value={choice.id}>
-                        {choice.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              }
-            />
+                <footer>
+                  <StudioSaveBar />
+                </footer>
+              </main>
+              <StudioSchemaDialog />
+              <StudioNewRecordDialog />
+            </StudioProvider>
           </div>
         )}
         {!session && !loading && (
