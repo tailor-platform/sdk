@@ -13,7 +13,6 @@ import {
   writeMetadataLabelsDirect,
 } from "#/cli/deploy/label";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   assertNoActiveScriptWorkflow,
@@ -24,14 +23,20 @@ import {
   withScriptWorkflow,
 } from "./script-workflow";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionLogEntrySchema } from "@tailor-platform/tailor-proto/function_resource_pb";
 
-vi.mock(import("#/cli/ui/logger"), async (importOriginal) => {
-  const actual = await importOriginal();
-  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), log: vi.fn() };
-  return { ...actual, logger: logger as unknown as typeof actual.logger };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock(import("#/cli/ui/logger"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  logger,
+}));
 
 vi.mock("#/cli/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),

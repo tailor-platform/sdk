@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import {
   assertPollInterval,
   assertWaitTimeout,
@@ -24,12 +23,18 @@ import {
 } from "./workflow-run";
 import { createRunId, workflowRunJobFunctionName, workflowRunLabels } from "./workflow-run-labels";
 import type { ScriptInvoker } from "#/cli/function/script-executor";
+import type * as LoggerModule from "#/cli/ui/logger";
 
-vi.mock(import("#/cli/ui/logger"), async (importOriginal) => {
-  const actual = await importOriginal();
-  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), log: vi.fn() };
-  return { ...actual, logger: logger as unknown as typeof actual.logger };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock(import("#/cli/ui/logger"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  logger,
+}));
 
 vi.mock("#/cli/deploy/label", async (importOriginal) => ({
   ...(await importOriginal()),

@@ -7,7 +7,6 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
 import {
@@ -20,6 +19,7 @@ import {
 } from "./migration-workflow";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MigrationCommandContext } from "#/cli/tailordb/migrate/hints";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthInvoker } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import type { CreateFunctionRegistryInfoSchema } from "@tailor-platform/tailor-proto/function_registry_pb";
@@ -28,17 +28,15 @@ import type {
   WorkflowJobExecutionSchema,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    success: vi.fn(),
-    debug: vi.fn(),
-    newline: vi.fn(),
-    log: vi.fn(),
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
   styles: { bold: (s: string) => s },
   redactSecrets: (s: string) => s,
 }));

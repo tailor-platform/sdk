@@ -3,10 +3,17 @@ import * as path from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { ensureConfigId, removeConfigId, warnMissingAppId } from "./config-id-injector";
+import type * as LoggerModule from "#/cli/ui/logger";
+
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
 
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: { info: vi.fn(), warn: vi.fn(), log: vi.fn() },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
   styles: { dim: (s: string) => s },
 }));
 
@@ -207,8 +214,7 @@ export default defineConfig({
 });
 
 describe("warnMissingAppId", () => {
-  async function warnCalls(id: string | undefined): Promise<string[]> {
-    const { logger } = await import("#/cli/ui/logger");
+  function warnCalls(id: string | undefined): string[] {
     vi.mocked(logger.warn).mockClear();
     vi.mocked(logger.log).mockClear();
     warnMissingAppId(id);
@@ -217,10 +223,10 @@ describe("warnMissingAppId", () => {
     );
   }
 
-  test("warns when the config resolved without an id", async () => {
+  test("warns when the config resolved without an id", () => {
     // A config that re-exports defineConfig() from another file gets no id
     // injected, and used to reach the platform without saying so.
-    const said = (await warnCalls(undefined)).join("\n");
+    const said = warnCalls(undefined).join("\n");
     expect(said).toContain("without an 'id'");
     // Name-based ownership covers only the resources carrying no id; the ones
     // that carry one read as another application's, which is the opposite.
@@ -228,8 +234,8 @@ describe("warnMissingAppId", () => {
     expect(said).toContain("carrying no id");
   });
 
-  test("stays quiet when the config resolved with an id", async () => {
-    expect(await warnCalls("3f2ac91d-0000-4000-8000-000000000000")).toEqual([]);
+  test("stays quiet when the config resolved with an id", () => {
+    expect(warnCalls("3f2ac91d-0000-4000-8000-000000000000")).toEqual([]);
   });
 });
 

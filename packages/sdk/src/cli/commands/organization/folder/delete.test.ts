@@ -8,10 +8,10 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
-import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { deleteCommand } from "./delete";
 import type { OperatorClient } from "#/cli/platform/client";
+import type * as LoggerModule from "#/cli/ui/logger";
 
 vi.mock("#/cli/platform/context", () => ({
   loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
@@ -31,14 +31,15 @@ vi.mock("#/cli/ui/prompt", () => ({
   },
 }));
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    success: vi.fn(),
-    info: vi.fn(),
-    out: vi.fn(),
-    jsonMode: false,
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 const ORGANIZATION_ID = "11111111-1111-1111-1111-111111111111";

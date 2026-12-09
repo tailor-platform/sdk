@@ -36,22 +36,19 @@ const datasets = vi.hoisted(() => ({
   selectDatasets: vi.fn(),
 }));
 
-const logger = vi.hoisted(() => ({
-  debug: vi.fn(),
-  error: vi.fn(),
-  info: vi.fn(),
-  log: vi.fn(),
-  newline: vi.fn(),
-  out: vi.fn(),
-  success: vi.fn(),
-  warn: vi.fn(),
-}));
-
-vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@tailor-platform/sdk/cli")>();
-  Object.defineProperty(logger, "jsonMode", { get: () => actual.logger.jsonMode });
-  return { ...actual, ...sdk, logger };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof import("@tailor-platform/sdk/cli")>(
+    "@tailor-platform/sdk/cli",
+  );
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
+  ...sdk,
+  logger,
+}));
 vi.mock("./seed-data", () => seedModule);
 vi.mock("./jsonl", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./jsonl")>()),

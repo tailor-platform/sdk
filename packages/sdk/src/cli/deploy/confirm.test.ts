@@ -9,19 +9,18 @@ import {
   type OwnerConflict,
   type WorkspaceTakeover,
 } from "./confirm";
-import type { logger as loggerModule } from "#/cli/ui/logger";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { prompt as promptModule } from "#/cli/ui/prompt";
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    log: vi.fn(),
-    info: vi.fn(),
-    success: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    newline: vi.fn(),
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
   styles: {
     bold: (s: string) => s,
     info: (s: string) => s,
@@ -138,7 +137,6 @@ describe("confirmOwnerConflict", () => {
   ])(
     "reports the action without prompting when yes is true (%s)",
     async (_label, currentOwner, appName, appId, reported) => {
-      const { logger } = await import("#/cli/ui/logger");
       const conflicts: OwnerConflict[] = [
         { resourceType: "executor", resourceLabel: "Executor", resourceName: "ex-1", currentOwner },
       ];
@@ -161,7 +159,6 @@ describe("confirmOwnerConflict", () => {
   ])(
     "warns without prompting or reporting an action in dry-run (%s)",
     async (_label, currentOwner, appName, appId, warning) => {
-      const { logger } = await import("#/cli/ui/logger");
       const conflicts: OwnerConflict[] = [
         { resourceType: "executor", resourceLabel: "Executor", resourceName: "ex-1", currentOwner },
       ];
@@ -178,7 +175,6 @@ describe("confirmOwnerConflict", () => {
     ["missing config id", "my-app", undefined],
     ["name mismatch", "old-app", undefined],
   ])("lists conflicting resources by label (%s)", async (_label, currentOwner, appId) => {
-    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(logger.log).mockClear();
     const conflicts: OwnerConflict[] = [
       { resourceType: "executor", resourceLabel: "Executor", resourceName: "ex-1", currentOwner },
@@ -226,7 +222,6 @@ describe("confirmUnmanagedResources", () => {
   });
 
   test("lists unmanaged resources by label", async () => {
-    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(logger.log).mockClear();
 
     await confirmUnmanagedResources(
@@ -239,7 +234,6 @@ describe("confirmUnmanagedResources", () => {
   });
 
   test("says a workspace config manages a resource it marked, instead of another tool", async () => {
-    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(logger.warn).mockClear();
     vi.mocked(logger.log).mockClear();
 
@@ -298,7 +292,6 @@ describe("confirmMigrationCheckpointRepairs", () => {
 
   test("prompts once for all checkpoint repairs", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(true);
-    const { logger } = await import("#/cli/ui/logger");
 
     await confirmMigrationCheckpointRepairs(
       [
@@ -393,8 +386,6 @@ describe("confirmMissingDependentApps", () => {
   });
 
   test("names the absent application and the resource it depends on", async () => {
-    const { logger } = await import("#/cli/ui/logger");
-
     await confirmMissingDependentApps(missing, "prompt");
 
     // The record names its dependent, so stating it the other way round tells the
@@ -412,7 +403,6 @@ describe("confirmMissingDependentApps", () => {
   });
 
   test("names publishSessionEvents as the option that keeps an Auth service publishing", async () => {
-    const { logger } = await import("#/cli/ui/logger");
     vi.mocked(prompt.confirm).mockResolvedValue(false);
     const authMissing: MissingDependentApp[] = [
       {
@@ -442,7 +432,6 @@ describe("confirmMissingDependentApps", () => {
 
 describe("confirmWorkspaceTakeover", () => {
   let prompt: typeof promptModule;
-  let logger: typeof loggerModule;
 
   const takeovers: WorkspaceTakeover[] = [
     {
@@ -463,7 +452,6 @@ describe("confirmWorkspaceTakeover", () => {
 
   aroundEach(async (runTest) => {
     ({ prompt } = await import("#/cli/ui/prompt"));
-    ({ logger } = await import("#/cli/ui/logger"));
     await runTest();
     vi.restoreAllMocks();
   });

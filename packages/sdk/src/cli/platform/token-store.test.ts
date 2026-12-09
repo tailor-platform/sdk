@@ -6,12 +6,17 @@ import {
   deleteKeyringTokens,
   resetKeyringState,
 } from "./token-store";
+import type * as LoggerModule from "#/cli/ui/logger";
+
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
 
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    warn: vi.fn(),
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 const passwords = new Map<string, string>();

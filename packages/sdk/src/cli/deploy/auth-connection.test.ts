@@ -3,25 +3,26 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { applyAuthConnections, planAuthConnections } from "./auth-connection";
 import type { AuthService } from "#/cli/services/auth/service";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";
 import type { DeployOwner } from "./label";
 import type { SecretsStateScope } from "./secrets-state";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthConnectionSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 
-const { mockLoggerWarn, mockLoggerInfo, mockSaveSecretsState } = vi.hoisted(() => ({
-  mockLoggerWarn: vi.fn(),
-  mockLoggerInfo: vi.fn(),
+const { mockSaveSecretsState } = vi.hoisted(() => ({
   mockSaveSecretsState: vi.fn(),
 }));
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 vi.mock("#/cli/ui/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    warn: (...args: unknown[]) => mockLoggerWarn(...args),
-    info: (...args: unknown[]) => mockLoggerInfo(...args),
-    registerSecret: () => {},
-  },
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
 }));
 
 const mockLoadSecretsState = vi.fn();
@@ -372,8 +373,8 @@ describe("planAuthConnections", () => {
 describe("applyAuthConnections", () => {
   aroundEach(async (runTest) => {
     mockSaveSecretsState.mockReset();
-    mockLoggerWarn.mockReset();
-    mockLoggerInfo.mockReset();
+    logger.warn.mockReset();
+    logger.info.mockReset();
     await runTest();
   });
 
@@ -389,7 +390,7 @@ describe("applyAuthConnections", () => {
 
     await applyAuthConnections(client, result, "create-update");
 
-    expect(mockLoggerInfo).toHaveBeenCalledWith(
+    expect(logger.info).toHaveBeenCalledWith(
       expect.stringContaining("tailor authconnection authorize --name new-conn"),
     );
   });
@@ -483,7 +484,7 @@ describe("applyAuthConnections", () => {
     );
     await applyAuthConnections(client, result, "create-update");
 
-    expect(mockLoggerWarn).toHaveBeenCalledWith(
+    expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining("tailor authconnection authorize --name conn"),
     );
   });
