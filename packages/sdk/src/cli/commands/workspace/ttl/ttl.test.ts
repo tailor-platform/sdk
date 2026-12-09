@@ -1,37 +1,17 @@
-import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { initOperatorClient } from "#/cli/platform/client";
 import { writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { decodeExpiresAt, encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { clearCommand } from "./clear";
 import { setCommand } from "./set";
-
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
 
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -67,10 +47,9 @@ function stubClient(labels: Record<string, string> = {}) {
   return client;
 }
 
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-workspace-ttl-");
-  xdg.dir = tmp.dir;
-  await runSuite();
+aroundEach(async (runTest) => {
+  tempPlatformConfigDirForTest();
+  await runTest();
 });
 
 describe("workspace ttl", () => {
@@ -82,8 +61,6 @@ describe("workspace ttl", () => {
     seedConfig();
     await runTest();
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   describe("set", () => {

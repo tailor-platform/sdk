@@ -1,5 +1,4 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { xdgConfig } from "xdg-basedir";
 import { requestedJsonModeSource } from "#/cli/args/args";
 import { isCLIError } from "#/cli/errors/errors";
 import { explicitProfileFromArgs } from "#/cli/plugin/plugin";
@@ -32,14 +31,16 @@ const PAGE_SIZE = 20;
 /**
  * Environment the lookup depends on. `setup` loads `--env-file` before the lookup starts, so
  * the lookup sees those values; a value that still changed by `cleanup` means the lookup used
- * another login or platform, or the banner was turned off, and its result is dropped. The stored logins always live under `xdgConfig`, so the
- * project config path (`TAILOR_CONFIG_PATH`) is not part of this.
+ * another login or platform, or the banner was turned off, and its result is dropped. The stored
+ * logins live under `XDG_CONFIG_HOME`, so the project config path (`TAILOR_CONFIG_PATH`) is not
+ * part of this.
  */
 const LOOKUP_ENV = [
   "TAILOR_NOTIFICATION_BANNER",
   "TAILOR_PLATFORM_PROFILE",
   "TAILOR_PLATFORM_TOKEN",
   "TAILOR_PLATFORM_URL",
+  "XDG_CONFIG_HOME",
 ] as const;
 
 function lookupEnv(): string {
@@ -77,24 +78,18 @@ interface PendingLookup {
 
 let pending: PendingLookup | undefined;
 
-interface StartOptions {
-  /** XDG config directory for the backoff state; defaults to the current user's. */
-  configDir?: string | undefined;
-}
-
 /**
  * Start the unread-notification lookup for this invocation, if it applies. Never throws and
  * does not block the command: the request runs alongside it until {@link printNotificationBanner}.
  * @param argv - Command-line arguments after the executable and script path
- * @param options - Test hooks
  */
-export function startNotificationLookup(argv: readonly string[], options: StartOptions = {}): void {
+export function startNotificationLookup(argv: readonly string[]): void {
   pending = undefined;
   try {
     if (lookupSkipReason(argv, process.env) !== undefined) return;
     if (!interactiveTerminal()) return;
     if (requestedJsonModeSource(argv) !== undefined) return;
-    const stateFile = getBannerStatePath("configDir" in options ? options.configDir : xdgConfig);
+    const stateFile = getBannerStatePath();
     if (stateFile && inFailureBackoff(readBannerState(stateFile), Date.now())) return;
 
     const controller = new AbortController();

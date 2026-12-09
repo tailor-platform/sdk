@@ -1,13 +1,14 @@
 import * as fs from "node:fs";
-import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseYAML, stringifyYAML } from "confbox";
 import * as path from "pathe";
-import { afterEach, aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { invalidYAMLPlatformConfig, storedTokenMarker } from "#/cli/test-helpers/platform-config";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { logger } from "#/cli/ui/logger";
 import { findAccessTokenSource } from "./client";
@@ -33,23 +34,15 @@ import {
 import { isKeyringAvailable, resetKeyringState } from "./token-store";
 import type * as ClientModule from "./client";
 
-const xdg = vi.hoisted(() => ({ dir: "" }));
 const keyringPasswords = vi.hoisted(() => new Map<string, string>());
 const keyringSetPasswordFailure = vi.hoisted(() => ({ error: undefined as Error | undefined }));
 const keyringGetPassword = vi.hoisted(() => vi.fn<(key: string) => string | null>());
 
-const xdgState = vi.hoisted(() => ({ missing: false }));
+let configDir: string;
 
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdgState.missing ? undefined : xdg.dir;
-  },
-}));
-
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-xdg-");
-  xdg.dir = tmp.dir;
-  await runSuite();
+aroundEach(async (runTest) => {
+  configDir = tempPlatformConfigDirForTest();
+  await runTest();
 });
 
 vi.mock("@napi-rs/keyring", () => ({
@@ -88,7 +81,7 @@ vi.mock("./client", async (importOriginal) => {
 });
 
 function writeFuturePlatformConfig() {
-  const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
+  const configPath = path.join(configDir, "config.yaml");
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(
     configPath,
@@ -97,7 +90,7 @@ function writeFuturePlatformConfig() {
 }
 
 function rawConfigPath(): string {
-  return path.join(xdg.dir, "tailor-platform", "config.yaml");
+  return path.join(configDir, "config.yaml");
 }
 
 type RawConfig = {
@@ -1452,7 +1445,7 @@ describe("loadAccessToken", () => {
     let lockPath: string;
 
     beforeEach(() => {
-      lockPath = path.join(xdg.dir, "tailor-platform", "config.yaml.lock");
+      lockPath = path.join(configDir, "config.yaml.lock");
     });
 
     const inOneMinute = () => new Date(Date.now() + 60 * 1000).toISOString();
@@ -1490,10 +1483,6 @@ describe("loadAccessToken", () => {
         },
       );
     }
-
-    afterEach(() => {
-      fs.rmSync(lockPath, { force: true });
-    });
 
     test("refreshes a token that expires within five minutes", async () => {
       writeFileUser({
@@ -2067,11 +2056,12 @@ describe("newer config version notice", () => {
 
 describe("missing user config directory", () => {
   afterEach(() => {
-    xdgState.missing = false;
+    vi.unstubAllEnvs();
   });
 
   test("codes a platform config read with no user config directory", async () => {
-    xdgState.missing = true;
+    vi.stubEnv("XDG_CONFIG_HOME", "");
+    vi.stubEnv("HOME", "");
 
     await expect(readPlatformConfig()).rejects.toMatchObject({
       code: "USER_CONFIG_DIRECTORY_NOT_FOUND",
@@ -2083,12 +2073,8 @@ describe("unreadable platform config", () => {
   let configPath: string;
 
   beforeEach(() => {
-    configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
+    configPath = path.join(configDir, "config.yaml");
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  });
-
-  afterEach(() => {
-    fs.rmSync(configPath, { force: true });
   });
 
   test("names the SDK version a newer config needs", async () => {
@@ -2154,14 +2140,12 @@ describe("initial platform config", () => {
   let legacyConfigPath: string;
 
   beforeEach(() => {
-    configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    legacyHomeDir = path.join(xdg.dir, "legacy-home");
+    configPath = path.join(configDir, "config.yaml");
+    legacyHomeDir = tempDirForTest("legacy-home-");
     legacyConfigPath = path.join(legacyHomeDir, ".tailorctl", "config");
     vi.resetModules();
     resetKeyringState();
     vi.stubEnv("HOME", legacyHomeDir);
-    fs.rmSync(configPath, { force: true });
-    fs.rmSync(legacyHomeDir, { recursive: true, force: true });
   });
 
   afterEach(() => {
@@ -2717,7 +2701,7 @@ describe.skipIf(process.platform === "win32")("writePlatformConfig file permissi
       current_user: null,
     });
 
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
+    const configPath = path.join(configDir, "config.yaml");
     const fileMode = fs.statSync(configPath).mode & 0o777;
     const dirMode = fs.statSync(path.dirname(configPath)).mode & 0o777;
 
@@ -2726,7 +2710,7 @@ describe.skipIf(process.platform === "win32")("writePlatformConfig file permissi
   });
 
   test("tightens permissions when overwriting a config file that was world-readable", () => {
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
+    const configPath = path.join(configDir, "config.yaml");
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, "stale: true", { mode: 0o644 });
     fs.chmodSync(configPath, 0o644);
@@ -2744,7 +2728,7 @@ describe.skipIf(process.platform === "win32")("writePlatformConfig file permissi
   });
 
   test("tightens existing world-readable config on read, without a write", async () => {
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
+    const configPath = path.join(configDir, "config.yaml");
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.chmodSync(path.dirname(configPath), 0o755);
     const yaml =
@@ -2762,14 +2746,12 @@ describe.skipIf(process.platform === "win32")("writePlatformConfig file permissi
 
 describe("platformConfigExists", () => {
   test("reports whether the platform config file is present without creating it", async () => {
-    const file = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    fs.rmSync(file, { force: true });
+    const file = path.join(configDir, "config.yaml");
     expect(platformConfigExists()).toBe(false);
     expect(fs.existsSync(file)).toBe(false);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, "profiles: {}\n");
     expect(platformConfigExists()).toBe(true);
-    fs.rmSync(file, { force: true });
   });
 });
 
@@ -2812,15 +2794,13 @@ describe("loadStoredAccessTokenWithoutRefresh", () => {
 
   test("returns nothing, and neither refreshes nor rewrites the config, when renewal is due", async () => {
     storeLogin(soon);
-    const before = fs.readFileSync(path.join(xdg.dir, "tailor-platform", "config.yaml"), "utf8");
+    const before = fs.readFileSync(path.join(configDir, "config.yaml"), "utf8");
 
     const result = await loadStoredAccessTokenWithoutRefresh({});
 
     expect(result).toBeUndefined();
     expect(clientMocks.refreshToken).not.toHaveBeenCalled();
-    expect(fs.readFileSync(path.join(xdg.dir, "tailor-platform", "config.yaml"), "utf8")).toBe(
-      before,
-    );
+    expect(fs.readFileSync(path.join(configDir, "config.yaml"), "utf8")).toBe(before);
   });
 
   test("uses the profile's user", async () => {

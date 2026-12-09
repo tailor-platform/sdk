@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import {
   FAILURE_BACKOFF_MS,
   getBannerStatePath,
@@ -13,12 +14,19 @@ import {
 const NOW = Date.parse("2026-10-29T10:00:00Z");
 
 describe("getBannerStatePath", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   test("lives next to the platform config", () => {
-    expect(getBannerStatePath("/cfg")).toBe("/cfg/tailor-platform/notification-banner.json");
+    const configDir = tempPlatformConfigDirForTest();
+    expect(getBannerStatePath()).toBe(path.join(configDir, "notification-banner.json"));
   });
 
   test("is undefined when there is no config directory", () => {
-    expect(getBannerStatePath(undefined)).toBeUndefined();
+    vi.stubEnv("XDG_CONFIG_HOME", "");
+    vi.stubEnv("HOME", "");
+    expect(getBannerStatePath()).toBeUndefined();
   });
 });
 

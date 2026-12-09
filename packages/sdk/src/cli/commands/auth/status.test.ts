@@ -1,20 +1,13 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { isCLIError } from "#/cli/errors/errors";
 import { loadAuthStatus, writePlatformConfig } from "#/cli/platform/context";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { statusCommand } from "./status";
 import type * as TokenStoreModule from "#/cli/platform/token-store";
 
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
 vi.mock("#/cli/platform/token-store", async (importOriginal) => {
   const actual = await importOriginal<typeof TokenStoreModule>();
   return { ...actual, isKeyringAvailable: vi.fn().mockResolvedValue(false) };
@@ -56,8 +49,10 @@ function writeConfig(options?: WriteConfigOptions) {
   });
 }
 
+let configDir: string;
+
 beforeEach(() => {
-  xdg.dir = tempDirForTest("tailor-auth-status-");
+  configDir = tempPlatformConfigDirForTest();
   vi.unstubAllEnvs();
 });
 
@@ -97,7 +92,7 @@ describe("auth status", () => {
   });
 
   test("resolves an environment token when the config cannot be read", async () => {
-    fs.mkdirSync(`${xdg.dir}/tailor-platform/config.yaml`, { recursive: true });
+    fs.mkdirSync(`${configDir}/config.yaml`, { recursive: true });
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "environment-secret");
 
     await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({

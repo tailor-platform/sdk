@@ -127,6 +127,10 @@ Each takes `{ parent }` to create the directory in an existing directory instead
 
 oxlint's `local/no-direct-mkdtemp` (run by `pnpm lint:vitest`) rejects every `mkdtemp`, `mkdtempSync`, and `mkdtempDisposable(Sync)` call, whatever the parent. Under `packages/`, it checks `*.test.ts` files, `test-helpers/` and `test-helpers.ts` files, `vitest.setup.ts` and `vitest.global-setup.ts`, and `packages/sdk/e2e/`; it also checks the Vitest tests under `scripts/`. It misses a directory created with `mkdirSync`, such as a fixed-name scratch directory, and calls through a renamed import or a computed member. `create-sdk` templates are not checked, since a generated project cannot import the helpers. The `node --test` scripts under `.github/scripts/` keep their own `mkdtemp` calls: `tempDirForTest` needs Vitest, and most of the workflows that run them check out the repository without installing dependencies.
 
+### Stored Logins and Keyring
+
+`packages/sdk/vitest.setup.ts` points `XDG_CONFIG_HOME` at a temporary directory for each test file and replaces `@napi-rs/keyring` with the in-memory fake in `packages/sdk/src/cli/test-helpers/fake-keyring.ts`, emptied before each test, so no unit test reads or writes the developer's stored logins or OS keyring. A test that reads or writes the platform config takes a directory of its own from `tempPlatformConfigDirForTest()` (`packages/sdk/src/cli/test-helpers/platform-config-dir.ts`). Call it before anything writes the config: in the `aroundEach` that seeds the config when a suite seeds there, since `aroundEach` runs before `beforeEach`. Seed or inspect keyring tokens through `fakeKeyringPasswords`; mock `@napi-rs/keyring` in a file only to test keyring behavior the fake lacks, such as a failing call, since a `vi.mock` moves the file into the isolated `unit` project.
+
 ## Documentation Tests
 
 CLI reference docs are auto-generated from command definitions. When adding or modifying CLI commands:

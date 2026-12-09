@@ -1,24 +1,10 @@
 import * as fs from "node:fs";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, aroundAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { logger, resetSecretRegistry } from "#/cli/ui/logger";
 import { buildCrashReport, type ErrorType } from "./report";
-
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-crashreport-test-");
-  xdg.dir = tmp.dir;
-  await runSuite();
-});
 
 // This file runs in the shared, non-isolated "unit-core" Vitest project, so registered
 // secrets would otherwise leak into unrelated test files run in the same worker.
@@ -145,22 +131,16 @@ describe("buildCrashReport", () => {
 
   test("redacts a registered secret embedded in the current user's id or email", () => {
     logger.registerSecret("leaked-org-slug-token");
-    const configDir = path.join(xdg.dir, "tailor-platform");
-    const configPath = path.join(configDir, "config.yaml");
+    const configDir = tempPlatformConfigDirForTest();
     fs.mkdirSync(configDir, { recursive: true });
     fs.writeFileSync(
-      configPath,
+      path.join(configDir, "config.yaml"),
       "current_user: leaked-org-slug-token\nusers:\n  leaked-org-slug-token:\n    email: leaked-org-slug-token@example.com\n",
     );
-    try {
-      const report = makeReport(new Error("boom"));
 
-      expect(report.userId).not.toContain("leaked-org-slug-token");
-      expect(report.userId).toBe("<redacted>");
-      expect(report.userEmail).not.toContain("leaked-org-slug-token");
-      expect(report.userEmail).toBe("<redacted>@example.com");
-    } finally {
-      fs.rmSync(configPath, { force: true });
-    }
+    const report = makeReport(new Error("boom"));
+
+    expect(report.userId).toBe("<redacted>");
+    expect(report.userEmail).toBe("<redacted>@example.com");
   });
 });

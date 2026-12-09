@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import {
   NotificationSeverity,
   type NotificationSchema,
@@ -17,6 +16,7 @@ import {
   platformConfigExists,
 } from "#/cli/platform/context";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { CIPromptError, logger, setJsonDefaultAgent } from "#/cli/ui/logger";
 import { readBannerState, writeBannerState } from "./backoff";
 import {
@@ -100,13 +100,13 @@ function resolved(
 }
 
 describe("notification banner", () => {
-  let tmp: ReturnType<typeof tempDir>;
+  let configDir: string;
   let tty: Disposable;
-  const stateFile = () => path.join(tmp.dir, "tailor-platform", "notification-banner.json");
+  const stateFile = () => path.join(configDir, "notification-banner.json");
 
   beforeEach(() => {
     vi.clearAllMocks();
-    tmp = tempDir("banner-");
+    configDir = tempPlatformConfigDirForTest();
     tty = setTTY(true);
     resetNotificationLookupForTests();
     ciState.isCI = false;
@@ -120,7 +120,6 @@ describe("notification banner", () => {
 
   afterEach(() => {
     tty[Symbol.dispose]();
-    tmp[Symbol.dispose]();
     logger.setJsonMode(false);
     setJsonDefaultAgent(undefined);
     vi.unstubAllEnvs();
@@ -131,7 +130,7 @@ describe("notification banner", () => {
   }
 
   async function run(argv: string[], context: RunContext = {}) {
-    startNotificationLookup(argv, { configDir: tmp.dir });
+    startNotificationLookup(argv);
     await lookupSettledForTests();
     await printNotificationBanner(context);
   }
@@ -338,7 +337,7 @@ describe("notification banner", () => {
           options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
         });
       });
-      startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+      startNotificationLookup(["workspace", "list"]);
       for (let i = 0; i < 50 && !signal; i++) await new Promise((r) => setImmediate(r));
 
       await vi.advanceTimersByTimeAsync(2_999);
@@ -357,7 +356,7 @@ describe("notification banner", () => {
   test("records nothing when the command ends before the request was sent", async () => {
     vi.mocked(loadStoredAccessTokenWithoutRefresh).mockImplementation(() => new Promise(() => {}));
     const list = resolved([warning("a", "x")]);
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await new Promise((r) => setImmediate(r));
 
     await printNotificationBanner({});
@@ -368,7 +367,7 @@ describe("notification banner", () => {
 
   test("persists the backoff as soon as a lookup fails, before the command ends", async () => {
     mockLookup(() => Promise.reject(new ConnectError("unavailable", Code.Unavailable)));
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
 
     await lookupSettledForTests();
 
@@ -399,7 +398,7 @@ describe("notification banner", () => {
       return new Promise(() => {});
     });
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await vi.waitFor(() => expect(signal).toBeDefined());
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -432,7 +431,7 @@ describe("notification banner", () => {
         }),
     );
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await vi.waitFor(() => expect(answer).toBeDefined());
 
     const printing = printNotificationBanner({});
@@ -452,7 +451,7 @@ describe("notification banner", () => {
       signal = options?.signal;
       return new Promise(() => {});
     });
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await vi.waitFor(() => expect(signal).toBeDefined());
 
     let printed = false;
@@ -472,7 +471,7 @@ describe("notification banner", () => {
         options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
       });
     });
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await vi.waitFor(() => expect(signal).toBeDefined());
 
     await printNotificationBanner({});
@@ -499,9 +498,10 @@ describe("notification banner", () => {
       ["TAILOR_PLATFORM_PROFILE", "other"],
       ["TAILOR_PLATFORM_TOKEN", "other-token"],
       ["TAILOR_PLATFORM_URL", "https://api.other.example"],
+      ["XDG_CONFIG_HOME", "/other-config"],
     ] as const) {
       resetNotificationLookupForTests();
-      startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+      startNotificationLookup(["workspace", "list"]);
       await lookupSettledForTests();
       vi.stubEnv(name, value);
       await printNotificationBanner({});
@@ -514,9 +514,9 @@ describe("notification banner", () => {
   test("still prints when only settings the login does not depend on changed", async () => {
     resolved([warning("a", "Region degraded")]);
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await lookupSettledForTests();
-    // The project config path, not the stored login, which always lives under xdgConfig.
+    // The project config path, not where the stored logins live.
     vi.stubEnv("TAILOR_CONFIG_PATH", "./tailor.config.ts");
     vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "254ebca4-f29f-4744-bb1a-ac294c8e34c6");
     vi.stubEnv("TAILOR_TOKEN", "ignored-token");
@@ -533,7 +533,7 @@ describe("notification banner", () => {
       signal = options?.signal;
       return new Promise(() => {});
     });
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await vi.waitFor(() => expect(signal).toBeDefined());
     vi.stubEnv("TAILOR_NOTIFICATION_BANNER", "off");
 
@@ -548,7 +548,7 @@ describe("notification banner", () => {
   test("prints nothing when JSON mode was turned on by the command's global args", async () => {
     resolved([warning("a", "x")]);
     using stderr = captureStderr();
-    startNotificationLookup(["workspace", "list"], { configDir: tmp.dir });
+    startNotificationLookup(["workspace", "list"]);
     await lookupSettledForTests();
     logger.setJsonMode(true);
 

@@ -1,6 +1,6 @@
 import * as path from "pathe";
 import { isCI } from "std-env";
-import { xdgConfig } from "xdg-basedir";
+import { platformConfigDir } from "#/cli/platform/config-dir";
 
 export interface CrashReportConfig {
   readonly localEnabled: boolean;
@@ -26,7 +26,8 @@ export function parseCrashReportConfig(): CrashReportConfig {
 
   const localEnabled = (process.env.TAILOR_CRASH_REPORTS_LOCAL ?? "on").toLowerCase() !== "off";
   const remoteEnabled = (process.env.TAILOR_CRASH_REPORTS_REMOTE ?? "off").toLowerCase() === "on";
-  const localDir = xdgConfig ? path.join(xdgConfig, "tailor-platform", "crash-reports") : "";
+  const configDir = platformConfigDir();
+  const localDir = configDir ? path.join(configDir, "crash-reports") : "";
 
   return {
     localEnabled: localEnabled && localDir !== "",

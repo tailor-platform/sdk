@@ -1,4 +1,8 @@
-import { describe, expect, test } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import { afterEach, describe, expect, test } from "vitest";
+import { platformConfigDir } from "#/cli/platform/config-dir";
+import { fakeKeyringPasswords } from "#/cli/test-helpers/fake-keyring";
 import vitestConfig from "../../../vitest.config";
 import { STRIPPED_ENV_KEYS, stripDeveloperEnv } from "../../../vitest.setup";
 
@@ -50,5 +54,22 @@ describe("test environment isolation", () => {
       (key) => key.startsWith("TAILOR_") || STRIPPED_ENV_KEYS.includes(key),
     );
     expect(inherited).toEqual([]);
+  });
+
+  test("points the CLI's per-user files at a temporary directory", () => {
+    const tmp = fs.realpathSync(os.tmpdir());
+    expect(platformConfigDir()).toSatisfy(
+      (dir: string | undefined) => dir?.startsWith(tmp) === true,
+    );
+  });
+
+  describe("fake keyring", () => {
+    afterEach(() => {
+      fakeKeyringPasswords.set("tailor-platform-cli:leftover", "token");
+    });
+
+    test.each([1, 2])("starts test %i empty", () => {
+      expect(fakeKeyringPasswords.size).toBe(0);
+    });
   });
 });

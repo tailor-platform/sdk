@@ -1,8 +1,7 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import { initOAuth2Client } from "#/cli/platform/client";
 import {
   loadAccessToken,
@@ -14,36 +13,10 @@ import { resetKeyringState } from "#/cli/platform/token-store";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { logoutCommand } from "./logout";
 
-const xdg = vi.hoisted(() => ({ dir: "" }));
-
 const revokeMock = vi.hoisted(() => vi.fn());
-const keyringPasswords = vi.hoisted(() => new Map<string, string>());
-
-vi.mock("xdg-basedir", () => ({
-  get xdgConfig() {
-    return xdg.dir;
-  },
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    private key: string;
-    constructor(service: string, account: string) {
-      this.key = `${service}:${account}`;
-    }
-    setPassword(password: string) {
-      keyringPasswords.set(this.key, password);
-    }
-    getPassword(): string | null {
-      return keyringPasswords.get(this.key) ?? null;
-    }
-    deletePassword() {
-      keyringPasswords.delete(this.key);
-    }
-  },
-}));
 
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -55,16 +28,16 @@ vi.mock("#/cli/platform/client", async (importOriginal) => ({
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 const futureDate = new Date(Date.now() + 3600 * 1000).toISOString();
 
-aroundAll(async (runSuite) => {
-  using tmp = tempDir("tailor-logout-");
-  xdg.dir = tmp.dir;
-  await runSuite();
+let configDir: string;
+
+aroundEach(async (runTest) => {
+  configDir = tempPlatformConfigDirForTest();
+  await runTest();
 });
 
 describe("logout --profile", () => {
   aroundEach(async (runTest) => {
     resetKeyringState();
-    keyringPasswords.clear();
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
@@ -110,8 +83,6 @@ describe("logout --profile", () => {
     await runTest();
 
     vi.unstubAllEnvs();
-    const configPath = path.join(xdg.dir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("revokes and deletes the token scoped to the selected profile platform", async () => {
@@ -139,7 +110,7 @@ describe("logout --profile", () => {
   });
 
   test("reads the config only after another process releases the config lock", async () => {
-    const lockPath = path.join(xdg.dir, "tailor-platform", "config.yaml.lock");
+    const lockPath = path.join(configDir, "config.yaml.lock");
     writeHeldConfigLock(lockPath);
     setTimeout(() => {
       void (async () => {
