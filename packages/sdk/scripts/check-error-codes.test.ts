@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { stubOsTempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cliErrorCodes, removedCliErrorCodes } from "../src/cli/errors/codes";
@@ -118,7 +118,7 @@ describe("readReleasedCodes", () => {
     release(caller, "second", {});
     vi.stubEnv("GIT_DIR", path.join(caller, ".git"));
     const temp = tempDirForTest("error-codes-tmp-");
-    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, temp);
+    stubOsTempDir(temp);
 
     expect(readReleasedCodes(url(released)).codes).toEqual(["A_CODE"]);
     expect(readdirSync(temp)).toEqual([]);
