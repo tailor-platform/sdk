@@ -256,6 +256,72 @@ describe("buildFlowView", () => {
     ).toBeUndefined();
   });
 
+  test("lists a table used only as an auth user profile", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        {
+          id: "tailordbType:main/Profile",
+          kind: "tailordbType",
+          name: "Profile",
+          parent: "tailordb:main",
+        },
+      ],
+      edges: [
+        {
+          from: "auth:main-auth",
+          to: "tailordbType:main/Profile",
+          relation: "userProfile",
+          origin: "config",
+        },
+      ],
+    });
+    expect(buildFlowView(graph, state()).tables.map((row) => row.name)).toContain("Profile");
+  });
+
+  test("names only the executors whose events match a write GraphQL clients can make", () => {
+    const createOnly = (triggerDetail: string) =>
+      fixtureGraph({
+        nodes: [
+          {
+            id: "tailordbType:main/Order",
+            kind: "tailordbType",
+            name: "Order",
+            parent: "tailordb:main",
+            attrs: { gqlOperations: "create,read" },
+          },
+          {
+            id: "executor:order-audit",
+            kind: "executor",
+            name: "order-audit",
+            attrs: { trigger: "record", triggerDetail, operation: "function" },
+          },
+        ],
+      });
+    const view = (detail: string) =>
+      buildFlowView(createOnly(detail), state({ table: "main/Order" })).selected;
+    expect(view("tailordb.type_record.created")?.clientEffects).toEqual(["order-audit"]);
+    expect(view("tailordb.type_record.deleted")?.clientEffects).toBeUndefined();
+  });
+
+  test("links to the ERD only for the namespace the ERD tab draws", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        { id: "tailordb:billing", kind: "tailordb", name: "billing" },
+        {
+          id: "tailordbType:billing/Invoice",
+          kind: "tailordbType",
+          name: "Invoice",
+          parent: "tailordb:billing",
+        },
+      ],
+    });
+    const erd = (table: string) =>
+      buildFlowView(graph, state({ table, showAll: true, erdHref: "/tailordb-erd" })).selected
+        ?.erdHref;
+    expect(erd("main/Order")).toBe("/tailordb-erd#table=Order");
+    expect(erd("billing/Invoice")).toBeUndefined();
+  });
+
   test("links the table to the ERD when the host has one", () => {
     expect(buildFlowView(fixtureGraph(), state()).selected?.erdHref).toBeUndefined();
     expect(
@@ -443,16 +509,60 @@ describe("buildFunctionsView", () => {
     expect(view.selected?.missing).toEqual([]);
   });
 
+  test("every workflow that starts at a shared main job opens it", () => {
+    const graph = fixtureGraph({
+      nodes: [
+        {
+          id: "workflow:first-workflow",
+          kind: "workflow",
+          name: "first-workflow",
+          attrs: { mainJob: "workflowJob:shared-main" },
+        },
+        {
+          id: "workflow:second-workflow",
+          kind: "workflow",
+          name: "second-workflow",
+          attrs: { mainJob: "workflowJob:shared-main" },
+        },
+        {
+          id: "workflowJob:shared-main",
+          kind: "workflowJob",
+          name: "shared-main",
+          parent: "workflow:first-workflow",
+        },
+      ],
+      edges: ["first-workflow", "second-workflow"].map((name) => ({
+        from: "resolver:orders/createOrder",
+        to: `workflow:${name}`,
+        relation: "start" as const,
+        origin: "code" as const,
+      })),
+    });
+    const view = buildFunctionsView(graph, {
+      byFunction: true,
+      fn: "resolver:orders/createOrder",
+      showAll: false,
+    });
+    const starts = view.selected?.sections.find((section) => section.title === "Starts");
+    expect(
+      starts?.rows.filter((row) => row.name.endsWith("-workflow")).map((row) => row.fn),
+    ).toEqual(["workflowJob:shared-main", "workflowJob:shared-main"]);
+  });
+
   test("a workflow opens at the job its config names, even when its jobs start each other", () => {
     const graph = fixtureGraph({
       nodes: [
-        { id: "workflow:loop", kind: "workflow", name: "loop" },
+        {
+          id: "workflow:loop",
+          kind: "workflow",
+          name: "loop",
+          attrs: { mainJob: "workflowJob:z-main" },
+        },
         {
           id: "workflowJob:z-main",
           kind: "workflowJob",
           name: "z-main",
           parent: "workflow:loop",
-          attrs: { mainJob: true },
         },
         {
           id: "workflowJob:b-retry",

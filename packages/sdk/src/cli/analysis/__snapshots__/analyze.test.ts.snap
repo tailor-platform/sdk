@@ -179,6 +179,9 @@ exports[`analyzeApplication on fixtures > the full graph of an app with one reso
       "parent": "tailordb:main",
     },
     {
+      "attrs": {
+        "mainJob": "workflowJob:pack-item",
+      },
       "id": "workflow:fulfillment",
       "kind": "workflow",
       "name": "fulfillment",
@@ -187,9 +190,6 @@ exports[`analyzeApplication on fixtures > the full graph of an app with one reso
       },
     },
     {
-      "attrs": {
-        "mainJob": true,
-      },
       "id": "workflowJob:pack-item",
       "kind": "workflowJob",
       "name": "pack-item",

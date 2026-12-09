@@ -9,7 +9,14 @@ import {
 } from "@tailor-platform/app-shell";
 import { studioThemeCss } from "@tailor-platform/shared/studio-theme";
 import { Check, ChevronDown, Menu as MenuIcon } from "lucide-react";
-import { StrictMode, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  StrictMode,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { tabIcon } from "./tab-icons";
 import { TailorLogo } from "./tailor-logo";
@@ -350,6 +357,24 @@ function shortId(id: string) {
   return id.length > 12 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id;
 }
 
+/**
+ * Copy the tab's hash into the address bar whenever the tab changes it, so a reload or bookmark
+ * opens the tab where it was.
+ * @param event - The iframe's load event
+ */
+function followTabHash(event: SyntheticEvent<HTMLIFrameElement>) {
+  const tabWindow = event.currentTarget.contentWindow;
+  if (!tabWindow) return;
+  const copy = () => {
+    const { hash } = tabWindow.location;
+    if (hash === window.location.hash) return;
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", `${pathname}${search}${hash}`);
+  };
+  copy();
+  tabWindow.addEventListener("hashchange", copy);
+}
+
 function TabPage({ tab }: { tab: TabInfo }) {
   if (tab.state === "mounted") {
     return (
@@ -357,6 +382,7 @@ function TabPage({ tab }: { tab: TabInfo }) {
         title={tab.title}
         src={`/plugins/${tab.id}/${window.location.hash}`}
         className="shell-frame"
+        onLoad={followTabHash}
       />
     );
   }

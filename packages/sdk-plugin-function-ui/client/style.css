@@ -171,8 +171,16 @@
   color: var(--studio-error);
 }
 
+.fr-run-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fr-run-time {
   color: var(--muted-foreground);
+  flex: none;
   font-variant-numeric: tabular-nums;
   margin-left: auto;
 }

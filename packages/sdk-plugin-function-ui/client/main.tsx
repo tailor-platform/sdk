@@ -112,6 +112,7 @@ function RunCard({ record, at }: { record: FunctionRunRecord; at: string }) {
           )}
           {ok ? "Succeeded" : "Failed"}
         </span>
+        <span className="fr-run-name studio-mono">{record.functionName ?? record.scriptName}</span>
         <time className="fr-run-time" dateTime={at}>
           {formatTime(at)}
         </time>

@@ -237,7 +237,10 @@ export function buildConfigGraph(
   const { workflowService } = application;
   const workflowSources = workflowService?.workflowSources ?? [];
   for (const { workflow, sourceFile } of workflowSources) {
-    addNode("workflow", [workflow.name], { file: sourceFile });
+    addNode("workflow", [workflow.name], {
+      attrs: { mainJob: nodeId("workflowJob", workflow.mainJob.name) },
+      file: sourceFile,
+    });
   }
   const mainJobParents = new Map(
     workflowSources.map(({ workflow }) => [
@@ -248,7 +251,7 @@ export function buildConfigGraph(
   for (const job of workflowService?.jobs ?? []) {
     const parent = mainJobParents.get(job.name);
     addNode("workflowJob", [job.name], {
-      ...(parent !== undefined && { parent, attrs: { mainJob: true } }),
+      ...(parent !== undefined && { parent }),
       file: job.sourceFile,
     });
   }

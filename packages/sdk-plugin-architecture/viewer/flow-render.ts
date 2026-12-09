@@ -473,8 +473,10 @@ function effectRow(effect: FlowEffect, state: FlowHash): HTMLElement {
   );
 }
 
-function sentenceList(words: string[]): string {
-  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
+function sentenceList(words: string[], last = "or"): string {
+  return words.length < 2
+    ? words.join("")
+    : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
 }
 
 function section(title: string, count: number, ...children: Child[]): HTMLElement {
@@ -534,7 +536,9 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
           { class: "gql" },
           glyph(TriangleAlert, "warn"),
           `GraphQL clients can ${sentenceList(table.clientWrites)} ${table.name} directly${
-            table.effects.length > 0 ? ", which runs these executors too" : ""
+            table.clientEffects
+              ? `, which runs ${sentenceList(table.clientEffects, "and")} too`
+              : ""
           }.`,
         ),
     ),

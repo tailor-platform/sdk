@@ -83,6 +83,8 @@ interface SelectedTable {
   erdHref?: string;
   /** Operations GraphQL clients can run on the table directly, when they include a write. */
   clientWrites?: string[];
+  /** Executors those client writes run: the ones whose events match a write clients can make. */
+  clientEffects?: string[];
   uses: FlowUse[];
   effects: FlowEffect[];
 }
@@ -122,7 +124,7 @@ function namespaceOf(g: GraphIndex, table: GraphNode): string {
 }
 
 function isUsed(g: GraphIndex, table: GraphNode): boolean {
-  return edgesIn(g, table.id, "read", "write", "trigger").length > 0;
+  return edgesIn(g, table.id, "read", "write", "trigger", "userProfile").length > 0;
 }
 
 function touchedBy(g: GraphIndex, functions: GraphNode[], ...relations: GraphEdge["relation"][]) {
@@ -272,10 +274,26 @@ function clientWritesOf(g: GraphIndex, table: GraphNode): string[] | undefined {
   return writes.length > 0 ? writes : undefined;
 }
 
-function erdLink(erdHref: string | undefined, table: GraphNode): string | undefined {
-  return erdHref === undefined
-    ? undefined
-    : `${erdHref}#${new URLSearchParams({ table: table.name }).toString()}`;
+function clientEffectsOf(effects: FlowEffect[], writes: string[] | undefined): string[] {
+  if (writes === undefined) return [];
+  return effects
+    .filter((effect) => effect.events.length === 0 || effect.events.some((e) => writes.includes(e)))
+    .map((effect) => effect.item.name);
+}
+
+/**
+ * The namespace the ERD tab draws: it exports the first local TailorDB namespace only.
+ * @param g - Graph index
+ * @returns That namespace's name, or undefined when the app has none
+ */
+function erdNamespace(g: GraphIndex): string | undefined {
+  return [...g.nodes.values()].find((node) => node.kind === "tailordb" && !node.attrs?.external)
+    ?.name;
+}
+
+function erdLink(g: GraphIndex, erdHref: string | undefined, table: GraphNode): string | undefined {
+  if (erdHref === undefined || namespaceOf(g, table) !== erdNamespace(g)) return undefined;
+  return `${erdHref}#${new URLSearchParams({ table: table.name }).toString()}`;
 }
 
 /**
@@ -310,8 +328,10 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
   const writers = (table: GraphNode) => byLine(g, table, "write").length;
   const readers = (table: GraphNode) => byLine(g, table, "read").length;
   const triggers = (table: GraphNode) => uniqueFrom(edgesIn(g, table.id, "trigger")).size;
-  const erdHref = selected && erdLink(state.erdHref, selected);
+  const erdHref = selected && erdLink(g, state.erdHref, selected);
   const clientWrites = selected && clientWritesOf(g, selected);
+  const effects = selected ? effectsOf(g, selected) : [];
+  const clientEffects = clientEffectsOf(effects, clientWrites);
   return {
     app: graph.app.name,
     counts: { used: used.length, all: scoped.length },
@@ -339,8 +359,9 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
         namespace: namespaceOf(g, selected),
         ...(erdHref !== undefined && { erdHref }),
         ...(clientWrites !== undefined && { clientWrites }),
+        ...(clientEffects.length > 0 && { clientEffects }),
         uses: usesOf(g, selected),
-        effects: effectsOf(g, selected),
+        effects,
       },
     }),
   };
@@ -519,15 +540,16 @@ function fnTarget(g: GraphIndex, node: GraphNode): Pick<FnRow, "table" | "fn"> {
  * @returns Its main job, or the first job when it cannot be told
  */
 function mainJobOf(g: GraphIndex, workflow: GraphNode): GraphNode | undefined {
+  const named = workflow.attrs?.mainJob;
+  const main = typeof named === "string" ? g.nodes.get(named) : undefined;
+  if (main) return main;
   const jobs = childrenOf(g, workflow.id, "workflowJob");
   const ids = new Set(jobs.map((job) => job.id));
   return (
-    jobs.find((job) => job.attrs?.mainJob === true) ??
     jobs.find(
       (job) =>
         !edgesIn(g, job.id, "start").some((edge) => ids.has(edge.from) && edge.from !== job.id),
-    ) ??
-    jobs[0]
+    ) ?? jobs[0]
   );
 }
 

@@ -50,8 +50,10 @@ the theme switch, and the selection it shares with the pages.
 
 - Use only theme tokens (`--studio-*`, `--kind-*`, `--primary`, `--accent`, `--popover`, ...) and the
   `studio-*` classes (`studio-page`, `studio-page-header`, `studio-button`, `studio-input`,
-  `studio-segmented`, `studio-pill`, `studio-notice`, `studio-rows`, ...). Color literals (hex, `rgb()`,
-  `hsl()`, `oklch()`, named colors) fail `studio-colors.test.ts`. Derive tints with
+  `studio-segmented`, `studio-pill`, `studio-notice`, `studio-rows`, ...). Do not write color
+  literals: hex colors and color functions (`rgb()`, `hsl()`, `oklch()`, ...) fail
+  `studio-colors.test.ts`. Named colors (`red`, `white`, ...) are not allowed either, but the test
+  does not detect them, so look for them yourself. Derive tints with
   `color-mix(in oklab, var(--token) N%, transparent)`.
 - Check every change in both light and dark themes.
 - Keep text generously sized. No gradients, no background grids, no left-only accent borders.
