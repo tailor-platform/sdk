@@ -73,10 +73,6 @@ describe("controlplane", async () => {
     expect(machineUsers[0]).toMatchObject({
       name: "manager-machine-user",
       attributes: [],
-      // TODO(remiposo): fix platform
-      // attributeMap: {
-      //   roleId: defaultMachineUserRole,
-      // },
     });
   });
 
