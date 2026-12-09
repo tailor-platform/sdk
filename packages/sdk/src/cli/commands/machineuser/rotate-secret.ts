@@ -10,6 +10,7 @@ import { CLIError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { isRotationRefused } from "#/cli/platform/rotation";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
@@ -83,7 +84,17 @@ async function rotateResolvedMachineUserSecret(
         cause: error,
       });
     }
-    throw error;
+    if (isRotationRefused(error)) throw error;
+    throw CLIError({
+      code: "MACHINE_USER_SECRET_ROTATION_UNCERTAIN",
+      message: `Rotating the client secret of machine user "${authNamespace}/${name}" failed, and the secret may have been replaced anyway.`,
+      details:
+        "If the rotation took effect, the old secret no longer works and access tokens already issued to the machine user are revoked.",
+      suggestion:
+        "If the old secret stops working, run rotate-secret again to get a secret you can use.",
+      context: { authNamespace, machineUser: name },
+      cause: error,
+    });
   }
 }
 

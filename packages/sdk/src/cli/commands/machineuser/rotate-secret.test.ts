@@ -102,6 +102,30 @@ describe("machineuser rotate-secret command", () => {
     expect(client.rotateAuthMachineUserClientSecret).not.toHaveBeenCalled();
   });
 
+  test("warns that the old secret may be revoked when the rotation outcome is unknown", async () => {
+    const client = mockContextClient();
+    client.rotateAuthMachineUserClientSecret.mockRejectedValue(
+      new ConnectError("deadline exceeded", Code.DeadlineExceeded),
+    );
+
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: "MACHINE_USER_SECRET_ROTATION_UNCERTAIN" });
+  });
+
+  test("passes through an error that refused the rotation", async () => {
+    const client = mockContextClient();
+    client.rotateAuthMachineUserClientSecret.mockRejectedValue(
+      new ConnectError("denied", Code.PermissionDenied),
+    );
+
+    const result = await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"]);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBeInstanceOf(ConnectError);
+  });
+
   test("reports a machine user the platform does not find", async () => {
     const client = mockContextClient();
     client.rotateAuthMachineUserClientSecret.mockRejectedValue(
