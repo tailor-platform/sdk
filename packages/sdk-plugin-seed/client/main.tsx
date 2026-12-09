@@ -18,6 +18,8 @@ import {
   StudioTableSearch,
   StudioTableTitle,
   StudioViewSwitch,
+  useStudioActions,
+  useStudioState,
 } from "@lines-db/studio/ui";
 import "@lines-db/studio/ui/style.css";
 import {
@@ -31,6 +33,20 @@ import type { SeedSession } from "../src/ui";
 import "./style.css";
 
 followHostTheme(browserThemeHost(window));
+
+function ShowBothValuesFirst() {
+  const { availableViews } = useStudioState();
+  const { setView } = useStudioActions();
+  const applied = useRef(false);
+
+  useEffect(() => {
+    if (applied.current || availableViews.length < 2) return;
+    applied.current = true;
+    setView("both");
+  }, [availableViews, setView]);
+
+  return null;
+}
 
 function SeedFrame() {
   const [selection, setSelection] = useState({ dataset: "base" });
@@ -110,6 +126,7 @@ function SeedFrame() {
         {session && (
           <div className="seed-editor" inert={loading}>
             <StudioProvider client={session.client} className="seed-studio">
+              <ShowBothValuesFirst />
               <aside className="seed-tables" aria-label="Seed tables">
                 <StudioTableSearch className="seed-table-search" />
                 <StudioTableList />
