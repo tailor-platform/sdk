@@ -571,7 +571,7 @@ function runsOn(g: GraphIndex, table: GraphNode): FnStep[] {
 
 function stepsOf(g: GraphIndex, node: GraphNode): FnStep[] {
   if (node.kind === "workflow") {
-    return childrenOf(g, node.id, "workflowJob").map((job) => ({
+    return jobsOf(g, node).map((job) => ({
       verb: "runs",
       kind: job.kind,
       name: job.name,
@@ -768,22 +768,34 @@ function selectedFunction(g: GraphIndex, fn: GraphNode): SelectedFunction {
  * @param job - Workflow job, or any other function, which no workflow runs
  * @returns The workflows, in graph order
  */
+/**
+ * The jobs a workflow runs: its main job and every job reached from it by start edges, so a job
+ * that several workflows share is listed under each of them, not only under its parent.
+ * @param g - Graph index
+ * @param workflow - Workflow node
+ * @returns Those jobs, the main job first
+ */
+function jobsOf(g: GraphIndex, workflow: GraphNode): GraphNode[] {
+  const main = mainJobOf(g, workflow);
+  if (!main) return [];
+  const jobs = [main];
+  const seen = new Set([main.id]);
+  for (const job of jobs) {
+    for (const edge of edgesOut(g, job.id, "start")) {
+      const next = g.nodes.get(edge.to);
+      if (next?.kind !== "workflowJob" || seen.has(next.id)) continue;
+      seen.add(next.id);
+      jobs.push(next);
+    }
+  }
+  return jobs;
+}
+
 function workflowsRunning(g: GraphIndex, job: GraphNode): GraphNode[] {
   if (job.kind !== "workflowJob") return [];
-  return nodesOfKind(g, "workflow").filter((workflow) => {
-    const main = mainJobOf(g, workflow);
-    const queue = main ? [main.id] : [];
-    const seen = new Set(queue);
-    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-      if (id === job.id) return true;
-      for (const edge of edgesOut(g, id, "start")) {
-        if (g.nodes.get(edge.to)?.kind !== "workflowJob" || seen.has(edge.to)) continue;
-        seen.add(edge.to);
-        queue.push(edge.to);
-      }
-    }
-    return false;
-  });
+  return nodesOfKind(g, "workflow").filter((workflow) =>
+    jobsOf(g, workflow).some((candidate) => candidate.id === job.id),
+  );
 }
 
 function listOfWorkflows(g: GraphIndex, executor: GraphNode): string {

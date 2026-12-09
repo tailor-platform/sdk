@@ -564,6 +564,9 @@ describe("buildFunctionsView", () => {
     expect(
       starts?.rows.filter((row) => row.name.endsWith("-workflow")).map((row) => row.fn),
     ).toEqual(["workflowJob:shared-main", "workflowJob:shared-main"]);
+    const second = starts?.rows.find((row) => row.name === "second-workflow");
+    expect(second?.next?.map((step) => step.name)).toEqual(["shared-main"]);
+    expect(second?.none).toBeUndefined();
   });
 
   test("a workflow opens at the job its config names, even when its jobs start each other", () => {
