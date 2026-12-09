@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, test, expectTypeOf } from "vitest";
+import { assertType, describe, test, expectTypeOf } from "vitest";
 import type { IdPPermission, IdPPermissionCondition } from "./permission";
 
 describe("IdPPermissionCondition type checks", () => {
@@ -38,12 +37,12 @@ describe("IdPPermissionCondition type checks", () => {
 
   test("rejects hasAny operator", () => {
     // @ts-expect-error - hasAny is not supported for IdP permissions
-    const _cond: IdPPermissionCondition = [{ user: "id" }, "hasAny", ["a"]];
+    assertType<IdPPermissionCondition>([{ user: "id" }, "hasAny", ["a"]]);
   });
 
   test("rejects not hasAny operator", () => {
     // @ts-expect-error - not hasAny is not supported for IdP permissions
-    const _cond: IdPPermissionCondition = [{ user: "id" }, "not hasAny", ["a"]];
+    assertType<IdPPermissionCondition>([{ user: "id" }, "not hasAny", ["a"]]);
   });
 });
 

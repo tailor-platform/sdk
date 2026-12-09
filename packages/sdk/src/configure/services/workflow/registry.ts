@@ -18,7 +18,7 @@ type PlatformWorkflow = {
   execJobFunction: (name: string, args?: unknown, options?: ExecJobFunctionOptions) => unknown;
 };
 
-type GlobalWithRegistry = typeof globalThis & {
+type GlobalWithRegistry = {
   [JOB_REGISTRY_KEY]?: Map<string, RegisteredJobBody>;
   tailor?: { workflow?: PlatformWorkflow };
 };
@@ -57,8 +57,6 @@ export function getRegisteredJob(name: string): RegisteredJobBody | undefined {
 }
 
 function currentPlatformWorkflow(): PlatformWorkflow | undefined {
-  // globalThis may not have the tailor property at runtime
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   return (globalThis as GlobalWithRegistry).tailor?.workflow;
 }
 
@@ -87,7 +85,6 @@ export function dispatchStartJob(
   options?: ExecJobFunctionOptions,
 ): unknown {
   const workflow = requirePlatformWorkflow();
-  // oxlint-disable-next-line prefer-rest-params
   return arguments.length >= 3
     ? workflow.execJobFunction(name, args, options)
     : workflow.execJobFunction(name, args);
@@ -106,7 +103,6 @@ export function dispatchStartWorkflow(
   options?: DispatchStartWorkflowOptions,
 ): Promise<string> {
   const workflow = requirePlatformWorkflow();
-  // oxlint-disable-next-line prefer-rest-params
   if (arguments.length < 3) {
     return workflow.startWorkflow(name, args);
   }

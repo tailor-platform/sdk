@@ -27,9 +27,8 @@ vi.mock(import("#/cli/process/package-json"), () => ({
 }));
 
 // Mock createChangeSet to suppress output in tests
-vi.mock("./change-set", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./change-set")>();
+vi.mock(import("./change-set"), async (importOriginal) => {
+  const original = await importOriginal();
   return {
     ...original,
     createChangeSet: (title: string) => ({
@@ -216,8 +215,7 @@ describe("planPipeline (resolver service level)", () => {
     ): boolean | undefined {
       const entry = result.changeSet.resolver.creates[0] ?? result.changeSet.resolver.updates[0];
       expect(entry).toBeDefined();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (entry as any).request.pipelineResolver.publishExecutionEvents;
+      return entry?.request.pipelineResolver?.publishExecutionEvents;
     }
 
     test.each([
@@ -302,8 +300,7 @@ describe("planPipeline (resolver service level)", () => {
       const published = Object.fromEntries(
         result.changeSet.resolver.creates.map((entry) => [
           entry.request.namespaceName,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (entry as any).request.pipelineResolver.publishExecutionEvents,
+          entry.request.pipelineResolver?.publishExecutionEvents,
         ]),
       );
       expect(published).toEqual({ "shop-api": false, "crm-api": true });
@@ -953,9 +950,8 @@ describe("processResolver invoker mapping", () => {
 
     const resolverCreate = result.changeSet.resolver.creates[0];
     expect(resolverCreate).toBeDefined();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const proto = (resolverCreate as any).request.pipelineResolver;
-    expect(proto.pipelines[0].invoker).toEqual({
+    const proto = resolverCreate?.request.pipelineResolver;
+    expect(proto?.pipelines?.[0]?.invoker).toEqual({
       namespace: "my-auth",
       machineUserName: "batch-user",
     });
@@ -972,9 +968,8 @@ describe("processResolver invoker mapping", () => {
 
     const resolverCreate = result.changeSet.resolver.creates[0];
     expect(resolverCreate).toBeDefined();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const proto = (resolverCreate as any).request.pipelineResolver;
-    expect(proto.pipelines[0].invoker).toEqual({
+    const proto = resolverCreate?.request.pipelineResolver;
+    expect(proto?.pipelines?.[0]?.invoker).toEqual({
       namespace: "my-auth",
       machineUserName: "batch-user",
     });
@@ -1009,9 +1004,8 @@ describe("processResolver invoker mapping", () => {
 
     const resolverCreate = result.changeSet.resolver.creates[0];
     expect(resolverCreate).toBeDefined();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const proto = (resolverCreate as any).request.pipelineResolver;
-    expect(proto.pipelines[0].invoker).toBeUndefined();
+    const proto = resolverCreate?.request.pipelineResolver;
+    expect(proto?.pipelines?.[0]?.invoker).toBeUndefined();
   });
 });
 

@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { assertType, describe, expect, expectTypeOf, test } from "vitest";
 import { t } from "#/configure/types/index";
 import { Temporal } from "../../../runtime/temporal";
 import { createResolver } from "../resolver";
@@ -141,10 +140,12 @@ describe("scheduleTrigger", () => {
   });
 
   test("can not specify invalid cron", () => {
-    scheduleTrigger({
-      // @ts-expect-error invalid cron
-      cron: "* * * *",
-    });
+    assertType(
+      scheduleTrigger({
+        // @ts-expect-error invalid cron
+        cron: "* * * *",
+      }),
+    );
   });
 
   test("can specify timezone", () => {
@@ -156,11 +157,13 @@ describe("scheduleTrigger", () => {
   });
 
   test("can not specify invalid timezone", () => {
-    scheduleTrigger({
-      cron: "* * * * *",
-      // @ts-expect-error invalid timezone
-      timezone: "Invalid/Timezone",
-    });
+    assertType(
+      scheduleTrigger({
+        cron: "* * * * *",
+        // @ts-expect-error invalid timezone
+        timezone: "Invalid/Timezone",
+      }),
+    );
   });
 });
 
@@ -410,25 +413,31 @@ describe("webhookTrigger response", () => {
   });
 
   test("response body cannot return non-JSON value", () => {
-    incomingWebhookTrigger({
-      // @ts-expect-error Date is not JsonValue
-      response: () => new Date(),
-    });
+    assertType(
+      incomingWebhookTrigger({
+        // @ts-expect-error Date is not JsonValue
+        response: () => new Date(),
+      }),
+    );
 
-    incomingWebhookTrigger({
-      response: {
-        // @ts-expect-error undefined is not JsonValue
-        body: () => undefined,
-      },
-    });
+    assertType(
+      incomingWebhookTrigger({
+        response: {
+          // @ts-expect-error undefined is not JsonValue
+          body: () => undefined,
+        },
+      }),
+    );
   });
 });
 
 describe("recordCreatedTrigger", () => {
   test("can omit condition", () => {
-    recordCreatedTrigger({
-      type: createUserType(),
-    });
+    assertType(
+      recordCreatedTrigger({
+        type: createUserType(),
+      }),
+    );
   });
 
   test("can specify condition", () => {
@@ -440,13 +449,15 @@ describe("recordCreatedTrigger", () => {
   });
 
   test("can not return invalid type from condition", () => {
-    recordCreatedTrigger({
-      type: createUserType(),
-      // @ts-expect-error invalid return type
-      condition: () => {
-        return "invalid";
-      },
-    });
+    assertType(
+      recordCreatedTrigger({
+        type: createUserType(),
+        // @ts-expect-error invalid return type
+        condition: () => {
+          return "invalid";
+        },
+      }),
+    );
   });
 
   test("function args include event args", () => {
@@ -517,9 +528,11 @@ describe("recordCreatedTrigger", () => {
 
 describe("recordUpdatedTrigger", () => {
   test("can omit condition", () => {
-    recordUpdatedTrigger({
-      type: createUserType(),
-    });
+    assertType(
+      recordUpdatedTrigger({
+        type: createUserType(),
+      }),
+    );
   });
 
   test("can specify condition", () => {
@@ -531,13 +544,15 @@ describe("recordUpdatedTrigger", () => {
   });
 
   test("can not return invalid type from condition", () => {
-    recordUpdatedTrigger({
-      type: createUserType(),
-      // @ts-expect-error invalid return type
-      condition: () => {
-        return "invalid";
-      },
-    });
+    assertType(
+      recordUpdatedTrigger({
+        type: createUserType(),
+        // @ts-expect-error invalid return type
+        condition: () => {
+          return "invalid";
+        },
+      }),
+    );
   });
 
   test("function args include and event args", () => {
@@ -604,9 +619,11 @@ describe("recordUpdatedTrigger", () => {
 
 describe("recordDeletedTrigger", () => {
   test("can omit condition", () => {
-    recordDeletedTrigger({
-      type: createUserType(),
-    });
+    assertType(
+      recordDeletedTrigger({
+        type: createUserType(),
+      }),
+    );
   });
 
   test("can specify condition", () => {
@@ -618,13 +635,15 @@ describe("recordDeletedTrigger", () => {
   });
 
   test("can not return invalid type from condition", () => {
-    recordDeletedTrigger({
-      type: createUserType(),
-      // @ts-expect-error invalid return type
-      condition: () => {
-        return "invalid";
-      },
-    });
+    assertType(
+      recordDeletedTrigger({
+        type: createUserType(),
+        // @ts-expect-error invalid return type
+        condition: () => {
+          return "invalid";
+        },
+      }),
+    );
   });
 
   test("function args include event args", () => {
@@ -692,9 +711,11 @@ describe("recordDeletedTrigger", () => {
 
 describe("resolverExecutedTrigger", () => {
   test("can omit condition", () => {
-    resolverExecutedTrigger({
-      resolver: createBoolResolver(),
-    });
+    assertType(
+      resolverExecutedTrigger({
+        resolver: createBoolResolver(),
+      }),
+    );
   });
 
   test("can specify condition", () => {
@@ -706,13 +727,15 @@ describe("resolverExecutedTrigger", () => {
   });
 
   test("can not return invalid type from condition", () => {
-    resolverExecutedTrigger({
-      resolver: createBoolResolver(),
-      // @ts-expect-error invalid return type
-      condition: () => {
-        return "invalid";
-      },
-    });
+    assertType(
+      resolverExecutedTrigger({
+        resolver: createBoolResolver(),
+        // @ts-expect-error invalid return type
+        condition: () => {
+          return "invalid";
+        },
+      }),
+    );
   });
 
   test("function args include client and event args with success tag", () => {
@@ -1147,16 +1170,18 @@ describe("recordTrigger (multi-event)", () => {
   });
 
   test("condition args are union type", () => {
-    recordTrigger({
-      type: createUserType(),
-      events: ["created", "deleted"],
-      condition: (args) => {
-        if (args.event === "created") {
-          return args.newRecord.age >= 18;
-        }
-        return true;
-      },
-    });
+    assertType(
+      recordTrigger({
+        type: createUserType(),
+        events: ["created", "deleted"],
+        condition: (args) => {
+          if (args.event === "created") {
+            return args.newRecord.age >= 18;
+          }
+          return true;
+        },
+      }),
+    );
   });
 
   test("all three events produce full union", () => {
@@ -1207,7 +1232,7 @@ describe("idpUserTrigger (multi-event)", () => {
 
   test("external: true without an idp name is a type error", () => {
     // @ts-expect-error idp is required when external is true
-    idpUserTrigger({ events: ["created"], external: true });
+    assertType(idpUserTrigger({ events: ["created"], external: true }));
   });
 
   test("args have kind discriminant", () => {
@@ -1269,41 +1294,47 @@ describe("authAccessTokenTrigger (multi-event)", () => {
 
 describe("functionTarget", () => {
   test("can return void from fn", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "function",
-        body: () => {
-          return;
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger(),
+        operation: {
+          kind: "function",
+          body: () => {
+            return;
+          },
         },
-      },
-    });
+      }),
+    );
 
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "function",
-        body: async () => {
-          return;
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger(),
+        operation: {
+          kind: "function",
+          body: async () => {
+            return;
+          },
         },
-      },
-    });
+      }),
+    );
   });
 
   test("can not return invalid type from fn", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "function",
-        // @ts-expect-error invalid return type
-        body: () => {
-          return "invalid";
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger(),
+        operation: {
+          kind: "function",
+          // @ts-expect-error invalid return type
+          body: () => {
+            return "invalid";
+          },
         },
-      },
-    });
+      }),
+    );
   });
 
   test("can extract body with type", () => {
@@ -1347,19 +1378,21 @@ describe("functionTarget", () => {
 
 describe("gqlTarget", () => {
   test("can specify query as string", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "graphql",
-        appName: "test-app",
-        query: `
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger(),
+        operation: {
+          kind: "graphql",
+          appName: "test-app",
+          query: `
           query TestQuery {
             testField
           }
         `,
-      },
-    });
+        },
+      }),
+    );
   });
 
   test("variables receive args", () => {
@@ -1432,17 +1465,19 @@ describe("webhookTarget", () => {
   });
 
   test("can not return invalid type from url", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "webhook",
-        // @ts-expect-error invalid return type
-        url: () => {
-          return 123;
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger(),
+        operation: {
+          kind: "webhook",
+          // @ts-expect-error invalid return type
+          url: () => {
+            return 123;
+          },
         },
-      },
-    });
+      }),
+    );
   });
 
   test("body receive args", () => {
@@ -1471,33 +1506,37 @@ describe("webhookTarget", () => {
   });
 
   test("can not return invalid type from requestBody", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "webhook",
-        url: () => "https://example.com/webhook",
-        // @ts-expect-error invalid return type
-        requestBody: () => {
-          return 123;
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger(),
+        operation: {
+          kind: "webhook",
+          url: () => "https://example.com/webhook",
+          // @ts-expect-error invalid return type
+          requestBody: () => {
+            return 123;
+          },
         },
-      },
-    });
+      }),
+    );
   });
 
   test("can specify headers", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger(),
-      operation: {
-        kind: "webhook",
-        url: () => "https://example.com/webhook",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: { vault: "my-vault", key: "my-secret" },
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger(),
+        operation: {
+          kind: "webhook",
+          url: () => "https://example.com/webhook",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: { vault: "my-vault", key: "my-secret" },
+          },
         },
-      },
-    });
+      }),
+    );
   });
 
   test("url/requestBody args do not include invoker", () => {
@@ -1545,15 +1584,17 @@ describe("workflowTarget", () => {
   });
 
   test("requires args for workflow with required input", () => {
-    createExecutor({
-      name: "test",
-      trigger: scheduleTrigger({ cron: "0 12 * * *" }),
-      // @ts-expect-error - args is required by the workflow's main job input
-      operation: {
-        kind: "workflow",
-        workflow: testWorkflow,
-      },
-    });
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: scheduleTrigger({ cron: "0 12 * * *" }),
+        // @ts-expect-error - args is required by the workflow's main job input
+        operation: {
+          kind: "workflow",
+          workflow: testWorkflow,
+        },
+      }),
+    );
   });
 
   test("accepts primitive static args", () => {
@@ -1566,15 +1607,17 @@ describe("workflowTarget", () => {
       mainJob: primitiveJob,
     });
 
-    createExecutor({
-      name: "test",
-      trigger: scheduleTrigger({ cron: "0 12 * * *" }),
-      operation: {
-        kind: "workflow",
-        workflow: primitiveWorkflow,
-        args: "hello",
-      },
-    });
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: scheduleTrigger({ cron: "0 12 * * *" }),
+        operation: {
+          kind: "workflow",
+          workflow: primitiveWorkflow,
+          args: "hello",
+        },
+      }),
+    );
   });
 
   test("accepts array static args", () => {
@@ -1587,15 +1630,17 @@ describe("workflowTarget", () => {
       mainJob: arrayJob,
     });
 
-    createExecutor({
-      name: "test",
-      trigger: scheduleTrigger({ cron: "0 12 * * *" }),
-      operation: {
-        kind: "workflow",
-        workflow: arrayWorkflow,
-        args: ["hello"],
-      },
-    });
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: scheduleTrigger({ cron: "0 12 * * *" }),
+        operation: {
+          kind: "workflow",
+          workflow: arrayWorkflow,
+          args: ["hello"],
+        },
+      }),
+    );
   });
 
   test("args function receives trigger args", () => {
@@ -1622,45 +1667,51 @@ describe("workflowTarget", () => {
   });
 
   test("args type must match workflow mainJob input", () => {
-    createExecutor({
-      name: "test",
-      trigger: scheduleTrigger({ cron: "0 12 * * *" }),
-      operation: {
-        kind: "workflow",
-        workflow: testWorkflow,
-        // @ts-expect-error - args doesn't match mainJob input type
-        args: { wrongField: "value" },
-      },
-    });
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: scheduleTrigger({ cron: "0 12 * * *" }),
+        operation: {
+          kind: "workflow",
+          workflow: testWorkflow,
+          // @ts-expect-error - args doesn't match mainJob input type
+          args: { wrongField: "value" },
+        },
+      }),
+    );
   });
 
   test("args function must return workflow mainJob input type", () => {
-    createExecutor({
-      name: "test",
-      trigger: incomingWebhookTrigger<{
-        body: { id: string };
-        headers: Record<string, string>;
-      }>(),
-      operation: {
-        kind: "workflow",
-        workflow: testWorkflow,
-        // @ts-expect-error - function return type doesn't match mainJob input
-        args: (args) => ({ wrongField: args.body.id }),
-      },
-    });
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: incomingWebhookTrigger<{
+          body: { id: string };
+          headers: Record<string, string>;
+        }>(),
+        operation: {
+          kind: "workflow",
+          workflow: testWorkflow,
+          // @ts-expect-error - function return type doesn't match mainJob input
+          args: (args) => ({ wrongField: args.body.id }),
+        },
+      }),
+    );
   });
 
   test("can specify invoker", () => {
-    createExecutor({
-      name: "test",
-      trigger: scheduleTrigger({ cron: "0 12 * * *" }),
-      operation: {
-        kind: "workflow",
-        workflow: testWorkflow,
-        args: { orderId: "test-id" },
-        invoker: "admin",
-      },
-    });
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: scheduleTrigger({ cron: "0 12 * * *" }),
+        operation: {
+          kind: "workflow",
+          workflow: testWorkflow,
+          args: { orderId: "test-id" },
+          invoker: "admin",
+        },
+      }),
+    );
   });
 
   test("can specify an invoker naming its Auth service", () => {
@@ -1692,14 +1743,16 @@ describe("workflowTarget", () => {
       mainJob: noInputJob,
     });
 
-    createExecutor({
-      name: "test",
-      trigger: scheduleTrigger({ cron: "0 12 * * *" }),
-      operation: {
-        kind: "workflow",
-        workflow: noInputWorkflow,
-      },
-    });
+    assertType(
+      createExecutor({
+        name: "test",
+        trigger: scheduleTrigger({ cron: "0 12 * * *" }),
+        operation: {
+          kind: "workflow",
+          workflow: noInputWorkflow,
+        },
+      }),
+    );
   });
 
   test("args function args do not include invoker", () => {
@@ -1727,7 +1780,7 @@ describe("idpUserCreatedTrigger", () => {
 
   test("external: true without an idp name is a type error", () => {
     // @ts-expect-error idp is required when external is true
-    idpUserCreatedTrigger({ external: true });
+    assertType(idpUserCreatedTrigger({ external: true }));
   });
 });
 

@@ -1,7 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { isAbsolute, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { createBlockPlugin, createEnvironmentPlugin } from "./plugin";
+import type { ViteUserConfig } from "vitest/config";
 
 type ImportNode = {
   type: "ImportDeclaration" | "ExportNamedDeclaration" | "ExportAllDeclaration";
@@ -15,6 +15,7 @@ type ImportNode = {
 type TransformWithTestConfig = {
   include?: string[];
   setupFiles?: string | string[];
+  globalSetup?: string | string[];
   root?: string;
 };
 
@@ -29,19 +30,12 @@ function transformWith(
 ) {
   const parseCtx = { parse: () => ({ body }) };
   const root = testConfig.root ?? "/";
-  (plugin.configResolved as any)({ root, test: { ...testConfig, root } });
-  return (plugin.transform as any).call(parseCtx, code, id);
+  plugin.configResolved({ root, test: { ...testConfig, root } });
+  return plugin.transform.call(parseCtx, code, id);
 }
 
 function importNode(specifier: string, end: number, start = 0): ImportNode {
   return { type: "ImportDeclaration", start, end, source: { value: specifier } };
-}
-
-function resolveConfig(
-  plugin: ReturnType<typeof createBlockPlugin>,
-  config: Record<string, unknown>,
-) {
-  (plugin.configResolved as any)(config);
 }
 
 function callTransform(
@@ -51,11 +45,23 @@ function callTransform(
   id: string,
 ) {
   const parseCtx = { parse: () => ({ body }) };
-  return (plugin.transform as any).call(parseCtx, code, id);
+  return plugin.transform.call(parseCtx, code, id);
 }
 
-function applyConfig(plugin: ReturnType<typeof createEnvironmentPlugin>, userConfig: any) {
-  return (plugin.config as any).call({}, userConfig) as Promise<any>;
+type TestEnvConfig = {
+  env?: Partial<Record<string, string>>;
+};
+
+async function applyConfig(
+  plugin: ReturnType<typeof createEnvironmentPlugin>,
+  userConfig: ViteUserConfig,
+): Promise<ViteUserConfig> {
+  return plugin.config(userConfig);
+}
+
+function projectTestOf(userConfig: ViteUserConfig, index: number) {
+  const project = userConfig.test?.projects?.[index];
+  return typeof project === "object" && !(project instanceof Promise) ? project.test : undefined;
 }
 
 // The real loader imports the file; these tests only exercise the wiring.
@@ -76,8 +82,8 @@ describe("createBlockPlugin", () => {
       [importNode("node:crypto", code.length)],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/throw new Error\(/);
-    expect(result.code).not.toContain('"node:crypto"');
+    expect(result?.code).toMatch(/throw new Error\(/);
+    expect(result?.code).not.toContain('"node:crypto"');
   });
 
   test("emitted throw statement is syntactically valid JS even when the message contains quotes", () => {
@@ -95,10 +101,10 @@ describe("createBlockPlugin", () => {
       [importNode("node:crypto", code.length)],
       "/src/file.ts",
     );
-    expect(() => new Function(result.code)).not.toThrow();
+    expect(() => new Function(result!.code)).not.toThrow();
     // The escaped specifier must appear inside the literal so the runtime
     // error message is helpful.
-    expect(result.code).toContain('\\"node:crypto\\"');
+    expect(result?.code).toContain('\\"node:crypto\\"');
   });
 
   test("only replaces the blocked import when mixed with allowed declarations", () => {
@@ -126,9 +132,9 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toContain("export const config = { version: 1 };");
-    expect(result.code).toContain('import { foo } from "@tailor-platform/sdk"');
-    expect(result.code).toMatch(/throw new Error\(/);
+    expect(result?.code).toContain("export const config = { version: 1 };");
+    expect(result?.code).toContain('import { foo } from "@tailor-platform/sdk"');
+    expect(result?.code).toMatch(/throw new Error\(/);
   });
 
   test("preserves multi-line spans of a blocked import declaration", () => {
@@ -143,8 +149,8 @@ describe("createBlockPlugin", () => {
       [importNode("node:crypto", code.length)],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/throw new Error\(/);
-    expect(result.code).not.toContain("randomUUID");
+    expect(result?.code).toMatch(/throw new Error\(/);
+    expect(result?.code).not.toContain("randomUUID");
   });
 
   test("rewrites named re-exports to per-binding stub exports", () => {
@@ -167,9 +173,9 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/export const foo = \(\(\) => \{ throw new Error\(/);
-    expect(result.code).toMatch(/export const baz = \(\(\) => \{ throw new Error\(/);
-    expect(result.code).not.toContain("bar");
+    expect(result?.code).toMatch(/export const foo = \(\(\) => \{ throw new Error\(/);
+    expect(result?.code).toMatch(/export const baz = \(\(\) => \{ throw new Error\(/);
+    expect(result?.code).not.toContain("bar");
   });
 
   test("rewrites default re-export to a default-stub export", () => {
@@ -189,7 +195,7 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/export default \(\(\) => \{ throw new Error\(/);
+    expect(result?.code).toMatch(/export default \(\(\) => \{ throw new Error\(/);
   });
 
   test("falls back to plain throw when a re-export name is a reserved word (e.g. `as delete`)", () => {
@@ -214,9 +220,9 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/^throw new Error\(/);
+    expect(result?.code).toMatch(/^throw new Error\(/);
     // The whole replacement must parse as a top-level statement.
-    expect(() => new Function(result.code)).not.toThrow();
+    expect(() => new Function(result!.code)).not.toThrow();
   });
 
   test("falls back to plain throw when ANY re-export name in a group is a reserved word", () => {
@@ -242,9 +248,9 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/^throw new Error\(/);
-    expect(result.code).not.toContain("export const foo");
-    expect(() => new Function(result.code)).not.toThrow();
+    expect(result?.code).toMatch(/^throw new Error\(/);
+    expect(result?.code).not.toContain("export const foo");
+    expect(() => new Function(result!.code)).not.toThrow();
   });
 
   test("falls back to plain throw for `export * as <reserved>` re-exports", () => {
@@ -264,8 +270,8 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/^throw new Error\(/);
-    expect(() => new Function(result.code)).not.toThrow();
+    expect(result?.code).toMatch(/^throw new Error\(/);
+    expect(() => new Function(result!.code)).not.toThrow();
   });
 
   test("rewrites namespaced re-export `export * as ns` to a stub export", () => {
@@ -285,7 +291,7 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/export const crypto = \(\(\) => \{ throw new Error\(/);
+    expect(result?.code).toMatch(/export const crypto = \(\(\) => \{ throw new Error\(/);
   });
 
   test("falls back to throw for bare `export *` re-exports (no enumerable bindings)", () => {
@@ -305,7 +311,7 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/^throw new Error\(/);
+    expect(result?.code).toMatch(/^throw new Error\(/);
   });
 
   test("handles bare imports of blocked modules", () => {
@@ -317,7 +323,7 @@ describe("createBlockPlugin", () => {
       [importNode("node:crypto", code.length)],
       "/src/file.ts",
     );
-    expect(result.code).toMatch(/throw new Error\(/);
+    expect(result?.code).toMatch(/throw new Error\(/);
   });
 
   test("replaces the correct span when multiple imports share a line", () => {
@@ -335,8 +341,8 @@ describe("createBlockPlugin", () => {
       ],
       "/src/file.ts",
     );
-    expect(result.code).toContain('import { a } from "@x"');
-    expect(result.code).toMatch(/throw new Error\(/);
+    expect(result?.code).toContain('import { a } from "@x"');
+    expect(result?.code).toMatch(/throw new Error\(/);
   });
 
   test("does not transform when no blocked imports are present", () => {
@@ -406,7 +412,7 @@ describe("createBlockPlugin", () => {
     const projectGlobal = "/abs/path/project/global-setup.ts";
     const code = `import { pathToFileURL } from "node:url";\nexport const x = pathToFileURL("/x").href;`;
     const node = importNode("node:url", 41);
-    resolveConfig(plugin, {
+    plugin.configResolved({
       root: "/",
       test: {
         include: [],
@@ -424,7 +430,7 @@ describe("createBlockPlugin", () => {
     const plugin = createBlockPlugin();
     const code = `import { pathToFileURL } from "node:url";\nexport const x = pathToFileURL("/x").href;`;
     const node = importNode("node:url", 41);
-    resolveConfig(plugin, {
+    plugin.configResolved({
       root: "/top-root",
       test: {
         include: [],
@@ -450,8 +456,7 @@ describe("createBlockPlugin", () => {
     const stringPath = "/abs/path/global-setup.ts";
     const stringResult = transformWith(stringForm, code, [node], stringPath, {
       include: [],
-      // Cast: `transformWith` only types known fields, but plugin reads globalSetup.
-      ...({ globalSetup: stringPath } as any),
+      globalSetup: stringPath,
     });
     expect(stringResult).toBeUndefined();
 
@@ -459,7 +464,7 @@ describe("createBlockPlugin", () => {
     const arrayPath = "/abs/path/global-setup-2.ts";
     const arrayResult = transformWith(arrayForm, code, [node], arrayPath, {
       include: [],
-      ...({ globalSetup: [arrayPath] } as any),
+      globalSetup: [arrayPath],
     });
     expect(arrayResult).toBeUndefined();
   });
@@ -472,7 +477,7 @@ describe("createBlockPlugin", () => {
     const plugin = createBlockPlugin();
     const code = `import { randomUUID } from "node:crypto";`;
     const node = importNode("node:crypto", code.length);
-    resolveConfig(plugin, {
+    plugin.configResolved({
       root: "/top-root",
       test: {
         // Top-level patterns intentionally do NOT cover the project file.
@@ -500,7 +505,7 @@ describe("createBlockPlugin", () => {
     const setupPath = "/abs/path/setup.ts";
     const code = `import { pathToFileURL } from "node:url";\nexport const x = pathToFileURL("/x").href;`;
     const node = importNode("node:url", 41);
-    resolveConfig(plugin, { root: "/", test: { include: [], setupFiles: [setupPath] } });
+    plugin.configResolved({ root: "/", test: { include: [], setupFiles: [setupPath] } });
     for (const suffix of ["?import", "?direct", "?raw", "?v=abc123", "#frag"]) {
       expect(callTransform(plugin, code, [node], setupPath + suffix)).toBeUndefined();
     }
@@ -513,9 +518,9 @@ describe("createEnvironmentPlugin", () => {
   // The plugin seeds the config path through Vitest's `test.env` (per project
   // and at the root) rather than `process.env`, so each project's worker gets
   // its own value instead of the last one resolved winning for the whole run.
-  const configEnvOf = (test: any): string | undefined => test?.env?.[ENV_VAR];
-  const projectConfigEnv = (userConfig: any, index: number): string | undefined =>
-    configEnvOf(userConfig.test.projects[index]?.test);
+  const configEnvOf = (test: TestEnvConfig | undefined): string | undefined => test?.env?.[ENV_VAR];
+  const projectConfigEnv = (userConfig: ViteUserConfig, index: number): string | undefined =>
+    configEnvOf(projectTestOf(userConfig, index));
 
   test("rewrites top-level `environment: 'tailor-runtime'` to an absolute file path", async () => {
     const plugin = createEnvironmentPlugin();
@@ -523,8 +528,8 @@ describe("createEnvironmentPlugin", () => {
     const merged = await applyConfig(plugin, userConfig);
 
     expect(userConfig.test.environment).toMatch(/environment\.mjs$/);
-    expect(merged.test.setupFiles).toHaveLength(1);
-    expect(merged.test.setupFiles[0]).toMatch(/setup\.mjs$/);
+    expect(merged.test?.setupFiles).toHaveLength(1);
+    expect(merged.test?.setupFiles?.[0]).toMatch(/setup\.mjs$/);
   });
 
   test("rewrites per-project `environment: 'tailor-runtime'` to an absolute file path", async () => {
@@ -626,7 +631,7 @@ describe("createEnvironmentPlugin", () => {
     // its own Vite server. Each pass writes only into the config object it is
     // handed, so the "e2e" pass cannot reach the seed "unit" already carries.
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
-    const firstPass: any = {
+    const firstPass: ViteUserConfig = {
       root: "/proj",
       test: {
         projects: [
@@ -649,26 +654,23 @@ describe("createEnvironmentPlugin", () => {
     // their own Vite server: `projects` is stripped and `environment` is the
     // absolute path from the first pass.
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
-    const firstPass: any = {
+    const firstPass: ViteUserConfig = {
       root: "/proj",
       test: { projects: [{ test: { environment: "tailor-runtime", name: "unit" } }] },
     };
     await applyConfig(plugin, firstPass);
-    const project = firstPass.test.projects[0]!.test as {
-      environment: string;
-      setupFiles?: string[];
-    };
+    const project = projectTestOf(firstPass, 0);
     expect(projectConfigEnv(firstPass, 0)).toBe(resolve("/proj", "tailor.config.ts"));
 
-    const secondPass: any = {
+    const secondPass: ViteUserConfig = {
       root: "/proj",
-      test: { environment: project.environment, setupFiles: project.setupFiles },
+      test: { environment: project?.environment, setupFiles: project?.setupFiles },
     };
     const merged = await applyConfig(plugin, secondPass);
 
     expect(configEnvOf(secondPass.test)).toBe(resolve("/proj", "tailor.config.ts"));
     expect(merged.test?.setupFiles ?? []).toEqual([]);
-    expect(secondPass.test.setupFiles).toEqual([expect.stringMatching(/setup\.mjs$/)]);
+    expect(secondPass.test?.setupFiles).toEqual([expect.stringMatching(/setup\.mjs$/)]);
   });
 
   test("leaves non-tailor environments untouched", async () => {
@@ -681,7 +683,7 @@ describe("createEnvironmentPlugin", () => {
 
   test("propagates options.config to the root test env", async () => {
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
-    const userConfig: any = { test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = { test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
     expect(configEnvOf(userConfig.test)).toMatch(/tailor\.config\.ts$/);
@@ -710,7 +712,10 @@ describe("createEnvironmentPlugin", () => {
     // the env var points at a file in the wrong directory.
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
     const customRoot = "/abs/custom/project-root";
-    const userConfig: any = { root: customRoot, test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = {
+      root: customRoot,
+      test: { environment: "tailor-runtime" },
+    };
     await applyConfig(plugin, userConfig);
 
     expect(configEnvOf(userConfig.test)).toBe(`${customRoot}/tailor.config.ts`);
@@ -723,7 +728,7 @@ describe("createEnvironmentPlugin", () => {
       { config: "/abs/elsewhere/tailor.config.ts" },
       legacyLoader,
     );
-    const userConfig: any = {
+    const userConfig: ViteUserConfig = {
       root: "/abs/custom/project-root",
       test: { environment: "tailor-runtime" },
     };
@@ -734,7 +739,7 @@ describe("createEnvironmentPlugin", () => {
 
   test("does not set the env var when options.config is omitted", async () => {
     const plugin = createEnvironmentPlugin();
-    const userConfig: any = { test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = { test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
     expect(configEnvOf(userConfig.test)).toBeUndefined();
@@ -744,7 +749,7 @@ describe("createEnvironmentPlugin", () => {
     // Setting an empty value rather than omitting the key: a stale value
     // inherited from an outer config must be overridden, not left standing.
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
-    const userConfig: any = { test: { environment: "node" } };
+    const userConfig: ViteUserConfig = { test: { environment: "node" } };
     await applyConfig(plugin, userConfig);
 
     expect(configEnvOf(userConfig.test)).toBe("");
@@ -752,12 +757,12 @@ describe("createEnvironmentPlugin", () => {
 
   test("preserves a user-provided test.env alongside the config path", async () => {
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
-    const userConfig: any = {
+    const userConfig: ViteUserConfig = {
       test: { environment: "tailor-runtime", env: { MY_FLAG: "1" } },
     };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.env.MY_FLAG).toBe("1");
+    expect(userConfig.test?.env?.MY_FLAG).toBe("1");
     expect(configEnvOf(userConfig.test)).toMatch(/tailor\.config\.ts$/);
   });
 
@@ -765,7 +770,7 @@ describe("createEnvironmentPlugin", () => {
     // The config path is a per-project value: two projects with distinct
     // roots must each resolve their own config, not share one global slot.
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
-    const userConfig: any = {
+    const userConfig: ViteUserConfig = {
       test: {
         projects: [
           { test: { environment: "tailor-runtime", name: "a", root: "/abs/app-a" } },
@@ -781,7 +786,7 @@ describe("createEnvironmentPlugin", () => {
 
   test("blanks the env var on projects that select another environment", async () => {
     const plugin = createEnvironmentPlugin({ config: "./tailor.config.ts" }, legacyLoader);
-    const userConfig: any = {
+    const userConfig: ViteUserConfig = {
       test: {
         projects: [
           { test: { environment: "node", name: "e2e" } },
@@ -802,10 +807,10 @@ describe("createEnvironmentPlugin", () => {
       decimalDefault: "legacy" as const,
       kyselyDecimal: false,
     }));
-    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = { root: "/proj", test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
+    expect(userConfig.test?.env?.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
   });
 
   test("passes the decimal default the host read from the config to the root test env", async () => {
@@ -815,10 +820,10 @@ describe("createEnvironmentPlugin", () => {
       kyselyTemporal: false,
       kyselyDecimal: false,
     }));
-    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = { root: "/proj", test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.env.__TAILOR_RUNTIME_DECIMAL_DEFAULT).toBe("decimal");
+    expect(userConfig.test?.env?.__TAILOR_RUNTIME_DECIMAL_DEFAULT).toBe("decimal");
   });
 
   test("seeds the date and decimal gates so a user setup file sees the defaults", async () => {
@@ -828,11 +833,11 @@ describe("createEnvironmentPlugin", () => {
       kyselyTemporal: false,
       kyselyDecimal: false,
     }));
-    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = { root: "/proj", test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("temporal");
-    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("decimal");
+    expect(userConfig.test?.env?.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("temporal");
+    expect(userConfig.test?.env?.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("decimal");
   });
 
   test("seeds empty gates for a config that leaves the defaults unset", async () => {
@@ -842,11 +847,11 @@ describe("createEnvironmentPlugin", () => {
       kyselyTemporal: false,
       kyselyDecimal: false,
     }));
-    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = { root: "/proj", test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("");
-    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("");
+    expect(userConfig.test?.env?.__TAILOR_PLATFORM_BUNDLE_DATE_DEFAULT).toBe("");
+    expect(userConfig.test?.env?.__TAILOR_PLATFORM_BUNDLE_DECIMAL_DEFAULT).toBe("");
   });
 
   test("reads each project's config once and seeds its own date default", async () => {
@@ -860,7 +865,7 @@ describe("createEnvironmentPlugin", () => {
         kyselyDecimal: false,
       };
     });
-    const userConfig: any = {
+    const userConfig: ViteUserConfig = {
       root: "/proj",
       test: {
         projects: [
@@ -873,10 +878,10 @@ describe("createEnvironmentPlugin", () => {
     };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.projects[0].test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
-    expect(userConfig.test.projects[1].test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("legacy");
-    expect(userConfig.test.projects[2].test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
-    expect(userConfig.test.projects[3].test.env.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("");
+    expect(projectTestOf(userConfig, 0)?.env?.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
+    expect(projectTestOf(userConfig, 1)?.env?.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("legacy");
+    expect(projectTestOf(userConfig, 2)?.env?.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("temporal");
+    expect(projectTestOf(userConfig, 3)?.env?.__TAILOR_RUNTIME_DATE_DEFAULT).toBe("");
     expect(seen).toEqual([
       resolve("/proj/temporal", "tailor.config.ts"),
       resolve("/proj/legacy", "tailor.config.ts"),
@@ -890,11 +895,11 @@ describe("createEnvironmentPlugin", () => {
       decimalDefault: "legacy" as const,
       kyselyDecimal: true,
     }));
-    const userConfig: any = { root: "/proj", test: { environment: "tailor-runtime" } };
+    const userConfig: ViteUserConfig = { root: "/proj", test: { environment: "tailor-runtime" } };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe("true");
-    expect(userConfig.test.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_DECIMAL).toBe("true");
+    expect(userConfig.test?.env?.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe("true");
+    expect(userConfig.test?.env?.__TAILOR_PLATFORM_BUNDLE_KYSELY_DECIMAL).toBe("true");
   });
 
   test("seeds each project's own kysely temporal and blanks it on projects that select another environment", async () => {
@@ -904,7 +909,7 @@ describe("createEnvironmentPlugin", () => {
       decimalDefault: "legacy" as const,
       kyselyDecimal: false,
     }));
-    const userConfig: any = {
+    const userConfig: ViteUserConfig = {
       root: "/proj",
       test: {
         projects: [
@@ -916,13 +921,13 @@ describe("createEnvironmentPlugin", () => {
     };
     await applyConfig(plugin, userConfig);
 
-    expect(userConfig.test.projects[0].test.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe(
+    expect(projectTestOf(userConfig, 0)?.env?.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe(
       "true",
     );
-    expect(userConfig.test.projects[1].test.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe(
+    expect(projectTestOf(userConfig, 1)?.env?.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe(
       "false",
     );
-    expect(userConfig.test.projects[2].test.env.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe("");
+    expect(projectTestOf(userConfig, 2)?.env?.__TAILOR_PLATFORM_BUNDLE_KYSELY_TEMPORAL).toBe("");
   });
 
   test("fails the config phase when the config cannot be read", async () => {

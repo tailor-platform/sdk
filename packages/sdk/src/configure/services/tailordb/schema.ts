@@ -637,7 +637,7 @@ export interface TailorDBType<
   // oxlint-disable-next-line no-explicit-any
   Defined extends DefinedDBTypeMetadata = any,
   FileKeys extends string = never,
-> extends TailorDBTypeBase<Fields, User> {
+> extends TailorDBTypeBase<Fields> {
   _description?: string;
 
   /**
@@ -991,10 +991,8 @@ function createTailorDBFieldRuntime<
       return cloneWith({ vector: true });
     },
 
-    // oxlint-disable-next-line no-explicit-any
-    default(value: any) {
-      // oxlint-disable-next-line no-explicit-any
-      return cloneWith({ default: value }) as any;
+    default(value: unknown) {
+      return cloneWith({ default: value });
     },
 
     hooks(hooks: Hook<FieldValue>) {
@@ -1223,8 +1221,7 @@ function object<
  * @returns A new TailorDBType
  */
 function createTailorDBType<
-  // oxlint-disable-next-line no-explicit-any
-  const Fields extends Record<string, TailorAnyDBField> = any,
+  const Fields extends Record<string, TailorAnyDBField>,
   User extends object = InferredAttributes,
 >(
   name: string,
@@ -1237,10 +1234,8 @@ function createTailorDBType<
   const _permissions: RawPermissions = {};
   let _files: Record<string, string> = {};
   const _plugins: PluginAttachment[] = [];
-  // oxlint-disable-next-line typescript/no-unsafe-function-type
-  let _typeHook: { create?: Function; update?: Function } | undefined;
-  // oxlint-disable-next-line typescript/no-unsafe-function-type
-  let _typeValidate: Function | undefined;
+  let _typeHook: TypeHook<Fields> | undefined;
+  let _typeValidate: TypeValidateFn<Fields> | undefined;
   let _replication: TailorDBTypeReplicationInput[] | undefined;
   const _definedMethods = new Set<keyof DefinedDBTypeMetadata>();
   if (options.description !== undefined) {
@@ -1275,6 +1270,36 @@ function createTailorDBType<
       throw new Error(`The name and the plural form must be different. name=${name}`);
     }
     _settings.pluralForm = options.pluralForm;
+  }
+
+  function pickFields<K extends keyof Fields>(keys: K[]): Pick<Fields, K>;
+  function pickFields<K extends keyof Fields, const Opt extends FieldOptions>(
+    keys: K[],
+    options: Opt & DBFieldsCloneOptionsGuard<Fields, K, Opt>,
+  ): {
+    [P in K]: Fields[P] extends TailorDBField<infer D, infer O>
+      ? TailorDBField<WithDBFieldCloneOptions<D, Opt>, DBFieldCloneOutput<O, Opt>>
+      : never;
+  };
+  function pickFields(
+    this: { fields: Record<string, TailorAnyDBField> },
+    keys: string[],
+    options?: FieldOptions,
+  ): Record<string, TailorAnyDBField> {
+    const result: Record<string, TailorAnyDBField> = {};
+    for (const key of keys) {
+      const field = this.fields[key];
+      if (!field) {
+        // A plugin-injected field is only added to `fields` after `tailor
+        // generate` runs — see the "Injecting fields into the attached
+        // table's type" section of the plugin docs.
+        throw new Error(
+          `pickFields(): field "${key}" does not exist on this table yet. If it comes from a plugin's .plugin() call, it is only added to the table after \`tailor generate\` runs.`,
+        );
+      }
+      result[key] = options ? field.clone(options) : field;
+    }
+    return result;
   }
 
   const dbType: TailorDBType<Fields, User, DefinedDBTypeMetadata> = {
@@ -1399,27 +1424,7 @@ function createTailorDBType<
       });
     },
 
-    pickFields<K extends keyof Fields, const Opt extends FieldOptions>(keys: K[], options?: Opt) {
-      const result = {} as Record<K, TailorAnyDBField>;
-      for (const key of keys) {
-        const field = this.fields[key] as TailorAnyDBField | undefined;
-        if (!field) {
-          // A plugin-injected field is only added to `fields` after `tailor
-          // generate` runs — see the "Injecting fields into the attached
-          // table's type" section of the plugin docs.
-          throw new Error(
-            `pickFields(): field "${String(key)}" does not exist on this table yet. If it comes from a plugin's .plugin() call, it is only added to the table after \`tailor generate\` runs.`,
-          );
-        }
-        if (options) {
-          result[key] = field.clone(options);
-        } else {
-          result[key] = field;
-        }
-      }
-      // oxlint-disable-next-line no-explicit-any
-      return result as any;
-    },
+    pickFields,
 
     omitFields<K extends keyof Fields>(keys: K[]): Omit<Fields, K> {
       const keysSet = new Set(keys);

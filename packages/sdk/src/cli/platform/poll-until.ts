@@ -20,8 +20,6 @@ export interface PollUntilParams<T> {
  */
 export async function pollUntil<T>(params: PollUntilParams<T>): Promise<T> {
   const { pollInterval, deadline } = params;
-  // loop exits when a read settles, the deadline passes, or a read fails for good
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
     let signal: AbortSignal | undefined;
     try {

@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, expectTypeOf, test } from "vitest";
+import { assertType, describe, expectTypeOf, test } from "vitest";
 import type { PermissionCondition } from "./permission";
 
 describe("tailordb permission types", () => {
@@ -12,100 +11,74 @@ describe("tailordb permission types", () => {
   describe("record level", () => {
     test("literal values - string and boolean", () => {
       // String literals
-      const _strOk = ["string", "=", "string"] satisfies PermissionCondition;
-      const _strArrOk = ["string", "in", ["string"]] satisfies PermissionCondition;
+      assertType<PermissionCondition>(["string", "=", "string"]);
+      assertType<PermissionCondition>(["string", "in", ["string"]]);
       // @ts-expect-error Type mismatch: string vs boolean
-      const _strErr = ["string", "=", true] satisfies PermissionCondition;
+      assertType<PermissionCondition>(["string", "=", true]);
       // @ts-expect-error Type mismatch: string vs boolean[]
-      const _strArrErr = ["string", "in", [true]] satisfies PermissionCondition;
+      assertType<PermissionCondition>(["string", "in", [true]]);
 
       // Boolean literals
-      const _boolOk = [true, "=", false] satisfies PermissionCondition;
-      const _boolArrOk = [true, "in", [true]] satisfies PermissionCondition;
+      assertType<PermissionCondition>([true, "=", false]);
+      assertType<PermissionCondition>([true, "in", [true]]);
       // @ts-expect-error Type mismatch: boolean vs string
-      const _boolErr = [true, "=", "string"] satisfies PermissionCondition;
+      assertType<PermissionCondition>([true, "=", "string"]);
       // @ts-expect-error Type mismatch: boolean vs string[]
-      const _boolArrErr = [true, "in", ["string"]] satisfies PermissionCondition;
+      assertType<PermissionCondition>([true, "in", ["string"]]);
     });
 
     test("user operand - string field", () => {
-      const _ok = [{ user: "id" }, "=", "u_123"] satisfies PermissionCondition<"record", User>;
-      const _okReverse = ["u_123", "=", { user: "id" }] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>([{ user: "id" }, "=", "u_123"]);
+      assertType<PermissionCondition<"record", User>>(["u_123", "=", { user: "id" }]);
       // @ts-expect-error Type mismatch: string field vs boolean value
-      const _err = [{ user: "id" }, "=", true] satisfies PermissionCondition<"record", User>;
+      assertType<PermissionCondition<"record", User>>([{ user: "id" }, "=", true]);
     });
 
     test("user operand - boolean field", () => {
-      const _ok = [{ user: "isAdmin" }, "=", true] satisfies PermissionCondition<"record", User>;
-      const _okReverse = [false, "=", { user: "isAdmin" }] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>([{ user: "isAdmin" }, "=", true]);
+      assertType<PermissionCondition<"record", User>>([false, "=", { user: "isAdmin" }]);
       // @ts-expect-error Type mismatch: boolean field vs string value
-      const _err = [{ user: "isAdmin" }, "=", "string"] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>([{ user: "isAdmin" }, "=", "string"]);
     });
 
     test("user operand - array field", () => {
-      const _ok = ["MANAGER", "in", { user: "roles" }] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>(["MANAGER", "in", { user: "roles" }]);
       // @ts-expect-error Type mismatch: string[] field vs string field
-      const _err = ["MANAGER", "in", { user: "id" }] satisfies PermissionCondition<"record", User>;
+      assertType<PermissionCondition<"record", User>>(["MANAGER", "in", { user: "id" }]);
     });
   });
 
   describe("hasAny operator", () => {
     test("string array operands", () => {
-      const _arrOk = [["a", "b"], "hasAny", ["c", "d"]] satisfies PermissionCondition;
-      const _notHasAnyOk = [["a"], "not hasAny", ["b"]] satisfies PermissionCondition;
+      assertType<PermissionCondition>([["a", "b"], "hasAny", ["c", "d"]]);
+      assertType<PermissionCondition>([["a"], "not hasAny", ["b"]]);
       // @ts-expect-error Type mismatch: scalar string vs string[] expected
-      const _scalarErr = ["a", "hasAny", ["b"]] satisfies PermissionCondition;
+      assertType<PermissionCondition>(["a", "hasAny", ["b"]]);
       // @ts-expect-error Type mismatch: scalar string vs string[] expected
-      const _scalarErr2 = [["a"], "hasAny", "b"] satisfies PermissionCondition;
+      assertType<PermissionCondition>([["a"], "hasAny", "b"]);
     });
 
     test("user string array operand", () => {
-      const _ok = [{ user: "roles" }, "hasAny", ["admin", "manager"]] satisfies PermissionCondition<
-        "record",
-        User
-      >;
-      const _okReverse = [["admin"], "hasAny", { user: "roles" }] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>([
+        { user: "roles" },
+        "hasAny",
+        ["admin", "manager"],
+      ]);
+      assertType<PermissionCondition<"record", User>>([["admin"], "hasAny", { user: "roles" }]);
       // @ts-expect-error Type mismatch: string field vs string[] expected
-      const _err = [{ user: "id" }, "hasAny", ["admin"]] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>([{ user: "id" }, "hasAny", ["admin"]]);
       // @ts-expect-error Type mismatch: string field vs string[] expected
-      const _errReverse = [["admin"], "hasAny", { user: "id" }] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>([["admin"], "hasAny", { user: "id" }]);
     });
   });
 
   describe("common pitfalls", () => {
     test("array field must be on RHS, not LHS when using 'in' operator", () => {
-      const _ok = ["MANAGER", "in", { user: "roles" }] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>(["MANAGER", "in", { user: "roles" }]);
 
       // Common mistake: array field on LHS (this was an actual bug)
       // @ts-expect-error Array field must be on RHS, not LHS
-      const _err = [{ user: "roles" }, "in", "MANAGER"] satisfies PermissionCondition<
-        "record",
-        User
-      >;
+      assertType<PermissionCondition<"record", User>>([{ user: "roles" }, "in", "MANAGER"]);
     });
   });
 });
@@ -119,22 +92,10 @@ describe("tailordb permission types with optional user attribute fields", () => 
   };
 
   test("user operand accepts keys derived from optional fields", () => {
-    const _str = [{ user: "role" }, "=", "ADMIN"] satisfies PermissionCondition<
-      "record",
-      OptionalUser
-    >;
-    const _bool = [{ user: "isAdmin" }, "=", true] satisfies PermissionCondition<
-      "record",
-      OptionalUser
-    >;
-    const _strArr = ["a", "in", { user: "permissions" }] satisfies PermissionCondition<
-      "record",
-      OptionalUser
-    >;
-    const _boolArr = [true, "in", { user: "flags" }] satisfies PermissionCondition<
-      "record",
-      OptionalUser
-    >;
+    assertType<PermissionCondition<"record", OptionalUser>>([{ user: "role" }, "=", "ADMIN"]);
+    assertType<PermissionCondition<"record", OptionalUser>>([{ user: "isAdmin" }, "=", true]);
+    assertType<PermissionCondition<"record", OptionalUser>>(["a", "in", { user: "permissions" }]);
+    assertType<PermissionCondition<"record", OptionalUser>>([true, "in", { user: "flags" }]);
   });
 
   test("does not leak undefined into user operand keys", () => {

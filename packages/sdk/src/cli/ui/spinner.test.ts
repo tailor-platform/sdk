@@ -1,5 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, test, expect, vi, aroundEach } from "vitest";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { logger, resetSecretRegistry } from "./logger";
 import { Spinner } from "./spinner";
 
@@ -62,7 +62,7 @@ describe("Spinner", () => {
       // Cursor hide ANSI present
       expect(stream.output).toContain("\x1B[?25l");
       // Visible content includes the text
-      expect(stripAnsi(stream.output)).toContain("loading");
+      expect(stripVTControlCharacters(stream.output)).toContain("loading");
     });
 
     test("text setter updates rendered content on next frame", () => {
@@ -73,15 +73,15 @@ describe("Spinner", () => {
       });
       spinner.text = "second";
       vi.advanceTimersByTime(200);
-      expect(stripAnsi(stream.output)).toContain("second");
-      expect(stripAnsi(stream.output)).not.toContain("first");
+      expect(stripVTControlCharacters(stream.output)).toContain("second");
+      expect(stripVTControlCharacters(stream.output)).not.toContain("first");
       spinner.stop();
     });
 
     test("succeed prints persistent line with check symbol and restores cursor", () => {
       const { stream, spinner } = createStartedSpinner({ isTTY: true, columns: 80 });
       spinner.succeed("done");
-      const plain = stripAnsi(stream.output);
+      const plain = stripVTControlCharacters(stream.output);
       expect(plain).toContain("✓ done");
       expect(plain).toMatch(/\n$/);
       expect(stream.output).toContain("\x1B[?25h");
@@ -90,13 +90,13 @@ describe("Spinner", () => {
     test("fail prints persistent line with cross symbol", () => {
       const { stream, spinner } = createStartedSpinner({ isTTY: true, columns: 80 });
       spinner.fail("oops");
-      expect(stripAnsi(stream.output)).toContain("✖ oops");
+      expect(stripVTControlCharacters(stream.output)).toContain("✖ oops");
     });
 
     test("warn prints persistent line with warning symbol", () => {
       const { stream, spinner } = createStartedSpinner({ isTTY: true, columns: 80 });
       spinner.warn("careful");
-      expect(stripAnsi(stream.output)).toContain("⚠ careful");
+      expect(stripVTControlCharacters(stream.output)).toContain("⚠ careful");
     });
 
     test("stop clears the line and shows the cursor", () => {
@@ -113,7 +113,7 @@ describe("Spinner", () => {
         indent: 4,
       });
       spinner.start("indented");
-      const plain = stripAnsi(stream.output);
+      const plain = stripVTControlCharacters(stream.output);
       expect(plain).toContain("    ");
       spinner.stop();
     });
@@ -126,9 +126,7 @@ describe("Spinner", () => {
       });
       spinner.stop();
       // With columns falling back to 80, single short line clears with one CLEAR_LINE
-      // eslint-disable-next-line no-control-regex -- ANSI escapes include ESC (U+001B) by definition
-      const cursorUpCount = (stream.output.match(/\[1A/g) ?? []).length;
-      expect(cursorUpCount).toBe(0);
+      expect(stream.output).not.toContain("\x1B[1A");
     });
 
     test("clearing accounts for wrapped lines on narrow terminals", () => {
@@ -151,7 +149,7 @@ describe("Spinner", () => {
       spinner.start("second");
       // start is no-op when already running, but text update still works on next frame
       vi.advanceTimersByTime(200);
-      expect(stripAnsi(stream.output)).toContain("second");
+      expect(stripVTControlCharacters(stream.output)).toContain("second");
       expect(stream.output.length).toBeGreaterThan(writesAfterFirst);
       spinner.stop();
     });
@@ -176,7 +174,7 @@ describe("Spinner", () => {
       vi.advanceTimersByTime(200);
       spinner.stop();
       expect(stream.output).toContain("token: <redacted>");
-      expect(stripAnsi(stream.output)).not.toContain("sk-spinner-frame-secret");
+      expect(stripVTControlCharacters(stream.output)).not.toContain("sk-spinner-frame-secret");
     });
 
     test("sizes the clear by the redacted frame, not the registered secret", () => {

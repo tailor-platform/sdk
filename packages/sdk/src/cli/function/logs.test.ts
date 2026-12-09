@@ -26,7 +26,6 @@ import {
 } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { createRunId, functionRunResourceName } from "#/cli/workflow/workflow-run-labels";
 import {
   composeExecutionErrorString,
@@ -574,7 +573,7 @@ describe("logs command detail output", () => {
 
     await runCommand(logsCommand, ["exec-1"]);
 
-    const plain = stripAnsi(stderr.output);
+    const plain = stripVTControlCharacters(stderr.output);
     expect(plain).toContain("2026-09-05T00:00:01.000Z [WARNING] careful");
     expect(plain).toContain(
       "2026-09-05T00:00:02.000Z [WARNING] [PLATFORM] runs close to the limit",
@@ -592,7 +591,7 @@ describe("logs command detail output", () => {
 
     await runCommand(logsCommand, ["exec-1"]);
 
-    const plain = stripAnsi(stderr.output);
+    const plain = stripVTControlCharacters(stderr.output);
     expect(plain).toContain(
       "  2026-09-05T00:00:00.000Z [INFO] starting\n  \n      continued\n  \n",
     );
@@ -642,7 +641,7 @@ describe("logs command detail output", () => {
 
     await runCommand(logsCommand, ["exec-1"]);
 
-    expect(stripAnsi(stdout.output)).toMatch(/errorKind\s*│\s*PLATFORM/);
+    expect(stripVTControlCharacters(stdout.output)).toMatch(/errorKind\s*│\s*PLATFORM/);
   });
 
   test("shows a nameless error as its message alone", async () => {
@@ -658,7 +657,7 @@ describe("logs command detail output", () => {
 
     await runCommand(logsCommand, ["exec-1"]);
 
-    expect(stripAnsi(stderr.output)).toContain(
+    expect(stripVTControlCharacters(stderr.output)).toContain(
       "Error:\n  execution aborted due to timeout or cancellation\n",
     );
   });
@@ -670,7 +669,7 @@ describe("logs command detail output", () => {
 
     await runCommand(logsCommand, ["exec-1"]);
 
-    expect(stripAnsi(stderr.output)).not.toContain("Logs:");
+    expect(stripVTControlCharacters(stderr.output)).not.toContain("Logs:");
   });
 
   test("--follow prints each entry once as it arrives and stops at a terminal status", async () => {
@@ -702,7 +701,7 @@ describe("logs command detail output", () => {
 
     await runCommand(logsCommand, ["exec-1", "--follow", "--interval", "1ms"]);
 
-    const plain = stripAnsi(stderr.output);
+    const plain = stripVTControlCharacters(stderr.output);
     expect(getFunctionExecution).toHaveBeenCalledTimes(3);
     expect(plain.indexOf("[LOG] one")).toBeLessThan(plain.indexOf("[LOG] two"));
     expect(plain.indexOf("[LOG] two")).toBeLessThan(
@@ -744,7 +743,9 @@ describe("logs command detail output", () => {
       stdoutWrite.mockRestore();
     }
 
-    const tables = writes.map(stripAnsi).filter((chunk) => chunk.includes("scriptName"));
+    const tables = writes
+      .map(stripVTControlCharacters)
+      .filter((chunk) => chunk.includes("scriptName"));
     expect(tables).toHaveLength(2);
     expect(tables[0]).toContain("RUNNING");
     expect(tables[1]).toContain("SUCCESS");
@@ -833,7 +834,7 @@ describe("logs command detail output", () => {
 
     expect(result.success).toBe(true);
     expect(client.getFunctionExecution).toHaveBeenCalledTimes(3);
-    expect(stripAnsi(stderr.output)).toContain("Retrying function execution poll");
+    expect(stripVTControlCharacters(stderr.output)).toContain("Retrying function execution poll");
     expect(JSON.parse(stdout.output).logEntries).toHaveLength(2);
   });
 
@@ -922,7 +923,7 @@ describe("logs command list output", () => {
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toHaveLength(50);
-    expect(stripAnsi(stderr.output)).toContain(
+    expect(stripVTControlCharacters(stderr.output)).toContain(
       "More results exist beyond --limit 50. Raise --limit to see more.",
     );
   });
@@ -1042,7 +1043,7 @@ describe("logs command list output", () => {
 
     await runCommand(logsCommand, []);
 
-    const plain = stripAnsi(stdout.output);
+    const plain = stripVTControlCharacters(stdout.output);
     expect(plain).toContain("errorKind");
     expect(plain).toContain("USER_RUNTIME");
     expect(plain).toContain("TypeError");
@@ -1060,7 +1061,7 @@ describe("logs command list output", () => {
 
     await runCommand(logsCommand, []);
 
-    const rows = stripAnsi(stdout.output).split("\n");
+    const rows = stripVTControlCharacters(stdout.output).split("\n");
     expect(rows.find((row) => row.includes("scriptName"))).toContain("hasPlatformLogs");
     expect(rows.find((row) => row.includes("exec-flagged"))).toMatch(/│\s*yes\s*│/);
     expect(rows.find((row) => row.includes("exec-unflagged"))).not.toMatch(/yes|no|false/);
@@ -1073,6 +1074,6 @@ describe("logs command list output", () => {
 
     await runCommand(logsCommand, []);
 
-    expect(stripAnsi(stdout.output)).not.toContain("hasPlatformLogs");
+    expect(stripVTControlCharacters(stdout.output)).not.toContain("hasPlatformLogs");
   });
 });

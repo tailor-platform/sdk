@@ -349,8 +349,6 @@ export async function watchExecutorJob<E extends ExecutorLike>(
 
     // Phase 1: Wait for executor job to complete
     let job: Awaited<ReturnType<typeof client.getExecutorJob>>["job"];
-    // loop exits when the executor job reaches a terminal status
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
     while (true) {
       const remainingMs = remainingTimeout();
       if (remainingMs !== undefined && remainingMs <= 0) {
@@ -526,7 +524,6 @@ export async function watchExecutorJob<E extends ExecutorLike>(
 
             try {
               let functionStatus: string | undefined;
-              // oxlint-disable-next-line typescript/no-unnecessary-condition
               while (true) {
                 const functionTimeout = remainingTimeout();
                 if (functionTimeout !== undefined && functionTimeout <= 0) {

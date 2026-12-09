@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Decimal } from "decimal.js";
 import { aroundEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { createWorkflowJob } from "../configure/services/workflow/job";
@@ -17,6 +16,10 @@ import {
   RUNTIME_FLAG_KEY,
 } from "./mock";
 import { runWorkflowLocally } from "./workflow-local";
+import type { TailorRuntime } from "../runtime";
+
+type SecretManager = TailorRuntime["secretmanager"];
+type Iconv = TailorRuntime["iconv"];
 
 describe("mock", () => {
   aroundEach(async (runTest) => {
@@ -27,7 +30,7 @@ describe("mock", () => {
   describe("mockTailordb", () => {
     test("records executed queries", async () => {
       using db = mockTailordb();
-      const client = new (globalThis as any).tailordb.Client({
+      const client = new globalThis.tailordb.Client({
         namespace: "test",
       });
       await client.connect();
@@ -43,13 +46,15 @@ describe("mock", () => {
     test("rejects a query TailorDB does not accept, keeping the staged rows for the next query", async () => {
       using db = mockTailordb();
       db.enqueueResult({ id: "1" });
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       const distinct = 'select distinct "id" from "User"';
       const message =
         "mockTailordb: TailorDB does not accept `SELECT DISTINCT`, so this query fails at runtime.";
 
       await expect(client.queryObject(distinct)).rejects.toThrow(message);
-      await expect(client.createTransaction("t").queryObject(distinct)).rejects.toThrow(message);
+      await expect(
+        db.Client.mock.instances[0]!.createTransaction("t").queryObject(distinct),
+      ).rejects.toThrow(message);
       expect(db.executedQueries).toEqual([]);
       const result = await client.queryObject('select "id" from "User"');
       expect(result.rows).toEqual([{ id: "1" }]);
@@ -58,7 +63,7 @@ describe("mock", () => {
 
     test("passes a query whose constructs and functions are allowed", async () => {
       using db = mockTailordb({ allow: ["distinct"], allowFunctions: ["lower"] });
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       const query = 'select distinct lower("name") as "n" from "User"';
 
       await client.queryObject(query);
@@ -69,7 +74,10 @@ describe("mock", () => {
     test("results carry an empty column list so a decimal client can read them", async () => {
       using db = mockTailordb();
       db.onQuery(/FROM items/).returnsRows([{ price: "1.5" }]);
-      const client = withDecimal(new (globalThis as any).tailordb.Client({}), Decimal);
+      const client = withDecimal(
+        new globalThis.tailordb.Client({ namespace: "tailordb" }),
+        Decimal,
+      );
 
       const result = await client.queryObject("SELECT price FROM items");
 
@@ -83,7 +91,7 @@ describe("mock", () => {
         return [];
       });
 
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       const result = await client.queryObject("SELECT * FROM users");
 
       expect(result.rows).toEqual([{ id: "1", name: "test" }]);
@@ -96,7 +104,7 @@ describe("mock", () => {
         return undefined;
       });
 
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       const result = await client.queryObject("BEGIN");
 
       expect(result.rows).toEqual([]);
@@ -111,7 +119,7 @@ describe("mock", () => {
       }));
       db.setQueryResolver(() => [{ source: "resolver" }]);
 
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       const result = await client.queryObject("SELECT source");
 
       expect(result.rows).toEqual([{ source: "resolver" }]);
@@ -123,7 +131,7 @@ describe("mock", () => {
       db.enqueueResult({ age: 30 }); // SELECT (one row)
       db.enqueueResult(); // COMMIT (empty)
 
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       const r1 = await client.queryObject("BEGIN");
       const r2 = await client.queryObject("SELECT age FROM users");
       const r3 = await client.queryObject("COMMIT");
@@ -138,7 +146,7 @@ describe("mock", () => {
       db.setQueryResolver(() => [{ fallback: true }]);
       db.enqueueResult({ queued: true });
 
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
 
       const r1 = await client.queryObject("query1");
       expect(r1.rows).toEqual([{ queued: true }]);
@@ -150,7 +158,7 @@ describe("mock", () => {
     test("reset clears all state", async () => {
       using db = mockTailordb();
       db.enqueueResult({ data: true });
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       await client.queryObject("test");
 
       db.reset();
@@ -163,9 +171,9 @@ describe("mock", () => {
       using db = mockTailordb();
       db.enqueueResult(); // transaction query (empty result)
 
-      const client = new (globalThis as any).tailordb.Client({});
+      const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
       await client.connect();
-      const tx = client.createTransaction("tx1");
+      const tx = db.Client.mock.instances[0]!.createTransaction("tx1");
       await tx.begin();
       const result = await tx.queryObject("SELECT 1");
       await tx.commit();
@@ -183,7 +191,7 @@ describe("mock", () => {
 
     test("records started jobs even when no handler is configured", () => {
       using wf = mockWorkflow();
-      const start = (globalThis as any).tailor.workflow.execJobFunction;
+      const start = globalThis.tailor.workflow.execJobFunction;
       expect(() => start("my-job", { key: "value" })).toThrow(/No workflow job mock/);
 
       expect(wf.startedJobs).toEqual([{ jobName: "my-job", args: { key: "value" } }]);
@@ -196,7 +204,7 @@ describe("mock", () => {
         return null;
       });
 
-      const start = (globalThis as any).tailor.workflow.execJobFunction;
+      const start = globalThis.tailor.workflow.execJobFunction;
       const result = start("validate", {});
 
       expect(result).toEqual({ valid: true });
@@ -206,7 +214,7 @@ describe("mock", () => {
       using wf = mockWorkflow();
       wf.enqueueResults({ step: 1 }, { step: 2 });
 
-      const start = (globalThis as any).tailor.workflow.execJobFunction;
+      const start = globalThis.tailor.workflow.execJobFunction;
       expect(start("job1", {})).toEqual({ step: 1 });
       expect(start("job2", {})).toEqual({ step: 2 });
     });
@@ -216,14 +224,14 @@ describe("mock", () => {
       wf.setJobHandler(() => ({ fallback: true }));
       wf.enqueueResult({ queued: true });
 
-      const start = (globalThis as any).tailor.workflow.execJobFunction;
+      const start = globalThis.tailor.workflow.execJobFunction;
       expect(start("job1", {})).toEqual({ queued: true });
       expect(start("job2", {})).toEqual({ fallback: true });
     });
 
     test("reset clears all state", () => {
       using wf = mockWorkflow();
-      const start = (globalThis as any).tailor.workflow.execJobFunction;
+      const start = globalThis.tailor.workflow.execJobFunction;
       expect(() => start("job", {})).toThrow(/No workflow job mock/);
 
       wf.reset();
@@ -480,7 +488,6 @@ describe("mock", () => {
 
   describe("error classes", () => {
     test("TailorErrors serializes correctly", () => {
-      const TailorErrors = (globalThis as any).TailorErrors;
       const err = new TailorErrors([{ message: "invalid", path: ["field"] }]);
 
       expect(err.name).toBe("TailorErrors");
@@ -491,60 +498,59 @@ describe("mock", () => {
     });
 
     test("TailorDBFileError works", () => {
-      const TailorDBFileError = (globalThis as any).TailorDBFileError;
-      const err = new TailorDBFileError("not found", "NOT_FOUND");
+      const err = new TailorDBFileError("not found", "OPERATION_FAILED");
 
       expect(err.name).toBe("TailorDBFileError");
-      expect(err.code).toBe("NOT_FOUND");
+      expect(err.code).toBe("OPERATION_FAILED");
     });
   });
 
   describe("platform APIs are installed on acquire", () => {
     test("tailor.secretmanager", () => {
       using _sm = mockSecretmanager();
-      expect((globalThis as any).tailor.secretmanager.getSecret).toBeTypeOf("function");
-      expect((globalThis as any).tailor.secretmanager.getSecrets).toBeTypeOf("function");
+      expect(globalThis.tailor.secretmanager.getSecret).toBeTypeOf("function");
+      expect(globalThis.tailor.secretmanager.getSecrets).toBeTypeOf("function");
     });
 
     test("tailor.authconnection", () => {
       using _ac = mockAuthconnection();
-      expect((globalThis as any).tailor.authconnection.getConnectionToken).toBeTypeOf("function");
+      expect(globalThis.tailor.authconnection.getConnectionToken).toBeTypeOf("function");
     });
 
     test("tailor.idp.Client", () => {
       using _idp = mockIdp();
-      expect((globalThis as any).tailor.idp.Client).toBeTypeOf("function");
+      expect(globalThis.tailor.idp.Client).toBeTypeOf("function");
     });
 
     test("tailor.context is part of the always-present base surface", () => {
-      expect((globalThis as any).tailor.context.getInvoker).toBeTypeOf("function");
+      expect(globalThis.tailor.context.getInvoker).toBeTypeOf("function");
     });
 
     test("tailor.iconv", () => {
       using _iconv = mockIconv();
-      expect((globalThis as any).tailor.iconv.convert).toBeTypeOf("function");
-      expect((globalThis as any).tailor.iconv.encodings).toBeTypeOf("function");
-      expect((globalThis as any).tailor.iconv.Iconv).toBeTypeOf("function");
+      expect(globalThis.tailor.iconv.convert).toBeTypeOf("function");
+      expect(globalThis.tailor.iconv.encodings).toBeTypeOf("function");
+      expect(globalThis.tailor.iconv.Iconv).toBeTypeOf("function");
     });
 
     test("tailordb.file", () => {
       using _file = mockFile();
-      expect((globalThis as any).tailordb.file.upload).toBeTypeOf("function");
-      expect((globalThis as any).tailordb.file.download).toBeTypeOf("function");
-      expect((globalThis as any).tailordb.file.delete).toBeTypeOf("function");
+      expect(globalThis.tailordb.file.upload).toBeTypeOf("function");
+      expect(globalThis.tailordb.file.download).toBeTypeOf("function");
+      expect(globalThis.tailordb.file.delete).toBeTypeOf("function");
     });
   });
 
   describe("mockSecretmanager", () => {
     test("records getSecret calls", async () => {
       using sm = mockSecretmanager({ secrets: { vault: {} } });
-      await (globalThis as any).tailor.secretmanager.getSecret("vault", "key");
+      await globalThis.tailor.secretmanager.getSecret("vault", "key");
       expect(sm.calls).toEqual([{ method: "getSecret", vault: "vault", name: "key" }]);
     });
 
     test("records getSecrets calls", async () => {
       using sm = mockSecretmanager({ secrets: { vault: {} } });
-      await (globalThis as any).tailor.secretmanager.getSecrets("vault", ["a", "b"]);
+      await globalThis.tailor.secretmanager.getSecrets("vault", ["a", "b"]);
       expect(sm.calls).toEqual([{ method: "getSecrets", vault: "vault", names: ["a", "b"] }]);
     });
 
@@ -554,16 +560,10 @@ describe("mock", () => {
         "my-vault": { API_KEY: "sk-123", DB_PASS: "secret" },
       });
 
-      const result = await (globalThis as any).tailor.secretmanager.getSecret(
-        "my-vault",
-        "API_KEY",
-      );
+      const result = await globalThis.tailor.secretmanager.getSecret("my-vault", "API_KEY");
       expect(result).toBe("sk-123");
 
-      const missing = await (globalThis as any).tailor.secretmanager.getSecret(
-        "my-vault",
-        "UNKNOWN",
-      );
+      const missing = await globalThis.tailor.secretmanager.getSecret("my-vault", "UNKNOWN");
       expect(missing).toBeUndefined();
     });
 
@@ -571,18 +571,21 @@ describe("mock", () => {
       using sm = mockSecretmanager();
       sm.setSecrets({ v: { a: "1", b: "2" } });
 
-      const result = await (globalThis as any).tailor.secretmanager.getSecrets("v", ["a", "c"]);
+      const result = await globalThis.tailor.secretmanager.getSecrets("v", ["a", "c"]);
       expect(result).toEqual({ a: "1" });
     });
 
     test.each([
-      { call: "getSecret", read: (sm: any) => sm.getSecret("missing", "k") },
-      { call: "getSecrets", read: (sm: any) => sm.getSecrets("missing", ["k"]) },
-      { call: "getSecrets with no names", read: (sm: any) => sm.getSecrets("missing", []) },
+      { call: "getSecret", read: (sm: SecretManager) => sm.getSecret("missing", "k") },
+      { call: "getSecrets", read: (sm: SecretManager) => sm.getSecrets("missing", ["k"]) },
+      {
+        call: "getSecrets with no names",
+        read: (sm: SecretManager) => sm.getSecrets("missing", []),
+      },
     ])("$call rejects for a vault the store does not have", async ({ read }) => {
       using _sm = mockSecretmanager({ secrets: { other: { k: "v" } } });
 
-      await expect(read((globalThis as any).tailor.secretmanager)).rejects.toThrow(
+      await expect(read(globalThis.tailor.secretmanager)).rejects.toThrow(
         '"vault not found: missing"',
       );
     });
@@ -590,11 +593,11 @@ describe("mock", () => {
     test("reset clears store and calls", async () => {
       using sm = mockSecretmanager();
       sm.setSecrets({ v: { k: "val" } });
-      await (globalThis as any).tailor.secretmanager.getSecret("v", "k");
+      await globalThis.tailor.secretmanager.getSecret("v", "k");
       sm.reset();
 
       expect(sm.calls).toHaveLength(0);
-      await expect((globalThis as any).tailor.secretmanager.getSecret("v", "k")).rejects.toThrow(
+      await expect(globalThis.tailor.secretmanager.getSecret("v", "k")).rejects.toThrow(
         '"vault not found: v"',
       );
     });
@@ -608,20 +611,20 @@ describe("mock", () => {
       {
         using sm = mockSecretmanager();
         // The seeded store is inherited (cloned) on acquisition.
-        expect(await (globalThis as any).tailor.secretmanager.getSecret("seeded", "GLOBAL")).toBe(
+        expect(await globalThis.tailor.secretmanager.getSecret("seeded", "GLOBAL")).toBe(
           "from-config",
         );
 
         sm.setSecrets({ override: { LOCAL: "per-test" } });
-        await (globalThis as any).tailor.secretmanager.getSecret("override", "LOCAL");
+        await globalThis.tailor.secretmanager.getSecret("override", "LOCAL");
         expect(sm.calls).toHaveLength(2);
       } // dispose restores the seeded install
 
       // The per-test override is gone, but the globally seeded secret survives.
-      await expect(
-        (globalThis as any).tailor.secretmanager.getSecret("override", "LOCAL"),
-      ).rejects.toThrow('"vault not found: override"');
-      expect(await (globalThis as any).tailor.secretmanager.getSecret("seeded", "GLOBAL")).toBe(
+      await expect(globalThis.tailor.secretmanager.getSecret("override", "LOCAL")).rejects.toThrow(
+        '"vault not found: override"',
+      );
+      expect(await globalThis.tailor.secretmanager.getSecret("seeded", "GLOBAL")).toBe(
         "from-config",
       );
     });
@@ -630,7 +633,7 @@ describe("mock", () => {
   describe("mockAuthconnection", () => {
     test("records calls", async () => {
       using ac = mockAuthconnection();
-      await (globalThis as any).tailor.authconnection.getConnectionToken("google");
+      await globalThis.tailor.authconnection.getConnectionToken("google");
       expect(ac.calls).toEqual([{ connectionName: "google" }]);
     });
 
@@ -640,24 +643,24 @@ describe("mock", () => {
         google: { access_token: "ya29.xxx" },
       });
 
-      const result = await (globalThis as any).tailor.authconnection.getConnectionToken("google");
+      const result = await globalThis.tailor.authconnection.getConnectionToken("google");
       expect(result).toEqual({ access_token: "ya29.xxx" });
     });
 
     test("returns default token for unknown connection", async () => {
       using _ac = mockAuthconnection();
-      const result = await (globalThis as any).tailor.authconnection.getConnectionToken("unknown");
+      const result = await globalThis.tailor.authconnection.getConnectionToken("unknown");
       expect(result).toEqual({ access_token: "mock-token" });
     });
 
     test("reset clears tokens and calls", async () => {
       using ac = mockAuthconnection();
       ac.setTokens({ g: { access_token: "tok" } });
-      await (globalThis as any).tailor.authconnection.getConnectionToken("g");
+      await globalThis.tailor.authconnection.getConnectionToken("g");
       ac.reset();
 
       expect(ac.calls).toHaveLength(0);
-      const result = await (globalThis as any).tailor.authconnection.getConnectionToken("g");
+      const result = await globalThis.tailor.authconnection.getConnectionToken("g");
       expect(result).toEqual({ access_token: "mock-token" });
     });
   });
@@ -666,7 +669,7 @@ describe("mock", () => {
     test("records calls with method, args, namespace", async () => {
       using idp = mockIdp();
       const calls = idp.calls;
-      const client = new (globalThis as any).tailor.idp.Client({ namespace: "ns" });
+      const client = new globalThis.tailor.idp.Client({ namespace: "ns" });
       await client.user("u-1");
       expect(calls).toEqual([{ method: "user", args: ["u-1"], namespace: "ns" }]);
 
@@ -681,7 +684,7 @@ describe("mock", () => {
       using idp = mockIdp();
       idp.enqueueResults({ id: "u-1", name: "alice", disabled: false }, true);
 
-      const client = new (globalThis as any).tailor.idp.Client({ namespace: "ns" });
+      const client = new globalThis.tailor.idp.Client({ namespace: "ns" });
       const user = await client.user("u-1");
       expect(user).toEqual({ id: "u-1", name: "alice", disabled: false });
 
@@ -703,7 +706,7 @@ describe("mock", () => {
         return null;
       });
 
-      const client = new (globalThis as any).tailor.idp.Client({ namespace: "ns" });
+      const client = new globalThis.tailor.idp.Client({ namespace: "ns" });
       const result = await client.users();
       expect(result.users).toHaveLength(1);
       expect(resolverArgs).toEqual([[undefined]]);
@@ -712,7 +715,7 @@ describe("mock", () => {
     test("reset clears state", async () => {
       using idp = mockIdp();
       const calls = idp.calls;
-      const client = new (globalThis as any).tailor.idp.Client({ namespace: "ns" });
+      const client = new globalThis.tailor.idp.Client({ namespace: "ns" });
       await client.user("u-1");
       idp.reset();
       expect(calls).toHaveLength(0);
@@ -723,7 +726,7 @@ describe("mock", () => {
       // resolveIdpCall returns IDP_DEFAULTS[method] when no enqueue/resolver
       // is configured. Without cloning, mutating the returned `users` array
       // would persist across tests in the same worker.
-      const client = new (globalThis as any).tailor.idp.Client({ namespace: "ns" });
+      const client = new globalThis.tailor.idp.Client({ namespace: "ns" });
       const first = (await client.users()) as { users: unknown[] };
       first.users.push({ id: "leaked", name: "leak", disabled: false });
       const second = (await client.users()) as { users: unknown[] };
@@ -735,7 +738,7 @@ describe("mock", () => {
     test("records calls", async () => {
       using file = mockFile();
       const calls = file.calls;
-      await (globalThis as any).tailordb.file.upload("ns", "Doc", "file", "r-1", "data");
+      await globalThis.tailordb.file.upload("ns", "Doc", "file", "r-1", "data");
       expect(calls).toEqual([
         {
           method: "upload",
@@ -749,7 +752,7 @@ describe("mock", () => {
       file.clear();
       expect(calls).toEqual([]);
 
-      await (globalThis as any).tailordb.file.delete("ns", "Doc", "file", "r-2");
+      await globalThis.tailordb.file.delete("ns", "Doc", "file", "r-2");
       expect(calls).toEqual([
         {
           method: "delete",
@@ -764,7 +767,7 @@ describe("mock", () => {
     test("enqueueResult provides ordered responses", async () => {
       using file = mockFile();
       file.enqueueResult({ metadata: { fileSize: 100, sha256sum: "abc" } });
-      const result = await (globalThis as any).tailordb.file.upload("ns", "T", "f", "r", "data");
+      const result = await globalThis.tailordb.file.upload("ns", "T", "f", "r", "data");
       expect(result.metadata.fileSize).toBe(100);
     });
 
@@ -775,21 +778,21 @@ describe("mock", () => {
           return { contentType: "image/png", fileSize: 500, sha256sum: "def", urlPath: "/files/x" };
         return null;
       });
-      const result = await (globalThis as any).tailordb.file.getMetadata("ns", "T", "f", "r");
+      const result = await globalThis.tailordb.file.getMetadata("ns", "T", "f", "r");
       expect(result.contentType).toBe("image/png");
     });
 
     test("reset clears state", async () => {
       using file = mockFile();
       const calls = file.calls;
-      await (globalThis as any).tailordb.file.delete("ns", "T", "f", "r");
+      await globalThis.tailordb.file.delete("ns", "T", "f", "r");
       file.reset();
       expect(calls).toHaveLength(0);
     });
 
     test("does not install the removed openDownloadStream file mock", () => {
       using _file = mockFile();
-      expect("openDownloadStream" in (globalThis as any).tailordb.file).toBe(false);
+      expect("openDownloadStream" in globalThis.tailordb.file).toBe(false);
     });
 
     test("default fallback is cloned so test mutations cannot leak across tests", async () => {
@@ -797,12 +800,12 @@ describe("mock", () => {
       // resolveFileCall returns FILE_DEFAULTS[method] when no enqueue/resolver
       // is configured. Without cloning, mutating the returned `data` payload
       // would persist across tests in the same worker.
-      const first = (await (globalThis as any).tailordb.file.download("ns", "T", "f", "r")) as {
+      const first = (await globalThis.tailordb.file.download("ns", "T", "f", "r")) as {
         data: Uint8Array;
         metadata: { fileSize: number };
       };
       first.metadata.fileSize = 9999;
-      const second = (await (globalThis as any).tailordb.file.download("ns", "T", "f", "r")) as {
+      const second = (await globalThis.tailordb.file.download("ns", "T", "f", "r")) as {
         data: Uint8Array;
         metadata: { fileSize: number };
       };
@@ -814,13 +817,13 @@ describe("mock", () => {
     test("records calls", () => {
       using iconv = mockIconv();
       const calls = iconv.calls;
-      (globalThis as any).tailor.iconv.convert("hello", "UTF-8", "Shift_JIS");
+      globalThis.tailor.iconv.convert("hello", "UTF-8", "Shift_JIS");
       expect(calls).toEqual([{ method: "convert", args: ["hello", "UTF-8", "Shift_JIS"] }]);
 
       iconv.clear();
       expect(calls).toEqual([]);
 
-      (globalThis as any).tailor.iconv.decode(new Uint8Array(), "UTF-8");
+      globalThis.tailor.iconv.decode(new Uint8Array(), "UTF-8");
       expect(calls).toEqual([{ method: "decode", args: [new Uint8Array(), "UTF-8"] }]);
     });
 
@@ -830,28 +833,36 @@ describe("mock", () => {
         if (method === "decode") return "decoded-text";
         return null;
       });
-      const result = (globalThis as any).tailor.iconv.decode(new Uint8Array([0x41]), "ASCII");
+      const result = globalThis.tailor.iconv.decode(new Uint8Array([0x41]), "ASCII");
       expect(result).toBe("decoded-text");
     });
 
     test("reset clears calls and resolver", () => {
       using iconv = mockIconv();
       const calls = iconv.calls;
-      (globalThis as any).tailor.iconv.encodings();
+      globalThis.tailor.iconv.encodings();
       iconv.reset();
       expect(calls).toHaveLength(0);
     });
 
     test.each([
-      ["convert", ["hi", "Shift_JIS", "UTF-8"], ["hi", "UTF-8", "Shift_JIS"]],
-      ["encode", ["hi", "UTF-8"], ["hi", "Shift_JIS"]],
-    ] as const)(
-      "default %s returns string for UTF-8 target, Uint8Array otherwise",
-      (method, utf8Args, binArgs) => {
+      {
+        method: "convert",
+        toUtf8: (iconv: Iconv) => iconv.convert("hi", "Shift_JIS", "UTF-8"),
+        toBinary: (iconv: Iconv) => iconv.convert("hi", "UTF-8", "Shift_JIS"),
+      },
+      {
+        method: "encode",
+        toUtf8: (iconv: Iconv) => iconv.encode("hi", "UTF-8"),
+        toBinary: (iconv: Iconv) => iconv.encode("hi", "Shift_JIS"),
+      },
+    ])(
+      "default $method returns string for UTF-8 target, Uint8Array otherwise",
+      ({ toUtf8, toBinary }) => {
         using _iconv = mockIconv();
-        const utf8Result = (globalThis as any).tailor.iconv[method](...utf8Args);
+        const utf8Result = toUtf8(globalThis.tailor.iconv);
         expect(utf8Result).toBe("");
-        const binResult = (globalThis as any).tailor.iconv[method](...binArgs);
+        const binResult = toBinary(globalThis.tailor.iconv);
         expect(binResult).toBeInstanceOf(Uint8Array);
         expect(binResult).toHaveLength(0);
       },
@@ -863,7 +874,7 @@ describe("mock", () => {
       // return undefined for unhandled methods. That should fall through to
       // the type-consistent default rather than leaking undefined.
       iconv.setResolver(() => undefined);
-      const result = (globalThis as any).tailor.iconv.convert("hi", "UTF-8", "Shift_JIS");
+      const result = globalThis.tailor.iconv.convert("hi", "UTF-8", "Shift_JIS");
       expect(result).toBeInstanceOf(Uint8Array);
       expect(result).toHaveLength(0);
     });
@@ -872,13 +883,13 @@ describe("mock", () => {
   describe("mockWorkflow extended", () => {
     test("records startWorkflow calls", async () => {
       using wf = mockWorkflow();
-      await (globalThis as any).tailor.workflow.startWorkflow("wf-1", { key: "val" });
+      await globalThis.tailor.workflow.startWorkflow("wf-1", { key: "val" });
       expect(wf.startWorkflow.mock.calls).toEqual([["wf-1", { key: "val" }]]);
     });
 
     test("preserves a forwarded third options arg even when undefined", async () => {
       using wf = mockWorkflow();
-      await (globalThis as any).tailor.workflow.startWorkflow("wf-1", { key: "val" }, undefined);
+      await globalThis.tailor.workflow.startWorkflow("wf-1", { key: "val" }, undefined);
       expect(wf.startWorkflow.mock.calls).toEqual([["wf-1", { key: "val" }, undefined]]);
     });
 
@@ -932,7 +943,7 @@ describe("mock", () => {
     test("setStartHandler with string controls startWorkflow response", async () => {
       using wf = mockWorkflow();
       wf.setStartHandler("exec-123");
-      const result = await (globalThis as any).tailor.workflow.startWorkflow("wf");
+      const result = await globalThis.tailor.workflow.startWorkflow("wf");
       expect(result).toBe("exec-123");
     });
 
@@ -943,7 +954,7 @@ describe("mock", () => {
         seen.push({ name, args, options });
         return `exec-${name}`;
       });
-      const result = await (globalThis as any).tailor.workflow.startWorkflow(
+      const result = await globalThis.tailor.workflow.startWorkflow(
         "wf",
         { key: "val" },
         { authInvoker: { namespace: "ns", machineUserName: "mu" } },
@@ -960,7 +971,7 @@ describe("mock", () => {
 
     test("resumeWorkflowExecution echoes the executionId by default", async () => {
       using wf = mockWorkflow();
-      const result = await (globalThis as any).tailor.workflow.resumeWorkflowExecution("exec-42");
+      const result = await globalThis.tailor.workflow.resumeWorkflowExecution("exec-42");
       expect(result).toBe("exec-42");
       expect(wf.resumeWorkflowExecution.mock.calls).toEqual([["exec-42"]]);
     });
@@ -968,9 +979,7 @@ describe("mock", () => {
     test("setResumeHandler with string controls resumeWorkflowExecution response", async () => {
       using wf = mockWorkflow();
       wf.setResumeHandler("exec-resumed");
-      const result = await (globalThis as any).tailor.workflow.resumeWorkflowExecution(
-        "exec-original",
-      );
+      const result = await globalThis.tailor.workflow.resumeWorkflowExecution("exec-original");
       expect(result).toBe("exec-resumed");
     });
 
@@ -981,14 +990,14 @@ describe("mock", () => {
         seen.push(executionId);
         return `resumed:${executionId}`;
       });
-      const result = await (globalThis as any).tailor.workflow.resumeWorkflowExecution("exec-1");
+      const result = await globalThis.tailor.workflow.resumeWorkflowExecution("exec-1");
       expect(result).toBe("resumed:exec-1");
       expect(seen).toEqual(["exec-1"]);
     });
 
     test("records wait calls", () => {
       using wf = mockWorkflow();
-      (globalThis as any).tailor.workflow.wait("key", { data: 1 });
+      globalThis.tailor.workflow.wait("key", { data: 1 });
       expect(wf.wait.mock.calls).toEqual([["key", { data: 1 }]]);
       expect(wf.waitCalls).toEqual([{ key: "key", payload: { data: 1 } }]);
     });
@@ -996,7 +1005,7 @@ describe("mock", () => {
     test("setWaitHandler with value controls wait response", () => {
       using wf = mockWorkflow();
       wf.setWaitHandler({ approved: true });
-      const result = (globalThis as any).tailor.workflow.wait("key");
+      const result = globalThis.tailor.workflow.wait("key");
       expect(result).toEqual({ approved: true });
     });
 
@@ -1009,7 +1018,7 @@ describe("mock", () => {
         expectTypeOf(payload).toEqualTypeOf<unknown>();
         return { key, payload };
       });
-      const result = (globalThis as any).tailor.workflow.wait("approval", { reason: "ok" });
+      const result = globalThis.tailor.workflow.wait("approval", { reason: "ok" });
       expect(result).toEqual({ key: "approval", payload: { reason: "ok" } });
     });
 
@@ -1020,13 +1029,9 @@ describe("mock", () => {
         calls.push({ executionId, key });
         return callback({ approved: true });
       });
-      await (globalThis as any).tailor.workflow.resolve(
-        "exec-1",
-        "approval",
-        (payload: unknown) => {
-          calls.push({ payload });
-        },
-      );
+      await globalThis.tailor.workflow.resolve("exec-1", "approval", (payload: unknown) => {
+        calls.push({ payload });
+      });
       expect(calls).toEqual([
         { executionId: "exec-1", key: "approval" },
         { payload: { approved: true } },
@@ -1037,7 +1042,7 @@ describe("mock", () => {
     test("resolve is recorded but callback is not invoked by default", async () => {
       using wf = mockWorkflow();
       let callbackRan = false;
-      await (globalThis as any).tailor.workflow.resolve("exec-1", "approval", () => {
+      await globalThis.tailor.workflow.resolve("exec-1", "approval", () => {
         callbackRan = true;
       });
       expect(callbackRan).toBe(false);
@@ -1049,29 +1054,29 @@ describe("mock", () => {
     test("cleanupMocks removes the base globals", () => {
       cleanupMocks(globalThis);
 
-      expect((globalThis as any).tailordb).toBeUndefined();
-      expect((globalThis as any).tailor).toBeUndefined();
-      expect((globalThis as any).TailorErrors).toBeUndefined();
-      expect((globalThis as any).TailorDBFileError).toBeUndefined();
-      expect((globalThis as any)[RUNTIME_FLAG_KEY]).toBeUndefined();
+      expect(globalThis.tailordb).toBeUndefined();
+      expect(globalThis.tailor).toBeUndefined();
+      expect("TailorErrors" in globalThis).toBe(false);
+      expect("TailorDBFileError" in globalThis).toBe(false);
+      expect(RUNTIME_FLAG_KEY in globalThis).toBe(false);
     });
 
     test("injectMocks sets the runtime-active flag and the base surface", () => {
       // aroundEach already called injectMocks, so the flag and base must be set.
       expect(RUNTIME_FLAG_KEY in globalThis).toBe(true);
-      expect((globalThis as any).tailor.context.getInvoker).toBeTypeOf("function");
-      expect((globalThis as any).TailorErrors).toBeTypeOf("function");
+      expect(globalThis.tailor.context.getInvoker).toBeTypeOf("function");
+      expect(TailorErrors).toBeTypeOf("function");
     });
 
     test("a mock overlays the default workflow runner and dispose restores it", () => {
-      const base = (globalThis as any).tailor.workflow;
+      const base = globalThis.tailor.workflow;
       expect(base.execJobFunction).toBeTypeOf("function");
       {
         using _wf = mockWorkflow();
-        expect((globalThis as any).tailor.workflow).not.toBe(base);
-        expect((globalThis as any).tailor.workflow.execJobFunction).toBeTypeOf("function");
+        expect(globalThis.tailor.workflow).not.toBe(base);
+        expect(globalThis.tailor.workflow.execJobFunction).toBeTypeOf("function");
       }
-      expect((globalThis as any).tailor.workflow).toBe(base);
+      expect(globalThis.tailor.workflow).toBe(base);
     });
   });
 });

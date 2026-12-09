@@ -1,6 +1,6 @@
 import { aroundEach, describe, expect, test } from "vitest";
 import { createDepCollectorPlugin } from "./dep-collector-plugin";
-import type { Plugin } from "rolldown";
+import type { LoadExtraOptions, Plugin, PluginContext } from "rolldown";
 
 /**
  * Extract the load handler function from a rolldown plugin's load hook.
@@ -10,15 +10,9 @@ import type { Plugin } from "rolldown";
  */
 function extractLoadHandler(plugin: Plugin): (id: string) => unknown {
   const loadHook = plugin.load;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Rolldown handler signature varies
-  let handler: ((...args: any[]) => unknown) | undefined;
-  if (typeof loadHook === "function") {
-    handler = loadHook;
-  } else if (typeof loadHook === "object" && "handler" in loadHook) {
-    handler = loadHook.handler;
-  }
-  if (!handler) throw new Error("No load handler found on plugin");
-  return (id: string) => handler(id);
+  if (!loadHook) throw new Error("No load handler found on plugin");
+  const handler = typeof loadHook === "function" ? loadHook : loadHook.handler;
+  return (id: string) => handler.call({} as PluginContext, id, {} as LoadExtraOptions);
 }
 
 describe("createDepCollectorPlugin", () => {

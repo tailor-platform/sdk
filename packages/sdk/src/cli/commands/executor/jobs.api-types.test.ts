@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, test } from "vitest";
+import { assertType, describe, test } from "vitest";
 import { createExecutor } from "#/configure/services/executor/index";
 import { scheduleTrigger } from "#/configure/services/executor/trigger/schedule";
 import {
@@ -19,13 +18,11 @@ const myExecutor = createExecutor({
 
 describe("listExecutorJobs API types", () => {
   test("accepts typed options with executor definition", () => {
-    const acceptsOptions = (_options: ListExecutorJobsTypedOptions<typeof myExecutor>): void => {};
-
-    acceptsOptions({
+    assertType<ListExecutorJobsTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
     });
 
-    acceptsOptions({
+    assertType<ListExecutorJobsTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
       status: "RUNNING",
       order: "asc",
@@ -36,9 +33,7 @@ describe("listExecutorJobs API types", () => {
   });
 
   test("rejects invalid order values", () => {
-    const acceptsOptions = (_options: ListExecutorJobsTypedOptions): void => {};
-
-    acceptsOptions({
+    assertType<ListExecutorJobsTypedOptions>({
       executor: { name: "any-executor" },
       // @ts-expect-error - only "asc" and "desc" are valid
       order: "oldest",
@@ -46,21 +41,17 @@ describe("listExecutorJobs API types", () => {
   });
 
   test("works with default generic when ListExecutorJobsTypedOptions generic is omitted", () => {
-    const acceptsDefaultOptions = (_options: ListExecutorJobsTypedOptions): void => {};
-
-    acceptsDefaultOptions({
+    assertType<ListExecutorJobsTypedOptions>({
       executor: myExecutor,
     });
 
-    acceptsDefaultOptions({
+    assertType<ListExecutorJobsTypedOptions>({
       executor: { name: "any-executor" },
     });
   });
 
   test("rejects legacy options shape in typed overload", () => {
-    const acceptsTypedOptions = (_options: ListExecutorJobsTypedOptions): void => {};
-
-    acceptsTypedOptions({
+    assertType<ListExecutorJobsTypedOptions>({
       // @ts-expect-error - typed overload requires executor, not executorName
       executorName: "legacy-executor",
     });
@@ -69,14 +60,12 @@ describe("listExecutorJobs API types", () => {
 
 describe("getExecutorJob API types", () => {
   test("accepts typed options with executor definition", () => {
-    const acceptsOptions = (_options: GetExecutorJobTypedOptions<typeof myExecutor>): void => {};
-
-    acceptsOptions({
+    assertType<GetExecutorJobTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
       jobId: "job-1",
     });
 
-    acceptsOptions({
+    assertType<GetExecutorJobTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
       jobId: "job-1",
       attempts: true,
@@ -86,23 +75,19 @@ describe("getExecutorJob API types", () => {
   });
 
   test("works with default generic when GetExecutorJobTypedOptions generic is omitted", () => {
-    const acceptsDefaultOptions = (_options: GetExecutorJobTypedOptions): void => {};
-
-    acceptsDefaultOptions({
+    assertType<GetExecutorJobTypedOptions>({
       executor: myExecutor,
       jobId: "job-1",
     });
 
-    acceptsDefaultOptions({
+    assertType<GetExecutorJobTypedOptions>({
       executor: { name: "any-executor" },
       jobId: "job-1",
     });
   });
 
   test("rejects legacy options shape in typed overload", () => {
-    const acceptsTypedOptions = (_options: GetExecutorJobTypedOptions): void => {};
-
-    acceptsTypedOptions({
+    assertType<GetExecutorJobTypedOptions>({
       // @ts-expect-error - typed overload requires executor, not executorName
       executorName: "legacy-executor",
       jobId: "job-1",
@@ -112,14 +97,12 @@ describe("getExecutorJob API types", () => {
 
 describe("watchExecutorJob API types", () => {
   test("accepts typed options with executor definition", () => {
-    const acceptsOptions = (_options: WatchExecutorJobTypedOptions<typeof myExecutor>): void => {};
-
-    acceptsOptions({
+    assertType<WatchExecutorJobTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
       jobId: "job-1",
     });
 
-    acceptsOptions({
+    assertType<WatchExecutorJobTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
       jobId: "job-1",
       interval: 5000,
@@ -130,23 +113,19 @@ describe("watchExecutorJob API types", () => {
   });
 
   test("works with default generic when WatchExecutorJobTypedOptions generic is omitted", () => {
-    const acceptsDefaultOptions = (_options: WatchExecutorJobTypedOptions): void => {};
-
-    acceptsDefaultOptions({
+    assertType<WatchExecutorJobTypedOptions>({
       executor: myExecutor,
       jobId: "job-1",
     });
 
-    acceptsDefaultOptions({
+    assertType<WatchExecutorJobTypedOptions>({
       executor: { name: "any-executor" },
       jobId: "job-1",
     });
   });
 
   test("rejects legacy options shape in typed overload", () => {
-    const acceptsTypedOptions = (_options: WatchExecutorJobTypedOptions): void => {};
-
-    acceptsTypedOptions({
+    assertType<WatchExecutorJobTypedOptions>({
       // @ts-expect-error - typed overload requires executor, not executorName
       executorName: "legacy-executor",
       jobId: "job-1",

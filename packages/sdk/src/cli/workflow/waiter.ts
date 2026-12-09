@@ -155,7 +155,6 @@ export async function waitForWorkflowExecution(
   let lastActiveJobIds: string | undefined;
 
   try {
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
     while (true) {
       const elapsedMs = Date.now() - startedAt;
       const remainingMs = options.timeout === undefined ? undefined : options.timeout - elapsedMs;

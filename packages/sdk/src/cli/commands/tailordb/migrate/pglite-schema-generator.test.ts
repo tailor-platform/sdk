@@ -756,8 +756,16 @@ describe("agreement with db.ts", { timeout: 30_000 }, () => {
 
 describe("generated DDL on PGlite", { timeout: 30_000 }, () => {
   const pglite = new PGlite();
-  // oxlint-disable-next-line typescript/no-explicit-any -- rows are asserted by shape below
-  const db = createKyselyPGlite<any>(pglite);
+  const db = createKyselyPGlite<{
+    User: {
+      name: string;
+      email: string | null;
+      nickname: string;
+      status: string;
+      score: number;
+      handle: string | null;
+    };
+  }>(pglite);
   const migration = diff([
     {
       kind: "field_modified",

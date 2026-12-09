@@ -53,12 +53,10 @@ export function platformSerialize<T>(value: T): T {
       }
     }
     return val;
-  });
+  }) as string | undefined;
 
   // `JSON.stringify` returns `undefined` when the root collapses (e.g. a `toJSON`
   // returning `undefined`); parsing that would throw opaquely.
-  // JSON.stringify returns undefined for non-serializable values
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (serialized === undefined) {
     throw new TypeError("platformSerialize: value is not JSON-serializable at <root>");
   }

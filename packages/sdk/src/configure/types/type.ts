@@ -330,8 +330,7 @@ function createTailorField<
 
       // Rebuild via the factory, handing it this field's metadata so the new
       // parseInternal closure rebinds to the clone and the factory owns the metadata deep-copy.
-      // oxlint-disable-next-line no-explicit-any
-      return createTailorField(type, options, clonedFields, values, this._metadata) as any;
+      return createTailorField(type, options, clonedFields, values, this._metadata);
     },
   };
 
@@ -479,10 +478,7 @@ type DefaultFieldKeys<F> = {
   [K in keyof F]: F[K] extends { _defined: { default: true } } ? K : never;
 }[keyof F];
 
-type InferFieldsOutputWithDefaults<
-  // oxlint-disable-next-line no-explicit-any
-  F extends Record<string, { _output: any; [key: string]: any }>,
-> = Prettify<
+type InferFieldsOutputWithDefaults<F extends Record<string, { _output: unknown }>> = Prettify<
   Omit<InferFieldsOutput<F>, DefaultFieldKeys<F> & string> & {
     [K in DefaultFieldKeys<F> & keyof F]?: output<F[K]>;
   }

@@ -1,10 +1,9 @@
 import { t } from "#/configure/types/type";
 import { formatDate, formatTime } from "#/runtime/date";
-import { isNestedObject } from "#/runtime/field-parse";
+import { type FieldParseArgs, isNestedObject } from "#/runtime/field-parse";
 import type { output } from "#/configure/index";
 import type { TailorAnyDBField } from "#/configure/services/tailordb/schema";
-import type { TailorAnyDBType } from "#/configure/services/tailordb/types";
-import type { TailorField } from "#/configure/types/type";
+import type { TailorAnyDBType, TailorDBTypeMetadata } from "#/configure/services/tailordb/types";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 // Not `record[key] = value`: assigning to `__proto__` goes through the inherited
@@ -60,16 +59,22 @@ function fixedDefault(value: unknown): unknown {
  * @returns A function that transforms input data according to field hooks
  */
 export function createTailorDBHook<T extends TailorAnyDBType>(type: T) {
-  return (data: unknown, now: Date = new Date()) => {
+  return (data: unknown, now: Date = new Date()) =>
+    createFieldsHook(type.fields, type.metadata.typeHook?.create)(data, now) as Partial<output<T>>;
+}
+
+function createFieldsHook(
+  fields: DeclaredFields,
+  typeCreateHook?: NonNullable<TailorDBTypeMetadata["typeHook"]>["create"],
+) {
+  return (data: unknown, now: Date): Record<string, unknown> => {
     const obj = data && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
     const typeHookInput: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj ?? {})) {
       setField(typeHookInput, key, value);
     }
-    const hooked = Object.entries(type.fields).reduce(
-      (hooked, [key, value]) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const field = value as TailorField<any, any, any>;
+    const hooked = Object.entries(fields).reduce(
+      (hooked, [key, field]) => {
         // `Object.hasOwn`, not `obj?.[key]`: a field named after an Object member
         // such as `toString` would otherwise read the inherited value.
         const input = obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
@@ -78,8 +83,7 @@ export function createTailorDBHook<T extends TailorAnyDBType>(type: T) {
         if (key === "id") {
           hookedValue = input ?? crypto.randomUUID();
         } else if (field.type === "nested") {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const nestedHook = createTailorDBHook({ fields: field.fields } as any);
+          const nestedHook = createFieldsHook(field.fields);
           if (field.metadata.array) {
             hookedValue = Array.isArray(input)
               ? input.map((item) => (isNestedObject(item) ? nestedHook(item, now) : item))
@@ -114,10 +118,8 @@ export function createTailorDBHook<T extends TailorAnyDBType>(type: T) {
       {} as Record<string, unknown>,
     );
 
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- metadata absent in recursive nested calls
-    if (type.metadata?.typeHook?.create) {
-      // oxlint-disable-next-line typescript/no-unsafe-function-type
-      const overrides = type.metadata.typeHook.create({
+    if (typeCreateHook) {
+      const overrides = typeCreateHook({
         input: typeHookInput,
         invoker: null,
         now,
@@ -129,7 +131,7 @@ export function createTailorDBHook<T extends TailorAnyDBType>(type: T) {
       }
     }
 
-    return hooked as Partial<output<T>>;
+    return hooked;
   };
 }
 
@@ -155,22 +157,19 @@ function withNulls(
 // Collect the issues the table's own `validate` reports for a record, so they
 // surface the same way a field's do instead of ending the run.
 function typeLevelIssues(type: TailorAnyDBType | undefined, hooked: unknown) {
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- absent on a nested type
-  const typeValidate = type?.metadata?.typeValidate;
+  const typeValidate = type?.metadata.typeValidate;
   if (!typeValidate) {
     return [];
   }
   const newRecord = withNulls(hooked as Record<string, unknown>, type.fields as DeclaredFields);
   const issues: StandardSchemaV1.Issue[] = [];
-  // oxlint-disable-next-line typescript/no-unsafe-function-type
   typeValidate({ newRecord, oldRecord: null, invoker: null }, (field: string, message: string) => {
     issues.push({ message, path: [field] });
   });
   return issues;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type DeclaredFields = Record<string, TailorField<any, any, any>>;
+type DeclaredFields = Record<string, TailorAnyDBField>;
 
 function undeclaredFieldMessage(key: string): string {
   return `Field "${key}" is not declared by the table. Remove it from the row, or add it to the table definition and run \`tailor generate\`.`;
@@ -253,6 +252,10 @@ export function createSeedSchemaType(type: TailorAnyDBType, options: SeedSchemaT
   return t.object(seedFields);
 }
 
+type SeedFieldSchema<T> = {
+  parse(args: FieldParseArgs): StandardSchemaV1.Result<T>;
+};
+
 /**
  * Creates the standard schema definition used to validate seed rows.
  * Runs the hook, then the field schema, and the table's own `validate` only when
@@ -269,8 +272,7 @@ export function createSeedSchemaType(type: TailorAnyDBType, options: SeedSchemaT
  * @returns Schema object with ~standard section for defineSchema
  */
 export function createStandardSchema<T = Record<string, unknown>>(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  schemaType: TailorField<any, T>,
+  schemaType: SeedFieldSchema<T>,
   hook: (data: unknown) => Partial<T>,
   type?: TailorAnyDBType,
 ) {

@@ -12,10 +12,8 @@ type Conflict = TypeLevelError<string>;
 
 describe("DateDefaultOf", () => {
   test("an empty registry falls back to the SDK's built-in default", () => {
-    // oxlint-disable-next-line typescript/no-empty-object-type -- the registry starts empty
-    expectTypeOf<DateDefaultOf<{}, undefined>>().toEqualTypeOf<undefined>();
-    // oxlint-disable-next-line typescript/no-empty-object-type -- the registry starts empty
-    expectTypeOf<DateDefaultOf<{}, "temporal">>().toEqualTypeOf<"temporal">();
+    expectTypeOf<DateDefaultOf<Record<never, never>, undefined>>().toEqualTypeOf<undefined>();
+    expectTypeOf<DateDefaultOf<Record<never, never>, "temporal">>().toEqualTypeOf<"temporal">();
   });
 
   test("one configured app sets the default", () => {

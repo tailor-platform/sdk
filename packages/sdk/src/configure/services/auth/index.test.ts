@@ -1,6 +1,5 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
 import { randomUUID } from "node:crypto";
-import { describe, expect, test, expectTypeOf } from "vitest";
+import { assertType, describe, expect, test, expectTypeOf } from "vitest";
 import { t } from "#/configure/types/type";
 import { db } from "../tailordb/schema";
 import { defineAuth, type IdProviderConfig, type SAML } from "./index";
@@ -120,14 +119,16 @@ describe("defineAuth", () => {
   });
 
   test("accepts a SAML idProvider without enableSignRequest", () => {
-    defineAuth("saml", {
-      machineUserAttributes: {},
-      idProvider: {
-        name: "okta-saml",
-        kind: "SAML",
-        metadataURL: "https://example.okta.com/app/abc123/sso/saml/metadata",
-      },
-    });
+    assertType(
+      defineAuth("saml", {
+        machineUserAttributes: {},
+        idProvider: {
+          name: "okta-saml",
+          kind: "SAML",
+          metadataURL: "https://example.okta.com/app/abc123/sso/saml/metadata",
+        },
+      }),
+    );
   });
 
   test("exports SAML types whose enableSignRequest reads as boolean", () => {
@@ -138,24 +139,26 @@ describe("defineAuth", () => {
   });
 
   test("rejects invalid machine user attributes when machineUsers-only", () => {
-    defineAuth("machine-only-invalid", {
-      machineUserAttributes: {
-        role: t.enum(["ADMIN", "WORKER"]),
-      },
-      machineUsers: {
-        admin: {
-          attributes: {
-            role: "ADMIN",
+    assertType(
+      defineAuth("machine-only-invalid", {
+        machineUserAttributes: {
+          role: t.enum(["ADMIN", "WORKER"]),
+        },
+        machineUsers: {
+          admin: {
+            attributes: {
+              role: "ADMIN",
+            },
+          },
+          worker: {
+            attributes: {
+              // @ts-expect-error - role only allows "ADMIN" | "WORKER"
+              role: "OWNER",
+            },
           },
         },
-        worker: {
-          attributes: {
-            // @ts-expect-error - role only allows "ADMIN" | "WORKER"
-            role: "OWNER",
-          },
-        },
-      },
-    });
+      }),
+    );
   });
 
   test("mirrors user field optionality in userProfile-derived machine user attributes", () => {
@@ -288,7 +291,7 @@ describe("defineAuth", () => {
         attributeList: ["teamId" as const],
       };
       // @ts-expect-error - the Platform reads no value from a non-array field
-      defineAuth("member-auth", { userProfile });
+      assertType(defineAuth("member-auth", { userProfile }));
     });
 
     test("lets a machine user list UUIDs when userProfile selects no field", () => {

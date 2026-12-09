@@ -145,7 +145,6 @@ export function createWorkflowJob<const Name extends string, I = undefined, O = 
       // AST as a third argument. Without this, local execution and bundled
       // workflows would hand mocks different call shapes.
       function start(args?: unknown, options?: ExecJobFunctionOptions) {
-        // oxlint-disable-next-line prefer-rest-params
         return (
           arguments.length >= 2
             ? dispatchStartJob(config.name, args, options)

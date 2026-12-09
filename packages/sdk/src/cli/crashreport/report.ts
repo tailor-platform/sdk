@@ -112,12 +112,10 @@ function readCurrentUser(): CurrentUser | null {
     const raw = parseYAML<{
       current_user?: string | null | undefined;
       users?: Record<string, { email?: unknown } | undefined> | undefined;
-    }>(fs.readFileSync(configPath, "utf-8"));
-    // parseYAML returns null for empty documents
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    } | null>(fs.readFileSync(configPath, "utf-8"));
     const currentUser = raw?.current_user ?? null;
     if (!currentUser) return null;
-    const email = raw.users?.[currentUser]?.email;
+    const email = raw?.users?.[currentUser]?.email;
     return {
       id: currentUser,
       email: typeof email === "string" ? email : legacyEmail(currentUser),

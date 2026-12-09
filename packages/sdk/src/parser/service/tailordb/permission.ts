@@ -27,6 +27,14 @@ const {
     StandardPermissionCondition[1]
   >,
 );
+const { normalizeActionPermission: normalizeRecordPermission } = createPermissionNormalizer<
+  PermissionOperator,
+  StandardPermissionCondition<"record", false>
+>(TAILORDB_PERMISSION_OPERATORS);
+const { normalizeActionPermission: normalizeRecordUpdatePermission } = createPermissionNormalizer<
+  PermissionOperator,
+  StandardPermissionCondition<"record", true>
+>(TAILORDB_PERMISSION_OPERATORS);
 
 type GqlPermissionPolicy = {
   conditions: readonly PermissionCondition[];
@@ -45,12 +53,12 @@ type GqlPermissionAction = "read" | "create" | "update" | "delete" | "aggregate"
 function normalizePermission(
   permission: NonNullable<RawPermissions["record"]>,
 ): StandardTailorTypePermission {
-  const keys = Object.keys(permission) as Array<keyof typeof permission>;
-  return keys.reduce((acc, action) => {
-    acc[action] = permission[action].map((p) => normalizeActionPermission(p));
-    return acc;
-    // oxlint-disable-next-line no-explicit-any
-  }, {} as any);
+  return {
+    create: permission.create.map((p) => normalizeRecordPermission(p)),
+    read: permission.read.map((p) => normalizeRecordPermission(p)),
+    update: permission.update.map((p) => normalizeRecordUpdatePermission(p)),
+    delete: permission.delete.map((p) => normalizeRecordPermission(p)),
+  };
 }
 
 /**

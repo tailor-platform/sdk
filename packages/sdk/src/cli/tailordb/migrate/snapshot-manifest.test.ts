@@ -1,5 +1,3 @@
-// MessageInitShape makes every proto field optional
-/* oxlint-disable typescript/no-unnecessary-condition */
 import { describe, expect, test } from "vitest";
 import { db } from "#/configure/services/tailordb/schema";
 import { parseTypes } from "#/parser/service/tailordb/type-parser";

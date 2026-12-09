@@ -447,8 +447,6 @@ export async function pollUntilTerminal(
       deadline === undefined ? pollInterval : Math.min(pollInterval, deadline - Date.now());
     await new Promise((resolve) => setTimeout(resolve, wait));
   };
-  // loop exits when the workflow execution reaches a terminal status
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
     let execution: WorkflowExecution | undefined;
     let lookupSignal: AbortSignal | undefined;
