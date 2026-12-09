@@ -303,10 +303,10 @@ describe("buildFlowView", () => {
     expect(view("tailordb.type_record.deleted")?.clientEffects).toBeUndefined();
   });
 
-  test("links to the ERD only for the namespace the ERD tab draws", () => {
+  test("links to the ERD only for the namespace the ERD tab draws, the first in config order", () => {
     const graph = fixtureGraph({
       nodes: [
-        { id: "tailordb:billing", kind: "tailordb", name: "billing" },
+        { id: "tailordb:billing", kind: "tailordb", name: "billing", attrs: { order: 1 } },
         {
           id: "tailordbType:billing/Invoice",
           kind: "tailordbType",
@@ -320,6 +320,23 @@ describe("buildFlowView", () => {
         ?.erdHref;
     expect(erd("main/Order")).toBe("/tailordb-erd#table=Order");
     expect(erd("billing/Invoice")).toBeUndefined();
+    const billingFirst = fixtureGraph({
+      nodes: [
+        { id: "tailordb:billing", kind: "tailordb", name: "billing", attrs: { order: 0 } },
+        { id: "tailordb:main", kind: "tailordb", name: "main", attrs: { order: 1 } },
+        {
+          id: "tailordbType:billing/Invoice",
+          kind: "tailordbType",
+          name: "Invoice",
+          parent: "tailordb:billing",
+        },
+      ],
+    });
+    const erdOf = (table: string) =>
+      buildFlowView(billingFirst, state({ table, showAll: true, erdHref: "/tailordb-erd" }))
+        .selected?.erdHref;
+    expect(erdOf("main/Order")).toBeUndefined();
+    expect(erdOf("billing/Invoice")).toBe("/tailordb-erd#table=Invoice");
   });
 
   test("links the table to the ERD when the host has one", () => {

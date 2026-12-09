@@ -358,8 +358,8 @@ function shortId(id: string) {
 }
 
 /**
- * Copy the tab's hash into the address bar whenever the tab changes it, so a reload or bookmark
- * opens the tab where it was.
+ * Copy the tab's hash into the address bar whenever the tab changes it, by navigation or through
+ * the History API, so a reload or bookmark opens the tab where it was.
  * @param event - The iframe's load event
  */
 function followTabHash(event: SyntheticEvent<HTMLIFrameElement>) {
@@ -373,6 +373,14 @@ function followTabHash(event: SyntheticEvent<HTMLIFrameElement>) {
   };
   copy();
   tabWindow.addEventListener("hashchange", copy);
+  const { history } = tabWindow;
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = history[method].bind(history);
+    history[method] = (...args: Parameters<History["pushState"]>) => {
+      original(...args);
+      copy();
+    };
+  }
 }
 
 function TabPage({ tab }: { tab: TabInfo }) {

@@ -282,12 +282,12 @@ function clientEffectsOf(effects: FlowEffect[], writes: string[] | undefined): s
 }
 
 /**
- * The namespace the ERD tab draws: it exports the first local TailorDB namespace only.
+ * The namespace the ERD tab draws: it exports the application's first TailorDB in config order.
  * @param g - Graph index
- * @returns That namespace's name, or undefined when the app has none
+ * @returns That namespace's name, or undefined when the graph does not say
  */
 function erdNamespace(g: GraphIndex): string | undefined {
-  return [...g.nodes.values()].find((node) => node.kind === "tailordb" && !node.attrs?.external)
+  return [...g.nodes.values()].find((node) => node.kind === "tailordb" && node.attrs?.order === 0)
     ?.name;
 }
 

@@ -164,6 +164,7 @@ exports[`analyzeApplication on fixtures > the full graph of an app with one reso
     {
       "attrs": {
         "gqlOperations": "create,update,delete,read",
+        "order": 0,
       },
       "id": "tailordb:main",
       "kind": "tailordb",

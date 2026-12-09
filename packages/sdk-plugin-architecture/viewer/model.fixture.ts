@@ -50,7 +50,7 @@ const nodes: GraphNode[] = [
     id: "tailordb:main",
     kind: "tailordb",
     name: "main",
-    attrs: { gqlOperations: "create,update,delete,read" },
+    attrs: { gqlOperations: "create,update,delete,read", order: 0 },
   },
   {
     id: "tailordbType:main/AuditLog",
