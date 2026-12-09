@@ -265,7 +265,7 @@ type SeedFieldSchema<T> = {
  * as an issue as well, including keys inside nested objects, so a row that no
  * longer matches the table fails here instead of when it is applied.
  * @template T - The output type after validation
- * @param schemaType - TailorDB field schema for validation
+ * @param schemaType - Field schema whose `parse` validates the row, such as a TailorDB field schema
  * @param hook - Hook function to transform data before validation
  * @param type - TailorDB table definition; runs its table-level `validate` on rows
  *   that pass the field schema, and rejects fields it does not declare
