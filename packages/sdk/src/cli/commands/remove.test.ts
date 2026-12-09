@@ -236,7 +236,7 @@ describe("remove command", () => {
     expect(result.error).toMatchObject({
       code: "REMOVE_CANCELLED",
       message: "Remove cancelled. No resources were deleted.",
-      suggestion: "Run again and confirm, or pass --yes.",
+      suggestion: "Run the command again and confirm, or pass --yes to skip the confirmation.",
     });
     expect(Object.values(APPLY_BY_PLAN).flatMap((apply) => apply.mock.calls)).toEqual([]);
   });

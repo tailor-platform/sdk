@@ -919,7 +919,8 @@ describe("confirmDeploymentPlans", () => {
     },
   );
 
-  const DEFAULT_CANCEL_SUGGESTION = "Run again and confirm, or pass --yes.";
+  const DEFAULT_CANCEL_SUGGESTION =
+    "Run the command again and confirm, or pass --yes to skip the confirmation.";
   const ownerConflict = (currentOwner: string) => ({
     resourceType: "tailordb.service" as const,
     resourceLabel: "TailorDB namespace",

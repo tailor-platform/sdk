@@ -75,7 +75,8 @@ export async function confirmOrCancel(
     throw CLIError({
       code,
       message,
-      suggestion: suggestion ?? "Run again and confirm, or pass --yes.",
+      suggestion:
+        suggestion ?? "Run the command again and confirm, or pass --yes to skip the confirmation.",
     });
   }
 }
