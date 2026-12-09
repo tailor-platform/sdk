@@ -205,7 +205,7 @@ snapshots:
 				"@tailor-platform/shared": "workspace:^",
 				"@types/node": "26.6.11",
 				"eslint-plugin-zod": "5.4.0",
-				"knip": "6.51.1",
+				"knip": "6.52.0",
 				"lefthook": "2.3.1",
 				"madge": "8.0.0",
 				"oxfmt": "0.81.0",
@@ -5860,8 +5860,8 @@ snapshots:
 			},
 		},
 
-		"knip@6.51.1": {
-			"integrity": "sha512-708u8ARC50tYA/dwMrLFWwD7LeD/FQOX7uO8p2Ms9pY0xHSUtpinClv5laFTPj9dig1uHOrHKNAexOA6bADl0w==",
+		"knip@6.52.0": {
+			"integrity": "sha512-GAYxjBb/id8DnnXigY3sPDdl+933Gf3urGPcrH6eHWEVThtHDSl6MrrOfn8lnnmJ+0a8903FqTDbZQsKwskKYg==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
