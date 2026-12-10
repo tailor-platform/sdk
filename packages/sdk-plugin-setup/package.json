@@ -20,8 +20,8 @@
   "type": "module",
   "scripts": {
     "build": "tsdown && politty generate-shim --entry ../dist/cli.js",
-    "lint": "oxlint --report-unused-disable-directives-severity=error --type-aware .",
-    "lint:fix": "oxlint --report-unused-disable-directives-severity=error --type-aware . --fix",
+    "lint": "oxlint --type-aware .",
+    "lint:fix": "oxlint --type-aware . --fix",
     "knip": "knip",
     "typecheck": "tsc --noEmit",
     "test": "vitest",

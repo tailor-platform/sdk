@@ -20,8 +20,8 @@
     "seed": "tailor seed apply",
     "analyze:bundle": "tsx tests/scripts/analyze_minified_size.ts",
     "snapshot:bundles": "tsx tests/scripts/snapshot_bundles.ts",
-    "lint": "oxlint --report-unused-disable-directives-severity=error --type-aware .",
-    "lint:fix": "oxlint --report-unused-disable-directives-severity=error --type-aware . --fix",
+    "lint": "oxlint --type-aware .",
+    "lint:fix": "oxlint --type-aware . --fix",
     "typecheck": "pnpm generate && pnpm run typecheck:generated",
     "typecheck:generated": "tsc --noEmit",
     "typecheck:rs": "tsrs --noEmit --tsBuildInfoFile ./.tsrs.tsbuildinfo"

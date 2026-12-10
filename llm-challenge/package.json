@@ -11,8 +11,8 @@
     "calls": "node calls.ts",
     "test": "node --test run.test.ts calls.test.ts",
     "typecheck": "tsc --noEmit --project ../tsconfig.json",
-    "lint": "oxlint --report-unused-disable-directives-severity=error --type-aware run.ts run.test.ts calls.ts calls.test.ts",
-    "lint:fix": "oxlint --report-unused-disable-directives-severity=error --type-aware run.ts run.test.ts calls.ts calls.test.ts --fix"
+    "lint": "oxlint --type-aware run.ts run.test.ts calls.ts calls.test.ts",
+    "lint:fix": "oxlint --type-aware run.ts run.test.ts calls.ts calls.test.ts --fix"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

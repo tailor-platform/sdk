@@ -113,4 +113,5 @@ Before writing code that uses the SDK, read its rules in the matching user doc u
 ## Environment
 
 - Linting is oxlint-only, with standard (`oxlint --type-aware .`) and Vitest-specific (`oxlint --config oxlint.vitest.json .`) passes. Each package's standard pass fails on a disable directive that suppresses nothing, which includes every `vitest/*` directive, since that pass does not run the Vitest rules: put a Vitest rule exception in an `overrides` entry of `oxlint.vitest.json`.
+- Set an in-repo package's oxlint `options` in a config that package configs extend, such as `oxlint.shared.json`. A run from a parent directory without `--config`, such as the repository root or an editor's workspace, fails to parse a package `.oxlintrc.json` that sets its own `options`, and ignores the `options` a package config gets through `extends`: judge lint results by the package's `lint` script.
 - Lefthook runs pre-commit checks (lint, format, typecheck) and post-commit signature verification.

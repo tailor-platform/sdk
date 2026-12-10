@@ -19,8 +19,8 @@
   "type": "module",
   "scripts": {
     "build": "tsdown",
-    "lint": "oxlint --report-unused-disable-directives-severity=error --type-aware . --ignore-pattern \"templates/**\"",
-    "lint:fix": "oxlint --report-unused-disable-directives-severity=error --type-aware . --ignore-pattern \"templates/**\" --fix",
+    "lint": "oxlint --type-aware . --ignore-pattern \"templates/**\"",
+    "lint:fix": "oxlint --type-aware . --ignore-pattern \"templates/**\" --fix",
     "knip": "knip",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
