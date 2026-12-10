@@ -163,14 +163,30 @@ describe("tailordb migration test", () => {
     expect(dependencies.createWorkspace).not.toHaveBeenCalled();
   });
 
-  test("passes the clone timeout to the clone step", async () => {
+  test("passes the clone timeout to the clone step, up to the longest a timer can count", async () => {
     const dependencies = createDependencies([]);
 
-    await runMigrationTest({ data: "clone", cloneTimeout: 600_000 }, dependencies);
+    await runMigrationTest({ data: "clone", cloneTimeout: 2_147_483_647 }, dependencies);
 
     expect(dependencies.cloneData).toHaveBeenCalledWith(
-      expect.objectContaining({ cloneTimeout: 600_000 }),
+      expect.objectContaining({ cloneTimeout: 2_147_483_647 }),
     );
+  });
+
+  test("rejects a clone timeout a timer cannot count before creating a workspace", async () => {
+    const events: string[] = [];
+    const dependencies = createDependencies(events);
+
+    await expect(
+      runMigrationTest({ data: "clone", cloneTimeout: 2_147_483_648 }, dependencies),
+    ).rejects.toMatchObject({
+      code: "MIGRATION_TEST_OPTIONS_INVALID",
+      message: "--clone-timeout must not exceed 2147483647 ms (about 24 days).",
+      suggestion: "Use a shorter --clone-timeout.",
+      command: "tailordb migration test",
+    });
+
+    expect(events).toEqual([]);
   });
 
   test("converts --clone-timeout to milliseconds for the clone step", async () => {

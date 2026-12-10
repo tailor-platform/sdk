@@ -17,6 +17,7 @@ import { recoveryContextArgs } from "#/cli/args/args";
 import { applicationOwner, type DeployOwner } from "#/cli/deploy/label";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
+import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { isRetryableWaitError } from "#/cli/platform/wait-error";
 import {
   createTemporaryWorkflow,
@@ -384,30 +385,28 @@ interface ReadJobParams {
 
 async function readJobExecution(params: ReadJobParams): Promise<FunctionExecution | undefined> {
   const { client, workspaceId, executionId, pollInterval, deadline } = params;
-  const throwIfPastDeadline = (expired = false) => {
-    if (deadline === undefined || (!expired && Date.now() < deadline)) return;
-    throw CLIError({
+  const timeoutError = () =>
+    CLIError({
       code: "SCRIPT_OUTCOME_READ_TIMEOUT",
       message: `Reading the result of execution '${executionId}' did not finish in time.`,
     });
-  };
+  const request = { workspaceId, executionId };
   for (let attempt = 1; attempt <= READ_ATTEMPTS; attempt++) {
-    let signal: AbortSignal | undefined;
     try {
-      throwIfPastDeadline();
-      const request = { workspaceId, executionId };
-      if (deadline !== undefined) signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-      const { execution } = await (signal
-        ? client.getFunctionExecution(request, { signal })
-        : client.getFunctionExecution(request));
-      return execution;
+      const read = await readWithinDeadline(deadline, (signal) =>
+        signal
+          ? client.getFunctionExecution(request, { signal })
+          : client.getFunctionExecution(request),
+      );
+      if (read.timedOut) throw timeoutError();
+      return read.value.execution;
     } catch (error) {
-      // The signal fires on the deadline, but its timer can run a few milliseconds ahead of the clock.
-      throwIfPastDeadline(signal?.aborted);
       if (error instanceof ConnectError && error.code === Code.NotFound) return undefined;
       if (attempt === READ_ATTEMPTS || !isRetryableWaitError(error)) throw error;
       const wait =
-        deadline === undefined ? pollInterval : Math.min(pollInterval, deadline - Date.now());
+        deadline === undefined
+          ? pollInterval
+          : Math.min(pollInterval, Math.max(0, deadline - Date.now()));
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }

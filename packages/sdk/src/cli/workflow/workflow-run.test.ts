@@ -5,9 +5,10 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { writeMetadataLabelsDirect } from "#/cli/deploy/label";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
+import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
   assertPollInterval,
@@ -574,14 +575,10 @@ describe("awaitWorkflowRun when removing the resources is slow", () => {
 
 describe("awaitWorkflowRun when the result of a finished run cannot be read", () => {
   test("reports that the outcome is unavailable when the read never answers, and keeps the resources", async () => {
+    freezeDate();
     const client = createClient();
-    client.getFunctionExecution.mockImplementation(
-      (_request, options) =>
-        new Promise<never>((_resolve, reject) => {
-          options?.signal?.addEventListener("abort", () =>
-            reject(new ConnectError("canceled", Code.Canceled)),
-          );
-        }),
+    client.getFunctionExecution.mockImplementation((_request, options) =>
+      neverAnswers(options?.signal),
     );
 
     const outcome = await awaitWorkflowRun({
@@ -594,9 +591,44 @@ describe("awaitWorkflowRun when the result of a finished run cannot be read", ()
       outcomeTimeoutMs: 40,
     });
 
-    expect(outcome.state).toBe("outcomeUnavailable");
+    expect(outcome).toMatchObject({
+      state: "outcomeUnavailable",
+      reason: expect.stringContaining("did not finish in time"),
+    });
     expect(client.deleteWorkflow).not.toHaveBeenCalled();
     expect(client.deleteFunctionRegistry).not.toHaveBeenCalled();
+  });
+
+  test("reports the read as timed out, without a negative wait, when a transient failure lands past the deadline", async () => {
+    freezeDate();
+    const warnings: string[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning.name);
+    process.on("warning", onWarning);
+    onTestFinished(() => {
+      process.off("warning", onWarning);
+    });
+    const client = createClient();
+    client.getFunctionExecution.mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 1000);
+      throw new ConnectError("down", Code.Unavailable);
+    });
+
+    const outcome = await awaitWorkflowRun({
+      client,
+      workspaceId: "ws",
+      profile: undefined,
+      started,
+      pollInterval: 5,
+      timeoutMs: 1000,
+      outcomeTimeoutMs: 40,
+    });
+
+    expect(outcome).toMatchObject({
+      state: "outcomeUnavailable",
+      reason: expect.stringContaining("did not finish in time"),
+    });
+    expect(client.getFunctionExecution).toHaveBeenCalledOnce();
+    expect(warnings).toEqual([]);
   });
 
   test("reports it as unavailable, not as an error, when every read fails transiently", async () => {
@@ -896,15 +928,11 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
   });
 
   test("stops at the deadline when the lookup of the job's execution never answers", async () => {
+    freezeDate();
     const client = createClient();
     client.getWorkflowExecution.mockResolvedValueOnce(running).mockRejectedValue(gone);
-    client.getFunctionExecution.mockImplementation(
-      (_request, options) =>
-        new Promise<never>((_resolve, reject) => {
-          options?.signal?.addEventListener("abort", () =>
-            reject(new ConnectError("canceled", Code.Canceled)),
-          );
-        }),
+    client.getFunctionExecution.mockImplementation((_request, options) =>
+      neverAnswers(options?.signal),
     );
 
     const outcome = await awaitWorkflowRun({
@@ -916,7 +944,11 @@ describe("awaitWorkflowRun when a sweep removes the workflow while it waits", ()
       timeoutMs: 40,
     });
 
-    expect(outcome).toMatchObject({ state: "outcomeUnavailable", workflowRemoved: true });
+    expect(outcome).toMatchObject({
+      state: "outcomeUnavailable",
+      reason: "reading the job of the run did not finish in time",
+      workflowRemoved: true,
+    });
   });
 
   test("reports the outcome as unavailable, saying the workflow is gone, when the job outlasts the wait", async () => {
@@ -958,14 +990,10 @@ describe("awaitWorkflowRun deadline", () => {
   });
 
   test("stops waiting at the deadline when a status lookup never answers", async () => {
+    freezeDate();
     const client = createClient();
-    client.getWorkflowExecution.mockImplementation(
-      (_request, options) =>
-        new Promise<never>((_resolve, reject) => {
-          options?.signal?.addEventListener("abort", () =>
-            reject(new ConnectError("canceled", Code.Canceled)),
-          );
-        }),
+    client.getWorkflowExecution.mockImplementation((_request, options) =>
+      neverAnswers(options?.signal),
     );
 
     const outcome = await awaitWorkflowRun({
@@ -2021,7 +2049,11 @@ describe("assertWaitTimeout", () => {
 
   test("refuses a wait the timer would end at once, with a code of its own", () => {
     expect(() => assertWaitTimeout(2_147_483_648)).toThrow(
-      expect.objectContaining({ code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG" }),
+      expect.objectContaining({
+        code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
+        message: "--timeout must not exceed 2147483647 ms (about 24 days).",
+        suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
+      }),
     );
   });
 });
@@ -2039,6 +2071,9 @@ describe("the checks of a wait name the command that waits", () => {
   test("a timeout that is too long", () => {
     expect(() => assertWaitTimeout(2_147_483_648, "function run")).toThrow(
       expect.objectContaining({ command: "function run" }),
+    );
+    expect(() => assertWaitTimeout(2_147_483_648)).toThrow(
+      expect.objectContaining({ command: "workflow run" }),
     );
   });
 });

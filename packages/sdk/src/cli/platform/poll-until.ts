@@ -1,3 +1,4 @@
+import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { isRetryableWaitError } from "#/cli/platform/wait-error";
 
 export interface PollUntilParams<T> {
@@ -21,18 +22,12 @@ export interface PollUntilParams<T> {
 export async function pollUntil<T>(params: PollUntilParams<T>): Promise<T> {
   const { pollInterval, deadline } = params;
   while (true) {
-    let signal: AbortSignal | undefined;
     try {
-      if (deadline !== undefined) {
-        const budget = deadline - Date.now();
-        if (budget <= 0) return params.onTimeout("deadline");
-        signal = AbortSignal.timeout(budget);
-      }
-      const settled = await params.read(signal);
-      if (settled !== undefined) return settled;
+      if (deadline !== undefined && Date.now() >= deadline) return params.onTimeout("deadline");
+      const outcome = await readWithinDeadline(deadline, params.read);
+      if (outcome.timedOut) return params.onTimeout("read");
+      if (outcome.value !== undefined) return outcome.value;
     } catch (error) {
-      // The signal fires on the deadline, but its timer can run a few milliseconds ahead of the clock.
-      if (signal?.aborted) return params.onTimeout("read");
       if (!isRetryableWaitError(error)) return params.onError(error);
     }
     const remaining = deadline === undefined ? pollInterval : deadline - Date.now();

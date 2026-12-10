@@ -433,7 +433,8 @@ export const cliErrorCodes = {
       "the execution that `tailor function logs --follow` followed did not finish within `--timeout`.",
   },
   FUNCTION_LOGS_OPTIONS_INVALID: {
-    description: "`tailor function logs` was given `--follow` without an execution ID.",
+    description:
+      "`tailor function logs` was given `--follow` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).",
   },
   FUNCTION_NOT_FOUND: {
     description:
@@ -1074,7 +1075,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_TEST_OPTIONS_INVALID: {
     description:
-      "the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone`, `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.",
+      "the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone` or longer than 2147483647 ms (about 24 days), `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.",
     beta: true,
   },
   MIGRATION_TEST_REGION_MISMATCH: {
