@@ -145,7 +145,11 @@ describe("getSandbox", () => {
     await expect(getSandbox({ name: sandboxId })).rejects.toMatchObject({
       code: "SANDBOX_NOT_FOUND",
     });
-    expect(client.listSandboxes).toHaveBeenCalled();
+    const filter = client.listSandboxes.mock.calls[0]![0].filter as Filter;
+    expect(filter.and[0]!.condition).toMatchObject({
+      field: "name",
+      value: { kind: { case: "stringValue", value: sandboxId } },
+    });
   });
 
   test("rejects a call that gives both an ID and a name", async () => {

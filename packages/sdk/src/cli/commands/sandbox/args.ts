@@ -25,10 +25,7 @@ interface SandboxRefArgValues {
  * @param args - Parsed arguments
  * @param ctx - Zod refinement context
  */
-export function refineSandboxRef(
-  args: SandboxRefArgValues,
-  ctx: z.RefinementCtx,
-): void {
+export function refineSandboxRef(args: SandboxRefArgValues, ctx: z.RefinementCtx): void {
   if ((args["sandbox-id"] === undefined) === (args.name === undefined)) {
     ctx.addIssue({
       code: "custom",
