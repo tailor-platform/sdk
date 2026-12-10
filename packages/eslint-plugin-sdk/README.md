@@ -759,6 +759,7 @@ A Kysely query outside it passes type checking and fails when it runs. The rule 
   a column (a string or `ref()`) as its second argument, or spelled in upper case
 - `CASE`: `eb.case()`
 - `USING`: `.using()` on a `deleteFrom()` query, and `JOIN ... USING (...)` in raw SQL
+- `FROM` in an `UPDATE`: `.from()` on an `updateTable()` query, and `UPDATE ... FROM` in raw SQL
 - A parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`:
   `eb(eb.val(x), "is", null)`, `eb.parens(eb.val(x), "is", null)`, and `eb.between(eb.val(x), ...)`.
   TailorDB cannot tell the parameter's type there.
@@ -780,7 +781,8 @@ the template's text, so `` sql`${eb.fn.sum("qty")} / ${eb.fn.count("qty")}` `` i
 `` sql`sum(${eb("qty", "*", 2)}) > 1` `` in `.having()` are not reported.
 
 From `@tailor-platform/sdk` 2.54.0, the TailorDB mocks in `@tailor-platform/sdk/vitest` throw on the same
-constructs when a test runs the query, including a query built where this rule cannot follow it.
+constructs (on `FROM` in an `UPDATE` from 2.56.0) when a test runs the query, including a query built
+where this rule cannot follow it.
 
 Incorrect:
 
@@ -853,6 +855,12 @@ await db
   .orderBy("title")
   .orderBy("id")
   .execute();
+await db
+  .updateTable("Item")
+  .from("Archive")
+  .set((eb) => ({ note: eb.ref("Archive.note") }))
+  .whereRef("Archive.id", "=", "Item.id")
+  .execute();
 ```
 
 Correct:
@@ -910,13 +918,28 @@ await db
   .orderBy("title")
   .orderBy("id")
   .execute();
+const rows = await db
+  .selectFrom("Item")
+  .innerJoin("Archive", "Archive.id", "Item.id")
+  .select(["Item.id", "Item.title", "Archive.note"])
+  .execute();
+await db
+  .insertInto("Item")
+  .values(rows)
+  .onConflict((oc) => oc.column("id").doUpdateSet((eb) => ({ note: eb.ref("excluded.note") })))
+  .execute();
 ```
 
 To combine rows as `UNION` or `WITH` would, run each query on its own and merge the results in the
 function. Compute what a `CASE` would return in the function as well, and arithmetic over aggregates
 from each aggregate selected on its own. Write a comparison of several columns, such as a keyset
-after `(title, id)`, with `OR` and `AND` over each column.
+after `(title, id)`, with `OR` and `AND` over each column. To set columns from another table as
+`UPDATE ... FROM` would, select the rows with a join and write them back: with one `.updateTable()`
+per distinct value, matching its rows with `.where("id", "in", ids)`, or in batches with
+`.insertInto()` and `.onConflict((oc) => oc.column("id").doUpdateSet(...))`, setting each column to
+`eb.ref("excluded.<column>")`. An upserted row carries every column a new row needs, and a row
+deleted after the select is inserted again.
 
 Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()`,
-`.union()`, or `.using()` called on a callback's parameter, such as inside `.$if()`. Turn the rule
-off in an override for files whose Kysely queries run against another database.
+`.union()`, `.using()`, or `.from()` called on a callback's parameter, such as inside `.$if()`. Turn
+the rule off in an override for files whose Kysely queries run against another database.
