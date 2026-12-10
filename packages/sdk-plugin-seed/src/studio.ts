@@ -13,6 +13,7 @@ import {
   assertDatasetSelection,
   datasetArg,
   noBaseArg,
+  resolveNoBase,
   selectDatasets,
 } from "./datasets";
 import { assertSeedDataDirectory } from "./jsonl";
@@ -69,10 +70,7 @@ export const seedStudioCommand = defineAppCommand({
       });
       targetPath = path.join(context.distPath, "data");
       datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
-      noBase = args["no-base"] ?? context.defaults?.noBase ?? false;
-    }
-    if (noBase && datasets.dirs.length === 0) {
-      throw new Error("--no-base needs at least one --dataset or --all-datasets to open.");
+      noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "open");
     }
     assertSeedDataDirectory(targetPath, { suggestGenerate: !args.path });
 

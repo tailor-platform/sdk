@@ -321,6 +321,22 @@ describe("loadSeedContext", () => {
     });
   });
 
+  test("treats explicit undefined boolean options as omitted", async () => {
+    mockLoadResult({
+      plugins: [
+        seedPluginInstance({
+          distPath: "./seed",
+          directoryOptions: { master: { upsert: undefined } },
+          defaults: { skipIdp: undefined },
+        }),
+      ],
+    });
+
+    const context = await loadSeedContext();
+    expect(context.directoryOptions).toEqual({ master: {} });
+    expect(context.defaults).toEqual({});
+  });
+
   test.each([
     {
       options: { directoryOptions: { "bad/name": {} } },

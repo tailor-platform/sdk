@@ -26,6 +26,7 @@ import {
   datasetArg,
   noBaseArg,
   groupByUpsert,
+  resolveNoBase,
   selectDatasets,
   upsertResolver,
 } from "./datasets";
@@ -46,6 +47,7 @@ import {
 } from "./jsonl";
 import { topologicalSort } from "./topo-sort";
 import { IDP_SEED_WORKFLOW_KINDS, seedWorkflowName } from "./workflow-name";
+import type { UpsertRun } from "./datasets";
 import type { LocatedSeedRow } from "./jsonl";
 import type { SeedWorkflowKind } from "./workflow-name";
 import type {
@@ -53,6 +55,7 @@ import type {
   RunScript,
   SeedBundleBuildOptions,
   SeedData,
+  SeedContext,
   SeedIdpUserContext,
   SeedNamespaceConfig,
 } from "@tailor-platform/sdk/cli";
@@ -109,11 +112,6 @@ function withSeedWorkflow<T>(
 interface UpsertRunData {
   upsert: boolean;
   data: SeedData;
-}
-
-interface UpsertRun {
-  dirs: string[];
-  upsert: boolean;
 }
 
 interface NamespaceSeedPlan {
@@ -193,11 +191,6 @@ function buildNamespaceSeedPlan(params: NamespaceSeedPlanParams): NamespaceSeedP
   };
 }
 
-interface SeedStep {
-  upsert: boolean;
-  data: SeedData;
-}
-
 /**
  * Order the rows of a plan by table first and by run second, so a table is seeded before the
  * tables that reference it whichever directory each row comes from. Neighbouring steps with the
@@ -205,8 +198,8 @@ interface SeedStep {
  * @param plan - Plan of one namespace
  * @returns Steps in the order they are seeded
  */
-function seedSteps(plan: NamespaceSeedPlan): SeedStep[] {
-  const steps: SeedStep[] = [];
+function seedSteps(plan: NamespaceSeedPlan): UpsertRunData[] {
+  const steps: UpsertRunData[] = [];
   for (const type of plan.sortedTypes) {
     // A self-referencing table is sorted across every run before chunkSeedData splits it by
     // byte size, so a parent is applied before its children whichever directory each is in.
@@ -396,17 +389,15 @@ function assertNoDuplicateIdsAcrossRuns(params: DuplicateIdCheckParams): void {
 }
 
 interface RunFlagArgs {
-  "no-base"?: boolean;
   "skip-idp"?: boolean;
   truncate?: boolean;
 }
 
 function resolveRunFlags(
   args: RunFlagArgs,
-  defaults: Awaited<ReturnType<typeof loadSeedContext>>["defaults"],
-): { noBase: boolean; skipIdp: boolean; shouldTruncate: boolean } {
+  defaults: SeedContext["defaults"],
+): { skipIdp: boolean; shouldTruncate: boolean } {
   return {
-    noBase: args["no-base"] ?? defaults?.noBase ?? false,
     skipIdp: args["skip-idp"] ?? defaults?.skipIdp ?? false,
     shouldTruncate: args.truncate ?? defaults?.truncate ?? false,
   };
@@ -420,9 +411,14 @@ interface SeedIdpUserRunsParams {
   upsertRuns: UpsertRun[];
 }
 
-async function seedIdpUserRuns(
-  params: SeedIdpUserRunsParams,
-): Promise<{ success: boolean; processed: number; transportError?: unknown }> {
+interface IdpSeedResult {
+  success: boolean;
+  processed: number;
+  interrupted?: true;
+  transportError?: unknown;
+}
+
+async function seedIdpUserRuns(params: SeedIdpUserRunsParams): Promise<IdpSeedResult> {
   const { rows, upsertRuns, ...target } = params;
   const rowsByRun = upsertRuns
     .map((run) => ({
@@ -433,7 +429,7 @@ async function seedIdpUserRuns(
     }))
     .filter((run) => run.rows.length > 0);
   const idpRuns = rowsByRun.length > 0 ? rowsByRun : [{ upsert: false, rows: [] }];
-  const total: { success: boolean; processed: number; transportError?: unknown } = {
+  const total: IdpSeedResult = {
     success: true,
     processed: 0,
   };
@@ -499,12 +495,7 @@ function assertUniqueIdpUserNames(rows: LocatedSeedRow[]): void {
   }
 }
 
-async function seedIdpUser(params: SeedIdpUserParams): Promise<{
-  success: boolean;
-  processed: number;
-  interrupted?: true;
-  transportError?: unknown;
-}> {
+async function seedIdpUser(params: SeedIdpUserParams): Promise<IdpSeedResult> {
   const { execution, idpNamespace, scriptCode, rows, upsert } = params;
   logger.info("  Seeding _User via tailor.idp.Client...", { mode: "plain" });
 
@@ -764,10 +755,10 @@ export const seedApplyCommand = defineAppCommand({
       allowSharedTableNames: true,
     });
     const datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
-    const { noBase, skipIdp, shouldTruncate } = resolveRunFlags(args, context.defaults);
-    if (noBase && datasets.dirs.length === 0) {
-      throw new Error("--no-base needs at least one --dataset or --all-datasets to apply.");
-    }
+    const noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "apply");
+    const { skipIdp: configuredSkipIdp, shouldTruncate } = resolveRunFlags(args, context.defaults);
+    const skipIdp =
+      args["skip-idp"] ?? (args.entities.includes("_User") ? false : configuredSkipIdp);
 
     const namespaceTables = namespaceEntityNames(context);
     const hasIdpUser = context.idpUser !== null;
@@ -777,6 +768,7 @@ export const seedApplyCommand = defineAppCommand({
       namespace: args.namespace,
       entities: args.entities,
       skipIdp,
+      skipIdpWasExplicit: args["skip-idp"] === true,
     });
     for (const warning of selection.warnings) {
       logger.warn(warning);

@@ -146,13 +146,12 @@ seedPlugin({
   datasets: { preview: ["cogs", "shipments"] },
   directoryOptions: {
     master: { upsert: true },
-    local: { upsert: false },
   },
   defaults: { skipIdp: true },
 });
 ```
 
-- `directoryOptions` is keyed by dataset directory name; a key that is not a directory under `<distPath>/data/` (a typo, or a name from `datasets`) fails the command. A directory with `upsert: true` has its rows applied with `--upsert`, and `validate` requires an `id` and the required fields in them. The setting follows the directory, so `--dataset preview` (which stands for `cogs` and `shipments`) uses each of their own options. `validate --all-datasets` then fails on a row without an `id` in `master/` and accepts one in `local/`.
+- `directoryOptions` is keyed by dataset directory name; a key that is not a directory under `<distPath>/data/` (a typo, or a name from `datasets`) fails the command. Do not configure a gitignored per-developer directory unless every checkout creates it. A directory with `upsert: true` has its rows applied with `--upsert`, and `validate` requires an `id` and the required fields in them. The setting follows the directory, so `--dataset preview` (which stands for `cogs` and `shipments`) uses each of their own options. `validate --all-datasets` then fails on a row without an `id` in `master/` and accepts one in `local/`.
 - `defaults` sets `upsert`, `truncate`, `skipIdp` and `noBase` for every run. `defaults.upsert` also covers the base data and any directory without its own option. `defaults.noBase` applies to `apply`, `validate` and `studio`.
 
 A flag overrides the configuration: `--upsert` upserts every selected directory, and `--upsert=false` (likewise `--truncate=false`, `--skip-idp=false`, `--no-base=false`) turns a configured default off for one run. When the directories of one `apply` differ in `upsert`, it seeds each run of consecutive directories with its own setting, in the order they apply.

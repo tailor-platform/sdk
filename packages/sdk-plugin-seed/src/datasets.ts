@@ -47,6 +47,27 @@ export interface DatasetSelection {
   dirs: string[];
 }
 
+export interface UpsertRun {
+  dirs: string[];
+  upsert: boolean;
+}
+
+export function resolveNoBase(
+  flag: boolean | undefined,
+  defaults: SeedContext["defaults"],
+  selection: DatasetSelection,
+  action: "apply" | "validate" | "open",
+): boolean {
+  const noBase = flag ?? defaults?.noBase ?? false;
+  if (noBase && selection.dirs.length === 0) {
+    throw new Error(
+      `--no-base needs at least one --dataset or --all-datasets to ${action}. ` +
+        "The same applies when defaults.noBase enables it; pass --no-base=false to include the base seed data.",
+    );
+  }
+  return noBase;
+}
+
 function assertDatasetName(name: string): void {
   if (!DATASET_NAME_PATTERN.test(name)) {
     throw new Error(
@@ -240,8 +261,8 @@ export function upsertResolver(
 export function groupByUpsert(
   dataDirs: readonly string[],
   upsertIn: (dataDir: string) => boolean,
-): { dirs: string[]; upsert: boolean }[] {
-  const runs: { dirs: string[]; upsert: boolean }[] = [];
+): UpsertRun[] {
+  const runs: UpsertRun[] = [];
   for (const dir of dataDirs) {
     const upsert = upsertIn(dir);
     const last = runs.at(-1);

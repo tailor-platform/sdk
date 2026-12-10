@@ -13,6 +13,7 @@ import {
   assertDatasetSelection,
   datasetArg,
   noBaseArg,
+  resolveNoBase,
   selectDatasets,
   upsertResolver,
 } from "./datasets";
@@ -54,10 +55,6 @@ export const seedValidateCommand = defineAppCommand({
     if (args.path && args.upsert === true) {
       throw new Error("--upsert cannot be combined with a path. Use the configured seed data.");
     }
-    if (args["no-base"] && args.dataset.length === 0 && !args["all-datasets"]) {
-      throw new Error("--no-base needs at least one --dataset or --all-datasets to validate.");
-    }
-
     let noBase = args["no-base"] ?? false;
     let targetPath: string;
     let datasets: DatasetSelection = { names: [], dirs: [] };
@@ -70,10 +67,7 @@ export const seedValidateCommand = defineAppCommand({
       });
       targetPath = path.join(context.distPath, "data");
       datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
-      noBase = args["no-base"] ?? context.defaults?.noBase ?? false;
-      if (noBase && datasets.dirs.length === 0) {
-        throw new Error("--no-base needs at least one --dataset or --all-datasets to validate.");
-      }
+      noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "validate");
       const upsertIn = upsertResolver(context, args.upsert, datasets);
       const dataDirs = [...(noBase ? [] : [targetPath]), ...datasets.dirs];
       if (dataDirs.some(upsertIn)) {

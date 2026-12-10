@@ -260,7 +260,7 @@ function assertDatasetName(name: string, file: string, issuePath: FlatIssue["pat
 
 function parseDatasets(value: unknown, file: string): Record<string, readonly string[]> {
   if (value === undefined) return {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw seedOptionsError({
       file,
       issue: {
@@ -309,6 +309,7 @@ function parseBooleanOptions<K extends string>(
         issue: { path: optionPath, message: `Unknown option. Supported: ${keys.join(", ")}.` },
       });
     }
+    if (option === undefined) continue;
     if (typeof option !== "boolean") {
       throw seedOptionsError({ file, issue: { path: optionPath, message: "Must be a boolean." } });
     }
@@ -355,7 +356,12 @@ function parseDirectoryOptions(
         issue: { path: optionsPath, message: "Must be an object of options." },
       });
     }
-    parsed[name] = parseBooleanOptions(options, ["upsert"], optionsPath, file);
+    parsed[name] = parseBooleanOptions(
+      options,
+      Object.keys(seedDirectoryOptionKeys),
+      optionsPath,
+      file,
+    );
   }
   return parsed;
 }
@@ -368,10 +374,16 @@ function parseRunDefaults(value: unknown, file: string): SeedRunDefaults {
       issue: { path: ["defaults"], message: "Must be an object of options." },
     });
   }
-  return parseBooleanOptions(
-    value,
-    ["upsert", "truncate", "skipIdp", "noBase"],
-    ["defaults"],
-    file,
-  );
+  return parseBooleanOptions(value, Object.keys(seedRunDefaultKeys), ["defaults"], file);
 }
+
+const seedDirectoryOptionKeys = {
+  upsert: true,
+} satisfies Record<keyof SeedDirectoryOptions, true>;
+
+const seedRunDefaultKeys = {
+  upsert: true,
+  truncate: true,
+  skipIdp: true,
+  noBase: true,
+} satisfies Record<keyof SeedRunDefaults, true>;

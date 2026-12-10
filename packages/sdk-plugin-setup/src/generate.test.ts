@@ -2065,10 +2065,10 @@ describe("drift check failure policy", () => {
 
 describe("seed validation step", () => {
   test.each([
-    ["pnpm", "pnpm exec tailor seed validate"],
-    ["npm", "npx @tailor-platform/sdk seed validate"],
-    ["yarn", "yarn tailor seed validate"],
-    ["bun", "bun run tailor seed validate"],
+    ["pnpm", "pnpm exec tailor seed validate --no-base=false"],
+    ["npm", "npx @tailor-platform/sdk seed validate --no-base=false"],
+    ["yarn", "yarn tailor seed validate --no-base=false"],
+    ["bun", "bun run tailor seed validate --no-base=false"],
   ] as const)(
     "uses the installed CLI for %s in branch and tag workflows",
     (packageManager, run) => {
@@ -2135,7 +2135,7 @@ describe("seed step", () => {
     expect(validationIndex).toBeLessThan(ids.indexOf("tailor-apply"));
     expect(steps[validationIndex]).toEqual({
       id: "tailor-seed-validate",
-      run: "pnpm exec tailor seed validate --upsert --dataset preview",
+      run: "pnpm exec tailor seed validate --no-base=false --upsert --dataset preview",
       env: { SEED_USER_PASSWORD: "${{ secrets.SEED_USER_PASSWORD }}" },
       "working-directory": "apps/api",
     });
@@ -2178,12 +2178,12 @@ describe("seed step", () => {
           TAILOR_PLATFORM_WORKSPACE_ID: "${{ vars.TAILOR_PLATFORM_WORKSPACE_ID }}",
           SEED_USER_PASSWORD: "${{ secrets.SEED_USER_PASSWORD }}",
         },
-        run: "pnpm exec tailor seed apply --upsert\n",
+        run: "pnpm exec tailor seed apply --upsert --truncate=false --skip-idp=false --no-base=false\n",
       });
       expect(generatedIds).toContain("tailor-deploy/tailor-seed");
       expect(
         stepsOf(content, "tailor-plan").find((step) => step.id === "tailor-seed-validate")?.run,
-      ).toBe("pnpm exec tailor seed validate --upsert");
+      ).toBe("pnpm exec tailor seed validate --no-base=false --upsert");
       expect(content).not.toMatch(NO_MARKER);
     }
   });
@@ -2213,8 +2213,8 @@ describe("seed step", () => {
         SEED_USER_PASSWORD: "${{ secrets.SEED_USER_PASSWORD }}",
       },
       run:
-        "npx @tailor-platform/sdk seed validate\n" +
-        "npx @tailor-platform/sdk seed apply --truncate --yes\n",
+        "npx @tailor-platform/sdk seed validate --upsert=false --no-base=false\n" +
+        "npx @tailor-platform/sdk seed apply --truncate --yes --upsert=false --skip-idp=false --no-base=false\n",
     });
     expect(generatedIds).toContain("tailor-preview-deploy/tailor-seed");
     expect(content).not.toMatch(NO_MARKER);
@@ -2229,11 +2229,11 @@ describe("seed step", () => {
 
     const validate = stepsOf(content, "tailor-plan").find((s) => s.id === "tailor-seed-validate");
     expect(validate?.run).toBe(
-      "pnpm exec tailor seed validate --upsert --dataset preview --dataset local",
+      "pnpm exec tailor seed validate --no-base=false --upsert --dataset preview --dataset local",
     );
     const seed = stepsOf(content, "tailor-deploy").find((s) => s.id === "tailor-seed");
     expect(seed?.run).toBe(
-      "pnpm exec tailor seed apply --upsert --dataset preview --dataset local\n",
+      "pnpm exec tailor seed apply --upsert --truncate=false --skip-idp=false --no-base=false --dataset preview --dataset local\n",
     );
   });
 
@@ -3874,7 +3874,9 @@ export default defineConfig({
         path.join(testDir, ".github/workflows/tailor-my-app.yml"),
         "utf-8",
       );
-      expect(wf).toContain("pnpm exec tailor seed apply --upsert --dataset preview --dataset cogs");
+      expect(wf).toContain(
+        "pnpm exec tailor seed apply --upsert --truncate=false --skip-idp=false --no-base=false --dataset preview --dataset cogs",
+      );
       const target = readLock(testDir)?.targets[0];
       expect(target?.inputs.seed).toEqual({ datasets: ["preview", "cogs"] });
       expect(target?.generatedIds).toContain("tailor-deploy/tailor-seed");

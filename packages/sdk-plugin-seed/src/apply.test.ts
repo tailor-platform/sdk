@@ -1520,6 +1520,16 @@ describe("seedApplyCommand with seedPlugin directory options and defaults", () =
     );
   });
 
+  test("seeds an explicitly named _User despite defaults.skipIdp", async () => {
+    await configure({ defaults: { skipIdp: true } });
+
+    await runApply(["_User"]);
+
+    expect(workflow.runScript).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "tailor-seed-idp-seed--idp" }),
+    );
+  });
+
   test("leaves the base data out by default when defaults.noBase is set", async () => {
     await configure({ defaults: { noBase: true } });
 
