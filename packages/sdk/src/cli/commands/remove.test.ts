@@ -26,6 +26,7 @@ import {
 } from "#/cli/test-helpers/operator-client";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
+import { prompt } from "#/cli/ui/prompt";
 import { removeCommand } from "./remove";
 import type * as ConfigLoader from "#/cli/config/config-loader";
 import type { PlanResults } from "#/cli/deploy/apply-phases";
@@ -213,11 +214,31 @@ describe("remove command", () => {
     expect(logger.success).toHaveBeenNthCalledWith(
       1,
       "Removing all resources (--yes flag specified)...",
+      { mode: "plain" },
     );
     expect(logger.success).toHaveBeenNthCalledWith(
       2,
       'Successfully removed all resources managed by "my-app".',
     );
+  });
+
+  test("deletes nothing when the confirmation is declined", async () => {
+    mockClient();
+    mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
+    using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+    const result = await runCommand(removeCommand, []);
+
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({
+      message: "Are you sure you want to remove all resources?",
+      default: false,
+    });
+    expect(result.error).toMatchObject({
+      code: "REMOVE_CANCELLED",
+      message: "Remove cancelled. No resources were deleted.",
+      suggestion: "Run the command again and confirm, or pass --yes to skip the confirmation.",
+    });
+    expect(Object.values(APPLY_BY_PLAN).flatMap((apply) => apply.mock.calls)).toEqual([]);
   });
 
   test("deletes each plan kind, one at a time, after the kinds whose resources can use it", async () => {

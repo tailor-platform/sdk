@@ -919,8 +919,20 @@ describe("confirmDeploymentPlans", () => {
     },
   );
 
+  const DEFAULT_CANCEL_SUGGESTION =
+    "Run again and confirm, or skip the confirmation with --yes (CLI) or { yes: true } (deploy()).";
+  const ownerConflict = (currentOwner: string) => ({
+    resourceType: "tailordb.service" as const,
+    resourceLabel: "TailorDB namespace",
+    resourceName: "shared",
+    currentOwner,
+  });
+
   const confirmationWarnings: Array<{
     warning: string;
+    question: string;
+    yesLine: string;
+    cancelled: { message: string; suggestion: string };
     plan: () => Pick<
       Parameters<typeof confirmDeploymentPlans>[0],
       "deployments" | "missingDependentApps"
@@ -929,6 +941,13 @@ describe("confirmDeploymentPlans", () => {
     {
       warning:
         "TailorDB migration checkpoints and history IDs need to be updated before this deployment:",
+      question:
+        "Reset these migration checkpoints, align their history IDs, and continue with the deployment?",
+      yesLine: "Resetting these migration checkpoints (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: migration checkpoint reset was not confirmed.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.tailorDB.context.checkpointRepairs = [
@@ -945,6 +964,13 @@ describe("confirmDeploymentPlans", () => {
     },
     {
       warning: "Applications recorded as depending on this deploy are missing:",
+      question: "Continue without them?",
+      yesLine: "Continuing without them, which turns publishing off (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: applications recorded as depending on this deploy are missing.",
+        suggestion:
+          "Add the missing configs to --config, or set publishEvents explicitly on the resources that should keep publishing.",
+      },
       plan: () => ({
         deployments: [plannedDeployment("my-app", emptyPlanResults())],
         missingDependentApps: [
@@ -961,20 +987,67 @@ describe("confirmDeploymentPlans", () => {
       }),
     },
     {
-      warning: "Application name mismatch detected:",
+      warning: 'Application id was regenerated for "my-app":',
+      question:
+        'Re-tag these resources with the new id for "my-app"?\n(The app id recorded for this config was removed since the previous deploy, so a new one was generated)',
+      yesLine: "Re-tagging resources with the new id (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources remain tagged with the previous id.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
-        results.tailorDB.conflicts.push({
-          resourceType: "tailordb.service",
-          resourceLabel: "TailorDB namespace",
-          resourceName: "shared",
-          currentOwner: "old-app",
-        });
+        results.tailorDB.conflicts.push(ownerConflict("my-app"));
+        return {
+          deployments: [
+            plannedDeployment("my-app", results, {
+              kind: "application",
+              name: "my-app",
+              id: "id-2",
+            }),
+          ],
+        };
+      },
+    },
+    {
+      warning: 'No application id resolved for "my-app":',
+      question:
+        "Drop that id and manage these resources by name for \"my-app\"?\n(the config resolves without an 'id', so ownership falls back to the application name)",
+      yesLine: "Managing these resources by name (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources remain tagged with their current id.",
+        suggestion:
+          "Restore the app id for this config (in .github/tailor.lock, or the config's 'id') to keep owning them by id, or run again and confirm to own them by name.",
+      },
+      plan: () => {
+        const results = emptyPlanResults();
+        results.tailorDB.conflicts.push(ownerConflict("my-app"));
+        return { deployments: [plannedDeployment("my-app", results)] };
+      },
+    },
+    {
+      warning: "Application name mismatch detected:",
+      question:
+        'Update these resources to be managed by "my-app"?\n(Common when renaming your application)',
+      yesLine: "Updating resources (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources remain managed by their current applications.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
+      plan: () => {
+        const results = emptyPlanResults();
+        results.tailorDB.conflicts.push(ownerConflict("old-app"));
         return { deployments: [plannedDeployment("my-app", results)] };
       },
     },
     {
       warning: "Existing resources not tracked by tailor were found:",
+      question: 'Allow tailor to manage these resources for "my-app"?',
+      yesLine: 'Adding to "my-app" (--yes flag specified)...',
+      cancelled: {
+        message: "Apply cancelled. Resources were left as they are.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.tailorDB.unmanaged.push({
@@ -987,6 +1060,12 @@ describe("confirmDeploymentPlans", () => {
     },
     {
       warning: "The following resources will be deleted:",
+      question: "Are you sure you want to delete these resources?",
+      yesLine: "Deleting resources (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources will not be deleted.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
@@ -995,6 +1074,12 @@ describe("confirmDeploymentPlans", () => {
     },
     {
       warning: "Resources deployed by an application config were found:",
+      question: "Move these resources under this workspace config's management?",
+      yesLine: "Moving these resources under this workspace config (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: the workspace config did not take over these resources.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
@@ -1022,6 +1107,34 @@ describe("confirmDeploymentPlans", () => {
           .flat()
           .join("\n"),
       ).not.toContain("--yes flag specified");
+    },
+  );
+
+  test.for(confirmationWarnings)(
+    "--yes reports going past '$warning' without prompting",
+    async ({ plan, yesLine }) => {
+      using _logger = silenceLogger("warn", "log", "success", "newline");
+      using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+      await confirmDeploymentPlans({ ...plan(), yes: true });
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(logger.success).toHaveBeenCalledExactlyOnceWith(yesLine, { mode: "plain" });
+    },
+  );
+
+  test.for(confirmationWarnings)(
+    "declining '$warning' cancels the deploy",
+    async ({ plan, question, cancelled }) => {
+      using _logger = silenceLogger("warn", "log", "success", "newline");
+      using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+      await expect(confirmDeploymentPlans({ ...plan(), yes: false })).rejects.toMatchObject({
+        code: "DEPLOY_CANCELLED",
+        ...cancelled,
+      });
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(plainRedacted(confirm.mock.calls[0]![0].message)).toBe(question);
     },
   );
 

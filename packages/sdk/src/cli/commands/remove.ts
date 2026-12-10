@@ -18,6 +18,7 @@ import { planApplication } from "#/cli/deploy/application";
 import { applyRemovalPlans, type PlanResults } from "#/cli/deploy/apply-phases";
 import { planAuth } from "#/cli/deploy/auth";
 import { warnMissingAppId } from "#/cli/deploy/config-id-injector";
+import { confirmOrCancel } from "#/cli/deploy/confirm";
 import { deployApplicationOf } from "#/cli/deploy/deploy-application";
 import { planExecutor } from "#/cli/deploy/executor";
 import { planFunctionRegistry } from "#/cli/deploy/function-registry";
@@ -35,14 +36,13 @@ import { planTailorDBReplication } from "#/cli/deploy/tailordb-replication";
 import { planTailorDB } from "#/cli/deploy/tailordb/index";
 import { planWorkflow } from "#/cli/deploy/workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "#/cli/deploy/workflow-execution-policy";
-import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { formatCommandHint } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
 import { tryLoadWorkspaceId } from "#/cli/platform/context";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { type Application, defineApplication } from "#/cli/services/application";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
-import { prompt } from "#/cli/ui/prompt";
 import ml from "#/utils/multiline";
 import type { ManagedResourceType } from "#/cli/deploy/managed-resource-type";
 import type { PlanContext } from "#/cli/deploy/types";
@@ -248,25 +248,16 @@ export const removeCommand = defineAppCommand({
     logger.info(`Planning removal of resources managed by "${application.name}"...`);
     logger.newline();
 
-    const removal = await execRemove(client, workspaceId, application, config, async () => {
-      if (!args.yes) {
-        const confirmed = await prompt.confirm({
-          message: "Are you sure you want to remove all resources?",
-          default: false,
-        });
-        if (!confirmed) {
-          throw CLIError({
-            code: "REMOVE_CANCELLED",
-            message: ml`
-        Remove cancelled. No resources were deleted.
-        To override, run again and confirm, or use --yes flag.
-      `,
-          });
-        }
-      } else {
-        logger.success("Removing all resources (--yes flag specified)...");
-      }
-    });
+    const removal = await execRemove(client, workspaceId, application, config, () =>
+      confirmOrCancel(args.yes ? "yes" : "prompt", {
+        question: "Are you sure you want to remove all resources?",
+        proceeding: "Removing all resources",
+        cancelled: {
+          code: "REMOVE_CANCELLED",
+          message: "Remove cancelled. No resources were deleted.",
+        },
+      }),
+    );
 
     printMutationResult({
       changed: removal.removed,
