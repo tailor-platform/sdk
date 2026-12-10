@@ -31,8 +31,9 @@ export function assertDatasetSelection(requested: readonly string[], allDatasets
 }
 
 export const noBaseArg = {
-  "no-base": arg(z.boolean().default(false), {
-    description: "Leave out the base seed data, using only the selected datasets",
+  "no-base": arg(z.boolean().optional(), {
+    description:
+      "Leave out the base seed data, using only the selected datasets (default: the seedPlugin options; --no-base=false turns it off)",
   }),
 };
 
@@ -194,4 +195,50 @@ export function datasetDumpDirectory(context: SeedContext, name: string): string
     );
   }
   return path.join(context.distPath, "data", name);
+}
+
+/**
+ * Decide per data directory whether its rows are seeded with `--upsert`. The command-line flag
+ * wins, then the directory's `directoryOptions` entry, then `defaults.upsert`.
+ * @param context - Seed context of the project
+ * @param flag - Value of `--upsert`, or undefined when it was not given
+ * @param selection - Datasets selected for the run
+ * @returns Whether a data directory (the base seed data directory or a selected dataset) upserts
+ */
+export function upsertResolver(
+  context: SeedContext,
+  flag: boolean | undefined,
+  selection: DatasetSelection,
+): (dataDir: string) => boolean {
+  if (flag !== undefined) return () => flag;
+  const nameByDir = new Map(selection.dirs.map((dir, index) => [dir, selection.names[index]]));
+  return (dataDir) => {
+    const name = nameByDir.get(dataDir);
+    const option = name === undefined ? undefined : context.directoryOptions?.[name]?.upsert;
+    return option ?? context.defaults?.upsert ?? false;
+  };
+}
+
+/**
+ * Split data directories, in order, into runs of consecutive directories that share an upsert
+ * setting. Rows apply in directory order, so each run is seeded before the next one starts.
+ * @param dataDirs - Data directories in the order their rows apply
+ * @param upsertIn - Decides whether a data directory upserts
+ * @returns The runs, each with its directories and upsert setting
+ */
+export function groupByUpsert(
+  dataDirs: readonly string[],
+  upsertIn: (dataDir: string) => boolean,
+): { dirs: string[]; upsert: boolean }[] {
+  const runs: { dirs: string[]; upsert: boolean }[] = [];
+  for (const dir of dataDirs) {
+    const upsert = upsertIn(dir);
+    const last = runs.at(-1);
+    if (last?.upsert === upsert) {
+      last.dirs.push(dir);
+    } else {
+      runs.push({ dirs: [dir], upsert });
+    }
+  }
+  return runs;
 }

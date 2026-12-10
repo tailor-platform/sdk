@@ -14,6 +14,7 @@ import {
   datasetArg,
   noBaseArg,
   selectDatasets,
+  upsertResolver,
 } from "./datasets";
 import { entityNameOf, keyedByEntityName } from "./entity-names";
 import { assertSeedDataDirectory, loadSeedData } from "./jsonl";
@@ -32,8 +33,9 @@ export const seedValidateCommand = defineAppCommand({
     ...datasetArg,
     ...allDatasetsArg,
     ...noBaseArg,
-    upsert: arg(z.boolean().default(false), {
-      description: "Also check the id and required fields needed by seed apply --upsert",
+    upsert: arg(z.boolean().optional(), {
+      description:
+        "Also check the id and required fields needed by seed apply --upsert (default: the seedPlugin options; --upsert=false turns it off)",
     }),
     path: arg(z.string().optional(), {
       positional: true,
@@ -49,13 +51,14 @@ export const seedValidateCommand = defineAppCommand({
     if (args.path && (args.dataset.length > 0 || args["all-datasets"] || args["no-base"])) {
       throw new Error("--dataset, --all-datasets and --no-base cannot be combined with a path.");
     }
-    if (args.path && args.upsert) {
+    if (args.path && args.upsert === true) {
       throw new Error("--upsert cannot be combined with a path. Use the configured seed data.");
     }
     if (args["no-base"] && args.dataset.length === 0 && !args["all-datasets"]) {
       throw new Error("--no-base needs at least one --dataset or --all-datasets to validate.");
     }
 
+    let noBase = args["no-base"] ?? false;
     let targetPath: string;
     let datasets: DatasetSelection = { names: [], dirs: [] };
     if (args.path) {
@@ -67,15 +70,20 @@ export const seedValidateCommand = defineAppCommand({
       });
       targetPath = path.join(context.distPath, "data");
       datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
-      if (args.upsert) {
+      noBase = args["no-base"] ?? context.defaults?.noBase ?? false;
+      if (noBase && datasets.dirs.length === 0) {
+        throw new Error("--no-base needs at least one --dataset or --all-datasets to validate.");
+      }
+      const upsertIn = upsertResolver(context, args.upsert, datasets);
+      const dataDirs = [...(noBase ? [] : [targetPath]), ...datasets.dirs];
+      if (dataDirs.some(upsertIn)) {
         assertSeedDataDirectory(targetPath);
-        const dataDirs = [...(args["no-base"] ? [] : [targetPath]), ...datasets.dirs];
         for (const namespace of context.namespaces) {
           loadSeedData(
             dataDirs,
             namespace.types.map((type) => entityNameOf(namespace, type)),
             {
-              requireId: true,
+              requireId: upsertIn,
               requiredFieldsByType: keyedByEntityName(namespace, namespace.requiredFields),
               warnAboutStrayWhitespace: false,
             },
@@ -87,7 +95,7 @@ export const seedValidateCommand = defineAppCommand({
     const result = await validateSeedData({
       path: targetPath,
       datasetDirs: datasets.dirs,
-      excludeBase: args["no-base"],
+      excludeBase: noBase,
       verbose: args.verbose,
     });
     if (result.output) {

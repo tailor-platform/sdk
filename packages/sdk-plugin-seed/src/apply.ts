@@ -25,7 +25,9 @@ import {
   assertDatasetSelection,
   datasetArg,
   noBaseArg,
+  groupByUpsert,
   selectDatasets,
+  upsertResolver,
 } from "./datasets";
 import { selectEntities } from "./entities";
 import {
@@ -110,6 +112,7 @@ interface NamespaceSeedPlan {
   /** Entity name of each table, as data files and results name it. */
   entityNames: Record<string, string>;
   data: SeedData;
+  upsert: boolean;
   selfRefTypes: string[];
   selfRefFields: Record<string, string[]>;
   selfRefKeys: Record<string, Record<string, string>>;
@@ -118,7 +121,6 @@ interface NamespaceSeedPlan {
 interface SeedNamespaceParams {
   execution: SeedExecutionContext;
   plan: NamespaceSeedPlan;
-  upsert: boolean;
   configDir: string;
   buildOptions: SeedBundleBuildOptions;
 }
@@ -183,6 +185,7 @@ function buildNamespaceSeedPlan(params: NamespaceSeedPlanParams): NamespaceSeedP
     sortedTypes,
     entityNames,
     data,
+    upsert,
     selfRefTypes: nsConfig.selfRefTypes,
     selfRefFields,
     selfRefKeys,
@@ -190,9 +193,17 @@ function buildNamespaceSeedPlan(params: NamespaceSeedPlanParams): NamespaceSeedP
 }
 
 async function seedNamespace(params: SeedNamespaceParams): Promise<SeedResult> {
-  const { execution, plan, upsert, configDir, buildOptions } = params;
-  const { namespace, sortedTypes, entityNames, data, selfRefTypes, selfRefFields, selfRefKeys } =
-    plan;
+  const { execution, plan, configDir, buildOptions } = params;
+  const {
+    namespace,
+    sortedTypes,
+    entityNames,
+    data,
+    upsert,
+    selfRefTypes,
+    selfRefFields,
+    selfRefKeys,
+  } = plan;
   const processedTotals: Record<string, number> = {};
 
   const typesWithData = sortedTypes.filter((type) => data[type] && data[type].length > 0);
@@ -600,14 +611,17 @@ export const seedApplyCommand = defineAppCommand({
       alias: "n",
       description: "Seed all tables in the specified TailorDB namespace (excludes _User)",
     }),
-    "skip-idp": arg(z.boolean().default(false), {
-      description: "Skip the IdP user (_User) entity",
+    "skip-idp": arg(z.boolean().optional(), {
+      description:
+        "Skip the IdP user (_User) entity (default: the seedPlugin options; --skip-idp=false turns it off)",
     }),
-    truncate: arg(z.boolean().default(false), {
-      description: "Truncate target tables before seeding",
+    truncate: arg(z.boolean().optional(), {
+      description:
+        "Truncate target tables before seeding (default: the seedPlugin options; --truncate=false turns it off)",
     }),
-    upsert: arg(z.boolean().default(false), {
-      description: "Update existing rows instead of failing on duplicate ids",
+    upsert: arg(z.boolean().optional(), {
+      description:
+        "Update existing rows instead of failing on duplicate ids (default: the seedPlugin options; --upsert=false turns it off)",
     }),
     yes: arg(z.boolean().default(false), {
       alias: "y",
@@ -623,14 +637,17 @@ export const seedApplyCommand = defineAppCommand({
   }),
   run: async (args) => {
     assertDatasetSelection(args.dataset, args["all-datasets"]);
-    if (args["no-base"] && args.dataset.length === 0 && !args["all-datasets"]) {
-      throw new Error("--no-base needs at least one --dataset or --all-datasets to apply.");
-    }
     const context = await loadSeedContext({
       configPath: args.config,
       allowSharedTableNames: true,
     });
     const datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
+    const noBase = args["no-base"] ?? context.defaults?.noBase ?? false;
+    const skipIdp = args["skip-idp"] ?? context.defaults?.skipIdp ?? false;
+    const shouldTruncate = args.truncate ?? context.defaults?.truncate ?? false;
+    if (noBase && datasets.dirs.length === 0) {
+      throw new Error("--no-base needs at least one --dataset or --all-datasets to apply.");
+    }
 
     const namespaceTables = namespaceEntityNames(context);
     const hasIdpUser = context.idpUser !== null;
@@ -639,7 +656,7 @@ export const seedApplyCommand = defineAppCommand({
       hasIdpUser,
       namespace: args.namespace,
       entities: args.entities,
-      skipIdp: args["skip-idp"],
+      skipIdp,
     });
     for (const warning of selection.warnings) {
       logger.warn(warning);
@@ -669,11 +686,12 @@ export const seedApplyCommand = defineAppCommand({
 
     const dataDir = path.join(context.distPath, "data");
     assertSeedDataDirectory(dataDir);
-    const dataDirs = [...(args["no-base"] ? [] : [dataDir]), ...datasets.dirs];
+    const dataDirs = [...(noBase ? [] : [dataDir]), ...datasets.dirs];
+    const upsertIn = upsertResolver(context, args.upsert, datasets);
+    const upsertRuns = groupByUpsert(dataDirs, upsertIn);
     if (datasets.names.length > 0) {
       logger.info(
-        `Datasets: ${datasets.names.join(", ")}` +
-          (args["no-base"] ? " (without the base seed data)" : ""),
+        `Datasets: ${datasets.names.join(", ")}` + (noBase ? " (without the base seed data)" : ""),
       );
     }
 
@@ -685,11 +703,13 @@ export const seedApplyCommand = defineAppCommand({
       if (!nsConfig) return [];
       const typesToSeed = selectedTables(nsConfig, selection.entitiesToProcess);
       if (typesToSeed.length === 0) return [];
-      return [buildNamespaceSeedPlan({ nsConfig, typesToSeed, dataDirs, upsert: args.upsert })];
+      return upsertRuns.map((run) =>
+        buildNamespaceSeedPlan({ nsConfig, typesToSeed, dataDirs: run.dirs, upsert: run.upsert }),
+      );
     });
     const shouldSeedUser =
       hasIdpUser &&
-      !args["skip-idp"] &&
+      !skipIdp &&
       (!selection.entitiesToProcess || selection.entitiesToProcess.includes("_User"));
     const idpUserRows = shouldSeedUser
       ? await hookIdpUserRows(dataDir, loadLocatedSeedRows(dataDirs, "_User", { keyField: "name" }))
@@ -715,10 +735,10 @@ export const seedApplyCommand = defineAppCommand({
       profile: args.profile,
     };
 
-    if (args.truncate) {
+    if (shouldTruncate) {
       const shouldTruncateUser =
         hasIdpUser &&
-        !args["skip-idp"] &&
+        !skipIdp &&
         !args.namespace &&
         (args.entities.length === 0 || (selection.entitiesToProcess ?? []).includes("_User"));
       const touchedNamespaces =
@@ -803,7 +823,7 @@ export const seedApplyCommand = defineAppCommand({
 
     logger.newline();
     logger.info("Starting seed data generation...");
-    if (args["skip-idp"]) {
+    if (skipIdp) {
       logger.log(styles.dim("  Skipping IdP user (_User)"));
     }
 
@@ -815,7 +835,6 @@ export const seedApplyCommand = defineAppCommand({
       const seeded = await seedNamespace({
         execution,
         plan,
-        upsert: args.upsert,
         configDir: path.dirname(context.config.path),
         buildOptions: buildOptionsOf(context.config),
       });
@@ -828,21 +847,35 @@ export const seedApplyCommand = defineAppCommand({
     }
 
     if (shouldSeedUser && context.idpUser) {
-      const seeded = await seedIdpUser({
-        execution,
-        idpNamespace: context.idpUser.idpNamespace,
-        scriptCode: context.idpUser.seedScriptCode,
-        rows: idpUserRows.map(({ row }) => row),
-        upsert: args.upsert,
-      });
-      if (seeded.processed > 0) {
-        allProcessed._User = seeded.processed;
+      const rowsByRun = upsertRuns
+        .map((run) => ({
+          upsert: run.upsert,
+          rows: idpUserRows
+            .filter(({ location }) => run.dirs.includes(path.dirname(location.file)))
+            .map(({ row }) => row),
+        }))
+        .filter(({ rows }) => rows.length > 0);
+      const idpRuns = rowsByRun.length > 0 ? rowsByRun : [{ upsert: false, rows: [] }];
+      let processedUsers = 0;
+      for (const { upsert, rows } of idpRuns) {
+        const seeded = await seedIdpUser({
+          execution,
+          idpNamespace: context.idpUser.idpNamespace,
+          scriptCode: context.idpUser.seedScriptCode,
+          rows,
+          upsert,
+        });
+        processedUsers += seeded.processed;
+        if (!seeded.success) {
+          allSuccess = false;
+        }
+        if ("transportError" in seeded) {
+          transportFailure = { error: seeded.transportError };
+          break;
+        }
       }
-      if (!seeded.success) {
-        allSuccess = false;
-      }
-      if ("transportError" in seeded) {
-        transportFailure = { error: seeded.transportError };
+      if (processedUsers > 0) {
+        allProcessed._User = processedUsers;
       }
     }
 
