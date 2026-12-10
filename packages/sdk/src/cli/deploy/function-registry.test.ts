@@ -270,7 +270,7 @@ describe("planFunctionRegistry", () => {
       const entry = { ...createEntry("resolver--orders--list"), pipelineNamespace: "orders" };
       const listing = (name: string, namespace: string) => ({
         name,
-        subgraphs: [{ Type: "pipeline", Name: namespace }],
+        subgraphs: [{ Type: "pipeline" as const, Name: namespace }],
         authNamespace: undefined,
         settings: {},
       });

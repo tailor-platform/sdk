@@ -145,11 +145,17 @@ export type WorkspaceServices = ConfigServices & {
   readonly envOverrides: EnvOverrides;
 };
 
+/** A service an application's GraphQL API exposes, by its subgraph type and name. */
+export type ApplicationSubgraph = {
+  readonly Type: "tailordb" | "pipeline" | "idp" | "auth";
+  readonly Name: string;
+};
+
 export type Application = ConfigServices & {
   readonly name: string;
   readonly id: string | undefined;
   readonly config: AppConfig;
-  readonly subgraphs: ReadonlyArray<{ Type: string; Name: string }>;
+  readonly subgraphs: ReadonlyArray<ApplicationSubgraph>;
 };
 
 /**
@@ -222,7 +228,7 @@ function parseServiceConfig<Schema extends z.ZodType>(
 type DefineTailorDBResult = {
   tailorDBServices: TailorDBService[];
   externalTailorDBNamespaces: string[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function defineTailorDB(
@@ -235,7 +241,7 @@ function defineTailorDB(
 ): DefineTailorDBResult {
   const tailorDBServices: TailorDBService[] = [];
   const externalTailorDBNamespaces: string[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   if (!config) {
     return { tailorDBServices, externalTailorDBNamespaces, subgraphs };
@@ -270,7 +276,7 @@ function defineTailorDB(
 
 type DefineResolverResult = {
   resolverServices: ResolverService[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function pluginResolverSource(
@@ -291,7 +297,7 @@ function defineResolver(
   plugins: PluginResolverSource | undefined,
 ): DefineResolverResult {
   const resolverServices: ResolverService[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   if (!config) {
     return { resolverServices, subgraphs };
@@ -391,7 +397,7 @@ function undeclaredPluginResolverNamespacesError(
 
 type DefineIdpResult = {
   idpServices: IdP[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function stripIdpProviderHelper(idpConfig: IdPOwnConfig): IdPOwnConfig {
@@ -412,7 +418,7 @@ function defineIdp(
   configPath: string,
 ): DefineIdpResult {
   const idpServices: IdP[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   assertUniqueDefinitionNames({
     kind: "idp",
@@ -444,7 +450,7 @@ function defineIdp(
 
 type DefineAuthResult = {
   authServices: AuthService[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function defineAuth(
@@ -454,7 +460,7 @@ function defineAuth(
   externalTailorDBNamespaces: ReadonlyArray<string>,
 ): DefineAuthResult {
   const authServices: AuthService[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   for (const { config, key } of entries) {
     if (!("external" in config)) {
@@ -1508,7 +1514,10 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     resolverServices: [...configuredResolverResult.resolverServices, ...pluginResolverServices],
     subgraphs: [
       ...configuredResolverResult.subgraphs,
-      ...pluginResolverServices.map(({ namespace }) => ({ Type: "pipeline", Name: namespace })),
+      ...pluginResolverServices.map(({ namespace }) => ({
+        Type: "pipeline" as const,
+        Name: namespace,
+      })),
     ],
   };
 

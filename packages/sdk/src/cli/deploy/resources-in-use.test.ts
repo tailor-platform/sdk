@@ -35,7 +35,7 @@ import type { PlanResults, PlannedDeployment } from "./apply-phases";
 
 type ApplicationShape = {
   name: string;
-  subgraphs?: Array<{ Type: string; Name: string }>;
+  subgraphs?: Application["subgraphs"];
   authServices?: Array<{ config: { name: string } }>;
   config?: { auth: { name: string; external: true } };
 };
@@ -112,21 +112,21 @@ const SUBGRAPH_SERVICES = [
   {
     label: "TailorDB namespace",
     resourceType: "tailordb.service",
-    configType: "tailordb",
+    configType: "tailordb" as const,
     serviceType: Subgraph_ServiceType.TAILORDB,
     deletesOf: (results: PlanResults) => results.tailorDB.changeSet.service.deletes,
   },
   {
     label: "Resolver namespace",
     resourceType: "pipeline.service",
-    configType: "pipeline",
+    configType: "pipeline" as const,
     serviceType: Subgraph_ServiceType.PIPELINE,
     deletesOf: (results: PlanResults) => results.pipeline.changeSet.service.deletes,
   },
   {
     label: "IdP service",
     resourceType: "idp.service",
-    configType: "idp",
+    configType: "idp" as const,
     serviceType: Subgraph_ServiceType.IDP,
     deletesOf: (results: PlanResults) => results.idp.changeSet.service.deletes,
   },

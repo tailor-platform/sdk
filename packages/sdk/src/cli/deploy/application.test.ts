@@ -14,7 +14,7 @@ import {
   planApplication,
   recomposeApplication,
 } from "./application";
-import { deployApplicationOf } from "./deploy-application";
+import { deployApplicationOf, type DeployApplication } from "./deploy-application";
 import { applicationOwner, resourceTrn, withMetadataWriteBatch } from "./label";
 import {
   applicationLabelRejection,
@@ -49,7 +49,7 @@ type CreateMockApplicationOverrides = {
   id?: string | undefined;
   cors?: string[];
   metadata?: Record<string, string> | undefined;
-  subgraphs?: Array<{ Type: string; Name: string }>;
+  subgraphs?: Application["subgraphs"];
   staticWebsiteServices?: Array<{ name: string }>;
 };
 
@@ -408,6 +408,9 @@ describe("planApplication", () => {
 
     expect(client.listAuthIDPConfigs).not.toHaveBeenCalled();
     expect(result.creates[0]?.request.authIdpConfigName).toBeUndefined();
+    expect(result.creates[0]?.request.subgraphs).toEqual([
+      { serviceType: Subgraph_ServiceType.AUTH, serviceNamespace: "peer-auth" },
+    ]);
   });
 
   test("keeps peer static website URL patterns when the site is planned in the same deploy", async () => {
@@ -484,7 +487,7 @@ describe("planApplication", () => {
   });
 
   test("labels each application of a workspace config with its own name", async () => {
-    const listing = (name: string) => ({
+    const listing = (name: string): DeployApplication => ({
       name,
       subgraphs: [{ Type: "tailordb", Name: "tailordb-a" }],
       authNamespace: undefined,

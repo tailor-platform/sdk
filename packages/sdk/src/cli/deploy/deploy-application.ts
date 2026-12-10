@@ -1,12 +1,12 @@
 import { getApplicationAuthNamespace } from "#/cli/deploy/auth-namespace";
-import type { Application, ConfigServices } from "#/cli/services/application";
+import type { Application, ApplicationSubgraph, ConfigServices } from "#/cli/services/application";
 import type { ApplicationSettings } from "#/configure/config/types";
 import type { WorkspaceApplication } from "#/parser/app-config/types";
 
 /** An application a deploy plans, with the services its GraphQL API exposes. */
 export type DeployApplication = {
   readonly name: string;
-  readonly subgraphs: ReadonlyArray<{ Type: string; Name: string }>;
+  readonly subgraphs: ReadonlyArray<ApplicationSubgraph>;
   /** Auth namespace of the application, defined by the config or outside it. */
   readonly authNamespace: string | undefined;
   readonly settings: Readonly<ApplicationSettings>;
@@ -40,10 +40,10 @@ export function workspaceDeployApplications(
     return {
       name,
       subgraphs: [
-        ...db.map((namespace) => ({ Type: "tailordb", Name: namespace })),
-        ...resolver.map((namespace) => ({ Type: "pipeline", Name: namespace })),
-        ...(idp === undefined ? [] : [{ Type: "idp", Name: idp }]),
-        ...(auth === undefined ? [] : [{ Type: "auth", Name: auth }]),
+        ...db.map((namespace) => ({ Type: "tailordb" as const, Name: namespace })),
+        ...resolver.map((namespace) => ({ Type: "pipeline" as const, Name: namespace })),
+        ...(idp === undefined ? [] : [{ Type: "idp" as const, Name: idp }]),
+        ...(auth === undefined ? [] : [{ Type: "auth" as const, Name: auth }]),
       ],
       authNamespace: auth,
       settings,
@@ -63,7 +63,7 @@ export type ListingApplication = Pick<DeployApplication, "name" | "subgraphs">;
  */
 export function applicationsListing(
   applications: ReadonlyArray<ListingApplication>,
-  type: "tailordb" | "pipeline" | "auth" | "idp",
+  type: ApplicationSubgraph["Type"],
   name: string,
 ): string[] {
   return applications
