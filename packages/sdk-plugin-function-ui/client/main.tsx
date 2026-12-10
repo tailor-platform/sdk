@@ -3,7 +3,6 @@ import dark from "@enlumine/html/themes/dark";
 import light from "@enlumine/html/themes/light";
 import json from "@enlumine/json";
 import { Highlight } from "@enlumine/react";
-import { Button } from "@tailor-platform/app-shell";
 import {
   browserThemeHost,
   followHostTheme,
@@ -67,21 +66,61 @@ function Code({ text, language }: { text: string; language: "json" | "plain" }) 
   );
 }
 
-const KINDS: Record<string, { label: string; color: string }> = {
-  resolver: { label: "Resolver", color: "var(--kind-resolver)" },
-  executor: { label: "Executor", color: "var(--kind-executor)" },
-  "workflow-job": { label: "Workflow job", color: "var(--kind-workflow)" },
-  plain: { label: "Function", color: "var(--muted-foreground)" },
+const KINDS: Record<string, { label: string; color: string; icon: ReactNode }> = {
+  resolver: {
+    label: "Resolver",
+    color: "var(--kind-resolver)",
+    icon: <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" />,
+  },
+  executor: {
+    label: "Executor",
+    color: "var(--kind-executor)",
+    icon: <path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z" />,
+  },
+  "workflow-job": {
+    label: "Workflow job",
+    color: "var(--kind-workflow)",
+    icon: (
+      <>
+        <rect x="1.5" y="2" width="5" height="4" rx="1" />
+        <rect x="9.5" y="10" width="5" height="4" rx="1" />
+        <path d="M4 6v2.5A1.5 1.5 0 0 0 5.5 10h4" />
+      </>
+    ),
+  },
+  plain: {
+    label: "Function",
+    color: "var(--muted-foreground)",
+    icon: (
+      <>
+        <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+        <path d="M4.5 6.5l2 1.5-2 1.5M8 10h3" />
+      </>
+    ),
+  },
 };
 
 function KindBadge({ record }: { record: FunctionRunRecord }) {
   const kind = record.functionType === undefined ? undefined : KINDS[record.functionType];
   if (kind === undefined) return null;
   return (
-    <span className="studio-kind fr-kind" style={{ "--tc": kind.color } as CSSProperties}>
-      <span className="fr-kind-mark" aria-hidden="true" />
-      {record.functionName ? `${kind.label} · ${record.functionName}` : kind.label}
-    </span>
+    <>
+      {record.functionName ? <span className="fr-function-name">{record.functionName}</span> : null}
+      <span className="studio-kind fr-kind" style={{ "--tc": kind.color } as CSSProperties}>
+        <svg
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          {kind.icon}
+        </svg>
+        {kind.label}
+      </span>
+    </>
   );
 }
 
@@ -97,25 +136,28 @@ function formatTime(at: string): string {
 function RunCard({ record, at }: { record: FunctionRunRecord; at: string }) {
   const ok = record.success === true;
   const errors = ok ? [] : parseTailorErrors(record.error);
+  const name = record.functionName ?? record.scriptName;
   return (
-    <article className="fr-run">
-      <div className="fr-run-head">
-        <span className={`fr-outcome fr-outcome--${ok ? "ok" : "error"}`}>
+    <article className={`fr-run fr-run--${ok ? "ok" : "error"}`}>
+      <header className="fr-run-head">
+        <span className="fr-outcome">
           {ok ? (
-            <Icon size={16}>
+            <Icon size={14}>
               <path d="M5 12.5l4.5 4.5L19 7.5" />
             </Icon>
           ) : (
-            <Icon size={16}>
+            <Icon size={14}>
               <path d="M6 6l12 12M18 6L6 18" />
             </Icon>
           )}
           {ok ? "Succeeded" : "Failed"}
         </span>
-        <span className="fr-run-name studio-mono">{record.functionName ?? record.scriptName}</span>
         <time className="fr-run-time" dateTime={at}>
           {formatTime(at)}
         </time>
+      </header>
+      <div className="fr-run-id studio-mono">
+        {record.executionId ? `${name} · execution ${record.executionId}` : name}
       </div>
       {errors.length > 0 ? (
         <ul className="studio-code fr-arg-errors">
@@ -132,12 +174,9 @@ function RunCard({ record, at }: { record: FunctionRunRecord; at: string }) {
       {record.result ? <Code text={prettyJson(record.result)} language="json" /> : null}
       {record.logs?.trim() ? (
         <div className="fr-logs">
-          <h3>Logs</h3>
+          <h3 className="studio-label">Logs</h3>
           <Code text={record.logs} language="plain" />
         </div>
-      ) : null}
-      {record.executionId ? (
-        <div className="fr-run-id studio-mono">{record.executionId}</div>
       ) : null}
     </article>
   );
@@ -189,6 +228,86 @@ function Splitter({
         event.preventDefault();
         const next = height + (event.key === "ArrowUp" ? 24 : -24);
         onChange(Math.max(MIN_ARG_HEIGHT, Math.min(next, maxHeight())));
+      }}
+    />
+  );
+}
+
+const RUNS_WIDTH_KEY = "tailor-studio:function-run:runs-width";
+const DEFAULT_RUNS_WIDTH = 380;
+const MIN_RUNS_WIDTH = 280;
+const MIN_LEFT_WIDTH = 360;
+
+function storedRunsWidth(): number {
+  try {
+    const width = Number(localStorage.getItem(RUNS_WIDTH_KEY));
+    return width >= MIN_RUNS_WIDTH ? width : DEFAULT_RUNS_WIDTH;
+  } catch {
+    return DEFAULT_RUNS_WIDTH;
+  }
+}
+
+function storeRunsWidth(width: number) {
+  try {
+    localStorage.setItem(RUNS_WIDTH_KEY, String(width));
+  } catch {
+    // Storage may be unavailable; the width then lasts only for this page.
+  }
+}
+
+function ColumnSplitter({
+  width,
+  onChange,
+  main,
+}: {
+  width: number;
+  onChange: (width: number) => void;
+  main: RefObject<HTMLDivElement | null>;
+}) {
+  const maxWidth = () =>
+    Math.max(MIN_RUNS_WIDTH, (main.current?.clientWidth ?? 0) - MIN_LEFT_WIDTH);
+  const clamp = (next: number, max = maxWidth()) =>
+    Math.round(Math.max(MIN_RUNS_WIDTH, Math.min(next, max)));
+  const start = useRef<{ x: number; width: number; max: number } | null>(null);
+  return (
+    <div
+      className="fr-column-splitter"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the runs"
+      aria-valuenow={width}
+      aria-valuemin={MIN_RUNS_WIDTH}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const max = maxWidth();
+        start.current = { x: event.clientX, width: Math.min(width, max), max };
+      }}
+      onPointerMove={(event) => {
+        if (start.current === null) return;
+        onChange(clamp(start.current.width + start.current.x - event.clientX, start.current.max));
+      }}
+      onPointerUp={() => {
+        start.current = null;
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+      }}
+      onDoubleClick={() => onChange(DEFAULT_RUNS_WIDTH)}
+      onKeyDown={(event) => {
+        const next =
+          event.key === "ArrowLeft"
+            ? width + 24
+            : event.key === "ArrowRight"
+              ? width - 24
+              : event.key === "Home"
+                ? MIN_RUNS_WIDTH
+                : event.key === "End"
+                  ? maxWidth()
+                  : undefined;
+        if (next === undefined) return;
+        event.preventDefault();
+        onChange(clamp(Math.min(next, maxWidth())));
       }}
     />
   );
@@ -255,26 +374,23 @@ function Icon({ children, size = 14 }: { children: ReactNode; size?: number }) {
 }
 
 function PathWithCopy({
-  title,
   shown,
   copied: text,
   label,
 }: {
-  title: string;
   shown: string;
   copied: string;
   label: string;
 }) {
   const [result, setResult] = useState<"copied" | "failed" | null>(null);
-  if (shown === "") return <h2 className="fr-title">{title}</h2>;
+  if (shown === "") return <span className="fr-path" />;
   const finish = (outcome: "copied" | "failed") => {
     setResult(outcome);
     setTimeout(() => setResult(null), 1500);
   };
   return (
     <>
-      <h2 className="fr-title">{title}</h2>
-      <code className="fr-path" title={text}>
+      <code className="studio-path fr-path" title={text}>
         {shown}
       </code>
       <button
@@ -291,15 +407,15 @@ function PathWithCopy({
         }}
       >
         {result === "copied" ? (
-          <Icon size={16}>
+          <Icon size={14}>
             <path d="M5 12l5 5L20 7" />
           </Icon>
         ) : result === "failed" ? (
-          <Icon size={16}>
+          <Icon size={14}>
             <path d="M6 6l12 12M18 6L6 18" />
           </Icon>
         ) : (
-          <Icon size={16}>
+          <Icon size={14}>
             <rect x="9" y="9" width="11" height="11" rx="2" />
             <path d="M5 15V6a2 2 0 0 1 2-2h9" />
           </Icon>
@@ -332,6 +448,12 @@ function App() {
   const [reason, setReason] = useState<string | undefined>();
   const [target, setTarget] = useState<Target>({});
   const [argHeight, setArgHeight] = useState(DEFAULT_ARG_HEIGHT);
+  const [runsWidth, setRunsWidth] = useState(storedRunsWidth);
+  const mainPane = useRef<HTMLDivElement>(null);
+  const resizeRuns = (width: number) => {
+    setRunsWidth(width);
+    storeRunsWidth(width);
+  };
   const [entries, setEntries] = useState<Entry[]>([]);
   const [argErrors, setArgErrors] = useState<TailorErrorItem[]>([]);
   const leftPane = useRef<HTMLDivElement | null>(null);
@@ -476,65 +598,58 @@ function App() {
     : status === "stopped" && reason !== undefined && reason.replace(/\.$/, "") !== stateLabel
       ? reason
       : undefined;
+  const watchLabel =
+    watching && !running ? `${stateLabel} · runs again on each change` : stateLabel;
   return (
     <form
       className="studio-page"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!blocked) void start();
+        if (!blocked && !watching) void start();
       }}
     >
       <style>{themeCss}</style>
       <header className="studio-page-header">
         <div className="studio-page-heading">
-          <div className="studio-page-title-row">
-            <h1 className="studio-page-title">Function run</h1>
-            {latestRun?.type === "run" ? <KindBadge record={latestRun.record} /> : null}
-          </div>
-          <p className="studio-page-meta">
-            {target.workspace === undefined
-              ? "Runs on the selected workspace, and again on each change while watching"
-              : `Runs on ${target.workspace}, and again each time the function or its argument changes.`}
+          <h1 className="studio-page-title">Function run</h1>
+          <p className="studio-page-meta" title={target.workspace}>
+            {target.workspace === undefined ? "No workspace" : `Runs on ${target.workspace}`}
           </p>
+          {latestRun?.type === "run" ? <KindBadge record={latestRun.record} /> : null}
         </div>
         <span className="studio-spacer" />
-        <div className="fr-status" role="status">
-          <span
-            className={`studio-state${running ? " studio-state--warn fr-state-running" : watching ? " studio-state--ok" : ""}`}
-          >
-            {stateLabel}
-          </span>
+        <div
+          className="fr-watch"
+          role="status"
+          data-state={running ? "running" : watching ? "watching" : "off"}
+        >
+          <span className="fr-watch-dot" aria-hidden="true" />
+          <span className="fr-watch-label">{watchLabel}</span>
           {stateDetail === undefined ? null : (
-            <span className="fr-status-detail" id="fr-status-detail" title={stateDetail}>
-              {stateDetail}
+            <span className="fr-watch-detail" id="fr-status-detail" title={stateDetail}>
+              · {stateDetail}
             </span>
           )}
         </div>
-        {watching ? (
-          <Button type="button" variant="outline" onClick={stop}>
-            Stop
-          </Button>
-        ) : (
-          <Button
-            type="submit"
-            disabled={!loaded || blocked}
-            aria-describedby={blocked ? "fr-status-detail" : undefined}
-          >
-            Run and watch
-          </Button>
-        )}
+        <button type="button" className="studio-button" disabled={!watching} onClick={stop}>
+          Stop
+        </button>
       </header>
       <div className="fr-body">
         {saveError === undefined ? null : (
-          <div className="fr-invalid fr-save-error" role="alert">
+          <div className="fr-save-error" role="alert">
             Not saved: {saveError}. It is tried again on the next edit and when you press Run.
           </div>
         )}
-        <div className="fr-main">
-          <div className="fr-pane" ref={leftPane}>
-            <div className="fr-label">
+        <div
+          className="fr-main"
+          ref={mainPane}
+          style={{ "--fr-runs-width": `${runsWidth}px` } as CSSProperties}
+        >
+          <div className="fr-left" ref={leftPane}>
+            <div className="fr-panel-head">
+              <h2 className="studio-label">Function</h2>
               <PathWithCopy
-                title="Function"
                 shown={paths.file}
                 copied={paths.absolute?.file ?? paths.file}
                 label="function"
@@ -544,9 +659,11 @@ function App() {
               <Editor value={code} onChange={setCode} dark={dark} label="Function" typescript />
             </div>
             <Splitter height={argHeight} onChange={setArgHeight} pane={leftPane} />
-            <div className="fr-label" id="argument-label">
+            <div className="fr-panel-head fr-panel-head--noted" id="argument-label">
+              <h2 className="studio-label">
+                Argument <span className="fr-label-note">· JSON5</span>
+              </h2>
               <PathWithCopy
-                title="Argument"
                 shown={paths.argFile}
                 copied={paths.absolute?.argFile ?? paths.argFile}
                 label="argument"
@@ -566,42 +683,60 @@ function App() {
                 invalid={!argValid || argErrors.length > 0}
               />
             </div>
-            {argValid ? null : (
-              <div className="fr-invalid" role="alert">
-                Not valid JSON5. The last valid argument stays in use.
-              </div>
-            )}
+            <div className="fr-bar">
+              {argValid ? (
+                <p className="fr-hint">
+                  While watching, it runs again each time the function or its argument changes.
+                </p>
+              ) : (
+                <p className="fr-invalid" role="alert">
+                  Not valid JSON5. The last valid argument stays in use.
+                </p>
+              )}
+            </div>
           </div>
-          <div className="fr-pane">
-            <div className="fr-label">
+          <ColumnSplitter width={runsWidth} onChange={resizeRuns} main={mainPane} />
+          <section className="fr-runs" aria-labelledby="fr-runs-title">
+            <div className="fr-panel-head">
+              <h2 className="studio-label" id="fr-runs-title">
+                Runs
+              </h2>
               <PathWithCopy
-                title="Runs"
                 shown={paths.resultFile ?? ""}
                 copied={paths.absolute?.resultFile ?? paths.resultFile ?? ""}
                 label="result file"
               />
+              <button
+                type="submit"
+                className="studio-button studio-button--primary"
+                disabled={!loaded || blocked || watching}
+                aria-describedby={blocked ? "fr-status-detail" : undefined}
+              >
+                Run and watch
+              </button>
             </div>
             <div className="fr-output" aria-busy={running}>
               {entries.length === 0 ? (
-                <div className="fr-empty">
-                  Each run of the function shows up here, newest first.
-                </div>
+                <p className="fr-empty">
+                  No runs yet. Each run of the function shows up here, newest first.
+                </p>
               ) : null}
               {entries.map((entry) =>
                 entry.type === "run" ? (
                   <RunCard key={entry.id} record={entry.record} at={entry.at} />
                 ) : (
-                  <div
-                    key={entry.id}
-                    role={entry.type === "failure" ? "alert" : "status"}
-                    className={`studio-notice studio-notice--${entry.type === "failure" ? "error" : "info"} fr-notice`}
-                  >
-                    {entry.text}
+                  <div key={entry.id} className="fr-entry">
+                    <div
+                      role={entry.type === "failure" ? "alert" : "status"}
+                      className={`studio-notice studio-notice--${entry.type === "failure" ? "error" : "info"} fr-notice`}
+                    >
+                      {entry.text}
+                    </div>
                   </div>
                 ),
               )}
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </form>

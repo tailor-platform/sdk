@@ -13,7 +13,10 @@
           <div class="studio-page-title-row">
             <h1 id="erd-title" class="studio-page-title">ERD</h1>
             <span id="erd-kind" class="studio-kind erd-kind" hidden>
-              <span class="table-icon" aria-hidden="true"></span>
+              <svg class="db-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <ellipse cx="8" cy="4" rx="5" ry="2"></ellipse>
+                <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"></path>
+              </svg>
               <span id="erd-kind-label">TailorDB</span>
             </span>
           </div>
@@ -45,9 +48,10 @@
           aria-label="Copy link"
           title="Copy link"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path>
-            <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M7 9a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2L8.5 3.3M9 7a3 3 0 0 0-4.2 0L2.5 9.3a3 3 0 0 0 4.2 4.2l.8-.8"
+            ></path>
           </svg>
         </button>
       </header>
@@ -63,11 +67,11 @@
               aria-controls="tables-menu"
             >
               Tables <span id="table-count-summary" class="menu-button-count"></span>
-              <span class="caret" aria-hidden="true"></span>
+              <span class="caret" aria-hidden="true">▾</span>
             </button>
             <div id="tables-menu" class="tables-menu" role="dialog" aria-label="Tables" hidden>
               <div class="tables-menu-head">
-                <span>Show on diagram</span>
+                <span class="studio-label">Show on diagram</span>
                 <button
                   id="toggle-all-tables"
                   class="table-visibility-toggle"
@@ -78,25 +82,41 @@
               </div>
               <div id="table-list" class="table-list"></div>
             </div>
+            <div
+              id="show-mode"
+              class="show-mode-control studio-segmented"
+              role="group"
+              aria-label="Fields shown"
+            ></div>
             <span class="studio-spacer"></span>
-            <div class="show-mode-control">
-              <button
-                id="show-mode"
-                class="studio-button menu-button"
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                aria-controls="show-mode-menu"
-              ></button>
-              <div id="show-mode-menu" class="show-mode-menu" role="menu" hidden></div>
-            </div>
             <div class="zoom-control" role="group" aria-label="Zoom">
-              <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">
-                &minus;
+              <button
+                id="zoom-out"
+                class="studio-button icon-button"
+                type="button"
+                aria-label="Zoom out"
+                title="Zoom out"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"></path></svg>
               </button>
               <span id="zoom-label">100%</span>
-              <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
-              <button id="fit-view" type="button" title="Fit the diagram to the view">Fit</button>
+              <button
+                id="zoom-in"
+                class="studio-button icon-button"
+                type="button"
+                aria-label="Zoom in"
+                title="Zoom in"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"></path></svg>
+              </button>
+              <button
+                id="fit-view"
+                class="studio-button"
+                type="button"
+                title="Fit the diagram to the view"
+              >
+                Fit
+              </button>
             </div>
           </div>
           <section id="canvas" class="canvas" aria-label="ERD canvas">

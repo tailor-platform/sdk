@@ -65,7 +65,8 @@ export function Editor({
           EditorView.theme({
             "&": { fontSize: "14px", height: "100%", color: "var(--foreground)" },
             ".cm-scroller": { overflow: "auto", fontFamily: "var(--studio-font-mono)" },
-            "&.cm-editor": { backgroundColor: "var(--studio-sunk)" },
+            "&.cm-editor": { backgroundColor: "var(--background)" },
+            "&.cm-focused": { outline: "none" },
             ".cm-content": { caretColor: "var(--foreground)" },
             ".cm-cursor": { borderLeftColor: "var(--foreground)" },
             ".cm-tooltip, .cm-panels": {
@@ -85,7 +86,7 @@ export function Editor({
               color: "var(--accent-foreground)",
             },
             ".cm-gutters": {
-              backgroundColor: "var(--studio-sunk)",
+              backgroundColor: "var(--background)",
               borderRight: "1px solid var(--border)",
               color: "var(--muted-foreground)",
             },
@@ -142,12 +143,5 @@ export function Editor({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `typescript` never changes after mount
   }, [diagnostics]);
 
-  return (
-    <div
-      ref={host}
-      className="fr-frame astw:overflow-hidden astw:rounded-md astw:border"
-      data-invalid={invalid}
-      style={{ height: "100%" }}
-    />
-  );
+  return <div ref={host} className="fr-frame" data-invalid={invalid} style={{ height: "100%" }} />;
 }

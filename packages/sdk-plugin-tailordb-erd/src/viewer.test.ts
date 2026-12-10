@@ -132,6 +132,29 @@ describe("buildViewerHtml", () => {
     });
   });
 
+  test("links a table to its data flow when Studio gives the Data flow tab", () => {
+    const html = buildViewerHtml({ schema: buildSchema() }).replace(
+      "</body>",
+      '<script type="application/json" id="erd-studio-links">{"dataFlow":"/data-flow"}</script></body>',
+    );
+    const viewer = loadViewer(html);
+
+    const href = vm.runInContext(
+      `schema = { namespace: "main" }; dataFlowHref({ name: "Order" })`,
+      viewer,
+    );
+
+    expect(href).toBe("/data-flow#table=main%2FOrder");
+  });
+
+  test("shows no data flow link outside Studio", () => {
+    const viewer = loadViewer(buildViewerHtml({ schema: buildSchema() }));
+
+    expect(
+      vm.runInContext(`schema = { namespace: "main" }; dataFlowHref({ name: "Order" })`, viewer),
+    ).toBeUndefined();
+  });
+
   test("escapes < so embedded schema content cannot break out of the script tag", () => {
     const html = buildViewerHtml({
       schema: buildSchema({ namespace: "</script><img src=x>" }),

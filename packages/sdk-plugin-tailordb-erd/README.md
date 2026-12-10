@@ -34,6 +34,8 @@ tailor tailordb erd diff --base-html base.html --head-html head.html -o diff.htm
 tailor tailordb erd deploy --namespace my-db
 ```
 
+In `tailor studio`, the selected table has a **Data flow** button that opens the Data flow tab on that table.
+
 `serve` listens on `127.0.0.1` only, on a free port or the `--port` you give (the next free one when it is taken). It accepts requests only for `127.0.0.1` / `localhost` on that port and rejects requests a browser marks as sent from a page of another site or another `localhost` port, so other web pages in your browser cannot read the ERD. To open it from another machine, forward the same port number (for example `ssh -L 8080:127.0.0.1:8080 <host>` with `--port 8080`) and open the printed URL.
 
 `deploy` publishes to the static website configured for each namespace via `tailordbErdPlugin({ sites })` in your `tailor.config.ts`:

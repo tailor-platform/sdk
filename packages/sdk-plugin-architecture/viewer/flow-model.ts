@@ -80,6 +80,8 @@ interface SelectedTable {
   key: string;
   name: string;
   namespace: string;
+  /** Whether code reads, writes or runs on the table, so it stays listed with "Used by code only". */
+  used: boolean;
   erdHref?: string;
   /** Operations GraphQL clients can run on the table directly, when they include a write. */
   clientWrites?: string[];
@@ -323,8 +325,10 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
   const scope = scopeOf(g, state.scope);
   const scoped = scope ? all.filter((table) => scope.tables.has(table.id)) : all;
   const used = scoped.filter((table) => isUsed(g, table));
-  const listed = state.showAll ? scoped : used;
-  const selected = listed.find((table) => tableKey(table.id) === state.table) ?? listed[0];
+  const named = (table: GraphNode) => tableKey(table.id) === state.table;
+  const showAll = state.showAll || (!used.some(named) && scoped.some(named));
+  const listed = showAll ? scoped : used;
+  const selected = listed.find(named) ?? listed[0];
   const writers = (table: GraphNode) => byLine(g, table, "write").length;
   const readers = (table: GraphNode) => byLine(g, table, "read").length;
   const triggers = (table: GraphNode) => uniqueFrom(edgesIn(g, table.id, "trigger")).size;
@@ -341,7 +345,7 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
       ...nodesOfKind(g, "workflowJob"),
       ...nodesOfKind(g, "authHook"),
     ]),
-    showAll: state.showAll,
+    showAll,
     ...(scope && state.scope !== undefined && { scope: { key: state.scope, label: scope.label } }),
     tables: listed.map((table) => ({
       key: tableKey(table.id),
@@ -357,6 +361,7 @@ export function buildFlowView(graph: AppGraph, state: FlowState): FlowView {
         key: tableKey(selected.id),
         name: selected.name,
         namespace: namespaceOf(g, selected),
+        used: used.includes(selected),
         ...(erdHref !== undefined && { erdHref }),
         ...(clientWrites !== undefined && { clientWrites }),
         ...(clientEffects.length > 0 && { clientEffects }),

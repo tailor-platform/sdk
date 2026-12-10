@@ -31,6 +31,16 @@ describe("buildFlowView", () => {
     expect(all.tables.map((row) => row.name)).toEqual(["AuditLog", "Customer", "Order", "Archive"]);
   });
 
+  test("a link to a table no code uses lists every table and selects it", () => {
+    const view = buildFlowView(
+      fixtureGraph({ nodes: [unusedTable] }),
+      state({ table: "main/Archive" }),
+    );
+    expect(view.showAll).toBe(true);
+    expect(view.selected?.name).toBe("Archive");
+    expect(view.selected?.used).toBe(false);
+  });
+
   test("each row counts its writers, readers and executors", () => {
     const view = buildFlowView(fixtureGraph(), state());
     expect(view.tables.find((row) => row.name === "Order")).toEqual({

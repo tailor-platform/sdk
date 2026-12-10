@@ -1,13 +1,16 @@
-const TABLE_WIDTH = 300;
-const TABLE_HEIGHT = 66;
-const FIELD_ROW_HEIGHT = 32;
+const TABLE_WIDTH = 240;
+const TABLE_HEIGHT = 38;
+const FIELD_ROW_HEIGHT = 26;
 const FIELD_SECTION_BORDER_HEIGHT = 1;
-const X_GAP = 240;
-const Y_GAP = 56;
-const CARDINALITY_MARKER_WIDTH = 50;
+const X_GAP = 160;
+const Y_GAP = 40;
+const CARDINALITY_MARKER_WIDTH = 36;
 const CROW_FOOT_TIP_OFFSET = 0;
-const CROW_FOOT_JOIN_OFFSET = 18;
-const CARDINALITY_OUTER_OFFSET = 32;
+const CROW_FOOT_JOIN_OFFSET = 13;
+const CARDINALITY_OUTER_OFFSET = 23;
+const CROW_FOOT_SPREAD = 8;
+const CARDINALITY_ONE_HALF = 7;
+const CARDINALITY_CIRCLE_RADIUS = 4;
 const DRAG_THRESHOLD = 4;
 const FIT_PADDING = 80;
 const MIN_ZOOM = 0.25;
@@ -16,9 +19,9 @@ const READABLE_ZOOM = 0.85;
 const DEFAULT_SHOW_MODE = "ALL_FIELDS";
 const DEFAULT_VIEW_MODE = "diff";
 const SHOW_MODE_OPTIONS = [
-  { value: "ALL_FIELDS", label: "All Fields" },
-  { value: "TABLE_NAME", label: "Table Name" },
-  { value: "KEY_ONLY", label: "Key Only" },
+  { value: "ALL_FIELDS", label: "All fields" },
+  { value: "KEY_ONLY", label: "Keys only" },
+  { value: "TABLE_NAME", label: "Names only" },
 ];
 
 const elements = {
@@ -44,7 +47,6 @@ const elements = {
   zoomLabel: document.getElementById("zoom-label"),
   fitView: document.getElementById("fit-view"),
   showMode: document.getElementById("show-mode"),
-  showModeMenu: document.getElementById("show-mode-menu"),
   viewModeControl: document.getElementById("view-mode-control"),
   viewModeCurrent: document.getElementById("view-mode-current"),
   viewModeDiff: document.getElementById("view-mode-diff"),
@@ -300,6 +302,23 @@ function embeddedCurrentSchema() {
 
 const relationKindByType = embeddedJson("erd-relation-kinds");
 
+// Studio adds the Data flow tab's address when it mounts the viewer.
+const studioLinks = embeddedJson("erd-studio-links") ?? {};
+
+function dataFlowHref(table) {
+  if (!studioLinks.dataFlow || !schema?.namespace) return undefined;
+  const params = new URLSearchParams({ table: `${schema.namespace}/${table.name}` });
+  return `${studioLinks.dataFlow}#${params.toString()}`;
+}
+
+function dbIcon() {
+  return `<svg class="db-icon" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="4" rx="5" ry="2"></ellipse><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"></path></svg>`;
+}
+
+function externalIcon() {
+  return `<svg class="external-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"></path></svg>`;
+}
+
 // Re-fetch the served HTML and extract its embedded schema. Used by watch mode
 // to pick up rebuilds without a separate schema.json.
 async function fetchServedSchema() {
@@ -424,6 +443,10 @@ function isTableRelatedToSelection(tableName) {
   );
 }
 
+function columnMatchesSearch(column) {
+  return Boolean(searchText) && column.name.toLowerCase().includes(searchText.toLowerCase());
+}
+
 function matchesSearch(table) {
   if (!searchText) return true;
   const needle = searchText.toLowerCase();
@@ -502,7 +525,7 @@ function renderTableList() {
               data-table="${escapeHtml(table.name)}"
               aria-current="${table.name === selectedTable}"
             >
-              <span class="table-list-icon" aria-hidden="true"></span>
+              ${dbIcon()}
               <span class="table-list-label">
                 <span class="table-list-name">${escapeHtml(table.name)}</span>
                 ${diffWord(action, change?.detail)}
@@ -555,7 +578,7 @@ function tableFieldRows(table) {
           const change = columnDiffChange(table.name, column.name);
           const action = change?.action;
           return `
-            <div class="table-field ${isKeyColumn(column) ? "is-key" : ""} ${diffClass(action)}">
+            <div class="table-field ${isKeyColumn(column) ? "is-key" : ""} ${columnMatchesSearch(column) ? "is-match" : ""} ${diffClass(action)}">
               <span class="field-name">
                 <span class="field-name-text" title="${escapeHtml(column.name)}">${escapeHtml(column.name)}</span>
                 ${diffBadge(action, change?.detail)}
@@ -590,7 +613,7 @@ function renderNodes() {
           style="left: ${node.x}px; top: ${node.y}px; height: ${node.height}px"
         >
           <div class="table-head">
-            <span class="table-icon" aria-hidden="true"></span>
+            <span class="table-head-icon">${dbIcon()}</span>
             <div class="table-name-wrap">
               <div class="table-name" title="${escapeHtml(table.name)}">${escapeHtml(table.name)}</div>
               ${diffBadge(action, change?.detail)}
@@ -737,7 +760,7 @@ function relationCardinality(relation) {
 
 function oneMarker(x, y) {
   return `
-    <line x1="${x}" y1="${y - 10}" x2="${x}" y2="${y + 10}"></line>
+    <line x1="${x}" y1="${y - CARDINALITY_ONE_HALF}" x2="${x}" y2="${y + CARDINALITY_ONE_HALF}"></line>
   `;
 }
 
@@ -754,18 +777,22 @@ function cardinalityMarker(cardinality, point, sideSign, selected, action) {
     const baseX = point.x + sideSign * crowFootJoin;
     const endX = point.x + sideSign * crowFootTip;
     parts.push(`
-      <line x1="${baseX}" y1="${point.y}" x2="${endX}" y2="${point.y - 11}"></line>
-      <line x1="${baseX}" y1="${point.y}" x2="${endX}" y2="${point.y + 11}"></line>
+      <line x1="${baseX}" y1="${point.y}" x2="${endX}" y2="${point.y - CROW_FOOT_SPREAD}"></line>
+      <line x1="${baseX}" y1="${point.y}" x2="${endX}" y2="${point.y + CROW_FOOT_SPREAD}"></line>
     `);
     if (cardinality.min === 0) {
-      parts.push(`<circle cx="${point.x + sideSign * outer}" cy="${point.y}" r="6"></circle>`);
+      parts.push(
+        `<circle cx="${point.x + sideSign * outer}" cy="${point.y}" r="${CARDINALITY_CIRCLE_RADIUS}"></circle>`,
+      );
     } else {
       parts.push(oneMarker(point.x + sideSign * outer, point.y));
     }
   } else {
     parts.push(oneMarker(point.x + sideSign * crowFootJoin, point.y));
     if (cardinality.min === 0) {
-      parts.push(`<circle cx="${point.x + sideSign * outer}" cy="${point.y}" r="6"></circle>`);
+      parts.push(
+        `<circle cx="${point.x + sideSign * outer}" cy="${point.y}" r="${CARDINALITY_CIRCLE_RADIUS}"></circle>`,
+      );
     } else {
       parts.push(oneMarker(point.x + sideSign * outer, point.y));
     }
@@ -810,7 +837,7 @@ function detailRow({ name, value = "", sub = [], action, change, selectTable }) 
   return `<li class="${diffClass(action)}">
     <${tag} class="studio-row"${attrs}>
       <span class="studio-row-name">${escapeHtml(name)}</span>
-      <span class="studio-row-value">${diffWord(action, change?.detail)}${value ? `<code>${escapeHtml(value)}</code>` : ""}</span>
+      <span class="studio-row-value">${diffWord(action, change?.detail)}${value ? `<code class="studio-path">${escapeHtml(value)}</code>` : ""}</span>
       ${subLines.map((line) => `<span class="studio-row-sub">${escapeHtml(line)}</span>`).join("")}
     </${tag}>
   </li>`;
@@ -894,11 +921,14 @@ function renderOverview() {
     facts.push(["Revision", schema.revision]);
   }
   return `
-    <div class="studio-ident">
-      <div class="studio-kind"><span class="table-icon" aria-hidden="true"></span>TailorDB</div>
-      <h2 class="studio-name">${escapeHtml(schema.namespace)}</h2>
-      <p class="studio-desc">Select a table to see its fields and references.</p>
+    <div class="studio-ident erd-ident">
+      <span class="erd-ident-icon">${dbIcon()}</span>
+      <div class="erd-ident-text">
+        <h2 class="studio-name">${escapeHtml(schema.namespace)}</h2>
+        <p class="erd-ident-kind">TailorDB</p>
+      </div>
     </div>
+    <p class="studio-desc erd-hint">Select a table to see its fields and references.</p>
     <section class="studio-section">
       <dl class="studio-facts">
         ${facts.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}
@@ -917,7 +947,10 @@ function renderDetails() {
 
   const tableChange = tableDiffChange(table.name);
   const tableAction = tableDiffAction(table.name);
-  const facts = [["Plural", table.pluralForm]];
+  const facts = [
+    ["Plural", table.pluralForm],
+    ["Fields", String(table.columns.length)],
+  ];
   if (table.source?.kind === "plugin") {
     facts.push([
       "Source",
@@ -944,16 +977,21 @@ function renderDetails() {
       change,
     });
   });
+  const flowHref = dataFlowHref(table);
+  const descriptions = [table.description, tableChange?.detail].filter(Boolean);
   elements.details.innerHTML = `
-    <div class="studio-ident">
-      <div class="studio-kind"><span class="table-icon" aria-hidden="true"></span>Table ${diffWord(tableAction, tableChange?.detail)}</div>
-      <h2 class="studio-name">${escapeHtml(table.name)}</h2>
-      ${table.description ? `<p class="studio-desc">${escapeHtml(table.description)}</p>` : ""}
-      ${tableChange?.detail ? `<p class="studio-desc">${escapeHtml(tableChange.detail)}</p>` : ""}
+    <div class="studio-ident erd-ident">
+      <span class="erd-ident-icon">${dbIcon()}</span>
+      <div class="erd-ident-text">
+        <h2 class="studio-name" title="${escapeHtml(table.name)}">${escapeHtml(table.name)}</h2>
+        <p class="erd-ident-kind">Table ${diffWord(tableAction, tableChange?.detail)}</p>
+      </div>
+      ${flowHref ? `<a class="studio-button" href="${escapeHtml(flowHref)}" target="_top">Data flow${externalIcon()}</a>` : ""}
     </div>
+    ${descriptions.length ? `<section class="studio-section erd-descriptions">${descriptions.map((text) => `<p class="studio-desc">${escapeHtml(text)}</p>`).join("")}</section>` : ""}
     <section class="studio-section">
       <dl class="studio-facts">
-        ${facts.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd><code>${escapeHtml(value)}</code></dd>`).join("")}
+        ${facts.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}
       </dl>
     </section>
     ${relationSection(table, "out")}
@@ -968,40 +1006,18 @@ function renderDetails() {
   });
 }
 
-function checkIcon() {
-  return `
-    <svg class="check-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M20 6 9 17l-5-5"></path>
-    </svg>
-  `;
-}
-
 function renderShowModeControls() {
-  const selectedOption = showModeOption(showMode) ?? showModeOption(DEFAULT_SHOW_MODE);
-  elements.showMode.innerHTML = `
-    <span>${escapeHtml(selectedOption.label)}</span>
-    <span class="caret" aria-hidden="true"></span>
-  `;
-  elements.showMode.setAttribute("aria-label", `Fields shown: ${selectedOption.label}`);
-  elements.showModeMenu.innerHTML = SHOW_MODE_OPTIONS.map(
-    (option) => `
-      <button
-        type="button"
-        class="show-mode-option"
-        role="menuitemradio"
-        aria-checked="${option.value === showMode}"
-        data-show-mode="${option.value}"
-      >
-        <span>${escapeHtml(option.label)}</span>
-        <span class="show-mode-check">${option.value === showMode ? checkIcon() : ""}</span>
-      </button>
-    `,
-  ).join("");
-
-  elements.showModeMenu.querySelectorAll(".show-mode-option").forEach((button) => {
-    button.addEventListener("click", () => {
-      setShowMode(button.dataset.showMode);
+  if (!elements.showMode.childElementCount) {
+    elements.showMode.innerHTML = SHOW_MODE_OPTIONS.map(
+      (option) =>
+        `<button type="button" data-show-mode="${option.value}">${escapeHtml(option.label)}</button>`,
+    ).join("");
+    elements.showMode.querySelectorAll("button").forEach((button) => {
+      button.addEventListener("click", () => setShowMode(button.dataset.showMode));
     });
+  }
+  elements.showMode.querySelectorAll("button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.showMode === showMode));
   });
 }
 
@@ -1042,24 +1058,11 @@ function setViewMode(nextViewMode) {
   renderAll({ center: false });
 }
 
-function setShowModeMenuOpen(open, options = {}) {
-  const wasOpen = !elements.showModeMenu.hidden;
-  elements.showMode.setAttribute("aria-expanded", String(open));
-  elements.showModeMenu.hidden = !open;
-  if (open) {
-    setTablesMenuOpen(false);
-    elements.showModeMenu.querySelector('[aria-checked="true"]')?.focus();
-  } else if (wasOpen && options.restoreFocus) {
-    elements.showMode.focus();
-  }
-}
-
 function setTablesMenuOpen(open, options = {}) {
   const wasOpen = !elements.tablesMenu.hidden;
   elements.tablesButton.setAttribute("aria-expanded", String(open));
   elements.tablesMenu.hidden = !open;
   if (open) {
-    setShowModeMenuOpen(false);
     (
       elements.tableList.querySelector('.table-select[aria-current="true"]') ??
       elements.tableList.querySelector(".table-select") ??
@@ -1071,9 +1074,7 @@ function setTablesMenuOpen(open, options = {}) {
 }
 
 function setShowMode(nextShowMode) {
-  if (!showModeOption(nextShowMode)) return;
-  setShowModeMenuOpen(false, { restoreFocus: true });
-  if (showMode === nextShowMode) return;
+  if (!showModeOption(nextShowMode) || showMode === nextShowMode) return;
 
   showMode = nextShowMode;
   renderAll({ center: false });
@@ -1402,9 +1403,6 @@ function wireInteractions() {
   });
   elements.fitView.addEventListener("click", fitView);
   elements.toggleAllTables.addEventListener("click", toggleAllTableVisibility);
-  elements.showMode.addEventListener("click", () => {
-    setShowModeMenuOpen(elements.showModeMenu.hidden);
-  });
   elements.tablesButton.addEventListener("click", () => {
     setTablesMenuOpen(elements.tablesMenu.hidden);
   });
@@ -1460,16 +1458,12 @@ function wireInteractions() {
   elements.canvas.addEventListener("lostpointercapture", finishCanvasPan);
 
   document.addEventListener("pointerdown", (event) => {
-    if (!event.target.closest(".show-mode-control")) {
-      setShowModeMenuOpen(false);
-    }
     if (!event.target.closest("#tables-menu, #tables-button")) {
       setTablesMenuOpen(false);
     }
   });
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    setShowModeMenuOpen(false, { restoreFocus: true });
     setTablesMenuOpen(false, { restoreFocus: true });
   });
   window.addEventListener("resize", () => {

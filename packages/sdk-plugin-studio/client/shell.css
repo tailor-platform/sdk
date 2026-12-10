@@ -4,7 +4,7 @@
   gap: 12px;
   height: var(--appshell-topbar-h, 56px);
   box-sizing: border-box;
-  padding: 0 14px;
+  padding: 0 16px 0 0;
   flex-shrink: 0;
   background: var(--card);
   border-bottom: 1px solid var(--border);
@@ -13,9 +13,26 @@
 }
 
 .shell-brand {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
+  align-self: stretch;
+  flex: none;
+  width: var(--shell-sidebar-width);
+  box-sizing: border-box;
+  margin-right: 4px;
+  padding: 0 12px 0 18px;
+  border-right: 1px solid var(--border);
+}
+
+.shell-brand > :last-child {
+  margin-left: auto;
+}
+
+.shell-theme > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .tailor-logo {
@@ -37,8 +54,8 @@
 }
 
 .shell-title {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -49,7 +66,7 @@
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--background);
   color: var(--foreground);
   font: inherit;
@@ -119,7 +136,7 @@
 
 .shell-notice {
   padding: 24px;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .shell-notice pre {
@@ -150,7 +167,7 @@
 
 .shell-dialog h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .shell-dialog-form {
@@ -194,16 +211,47 @@
 
 :root,
 :root.dark {
-  --sidebar: var(--studio-sunk);
+  --shell-sidebar-width: 200px;
+  --sidebar: var(--card);
   --sidebar-foreground: var(--foreground);
   --sidebar-border: var(--border);
   --sidebar-accent: var(--accent);
   --sidebar-accent-foreground: var(--foreground);
 }
 
+[data-slot="sidebar-wrapper"] {
+  --sidebar-width: var(--shell-sidebar-width) !important;
+}
+
 [data-slot="sidebar-container"] {
   border-left-width: 0;
+  border-right: 1px solid var(--border);
   box-shadow: none;
+}
+
+[data-slot="sidebar"][data-variant="inset"] [data-slot="sidebar-inner"] {
+  margin: 0;
+  padding: 4px 0;
+}
+
+[data-slot="sidebar-group"] {
+  padding: 0;
+}
+
+[data-slot="sidebar-menu"] {
+  gap: 2px;
+}
+
+[data-slot="sidebar-menu-button"] {
+  height: 32px;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+[data-slot="sidebar-menu-button"][data-active="true"] {
+  font-weight: 600;
 }
 
 [data-slot="sidebar"][data-collapsible="icon"] > [data-slot="sidebar-gap"] {
@@ -214,6 +262,21 @@
   .shell-header {
     gap: 8px;
     padding: 0 10px;
+  }
+
+  .shell-brand {
+    width: auto;
+    padding: 0 0 0 10px;
+    border-right: 0;
+  }
+
+  .shell-brand > :last-child {
+    order: -1;
+    margin-left: 0;
+  }
+
+  .shell-theme span {
+    display: none;
   }
 
   .shell-title {
@@ -245,8 +308,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: 6px;
   background: transparent;
