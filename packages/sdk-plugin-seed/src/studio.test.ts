@@ -172,6 +172,40 @@ describe("seedStudioCommand", () => {
     );
   });
 
+  describe("with defaults.noBase in the seedPlugin options", () => {
+    beforeEach(async () => {
+      sdk.loadSeedContext.mockResolvedValue({
+        ...(await sdk.loadSeedContext()),
+        defaults: { noBase: true },
+      });
+    });
+
+    test("opens only the selected datasets", async () => {
+      const result = await runStudio(["--dataset", "cogs"]);
+
+      expect(result.exitCode).toBe(0);
+      expect(startStudioServer).toHaveBeenCalledWith(
+        expect.objectContaining({ dataDir: cogs, schemaDir: dataDir }),
+      );
+    });
+
+    test("opens the base data too with --no-base=false", async () => {
+      const result = await runStudio(["--dataset", "cogs", "--no-base=false"]);
+
+      expect(result.exitCode).toBe(0);
+      expect(startStudioServer).toHaveBeenCalledWith(
+        expect.objectContaining({ dataDir: [dataDir, cogs] }),
+      );
+    });
+
+    test("rejects a run without a dataset", async () => {
+      const result = await runStudio([]);
+
+      expect(result.exitCode).toBe(1);
+      expect(String(result.error)).toContain("--no-base needs at least one --dataset");
+    });
+  });
+
   test("does not take -p for the port, which the host CLI reads as --profile", async () => {
     const result = await runStudio(["-p", "0"]);
 
