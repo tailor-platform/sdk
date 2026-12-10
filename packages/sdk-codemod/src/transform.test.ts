@@ -571,4 +571,8 @@ export function read(plugins: unknown) { return generators; }
   test("v3/tailordb-namespace-loaded-rename transforms correctly", async () => {
     await expect(runFixtureCases("v3/tailordb-namespace-loaded-rename")).resolves.toBeUndefined();
   });
+
+  test("v3/cli-apply-to-deploy transforms correctly", async () => {
+    await expect(runFixtureCases("v3/cli-apply-to-deploy")).resolves.toBeUndefined();
+  });
 });

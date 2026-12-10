@@ -286,7 +286,14 @@ export default function transform(source: string, filePath?: string): string | n
   if (localRenames.length > 1) return null;
   const edits: Edit[] = remoteRenames.map((node) => node.replace("plugins"));
   for (const { node, oldName } of localRenames) {
-    renameBindingAndUsages(tree, node, oldName, edits, !!filePath && !isTailorConfigPath(filePath));
+    renameBindingAndUsages({
+      root: tree,
+      declNode: node,
+      oldName,
+      newName: "plugins",
+      edits,
+      preserveExportNames: !!filePath && !isTailorConfigPath(filePath),
+    });
   }
 
   if (edits.length === 0) return null;

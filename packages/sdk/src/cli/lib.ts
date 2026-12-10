@@ -1,4 +1,5 @@
 // CLI API exports for programmatic usage
+import { deploy, type DeployOptions } from "./deploy/deploy";
 import { registerTsHook } from "./process/register-ts-hook";
 
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
@@ -25,8 +26,15 @@ export {
   loadEnvFilesFromArgv,
   type CommonArgsType,
 } from "./args/args";
-export { deploy, deploy as apply } from "./deploy/deploy";
-export type { DeployOptions, DeployOptions as ApplyOptions } from "./deploy/deploy";
+export { deploy, type DeployOptions };
+/**
+ * @deprecated since NEXT_RELEASE — use {@link deploy} instead. codemod: v3/cli-apply-to-deploy
+ */
+export const apply: typeof deploy = deploy;
+/**
+ * @deprecated since NEXT_RELEASE — use {@link DeployOptions} instead. codemod: v3/cli-apply-to-deploy
+ */
+export type ApplyOptions = DeployOptions;
 export type { BundledScripts } from "./deploy/function-registry";
 export { ensureConfigId } from "./deploy/config-id-injector";
 export {
