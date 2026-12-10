@@ -1,5 +1,11 @@
 # @tailor-platform/sdk-codemod
 
+## 0.16.5
+
+### Patch Changes
+
+- [#3499](https://github.com/tailor-platform/sdk/pull/3499) [`7afa876`](https://github.com/tailor-platform/sdk/commit/7afa876723066b2430c002bc9fa4b65795b73fd5) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.6
+
 ## 0.16.4
 
 ### Patch Changes
