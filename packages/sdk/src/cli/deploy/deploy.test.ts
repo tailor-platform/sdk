@@ -32,7 +32,7 @@ import {
   collectPendingConfirmations,
   type CollectPendingConfirmationsParams,
 } from "./pending-confirmations";
-import { printDeploymentPlans, printPlanResults, summarizePlanResults } from "./plan-report";
+import { printDeploymentPlans, summarizePlanResults } from "./plan-report";
 import {
   emptyPlanResults,
   plannedChangeSets,
@@ -885,6 +885,10 @@ function pendingConfirmations(
   return collectPendingConfirmations({ deployments, missingDependentApps });
 }
 
+function printPlan(results: PlanResults, opts: Parameters<typeof printDeploymentPlans>[1]) {
+  return printDeploymentPlans(pendingConfirmations([plannedDeployment("app", results)]), opts);
+}
+
 describe("confirmDeploymentPlans", () => {
   const appDelete = (name: string) => ({
     name,
@@ -1382,7 +1386,7 @@ describe("confirmDeploymentPlans", () => {
   });
 });
 
-describe("printPlanResults", () => {
+describe("printDeploymentPlans for one config", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;
   let logSpy: ReturnType<typeof vi.spyOn>;
 
@@ -1395,39 +1399,17 @@ describe("printPlanResults", () => {
   });
 
   test("routes dry-run output to stdout via logger.out", () => {
-    printPlanResults(emptyPlanResults(), { dryRun: true });
+    printPlan(emptyPlanResults(), { dryRun: true });
 
     expect(outSpy).toHaveBeenCalledOnce();
     expect(logSpy).not.toHaveBeenCalled();
   });
 
   test("routes apply output to stderr via logger.log", () => {
-    printPlanResults(emptyPlanResults(), { dryRun: false });
+    printPlan(emptyPlanResults(), { dryRun: false });
 
     expect(logSpy).toHaveBeenCalledOnce();
     expect(outSpy).not.toHaveBeenCalled();
-  });
-
-  test("emits JSON with summary, changes, warnings, and conflicts for dry-run --json", () => {
-    using _json = jsonMode();
-
-    const summary = printPlanResults(emptyPlanResults(), { dryRun: true });
-
-    expect(outSpy).toHaveBeenCalledOnce();
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: unknown;
-      changes: unknown[];
-      warnings: unknown[];
-      conflicts: unknown[];
-    };
-    expect(payload).toHaveProperty("summary");
-    expect(payload).toHaveProperty("changes");
-    expect(payload).toHaveProperty("warnings");
-    expect(payload).toHaveProperty("conflicts");
-    expect(Array.isArray(payload.changes)).toBe(true);
-    expect(Array.isArray(payload.warnings)).toBe(true);
-    expect(Array.isArray(payload.conflicts)).toBe(true);
-    expect(summary.create).toBe(0);
   });
 
   test("includes unmanaged resources and skipped secrets in warnings", () => {
@@ -1449,7 +1431,7 @@ describe("printPlanResults", () => {
     ];
     results.secretManager.skippedSecrets = ["my-vault/DB_PASSWORD"];
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       warnings: Array<{ type: string; resourceType: string; name: string }>;
@@ -1479,7 +1461,7 @@ describe("printPlanResults", () => {
       },
     ];
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       conflicts: Array<{ resourceType: string; name: string; currentOwner: string }>;
@@ -1531,7 +1513,7 @@ describe("printPlanResults", () => {
       },
     ];
 
-    const summary = printPlanResults(results, { dryRun: true });
+    const summary = printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       summary: { update: number };
@@ -1564,7 +1546,7 @@ describe("printPlanResults", () => {
       },
     ];
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     expect(String(outSpy.mock.calls[0]?.[0])).toContain("migration checkpoint 0005 → 0000");
   });
@@ -1574,7 +1556,7 @@ describe("printPlanResults", () => {
     results.workflowExecutionPolicy.changeSet.updates.push({ name: "premium" } as never);
     results.workflowExecutionPolicy.changeSet.replaces.push({ name: "tenant-api" } as never);
 
-    const summary = printPlanResults(results, { dryRun: true });
+    const summary = printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     const workflowSection = lines.slice(lines.findIndex((line) => line.includes("Workflow:")));
@@ -1590,7 +1572,7 @@ describe("printPlanResults", () => {
       jobFunctionName: "orphaned-job",
     });
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     const workflowSection = lines.slice(lines.findIndex((line) => line.includes("Workflow:")));
@@ -1615,10 +1597,10 @@ describe("printPlanResults", () => {
           : plannedChangeSets(results).get(path)?.[`${action}s`];
       list!.push(PLANNED_ITEM);
 
-      const summary = printPlanResults(results, { dryRun: true });
+      const summary = printPlan(results, { dryRun: true });
       {
         using _json = jsonMode();
-        printPlanResults(results, { dryRun: true });
+        printPlan(results, { dryRun: true });
       }
 
       expect(String(outSpy.mock.calls[0]?.[0])).toContain(` ${PLANNED_ITEM.name}`);
@@ -1645,7 +1627,7 @@ describe("printPlanResults", () => {
       },
     });
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as { changes: unknown[] };
     expect(payload.changes).toContainEqual({
@@ -1698,7 +1680,7 @@ describe("printPlanResults", () => {
     const human = String(outSpy.mock.calls[0]?.[0]);
     {
       using _json = jsonMode();
-      printPlanResults(results, { dryRun: true });
+      printPlan(results, { dryRun: true });
     }
     const payload = outSpy.mock.calls[1]?.[0] as {
       warnings: Array<{ type: string; resourceType: string; name: string }>;
@@ -1746,7 +1728,7 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    const summary = printPlanResults(results, { dryRun: true });
+    const summary = printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     expect(lines.find((line) => line.includes("tailordb"))).toContain("[forced by SDK version]");
@@ -1768,7 +1750,7 @@ describe("printPlanResults", () => {
     } as never);
     results.aiGateway.changeSet.updates.push({ name: "my-gateway" } as never);
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       summary: { update: number; forcedBySdkVersion: number };
@@ -1814,7 +1796,7 @@ describe("printPlanResults", () => {
       ...(permissionForced && { forcedBySdkVersion: true }),
     } as never);
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       summary: { update: number; forcedBySdkVersion: number };
@@ -1834,7 +1816,7 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       changes: Array<Record<string, unknown>>;
@@ -1851,7 +1833,7 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     expect(lines.find((line) => line.includes("my-pipeline"))).toContain("[forced by SDK version]");
@@ -1870,7 +1852,7 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       summary: { update: number; forcedBySdkVersion: number };
@@ -1888,7 +1870,7 @@ describe("printPlanResults", () => {
   test("does not emit JSON for apply --json; still prints plan to stderr", () => {
     using _json = jsonMode();
 
-    printPlanResults(emptyPlanResults(), { dryRun: false });
+    printPlan(emptyPlanResults(), { dryRun: false });
 
     expect(outSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledOnce();
@@ -2197,6 +2179,37 @@ describe("printDeploymentPlans", () => {
     expect(lines[inPlan + 8]).toMatch(/^Plan: /);
     expect(lines.slice(afterPlans + 1)).toEqual([
       `  ! TailorDB table "Order" — application id ${MISSING_APP_ID} that depends on it is missing (publish-events)`,
+    ]);
+  });
+
+  test("lists each config's confirmations in that config's plan", () => {
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    const unmanagedSite = (resourceName: string) => {
+      const results = emptyPlanResults();
+      results.staticWebsite.unmanaged.push({
+        resourceType: "staticwebsite",
+        resourceLabel: "StaticWebsite",
+        resourceName,
+      });
+      return results;
+    };
+
+    printDeploymentPlans(
+      pendingConfirmations([
+        plannedDeployment("app-a", unmanagedSite("site-a")),
+        plannedDeployment("app-b", unmanagedSite("site-b")),
+      ]),
+      { dryRun: true },
+    );
+
+    const lines = stdoutLines(outSpy.mock.calls).filter(
+      (line) => line.includes("!") || line.startsWith("Plan: "),
+    );
+    expect(lines).toEqual([
+      '  ! StaticWebsite "site-a" — not tracked by tailor',
+      expect.stringMatching(/^Plan: /),
+      '  ! StaticWebsite "site-b" — not tracked by tailor',
+      expect.stringMatching(/^Plan: /),
     ]);
   });
 
@@ -3222,7 +3235,7 @@ describe("custom domain notes", () => {
   test("notes are printed under their own heading", () => {
     const logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
 
-    printPlanResults(resultsWithNote(), { dryRun: false });
+    printPlan(resultsWithNote(), { dryRun: false });
 
     const printed = logSpy.mock.calls.map((call) => String(call[0])).join("\n");
     expect(printed).toContain("Custom domains (no change):");

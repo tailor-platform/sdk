@@ -30,7 +30,13 @@ import {
 import { formatResolverChangeEntries } from "./resolver";
 import { formatTailorDBResourceChangeEntries } from "./tailordb";
 import { formatWorkflowChangeEntries } from "./workflow";
-import type { ImportantResourceDeletion, MissingDependentApp, WorkspaceTakeover } from "./confirm";
+import type {
+  ImportantResourceDeletion,
+  MissingDependentApp,
+  OwnerConflict,
+  UnmanagedResource,
+  WorkspaceTakeover,
+} from "./confirm";
 import type { DeployedHookRef } from "./deployed-hooks";
 import type { DeploymentConfirmations, PendingConfirmations } from "./pending-confirmations";
 import type { CustomDomainNoteKind } from "./staticwebsite";
@@ -77,6 +83,10 @@ type JsonPlanPayload = {
   }>;
 };
 
+type JsonUnmanagedWarning = JsonPlanPayload["warnings"][number] & { type: "unmanaged" };
+type JsonOwnerConflict = JsonPlanPayload["conflicts"][number];
+type JsonTakeover = NonNullable<JsonPlanPayload["takeovers"]>[number];
+
 type MissingDependentAppWarning = Pick<
   MissingDependentApp,
   "resourceType" | "namespace" | "name" | "appId" | "reason"
@@ -96,14 +106,9 @@ type JsonConfirmation =
       to: number;
     }
   | MissingDependentAppWarning
-  | (JsonPlanPayload["conflicts"][number] & { type: "ownerConflict" })
-  | {
-      type: "unmanaged";
-      resourceType: ManagedResourceType;
-      name: string;
-      managedBy?: "workspace";
-    }
-  | (NonNullable<JsonPlanPayload["takeovers"]>[number] & { type: "takeover" })
+  | (JsonOwnerConflict & { type: "ownerConflict" })
+  | JsonUnmanagedWarning
+  | (JsonTakeover & { type: "takeover" })
   | {
       type: ImportantResourceDeletion["action"];
       resourceType: ManagedResourceType;
@@ -295,23 +300,14 @@ function buildPlanReport(
     ...(forcedBySdkVersion && { forcedBySdkVersion }),
   }));
   const warnings = [
-    ...allUnmanaged.map(({ resourceType, resourceName, managedBy }) => ({
-      type: "unmanaged" as const,
-      resourceType,
-      name: resourceName,
-      ...(managedBy && { managedBy }),
-    })),
+    ...allUnmanaged.map(unmanagedWarning),
     ...results.secretManager.skippedSecrets.map((name) => ({
       type: "skippedSecret" as const,
       resourceType: "secret.secret" as const,
       name,
     })),
   ];
-  const conflicts = allConflicts.map(({ resourceType, resourceName, currentOwner }) => ({
-    resourceType,
-    name: resourceName,
-    currentOwner,
-  }));
+  const conflicts = allConflicts.map(ownerConflictEntry);
 
   const allLines: string[] = [
     ...buildGroupedDisplayLines(
@@ -360,14 +356,7 @@ function buildPlanReport(
       changes,
       warnings,
       conflicts,
-      ...(allTakeovers.length > 0 && {
-        takeovers: allTakeovers.map(({ resourceType, resourceName, action, currentOwner }) => ({
-          resourceType,
-          name: resourceName,
-          action,
-          ...(currentOwner && { currentOwner }),
-        })),
-      }),
+      ...(allTakeovers.length > 0 && { takeovers: allTakeovers.map(takeoverEntry) }),
       notes,
     },
     lines: allLines,
@@ -375,30 +364,18 @@ function buildPlanReport(
 }
 
 /**
- * Format and output the plan results, then return a summary of change counts.
- * In JSON dry-run mode a JSON payload is written to stdout. In all other modes
- * the human-readable diff goes to stdout (dry-run) or stderr (apply).
- * @param results - Planned results across all services
- * @param opts - Output options (dry-run mode flag)
- * @returns Aggregated plan summary counts
+ * Print one deployment's human-readable plan: to stdout in a dry run, to stderr when applying.
+ * @param report - The deployment's plan report
+ * @param dryRun - Whether this is a dry run
+ * @returns The deployment's plan summary
  */
-export function printPlanResults(results: PlanResults, opts?: PrintPlanOptions): PlanSummary {
-  return printPlanReport(buildPlanReport(results), opts);
-}
-
-function printPlanReport(report: PlanReport, opts?: PrintPlanOptions): PlanSummary {
-  if (logger.jsonMode && opts?.dryRun) {
-    logger.out(report.json);
-    return report.summary;
-  }
-
+function printPlanText(report: PlanReport, dryRun: boolean): PlanSummary {
   const output = report.lines.join("\n");
-  if (opts?.dryRun) {
+  if (dryRun) {
     logger.out(output);
   } else {
     logger.log(output);
   }
-
   return report.summary;
 }
 
@@ -454,8 +431,27 @@ function sumPlanSummaries(summaries: ReadonlyArray<PlanSummary>): PlanSummary {
   );
 }
 
-function confirmationLine(label: string, name: string, outcome: string): string {
-  return `  ${styles.warning("!")} ${styles.bold(label)} "${name}" — ${outcome}`;
+function unmanagedWarning(resource: UnmanagedResource): JsonUnmanagedWarning {
+  const { resourceType, resourceName, managedBy } = resource;
+  return { type: "unmanaged", resourceType, name: resourceName, ...(managedBy && { managedBy }) };
+}
+
+function ownerConflictEntry(conflict: OwnerConflict): JsonOwnerConflict {
+  const { resourceType, resourceName, currentOwner } = conflict;
+  return { resourceType, name: resourceName, currentOwner };
+}
+
+function takeoverEntry(takeover: WorkspaceTakeover): JsonTakeover {
+  const { resourceType, resourceName, action, currentOwner } = takeover;
+  return { resourceType, name: resourceName, action, ...(currentOwner && { currentOwner }) };
+}
+
+function resourceRef(label: string, name: string): string {
+  return `${styles.bold(label)} "${name}"`;
+}
+
+function confirmationLine(subject: string, outcome: string): string {
+  return `  ${styles.warning("!")} ${subject} — ${outcome}`;
 }
 
 function deletionConfirmation(deletion: ImportantResourceDeletion): JsonConfirmation {
@@ -496,52 +492,43 @@ function deploymentConfirmationReports(
       },
       lines: [
         confirmationLine(
-          MANAGED_RESOURCE_LABELS["tailordb.service"],
-          namespace,
+          resourceRef(MANAGED_RESOURCE_LABELS["tailordb.service"], namespace),
           `migration checkpoint reset ${formatMigrationNumber(from)} → ${formatMigrationNumber(to)}`,
         ),
       ],
     })),
-    conflicts: confirmations.conflicts.map(
-      ({ resourceType, resourceLabel, resourceName, currentOwner }) => ({
-        json: { type: "ownerConflict", resourceType, name: resourceName, currentOwner },
-        lines: [confirmationLine(resourceLabel, resourceName, `owned by "${currentOwner}"`)],
-      }),
-    ),
-    unmanaged: confirmations.unmanaged.map(
-      ({ resourceType, resourceLabel, resourceName, managedBy }) => ({
-        json: {
-          type: "unmanaged",
-          resourceType,
-          name: resourceName,
-          ...(managedBy && { managedBy }),
-        },
-        lines: [
-          confirmationLine(
-            resourceLabel,
-            resourceName,
-            managedBy === "workspace" ? "managed by a workspace config" : "not tracked by tailor",
-          ),
-        ],
-      }),
-    ),
+    conflicts: confirmations.conflicts.map((conflict) => ({
+      json: { type: "ownerConflict", ...ownerConflictEntry(conflict) },
+      lines: [
+        confirmationLine(
+          resourceRef(conflict.resourceLabel, conflict.resourceName),
+          `owned by "${conflict.currentOwner}"`,
+        ),
+      ],
+    })),
+    unmanaged: confirmations.unmanaged.map((resource) => ({
+      json: unmanagedWarning(resource),
+      lines: [
+        confirmationLine(
+          resourceRef(resource.resourceLabel, resource.resourceName),
+          resource.managedBy === "workspace"
+            ? "managed by a workspace config"
+            : "not tracked by tailor",
+        ),
+      ],
+    })),
     takeovers: confirmations.takeovers.flatMap((takeover) => {
-      const { resourceType, resourceLabel, resourceName, action, currentOwner } = takeover;
       const nested = takeover.nestedDeletions ?? [];
       return [
         {
-          json: {
-            type: "takeover",
-            resourceType,
-            name: resourceName,
-            action,
-            ...(currentOwner && { currentOwner }),
-          },
+          json: { type: "takeover", ...takeoverEntry(takeover) },
           lines: [
-            confirmationLine(resourceLabel, resourceName, takeoverOutcome(takeover)),
+            confirmationLine(
+              resourceRef(takeover.resourceLabel, takeover.resourceName),
+              takeoverOutcome(takeover),
+            ),
             ...nested.map(
-              (deletion) =>
-                `    - ${styles.bold(deletion.resourceLabel)} "${deletion.resourceName}"`,
+              (deletion) => `    - ${resourceRef(deletion.resourceLabel, deletion.resourceName)}`,
             ),
           ],
         },
@@ -552,8 +539,7 @@ function deploymentConfirmationReports(
       json: deletionConfirmation(deletion),
       lines: [
         confirmationLine(
-          deletion.resourceLabel,
-          deletion.resourceName,
+          resourceRef(deletion.resourceLabel, deletion.resourceName),
           deletion.action === "delete" ? "deleted" : "deleted and recreated",
         ),
       ],
@@ -579,7 +565,10 @@ function missingDependentAppReport(entry: MissingDependentApp): ConfirmationRepo
   return {
     json: missingDependentAppWarning(entry),
     lines: [
-      `  ${styles.warning("!")} ${styles.bold(entry.resource)} — application id ${entry.appId} that depends on it is missing (${entry.reason})`,
+      confirmationLine(
+        styles.bold(entry.resource),
+        `application id ${entry.appId} that depends on it is missing (${entry.reason})`,
+      ),
     ],
   };
 }
@@ -634,12 +623,12 @@ export function printDeploymentPlans(
   }
 
   const summaries = deployments.map((deployment) =>
-    printPlanReport(
+    printPlanText(
       buildPlanReport(
         deployment.results,
         dryRun ? confirmationSection(deployment.confirmations) : [],
       ),
-      opts,
+      dryRun,
     ),
   );
   const runConfirmations = dryRun ? confirmationSection(missingDependentApps) : [];
