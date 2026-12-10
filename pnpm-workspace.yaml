@@ -50,7 +50,7 @@ overrides:
   esbuild@>=0.17.0 <0.28.1: 0.28.2
   glob@>=9.0.0 <=14.0.1: 14.0.7
   minimatch@<11.0.1: 11.0.10
-  tar@<8.0.0: 8.1.3
+  tar@<8.0.0: 8.1.4
 
 packageExtensions:
   # make-synchronized (via @ark/attest) imports prettier without declaring it.
