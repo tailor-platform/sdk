@@ -262,6 +262,37 @@ describe("loadSeedData", () => {
   });
 });
 
+describe("loadSeedData with a per-directory requireId", () => {
+  test("requires an id only in the directories the predicate selects", () => {
+    const base = makeDataDir({});
+    const master = makeDataset(base, "master", { "Customer.jsonl": '{"name":"Alice"}\n' });
+    const local = makeDataset(base, "local", { "Customer.jsonl": '{"name":"Bob"}\n' });
+    const requireId = (dir: string) => dir === master;
+
+    expect(() => loadSeedData([master, local], ["Customer"], { requireId })).toThrow(
+      "`id` is required with --upsert.",
+    );
+    expect(loadSeedData([local], ["Customer"], { requireId })).toEqual({
+      Customer: [{ name: "Bob" }],
+    });
+  });
+
+  test("checks required fields only in the directories the predicate selects", () => {
+    const base = makeDataDir({});
+    const master = makeDataset(base, "master", { "Customer.jsonl": '{"id":"1","name":"A"}\n' });
+    const local = makeDataset(base, "local", { "Customer.jsonl": '{"name":"B"}\n' });
+    const options = {
+      requireId: (dir: string) => dir === master,
+      requiredFieldsByType: { Customer: ["email"] },
+    };
+
+    expect(() => loadSeedData([master], ["Customer"], options)).toThrow(
+      "field `email` is required with --upsert",
+    );
+    expect(loadSeedData([local], ["Customer"], options)).toEqual({ Customer: [{ name: "B" }] });
+  });
+});
+
 describe("loadLocatedSeedRows", () => {
   test("locates each row at its file and physical line", () => {
     const base = makeDataDir({ "_User.jsonl": '{"name":"a"}\n\n{"name":"b"}\n' });

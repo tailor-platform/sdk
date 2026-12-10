@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test } from "vitest";
-import { datasetDumpDirectory, selectDatasets } from "./datasets";
+import { datasetDumpDirectory, selectDatasets, upsertResolver } from "./datasets";
 import type { SeedContext } from "@tailor-platform/sdk/cli";
 
 let distPath: string;
@@ -85,6 +85,30 @@ describe("selectDatasets", () => {
 
   test("selects nothing when no dataset is named", () => {
     expect(selectDatasets(context(), [])).toEqual({ names: [], dirs: [] });
+  });
+
+  test("rejects a directory option for a directory that does not exist", () => {
+    dataset("master");
+    const ctx = context({
+      directoryOptions: { master: { upsert: true }, mster: { upsert: true } },
+    });
+
+    expect(() => selectDatasets(ctx, ["master"])).toThrow(
+      `directoryOptions in seedPlugin options names "mster", but ${path.join(dataDir, "mster")} is not a directory.`,
+    );
+  });
+
+  test("checks the directory options even when no dataset is selected", () => {
+    const ctx = context({ directoryOptions: { mster: {} } });
+
+    expect(() => selectDatasets(ctx, [])).toThrow('names "mster"');
+  });
+
+  test("accepts directory options for existing directories", () => {
+    const master = dataset("master");
+    const ctx = context({ directoryOptions: { master: { upsert: true } } });
+
+    expect(selectDatasets(ctx, ["master"])).toEqual({ names: ["master"], dirs: [master] });
   });
 
   test("selects dataset directories in the order they are named", () => {
@@ -248,5 +272,62 @@ describe("datasetDumpDirectory", () => {
 
   test("rejects an invalid dataset name", () => {
     expect(() => datasetDumpDirectory(context(), "../out")).toThrow(/is not a valid dataset name/);
+  });
+});
+
+describe("upsertResolver", () => {
+  const ctx = () =>
+    context({
+      directoryOptions: { master: { upsert: true }, local: { upsert: false } },
+      defaults: { upsert: false },
+    });
+
+  test("uses the option of each dataset directory", () => {
+    const master = dataset("master");
+    const local = dataset("local");
+    const selection = selectDatasets(ctx(), ["master", "local"]);
+    const upsertIn = upsertResolver(ctx(), undefined, selection);
+
+    expect(upsertIn(master)).toBe(true);
+    expect(upsertIn(local)).toBe(false);
+  });
+
+  test("falls back to the run default for the base seed data and a directory without an option", () => {
+    const extra = dataset("extra");
+    const withDefault = context({ defaults: { upsert: true } });
+    const upsertIn = upsertResolver(withDefault, undefined, selectDatasets(withDefault, ["extra"]));
+
+    expect(upsertIn(dataDir)).toBe(true);
+    expect(upsertIn(extra)).toBe(true);
+  });
+
+  test("does not upsert anywhere when nothing is configured", () => {
+    const extra = dataset("extra");
+    const bare = context();
+
+    const upsertIn = upsertResolver(bare, undefined, selectDatasets(bare, ["extra"]));
+    expect(upsertIn(dataDir)).toBe(false);
+    expect(upsertIn(extra)).toBe(false);
+  });
+
+  test.each([true, false])("lets --upsert=%s override every configured option", (flag) => {
+    const master = dataset("master");
+    const local = dataset("local");
+    const upsertIn = upsertResolver(ctx(), flag, selectDatasets(ctx(), ["master", "local"]));
+
+    expect([upsertIn(dataDir), upsertIn(master), upsertIn(local)]).toEqual([flag, flag, flag]);
+  });
+
+  test("applies the option of a directory reached through a configured dataset name", () => {
+    const master = dataset("master");
+    const local = dataset("local");
+    const combined = context({
+      datasets: { both: ["master", "local"] },
+      directoryOptions: { master: { upsert: true } },
+    });
+    const upsertIn = upsertResolver(combined, undefined, selectDatasets(combined, ["both"]));
+
+    expect(upsertIn(master)).toBe(true);
+    expect(upsertIn(local)).toBe(false);
   });
 });

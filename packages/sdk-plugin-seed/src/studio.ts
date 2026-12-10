@@ -13,6 +13,7 @@ import {
   assertDatasetSelection,
   datasetArg,
   noBaseArg,
+  resolveNoBase,
   selectDatasets,
 } from "./datasets";
 import { assertSeedDataDirectory } from "./jsonl";
@@ -56,10 +57,8 @@ export const seedStudioCommand = defineAppCommand({
     if (args.path && (args.dataset.length > 0 || args["all-datasets"] || args["no-base"])) {
       throw new Error("--dataset, --all-datasets and --no-base cannot be combined with a path.");
     }
-    if (args["no-base"] && args.dataset.length === 0 && !args["all-datasets"]) {
-      throw new Error("--no-base needs at least one --dataset or --all-datasets to open.");
-    }
 
+    let noBase = args["no-base"] ?? false;
     let targetPath: string;
     let datasets: DatasetSelection = { names: [], dirs: [] };
     if (args.path) {
@@ -71,10 +70,11 @@ export const seedStudioCommand = defineAppCommand({
       });
       targetPath = path.join(context.distPath, "data");
       datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
+      noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "open");
     }
     assertSeedDataDirectory(targetPath, { suggestGenerate: !args.path });
 
-    const dataDirs = [...(args["no-base"] ? [] : [targetPath]), ...datasets.dirs];
+    const dataDirs = [...(noBase ? [] : [targetPath]), ...datasets.dirs];
     let schemaDir: string | undefined;
     if (datasets.dirs.length > 0) {
       schemaDir = targetPath;

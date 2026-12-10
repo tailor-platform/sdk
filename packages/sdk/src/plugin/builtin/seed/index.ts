@@ -65,6 +65,34 @@ export type SeedPluginOptions = {
    * @example { preview: ["cogs", "shipments"], dev: ["local"] }
    */
   datasets?: Record<string, readonly string[]>;
+  /**
+   * Options per dataset directory under `<distPath>/data/`, keyed by directory name.
+   * A command-line flag such as `--upsert` or `--upsert=false` overrides them.
+   * @example { master: { upsert: true }, local: { upsert: false } }
+   */
+  directoryOptions?: Record<string, SeedDirectoryOptions>;
+  /**
+   * Defaults for every run, for the base seed data and any directory without its own option.
+   * A command-line flag overrides them.
+   * @example { upsert: true, skipIdp: true }
+   */
+  defaults?: SeedRunDefaults;
+};
+
+export type SeedDirectoryOptions = {
+  /** Apply the rows of this directory with `--upsert`, and require an id in them on validation. */
+  upsert?: boolean;
+};
+
+export type SeedRunDefaults = {
+  /** Default for `--upsert`. */
+  upsert?: boolean;
+  /** Default for `--truncate`. */
+  truncate?: boolean;
+  /** Default for `--skip-idp`. */
+  skipIdp?: boolean;
+  /** Default for `--no-base`. */
+  noBase?: boolean;
 };
 
 declare module "@tailor-platform/sdk/plugin" {
