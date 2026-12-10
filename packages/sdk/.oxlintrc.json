@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../oxlint.shared.json"],
   "plugins": ["typescript", "import", "jsdoc", "unicorn"],
   "categories": {
     "correctness": "error"
@@ -32,13 +33,9 @@
     "no-regex-spaces": "error",
     "no-unexpected-multiline": "error",
     "preserve-caught-error": "error",
-    "typescript/await-thenable": "error",
     "typescript/no-array-delete": "off",
     "typescript/no-base-to-string": "off",
-    "typescript/no-deprecated": "error",
     "typescript/no-duplicate-type-constituents": "off",
-    "typescript/no-floating-promises": "error",
-    "typescript/no-misused-promises": "error",
     "typescript/only-throw-error": [
       "error",
       {
@@ -50,14 +47,6 @@
         ]
       }
     ],
-    "typescript/prefer-promise-reject-errors": "error",
-    "typescript/switch-exhaustiveness-check": [
-      "error",
-      {
-        "considerDefaultExhaustiveForUnions": true
-      }
-    ],
-    "no-param-reassign": "error",
     "typescript/no-for-in-array": "off",
     "typescript/no-implied-eval": "off",
     "typescript/no-meaningless-void-operator": "off",
@@ -95,14 +84,10 @@
     "jsdoc/require-returns": "error",
     "jsdoc/require-returns-description": "warn",
     "jsdoc/require-yields": "warn",
+    "import/default": "error",
+    "import/namespace": "error",
     "import/no-named-as-default": "warn",
     "import/no-named-as-default-member": "warn",
-    "import/no-duplicates": [
-      "error",
-      {
-        "considerQueryString": true
-      }
-    ],
     "typescript/ban-ts-comment": [
       "error",
       {
@@ -577,9 +562,6 @@
       }
     }
   ],
-  "options": {
-    "typeAware": true
-  },
   "jsPlugins": [
     "./oxlint-plugins/index.js",
     "eslint-plugin-zod",
