@@ -341,6 +341,17 @@ describe("loadSeedContext", () => {
       },
     },
     {
+      options: {
+        datasets: { preview: ["cogs"] },
+        directoryOptions: { preview: { upsert: true } },
+      },
+      issue: {
+        path: ["directoryOptions", "preview"],
+        message:
+          '"preview" is a name in datasets, not a dataset directory. Set the options on the directories it lists.',
+      },
+    },
+    {
       options: { directoryOptions: ["master"] },
       issue: {
         path: ["directoryOptions"],

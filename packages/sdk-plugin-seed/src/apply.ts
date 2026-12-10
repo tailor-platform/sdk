@@ -703,6 +703,12 @@ export const seedApplyCommand = defineAppCommand({
       if (!nsConfig) return [];
       const typesToSeed = selectedTables(nsConfig, selection.entitiesToProcess);
       if (typesToSeed.length === 0) return [];
+      if (upsertRuns.length > 1) {
+        loadSeedData(
+          dataDirs,
+          typesToSeed.map((type) => entityNameOf(nsConfig, type)),
+        );
+      }
       return upsertRuns.map((run) =>
         buildNamespaceSeedPlan({ nsConfig, typesToSeed, dataDirs: run.dirs, upsert: run.upsert }),
       );

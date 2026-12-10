@@ -1363,18 +1363,29 @@ describe("seedApplyCommand with seedPlugin directory options and defaults", () =
     await runApply(["--skip-idp", "--dataset", "master", "--dataset", "local", "--no-base"]);
 
     expect(jsonl.loadSeedData).toHaveBeenNthCalledWith(
-      1,
+      2,
       ["/seed/data/master"],
       ["User"],
       expect.objectContaining({ requireId: true }),
     );
     expect(jsonl.loadSeedData).toHaveBeenNthCalledWith(
-      2,
+      3,
       ["/seed/data/local"],
       ["User"],
       expect.objectContaining({ requireId: false }),
     );
     expect(tailordbUpserts()).toEqual([true, false]);
+  });
+
+  test("checks that no id is defined in two directories before seeding runs separately", async () => {
+    await configure({ directoryOptions: { master: { upsert: true } } });
+
+    await runApply(["--skip-idp", "--dataset", "master", "--dataset", "local", "--no-base"]);
+
+    expect(jsonl.loadSeedData.mock.calls[0]).toEqual([
+      ["/seed/data/master", "/seed/data/local"],
+      ["User"],
+    ]);
   });
 
   test("seeds directories with the same upsert setting together", async () => {

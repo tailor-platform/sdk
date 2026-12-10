@@ -175,14 +175,15 @@ export async function loadSeedContext(options: LoadSeedContextOptions = {}): Pro
 
   const auths = machineUserAuths(loaded);
   const distPath = path.resolve(path.dirname(config.path), pluginOptions.distPath);
+  const datasets = parseDatasets(pluginOptions.datasets, config.path);
   const seedNamespaces = buildSeedNamespaceConfigs(namespaces);
   assertNoSharedTableFileUnderItsOwnName(seedNamespaces, path.join(distPath, "data"));
   return {
     config: loaded.kind === "config" ? loaded.config : (config as unknown as LoadedConfig),
     distPath,
     machineUserName: machineUserValue(pluginOptions.machineUserName),
-    datasets: parseDatasets(pluginOptions.datasets, config.path),
-    directoryOptions: parseDirectoryOptions(pluginOptions.directoryOptions, config.path),
+    datasets,
+    directoryOptions: parseDirectoryOptions(pluginOptions.directoryOptions, config.path, datasets),
     defaults: parseRunDefaults(pluginOptions.defaults, config.path),
     namespaces: seedNamespaces,
     idpUser,
@@ -320,7 +321,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseDirectoryOptions(value: unknown, file: string): Record<string, SeedDirectoryOptions> {
+function parseDirectoryOptions(
+  value: unknown,
+  file: string,
+  datasets: Record<string, readonly string[]>,
+): Record<string, SeedDirectoryOptions> {
   if (value === undefined) return {};
   if (!isRecord(value)) {
     throw seedOptionsError({
@@ -335,6 +340,15 @@ function parseDirectoryOptions(value: unknown, file: string): Record<string, See
   for (const [name, options] of Object.entries(value)) {
     const optionsPath = ["directoryOptions", name];
     assertDatasetName(name, file, optionsPath);
+    if (Object.hasOwn(datasets, name)) {
+      throw seedOptionsError({
+        file,
+        issue: {
+          path: optionsPath,
+          message: `"${name}" is a name in datasets, not a dataset directory. Set the options on the directories it lists.`,
+        },
+      });
+    }
     if (!isRecord(options)) {
       throw seedOptionsError({
         file,
