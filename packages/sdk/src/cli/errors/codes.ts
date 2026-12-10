@@ -1438,6 +1438,21 @@ export const cliErrorCodes = {
     description:
       "a request to the Platform failed with status `unknown`, and no more specific code covers the failure. `error.message` starts with `[unknown]` and carries the Platform's message.",
   },
+  SANDBOX_DESTROY_CANCELLED: {
+    description: "the `tailor sandbox destroy` confirmation was declined.",
+  },
+  SANDBOX_EXECUTION_NOT_FOUND: {
+    description:
+      "the Platform reports no execution with the given ID in the sandbox (`tailor sandbox executions`).",
+  },
+  SANDBOX_NOT_FOUND: {
+    description:
+      "the Platform reports no sandbox with the given ID, or no sandbox that is not destroyed with the given name (`tailor sandbox get`, `tailor sandbox destroy`, `tailor sandbox executions`).",
+  },
+  SANDBOX_STATUS_INVALID: {
+    description:
+      "the `--status` given to `tailor sandbox list` or `tailor sandbox executions` is not one of their statuses.",
+  },
   SCAFFOLD_FILE_EXISTS: {
     description:
       "the file that `tailor workflow scaffold` would create already exists; it was left unchanged.",

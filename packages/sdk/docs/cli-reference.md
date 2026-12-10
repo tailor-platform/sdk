@@ -543,6 +543,18 @@ Commands for managing secrets and vaults.
 | [secret vault delete](./cli/secret.md#secret-vault-delete) | Delete a Secret Manager vault.                   |
 | [secret vault list](./cli/secret.md#secret-vault-list)     | List all Secret Manager vaults in the workspace. |
 
+### [Sandbox Commands](./cli/sandbox.md)
+
+Commands for listing, inspecting and destroying sandboxes (beta).
+
+| Command                                                   | Description                                                                                        |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [sandbox](./cli/sandbox.md#sandbox)                       | Manage sandboxes (beta)                                                                            |
+| [sandbox destroy](./cli/sandbox.md#sandbox-destroy)       | Destroy a sandbox (beta). Its files are deleted, and a command running in it stops.                |
+| [sandbox executions](./cli/sandbox.md#sandbox-executions) | List the command executions of a sandbox, or get one (beta).                                       |
+| [sandbox get](./cli/sandbox.md#sandbox-get)               | Get sandbox details (beta).                                                                        |
+| [sandbox list](./cli/sandbox.md#sandbox-list)             | List the sandboxes of the workspace (beta). Destroyed ones are listed only with --all or --status. |
+
 ### [Static Website Commands](./cli/staticwebsite.md)
 
 Commands for managing and deploying static websites.
