@@ -87,6 +87,30 @@ describe("selectDatasets", () => {
     expect(selectDatasets(context(), [])).toEqual({ names: [], dirs: [] });
   });
 
+  test("rejects a directory option for a directory that does not exist", () => {
+    dataset("master");
+    const ctx = context({
+      directoryOptions: { master: { upsert: true }, mster: { upsert: true } },
+    });
+
+    expect(() => selectDatasets(ctx, ["master"])).toThrow(
+      `directoryOptions in seedPlugin options names "mster", but ${path.join(dataDir, "mster")} is not a directory.`,
+    );
+  });
+
+  test("checks the directory options even when no dataset is selected", () => {
+    const ctx = context({ directoryOptions: { mster: {} } });
+
+    expect(() => selectDatasets(ctx, [])).toThrow('names "mster"');
+  });
+
+  test("accepts directory options for existing directories", () => {
+    const master = dataset("master");
+    const ctx = context({ directoryOptions: { master: { upsert: true } } });
+
+    expect(selectDatasets(ctx, ["master"])).toEqual({ names: ["master"], dirs: [master] });
+  });
+
   test("selects dataset directories in the order they are named", () => {
     const cogs = dataset("cogs", ["Item.jsonl"]);
     const local = dataset("local");

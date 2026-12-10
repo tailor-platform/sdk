@@ -120,12 +120,23 @@ export function selectDatasets(
   allDatasets = false,
 ): DatasetSelection {
   assertDatasetSelection(requested, allDatasets);
+  const dataDir = path.join(context.distPath, "data");
+  const optionNames = Object.keys(context.directoryOptions ?? {});
+  if (requested.length === 0 && !allDatasets && optionNames.length === 0) {
+    return { names: [], dirs: [] };
+  }
+  const directories = listDatasetDirectories(dataDir);
+  const missing = optionNames.find((name) => !directories.includes(name));
+  if (missing) {
+    throw new Error(
+      `directoryOptions in seedPlugin options names "${missing}", ` +
+        `but ${path.join(dataDir, missing)} is not a directory.`,
+    );
+  }
   if (requested.length === 0 && !allDatasets) {
     return { names: [], dirs: [] };
   }
   const combinations = datasetCombinations(context);
-  const dataDir = path.join(context.distPath, "data");
-  const directories = listDatasetDirectories(dataDir);
   if (allDatasets && directories.length === 0) {
     throw new Error(`No dataset directories found in ${dataDir}.`);
   }
