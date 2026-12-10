@@ -27,6 +27,7 @@ const STEP_LABELS: Record<string, string> = {
   Held: "waiting for the deploy to end",
   Done: "done",
   RolledBack: "rolled back",
+  Refused: "refused",
 };
 
 export type MaintenanceMode = "DuringMigrations" | "DuringDeploy" | "Off";
@@ -183,6 +184,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     "Commit",
     "Held",
     "Done",
+    "Refused",
     ...(config.failure ? ["RolledBack"] : []),
   ] as [string, ...string[]];
   const stateOf = (own: Record<string, c.Schema<unknown>>) =>
@@ -230,15 +232,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     byTable((table) => decodeSlot(at(state, table), slotMode));
   const readRecords = (state: c.LooseTerm) => readFlagged("rec", state) as Records;
 
-  const sameSchema = (before: Schema, after: Schema): Truth =>
-    and(
-      ...TABLES.flatMap((table) => [
-        iff(before[table]!.here, after[table]!.here),
-        ...SHAPE_KEYS.map((key) =>
-          implies(before[table]!.here, iff(before[table]![key], after[table]![key])),
-        ),
-      ]),
-    );
   const breaking = (before: Schema, after: Schema): Truth =>
     or(
       ...TABLES.map((table) =>
@@ -281,12 +274,18 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     const failing: Truth = config.failure ? at(command, "op").$eq("fail") : false;
     const mode = (name: string) => at(state, "maintenance").$eq(name);
     const stepIs = (name: string) => at(state, "step").$eq(name);
-    const scripted = (i: number): Truth =>
-      or(
-        at(state, `opt${i}`).$eq(true),
-        sameSchema(history[i - 1]!, history[i]!),
+    const scripted = (i: number): Truth => at(state, `opt${i}`).$eq(true);
+    const missingScript = (i: number): Truth =>
+      and(
+        at(state, "n").$gte(i),
+        at(state, "cp").$lt(i),
+        not(scripted(i)),
         breaking(history[i - 1]!, history[i]!),
       );
+    const refusedAtStart = and(
+      stepIs("Start"),
+      or(...Array.from({ length: N }, (_, i) => missingScript(i + 1))),
+    );
     const lastOf = (): Schema =>
       c.select(
         history.slice(1, N).map((entry, i) => [at(state, "n").$eq(i + 1), entry] as const),
@@ -339,7 +338,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     };
 
     for (let i = 1; i <= N; i++) {
-      enter(and(stepIs("Start"), at(state, "cp").$eq(i - 1)), i);
+      enter(and(stepIs("Start"), not(refusedAtStart), at(state, "cp").$eq(i - 1)), i);
       const before = history[i - 1]!;
       const after = history[i]!;
       const shown = atCommit(before, after);
@@ -430,6 +429,16 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       settle(and(isLast, not(mode("DuringDeploy"))), "Done", false);
     }
     settle(stepIs("Held"), "Done", false);
+    branches.push({
+      when: refusedAtStart,
+      next: {
+        step: "Refused",
+        idx: null,
+        tables: current,
+        restricted: at(state, "restricted").$eq(true),
+        records: held,
+      },
+    });
 
     const flags = (keys: readonly string[], of: Record<string, Truth>) =>
       Object.fromEntries(keys.map((key) => [key, emit(of[key]!)]));

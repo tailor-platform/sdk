@@ -157,8 +157,9 @@ function seedOf(modelSeed: string, run: number): number {
 /**
  * Draw deploys from the machine: each run starts from one random scenario and takes steps until
  * `Done`. `simulateMachine` only reports a violated invariant, so the invariant that `Done` is never
- * reached makes each run end with its trace.
- * @param count - Number of runs
+ * reached makes each run end with its trace. A run that starts with a script missing is refused and
+ * never reaches `Done`, so it does not count: runs continue until `count` deploys have run.
+ * @param count - Number of deploys that run to `Done`
  * @param modelSeed - The seed that decides which scenarios the runs draw
  * @returns One trace per distinct scenario the runs drew
  */
@@ -168,7 +169,8 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
     invariants: [invariant<unknown>("neverDone", (state) => at(state, "step").$ne("Done"))],
   });
   const traces = new Map<string, ModelTrace>();
-  for (let run = 0; run < count; run++) {
+  let drawn = 0;
+  for (let run = 0; drawn < count && run < count * 4; run++) {
     const report = simulateMachine(reachesDone, {
       runs: 1,
       steps: STEPS_PER_RUN,
@@ -177,6 +179,7 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
     });
     const trace = report.counterexample;
     if (report.status !== "broken" || !trace) continue;
+    drawn++;
     const modelTrace = modelTraceOf(
       trace.start as MachineState,
       trace.steps.map((step) => step.after as MachineState),

@@ -95,7 +95,7 @@ describe("deploy flow machine", () => {
     expect(failingRelaxPairs(mutation).failing).toBeGreaterThan(0);
   });
 
-  test("a migration between two schemas that differ only in an absent table's drawn shape still runs its script", () => {
+  describe("a pending migration without a script", () => {
     const flags = { fp: false, fr: false, fu: false, ex: false, ey: false };
     const machine = buildDeployMachine({
       tables: ["A"],
@@ -103,7 +103,7 @@ describe("deploy flow machine", () => {
       maintenance: ["Off"],
       slot: "pair",
     });
-    const state = {
+    const startWith = (before: string, after: string, opt1: boolean) => ({
       n: 1,
       cp: 0,
       maintenance: "Off",
@@ -111,13 +111,32 @@ describe("deploy flow machine", () => {
       idx: 0,
       restricted: false,
       fresh: false,
-      tables: { A: { here: false, ...flags } },
-      records: { A: { rec: false, ...flags } },
-      h0: { A: { here: false, shape: "s00000" } },
-      h1: { A: { here: false, shape: "s00010" } },
-      opt1: false,
-    };
-    expect(runMachine(machine, state, "advance" as never).state).toMatchObject({ step: "Script" });
+      tables: { A: { here: true, ...flags } },
+      records: { A: { rec: true, ...flags } },
+      h0: { A: { here: true, shape: before } },
+      h1: { A: { here: true, shape: after } },
+      opt1,
+    });
+    const BREAKING = ["s10000", "s11000"] as const;
+    const advance = (state: ReturnType<typeof startWith>) =>
+      runMachine(machine, state, "advance" as never).state;
+
+    test("is refused when it breaks the schema, leaving tables and records as they were", () => {
+      const state = startWith(...BREAKING, false);
+      expect(advance(state)).toMatchObject({
+        step: "Refused",
+        tables: state.tables,
+        records: state.records,
+      });
+    });
+
+    test("runs its script when it breaks the schema and has one", () => {
+      expect(advance(startWith(...BREAKING, true))).toMatchObject({ step: "Script" });
+    });
+
+    test("commits without a script when the schema is the same", () => {
+      expect(advance(startWith("s00000", "s00000", false))).toMatchObject({ step: "Commit" });
+    });
   });
 
   describe("one table with one migration", () => {
