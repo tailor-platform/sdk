@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import * as http from "node:http";
 import { generateCodeVerifier } from "@badgateway/oauth2-client";
 import { arg } from "@politty/zod";
-import open from "open";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { z } from "zod";
 import { recoveryContextArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
@@ -228,15 +228,10 @@ const startAuthServer = async (args: ProfileLoginOptions = {}) => {
       reject(error);
     });
 
-    const openBrowser = async (): Promise<void> => {
+    server.listen(redirectPort, () => {
       logger.info(`Opening browser for login:\n\n${authorizeUri}\n`);
-      try {
-        await open(authorizeUri);
-      } catch {
-        logger.warn("Failed to open browser automatically. Please open the URL above manually.");
-      }
-    };
-    server.listen(redirectPort, () => void openBrowser());
+      void openBrowser(authorizeUri, (message) => logger.warn(message));
+    });
   });
 };
 

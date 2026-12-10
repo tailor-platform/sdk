@@ -1,6 +1,6 @@
 import * as crypto from "node:crypto";
 import * as http from "node:http";
-import open from "open";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { z } from "zod";
 import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
@@ -223,7 +223,7 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
         reject(err);
       });
 
-      const announceAuthorizeUrl = async (): Promise<void> => {
+      const announceAuthorizeUrl = (): void => {
         const authorizeUrl = authUrl.toString();
         logger.info(
           args["no-browser"]
@@ -234,17 +234,9 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
           `If this flow doesn't complete, you can authorize via the Console instead:\n` +
             `  ${consoleFallback}`,
         );
-        if (!args["no-browser"]) {
-          try {
-            await open(authorizeUrl);
-          } catch {
-            logger.warn(
-              "Failed to open browser automatically. Please open the URL above manually.",
-            );
-          }
-        }
+        if (!args["no-browser"]) void openBrowser(authorizeUrl, (message) => logger.warn(message));
       };
-      server.listen(args.port, () => void announceAuthorizeUrl());
+      server.listen(args.port, announceAuthorizeUrl);
     });
 
     logger.success(`Auth connection "${args.name}" authorized successfully.`);

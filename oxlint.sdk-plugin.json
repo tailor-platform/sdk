@@ -32,7 +32,18 @@
     "typescript/no-unsafe-function-type": "error",
     "tailor-zod/require-object-policy-comment": "error",
     "zod/prefer-loose-object": "error",
-    "zod/prefer-strict-object": "error"
+    "zod/prefer-strict-object": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "open",
+            "message": "Use openBrowser from '@tailor-platform/shared/open-browser', which also warns when the launcher exits with an error."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
@@ -63,7 +74,8 @@
     {
       "files": ["**/*.test.ts"],
       "rules": {
-        "no-console": "off"
+        "no-console": "off",
+        "no-restricted-imports": "off"
       }
     }
   ],

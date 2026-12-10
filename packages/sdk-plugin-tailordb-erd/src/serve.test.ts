@@ -1,10 +1,25 @@
+import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
+import { logger, runCommand } from "@tailor-platform/sdk/cli";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import open from "open";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { resolveWatchPaths, runFreshErdExport } from "./serve";
+import { prepareErdBuildsFromContext } from "./export";
+import { loadLocalErdSchema } from "./local-schema";
+import { erdServeCommand, resolveWatchPaths, runFreshErdExport } from "./serve";
 import type { ErdBuildResult } from "./export";
 import type { LocalErdSchemaContext } from "./local-schema";
+
+vi.mock("open", () => ({ default: vi.fn() }));
+vi.mock("./local-schema", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./local-schema")>()),
+  loadLocalErdSchema: vi.fn(),
+}));
+vi.mock("./export", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./export")>()),
+  prepareErdBuildsFromContext: vi.fn(),
+}));
 
 describe("resolveWatchPaths", () => {
   let tempDir: string;
@@ -40,6 +55,37 @@ describe("resolveWatchPaths", () => {
     expect(paths).toContain(typeFile);
     expect(paths).toContain(typeDir);
     expect(paths).not.toContain(path.join(typeDir, "*.ts"));
+  });
+});
+
+describe("erdServeCommand", () => {
+  test("warns when the browser launcher exits with an error", async () => {
+    const tempDir = tempDirForTest("tailordb-erd-serve-");
+    const configPath = path.join(tempDir, "tailor.config.ts");
+    fs.writeFileSync(configPath, "export default {};");
+    const stop = new AbortController();
+    vi.mocked(loadLocalErdSchema).mockImplementation(async () => {
+      stop.abort();
+      return { config: { path: configPath }, sites: {}, namespaces: [] } as never;
+    });
+    vi.mocked(prepareErdBuildsFromContext).mockReturnValue([
+      { namespace: "main", distDir: tempDir },
+    ]);
+    vi.mocked(open).mockResolvedValue(Object.assign(new EventEmitter(), { exitCode: 1 }) as never);
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+    await runCommand(
+      {
+        ...erdServeCommand,
+        run: (args: never) =>
+          erdServeCommand.run?.(Object.assign({}, args, { $signal: stop.signal })),
+      } as typeof erdServeCommand,
+      ["--open"],
+    );
+
+    expect(warn).toHaveBeenCalledWith(
+      "Failed to open browser automatically. Please open the URL above manually.",
+    );
   });
 });
 

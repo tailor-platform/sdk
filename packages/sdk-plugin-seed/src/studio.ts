@@ -5,7 +5,7 @@ import {
   logger,
   arg,
 } from "@tailor-platform/sdk/cli";
-import open from "open";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import * as path from "pathe";
 import { z } from "zod";
 import {
@@ -112,13 +112,7 @@ export const seedStudioCommand = defineAppCommand({
         });
       }
       logger.info(`Seed studio is running at ${studio.url}. Press Ctrl+C to stop.`);
-      if (args.open) {
-        try {
-          await open(studio.url);
-        } catch {
-          logger.warn("Failed to open browser automatically. Please open the URL above manually.");
-        }
-      }
+      if (args.open) await openBrowser(studio.url, (message) => logger.warn(message));
       await stopRequested;
     } finally {
       await studio.close();

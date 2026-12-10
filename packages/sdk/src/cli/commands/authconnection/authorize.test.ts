@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import * as http from "node:http";
 import * as net from "node:net";
 import { runCommand } from "@politty/zod";
@@ -173,12 +174,13 @@ describe("authconnection authorize", () => {
     expect(response?.body).toContain("window.close()");
   });
 
-  test("returns an escaped HTML failure page with 400 when the provider reports an error", async () => {
+  test("returns an escaped HTML failure page with 400 when the provider reports an error, and warns when the browser launcher failed", async () => {
     mockOAuth2Connection();
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     let pending: Promise<CallbackResponse> | undefined;
     openMock.mockImplementation(async () => {
       pending = getCallback(`/callback?error=${encodeURIComponent("<script>x</script>")}`);
-      await pending;
+      return Object.assign(new EventEmitter(), { exitCode: 1 });
     });
 
     const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
@@ -190,6 +192,9 @@ describe("authconnection authorize", () => {
     expect(response?.body).toContain("Authorization failed");
     expect(response?.body).toContain("&lt;script&gt;x&lt;/script&gt;");
     expect(response?.body).not.toContain("<script>x");
+    expect(warn).toHaveBeenCalledWith(
+      "Failed to open browser automatically. Please open the URL above manually.",
+    );
   });
 
   test("does not expose internal error messages on the failure page", async () => {
