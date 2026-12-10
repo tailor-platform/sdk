@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
@@ -215,7 +216,7 @@ describe("seedStudioCommand", () => {
   });
 
   test("keeps serving and tells the address when the browser cannot be opened", async () => {
-    vi.mocked(open).mockRejectedValue(new Error("no browser"));
+    vi.mocked(open).mockResolvedValue(Object.assign(new EventEmitter(), { exitCode: 1 }) as never);
 
     const result = await runStudio(["--open"]);
 

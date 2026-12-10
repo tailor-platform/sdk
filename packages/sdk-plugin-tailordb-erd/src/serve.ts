@@ -12,11 +12,11 @@ import {
 } from "@tailor-platform/sdk/cli";
 import { exportFailureMessage } from "@tailor-platform/shared/export-failure";
 import { startServer, type RunningServer } from "@tailor-platform/shared/local-server";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { watch, type FSWatcher } from "chokidar";
 import { lookup as lookupMime } from "mime-types";
-import open from "open";
 import * as path from "pathe";
 import { z } from "zod";
 import { prepareErdBuildsFromContext, type ErdBuildResult } from "./export";
@@ -431,13 +431,7 @@ export const erdServeCommand = defineAppCommand({
       logger.out(watchUrl);
     }
 
-    if (args.open) {
-      try {
-        await open(watchUrl);
-      } catch {
-        logger.warn("Failed to open browser automatically. Please open the URL above manually.");
-      }
-    }
+    if (args.open) await openBrowser(watchUrl, (message) => logger.warn(message));
 
     await stopRequested;
     await stopServer(server, watcher);

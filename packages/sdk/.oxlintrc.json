@@ -468,6 +468,10 @@
               {
                 "name": "@inquirer/core",
                 "message": "Use 'prompt' from '#/cli/ui/prompt' instead of @inquirer/core directly."
+              },
+              {
+                "name": "open",
+                "message": "Use openBrowser from '@tailor-platform/shared/open-browser', which also warns when the launcher exits with an error."
               }
             ]
           }

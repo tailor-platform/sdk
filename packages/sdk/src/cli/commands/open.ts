@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-restricted-imports -- Needs to know whether the launch failed, which openBrowser does not return.
 import open from "open";
 import { z } from "zod";
 import { appArg, deploymentArgs } from "#/cli/args/args";
