@@ -17,7 +17,6 @@ import type * as childProcess from "node:child_process";
 const contextMocks = vi.hoisted(() => ({
   loadAccessToken: vi.fn(),
   loadWorkspaceId: vi.fn(),
-  loadConfigPath: vi.fn(),
   loadPlatformClientConfig: vi.fn(),
   readEnvironmentToken: vi.fn(),
   readPlatformConfig: vi.fn(),
@@ -220,7 +219,6 @@ describe("dispatchPlugin", () => {
 
     contextMocks.loadAccessToken.mockResolvedValue("tok-123");
     contextMocks.loadWorkspaceId.mockResolvedValue("ws-456");
-    contextMocks.loadConfigPath.mockReturnValue("/proj/tailor.config.ts");
     contextMocks.loadPlatformClientConfig.mockResolvedValue(undefined);
     contextMocks.readEnvironmentToken.mockImplementation(() => process.env.TAILOR_PLATFORM_TOKEN);
     contextMocks.readPlatformConfig.mockResolvedValue({
@@ -251,6 +249,7 @@ describe("dispatchPlugin", () => {
   test("forwards args and injects the resolved platform context", async () => {
     const project = path.join(tempDir, "project");
     writeCapturePlugin(path.join(project, "node_modules", ".bin"), `${CLI}-hello`, outFile);
+    fs.writeFileSync(path.join(project, "tailor.config.ts"), "");
     process.chdir(project);
     process.env.PATH = "";
 
@@ -268,7 +267,9 @@ describe("dispatchPlugin", () => {
     expect(env.TAILOR_PLATFORM_TOKEN).toBe("tok-123");
     expect(env.TAILOR_PLATFORM_WORKSPACE_ID).toBe("ws-456");
     expect(env.TAILOR_PLATFORM_USER).toBe("me@example.com");
-    expect(env.TAILOR_CONFIG_PATH).toBe("/proj/tailor.config.ts");
+    expect(path.normalize(env.TAILOR_CONFIG_PATH ?? "")).toBe(
+      path.join(process.cwd(), "tailor.config.ts"),
+    );
     expect(env.TAILOR_BIN).toBeTruthy();
     expect(env.TAILOR_VERSION).toBeTruthy();
   });
@@ -396,7 +397,6 @@ describe("dispatchPlugin", () => {
     expect(env.TAILOR_PLATFORM_USER).toBe("me@example.com");
     expect(env.TAILOR_PLATFORM_URL).toBe("https://api.env.example.com");
     expect(env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID).toBe(getOAuth2ClientId());
-    expect(env.TAILOR_CONFIG_PATH).toBe("/proj/tailor.config.ts");
   });
 
   test("resolves the user from the profile a forwarded env file selects", async () => {
@@ -443,7 +443,6 @@ describe("dispatchPlugin", () => {
     process.chdir(project);
     process.env.PATH = "";
     fs.writeFileSync(path.join(project, ".env.staging"), "TAILOR_CONFIG_PATH=env/tailor.config.ts");
-    contextMocks.loadConfigPath.mockImplementation(() => process.env.TAILOR_CONFIG_PATH);
 
     const code = await dispatchPlugin({
       name: "hello",
@@ -461,9 +460,6 @@ describe("dispatchPlugin", () => {
     process.chdir(project);
     process.env.PATH = "";
     fs.writeFileSync(path.join(project, ".env.staging"), "TAILOR_CONFIG_PATH=env/tailor.config.ts");
-    contextMocks.loadConfigPath.mockImplementation(
-      () => process.env.TAILOR_CONFIG_PATH ?? "/proj/tailor.config.ts",
-    );
 
     const code = await dispatchPlugin({
       name: "seed",
@@ -485,7 +481,6 @@ describe("dispatchPlugin", () => {
     process.chdir(project);
     process.env.PATH = "";
     fs.writeFileSync(path.join(project, ".env.staging"), "TAILOR_CONFIG_PATH=env/tailor.config.ts");
-    contextMocks.loadConfigPath.mockImplementation(() => process.env.TAILOR_CONFIG_PATH);
 
     const code = await dispatchPlugin({
       name: "hello",

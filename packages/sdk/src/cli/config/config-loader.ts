@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import * as path from "pathe";
+import { loadConfigPath } from "#/cli/config/config-path";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
 import {
@@ -10,7 +11,6 @@ import {
   syntaxInvalidError,
 } from "#/cli/errors/validation-errors";
 import { flattenZodIssues, type FlatIssue } from "#/cli/errors/zod-issues";
-import { loadConfigPath } from "#/cli/platform/context";
 import {
   envOverrideEntries,
   mapEnvOverrides,

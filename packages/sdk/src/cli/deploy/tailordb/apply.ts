@@ -4,11 +4,8 @@ import { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resou
 import * as path from "pathe";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError, toError } from "#/cli/errors/errors";
-import {
-  fetchAllTolerant,
-  resolveStaticWebsiteUrlsInEnv,
-  type OperatorClient,
-} from "#/cli/platform/client";
+import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
+import { resolveStaticWebsiteUrlsInEnv } from "#/cli/services/static-website-urls";
 import {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,

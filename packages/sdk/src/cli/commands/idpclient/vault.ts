@@ -4,14 +4,10 @@ import {
   GetSecretManagerVaultRequestSchema,
   UpdateSecretManagerSecretRequestSchema,
 } from "@tailor-platform/tailor-proto/secret_manager_pb";
+import { listAuthIDPConfigsTolerant } from "#/cli/deploy/auth-readers";
 import { idpClientSecretName, idpClientVaultName } from "#/cli/deploy/idp";
 import { CLIError } from "#/cli/errors/errors";
-import {
-  fetchAll,
-  getOrNull,
-  listAuthIDPConfigsTolerant,
-  type OperatorClient,
-} from "#/cli/platform/client";
+import { fetchAll, getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { logger } from "#/cli/ui/logger";
 import { requestFieldViolations } from "#/parser/proto-rules";
 import type { IdPClientRef } from "./resolve";

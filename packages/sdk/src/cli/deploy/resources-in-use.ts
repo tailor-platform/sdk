@@ -1,16 +1,14 @@
 import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_resource_pb";
 import { PipelineResolverView } from "@tailor-platform/tailor-proto/pipeline_pb";
-import { CLIError } from "#/cli/errors/errors";
 import {
-  fetchAll,
-  fetchAllTolerant,
   getAuthSCIMConfigOrNull,
   getAuthSCIMResourcesOrEmpty,
   getTenantConfigOrNull,
   getUserProfileConfigOrNull,
   listAuthIDPConfigsTolerant,
-  type OperatorClient,
-} from "#/cli/platform/client";
+} from "#/cli/deploy/auth-readers";
+import { CLIError } from "#/cli/errors/errors";
+import { fetchAll, fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { protoSubgraph } from "./application";
 import {
   authSCIMConfigName,

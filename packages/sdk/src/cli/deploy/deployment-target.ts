@@ -8,10 +8,10 @@ import {
   type LoadedConfigFile,
   type LoadedWorkspaceConfig,
 } from "#/cli/config/config-loader";
+import { loadConfigPath } from "#/cli/config/config-path";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { generateUserTypes, generateWorkspaceUserTypes } from "#/cli/generate/type-generator";
 import { type OperatorClient } from "#/cli/platform/client";
-import { loadConfigPath } from "#/cli/platform/context";
 import {
   loadApplication,
   loadWorkspace,

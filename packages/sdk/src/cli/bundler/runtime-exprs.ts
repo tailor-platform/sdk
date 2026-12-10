@@ -14,6 +14,7 @@
  * sync.
  */
 import { internalError } from "#/cli/errors/errors";
+import { type ApplicationEnv } from "#/cli/services/static-website-urls";
 import {
   isInputOperand,
   isSingleCondition,
@@ -25,7 +26,6 @@ import {
 import { makePrincipalExpr, tailorPrincipalMap } from "#/parser/service/tailordb/index";
 import { hasValueRepresentationFields } from "#/runtime/date";
 import type { BundledRepresentations } from "#/cli/bundler/platform-bundle-plugin";
-import type { ApplicationEnv } from "#/cli/platform/client";
 import type { EffectiveDateDefault, EffectiveDecimalDefault } from "#/runtime/types";
 import type { Trigger } from "#/types/executor.generated";
 import type { Resolver } from "#/types/resolver.generated";

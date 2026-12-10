@@ -16,8 +16,9 @@ import {
 } from "@tailor-platform/tailor-proto/pipeline_resource_pb";
 import * as inflection from "inflection";
 import { buildResolverOperationHookExpr } from "#/cli/bundler/runtime-exprs";
-import { type ApplicationEnv, fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
+import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import { type ResolverService } from "#/cli/services/resolver/service";
+import { type ApplicationEnv } from "#/cli/services/static-website-urls";
 import {
   assertNoPublishEventsConflict,
   namespacedNames,

@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "pathe";
 import { type CommonArgsOptions, loadEnvFilesFromArgv } from "#/cli/args/args";
 import { resolveProfileName } from "#/cli/args/env-vars";
+import { loadConfigPath } from "#/cli/config/config-path";
 import {
   getOAuth2ClientId,
   getPlatformBaseUrl,
@@ -11,7 +12,6 @@ import {
 } from "#/cli/platform/client";
 import {
   loadAccessToken,
-  loadConfigPath,
   loadPlatformClientConfig,
   loadWorkspaceId,
   platformConfigFromProfile,
