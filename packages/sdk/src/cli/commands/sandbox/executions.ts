@@ -121,10 +121,10 @@ export const executionsCommand = defineAppCommand({
         positional: true,
         description: "Execution ID (if provided, shows details)",
       }),
-      "sandbox-id": arg(z.string().optional(), {
+      "sandbox-id": arg(z.string().min(1).optional(), {
         description: "Sandbox whose executions to list (list mode only)",
       }),
-      "sandbox-name": arg(z.string().optional(), {
+      "sandbox-name": arg(z.string().min(1).optional(), {
         description:
           "Name of a sandbox that is not destroyed, instead of --sandbox-id (list mode only)",
       }),

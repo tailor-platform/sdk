@@ -4,11 +4,11 @@ import type { SandboxRef } from "./resolve";
 
 /** The sandbox a command acts on: a positional ID, or `--name`. */
 export const sandboxRefArgs = {
-  "sandbox-id": arg(z.string().optional(), {
+  "sandbox-id": arg(z.string().min(1).optional(), {
     positional: true,
     description: "Sandbox ID (or use --name)",
   }),
-  name: arg(z.string().optional(), {
+  name: arg(z.string().min(1).optional(), {
     alias: "n",
     description: "Name of a sandbox that is not destroyed (instead of the sandbox ID)",
   }),

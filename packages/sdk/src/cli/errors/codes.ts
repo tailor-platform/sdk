@@ -1451,7 +1451,7 @@ export const cliErrorCodes = {
   },
   SANDBOX_REFERENCE_INVALID: {
     description:
-      "a call to `getSandbox()` or `listSandboxExecutions()` gives both or neither of `sandboxId` and `name`.",
+      "a call to `getSandbox()` or `listSandboxExecutions()` gives both or neither of `sandboxId` and `name`; an empty value counts as not given.",
   },
   SANDBOX_STATUS_INVALID: {
     description:

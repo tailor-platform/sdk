@@ -129,15 +129,12 @@ export async function resolveSandbox(
   workspaceId: string,
   ref: SandboxRef,
 ): Promise<Sandbox> {
-  const { sandboxId, name } = ref;
-  if ((sandboxId === undefined) === (name === undefined)) {
-    throw CLIError({
-      code: "SANDBOX_REFERENCE_INVALID",
-      message: "Give exactly one of a sandbox ID and a sandbox name.",
-    });
-  }
+  // Read separately so the checks below also hold for a caller outside TypeScript that gives both.
+  const sandboxId: string | undefined = ref.sandboxId;
+  const name: string | undefined = ref.name;
   const label = describeSandboxRef(ref);
-  if (sandboxId !== undefined) {
+  // An empty value counts as not given: an empty name would match every ephemeral sandbox.
+  if (sandboxId && !name) {
     try {
       const { sandbox } = await client.getSandbox({ workspaceId, sandboxId });
       if (!sandbox) throw notFound(label);
@@ -147,6 +144,12 @@ export async function resolveSandbox(
         throw notFound(label, error);
       throw error;
     }
+  }
+  if (!name || sandboxId) {
+    throw CLIError({
+      code: "SANDBOX_REFERENCE_INVALID",
+      message: "Give exactly one of a non-empty sandbox ID and a non-empty sandbox name.",
+    });
   }
   const { sandboxes } = await client.listSandboxes({
     workspaceId,

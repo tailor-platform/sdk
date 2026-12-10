@@ -152,6 +152,15 @@ describe("getSandbox", () => {
     });
   });
 
+  test("rejects an empty name without looking it up, as it would match ephemeral sandboxes", async () => {
+    const client = setup({ listSandboxes: { sandboxes: [kept], nextPageToken: "" } });
+
+    await expect(getSandbox({ name: "" })).rejects.toMatchObject({
+      code: "SANDBOX_REFERENCE_INVALID",
+    });
+    expect(client.listSandboxes).not.toHaveBeenCalled();
+  });
+
   test("rejects a call that gives both an ID and a name", async () => {
     setup({ getSandbox: { sandbox: kept } });
 
@@ -205,8 +214,14 @@ describe("sandbox destroy", () => {
   test.each([
     ["both an ID and --name", [sandboxId, "--name", "chat-123", "--yes"]],
     ["neither an ID nor --name", ["--yes"]],
+    ["an empty --name", ["--name", "", "--yes"]],
+    ["an empty ID", ["", "--yes"]],
   ])("rejects a command line with %s", async (_, argv) => {
-    const client = setup({ getSandbox: { sandbox: kept }, destroySandbox: {} });
+    const client = setup({
+      getSandbox: { sandbox: kept },
+      listSandboxes: { sandboxes: [kept], nextPageToken: "" },
+      destroySandbox: {},
+    });
 
     const result = await runCommand(destroyCommand, argv);
 
@@ -272,6 +287,7 @@ describe("sandbox executions", () => {
       ["--sandbox-id", sandboxId, "--sandbox-name", "chat-123"],
     ],
     ["a sandbox with an execution ID", ["exec-1", "--sandbox-name", "chat-123"]],
+    ["an empty --sandbox-name", ["--sandbox-name", ""]],
   ])("rejects a command line with %s", async (_, argv) => {
     const client = setup({
       listSandboxExecutions: { executions: [], nextPageToken: "" },
