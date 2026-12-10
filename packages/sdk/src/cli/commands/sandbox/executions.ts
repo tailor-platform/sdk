@@ -10,36 +10,33 @@ import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
-import { sandboxRefArgs } from "./get";
 import {
   parseSandboxExecutionStatus,
   resolveSandbox,
   SANDBOX_EXECUTION_STATUS_NAMES,
+  type SandboxRef,
   statusFilter,
 } from "./resolve";
 import { type SandboxExecutionInfo, toSandboxExecutionInfo } from "./transform";
 
-export interface ListSandboxExecutionsOptions {
-  /** Sandbox ID, or the name of a sandbox that is not destroyed. */
-  sandbox: string;
+/** Options of {@link listSandboxExecutions}: the sandbox ID or name, and the listing. */
+export type ListSandboxExecutionsOptions = SandboxRef & {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   /** Only executions in this status. */
   status?: string | undefined;
   order?: Order | undefined;
   limit?: number | undefined;
-}
+};
 
 export interface GetSandboxExecutionOptions {
-  /** Sandbox ID, or the name of a sandbox that is not destroyed. */
-  sandbox: string;
   executionId: string;
   workspaceId?: string | undefined;
   profile?: string | undefined;
 }
 
 /**
- * List the command executions of a sandbox.
+ * List the command executions of a sandbox, newest first unless `order` says otherwise.
  *
  * **Beta:** This API may change in future releases.
  * @param options - Execution listing options
@@ -52,7 +49,7 @@ export async function listSandboxExecutions(
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
-  const sandbox = await resolveSandbox(client, workspaceId, options.sandbox);
+  const sandbox = await resolveSandbox(client, workspaceId, options);
   const filter = options.status
     ? statusFilter(parseSandboxExecutionStatus(options.status))
     : undefined;
@@ -77,7 +74,7 @@ export async function listSandboxExecutions(
 }
 
 /**
- * Get one command execution of a sandbox.
+ * Get one sandbox command execution by ID.
  *
  * **Beta:** This API may change in future releases.
  * @param options - Execution lookup options
@@ -90,11 +87,10 @@ export async function getSandboxExecution(
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
-  const sandbox = await resolveSandbox(client, workspaceId, options.sandbox);
   const notFound = (cause?: unknown) =>
     CLIError({
       code: "SANDBOX_EXECUTION_NOT_FOUND",
-      message: `Execution '${options.executionId}' not found in sandbox '${options.sandbox}'.`,
+      message: `Sandbox execution '${options.executionId}' not found.`,
       ...(cause === undefined ? {} : { cause }),
     });
   try {
@@ -102,7 +98,7 @@ export async function getSandboxExecution(
       workspaceId,
       executionId: options.executionId,
     });
-    if (!execution || execution.sandboxId !== sandbox.id) throw notFound();
+    if (!execution) throw notFound();
     return toSandboxExecutionInfo(execution);
   } catch (error) {
     if (error instanceof ConnectError && error.code === Code.NotFound) throw notFound(error);
@@ -114,38 +110,68 @@ export const executionsCommand = defineAppCommand({
   name: "executions",
   description: "List the command executions of a sandbox, or get one (beta).",
   examples: [
-    { cmd: "chat-123", desc: "List the executions of a sandbox (default: 50)" },
-    { cmd: "chat-123 -s FAILED", desc: "Filter by status" },
-    { cmd: "chat-123 <execution-id>", desc: "Get one execution" },
+    { cmd: "--sandbox-name chat-123", desc: "List the executions of a sandbox (default: 50)" },
+    { cmd: "--sandbox-id <sandbox-id> -s FAILED", desc: "Filter by status" },
+    { cmd: "<execution-id>", desc: "Get one execution" },
   ],
-  args: z.strictObject({
-    ...workspaceArgs,
-    ...sandboxRefArgs,
-    "execution-id": arg(z.string().optional(), {
-      positional: true,
-      description: "Execution ID (if provided, shows details)",
+  args: z
+    .strictObject({
+      ...workspaceArgs,
+      "execution-id": arg(z.string().optional(), {
+        positional: true,
+        description: "Execution ID (if provided, shows details)",
+      }),
+      "sandbox-id": arg(z.string().optional(), {
+        description: "Sandbox whose executions to list (list mode only)",
+      }),
+      "sandbox-name": arg(z.string().optional(), {
+        description:
+          "Name of a sandbox that is not destroyed, instead of --sandbox-id (list mode only)",
+      }),
+      status: arg(z.string().optional(), {
+        alias: "s",
+        description: `Filter by status (${SANDBOX_EXECUTION_STATUS_NAMES.join(", ")}) (list mode only)`,
+      }),
+      ...pagedLogArgs,
+    })
+    .superRefine((args, ctx) => {
+      const given = [args["sandbox-id"], args["sandbox-name"]].filter((v) => v !== undefined);
+      if (args["execution-id"] !== undefined) {
+        if (given.length > 0) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["sandbox-id"],
+            message:
+              "--sandbox-id and --sandbox-name list executions; to show one execution, pass only its ID.",
+          });
+        }
+      } else if (given.length !== 1) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["sandbox-id"],
+          message: "To list executions, pass exactly one of --sandbox-id and --sandbox-name.",
+        });
+      }
     }),
-    status: arg(z.string().optional(), {
-      alias: "s",
-      description: `Filter by status (${SANDBOX_EXECUTION_STATUS_NAMES.join(", ")}) (list mode only)`,
-    }),
-    ...pagedLogArgs,
-  }),
   run: async (args) => {
     logBetaWarning("sandbox");
-    if (args.executionId) {
+    const executionId = args["execution-id"];
+    if (executionId !== undefined) {
       const execution = await getSandboxExecution({
-        sandbox: args.sandbox,
-        executionId: args.executionId,
+        executionId,
         workspaceId: args["workspace-id"],
         profile: args.profile,
       });
       logger.out(execution);
       return;
     }
+    const ref: SandboxRef =
+      args["sandbox-id"] === undefined
+        ? { name: args["sandbox-name"] ?? "" }
+        : { sandboxId: args["sandbox-id"] };
     const listed = await fetchWithinLimit(args.limit, (limit) =>
       listSandboxExecutions({
-        sandbox: args.sandbox,
+        ...ref,
         workspaceId: args["workspace-id"],
         profile: args.profile,
         status: args.status,

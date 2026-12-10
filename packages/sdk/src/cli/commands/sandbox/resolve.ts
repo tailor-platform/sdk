@@ -15,7 +15,10 @@ import { CLIError } from "#/cli/errors/errors";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
 import type { OperatorClient } from "#/cli/platform/client";
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A sandbox, given by its ID or by the name it was created with. */
+export type SandboxRef =
+  | { sandboxId: string; name?: undefined }
+  | { name: string; sandboxId?: undefined };
 
 /**
  * Statuses accepted by the `--status` filter of `sandbox list`.
@@ -97,33 +100,51 @@ export function parseSandboxExecutionStatus(status: string): SandboxExecution_St
   return parsed;
 }
 
-function notFound(ref: string, cause?: unknown) {
+function notFound(label: string, cause?: unknown) {
   return CLIError({
     code: "SANDBOX_NOT_FOUND",
-    message: `Sandbox '${ref}' not found.`,
+    message: `Sandbox ${label} not found.`,
     ...(cause === undefined ? {} : { cause }),
   });
+}
+
+/**
+ * Describe a sandbox reference for messages.
+ * @param ref - Sandbox ID or name
+ * @returns The ID, or the name with a "named" prefix
+ */
+export function describeSandboxRef(ref: SandboxRef): string {
+  return ref.sandboxId === undefined ? `named '${ref.name}'` : `'${ref.sandboxId}'`;
 }
 
 /**
  * Resolve a sandbox by ID, or by name among the sandboxes that are not destroyed.
  * @param client - Operator client
  * @param workspaceId - Workspace ID
- * @param ref - Sandbox ID or name
+ * @param ref - Sandbox ID or name; exactly one
  * @returns The sandbox
  */
 export async function resolveSandbox(
   client: OperatorClient,
   workspaceId: string,
-  ref: string,
+  ref: SandboxRef,
 ): Promise<Sandbox> {
-  if (UUID_PATTERN.test(ref)) {
+  const { sandboxId, name } = ref;
+  if ((sandboxId === undefined) === (name === undefined)) {
+    throw CLIError({
+      code: "SANDBOX_REFERENCE_INVALID",
+      message: "Give exactly one of a sandbox ID and a sandbox name.",
+    });
+  }
+  const label = describeSandboxRef(ref);
+  if (sandboxId !== undefined) {
     try {
-      const { sandbox } = await client.getSandbox({ workspaceId, sandboxId: ref });
-      if (!sandbox) throw notFound(ref);
+      const { sandbox } = await client.getSandbox({ workspaceId, sandboxId });
+      if (!sandbox) throw notFound(label);
       return sandbox;
     } catch (error) {
-      if (error instanceof ConnectError && error.code === Code.NotFound) throw notFound(ref, error);
+      if (error instanceof ConnectError && error.code === Code.NotFound)
+        throw notFound(label, error);
       throw error;
     }
   }
@@ -136,7 +157,7 @@ export async function resolveSandbox(
           condition: create(ConditionSchema, {
             field: "name",
             operator: Condition_Operator.EQ,
-            value: { kind: { case: "stringValue", value: ref } },
+            value: { kind: { case: "stringValue", value: name } },
           }),
         }),
         liveSandboxFilter(),
@@ -144,6 +165,6 @@ export async function resolveSandbox(
     }),
   });
   const [sandbox] = sandboxes;
-  if (!sandbox) throw notFound(ref);
+  if (!sandbox) throw notFound(label);
   return sandbox;
 }

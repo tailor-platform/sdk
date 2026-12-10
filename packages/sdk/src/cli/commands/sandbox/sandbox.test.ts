@@ -15,7 +15,7 @@ import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { destroyCommand } from "./destroy";
-import { getSandboxExecution, listSandboxExecutions } from "./executions";
+import { executionsCommand, getSandboxExecution, listSandboxExecutions } from "./executions";
 import { getSandbox } from "./get";
 import { listSandboxes } from "./list";
 import type { OperatorClient } from "#/cli/platform/client";
@@ -112,7 +112,7 @@ describe("getSandbox", () => {
   test("reads a sandbox by ID", async () => {
     const client = setup({ getSandbox: { sandbox: kept } });
 
-    await expect(getSandbox({ sandbox: sandboxId })).resolves.toMatchObject({ name: "chat-123" });
+    await expect(getSandbox({ sandboxId })).resolves.toMatchObject({ name: "chat-123" });
     expect(client.getSandbox).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId, sandboxId }),
     );
@@ -121,7 +121,7 @@ describe("getSandbox", () => {
   test("finds a sandbox by name among the ones not destroyed", async () => {
     const client = setup({ listSandboxes: { sandboxes: [kept], nextPageToken: "" } });
 
-    await expect(getSandbox({ sandbox: "chat-123" })).resolves.toMatchObject({ id: sandboxId });
+    await expect(getSandbox({ name: "chat-123" })).resolves.toMatchObject({ id: sandboxId });
     const filter = client.listSandboxes.mock.calls[0]![0].filter as Filter;
     expect(filter.and[0]!.condition).toMatchObject({
       field: "name",
@@ -134,9 +134,26 @@ describe("getSandbox", () => {
   test("reports an unknown name as SANDBOX_NOT_FOUND", async () => {
     setup({ listSandboxes: { sandboxes: [], nextPageToken: "" } });
 
-    await expect(getSandbox({ sandbox: "missing" })).rejects.toMatchObject({
+    await expect(getSandbox({ name: "missing" })).rejects.toMatchObject({
       code: "SANDBOX_NOT_FOUND",
     });
+  });
+
+  test("takes an ID-shaped name as a name", async () => {
+    const client = setup({ listSandboxes: { sandboxes: [], nextPageToken: "" } });
+
+    await expect(getSandbox({ name: sandboxId })).rejects.toMatchObject({
+      code: "SANDBOX_NOT_FOUND",
+    });
+    expect(client.listSandboxes).toHaveBeenCalled();
+  });
+
+  test("rejects a call that gives both an ID and a name", async () => {
+    setup({ getSandbox: { sandbox: kept } });
+
+    await expect(
+      getSandbox({ sandboxId, name: "chat-123" } as unknown as { sandboxId: string }),
+    ).rejects.toMatchObject({ code: "SANDBOX_REFERENCE_INVALID" });
   });
 
   test("reports an unknown ID as SANDBOX_NOT_FOUND", async () => {
@@ -146,7 +163,7 @@ describe("getSandbox", () => {
       },
     });
 
-    await expect(getSandbox({ sandbox: sandboxId })).rejects.toMatchObject({
+    await expect(getSandbox({ sandboxId })).rejects.toMatchObject({
       code: "SANDBOX_NOT_FOUND",
     });
   });
@@ -161,7 +178,7 @@ describe("sandbox destroy", () => {
     using _stdout = captureStdout();
     vi.spyOn(logger, "success").mockImplementation(() => undefined);
 
-    const result = await runCommand(destroyCommand, ["chat-123", "--yes"]);
+    const result = await runCommand(destroyCommand, ["--name", "chat-123", "--yes"]);
 
     expect(result.success).toBe(true);
     expect(prompt.confirm).not.toHaveBeenCalled();
@@ -180,6 +197,18 @@ describe("sandbox destroy", () => {
     expect(result.error).toMatchObject({ code: "SANDBOX_DESTROY_CANCELLED" });
     expect(client.destroySandbox).not.toHaveBeenCalled();
   });
+
+  test.each([
+    ["both an ID and --name", [sandboxId, "--name", "chat-123", "--yes"]],
+    ["neither an ID nor --name", ["--yes"]],
+  ])("rejects a command line with %s", async (_, argv) => {
+    const client = setup({ getSandbox: { sandbox: kept }, destroySandbox: {} });
+
+    const result = await runCommand(destroyCommand, argv);
+
+    expect(result.success).toBe(false);
+    expect(client.destroySandbox).not.toHaveBeenCalled();
+  });
 });
 
 describe("sandbox executions", () => {
@@ -196,7 +225,7 @@ describe("sandbox executions", () => {
       listSandboxExecutions: { executions: [execution], nextPageToken: "" },
     });
 
-    const listed = await listSandboxExecutions({ sandbox: "chat-123", status: "failed" });
+    const listed = await listSandboxExecutions({ name: "chat-123", status: "failed" });
 
     expect(listed).toEqual([
       expect.objectContaining({ id: "exec-1", status: "FAILED", exitCode: 3 }),
@@ -208,14 +237,47 @@ describe("sandbox executions", () => {
     ]);
   });
 
-  test("does not show an execution of another sandbox", async () => {
+  test("gets an execution by its ID alone", async () => {
+    const client = setup({ getSandboxExecution: { execution } });
+
+    await expect(getSandboxExecution({ executionId: "exec-1" })).resolves.toMatchObject({
+      id: "exec-1",
+      sandboxId,
+    });
+    expect(client.getSandboxExecution).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId, executionId: "exec-1" }),
+    );
+  });
+
+  test("reports an unknown execution as SANDBOX_EXECUTION_NOT_FOUND", async () => {
     setup({
-      getSandbox: { sandbox: kept },
-      getSandboxExecution: { execution: { ...execution, sandboxId: "another" } },
+      getSandboxExecution: () => {
+        throw new ConnectError("execution not found", Code.NotFound);
+      },
     });
 
-    await expect(
-      getSandboxExecution({ sandbox: sandboxId, executionId: "exec-1" }),
-    ).rejects.toMatchObject({ code: "SANDBOX_EXECUTION_NOT_FOUND" });
+    await expect(getSandboxExecution({ executionId: "exec-9" })).rejects.toMatchObject({
+      code: "SANDBOX_EXECUTION_NOT_FOUND",
+    });
+  });
+
+  test.each([
+    ["no sandbox in list mode", []],
+    [
+      "both --sandbox-id and --sandbox-name",
+      ["--sandbox-id", sandboxId, "--sandbox-name", "chat-123"],
+    ],
+    ["a sandbox with an execution ID", ["exec-1", "--sandbox-name", "chat-123"]],
+  ])("rejects a command line with %s", async (_, argv) => {
+    const client = setup({
+      listSandboxExecutions: { executions: [], nextPageToken: "" },
+      getSandboxExecution: { execution },
+    });
+
+    const result = await runCommand(executionsCommand, argv);
+
+    expect(result.success).toBe(false);
+    expect(client.listSandboxExecutions).not.toHaveBeenCalled();
+    expect(client.getSandboxExecution).not.toHaveBeenCalled();
   });
 });

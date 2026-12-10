@@ -9,18 +9,24 @@ import { logBetaWarning } from "#/cli/ui/beta";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
-import { sandboxRefArgs } from "./get";
-import { resolveSandbox } from "./resolve";
+import { refineSandboxRef, sandboxRefArgs, sandboxRefFromArgs } from "./args";
+import { describeSandboxRef, resolveSandbox } from "./resolve";
 
 export const destroyCommand = defineAppCommand({
   name: "destroy",
   description:
     "Destroy a sandbox (beta). Its files are deleted, and a command running in it stops.",
-  args: z.strictObject({
-    ...workspaceArgs,
-    ...sandboxRefArgs,
-    ...confirmationArgs,
-  }),
+  examples: [
+    { cmd: "<sandbox-id>", desc: "Destroy a sandbox by ID" },
+    { cmd: "--name chat-123 --yes", desc: "Destroy a sandbox by name without confirmation" },
+  ],
+  args: z
+    .strictObject({
+      ...workspaceArgs,
+      ...sandboxRefArgs,
+      ...confirmationArgs,
+    })
+    .superRefine(refineSandboxRef),
   run: async (args) => {
     logBetaWarning("sandbox");
     await assertWritable({ profile: args.profile });
@@ -28,7 +34,8 @@ export const destroyCommand = defineAppCommand({
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
-    const sandbox = await resolveSandbox(client, workspaceId, args.sandbox);
+    const ref = sandboxRefFromArgs(args);
+    const sandbox = await resolveSandbox(client, workspaceId, ref);
     const label = sandbox.name ? `"${sandbox.name}" (${sandbox.id})` : sandbox.id;
 
     if (!args.yes) {
@@ -50,7 +57,7 @@ export const destroyCommand = defineAppCommand({
       if (error instanceof ConnectError && error.code === Code.NotFound) {
         throw CLIError({
           code: "SANDBOX_NOT_FOUND",
-          message: `Sandbox '${args.sandbox}' not found.`,
+          message: `Sandbox ${describeSandboxRef(ref)} not found.`,
           cause: error,
         });
       }

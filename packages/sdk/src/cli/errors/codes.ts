@@ -1443,11 +1443,15 @@ export const cliErrorCodes = {
   },
   SANDBOX_EXECUTION_NOT_FOUND: {
     description:
-      "the Platform reports no execution with the given ID in the sandbox (`tailor sandbox executions`).",
+      "the Platform reports no sandbox execution with the given ID (`tailor sandbox executions <execution-id>`).",
   },
   SANDBOX_NOT_FOUND: {
     description:
       "the Platform reports no sandbox with the given ID, or no sandbox that is not destroyed with the given name (`tailor sandbox get`, `tailor sandbox destroy`, `tailor sandbox executions`).",
+  },
+  SANDBOX_REFERENCE_INVALID: {
+    description:
+      "a call to `getSandbox()` or `listSandboxExecutions()` gives both or neither of `sandboxId` and `name`.",
   },
   SANDBOX_STATUS_INVALID: {
     description:

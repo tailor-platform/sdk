@@ -339,8 +339,9 @@ A code that a release reported stays listed: when a later release stops reportin
 - `RPC_UNIMPLEMENTED`: a request to the Platform failed with status `unimplemented`, and no more specific code covers the failure. `error.message` starts with `[unimplemented]` and carries the Platform's message.
 - `RPC_UNKNOWN`: a request to the Platform failed with status `unknown`, and no more specific code covers the failure. `error.message` starts with `[unknown]` and carries the Platform's message.
 - `SANDBOX_DESTROY_CANCELLED`: the `tailor sandbox destroy` confirmation was declined.
-- `SANDBOX_EXECUTION_NOT_FOUND`: the Platform reports no execution with the given ID in the sandbox (`tailor sandbox executions`).
+- `SANDBOX_EXECUTION_NOT_FOUND`: the Platform reports no sandbox execution with the given ID (`tailor sandbox executions <execution-id>`).
 - `SANDBOX_NOT_FOUND`: the Platform reports no sandbox with the given ID, or no sandbox that is not destroyed with the given name (`tailor sandbox get`, `tailor sandbox destroy`, `tailor sandbox executions`).
+- `SANDBOX_REFERENCE_INVALID`: a call to `getSandbox()` or `listSandboxExecutions()` gives both or neither of `sandboxId` and `name`.
 - `SANDBOX_STATUS_INVALID`: the `--status` given to `tailor sandbox list` or `tailor sandbox executions` is not one of their statuses.
 - `SCAFFOLD_FILE_EXISTS`: the file that `tailor workflow scaffold` would create already exists; it was left unchanged.
 - `SCAFFOLD_PATH_INVALID`: the path given to `tailor workflow scaffold` does not end with `.ts`.

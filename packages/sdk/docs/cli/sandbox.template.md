@@ -10,6 +10,6 @@ politty:
 
 Commands for the sandboxes that Functions and Workflow jobs create with `tailor.sandbox`. Sandboxes are a beta feature.
 
-A command takes a sandbox by its ID, or by the name it was created with. A name finds only a sandbox that is not destroyed.
+A command takes a sandbox by its ID, or with `--name` (`--sandbox-name` for `executions`) by the name it was created with. A name finds only a sandbox that is not destroyed.
 
 {{politty:command:sandbox}}

@@ -246,6 +246,7 @@ export {
   type GetSandboxExecutionOptions,
 } from "./commands/sandbox/executions";
 export type { SandboxInfo, SandboxExecutionInfo } from "./commands/sandbox/transform";
+export type { SandboxRef } from "./commands/sandbox/resolve";
 export { listOrganizations, type ListOrganizationsOptions } from "./commands/organization/list";
 export { getOrganization, type GetOrganizationOptions } from "./commands/organization/get";
 export { updateOrganization, type UpdateOrganizationOptions } from "./commands/organization/update";
