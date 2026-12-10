@@ -1,0 +1,497 @@
+import { isDeepStrictEqual } from "node:util";
+import { type OperatorClient, isNotFoundError } from "#/cli/platform/client";
+import { fetchRemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";
+import {
+  formatMigrationNumber,
+  reconstructSnapshotFromMigrations,
+  INITIAL_SCHEMA_NUMBER,
+} from "#/cli/tailordb/migrate/snapshot";
+import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
+import { logger } from "#/cli/ui/logger";
+import { resourceTrn } from "../label";
+import {
+  clearMigrationInProgress,
+  isMigrationStartRefused,
+  removeRunResources,
+  rolledBackError,
+  rollbackSkippedError,
+} from "./migration";
+import {
+  generateMigrationPhaseManifest,
+  type GqlPermissionUndo,
+  type MigrationSnapshotCache,
+  type MigrationPhaseSettings,
+  resolveMigrationSnapshotSettings,
+  type GqlPermissionUndoEntry,
+  getAffectedTableNames,
+} from "./migration-execution";
+import {
+  type RollbackLeftovers,
+  type MigrationFlow,
+  type MigrationAttempt,
+  type RestorationState,
+  type MigrationRunLog,
+  deployCommandContext,
+} from "./migration-flow";
+import type { MigrationRunKind, PendingMigration } from "#/cli/tailordb/migrate/types";
+
+/**
+ * Roll a failed migration's schema back. A migration that asked to be rolled back, or whose `main`
+ * run is recorded, clears its in-progress record first, because a record that survives a rollback
+ * describes a schema the namespace no longer has.
+ * @param flow - Migration flow
+ * @param attempt - Attempt that failed
+ * @param restoration - What the tables return to, updated in place
+ * @param runLog - Receives what the rollback could not revert
+ * @param error - The failure that triggered the rollback
+ * @param recordMayExist - Whether the migration may still be recorded as in progress; a failure that
+ * settled the record itself, such as a Pre-phase schema error, leaves nothing to clear
+ * @returns The error to raise in place of the failure
+ */
+export async function rollbackMigration(
+  flow: MigrationFlow,
+  attempt: MigrationAttempt,
+  restoration: RestorationState,
+  runLog: MigrationRunLog,
+  error: unknown,
+  recordMayExist: boolean,
+): Promise<unknown> {
+  const { client, migrationContext, phaseSettings } = flow;
+  const {
+    migration,
+    finalMigration,
+    rollsBackOnFailure,
+    runsMain,
+    resumesPrePhase,
+    gqlPermissionUndo,
+  } = attempt;
+  const { workspaceId } = migrationContext;
+  const kind = runsMain ? "main" : "steps";
+  const clearsRecord = (rollsBackOnFailure || runsMain) && recordMayExist;
+  const record = clearsRecord
+    ? await clearRolledBackRecord(client, workspaceId, migration, kind)
+    : "cleared";
+  if (record !== "cleared") {
+    runLog.partial.set(migration.namespace, migration);
+    return rollbackSkippedError(
+      migration,
+      error,
+      phaseSettings.restricted,
+      { confirmed: record === "in-progress", kind },
+      deployCommandContext(migrationContext),
+    );
+  }
+  const attemptedTables = new Set(attempt.attemptedTables);
+  for (const tableName of readRollbackScope(
+    flow.tracking.migrationSnapshots,
+    migration,
+    finalMigration,
+    gqlPermissionUndo,
+    resumesPrePhase,
+  )) {
+    attemptedTables.add(tableName);
+  }
+  runLog.unrolledBack.push({
+    migration,
+    ...(await rollbackSingleMigrationAfterFailure(
+      client,
+      migration,
+      workspaceId,
+      phaseSettings,
+      attemptedTables,
+      gqlPermissionUndo,
+    )),
+  });
+  if (rollsBackOnFailure || clearsRecord) {
+    await removeRunResources(client, workspaceId, migration.namespace, migration.number);
+  }
+  if (isMigrationStartRefused(error)) return error;
+  if (resumesPrePhase) settleRolledBackRestorationSettings(flow, migration, restoration);
+  return rollsBackOnFailure ? rolledBackError(migration, error) : error;
+}
+
+/**
+ * Read what the rollback has to undo beyond what this attempt recorded: the GraphQL permission each
+ * table had at the prior checkpoint, and for a resumed migration also the tables an earlier deploy's
+ * Pre-phase wrote. A resumed migration's snapshot-derived permissions replace this deploy's undo
+ * records, because a forced update after an SDK upgrade, or a write over a permission the earlier
+ * Pre-phase already set, records the permission that Pre-phase installed as the one to restore. A
+ * failure to read the prior checkpoint is logged, so the rollback of this deploy's own writes and
+ * the original error go ahead.
+ * @param migrationSnapshots - Migration snapshots of this apply
+ * @param migration - The migration being rolled back
+ * @param finalMigration - The last pending migration of the namespace
+ * @param gqlPermissionUndo - Undo records of this attempt, updated in place
+ * @param resumed - Whether an earlier deploy may have applied the migration's Pre-phase
+ * @returns The tables to roll back besides those this deploy wrote
+ */
+function readRollbackScope(
+  migrationSnapshots: MigrationSnapshotCache,
+  migration: PendingMigration,
+  finalMigration: PendingMigration,
+  gqlPermissionUndo: GqlPermissionUndo,
+  resumed: boolean,
+): ReadonlySet<string> {
+  try {
+    const tables = resumed
+      ? getPreMigrationTargetTableNames(migrationSnapshots, migration)
+      : new Set<string>();
+    const recordedTables = resumed ? new Set(gqlPermissionUndo.keys()) : undefined;
+    for (const [tableName, undo] of gqlPermissionUndoFromSnapshots(
+      migrationSnapshots,
+      migration,
+      finalMigration,
+      recordedTables,
+    )) {
+      if (resumed || !gqlPermissionUndo.has(tableName)) gqlPermissionUndo.set(tableName, undo);
+    }
+    return tables;
+  } catch (error) {
+    logger.warn(
+      `Could not read migration ${migration.namespace}/${formatMigrationNumber(migration.number)} or its prior checkpoint: ` +
+        (error instanceof Error ? error.message : String(error)),
+    );
+    logger.log("Only what this deploy wrote is rolled back.");
+    return new Set();
+  }
+}
+
+/**
+ * Point the settings a rolled-back migration's tables are restored to at the schema they
+ * returned to. The settings captured at the start of a deploy that resumes a migration, or runs
+ * again one whose Pre-phase an earlier deploy left without recording it, are the restrictions that
+ * deploy applied, which would stay in place after the rollback, also on a table the rollback deleted.
+ * @param flow - Migration flow
+ * @param migration - The migration that was rolled back
+ * @param restoration - What the tables return to, updated in place
+ */
+function settleRolledBackRestorationSettings(
+  flow: MigrationFlow,
+  migration: PendingMigration,
+  restoration: RestorationState,
+): void {
+  const input = flow.migrationContext.tailorDBInputs.find(
+    (entry) => entry.namespace === migration.namespace,
+  );
+  const committedSnapshot = restoration.snapshots.get(migration.namespace);
+  if (!input || !committedSnapshot) return;
+  const settings = resolveMigrationSnapshotSettings(
+    committedSnapshot,
+    input,
+    flow.migrationContext.executorUsedTables,
+  );
+  const migrationTables = flow.tracking.migrationSnapshots.load(migration).tables;
+  for (const [tableName, captured] of restoration.settings.get(migration.namespace) ?? []) {
+    if (!committedSnapshot.tables[tableName] && !migrationTables[tableName]) {
+      settings.set(tableName, captured);
+    }
+  }
+  restoration.settings.set(migration.namespace, settings);
+}
+
+type RecordState = "cleared" | "in-progress" | "unknown";
+
+/**
+ * Read whether the migration's record is gone with its checkpoint still the one before it, or
+ * remains with that checkpoint. A record of another migration, a checkpoint that moved on, or a
+ * state that cannot be read means a concurrent deploy may own the schema, so nothing is assumed.
+ * @param client - Operator client instance
+ * @param workspaceId - Workspace ID
+ * @param migration - Migration whose record was being cleared
+ * @returns What the remote state confirms about the record
+ */
+async function readRecordState(
+  client: OperatorClient,
+  workspaceId: string,
+  migration: PendingMigration,
+): Promise<RecordState> {
+  try {
+    const state = await fetchRemoteMigrationState(
+      client,
+      resourceTrn(workspaceId, "tailordb", migration.namespace),
+    );
+    if (state.inProgressInvalid) return "unknown";
+    const checkpoint = state.number ?? (migration.number === 1 ? 0 : null);
+    if (checkpoint !== migration.number - 1) return "unknown";
+    if (state.inProgress === null) return "cleared";
+    return state.inProgress.number === migration.number ? "in-progress" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+async function clearRolledBackRecord(
+  client: OperatorClient,
+  workspaceId: string,
+  migration: PendingMigration,
+  kind: MigrationRunKind,
+): Promise<RecordState> {
+  const { namespace } = migration;
+  try {
+    await clearMigrationInProgress(client, workspaceId, namespace);
+    return "cleared";
+  } catch (error) {
+    const state = await readRecordState(client, workspaceId, migration);
+    if (state === "cleared") return state;
+    logger.warn(
+      `Could not clear the in-progress record of migration ${namespace}/${formatMigrationNumber(migration.number)}: ` +
+        (error instanceof Error ? error.message : String(error)),
+    );
+    logger.log(
+      "Its schema is left as it is, the migration stays in progress, and its tables stay in maintenance mode; " +
+        (kind === "main"
+          ? "settle it with 'tailor tailordb migration resolve'."
+          : "deploy again to resume it."),
+    );
+    return state;
+  }
+}
+
+/**
+ * Roll a failed migration's Pre-phase back, logging what could not be reverted.
+ * Whether the tables it names stay restricted is for the caller to report once
+ * restoration has had its chance to lift them.
+ * @param client - Operator client instance
+ * @param migration - The failed migration
+ * @param workspaceId - Workspace ID
+ * @param phaseSettings - How this deploy's migration phases write table settings
+ * @param attemptedTables - Tables the migration's phases touched
+ * @param gqlPermissionUndo - How to undo each GraphQL permission this migration wrote
+ * @returns What the rollback could not revert
+ */
+async function rollbackSingleMigrationAfterFailure(
+  client: OperatorClient,
+  migration: PendingMigration,
+  workspaceId: string,
+  phaseSettings: MigrationPhaseSettings,
+  attemptedTables: ReadonlySet<string>,
+  gqlPermissionUndo: GqlPermissionUndo,
+): Promise<RollbackLeftovers> {
+  const migrationLabel = `${migration.namespace}/${formatMigrationNumber(migration.number)}`;
+  let leftovers: RollbackLeftovers;
+  try {
+    leftovers = await rollbackSingleMigrationPrePhase(
+      client,
+      migration,
+      workspaceId,
+      phaseSettings,
+      attemptedTables,
+      gqlPermissionUndo,
+    );
+  } catch (rollbackError) {
+    logger.warn(
+      `Failed to roll back migration ${migrationLabel}: ` +
+        `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+    );
+    leftovers = { tables: [...attemptedTables], permissions: [...gqlPermissionUndo.keys()] };
+  }
+  return leftovers;
+}
+
+/**
+ * Revert a single migration's Pre-phase DDL to the prior checkpoint's schema.
+ * @param client - Operator client instance
+ * @param migration - The migration whose Pre-phase DDL must be reverted
+ * @param workspaceId - Workspace ID
+ * @param phaseSettings - How this deploy's migration phases write table settings
+ * @param attemptedTables - Tables whose schema this migration attempted to create or update
+ * @param gqlPermissionUndo - How to undo each GraphQL permission this migration wrote
+ * @returns What the rollback could not revert
+ */
+async function rollbackSingleMigrationPrePhase(
+  client: OperatorClient,
+  migration: PendingMigration,
+  workspaceId: string,
+  phaseSettings: MigrationPhaseSettings,
+  attemptedTables: ReadonlySet<string>,
+  gqlPermissionUndo: GqlPermissionUndo,
+): Promise<RollbackLeftovers> {
+  // The baseline migration has no prior checkpoint to revert to.
+  if (migration.number <= INITIAL_SCHEMA_NUMBER) {
+    return { tables: [...attemptedTables], permissions: [] };
+  }
+  if (attemptedTables.size === 0 && gqlPermissionUndo.size === 0) {
+    return { tables: [], permissions: [] };
+  }
+
+  const priorSnapshot = reconstructSnapshotFromMigrations(
+    migration.migrationsDir,
+    migration.number - 1,
+  );
+  // Without the prior snapshot, pre-existing and new tables are indistinguishable;
+  // deleting them all would be destructive, so leave the schema untouched.
+  if (!priorSnapshot) {
+    logger.warn(
+      `Cannot roll back migration ${migration.namespace}/${formatMigrationNumber(migration.number)}: ` +
+        `prior snapshot (migration ${formatMigrationNumber(migration.number - 1)}) could not be reconstructed. ` +
+        "Leaving schema as-is; manual repair may be required.",
+    );
+    return { tables: [...attemptedTables], permissions: [...gqlPermissionUndo.keys()] };
+  }
+  logger.warn(
+    `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} failed; ` +
+      "rolling back its pre-migration schema changes.",
+  );
+
+  // Restore pre-existing tables before deleting new ones, so no restored table
+  // still references a new table (e.g. a foreign key retargeted at a renamed
+  // table) at the moment that table is deleted.
+  const restoredTables = [...attemptedTables].flatMap((tableName) => {
+    const priorTable = priorSnapshot.tables[tableName];
+    return priorTable ? [{ tableName, priorTable }] : [];
+  });
+  const newTables = [...attemptedTables].filter((tableName) => !priorSnapshot.tables[tableName]);
+  const leftRestricted: string[] = [];
+  const leftPermissions: string[] = [];
+  for (const { tableName, priorTable } of restoredTables) {
+    try {
+      const manifest = generateMigrationPhaseManifest(
+        priorTable,
+        migration.namespace,
+        phaseSettings,
+      );
+      await client.updateTailorDBType({
+        workspaceId,
+        namespaceName: migration.namespace,
+        tailordbType: manifest,
+      });
+    } catch (rollbackError) {
+      leftRestricted.push(tableName);
+      logger.warn(
+        `Failed to roll back table '${tableName}' in namespace '${migration.namespace}': ` +
+          `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+      );
+    }
+  }
+
+  for (const [tableName, undo] of gqlPermissionUndo) {
+    if (!priorSnapshot.tables[tableName]) continue;
+    try {
+      await restoreGqlPermission(client, workspaceId, migration.namespace, tableName, undo);
+    } catch (rollbackError) {
+      leftPermissions.push(tableName);
+      logger.warn(
+        `Failed to roll back the GraphQL permission of table '${tableName}' in namespace '${migration.namespace}': ` +
+          `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+      );
+    }
+  }
+
+  for (const tableName of newTables) {
+    try {
+      // New table: its GQL permission must go first (table deletion does not
+      // cascade). The permission may not exist, so the delete is best-effort.
+      await client
+        .deleteTailorDBGQLPermission({
+          workspaceId,
+          namespaceName: migration.namespace,
+          typeName: tableName,
+        })
+        .catch(() => undefined);
+      await client.deleteTailorDBType({
+        workspaceId,
+        namespaceName: migration.namespace,
+        tailordbTypeName: tableName,
+      });
+    } catch (rollbackError) {
+      if (isNotFoundError(rollbackError)) continue;
+      leftRestricted.push(tableName);
+      logger.warn(
+        `Failed to roll back table '${tableName}' in namespace '${migration.namespace}': ` +
+          `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+      );
+    }
+  }
+  return { tables: [...new Set(leftRestricted)], permissions: [...new Set(leftPermissions)] };
+}
+
+async function restoreGqlPermission(
+  client: OperatorClient,
+  workspaceId: string,
+  namespaceName: string,
+  tableName: string,
+  undo: GqlPermissionUndoEntry,
+): Promise<void> {
+  const target = { workspaceId, namespaceName, typeName: tableName };
+  if (!undo.previous) {
+    await client.deleteTailorDBGQLPermission(target).catch((error: unknown) => {
+      if (!isNotFoundError(error)) throw error;
+    });
+    return;
+  }
+  try {
+    await client.updateTailorDBGQLPermission({ ...target, permission: undo.previous });
+  } catch (error) {
+    if (!isNotFoundError(error)) throw error;
+    await client.createTailorDBGQLPermission({ ...target, permission: undo.previous });
+  }
+}
+
+/**
+ * Derive how to undo a migration's GraphQL permission changes from its snapshots. A Pre-phase
+ * installs the permission of the final deployment for every table of its snapshot, so the
+ * permission to undo is the one that differs between the prior checkpoint and the last pending
+ * migration, not only between two adjacent snapshots. This covers a run an earlier deploy wrote,
+ * which left no undo record here, and a permission an earlier migration of this deploy installed.
+ * @param migrationSnapshots - Migration snapshots of this apply
+ * @param migration - The migration to roll back
+ * @param finalMigration - The last pending migration of the namespace, whose snapshot the
+ * deployment ends at
+ * @param recordedTables - Set only for a resumed migration: the tables whose permission this deploy
+ * recorded. An earlier Pre-phase installed the final settings of the migration's tables, so a
+ * resumed migration also undoes a table whose own snapshot differs from the checkpoint, and a
+ * recorded table gets the checkpoint's permission even when it equals the final one.
+ * @returns Per table, the permission of the prior checkpoint, or none when it had none
+ */
+function gqlPermissionUndoFromSnapshots(
+  migrationSnapshots: MigrationSnapshotCache,
+  migration: PendingMigration,
+  finalMigration: PendingMigration = migration,
+  recordedTables?: ReadonlySet<string>,
+): GqlPermissionUndo {
+  const undo: GqlPermissionUndo = new Map();
+  if (migration.number <= INITIAL_SCHEMA_NUMBER) return undo;
+  const priorSnapshot = reconstructSnapshotFromMigrations(
+    migration.migrationsDir,
+    migration.number - 1,
+  );
+  if (!priorSnapshot) return undo;
+  const currentTables = migrationSnapshots.load(migration).tables;
+  const finalTables = migrationSnapshots.load(finalMigration).tables;
+  for (const [tableName, priorTable] of Object.entries(priorSnapshot.tables)) {
+    const currentTable = currentTables[tableName];
+    if (!currentTable) continue;
+    const finalTable = finalTables[tableName] ?? currentTable;
+    const unchangedByFinal = isDeepStrictEqual(
+      priorTable.permissions?.gql,
+      finalTable.permissions?.gql,
+    );
+    const unchangedByMigration =
+      recordedTables === undefined ||
+      isDeepStrictEqual(priorTable.permissions?.gql, currentTable.permissions?.gql);
+    if (unchangedByFinal && unchangedByMigration && !recordedTables?.has(tableName)) continue;
+    undo.set(
+      tableName,
+      priorTable.permissions?.gql
+        ? { previous: protoGqlPermission(priorTable.permissions.gql) }
+        : {},
+    );
+  }
+  return undo;
+}
+
+/**
+ * Get the tables a migration's Pre-phase writes: the affected tables its snapshot defines.
+ * A resumed migration's rollback needs these, because a table an earlier deploy already
+ * wrote can match the desired schema now and never enter this deploy's attempted set.
+ * @param migrationSnapshots - Migration snapshots of this apply
+ * @param {PendingMigration} migration - Pending migration
+ * @returns {Set<string>} Names of the tables the Pre-phase writes
+ */
+function getPreMigrationTargetTableNames(
+  migrationSnapshots: MigrationSnapshotCache,
+  migration: PendingMigration,
+): Set<string> {
+  const snapshotTables = migrationSnapshots.load(migration).tables;
+  return new Set([...getAffectedTableNames(migration)].filter((name) => name in snapshotTables));
+}
