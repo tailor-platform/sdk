@@ -16,6 +16,7 @@ TailorDB provides:
 - Permission system for access control
 - Field-level hooks and validations
 - [Replication](./replication.md) of tables into a BigQuery dataset you own
+- [SQL access](./sql.md) from functions and migration scripts, within the subset of SQL TailorDB accepts
 
 For the official Tailor Platform documentation, see [TailorDB Guide](https://docs.tailor.tech/guides/tailordb/overview).
 
@@ -751,6 +752,8 @@ const schemaType = t.object({
 ### Permissions
 
 Configure Permission and GQLPermission. For details, see the [TailorDB Permission documentation](https://docs.tailor.tech/guides/tailordb/permission).
+
+A `.permission()` rule allows or denies a whole record: a caller who may read a record reads every field of it, and there is no per-field rule. To let only some callers read a field, move it to a separate table with its own `.permission()`, related to the record (see [Relations](#relations)).
 
 **Important**: Following the secure-by-default principle, all operations are denied if permissions are not configured. You must explicitly grant permissions for each operation (create, read, update, delete).
 

@@ -80,6 +80,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `services/tailordb/migration-testing.md`: Test TailorDB schema migrations before deploying them, on a disposable workspace with seed or cloned data, or locally with unit tests and PGlite.
 - `services/tailordb/migration.md`: Generate TailorDB schema migrations, write their data migration scripts, settle migrations left in progress, and look up which schema changes are supported.
 - `services/tailordb/replication.md`: Replicate TailorDB tables into a BigQuery dataset you own with a namespace's replications config, .replication() on tables, pluginTables for tables that plugins generate, and defineTailorDBReplicationDestination().
+- `services/tailordb/sql.md`: Look up which SQL TailorDB accepts from functions and migration scripts, what to write instead of the SQL it rejects, and how transactions lock rows and pick an isolation level.
 - `services/workflow.md`: Orchestrate multi-step jobs with durable workflows, including job dependencies, wait points, retry and concurrency policies, and starting workflows from resolvers.
 - `testing.md`: Test SDK applications with Vitest: unit-test resolvers, workflow jobs, and executors with platform API mocks, and run end-to-end tests against a deployed workspace.
 - `workspace.md`: Declare the services of a whole workspace and the applications that expose them in one tailor.config.ts with defineWorkspace(), or a single application with defineApp(), and deploy, query, and move projects to it.

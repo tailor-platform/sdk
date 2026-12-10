@@ -68,13 +68,18 @@ const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
   priceTimesDecimalLiteral: DECIMAL_LITERAL,
   vectorNonVectorField: documented(
     "the TailorDB test mocks do not know which fields are vector fields",
+    "packages/sdk/docs/testing.md and packages/sdk/docs/services/tailordb/sql.md",
   ),
   vectorGrouped: documented(
     "the TailorDB test mocks accept ORDER BY vector_similarity in a grouped query",
+    "packages/sdk/docs/testing.md and packages/sdk/docs/services/tailordb/sql.md",
   ),
   vectorParameterColumn:
     "the TailorDB test mocks accept a vector_similarity whose column is not a name",
-  returningLiteral: documented("TailorDB returns NULL for an expression in RETURNING"),
+  returningLiteral: documented(
+    "TailorDB returns NULL for an expression in RETURNING",
+    "packages/sdk/docs/testing.md and packages/sdk/docs/services/tailordb/sql.md",
+  ),
 };
 
 const LOCAL_PATHS = ["mockTailordbWithPGlite", "createKyselyPGlite"] as const;
