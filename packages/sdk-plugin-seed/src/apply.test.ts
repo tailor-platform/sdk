@@ -1388,6 +1388,49 @@ describe("seedApplyCommand with seedPlugin directory options and defaults", () =
     ]);
   });
 
+  test("seeds a table before the tables that reference it, whichever directory each row comes from", async () => {
+    await configure({
+      directoryOptions: { master: { upsert: true } },
+      namespaces: [
+        {
+          namespace: "tailordb",
+          types: ["Item", "ItemValuation"],
+          dependencies: { Item: [], ItemValuation: ["Item"] },
+          selfRefTypes: [],
+          requiredFields: { Item: [], ItemValuation: [] },
+        },
+      ],
+    });
+    jsonl.loadSeedData.mockImplementation((dirs: string[], typeNames: string[]) =>
+      Object.fromEntries(
+        typeNames.map((typeName) => [
+          typeName,
+          dirs.flatMap((dir) => {
+            if (dir.endsWith("/master") && typeName === "ItemValuation") return [{ id: "v1" }];
+            if (dir.endsWith("/local") && typeName === "Item") return [{ id: "i1" }];
+            return [];
+          }),
+        ]),
+      ),
+    );
+    sdk.chunkSeedData.mockImplementation(
+      ({ data, order }: { data: Record<string, unknown[]>; order: string[] }) => [
+        { index: 0, data, order: order.filter((type) => data[type]?.length) },
+      ],
+    );
+
+    await runApply(["--skip-idp", "--dataset", "master", "--dataset", "local", "--no-base"]);
+
+    const seeded = workflow.runScript.mock.calls
+      .map(([call]) => call as { name: string; arg: { order: string[]; upsert: boolean } })
+      .filter(({ name }) => name === "tailor-seed-tailordb--tailordb")
+      .map(({ arg }) => [arg.order, arg.upsert]);
+    expect(seeded).toEqual([
+      [["Item"], false],
+      [["ItemValuation"], true],
+    ]);
+  });
+
   test("seeds directories with the same upsert setting together", async () => {
     await configure({ defaults: { upsert: true } });
 
@@ -1445,6 +1488,61 @@ describe("seedApplyCommand with seedPlugin directory options and defaults", () =
       ["User"],
       expect.anything(),
     );
+  });
+
+  test("stops seeding the IdP user rows of later directories after a chunk of unknown outcome", async () => {
+    await configure({ directoryOptions: { master: { upsert: true } } });
+    jsonl.loadLocatedSeedRows.mockReturnValue([
+      { row: { name: "Ada" }, location: { file: "/seed/data/master/_User.jsonl", line: 1 } },
+      { row: { name: "Bob" }, location: { file: "/seed/data/local/_User.jsonl", line: 1 } },
+    ]);
+    workflow.runScript.mockImplementation(({ name }: { name: string }) =>
+      Promise.resolve(
+        name === "tailor-seed-idp-seed--idp"
+          ? { error: "execution failed", logs: "", result: "", success: false }
+          : {
+              error: undefined,
+              logs: "",
+              result:
+                '{"success":true,"processed":{"User":{"inserted":1,"updated":0,"skipped":0}}}',
+              success: true,
+            },
+      ),
+    );
+
+    const result = await runApplyCommand(["--machine-user", "manager", "--no-base"]);
+
+    expect(result.exitCode).toBe(1);
+    const idpCalls = workflow.runScript.mock.calls.filter(
+      ([call]) => (call as { name: string }).name === "tailor-seed-idp-seed--idp",
+    );
+    expect(idpCalls).toHaveLength(1);
+  });
+
+  test("continues seeding the IdP user rows of later directories after a known row failure", async () => {
+    await configure({ directoryOptions: { master: { upsert: true } } });
+    jsonl.loadLocatedSeedRows.mockReturnValue([
+      { row: { name: "Ada" }, location: { file: "/seed/data/master/_User.jsonl", line: 1 } },
+      { row: { name: "Bob" }, location: { file: "/seed/data/local/_User.jsonl", line: 1 } },
+    ]);
+    workflow.runScript.mockImplementation(({ name }: { name: string }) =>
+      Promise.resolve({
+        error: undefined,
+        logs: "",
+        result:
+          name === "tailor-seed-idp-seed--idp"
+            ? '{"success":false,"processed":0,"created":0,"updated":0,"skipped":0,"errors":["Row 1 failed"]}'
+            : '{"success":true,"processed":{"User":{"inserted":1,"updated":0,"skipped":0}}}',
+        success: true,
+      }),
+    );
+
+    await runApplyCommand(["--machine-user", "manager", "--no-base"]);
+
+    const idpCalls = workflow.runScript.mock.calls.filter(
+      ([call]) => (call as { name: string }).name === "tailor-seed-idp-seed--idp",
+    );
+    expect(idpCalls).toHaveLength(2);
   });
 
   test("seeds the IdP user rows of a directory that upserts with upsert", async () => {

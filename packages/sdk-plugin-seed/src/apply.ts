@@ -106,13 +106,23 @@ function withSeedWorkflow<T>(
   );
 }
 
+interface UpsertRunData {
+  upsert: boolean;
+  data: SeedData;
+}
+
+interface UpsertRun {
+  dirs: string[];
+  upsert: boolean;
+}
+
 interface NamespaceSeedPlan {
   namespace: string;
   sortedTypes: string[];
   /** Entity name of each table, as data files and results name it. */
   entityNames: Record<string, string>;
-  data: SeedData;
-  upsert: boolean;
+  /** Rows of each run of directories that share an upsert setting, in the order the runs apply. */
+  runs: UpsertRunData[];
   selfRefTypes: string[];
   selfRefFields: Record<string, string[]>;
   selfRefKeys: Record<string, Record<string, string>>;
@@ -128,8 +138,7 @@ interface SeedNamespaceParams {
 interface NamespaceSeedPlanParams {
   nsConfig: SeedNamespaceConfig;
   typesToSeed: string[];
-  dataDirs: string[];
-  upsert: boolean;
+  upsertRuns: UpsertRun[];
 }
 
 interface SeedResult {
@@ -152,73 +161,105 @@ function createChunkProgressLogger(
 }
 
 function buildNamespaceSeedPlan(params: NamespaceSeedPlanParams): NamespaceSeedPlan {
-  const { nsConfig, typesToSeed, dataDirs, upsert } = params;
+  const { nsConfig, typesToSeed, upsertRuns } = params;
   const selfRefFields = nsConfig.selfRefFields ?? {};
   const selfRefKeys = nsConfig.selfRefKeys ?? {};
   const sortedTypes = topologicalSort(typesToSeed, nsConfig.dependencies);
   const entityNames = Object.fromEntries(
     sortedTypes.map((type) => [type, entityNameOf(nsConfig, type)]),
   );
-  const entityData = loadSeedData(
-    dataDirs,
-    sortedTypes.map((type) => entityNames[type] ?? type),
-    {
-      requireId: upsert,
-      requiredFieldsByType: upsert ? keyedByEntityName(nsConfig, nsConfig.requiredFields) : {},
-    },
-  );
-  const data = Object.fromEntries(
-    sortedTypes.map((type) => [type, entityData[entityNames[type] ?? type] ?? []]),
-  );
-  // Sort each self-referencing table's full record set before chunkSeedData
-  // splits it by byte size, so a table split across script executions still
-  // has its parents in the same or an earlier chunk than their children.
-  for (const type of nsConfig.selfRefTypes) {
-    const fields = selfRefFields[type];
-    const records = data[type];
-    if (records && fields && fields.length > 0) {
-      data[type] = sortBySelfReference(records, fields, selfRefKeys[type]);
+  const runs = upsertRuns.map(({ dirs, upsert }) => {
+    const entityData = loadSeedData(
+      dirs,
+      sortedTypes.map((type) => entityNames[type] ?? type),
+      {
+        requireId: upsert,
+        requiredFieldsByType: upsert ? keyedByEntityName(nsConfig, nsConfig.requiredFields) : {},
+      },
+    );
+    const data = Object.fromEntries(
+      sortedTypes.map((type) => [type, entityData[entityNames[type] ?? type] ?? []]),
+    );
+    // Sort each self-referencing table's full record set before chunkSeedData
+    // splits it by byte size, so a table split across script executions still
+    // has its parents in the same or an earlier chunk than their children.
+    for (const type of nsConfig.selfRefTypes) {
+      const fields = selfRefFields[type];
+      const records = data[type];
+      if (records && fields && fields.length > 0) {
+        data[type] = sortBySelfReference(records, fields, selfRefKeys[type]);
+      }
     }
-  }
+    return { upsert, data };
+  });
   return {
     namespace: nsConfig.namespace,
     sortedTypes,
     entityNames,
-    data,
-    upsert,
+    runs,
     selfRefTypes: nsConfig.selfRefTypes,
     selfRefFields,
     selfRefKeys,
   };
 }
 
+interface SeedStep {
+  upsert: boolean;
+  data: SeedData;
+}
+
+/**
+ * Order the rows of a plan by table first and by run second, so a table is seeded before the
+ * tables that reference it whichever directory each row comes from. Neighbouring steps with the
+ * same upsert setting share one step.
+ * @param plan - Plan of one namespace
+ * @returns Steps in the order they are seeded
+ */
+function seedSteps(plan: NamespaceSeedPlan): SeedStep[] {
+  const steps: SeedStep[] = [];
+  for (const type of plan.sortedTypes) {
+    for (const { upsert, data } of plan.runs) {
+      const rows = data[type];
+      if (!rows || rows.length === 0) continue;
+      const last = steps.at(-1);
+      if (last?.upsert === upsert) {
+        last.data[type] = [...(last.data[type] ?? []), ...rows];
+      } else {
+        steps.push({ upsert, data: { [type]: rows } });
+      }
+    }
+  }
+  return steps;
+}
+
 async function seedNamespace(params: SeedNamespaceParams): Promise<SeedResult> {
   const { execution, plan, configDir, buildOptions } = params;
-  const {
-    namespace,
-    sortedTypes,
-    entityNames,
-    data,
-    upsert,
-    selfRefTypes,
-    selfRefFields,
-    selfRefKeys,
-  } = plan;
+  const { namespace, sortedTypes, entityNames, selfRefTypes, selfRefFields, selfRefKeys } = plan;
   const processedTotals: Record<string, number> = {};
 
-  const typesWithData = sortedTypes.filter((type) => data[type] && data[type].length > 0);
+  const steps = seedSteps(plan);
+  const typesWithData = sortedTypes.filter((type) =>
+    steps.some((step) => step.data[type] !== undefined),
+  );
   if (typesWithData.length === 0) {
     logger.log(styles.dim(`  [${namespace}] No data to seed`));
     return { success: true, processed: processedTotals };
   }
 
+  const upserts = new Set(steps.map((step) => step.upsert));
+  const mode = upserts.size > 1 ? "upsert and insert" : upserts.has(true) ? "upsert" : "insert";
   logger.info(
-    `  [${namespace}] Seeding ${typesWithData.length} tables via Kysely batch ${upsert ? "upsert" : "insert"}...`,
+    `  [${namespace}] Seeding ${typesWithData.length} tables via Kysely batch ${mode}...`,
     { mode: "plain" },
   );
 
   const bundled = await bundleSeedScript(namespace, typesWithData, configDir, buildOptions);
-  const chunks = chunkSeedData({ data, order: sortedTypes, codeByteSize: 0 });
+  const chunks = steps.flatMap(({ upsert, data }) =>
+    chunkSeedData({ data, order: sortedTypes, codeByteSize: 0 }).map((chunk) => ({
+      ...chunk,
+      upsert,
+    })),
+  );
 
   if (chunks.length === 0) {
     logger.log(styles.dim(`  [${namespace}] No data to seed`));
@@ -236,8 +277,9 @@ async function seedNamespace(params: SeedNamespaceParams): Promise<SeedResult> {
       code: bundled.bundledCode,
     },
     async (runScript) => {
-      for (const chunk of chunks) {
-        logChunkProgress(chunk.index, chunk.order.join(", "));
+      for (const [index, chunk] of chunks.entries()) {
+        const { upsert } = chunk;
+        logChunkProgress(index, chunk.order.join(", "));
 
         const result = await runScript({
           data: chunk.data,
@@ -385,9 +427,12 @@ function assertUniqueIdpUserNames(rows: LocatedSeedRow[]): void {
   }
 }
 
-async function seedIdpUser(
-  params: SeedIdpUserParams,
-): Promise<{ success: boolean; processed: number; transportError?: unknown }> {
+async function seedIdpUser(params: SeedIdpUserParams): Promise<{
+  success: boolean;
+  processed: number;
+  interrupted?: true;
+  transportError?: unknown;
+}> {
   const { execution, idpNamespace, scriptCode, rows, upsert } = params;
   logger.info("  Seeding _User via tailor.idp.Client...", { mode: "plain" });
 
@@ -471,10 +516,15 @@ async function seedIdpUser(
       },
     );
   } catch (error) {
-    return { success: false, processed: totals.processed, transportError: error };
+    return {
+      success: false,
+      processed: totals.processed,
+      interrupted: true,
+      transportError: error,
+    };
   }
   if (interrupted) {
-    return { success: false, processed: totals.processed, ...interrupted };
+    return { success: false, processed: totals.processed, interrupted: true, ...interrupted };
   }
   return { success, processed: totals.processed };
 }
@@ -709,9 +759,7 @@ export const seedApplyCommand = defineAppCommand({
           typesToSeed.map((type) => entityNameOf(nsConfig, type)),
         );
       }
-      return upsertRuns.map((run) =>
-        buildNamespaceSeedPlan({ nsConfig, typesToSeed, dataDirs: run.dirs, upsert: run.upsert }),
-      );
+      return [buildNamespaceSeedPlan({ nsConfig, typesToSeed, upsertRuns })];
     });
     const shouldSeedUser =
       hasIdpUser &&
@@ -877,8 +925,8 @@ export const seedApplyCommand = defineAppCommand({
         }
         if ("transportError" in seeded) {
           transportFailure = { error: seeded.transportError };
-          break;
         }
+        if (seeded.interrupted) break;
       }
       if (processedUsers > 0) {
         allProcessed._User = processedUsers;
