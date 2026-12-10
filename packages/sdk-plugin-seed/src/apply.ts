@@ -379,6 +379,76 @@ interface SeedIdpUserParams {
   upsert: boolean;
 }
 
+interface DuplicateIdCheckParams {
+  nsConfig: SeedNamespaceConfig;
+  typesToSeed: string[];
+  dataDirs: string[];
+  upsertRuns: UpsertRun[];
+}
+
+function assertNoDuplicateIdsAcrossRuns(params: DuplicateIdCheckParams): void {
+  const { nsConfig, typesToSeed, dataDirs, upsertRuns } = params;
+  if (upsertRuns.length <= 1) return;
+  loadSeedData(
+    dataDirs,
+    typesToSeed.map((type) => entityNameOf(nsConfig, type)),
+  );
+}
+
+interface RunFlagArgs {
+  "no-base"?: boolean;
+  "skip-idp"?: boolean;
+  truncate?: boolean;
+}
+
+function resolveRunFlags(
+  args: RunFlagArgs,
+  defaults: Awaited<ReturnType<typeof loadSeedContext>>["defaults"],
+): { noBase: boolean; skipIdp: boolean; shouldTruncate: boolean } {
+  return {
+    noBase: args["no-base"] ?? defaults?.noBase ?? false,
+    skipIdp: args["skip-idp"] ?? defaults?.skipIdp ?? false,
+    shouldTruncate: args.truncate ?? defaults?.truncate ?? false,
+  };
+}
+
+interface SeedIdpUserRunsParams {
+  execution: SeedExecutionContext;
+  idpNamespace: string;
+  scriptCode: string;
+  rows: LocatedSeedRow[];
+  upsertRuns: UpsertRun[];
+}
+
+async function seedIdpUserRuns(
+  params: SeedIdpUserRunsParams,
+): Promise<{ success: boolean; processed: number; transportError?: unknown }> {
+  const { rows, upsertRuns, ...target } = params;
+  const rowsByRun = upsertRuns
+    .map((run) => ({
+      upsert: run.upsert,
+      rows: rows
+        .filter(({ location }) => run.dirs.includes(path.dirname(location.file)))
+        .map(({ row }) => row),
+    }))
+    .filter((run) => run.rows.length > 0);
+  const idpRuns = rowsByRun.length > 0 ? rowsByRun : [{ upsert: false, rows: [] }];
+  const total: { success: boolean; processed: number; transportError?: unknown } = {
+    success: true,
+    processed: 0,
+  };
+  for (const run of idpRuns) {
+    const seeded = await seedIdpUser({ ...target, ...run });
+    total.processed += seeded.processed;
+    total.success &&= seeded.success;
+    if ("transportError" in seeded) {
+      total.transportError = seeded.transportError;
+    }
+    if (seeded.interrupted) break;
+  }
+  return total;
+}
+
 async function hookIdpUserRows(
   schemaDir: string,
   source: LocatedSeedRow[],
@@ -694,9 +764,7 @@ export const seedApplyCommand = defineAppCommand({
       allowSharedTableNames: true,
     });
     const datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
-    const noBase = args["no-base"] ?? context.defaults?.noBase ?? false;
-    const skipIdp = args["skip-idp"] ?? context.defaults?.skipIdp ?? false;
-    const shouldTruncate = args.truncate ?? context.defaults?.truncate ?? false;
+    const { noBase, skipIdp, shouldTruncate } = resolveRunFlags(args, context.defaults);
     if (noBase && datasets.dirs.length === 0) {
       throw new Error("--no-base needs at least one --dataset or --all-datasets to apply.");
     }
@@ -755,12 +823,7 @@ export const seedApplyCommand = defineAppCommand({
       if (!nsConfig) return [];
       const typesToSeed = selectedTables(nsConfig, selection.entitiesToProcess);
       if (typesToSeed.length === 0) return [];
-      if (upsertRuns.length > 1) {
-        loadSeedData(
-          dataDirs,
-          typesToSeed.map((type) => entityNameOf(nsConfig, type)),
-        );
-      }
+      assertNoDuplicateIdsAcrossRuns({ nsConfig, typesToSeed, dataDirs, upsertRuns });
       return [buildNamespaceSeedPlan({ nsConfig, typesToSeed, upsertRuns })];
     });
     const shouldSeedUser =
@@ -903,32 +966,19 @@ export const seedApplyCommand = defineAppCommand({
     }
 
     if (shouldSeedUser && context.idpUser) {
-      const rowsByRun = upsertRuns
-        .map((run) => ({
-          upsert: run.upsert,
-          rows: idpUserRows
-            .filter(({ location }) => run.dirs.includes(path.dirname(location.file)))
-            .map(({ row }) => row),
-        }))
-        .filter(({ rows }) => rows.length > 0);
-      const idpRuns = rowsByRun.length > 0 ? rowsByRun : [{ upsert: false, rows: [] }];
-      let processedUsers = 0;
-      for (const { upsert, rows } of idpRuns) {
-        const seeded = await seedIdpUser({
-          execution,
-          idpNamespace: context.idpUser.idpNamespace,
-          scriptCode: context.idpUser.seedScriptCode,
-          rows,
-          upsert,
-        });
-        processedUsers += seeded.processed;
-        if (!seeded.success) {
-          allSuccess = false;
-        }
-        if ("transportError" in seeded) {
-          transportFailure = { error: seeded.transportError };
-        }
-        if (seeded.interrupted) break;
+      const seededUsers = await seedIdpUserRuns({
+        execution,
+        idpNamespace: context.idpUser.idpNamespace,
+        scriptCode: context.idpUser.seedScriptCode,
+        rows: idpUserRows,
+        upsertRuns,
+      });
+      const processedUsers = seededUsers.processed;
+      if (!seededUsers.success) {
+        allSuccess = false;
+      }
+      if ("transportError" in seededUsers) {
+        transportFailure = { error: seededUsers.transportError };
       }
       if (processedUsers > 0) {
         allProcessed._User = processedUsers;
