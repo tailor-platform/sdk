@@ -433,7 +433,8 @@ export const cliErrorCodes = {
       "the execution that `tailor function logs --follow` followed did not finish within `--timeout`.",
   },
   FUNCTION_LOGS_OPTIONS_INVALID: {
-    description: "`tailor function logs` was given `--follow` without an execution ID.",
+    description:
+      "`tailor function logs` was given `--follow` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).",
   },
   FUNCTION_NOT_FOUND: {
     description:
@@ -1074,7 +1075,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_TEST_OPTIONS_INVALID: {
     description:
-      "the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone`, `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.",
+      "the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone` or longer than 2147483647 ms (about 24 days), `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.",
     beta: true,
   },
   MIGRATION_TEST_REGION_MISMATCH: {
@@ -1830,6 +1831,10 @@ export const cliErrorCodes = {
     description:
       "`tailor workflow run` could not read the result of its run: the run finished but its result was unreadable, or the run's temporary workflow was removed while the command waited, before the result was read. `error.context.runId` and `error.context.executionId` identify the run.",
   },
+  WORKFLOW_RUN_TIMEOUT_TOO_LONG: {
+    description:
+      "the `--timeout` of `tailor workflow run` or `tailor function run --async` is longer than 2147483647 ms (about 24 days).",
+  },
   WORKFLOW_RUN_WAIT_TIMEOUT: {
     description:
       "`--timeout` elapsed before the run of `tailor workflow run` ended. The run keeps going and its temporary resources stay in place; `error.context.runId` and `error.context.executionId` identify it.",
@@ -1975,11 +1980,6 @@ export const cliErrorCodes = {
  * Codes a released version reported and this one no longer does. `check:error-codes` fails when a
  * released code is in neither this map nor `cliErrorCodes`.
  */
-export const removedCliErrorCodes = {
-  WORKFLOW_RUN_TIMEOUT_TOO_LONG: {
-    description:
-      "the `--timeout` of `tailor workflow run` or `tailor function run --async` was longer than 2147483647 ms (about 24 days).",
-  },
-} as const satisfies Record<string, RemovedCLIErrorCodeEntry>;
+export const removedCliErrorCodes = {} as const satisfies Record<string, RemovedCLIErrorCodeEntry>;
 
 export type CLIErrorCode = keyof typeof cliErrorCodes;

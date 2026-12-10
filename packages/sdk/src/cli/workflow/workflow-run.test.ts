@@ -12,6 +12,7 @@ import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
   assertPollInterval,
+  assertWaitTimeout,
   assertWorkflowArg,
   awaitWorkflowRun,
   reclaimFinishedWorkflowRuns,
@@ -2037,12 +2038,41 @@ describe("workflowRunHints", () => {
   });
 });
 
+describe("assertWaitTimeout", () => {
+  test("accepts the longest wait a timer can count", () => {
+    expect(() => assertWaitTimeout(2_147_483_647)).not.toThrow();
+  });
+
+  test("accepts a wait without a limit", () => {
+    expect(() => assertWaitTimeout(Number.POSITIVE_INFINITY)).not.toThrow();
+  });
+
+  test("refuses a wait the timer would end at once, with a code of its own", () => {
+    expect(() => assertWaitTimeout(2_147_483_648)).toThrow(
+      expect.objectContaining({
+        code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
+        message: "--timeout must not exceed 2147483647 ms (about 24 days).",
+        suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
+      }),
+    );
+  });
+});
+
 describe("the checks of a wait name the command that waits", () => {
   test("a poll interval that is too long", () => {
     expect(() => assertPollInterval(60_001, "function run")).toThrow(
       expect.objectContaining({ command: "function run" }),
     );
     expect(() => assertPollInterval(60_001)).toThrow(
+      expect.objectContaining({ command: "workflow run" }),
+    );
+  });
+
+  test("a timeout that is too long", () => {
+    expect(() => assertWaitTimeout(2_147_483_648, "function run")).toThrow(
+      expect.objectContaining({ command: "function run" }),
+    );
+    expect(() => assertWaitTimeout(2_147_483_648)).toThrow(
       expect.objectContaining({ command: "workflow run" }),
     );
   });

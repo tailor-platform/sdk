@@ -1,16 +1,18 @@
-/** Longest delay a timer can count: a longer one fires at once or is rejected. */
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
+import { internalError } from "#/cli/errors/errors";
+
+/** Longest time a deadline may lie ahead: a timer cannot count further. */
+export const MAX_DEADLINE_DELAY_MS = 2_147_483_647;
 
 /** What a read bounded by a deadline ended with. */
 export type DeadlineRead<T> = { timedOut: false; value: T } | { timedOut: true };
 
 /**
- * Run one read whose signal aborts at the deadline, or after the longest timer delay when the
- * deadline is further away. A deadline that has already passed times out without running the
- * read. A failure after the abort is the timeout, decided by the signal rather than the clock,
- * because the signal's timer can fire a few milliseconds before the clock reaches the deadline.
- * Any other failure is rethrown.
- * @param deadline - Epoch milliseconds by which the read must finish; none when it is unlimited
+ * Run one read whose signal aborts at the deadline. A deadline that has already passed times out
+ * without running the read. A failure after the abort is the timeout, decided by the signal rather
+ * than the clock, because the signal's timer can fire a few milliseconds before the clock reaches
+ * the deadline. Any other failure is rethrown.
+ * @param deadline - Epoch milliseconds by which the read must finish, at most
+ * {@link MAX_DEADLINE_DELAY_MS} ahead (a further one throws); none when it is unlimited
  * @param read - The read, given the signal to pass to its request
  * @returns The read's value, or that the deadline cut it off
  */
@@ -21,7 +23,10 @@ export async function readWithinDeadline<T>(
   if (deadline === undefined) return { timedOut: false, value: await read(undefined) };
   const budget = deadline - Date.now();
   if (budget <= 0) return { timedOut: true };
-  const signal = AbortSignal.timeout(Math.min(budget, MAX_TIMER_DELAY_MS));
+  if (budget > MAX_DEADLINE_DELAY_MS) {
+    throw internalError(`A deadline more than ${MAX_DEADLINE_DELAY_MS} ms away cannot be timed.`);
+  }
+  const signal = AbortSignal.timeout(budget);
   try {
     return { timedOut: false, value: await read(signal) };
   } catch (error) {

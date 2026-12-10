@@ -114,7 +114,7 @@ A code that a release reported stays listed: when a later release stops reportin
 - `FUNCTION_EXECUTION_FAILED`: the executor job that `tailor executor trigger --wait` or `tailor executor jobs --wait` waited for finished, but the function execution it started failed. `error.context.functionExecutionId` names the execution.
 - `FUNCTION_EXECUTION_NOT_FOUND`: the Platform reports no function execution with the ID given to `tailor function logs`, or with the ID of an execution the CLI started and is waiting for, such as in `tailor function run` or `tailor query`.
 - `FUNCTION_EXECUTION_TIMEOUT`: the execution that `tailor function logs --follow` followed did not finish within `--timeout`.
-- `FUNCTION_LOGS_OPTIONS_INVALID`: `tailor function logs` was given `--follow` without an execution ID.
+- `FUNCTION_LOGS_OPTIONS_INVALID`: `tailor function logs` was given `--follow` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).
 - `FUNCTION_NOT_FOUND`: the Platform reports no function registry with the name given to `tailor function get`.
 - `FUNCTION_RUN_OPTIONS_CONFLICT`: `tailor function run` was given options that cannot be combined: `--arg` with `--arg-file`, `--async` with `--watch` or `--name`, or `--timeout` or `--interval` without `--async`.
 - `FUNCTION_RUN_OUTCOME_UNAVAILABLE`: `tailor function run --async` started the run, but could not read its execution to the end: the Platform reported no such execution, or reading it failed. `error.context.runId` and `error.context.executionId` identify the run.
@@ -253,7 +253,7 @@ A code that a release reported stays listed: when a later release stops reportin
 - `MIGRATION_TEST_CLONE_UNSUPPORTED` (Beta): with `--data clone`, a workspace config does not deploy exactly one application, or that application does not list every namespace with pending migrations. `error.context` lists the `applications` and the `pendingNamespaces`.
 - `MIGRATION_TEST_EXISTS` (Beta): `tailor tailordb migration script --with-test` found nothing to add: the migration already has `migrate.ts` and every test file the command writes (`migrate.test.ts`, `db.pglite.ts`, and, when `@electric-sql/pglite` is installed, `migrate.pglite.test.ts`), and it records no `--no-script` acknowledgment to clear.
 - `MIGRATION_TEST_NO_PENDING_MIGRATIONS` (Beta): the source workspace has no pending migration in any namespace, or the namespace given to `--assert-namespace` has none.
-- `MIGRATION_TEST_OPTIONS_INVALID` (Beta): the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone`, `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.
+- `MIGRATION_TEST_OPTIONS_INVALID` (Beta): the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone` or longer than 2147483647 ms (about 24 days), `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.
 - `MIGRATION_TEST_REGION_MISMATCH` (Beta): with `--data clone` and `--target-workspace-id`, the target workspace is in a different region from the source workspace.
 - `MIGRATION_TEST_SEED_FAILED` (Beta): with `--data seed` (the default), the script that loads the seed data into the target workspace failed or reported a failure for a namespace.
 - `MIGRATION_TEST_SNAPSHOT_INVALID` (Beta): the migration schemas that `tailor tailordb migration test` deploys to the target workspace name a TailorDB namespace that the config does not define.
@@ -436,6 +436,7 @@ A code that a release reported stays listed: when a later release stops reportin
 - `WORKFLOW_RUN_MAIN_JOB_IMPORTED`: `tailor workflow run` was given no `--job`, and the file does not export the main job of the workflow it exports as default: the job is defined in another file.
 - `WORKFLOW_RUN_OPTIONS_CONFLICT`: `tailor workflow run` was given both `--arg` and `--arg-file`.
 - `WORKFLOW_RUN_OUTCOME_UNAVAILABLE`: `tailor workflow run` could not read the result of its run: the run finished but its result was unreadable, or the run's temporary workflow was removed while the command waited, before the result was read. `error.context.runId` and `error.context.executionId` identify the run.
+- `WORKFLOW_RUN_TIMEOUT_TOO_LONG`: the `--timeout` of `tailor workflow run` or `tailor function run --async` is longer than 2147483647 ms (about 24 days).
 - `WORKFLOW_RUN_WAIT_TIMEOUT`: `--timeout` elapsed before the run of `tailor workflow run` ended. The run keeps going and its temporary resources stay in place; `error.context.runId` and `error.context.executionId` identify it.
 - `WORKFLOW_RUN_WORKFLOW_REQUIRED`: the file passed to `tailor workflow run` defines no workflow job to run: it exports no job created with `createWorkflowJob`, or the CLI detects it as a resolver or an executor instead.
 - `WORKFLOW_SOURCE_PARSE_FAILED`: a file that the CLI reads while bundling workflow jobs (`tailor deploy`, `tailor workflow run`) has a syntax error: a file that defines workflow jobs, or one it scans for `.start()` calls. `error.context.file` names the file.
@@ -470,7 +471,3 @@ A code that a release reported stays listed: when a later release stops reportin
 - `WORKSPACE_SELECTION_REQUIRED`: `tailor deploy` was given no workspace and found no saved selection it could use, and the account has workspaces to choose from, but the run cannot prompt. `error.context.workspaces` lists the accessible workspaces.
 - `WORKSPACE_TTL_WRITE_FAILED`: `tailor workspace create --ttl` created the workspace but could not confirm that the expiry was recorded on it; the write may still have landed. `error.context.workspaceId` names the workspace and `error.context.requestedExpiresAt` the requested expiry.
 - `WORKSPACE_USER_REMOVAL_CANCELLED`: the `tailor workspace user remove` confirmation was answered with something other than `yes`.
-
-## Removed Codes
-
-- `WORKFLOW_RUN_TIMEOUT_TOO_LONG`: the `--timeout` of `tailor workflow run` or `tailor function run --async` was longer than 2147483647 ms (about 24 days).

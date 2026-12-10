@@ -30,6 +30,7 @@ import { exitAfterOutput } from "#/cli/process/exit-after-output";
 import { logger } from "#/cli/ui/logger";
 import {
   assertPollInterval,
+  assertWaitTimeout,
   assertWorkflowArg,
   awaitWorkflowRun,
   startWorkflowRun,
@@ -109,6 +110,7 @@ When the wait stops (\`--timeout\` elapsed), the run keeps going and its tempora
     assertPollInterval(pollInterval);
     const timeoutMs =
       args.timeout === undefined ? Number.POSITIVE_INFINITY : parseDuration(args.timeout);
+    assertWaitTimeout(timeoutMs);
     const { client, workspaceId } = await loadOperatorWorkspaceContext({
       profile: args.profile,
       workspaceId: args["workspace-id"],

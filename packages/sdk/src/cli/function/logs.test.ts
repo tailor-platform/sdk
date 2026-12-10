@@ -879,6 +879,47 @@ describe("logs command detail output", () => {
     expect(result.error?.message).toContain("--follow requires an execution ID");
     expect(getFunctionExecution).not.toHaveBeenCalled();
   });
+
+  test.each([
+    [
+      "the longest --timeout a timer can count with --follow",
+      ["--follow", "--timeout", "2147483647ms"],
+    ],
+    [
+      "a --timeout a timer cannot count without --follow, which ignores it",
+      ["--timeout", "2147483648ms"],
+    ],
+  ])("accepts %s", async (_case, options) => {
+    using _stdout = captureStdout();
+    using _stderr = captureStderr();
+    using _json = jsonMode();
+    mockClient([functionExecution({ status: FunctionExecution_Status.SUCCESS })]);
+
+    const result = await runCommand(logsCommand, ["exec-1", ...options]);
+
+    expect(result.success).toBe(true);
+  });
+
+  test("--follow refuses a --timeout a timer cannot count, before reading the execution", async () => {
+    using _stdout = captureStdout();
+    using _stderr = captureStderr();
+    const getFunctionExecution = mockClient([]);
+
+    const result = await runCommand(logsCommand, [
+      "exec-1",
+      "--follow",
+      "--timeout",
+      "2147483648ms",
+    ]);
+
+    expect(result.error).toMatchObject({
+      code: "FUNCTION_LOGS_OPTIONS_INVALID",
+      message: "--timeout must not exceed 2147483647 ms (about 24 days).",
+      suggestion: "Use a shorter --timeout, or omit it to follow without a limit.",
+      command: "function logs",
+    });
+    expect(getFunctionExecution).not.toHaveBeenCalled();
+  });
 });
 
 describe("logs command list output", () => {

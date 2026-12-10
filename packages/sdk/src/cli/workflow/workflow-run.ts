@@ -26,6 +26,7 @@ import {
 } from "#/cli/function/function-execution";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
+import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import { logger } from "#/cli/ui/logger";
 import {
   assertMachineUserExists,
@@ -815,6 +816,24 @@ export function assertPollInterval(
     suggestion:
       "Use a shorter --interval: a finished run is only kept for a few minutes, " +
       "so a waiter polling less often could lose its result.",
+    command,
+  });
+}
+
+/**
+ * Refuse a wait longer than a timer can count, which would end the wait as soon as the run starts.
+ * @param timeoutMs - Longest time to wait in milliseconds, or infinity to wait without a limit
+ * @param command - Command that waits, named in the error
+ */
+export function assertWaitTimeout(
+  timeoutMs: number,
+  command: WaitingCommand = "workflow run",
+): void {
+  if (timeoutMs <= MAX_DEADLINE_DELAY_MS || timeoutMs === Number.POSITIVE_INFINITY) return;
+  throw CLIError({
+    code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
+    message: `--timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
+    suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
     command,
   });
 }

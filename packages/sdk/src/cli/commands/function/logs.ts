@@ -37,7 +37,11 @@ import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { protoEnumName } from "#/cli/platform/proto-enum";
-import { type DeadlineRead, readWithinDeadline } from "#/cli/platform/read-within-deadline";
+import {
+  type DeadlineRead,
+  MAX_DEADLINE_DELAY_MS,
+  readWithinDeadline,
+} from "#/cli/platform/read-within-deadline";
 import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
@@ -386,6 +390,15 @@ Stack traces are mapped only when the execution includes a content hash for the 
         command: "function logs",
       });
     }
+    const timeout = args.timeout === undefined ? undefined : parseDuration(args.timeout);
+    if (args.follow && timeout !== undefined && timeout > MAX_DEADLINE_DELAY_MS) {
+      throw CLIError({
+        code: "FUNCTION_LOGS_OPTIONS_INVALID",
+        message: `--timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
+        suggestion: "Use a shorter --timeout, or omit it to follow without a limit.",
+        command: "function logs",
+      });
+    }
 
     const { client, workspaceId } = await loadOperatorWorkspaceContext({
       profile: args.profile,
@@ -399,7 +412,7 @@ Stack traces are mapped only when the execution includes a content hash for the 
         ? await followFunctionExecution({
             ...fetchOptions,
             interval: parseDuration(args.interval),
-            timeout: args.timeout === undefined ? undefined : parseDuration(args.timeout),
+            timeout,
             showProgress: !jsonOutput,
           })
         : {

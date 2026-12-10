@@ -1,7 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, test, vi } from "vitest";
 import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
-import { readWithinDeadline } from "./read-within-deadline";
+import { MAX_DEADLINE_DELAY_MS, readWithinDeadline } from "./read-within-deadline";
 
 describe("readWithinDeadline", () => {
   test("reports a read its signal aborted as timed out, even before the clock reaches the deadline", async () => {
@@ -34,15 +34,24 @@ describe("readWithinDeadline", () => {
     await expect(outcome).rejects.toBe(denied);
   });
 
-  test("does not abort a read at once when the deadline is further away than a timer can count", async () => {
+  test("runs a read whose deadline is as far away as a timer can count", async () => {
+    freezeDate();
+
     const outcome = await readWithinDeadline(
-      Date.now() + 2_147_483_647 + 60_000,
-      async (signal) => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        return signal?.aborted;
-      },
+      Date.now() + MAX_DEADLINE_DELAY_MS,
+      async () => "value",
     );
 
-    expect(outcome).toEqual({ timedOut: false, value: false });
+    expect(outcome).toEqual({ timedOut: false, value: "value" });
+  });
+
+  test("refuses a deadline further away than a timer can count, without running the read", async () => {
+    freezeDate();
+    const read = vi.fn(async () => "value");
+
+    const outcome = readWithinDeadline(Date.now() + MAX_DEADLINE_DELAY_MS + 1, read);
+
+    await expect(outcome).rejects.toThrow("more than 2147483647 ms");
+    expect(read).not.toHaveBeenCalled();
   });
 });
