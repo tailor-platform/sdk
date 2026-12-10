@@ -1,6 +1,7 @@
 ---
 paths:
   - "packages/sdk/docs/configuration.md"
+  - "packages/sdk/docs/services/tailordb/sql.md"
   - "packages/sdk/docs/testing.md"
   - "packages/sdk/e2e/sql-parity.test.ts"
   - "packages/sdk/e2e/fixtures/sql-parity/**"

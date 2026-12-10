@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   type ClausePlacement,
@@ -325,4 +327,13 @@ describe("unsupportedStatementConstruct with allowed SQL", () => {
       }),
     ).toEqual({ function: "lower" });
   });
+});
+
+test("the TailorDB SQL docs page names exactly the constructs UNSUPPORTED_SQL lists", () => {
+  const page = readFileSync(
+    join(import.meta.dirname, "..", "..", "sdk", "docs", "services", "tailordb", "sql.md"),
+    "utf8",
+  );
+  const named = [...page.matchAll(/\*\* \(`(\w+)`\)/g)].map(([, construct]) => construct);
+  expect(named.toSorted()).toEqual(Object.keys(UNSUPPORTED_SQL).toSorted());
 });
