@@ -470,7 +470,7 @@ function perAppSeedValidateSteps(apps: readonly RenderApp[]): string | undefined
     .filter((app) => app.seedValidate)
     .flatMap((app) => [
       `- id: tailor-seed-validate-${appSlug(app.dir)}`,
-      `  run: __TAILOR_CLI__ seed validate`,
+      `  run: __TAILOR_CLI__ seed validate --no-base=false --upsert=false`,
       `  env:`,
       `    SEED_USER_PASSWORD: \${{ github.event_name == 'pull_request' && 'validate-only' || secrets.SEED_USER_PASSWORD }}`,
       ...(app.dir === "." ? [] : [`  working-directory: ${app.dir}`]),
@@ -526,7 +526,7 @@ function applySeed(content: string, seed: RenderSeed | undefined): string {
   const seeded = block(content, "SEED", seed !== undefined);
   return block(seeded, "SEED_PREFLIGHT", seed !== undefined)
     .replaceAll("__SEED_ARGS__", () => args)
-    .replaceAll("__SEED_VALIDATE_ARGS__", () => `${seed ? " --upsert" : ""}${args}`);
+    .replaceAll("__SEED_VALIDATE_ARGS__", () => ` --upsert${seed ? "" : "=false"}${args}`);
 }
 
 function seedIds(job: string, seed: RenderSeed | undefined): string[] {

@@ -891,6 +891,9 @@ describe("multi-directory branch workflow", () => {
         ]) as string | undefined;
 
     expect(workingDirOf("tailor-seed-validate-apps-erp-backend")).toBe("apps/erp/backend");
+    expect(steps.find((step) => step.id === "tailor-seed-validate-apps-erp-backend")?.run).toBe(
+      "pnpm exec tailor seed validate --no-base=false --upsert=false",
+    );
     expect(workingDirOf("tailor-migration-drift-check-apps-users-backend")).toBe(
       "apps/users/backend",
     );
@@ -2065,10 +2068,10 @@ describe("drift check failure policy", () => {
 
 describe("seed validation step", () => {
   test.each([
-    ["pnpm", "pnpm exec tailor seed validate --no-base=false"],
-    ["npm", "npx @tailor-platform/sdk seed validate --no-base=false"],
-    ["yarn", "yarn tailor seed validate --no-base=false"],
-    ["bun", "bun run tailor seed validate --no-base=false"],
+    ["pnpm", "pnpm exec tailor seed validate --no-base=false --upsert=false"],
+    ["npm", "npx @tailor-platform/sdk seed validate --no-base=false --upsert=false"],
+    ["yarn", "yarn tailor seed validate --no-base=false --upsert=false"],
+    ["bun", "bun run tailor seed validate --no-base=false --upsert=false"],
   ] as const)(
     "uses the installed CLI for %s in branch and tag workflows",
     (packageManager, run) => {
