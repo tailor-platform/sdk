@@ -44,10 +44,6 @@ import {
   confirmUnmanagedResources,
   confirmWorkspaceTakeover,
   type ConfirmMode,
-  type ImportantResourceDeletion,
-  type MissingDependentApp,
-  type TakeoverConfirmation,
-  type WorkspaceTakeover,
 } from "./confirm";
 import { assertNoSingleRunTransferHandoff } from "./custom-domain-transfer-guard";
 import { assertResourcesFromOwnConfig } from "./define-app-guard";
@@ -106,14 +102,16 @@ import {
 } from "./label";
 import {
   assertUniqueGlobalResourceNames,
-  collectImportantResourceDeletions,
-  collectOwnerConflicts,
   collectTakeovers,
-  collectUnmanagedResources,
   dropCrossDeploymentManagedDeletes,
   scheduleRenamedAppDeletes,
 } from "./managed-resources";
 import { createMetadataLookupClient } from "./metadata-lookup";
+import {
+  type CollectPendingConfirmationsParams,
+  collectPendingConfirmations,
+  type PendingConfirmations,
+} from "./pending-confirmations";
 import { printDeploymentPlans, type PrintDeploymentPlansOptions } from "./plan-report";
 import { planPipeline } from "./resolver";
 import { assertResourcesNotInUse } from "./resources-in-use";
@@ -351,17 +349,17 @@ type PlanDeploymentTargetParams = {
   previous?: PlannedDeployment | undefined;
 };
 
-type ConfirmDeploymentPlansParams = {
-  deployments: ReadonlyArray<PlannedDeployment>;
+type ConfirmModeParams = {
   yes: boolean;
   dryRun?: boolean | undefined;
-  /** Applications recorded as dependencies but absent from this deploy. */
-  missingDependentApps?: MissingDependentApp[] | undefined;
-  /** Deployments already confirmed in this run; what they ask about is not asked again. */
-  confirmedDeployments?: ReadonlyArray<PlannedDeployment> | undefined;
 };
 
-type ReviewDeploymentPlansParams = ConfirmDeploymentPlansParams &
+type AskConfirmationsParams = ConfirmModeParams & {
+  confirmations: PendingConfirmations;
+};
+
+type ReviewDeploymentPlansParams = CollectPendingConfirmationsParams &
+  ConfirmModeParams &
   Pick<PrintDeploymentPlansOptions, "pendingDeployedHooks"> & {
     noValidate?: boolean | undefined;
   };
@@ -745,98 +743,31 @@ export async function planDeploymentTargets(
   );
 }
 
-function deletionKey(resource: Pick<ImportantResourceDeletion, "resourceType" | "resourceName">) {
-  return JSON.stringify([resource.resourceType, resource.resourceName]);
-}
-
-function confirmationKey(deployment: PlannedDeployment, item: object): string {
-  return JSON.stringify([sourcePath(deployment.source), item]);
-}
-
-function collectConfirmations(
-  deployment: PlannedDeployment,
-  confirmed: ReadonlySet<string> = new Set(),
-) {
-  const results = deploymentPlanResults(deployment);
-  const isNew = (item: object) => !confirmed.has(confirmationKey(deployment, item));
-  return {
-    checkpointRepairs: deployment.tailorDB.context.checkpointRepairs.filter(isNew),
-    conflicts: collectOwnerConflicts(results).filter(isNew),
-    unmanaged: collectUnmanagedResources(results).filter(isNew),
-    takeovers: collectTakeovers(results).filter(isNew),
-    importantDeletions: collectImportantResourceDeletions(results, deployment.owner).filter(isNew),
-  };
-}
-
-export async function confirmDeploymentPlans(params: ConfirmDeploymentPlansParams): Promise<void> {
-  const {
-    deployments,
-    yes,
-    dryRun = false,
-    missingDependentApps = [],
-    confirmedDeployments = [],
-  } = params;
+/**
+ * Ask for the confirmations applying the plans needs; a dry run only reports them.
+ * @param params - What to confirm, and whether to prompt, accept, or only report
+ * @returns Promise that resolves once every confirmation is accepted
+ */
+export async function askConfirmations(params: AskConfirmationsParams): Promise<void> {
+  const { confirmations, yes, dryRun = false } = params;
   const mode: ConfirmMode = dryRun ? "dry-run" : yes ? "yes" : "prompt";
-  const confirmed = new Set(
-    confirmedDeployments.flatMap((deployment) =>
-      Object.values(collectConfirmations(deployment))
-        .flat()
-        .map((item) => confirmationKey(deployment, item)),
-    ),
-  );
-  const pending = deployments.map((deployment) => ({
-    deployment,
-    ...collectConfirmations(deployment, confirmed),
-  }));
-
   await confirmMigrationCheckpointRepairs(
-    pending.flatMap((confirmations) => confirmations.checkpointRepairs),
+    confirmations.deployments.flatMap(({ checkpointRepairs }) => checkpointRepairs),
     mode,
   );
-  await confirmMissingDependentApps(missingDependentApps, mode);
-  const remainingDeletions: ImportantResourceDeletion[] = [];
-  for (const { deployment, conflicts, unmanaged, takeovers, importantDeletions } of pending) {
-    const split = splitTakeoverDeletions(takeovers, importantDeletions);
-    remainingDeletions.push(...split.remaining);
+  await confirmMissingDependentApps(confirmations.missingDependentApps, mode);
+  for (const { deployment, conflicts, unmanaged, takeovers } of confirmations.deployments) {
     if (deployment.owner.kind === "workspace") {
-      await confirmWorkspaceTakeover(split.takeovers, mode);
+      await confirmWorkspaceTakeover(takeovers, mode);
     } else {
       await confirmOwnerConflict(conflicts, deployment.owner.name, mode, deployment.owner.id);
     }
     await confirmUnmanagedResources(unmanaged, sourceApplicationName(deployment.source), mode);
   }
-  await confirmImportantResourceDeletion(remainingDeletions, mode);
-}
-
-type SplitTakeoverDeletions = {
-  takeovers: TakeoverConfirmation[];
-  remaining: ImportantResourceDeletion[];
-};
-
-function splitTakeoverDeletions(
-  takeovers: ReadonlyArray<WorkspaceTakeover>,
-  importantDeletions: ReadonlyArray<ImportantResourceDeletion>,
-): SplitTakeoverDeletions {
-  const deletedByTakeover = new Set(
-    takeovers.filter(({ action }) => action === "delete").map(deletionKey),
+  await confirmImportantResourceDeletion(
+    confirmations.deployments.flatMap(({ deletions }) => deletions),
+    mode,
   );
-  const covered = (deletion: ImportantResourceDeletion) =>
-    deletedByTakeover.has(deletionKey(deletion)) ||
-    (deletion.parent !== undefined && deletedByTakeover.has(deletionKey(deletion.parent)));
-  return {
-    takeovers: takeovers.map((takeover) => {
-      if (takeover.action !== "delete") return takeover;
-      const key = deletionKey(takeover);
-      return {
-        ...takeover,
-        losesData: importantDeletions.some((deletion) => deletionKey(deletion) === key),
-        nestedDeletions: importantDeletions.filter(
-          (deletion) => deletion.parent && deletionKey(deletion.parent) === key,
-        ),
-      };
-    }),
-    remaining: importantDeletions.filter((deletion) => !covered(deletion)),
-  };
 }
 
 /**
@@ -846,7 +777,7 @@ function splitTakeoverDeletions(
  * @returns Summary of the printed plan
  */
 async function reviewDeploymentPlans(params: ReviewDeploymentPlansParams): Promise<PlanSummary> {
-  const { deployments, dryRun, noValidate, pendingDeployedHooks, missingDependentApps } = params;
+  const { deployments, yes, dryRun, noValidate, pendingDeployedHooks } = params;
   if (noValidate) {
     logger.warn("Client-side validation skipped (--no-validate).");
   } else {
@@ -857,12 +788,9 @@ async function reviewDeploymentPlans(params: ReviewDeploymentPlansParams): Promi
       })),
     );
   }
-  const summary = printDeploymentPlans(deployments, {
-    dryRun,
-    pendingDeployedHooks,
-    missingDependentApps,
-  });
-  await withSpan("confirm", () => confirmDeploymentPlans(params));
+  const confirmations = collectPendingConfirmations(params);
+  const summary = printDeploymentPlans(confirmations, { dryRun, pendingDeployedHooks });
+  await withSpan("confirm", () => askConfirmations({ confirmations, yes, dryRun }));
   return summary;
 }
 

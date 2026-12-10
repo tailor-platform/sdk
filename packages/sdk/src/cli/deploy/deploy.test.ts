@@ -10,9 +10,9 @@ import { prompt } from "#/cli/ui/prompt";
 import { collectHttpAdapterScripts, mergeBundledScripts } from "./bundled-scripts";
 import {
   adjustApplicationForMigrationTest,
+  askConfirmations,
   assertEnvResolvedAfterRebuild,
   assertUniqueTargetTailorDBTypeNames,
-  confirmDeploymentPlans,
   collectExpectedLocalStaticWebsiteNamesFromConfigs,
   collectExternalAuthIdpConfigNames,
   collectPlannedMachineUsers,
@@ -28,6 +28,10 @@ import {
   dropCrossDeploymentManagedDeletes,
   scheduleRenamedAppDeletes,
 } from "./managed-resources";
+import {
+  collectPendingConfirmations,
+  type CollectPendingConfirmationsParams,
+} from "./pending-confirmations";
 import { printDeploymentPlans, printPlanResults, summarizePlanResults } from "./plan-report";
 import {
   emptyPlanResults,
@@ -867,6 +871,20 @@ describe("scheduleRenamedAppDeletes", () => {
   });
 });
 
+type ConfirmDeploymentPlansParams = CollectPendingConfirmationsParams &
+  Omit<Parameters<typeof askConfirmations>[0], "confirmations">;
+
+async function confirmDeploymentPlans(params: ConfirmDeploymentPlansParams): Promise<void> {
+  await askConfirmations({ ...params, confirmations: collectPendingConfirmations(params) });
+}
+
+function pendingConfirmations(
+  deployments: PlannedDeployment[],
+  missingDependentApps?: CollectPendingConfirmationsParams["missingDependentApps"],
+) {
+  return collectPendingConfirmations({ deployments, missingDependentApps });
+}
+
 describe("confirmDeploymentPlans", () => {
   const appDelete = (name: string) => ({
     name,
@@ -1083,6 +1101,24 @@ describe("confirmDeploymentPlans", () => {
       plan: () => {
         const results = emptyPlanResults();
         results.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
+        return {
+          deployments: [plannedDeployment("my-workspace", results, { kind: "workspace" })],
+        };
+      },
+    },
+    {
+      warning: "Resources deployed by an application config were found:",
+      question: "Take over these resources and delete the ones listed as deleted?",
+      yesLine:
+        "Taking over these resources and deleting the ones listed as deleted (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: the workspace config did not take over these resources.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
+      plan: () => {
+        const results = emptyPlanResults();
+        results.staticWebsite.changeSet.deletes.push({ name: "old-site" } as never);
+        results.staticWebsite.takeovers.push(legacyStaticWebsite("delete"));
         return {
           deployments: [plannedDeployment("my-workspace", results, { kind: "workspace" })],
         };
@@ -1456,7 +1492,9 @@ describe("printPlanResults", () => {
   test("lists the resources a workspace config takes over only when there are any", () => {
     using _json = jsonMode();
 
-    printDeploymentPlans([plannedDeployment("app", emptyPlanResults())], { dryRun: true });
+    printDeploymentPlans(pendingConfirmations([plannedDeployment("app", emptyPlanResults())]), {
+      dryRun: true,
+    });
     const workspace = emptyPlanResults();
     workspace.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
     workspace.executor.takeovers.push({
@@ -1466,10 +1504,10 @@ describe("printPlanResults", () => {
       action: "delete",
     });
     printDeploymentPlans(
-      [
+      pendingConfirmations([
         plannedDeployment("workspace", workspace, { kind: "workspace" }),
         plannedDeployment("app", emptyPlanResults()),
-      ],
+      ]),
       { dryRun: true },
     );
 
@@ -1884,7 +1922,10 @@ describe("printDeploymentPlans", () => {
     second.aiGateway.changeSet.creates.push({ name: "supplier-gateway" } as never);
 
     const summary = printDeploymentPlans(
-      [plannedDeployment("buyer", first), plannedDeployment("supplier", second)],
+      pendingConfirmations([
+        plannedDeployment("buyer", first),
+        plannedDeployment("supplier", second),
+      ]),
       { dryRun: true },
     );
 
@@ -1925,7 +1966,10 @@ describe("printDeploymentPlans", () => {
     } as never);
 
     const summary = printDeploymentPlans(
-      [plannedDeployment("buyer", first), plannedDeployment("supplier", second)],
+      pendingConfirmations([
+        plannedDeployment("buyer", first),
+        plannedDeployment("supplier", second),
+      ]),
       { dryRun: true },
     );
 
@@ -1943,28 +1987,31 @@ describe("printDeploymentPlans", () => {
     const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
     const appId = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
 
-    printDeploymentPlans([plannedDeployment("supplier", emptyPlanResults())], {
-      dryRun: true,
-      missingDependentApps: [
-        {
-          resource: 'TailorDB table "Order"',
-          resourceType: "tailordb.type",
-          namespace: "db",
-          name: "Order",
-          scope: "resource",
-          appId,
-          reason: "publish-events",
-        },
-        {
-          resource: 'Jobs of workflow "nightly"',
-          resourceType: "workflow",
-          name: "nightly",
-          scope: "jobs",
-          appId,
-          reason: "publish-events",
-        },
-      ],
-    });
+    printDeploymentPlans(
+      pendingConfirmations(
+        [plannedDeployment("supplier", emptyPlanResults())],
+        [
+          {
+            resource: 'TailorDB table "Order"',
+            resourceType: "tailordb.type",
+            namespace: "db",
+            name: "Order",
+            scope: "resource",
+            appId,
+            reason: "publish-events",
+          },
+          {
+            resource: 'Jobs of workflow "nightly"',
+            resourceType: "workflow",
+            name: "nightly",
+            scope: "jobs",
+            appId,
+            reason: "publish-events",
+          },
+        ],
+      ),
+      { dryRun: true },
+    );
 
     const payload = outSpy.mock.calls[0]?.[0] as { warnings: unknown[] };
     expect(payload.warnings).toEqual([
@@ -2934,7 +2981,9 @@ describe("custom domain notes", () => {
     using _json = jsonMode();
     const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    printDeploymentPlans([plannedDeployment("buyer", resultsWithNote())], { dryRun: true });
+    printDeploymentPlans(pendingConfirmations([plannedDeployment("buyer", resultsWithNote())]), {
+      dryRun: true,
+    });
 
     const payload = outSpy.mock.calls[0]?.[0] as {
       notes: Array<{ type: string; resourceType: string; name: string; message: string }>;
@@ -2953,7 +3002,9 @@ describe("custom domain notes", () => {
     using _json = jsonMode();
     const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
 
-    printDeploymentPlans([plannedDeployment("buyer", emptyPlanResults())], { dryRun: true });
+    printDeploymentPlans(pendingConfirmations([plannedDeployment("buyer", emptyPlanResults())]), {
+      dryRun: true,
+    });
 
     const payload = outSpy.mock.calls[0]?.[0] as { notes: unknown[] };
     expect(payload.notes).toEqual([]);

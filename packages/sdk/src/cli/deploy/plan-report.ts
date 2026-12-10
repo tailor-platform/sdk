@@ -1,6 +1,6 @@
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/migration-number";
 import { logger, styles } from "#/cli/ui/logger";
-import { deploymentPlanResults, type PlannedDeployment, type PlanResults } from "./apply-phases";
+import { deploymentPlanResults, type PlanResults } from "./apply-phases";
 import { formatAuthHookChangeEntries } from "./auth";
 import {
   formatPlanSummary,
@@ -32,6 +32,7 @@ import { formatWorkflowChangeEntries } from "./workflow";
 import type { MissingDependentApp, WorkspaceTakeover } from "./confirm";
 import type { DeployedHookRef } from "./deployed-hooks";
 import type { ManagedResourceType } from "./managed-resource-type";
+import type { PendingConfirmations } from "./pending-confirmations";
 import type { CustomDomainNoteKind } from "./staticwebsite";
 type PrintPlanOptions = {
   dryRun?: boolean | undefined;
@@ -39,8 +40,6 @@ type PrintPlanOptions = {
 
 export type PrintDeploymentPlansOptions = PrintPlanOptions & {
   pendingDeployedHooks?: readonly DeployedHookRef[] | undefined;
-  /** Applications recorded as dependencies but absent from this deploy. */
-  missingDependentApps?: readonly MissingDependentApp[] | undefined;
 };
 
 type JsonPlanPayload = {
@@ -448,10 +447,17 @@ function sumPlanSummaries(summaries: ReadonlyArray<PlanSummary>): PlanSummary {
   );
 }
 
+/**
+ * Print each deployment's plan, as one JSON payload in JSON dry-run mode.
+ * @param confirmations - Deployments to print, with what applying them asks to confirm
+ * @param opts - Output options
+ * @returns Plan summary summed across the deployments
+ */
 export function printDeploymentPlans(
-  deployments: ReadonlyArray<PlannedDeployment>,
+  confirmations: PendingConfirmations,
   opts?: PrintDeploymentPlansOptions,
 ): PlanSummary {
+  const deployments = confirmations.deployments.map(({ deployment }) => deployment);
   if (logger.jsonMode && opts?.dryRun) {
     const reports = deployments.map((deployment) =>
       buildPlanReport(deploymentPlanResults(deployment)),
@@ -462,7 +468,7 @@ export function printDeploymentPlans(
       changes: reports.flatMap((report) => report.json.changes),
       warnings: [
         ...reports.flatMap((report) => report.json.warnings),
-        ...(opts.missingDependentApps ?? []).map(
+        ...confirmations.missingDependentApps.map(
           ({
             resourceType,
             namespace,
