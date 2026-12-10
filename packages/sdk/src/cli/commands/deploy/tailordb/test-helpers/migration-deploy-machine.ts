@@ -69,6 +69,18 @@ export const shapeName = (shape: Record<ShapeKey, boolean>) => `s${bits(shape)}`
 const SHAPE_NAMES = SHAPES.map(shapeName) as [string, ...string[]];
 const SLOT_NAMES = ["absent", ...SHAPE_NAMES] as [string, ...string[]];
 
+const shapeLabel = (shape: Record<ShapeKey, boolean>) => {
+  const field = shape.fp
+    ? `field${shape.fr || shape.fu ? ` (${[shape.fr && "required", shape.fu && "unique"].filter(Boolean).join(", ")})` : ""}`
+    : "no field";
+  const values = [shape.ex && "X", shape.ey && "Y"].filter(Boolean);
+  return values.length > 0 ? `${field}, enum ${values.join("+")}` : field;
+};
+const SHAPE_LABELS = Object.fromEntries(
+  SHAPES.map((shape) => [shapeName(shape), shapeLabel(shape)]),
+);
+const SLOT_LABELS = { absent: "table absent", ...SHAPE_LABELS };
+
 const shapeOfName = (name: c.LooseTerm): Shape =>
   Object.fromEntries(
     SHAPE_KEYS.map((key) => [
@@ -146,12 +158,18 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const byTable = <T>(of: (table: string) => T): Record<string, T> =>
     Object.fromEntries(TABLES.map((table) => [table, of(table)]));
   const perTable = (schema: c.Schema<unknown>) => c.fields(byTable(() => schema));
-  const HistorySchema =
-    slotMode === "pair"
-      ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES) }))
-      : perTable(c.enum(SLOT_NAMES));
+  const historyOf = (i: number) => {
+    const meaning = `the table shape at checkpoint ${i}`;
+    return perTable(
+      slotMode === "pair"
+        ? c
+            .object({ here: Bool, shape: c.enum(SHAPE_NAMES, { labels: SHAPE_LABELS }) })
+            .describe(meaning)
+        : c.enum(SLOT_NAMES, { labels: SLOT_LABELS }).describe(meaning),
+    );
+  };
   const historyFields = Object.fromEntries(
-    Array.from({ length: N + 1 }, (_, i) => [`h${i}`, HistorySchema]),
+    Array.from({ length: N + 1 }, (_, i) => [`h${i}`, historyOf(i)]),
   );
   const optionalFields = Object.fromEntries(
     Array.from({ length: N }, (_, i) => [
