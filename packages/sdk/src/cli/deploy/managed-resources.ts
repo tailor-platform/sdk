@@ -298,27 +298,47 @@ function managedResourceName(resource: ManagedResource, item: ManagedResourceIte
   return resource.nameOf ? resource.nameOf(item) : (item as HasName).name;
 }
 
+function importantResourceDeletion(
+  resourceType: ManagedResourceType,
+  item: ManagedResourceItem,
+  action: ImportantResourceDeletion["action"],
+  resourceLabel: string,
+): ImportantResourceDeletion {
+  const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
+  const parentName = resource.namespace?.of(item);
+  return {
+    resourceType,
+    resourceLabel,
+    resourceName: managedResourceName(resource, item),
+    action,
+    ...(resource.namespace &&
+      parentName !== undefined && {
+        parent: { resourceType: resource.namespace.owner, resourceName: parentName },
+      }),
+  };
+}
+
 function deletesNeedingConfirmation(
   results: PlanResults,
   resourceType: ManagedResourceType,
-  replacementNote?: string,
 ): ImportantResourceDeletion[] {
   const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
-  const changeSet = resource.changeSetOf(results);
   const label = MANAGED_RESOURCE_LABELS[resourceType];
-  return (replacementNote === undefined ? changeSet.deletes : changeSet.replaces).map((item) => {
-    const parentName = resource.namespace?.of(item);
-    return {
-      resourceType,
-      resourceLabel: replacementNote === undefined ? label : `${label} (${replacementNote})`,
-      resourceName: managedResourceName(resource, item),
-      action: replacementNote === undefined ? "delete" : "replace",
-      ...(resource.namespace &&
-        parentName !== undefined && {
-          parent: { resourceType: resource.namespace.owner, resourceName: parentName },
-        }),
-    };
-  });
+  return resource
+    .changeSetOf(results)
+    .deletes.map((item) => importantResourceDeletion(resourceType, item, "delete", label));
+}
+
+function replacementsNeedingConfirmation(
+  results: PlanResults,
+  resourceType: ManagedResourceType,
+  note: string,
+): ImportantResourceDeletion[] {
+  const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
+  const label = `${MANAGED_RESOURCE_LABELS[resourceType]} (${note})`;
+  return resource
+    .changeSetOf(results)
+    .replaces.map((item) => importantResourceDeletion(resourceType, item, "replace", label));
 }
 
 export function collectImportantResourceDeletions(
@@ -335,9 +355,9 @@ export function collectImportantResourceDeletions(
     ...deletesNeedingConfirmation(results, "staticwebsite"),
     ...deletesNeedingConfirmation(results, "aigateway"),
     ...deletesNeedingConfirmation(results, "auth.oauth2_client"),
-    ...deletesNeedingConfirmation(results, "auth.oauth2_client", "client type change"),
+    ...replacementsNeedingConfirmation(results, "auth.oauth2_client", "client type change"),
     ...deletesNeedingConfirmation(results, "tailordb.replication"),
-    ...deletesNeedingConfirmation(
+    ...replacementsNeedingConfirmation(
       results,
       "tailordb.replication",
       "replaced, which rewrites all its tables",
