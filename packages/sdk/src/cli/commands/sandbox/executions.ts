@@ -45,14 +45,17 @@ export interface GetSandboxExecutionOptions {
 export async function listSandboxExecutions(
   options: ListSandboxExecutionsOptions,
 ): Promise<SandboxExecutionInfo[]> {
+  // Parsed before any call, so an invalid status, an empty one included, is reported before a
+  // missing sandbox.
+  const filter =
+    options.status === undefined
+      ? undefined
+      : statusFilter(parseSandboxExecutionStatus(options.status));
   const { client, workspaceId } = await loadOperatorWorkspaceContext({
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
   const sandbox = await resolveSandbox(client, workspaceId, options);
-  const filter = options.status
-    ? statusFilter(parseSandboxExecutionStatus(options.status))
-    : undefined;
   const pageDirection = toPageDirection(options.order ?? "desc");
   const executions = await fetchPaged(
     async (pageToken, pageSize) => {
@@ -117,7 +120,7 @@ export const executionsCommand = defineAppCommand({
   args: z
     .strictObject({
       ...workspaceArgs,
-      "execution-id": arg(z.string().optional(), {
+      "execution-id": arg(z.string().min(1).optional(), {
         positional: true,
         description: "Execution ID (if provided, shows details)",
       }),

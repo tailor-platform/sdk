@@ -106,6 +106,15 @@ describe("listSandboxes", () => {
       code: "SANDBOX_STATUS_INVALID",
     });
   });
+
+  test("rejects an empty status instead of listing without a filter", async () => {
+    const client = setup({ listSandboxes: { sandboxes: [], nextPageToken: "" } });
+
+    await expect(listSandboxes({ status: "" })).rejects.toMatchObject({
+      code: "SANDBOX_STATUS_INVALID",
+    });
+    expect(client.listSandboxes).not.toHaveBeenCalled();
+  });
 });
 
 describe("getSandbox", () => {
@@ -256,6 +265,22 @@ describe("sandbox executions", () => {
     ]);
   });
 
+  test.each([
+    ["an unknown", "sleeping"],
+    ["an empty", ""],
+  ])("reports %s status before looking up the sandbox", async (_, status) => {
+    const client = setup({
+      listSandboxes: { sandboxes: [], nextPageToken: "" },
+      listSandboxExecutions: { executions: [], nextPageToken: "" },
+    });
+
+    await expect(listSandboxExecutions({ name: "missing", status })).rejects.toMatchObject({
+      code: "SANDBOX_STATUS_INVALID",
+    });
+    expect(client.listSandboxes).not.toHaveBeenCalled();
+    expect(client.listSandboxExecutions).not.toHaveBeenCalled();
+  });
+
   test("gets an execution by its ID alone", async () => {
     const client = setup({ getSandboxExecution: { execution } });
 
@@ -288,6 +313,7 @@ describe("sandbox executions", () => {
     ],
     ["a sandbox with an execution ID", ["exec-1", "--sandbox-name", "chat-123"]],
     ["an empty --sandbox-name", ["--sandbox-name", ""]],
+    ["an empty execution ID", [""]],
   ])("rejects a command line with %s", async (_, argv) => {
     const client = setup({
       listSandboxExecutions: { executions: [], nextPageToken: "" },

@@ -36,14 +36,16 @@ export interface ListSandboxesOptions {
  * @returns List of sandboxes
  */
 export async function listSandboxes(options?: ListSandboxesOptions): Promise<SandboxInfo[]> {
+  // Parsed before any call, so an invalid status, an empty one included, is reported first.
+  const status = options?.status === undefined ? undefined : parseSandboxStatus(options.status);
   const { client, workspaceId } = await loadOperatorWorkspaceContext({
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
 
   let filter: Filter | undefined;
-  if (options?.status) {
-    filter = statusFilter(parseSandboxStatus(options.status));
+  if (status !== undefined) {
+    filter = statusFilter(status);
   } else if (!options?.all) {
     filter = liveSandboxFilter();
   }
