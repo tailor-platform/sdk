@@ -723,7 +723,7 @@ test("--json dry-run prints one JSON object on stdout", async () => {
   await deploy({ dryRun: true, noValidate: true });
   expect(expectOneJsonObject(stdout.output)).toMatchObject({ summary: expect.any(Object) });
 });
-test("--json dry-run prints a plan that deletes a table without asking to confirm the deletion", async () => {
+test("--json dry-run lists a table deletion in confirmations without asking to confirm it", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
   using _json = jsonMode();
   using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
@@ -731,10 +731,13 @@ test("--json dry-run prints a plan that deletes a table without asking to confir
   await deploy({ dryRun: true, noValidate: true });
   expect(confirm).not.toHaveBeenCalled();
   expect(logger.out).toHaveBeenCalledWith(
-    expect.objectContaining({ summary: expect.objectContaining({ delete: 1 }) }),
+    expect.objectContaining({
+      summary: expect.objectContaining({ delete: 1 }),
+      confirmations: [{ type: "delete", resourceType: "tailordb.type", name: "Order" }],
+    }),
   );
 });
-test("--json dry-run lists a missing dependent application in warnings without asking", async () => {
+test("--json dry-run lists a missing dependent application in warnings and confirmations without asking", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
   using _json = jsonMode();
   using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
@@ -751,19 +754,16 @@ test("--json dry-run lists a missing dependent application in warnings without a
   ]);
   await deploy({ dryRun: true, noValidate: true });
   expect(confirm).not.toHaveBeenCalled();
+  const missing = {
+    type: "missingDependentApp",
+    resourceType: "tailordb.type",
+    namespace: "db",
+    name: "Order",
+    appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
+    reason: "publish-events",
+  };
   expect(logger.out).toHaveBeenCalledWith(
-    expect.objectContaining({
-      warnings: [
-        {
-          type: "missingDependentApp",
-          resourceType: "tailordb.type",
-          namespace: "db",
-          name: "Order",
-          appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
-          reason: "publish-events",
-        },
-      ],
-    }),
+    expect.objectContaining({ warnings: [missing], confirmations: [missing] }),
   );
 });
 

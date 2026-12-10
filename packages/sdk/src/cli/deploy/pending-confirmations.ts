@@ -17,7 +17,7 @@ import type {
 } from "./confirm";
 
 /** What applying one config's plan asks to confirm. */
-type DeploymentConfirmations = {
+export type DeploymentConfirmations = {
   deployment: PlannedDeployment;
   checkpointRepairs: MigrationCheckpointRepair[];
   conflicts: OwnerConflict[];

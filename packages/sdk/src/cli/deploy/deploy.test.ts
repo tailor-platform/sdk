@@ -1518,24 +1518,6 @@ describe("printPlanResults", () => {
     ]);
   });
 
-  test("prints the resources a workspace config takes over in the human plan", () => {
-    const results = emptyPlanResults();
-    results.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
-    results.staticWebsite.takeovers.push({
-      ...legacyStaticWebsite("delete"),
-      resourceName: "gone",
-    });
-
-    printPlanResults(results, { dryRun: false });
-
-    const plain = plainRedacted(logSpy.mock.calls.flat().join("\n"));
-    expect(plain).toContain(
-      "Taken over from application configs (will require confirmation on apply):",
-    );
-    expect(plain).toContain('StaticWebsite "old-site" — taken over from "shop"');
-    expect(plain).toContain('StaticWebsite "gone" — deleted (deployed by "shop")');
-  });
-
   test("includes migration checkpoint repairs in JSON dry-run changes and summary", () => {
     using _json = jsonMode();
     const results = emptyPlanResults();
@@ -1710,7 +1692,9 @@ describe("printPlanResults", () => {
       ];
     }
 
-    printPlanResults(results, { dryRun: true });
+    printDeploymentPlans(pendingConfirmations([plannedDeployment("app", results)]), {
+      dryRun: true,
+    });
     const human = String(outSpy.mock.calls[0]?.[0]);
     {
       using _json = jsonMode();
@@ -1935,6 +1919,7 @@ describe("printDeploymentPlans", () => {
       changes: Array<{ action: string; name: string }>;
       warnings: unknown[];
       conflicts: unknown[];
+      confirmations: unknown[];
     };
     expect(summary.create).toBe(2);
     expect(payload.summary.create).toBe(2);
@@ -1946,6 +1931,7 @@ describe("printDeploymentPlans", () => {
     );
     expect(payload.warnings).toEqual([]);
     expect(payload.conflicts).toEqual([]);
+    expect(payload.confirmations).toEqual([]);
 
     outSpy.mockRestore();
   });
@@ -2034,6 +2020,227 @@ describe("printDeploymentPlans", () => {
     ]);
 
     outSpy.mockRestore();
+  });
+
+  const MISSING_APP_ID = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
+  const missingOrderSubscriber = {
+    resource: 'TailorDB table "Order"',
+    resourceType: "tailordb.type" as const,
+    namespace: "db",
+    name: "Order",
+    scope: "resource" as const,
+    appId: MISSING_APP_ID,
+    reason: "publish-events",
+  };
+
+  function resultsNeedingConfirmation(): PlanResults {
+    const results = emptyPlanResults();
+    results.tailorDB.context.checkpointRepairs = [
+      { namespace: "main", from: 5, to: 0, fromHistoryId: null, toHistoryId: "hmain" },
+    ];
+    results.tailorDB.conflicts.push({
+      resourceType: "tailordb.service",
+      resourceLabel: "TailorDB namespace",
+      resourceName: "shared",
+      currentOwner: "old-app",
+    });
+    results.staticWebsite.unmanaged.push({
+      resourceType: "staticwebsite",
+      resourceLabel: "StaticWebsite",
+      resourceName: "legacy-site",
+    });
+    results.tailorDB.changeSet.type.deletes.push({
+      name: "Item",
+      request: { workspaceId: "ws", namespaceName: "main", tailordbTypeName: "Item" },
+    });
+    results.auth.changeSet.oauth2Client.replaces.push({
+      name: "web",
+      deleteRequest: { workspaceId: "ws", namespaceName: "main-auth", name: "web" },
+      createRequest: {
+        workspaceId: "ws",
+        namespaceName: "main-auth",
+        oauth2Client: { name: "web" },
+      },
+    });
+    results.tailorDBReplication.changeSet.replication.replaces.push({
+      name: "warehouse",
+    } as never);
+    return results;
+  }
+
+  function workspaceTakeovers(): PlanResults {
+    const results = emptyPlanResults();
+    results.tailorDB.changeSet.service.deletes.push({
+      name: "old-db",
+      request: { workspaceId: "ws", namespaceName: "old-db" },
+    });
+    for (const tailordbTypeName of ["Order", "Customer"]) {
+      results.tailorDB.changeSet.type.deletes.push({
+        name: tailordbTypeName,
+        request: { workspaceId: "ws", namespaceName: "old-db", tailordbTypeName },
+      });
+    }
+    results.tailorDB.takeovers.push({
+      resourceType: "tailordb.service",
+      resourceLabel: "TailorDB namespace",
+      resourceName: "old-db",
+      action: "delete",
+      currentOwner: "shop",
+    });
+    results.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
+    results.staticWebsite.changeSet.deletes.push({ name: "gone" } as never);
+    results.staticWebsite.takeovers.push({
+      ...legacyStaticWebsite("delete"),
+      resourceName: "gone",
+    });
+    return results;
+  }
+
+  function stdoutLines(calls: unknown[][]): string[] {
+    return plainRedacted(calls.map(([text]) => String(text)).join("\n")).split("\n");
+  }
+
+  test("lists what applying would ask to confirm in confirmations for dry-run --json", () => {
+    using _json = jsonMode();
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+
+    printDeploymentPlans(
+      pendingConfirmations(
+        [plannedDeployment("my-app", resultsNeedingConfirmation())],
+        [missingOrderSubscriber],
+      ),
+      { dryRun: true },
+    );
+
+    const payload = outSpy.mock.calls[0]?.[0] as { confirmations: unknown[] };
+    expect(payload.confirmations).toEqual([
+      {
+        type: "migrationCheckpointReset",
+        resourceType: "tailordb.service",
+        name: "main",
+        from: 5,
+        to: 0,
+      },
+      {
+        type: "ownerConflict",
+        resourceType: "tailordb.service",
+        name: "shared",
+        currentOwner: "old-app",
+      },
+      { type: "unmanaged", resourceType: "staticwebsite", name: "legacy-site" },
+      { type: "delete", resourceType: "tailordb.type", name: "Item", namespace: "main" },
+      { type: "replace", resourceType: "auth.oauth2_client", name: "web", namespace: "main-auth" },
+      { type: "replace", resourceType: "tailordb.replication", name: "warehouse" },
+      {
+        type: "missingDependentApp",
+        resourceType: "tailordb.type",
+        namespace: "db",
+        name: "Order",
+        appId: MISSING_APP_ID,
+        reason: "publish-events",
+      },
+    ]);
+  });
+
+  test("lists what applying would ask to confirm in the dry-run plan on stdout", () => {
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
+
+    printDeploymentPlans(
+      pendingConfirmations(
+        [plannedDeployment("my-app", resultsNeedingConfirmation())],
+        [missingOrderSubscriber],
+      ),
+      { dryRun: true },
+    );
+
+    expect(logSpy).not.toHaveBeenCalled();
+    const lines = stdoutLines(outSpy.mock.calls);
+    const headings = lines.flatMap((line, index) =>
+      line === "Confirmation required on apply:" ? [index] : [],
+    );
+    expect(headings).toHaveLength(2);
+    const [inPlan, afterPlans] = headings as [number, number];
+    expect(lines.slice(inPlan + 1, inPlan + 7)).toEqual([
+      '  ! TailorDB namespace "main" — migration checkpoint reset 0005 → 0000',
+      '  ! TailorDB namespace "shared" — owned by "old-app"',
+      '  ! StaticWebsite "legacy-site" — not tracked by tailor',
+      '  ! TailorDB table "Item" — deleted',
+      '  ! OAuth2 client (client type change) "web" — deleted and recreated',
+      '  ! TailorDB replication (replaced, which rewrites all its tables) "warehouse" — deleted and recreated',
+    ]);
+    expect(lines[inPlan + 7]).toMatch(/^Plan: /);
+    expect(lines.slice(afterPlans + 1)).toEqual([
+      `  ! TailorDB table "Order" — application id ${MISSING_APP_ID} that depends on it is missing (publish-events)`,
+    ]);
+  });
+
+  test("lists a resource a workspace config takes over and deletes once, with what goes with it", () => {
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    const confirmations = pendingConfirmations([
+      plannedDeployment("my-workspace", workspaceTakeovers(), { kind: "workspace" }),
+    ]);
+
+    printDeploymentPlans(confirmations, { dryRun: true });
+    const lines = stdoutLines(outSpy.mock.calls);
+    {
+      using _json = jsonMode();
+      printDeploymentPlans(confirmations, { dryRun: true });
+    }
+
+    const heading = lines.indexOf("Confirmation required on apply:");
+    expect(lines.slice(heading + 1, heading + 6)).toEqual([
+      '  ! TailorDB namespace "old-db" — deleted (deployed by "shop")',
+      '    - TailorDB table "Order"',
+      '    - TailorDB table "Customer"',
+      '  ! StaticWebsite "old-site" — taken over from "shop"',
+      '  ! StaticWebsite "gone" — deleted (deployed by "shop")',
+    ]);
+    expect(lines[heading + 6]).toMatch(/^Plan: /);
+    const payload = outSpy.mock.calls.at(-1)?.[0] as { confirmations: unknown[] };
+    expect(payload.confirmations).toEqual([
+      {
+        type: "takeover",
+        resourceType: "tailordb.service",
+        name: "old-db",
+        action: "delete",
+        currentOwner: "shop",
+      },
+      { type: "delete", resourceType: "tailordb.type", name: "Order", namespace: "old-db" },
+      { type: "delete", resourceType: "tailordb.type", name: "Customer", namespace: "old-db" },
+      {
+        type: "takeover",
+        resourceType: "staticwebsite",
+        name: "old-site",
+        action: "update",
+        currentOwner: "shop",
+      },
+      {
+        type: "takeover",
+        resourceType: "staticwebsite",
+        name: "gone",
+        action: "delete",
+        currentOwner: "shop",
+      },
+    ]);
+  });
+
+  test("leaves the confirmations out of the plan an apply prints, since it asks for them next", () => {
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
+
+    printDeploymentPlans(
+      pendingConfirmations(
+        [plannedDeployment("my-workspace", workspaceTakeovers(), { kind: "workspace" })],
+        [missingOrderSubscriber],
+      ),
+      { dryRun: false },
+    );
+
+    expect(outSpy).not.toHaveBeenCalled();
+    const plain = plainRedacted(logSpy.mock.calls.flat().join("\n"));
+    expect(plain).not.toContain("Confirmation required on apply");
+    expect(plain).not.toContain('"old-site"');
   });
 });
 

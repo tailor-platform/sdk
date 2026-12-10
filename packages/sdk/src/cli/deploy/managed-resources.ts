@@ -301,14 +301,18 @@ function managedResourceName(resource: ManagedResource, item: ManagedResourceIte
 function deletesNeedingConfirmation(
   results: PlanResults,
   resourceType: ManagedResourceType,
+  replacementNote?: string,
 ): ImportantResourceDeletion[] {
   const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
-  return resource.changeSetOf(results).deletes.map((item) => {
+  const changeSet = resource.changeSetOf(results);
+  const label = MANAGED_RESOURCE_LABELS[resourceType];
+  return (replacementNote === undefined ? changeSet.deletes : changeSet.replaces).map((item) => {
     const parentName = resource.namespace?.of(item);
     return {
       resourceType,
-      resourceLabel: MANAGED_RESOURCE_LABELS[resourceType],
+      resourceLabel: replacementNote === undefined ? label : `${label} (${replacementNote})`,
       resourceName: managedResourceName(resource, item),
+      action: replacementNote === undefined ? "delete" : "replace",
       ...(resource.namespace &&
         parentName !== undefined && {
           parent: { resourceType: resource.namespace.owner, resourceName: parentName },
@@ -331,17 +335,13 @@ export function collectImportantResourceDeletions(
     ...deletesNeedingConfirmation(results, "staticwebsite"),
     ...deletesNeedingConfirmation(results, "aigateway"),
     ...deletesNeedingConfirmation(results, "auth.oauth2_client"),
-    ...results.auth.changeSet.oauth2Client.replaces.map((replace) => ({
-      resourceType: "auth.oauth2_client" as const,
-      resourceLabel: `${MANAGED_RESOURCE_LABELS["auth.oauth2_client"]} (client type change)`,
-      resourceName: replace.name,
-    })),
+    ...deletesNeedingConfirmation(results, "auth.oauth2_client", "client type change"),
     ...deletesNeedingConfirmation(results, "tailordb.replication"),
-    ...results.tailorDBReplication.changeSet.replication.replaces.map((replace) => ({
-      resourceType: "tailordb.replication" as const,
-      resourceLabel: `${MANAGED_RESOURCE_LABELS["tailordb.replication"]} (replaced, which rewrites all its tables)`,
-      resourceName: replace.name,
-    })),
+    ...deletesNeedingConfirmation(
+      results,
+      "tailordb.replication",
+      "replaced, which rewrites all its tables",
+    ),
     ...deletesNeedingConfirmation(results, "auth.connection"),
     ...deletesNeedingConfirmation(results, "secret.vault"),
     ...deletesNeedingConfirmation(results, "secret.secret"),

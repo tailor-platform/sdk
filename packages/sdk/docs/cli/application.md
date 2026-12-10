@@ -303,7 +303,7 @@ After printing the plan, `deploy` asks for confirmation before applying when the
 
 Declining cancels the deploy. When the plan includes none of these, `deploy` applies it without asking.
 
-`--yes` accepts these confirmations without asking. In a non-interactive environment or with `--json`, a deploy that needs one of them fails unless `--yes` is passed. `--dry-run` prints them to stderr without asking. Its `--json` output holds only some of them in `warnings`, `conflicts`, and `takeovers`: a deletion or replacement from this list appears only in `changes` unless `takeovers` lists it, and a migration checkpoint reset appears in `changes` as an `update` labeled `migrationCheckpoint`.
+`--yes` accepts these confirmations without asking. In a non-interactive environment or with `--json`, a deploy that needs one of them fails unless `--yes` is passed. `--dry-run` asks nothing: its plan lists them under `Confirmation required on apply:`, below the changes of the config that needs them (missing dependent applications follow the last config's plan), and its `--json` output lists them in `confirmations`. When neither lists anything, applying the plan asks nothing.
 
 When [`env`](../configuration.md#environment-variables) references the URL of a static website that the same deploy creates, `deploy` first applies static websites and the other resources that cannot reference that URL, then plans the rest again with the real URL and prints that plan as well. It asks again only about what the new plan adds; declining at that point leaves the resources applied first in place.
 
@@ -339,6 +339,21 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   ],
   "conflicts": [
     { "resourceType": "tailordb.service", "name": "tailordb", "currentOwner": "other-app" }
+  ],
+  "confirmations": [
+    { "type": "unmanaged", "resourceType": "staticwebsite", "name": "legacy-site" },
+    {
+      "type": "ownerConflict",
+      "resourceType": "tailordb.service",
+      "name": "tailordb",
+      "currentOwner": "other-app"
+    },
+    {
+      "type": "delete",
+      "resourceType": "tailordb.type",
+      "name": "Invoice",
+      "namespace": "tailordb"
+    }
   ]
 }
 ```
@@ -350,7 +365,14 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   - A `missingDependentApp` entry names the missing application's `appId`, the `reason` it depends on this deploy, and the resource whose event publishing turns off when applying without it (`resourceType` and `name`, plus `namespace` for a TailorDB table or resolver). An entry about a workflow's jobs rather than the workflow itself has `scope: "jobs"`.
 - `conflicts` — resources owned by another application that conflict with the current config. Require confirmation in apply mode; apply is cancelled if declined.
 - `takeovers` — present only for a [workspace config](../workspace.md#first-deploy-after-defineconfig) (Beta) that finds resources `defineConfig()` configs deployed: each entry has `resourceType`, `name`, `action` (`"update"` for a resource the workspace config takes over, `"delete"` for one it deletes), and, when known, `currentOwner`, the application that deployed it. Require confirmation in apply mode.
-- `resourceType` in `warnings` and `conflicts` is a stable identifier of the resource kind, such as `executor`, `tailordb.service`, or `secret.secret`. The human-readable plan shows a display name instead.
+- `confirmations` — everything applying this plan asks to confirm (see Confirmation above); empty when it asks nothing. Each entry has `type`, `resourceType`, and `name`:
+  - `migrationCheckpointReset` (Beta) — `name` is the TailorDB namespace whose migration checkpoint is reset from migration `from` to `to`.
+  - `missingDependentApp` — the same fields as its entry in `warnings`.
+  - `ownerConflict` — the same fields as its entry in `conflicts`.
+  - `unmanaged` — the same fields as its entry in `warnings`.
+  - `takeover` — the same fields as its entry in `takeovers`.
+  - `delete` and `replace` — a deletion, or a deletion followed by a create, from the Confirmation list, plus `namespace` for a resource inside one, such as a TailorDB table. A resource that a `takeover` entry deletes is not listed again, but each such resource inside it is, as a `delete` entry.
+- `resourceType` in `warnings`, `conflicts`, and `confirmations` is a stable identifier of the resource kind, such as `executor`, `tailordb.service`, or `secret.secret`. The human-readable plan shows a display name instead.
 
 **Apply** (`--json`): writes a JSON object to stdout:
 
