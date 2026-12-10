@@ -1,5 +1,11 @@
 # @tailor-platform/eslint-plugin-sdk
 
+## 0.7.0
+
+### Minor Changes
+
+- [#3550](https://github.com/tailor-platform/sdk/pull/3550) [`cdcc277`](https://github.com/tailor-platform/sdk/commit/cdcc2776d2b6f7495e562fe9ab81c1cd676786cf) Thanks [@toiroakr](https://github.com/toiroakr)! - Extend the SDK's recommended lint rules directly in `oxlint.config.ts` using the exported `recommended` config.
+
 ## 0.6.1
 
 ### Patch Changes

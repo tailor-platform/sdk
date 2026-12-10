@@ -1,5 +1,13 @@
 # @tailor-platform/sdk-plugin-seed
 
+## 0.12.3
+
+### Patch Changes
+
+- [#3543](https://github.com/tailor-platform/sdk/pull/3543) [`16a8d7f`](https://github.com/tailor-platform/sdk/commit/16a8d7fc12aa6d1516564e77b48bdb819a45e71c) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: CLI commands read whether JSON output is on from one place. No user-facing behavior change.
+- Updated dependencies [[`e816489`](https://github.com/tailor-platform/sdk/commit/e816489559169b6996eca0d39ec256d217685915), [`4b1e0cf`](https://github.com/tailor-platform/sdk/commit/4b1e0cf846981c01e05e6b80cc6939fb39375d9f), [`88e4584`](https://github.com/tailor-platform/sdk/commit/88e45845f648f61a3072b50ee60fcdd4cd43649e), [`468237e`](https://github.com/tailor-platform/sdk/commit/468237ed8ea135f970f22eef18850ab78fdaade5), [`a254130`](https://github.com/tailor-platform/sdk/commit/a2541309dae77328330309a5a678c9bc82fa4be1), [`a315fda`](https://github.com/tailor-platform/sdk/commit/a315fdad4ea55faef74ad179a153e31024e9043e), [`35fff32`](https://github.com/tailor-platform/sdk/commit/35fff329b851eda5f6216948ab032b375dc843bc), [`060fa61`](https://github.com/tailor-platform/sdk/commit/060fa61d44943be104c7f109a0aa5176db01c315), [`16a8d7f`](https://github.com/tailor-platform/sdk/commit/16a8d7fc12aa6d1516564e77b48bdb819a45e71c), [`16a8d7f`](https://github.com/tailor-platform/sdk/commit/16a8d7fc12aa6d1516564e77b48bdb819a45e71c), [`fd356ba`](https://github.com/tailor-platform/sdk/commit/fd356ba0d32278af751534e1f461465b744f46bf), [`8c27f17`](https://github.com/tailor-platform/sdk/commit/8c27f170125beb3197ec0171b00bc17f4e3cb52e), [`0d0dd06`](https://github.com/tailor-platform/sdk/commit/0d0dd0600f90feb4de20362001e4a14390833547), [`7afa876`](https://github.com/tailor-platform/sdk/commit/7afa876723066b2430c002bc9fa4b65795b73fd5), [`c6f2feb`](https://github.com/tailor-platform/sdk/commit/c6f2febee301c0b4967290522893f962256f1656), [`299f586`](https://github.com/tailor-platform/sdk/commit/299f586868e7853220851e8048872d28f027ba29), [`064f423`](https://github.com/tailor-platform/sdk/commit/064f4230f3a6dff96594fd927fcb4cf00a28ae3d), [`3b02167`](https://github.com/tailor-platform/sdk/commit/3b02167e0627b4640926512090f1e9b212a29205), [`4acfe77`](https://github.com/tailor-platform/sdk/commit/4acfe77a5e58c076cef7ebd1edb98872d6b098b3)]:
+  - @tailor-platform/sdk@2.55.0
+
 ## 0.12.2
 
 ### Patch Changes
