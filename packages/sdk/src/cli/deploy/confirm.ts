@@ -343,6 +343,8 @@ export interface ImportantResourceDeletion {
   resourceType: ManagedResourceType;
   resourceLabel: string;
   resourceName: string;
+  /** `replace` for a resource deleted and created again. */
+  action: "delete" | "replace";
   /** The service namespace the resource is in, when it is in one. */
   parent?: { resourceType: ManagedResourceType; resourceName: string } | undefined;
 }
