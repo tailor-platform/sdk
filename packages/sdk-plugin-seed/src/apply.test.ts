@@ -1431,6 +1431,48 @@ describe("seedApplyCommand with seedPlugin directory options and defaults", () =
     ]);
   });
 
+  test("seeds a parent row before the child that references it when they come from different directories", async () => {
+    await configure({
+      directoryOptions: { master: { upsert: true } },
+      namespaces: [
+        {
+          namespace: "tailordb",
+          types: ["Category"],
+          dependencies: { Category: [] },
+          selfRefTypes: ["Category"],
+          selfRefFields: { Category: ["parentId"] },
+          requiredFields: { Category: [] },
+        },
+      ],
+    });
+    jsonl.loadSeedData.mockImplementation((dirs: string[]) => ({
+      Category: dirs.flatMap((dir): { id: string; parentId: string | null }[] => {
+        if (dir.endsWith("/master")) return [{ id: "child", parentId: "parent" }];
+        if (dir.endsWith("/local")) return [{ id: "parent", parentId: null }];
+        return [];
+      }),
+    }));
+    sdk.chunkSeedData.mockImplementation(
+      ({ data, order }: { data: Record<string, unknown[]>; order: string[] }) => [
+        { index: 0, data, order },
+      ],
+    );
+
+    await runApply(["--skip-idp", "--dataset", "master", "--dataset", "local", "--no-base"]);
+
+    const seeded = workflow.runScript.mock.calls
+      .map(
+        ([call]) =>
+          call as { name: string; arg: { data: Record<string, unknown[]>; upsert: boolean } },
+      )
+      .filter(({ name }) => name === "tailor-seed-tailordb--tailordb")
+      .map(({ arg }) => [arg.data.Category, arg.upsert]);
+    expect(seeded).toEqual([
+      [[{ id: "parent", parentId: null }], false],
+      [[{ id: "child", parentId: "parent" }], true],
+    ]);
+  });
+
   test("seeds directories with the same upsert setting together", async () => {
     await configure({ defaults: { upsert: true } });
 

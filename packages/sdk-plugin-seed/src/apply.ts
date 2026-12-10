@@ -180,16 +180,6 @@ function buildNamespaceSeedPlan(params: NamespaceSeedPlanParams): NamespaceSeedP
     const data = Object.fromEntries(
       sortedTypes.map((type) => [type, entityData[entityNames[type] ?? type] ?? []]),
     );
-    // Sort each self-referencing table's full record set before chunkSeedData
-    // splits it by byte size, so a table split across script executions still
-    // has its parents in the same or an earlier chunk than their children.
-    for (const type of nsConfig.selfRefTypes) {
-      const fields = selfRefFields[type];
-      const records = data[type];
-      if (records && fields && fields.length > 0) {
-        data[type] = sortBySelfReference(records, fields, selfRefKeys[type]);
-      }
-    }
     return { upsert, data };
   });
   return {
@@ -218,14 +208,26 @@ interface SeedStep {
 function seedSteps(plan: NamespaceSeedPlan): SeedStep[] {
   const steps: SeedStep[] = [];
   for (const type of plan.sortedTypes) {
-    for (const { upsert, data } of plan.runs) {
-      const rows = data[type];
-      if (!rows || rows.length === 0) continue;
+    // A self-referencing table is sorted across every run before chunkSeedData splits it by
+    // byte size, so a parent is applied before its children whichever directory each is in.
+    const upsertOf = new Map<object, boolean>();
+    let records = plan.runs.flatMap(({ upsert, data }) =>
+      (data[type] ?? []).map((row) => {
+        upsertOf.set(row, upsert);
+        return row;
+      }),
+    );
+    const fields = plan.selfRefFields[type];
+    if (plan.selfRefTypes.includes(type) && fields && fields.length > 0) {
+      records = sortBySelfReference(records, fields, plan.selfRefKeys[type]);
+    }
+    for (const row of records) {
+      const upsert = upsertOf.get(row) ?? false;
       const last = steps.at(-1);
       if (last?.upsert === upsert) {
-        last.data[type] = [...(last.data[type] ?? []), ...rows];
+        (last.data[type] ??= []).push(row);
       } else {
-        steps.push({ upsert, data: { [type]: rows } });
+        steps.push({ upsert, data: { [type]: [row] } });
       }
     }
   }
