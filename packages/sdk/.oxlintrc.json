@@ -69,7 +69,10 @@
     "typescript/require-array-sort-compare": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/unbound-method": "off",
-    "typescript/no-unnecessary-condition": "error",
+    "typescript/no-unnecessary-condition": [
+      "error",
+      { "allowConstantLoopConditions": "only-allowed-literals" }
+    ],
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-non-null-assertion": "error",
     "jsdoc/check-access": "warn",

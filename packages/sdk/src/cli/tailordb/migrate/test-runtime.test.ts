@@ -34,16 +34,13 @@ import type { RemoteSchemaVerificationResult } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
 
-vi.mock("./config", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./config")>();
+vi.mock(import("./config"), async (importOriginal) => {
+  const original = await importOriginal();
   return { ...original, getNamespacesWithMigrations: vi.fn() };
 });
 
-vi.mock("#/cli/tailordb/migrate/schema-checks", async (importOriginal) => {
-  const original =
-    // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-    await importOriginal<typeof import("#/cli/tailordb/migrate/schema-checks")>();
+vi.mock(import("#/cli/tailordb/migrate/schema-checks"), async (importOriginal) => {
+  const original = await importOriginal();
   return { ...original, verifyRemoteSchema: vi.fn() };
 });
 

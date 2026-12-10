@@ -27,22 +27,20 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
 
 const mockLoadSecretsState = vi.fn();
 
-vi.mock("./secrets-state", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const actual = await importOriginal<typeof import("./secrets-state")>();
+vi.mock(import("./secrets-state"), async (importOriginal) => {
+  const actual = await importOriginal();
   return {
     ...actual,
     loadSecretsState: (...args: unknown[]) => mockLoadSecretsState(...args),
     saveSecretsState: (...args: unknown[]) => mockSaveSecretsState(...args),
-    withSecretsStateLock: (_scope: unknown, fn: () => Promise<unknown>) => fn(),
+    withSecretsStateLock: (_scope, fn) => fn(),
     // Deterministic hash so tests can pin the "unchanged" secret state.
     hashValue: () => "fixed-hash",
   };
 });
 
-vi.mock("#/cli/platform/client", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const actual = await importOriginal<typeof import("#/cli/platform/client")>();
+vi.mock(import("#/cli/platform/client"), async (importOriginal) => {
+  const actual = await importOriginal();
   return {
     ...actual,
     fetchAll: async <T>(fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>) => {

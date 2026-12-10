@@ -1,7 +1,6 @@
-// eslint-disable-next-line no-restricted-imports -- test fixture runs as standalone config, needs node:path
-import * as path from "node:path";
 import * as url from "node:url";
 import { defineConfig } from "@tailor-platform/sdk";
+import * as path from "pathe";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 

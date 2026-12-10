@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -7,7 +8,6 @@ import {
   FunctionLogSource,
 } from "@tailor-platform/tailor-proto/function_resource_pb";
 import { describe, expect, test } from "vitest";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import {
   formatFunctionLogEntry,
   formatFunctionLogLines,
@@ -103,7 +103,7 @@ describe("formatFunctionLogLines", () => {
   test("renders a single-line structured entry", () => {
     const lines = formatFunctionLogLines([entry]);
 
-    expect(lines.map(stripAnsi)).toEqual(["N/A [INFO] structured"]);
+    expect(lines.map(stripVTControlCharacters)).toEqual(["N/A [INFO] structured"]);
   });
 
   test("renders physical lines while preserving message whitespace and Platform marks", () => {
@@ -113,7 +113,7 @@ describe("formatFunctionLogLines", () => {
       entry,
     ]);
 
-    expect(lines.map(stripAnsi)).toEqual([
+    expect(lines.map(stripVTControlCharacters)).toEqual([
       "N/A [INFO] Error: boom",
       "",
       "    at main (main.ts:1:1)",
@@ -154,7 +154,7 @@ describe("formatFunctionLogEntry", () => {
       source: "USER",
     });
 
-    expect(stripAnsi(line)).toBe("2026-09-05T01:02:03.456Z [ERROR] boom");
+    expect(stripVTControlCharacters(line)).toBe("2026-09-05T01:02:03.456Z [ERROR] boom");
   });
 
   test("renders N/A when the timestamp is unknown", () => {
@@ -165,7 +165,7 @@ describe("formatFunctionLogEntry", () => {
       source: "USER",
     });
 
-    expect(stripAnsi(line)).toBe("N/A [LOG] boom");
+    expect(stripVTControlCharacters(line)).toBe("N/A [LOG] boom");
   });
 
   test("marks every line of a multi-line message the Platform wrote", () => {
@@ -176,7 +176,7 @@ describe("formatFunctionLogEntry", () => {
       source: "PLATFORM",
     });
 
-    expect(stripAnsi(line)).toBe(
+    expect(stripVTControlCharacters(line)).toBe(
       "N/A [WARNING] [PLATFORM] runs close to the limit\n[PLATFORM] move long work elsewhere",
     );
   });

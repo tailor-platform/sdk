@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
@@ -24,7 +25,6 @@ import {
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import {
   getExecutorWaitFailure,
   getExecutorWaitFailureMessage,
@@ -325,7 +325,7 @@ describe("downstream logs", () => {
 
     await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"]);
 
-    expect(stripAnsi(stderr.output)).toContain(
+    expect(stripVTControlCharacters(stderr.output)).toContain(
       "  Logs:\n    step 1\n    step 2\n    [PLATFORM] runs close to the limit\n    [PLATFORM] move long work elsewhere\n",
     );
   });
@@ -388,12 +388,12 @@ describe("downstream logs", () => {
       kind: { type: "jobFunction", name: "fetch" },
     });
     expect(result.workflowJobLogs?.[0]).not.toHaveProperty("jobName");
-    expect(stripAnsi(stderr.output)).toContain("  Job: fetch (job-execution-1)\n");
+    expect(stripVTControlCharacters(stderr.output)).toContain("  Job: fetch (job-execution-1)\n");
     expect(result.workflowJobLogs?.[0]?.logEntries).toMatchObject([
       { source: "USER" },
       { source: "PLATFORM" },
     ]);
-    expect(stripAnsi(stderr.output)).toContain(
+    expect(stripVTControlCharacters(stderr.output)).toContain(
       "    Logs:\n      step 1\n      step 2\n      [PLATFORM] runs close to the limit\n      [PLATFORM] move long work elsewhere\n",
     );
   });
@@ -423,6 +423,6 @@ describe("downstream logs", () => {
 
     await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"]);
 
-    expect(stripAnsi(stderr.output)).toContain("  Job: job-execution-9\n");
+    expect(stripVTControlCharacters(stderr.output)).toContain("  Job: job-execution-9\n");
   });
 });

@@ -7,11 +7,10 @@ import {
   tailorDBNamespaceHookOf,
 } from "#/plugin/guards";
 import { assertDefined } from "#/utils/assert";
-// eslint-disable-next-line local/import-boundaries -- no pure type module holds the permission types
 import type {
   TailorTypePermission,
   TailorTypeGqlPermission,
-} from "#/configure/services/tailordb/permission";
+} from "#/configure/services/tailordb/permission.types";
 import type {
   TailorAnyDBField,
   TypeHook,

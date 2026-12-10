@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -8,7 +9,6 @@ import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { ttyStreams } from "#/cli/test-helpers/tty-streams";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -880,7 +880,7 @@ describe("query", () => {
 
     await runCliCommand(queryCommand, ["--engine", "sql"]);
 
-    const output = stripAnsi(stderr.output);
+    const output = stripVTControlCharacters(stderr.output);
     expect(output).toMatch(/\[unavailable\] no route\n {2}Suggestion: Check network connectivity/);
     expect(output).toContain("no suggestion");
     expect(output).toMatch(

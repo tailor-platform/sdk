@@ -555,8 +555,6 @@ export async function runRepl(options: ReplOptions): Promise<void> {
   logger.info(`Entering ${options.engine.toUpperCase()} REPL mode.`);
   logger.info("Type \\help for usage, \\q to quit.");
 
-  // loop exits when the user types the quit command
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
     const [value, error] = await prompt(`${options.engine}> `);
 

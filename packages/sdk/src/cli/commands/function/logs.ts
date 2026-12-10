@@ -268,7 +268,6 @@ async function followFunctionExecution(
     await setTimeout(Math.min(interval, remaining));
   };
 
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
     const budget = remainingMs();
     if (budget !== undefined && budget <= 0) throw timeoutError();

@@ -26,6 +26,9 @@ import {
   snapshotAt,
   snapshotTable,
   type SnapshotTablesByVersion,
+  tableAdded,
+  tableRemoved,
+  tableSettingsModified,
   tailordbTypeWrites,
   typeDeletion,
   typeEntry,
@@ -33,6 +36,7 @@ import {
 import { applyTailorDB, type MaintenanceModeRelease } from "./index";
 import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { OperatorClient } from "#/cli/platform/client";
+import type { FieldAddedChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 
@@ -213,13 +217,11 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       creates: ["Order"],
       subscribedTables: ["Order"],
     });
-    snapshotState.tablesByVersion = {
-      0: {},
-      1: { Order: snapshotTable("Order", { status: { type: "string", required: true } }) },
-    };
+    const order = snapshotTable("Order", { status: { type: "string", required: true } });
+    snapshotState.tablesByVersion = { 0: {}, 1: { Order: order } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([
-        { kind: "table_added", tableName: "Order" },
+        tableAdded(order),
         // A required field forces a pre-phase relaxation and a post-phase
         // re-send, so the table is written more than once per migration.
         {
@@ -228,8 +230,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           fieldName: "status",
           after: { type: "string", required: true },
         },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ] as any),
+      ]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -257,23 +258,27 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       creates: ["Invoice"],
       subscribedTables: ["Invoice"],
     });
-    snapshotState.tablesByVersion = {
-      0: { Bill: snapshotTable("Bill", { status: { type: "string", required: true } }) },
-      1: { Invoice: snapshotTable("Invoice", { status: { type: "string", required: true } }) },
-    };
+    const bill = snapshotTable("Bill", { status: { type: "string", required: true } });
+    const invoice = snapshotTable("Invoice", { status: { type: "string", required: true } });
+    snapshotState.tablesByVersion = { 0: { Bill: bill }, 1: { Invoice: invoice } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([
         // The change names the table it becomes, so that is the one to restore;
         // the old name is dropped and must not be written back.
-        { kind: "table_renamed", tableName: "Invoice", previousTableName: "Bill" },
+        {
+          kind: "table_renamed",
+          tableName: "Invoice",
+          previousTableName: "Bill",
+          before: bill,
+          after: invoice,
+        },
         {
           kind: "field_added",
           tableName: "Invoice",
           fieldName: "status",
           after: { type: "string", required: true },
         },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ] as any),
+      ]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -321,10 +326,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     );
     snapshotState.tablesByVersion = { 0: { Order: before }, 1: { Order: after } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { kind: "table_settings_modified", tableName: "Order" } as any,
-      ]),
+      mkPendingMigration([tableSettingsModified(before, after)]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -351,10 +353,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const after = snapshotTable("Order", { status: { type: "string", required: true } });
     snapshotState.tablesByVersion = { 0: { Order: before }, 1: { Order: after } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { kind: "table_settings_modified", tableName: "Order" } as any,
-      ]),
+      mkPendingMigration([tableSettingsModified(before, after)]),
     ]);
     vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(new Error("script failed"));
 
@@ -383,13 +382,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     };
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([], { number: 1 }),
-      mkPendingMigration(
-        [
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          { kind: "table_added", tableName: "Future" } as any,
-        ],
-        { number: 2 },
-      ),
+      mkPendingMigration([tableAdded(future)], { number: 2 }),
     ]);
     const order: string[] = [];
     vi.mocked(migrationModule.executeMigrations).mockImplementation(async () => {
@@ -453,15 +446,14 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     snapshotState.tablesByVersion = { 0: { Order: declaring }, 1: { Order: declaring } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([
-        { kind: "table_added", tableName: "Order" },
+        tableAdded(declaring),
         {
           kind: "field_added",
           tableName: "Order",
           fieldName: "status",
           after: { type: "string", required: true },
         },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ] as any),
+      ]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -480,7 +472,6 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const table = snapshotTable("Order", { status: { type: "string", required: true } });
     snapshotState.tablesByVersion = { 0: { Order: table }, 1: { Order: table } };
     // A data-only migration carries an empty diff, so nothing names Order.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     planResult.context.pendingMigrations = checkpoint.mockPending([mkPendingMigration([])]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -591,8 +582,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const table = snapshotTable("Order", { status: { type: "string", required: true } });
     snapshotState.tablesByVersion = { 0: { Order: table }, 1: { Order: table } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_settings_modified", tableName: "Order" } as any], {
+      mkPendingMigration([tableSettingsModified(table)], {
         hasScript: true,
       }),
     ]);
@@ -629,10 +619,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       1: { Keep: keep },
     };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { kind: "table_removed", tableName: "Retired" } as any,
-      ]),
+      mkPendingMigration([tableRemoved(retired)]),
     ]);
     vi.mocked(migrationModule.updateMigrationLabel).mockRejectedValueOnce(
       new Error("checkpoint update failed"),
@@ -680,10 +667,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     snapshotState.tablesByVersion = { 0: { Retired: retired }, 1: {} };
     planResult.changeSet.type.deletes.push(typeDeletion("Retired"));
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { kind: "table_removed", tableName: "Retired" } as any,
-      ]),
+      mkPendingMigration([tableRemoved(retired)]),
     ]);
     vi.mocked(migrationModule.updateMigrationLabel).mockRejectedValueOnce(
       new Error("checkpoint update failed"),
@@ -869,10 +853,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     snapshotState.tablesByVersion = { 0: { Retired: retired }, 1: {} };
     planResult.changeSet.type.deletes.push(typeDeletion("Retired"));
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { kind: "table_removed", tableName: "Retired" } as any,
-      ]),
+      mkPendingMigration([tableRemoved(retired)]),
     ]);
     vi.mocked(client.deleteTailorDBType).mockRejectedValueOnce(new Error("cleanup failed"));
     planResult.context.migrationRecoveryProfile = "staging";
@@ -901,10 +882,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     snapshotState.tablesByVersion = { 0: { Retired: retired }, 1: {} };
     planResult.changeSet.type.deletes.push(typeDeletion("Retired"));
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { kind: "table_removed", tableName: "Retired" } as any,
-      ]),
+      mkPendingMigration([tableRemoved(retired)]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -970,8 +948,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           fieldName: "requiredLater",
           after: { type: "string", required: true },
         },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ] as any),
+      ]),
     ]);
     vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(new Error("script failed"));
 
@@ -1034,8 +1011,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           fieldName: "requiredLater",
           after: { type: "string", required: true },
         },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ] as any),
+      ]),
     ]);
     vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(new Error("script failed"));
 
@@ -1080,8 +1056,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           tableName: "Order",
           fieldName: "requiredLater",
           after: { type: "string", required: true },
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any,
+        },
       ]),
     ]);
     vi.mocked(migrationModule.executeMigrations).mockRejectedValueOnce(new Error("script failed"));
@@ -1116,14 +1091,12 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       },
       2: { Order: final },
     };
-    const added = (fieldName: "first" | "second") =>
-      ({
-        kind: "field_added",
-        tableName: "Order",
-        fieldName,
-        after: { type: "string", required: true },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      }) as any;
+    const added = (fieldName: "first" | "second"): FieldAddedChange => ({
+      kind: "field_added",
+      tableName: "Order",
+      fieldName,
+      after: { type: "string", required: true },
+    });
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([added("first")], { number: 1 }),
       mkPendingMigration([added("second")], { number: 2 }),
@@ -1148,20 +1121,13 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const client = createMockClient({ existingTableNames: [] });
     const planResult = createMockPlanResult({ creates: ["Current"] });
     const current = snapshotTable("Current", { value: { type: "string", required: true } });
+    const historical = snapshotTable("Historical", { value: { type: "string", required: true } });
     snapshotState.tablesByVersion = {
-      0: {
-        Current: current,
-        Historical: snapshotTable("Historical", {
-          value: { type: "string", required: true },
-        }),
-      },
+      0: { Current: current, Historical: historical },
       1: { Current: current },
     };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { kind: "table_removed", tableName: "Historical" } as any,
-      ]),
+      mkPendingMigration([tableRemoved(historical)]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -1275,13 +1241,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       2: { Order: committed },
     };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration(
-        [
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          { kind: "table_settings_modified", tableName: "Order" } as any,
-        ],
-        { number: 1 },
-      ),
+      mkPendingMigration([tableSettingsModified(initial, committed)], { number: 1 }),
       mkPendingMigration([], { number: 2 }),
     ]);
     vi.mocked(migrationModule.executeMigrations)
@@ -1308,20 +1268,8 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const order = snapshotTable("Order", { status: { type: "string", required: true } });
     snapshotState.tablesByVersion = { 0: { Order: order }, 1: {}, 2: { Order: order } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration(
-        [
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          { kind: "table_removed", tableName: "Order" } as any,
-        ],
-        { number: 1 },
-      ),
-      mkPendingMigration(
-        [
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          { kind: "table_added", tableName: "Order" } as any,
-        ],
-        { number: 2 },
-      ),
+      mkPendingMigration([tableRemoved(order)], { number: 1 }),
+      mkPendingMigration([tableAdded(order)], { number: 2 }),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -1341,13 +1289,11 @@ describe("migration flow: namespace restrictions while migrations run", () => {
   test("leaves publishing off for a table nothing subscribes to", async () => {
     const client = createMockClient();
     const planResult = createMockPlanResult({ creates: ["Order"] });
-    snapshotState.tablesByVersion = {
-      0: {},
-      1: { Order: snapshotTable("Order", { status: { type: "string", required: true } }) },
-    };
+    const order = snapshotTable("Order", { status: { type: "string", required: true } });
+    snapshotState.tablesByVersion = { 0: {}, 1: { Order: order } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([
-        { kind: "table_added", tableName: "Order" },
+        tableAdded(order),
         // A required field forces a pre-phase relaxation and a post-phase
         // re-send, so the table is written more than once per migration.
         {
@@ -1356,8 +1302,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           fieldName: "status",
           after: { type: "string", required: true },
         },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ] as any),
+      ]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -1376,15 +1321,14 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       snapshotState.tablesByVersion = { 0: {}, 1: { Order: orderTable() } };
       return checkpoint.mockPending([
         mkPendingMigration([
-          { kind: "table_added", tableName: "Order" },
+          tableAdded(orderTable()),
           {
             kind: "field_added",
             tableName: "Order",
             fieldName: "status",
             after: { type: "string", required: true },
           },
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ] as any),
+        ]),
       ]);
     }
 
@@ -1850,8 +1794,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       });
       snapshotState.tablesByVersion = { 0: { Order: orderTable() }, 1: { Order: orderTable() } };
       planResult.context.pendingMigrations = checkpoint.mockPending([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        mkPendingMigration([{ kind: "table_settings_modified", tableName: "Order" } as any]),
+        mkPendingMigration([tableSettingsModified(orderTable())]),
       ]);
       vi.mocked(migrationModule.updateMigrationLabel).mockRejectedValueOnce(
         new Error("checkpoint update failed"),

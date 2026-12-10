@@ -5,7 +5,6 @@ import type {
   ImportDeclaration,
   VariableDeclaration,
   CallExpression,
-  StaticMemberExpression,
 } from "@oxc-project/types";
 
 /**
@@ -41,16 +40,9 @@ export function collectSdkBindings(program: Program, functionName: string): Set<
           }
           // import sdk from "@tailor-platform/sdk" → sdk.createWorkflowJob
           // import * as sdk from "@tailor-platform/sdk" → sdk.createWorkflowJob
-          // callee may be a ComputedMemberExpression at runtime
-          // oxlint-disable typescript/no-unnecessary-condition
-          else if (
-            specifier.type === "ImportDefaultSpecifier" ||
-            specifier.type === "ImportNamespaceSpecifier"
-            // oxlint-enable typescript/no-unnecessary-condition
-          ) {
-            const spec = specifier;
+          else {
             // Store namespace/default with special prefix to track member access
-            bindings.add(`__namespace__:${spec.local.name}`);
+            bindings.add(`__namespace__:${specifier.local.name}`);
           }
         }
       }
@@ -125,20 +117,14 @@ export function isSdkFunctionCall(
 
   // Member access: sdk.createWorkflowJob(...)
   // Note: oxc uses MemberExpression with computed: false for static member access
-  if (callee.type === "MemberExpression") {
-    const memberExpr = callee as unknown as StaticMemberExpression;
-    // callee may be a ComputedMemberExpression at runtime
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!memberExpr.computed) {
-      const object = memberExpr.object;
-      const property = memberExpr.property;
-      if (
-        object.type === "Identifier" &&
-        bindings.has(`__namespace__:${object.name}`) &&
-        property.name === functionName
-      ) {
-        return true;
-      }
+  if (callee.type === "MemberExpression" && !callee.computed) {
+    const { object, property } = callee;
+    if (
+      object.type === "Identifier" &&
+      bindings.has(`__namespace__:${object.name}`) &&
+      property.name === functionName
+    ) {
+      return true;
     }
   }
 

@@ -20,9 +20,8 @@ vi.mock(import("#/cli/process/package-json"), () => ({
 }));
 
 // Mock createChangeSet to suppress output in tests
-vi.mock("./change-set", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./change-set")>();
+vi.mock(import("./change-set"), async (importOriginal) => {
+  const original = await importOriginal();
   return {
     ...original,
     createChangeSet: (title: string) => ({

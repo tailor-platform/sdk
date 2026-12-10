@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { watch } from "chokidar";
 import * as path from "pathe";
@@ -11,7 +12,6 @@ import { executeScriptReportingStart } from "#/cli/function/script-executor";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { assertDefined } from "#/utils/assert";
 import { bundleForRun } from "./bundle";
@@ -113,7 +113,10 @@ describe("startFunctionRunWatch", () => {
   }
 
   function argFileFrom(stderr: string): string {
-    return assertDefined(/Edit (\S+) to change/.exec(stripAnsi(stderr))?.[1], "no arg file path");
+    return assertDefined(
+      /Edit (\S+) to change/.exec(stripVTControlCharacters(stderr))?.[1],
+      "no arg file path",
+    );
   }
 
   test("prints a Ready line naming a temporary argument file seeded with --arg, then runs with it", async () => {
@@ -122,7 +125,7 @@ describe("startFunctionRunWatch", () => {
     await start({ initialArg: { a: 1 } });
 
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
-    expect(stripAnsi(stderr.output)).toMatch(/Ready! .*fn\.ts.*\(\^C to quit\)/);
+    expect(stripVTControlCharacters(stderr.output)).toMatch(/Ready! .*fn\.ts.*\(\^C to quit\)/);
     const argFile = argFileFrom(stderr.output);
     expect(JSON.parse(fs.readFileSync(argFile, "utf8"))).toEqual({ a: 1 });
     expect(executeScriptReportingStart).toHaveBeenCalledWith(
@@ -154,7 +157,7 @@ describe("startFunctionRunWatch", () => {
   test("marks each run with --> and <-- lines carrying its execution ID", async () => {
     using stderr = captureStderr();
     await start();
-    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("<--"));
+    await vi.waitFor(() => expect(stripVTControlCharacters(stderr.output)).toContain("<--"));
 
     vi.mocked(executeScriptReportingStart).mockImplementationOnce(async (options) => {
       options.onStart?.("exec-2");
@@ -162,8 +165,8 @@ describe("startFunctionRunWatch", () => {
     });
     watcher.emit("change", fnPath);
 
-    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("[FAILED]"));
-    const output = stripAnsi(stderr.output);
+    await vi.waitFor(() => expect(stripVTControlCharacters(stderr.output)).toContain("[FAILED]"));
+    const output = stripVTControlCharacters(stderr.output);
     expect(output).toMatch(new RegExp(`^${TIMESTAMP}   --> plain "fn" \\[exec-1\\]$`, "m"));
     expect(output).toMatch(
       new RegExp(`^${TIMESTAMP}  <--  \\[OK\\] plain "fn" \\[exec-1\\]$`, "m"),
@@ -199,8 +202,8 @@ describe("startFunctionRunWatch", () => {
 
     fs.writeFileSync(argFile, "{broken");
     watcher.emit("change", argFile);
-    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("[ERROR]"));
-    expect(stripAnsi(stderr.output)).toMatch(
+    await vi.waitFor(() => expect(stripVTControlCharacters(stderr.output)).toContain("[ERROR]"));
+    expect(stripVTControlCharacters(stderr.output)).toMatch(
       new RegExp(`^${TIMESTAMP} {12}\\[ERROR\\] Invalid JSON in .*arg\\.json`, "m"),
     );
     expect(executeScriptReportingStart).toHaveBeenCalledTimes(1);
@@ -229,14 +232,14 @@ describe("startFunctionRunWatch", () => {
 
     await start();
     await vi.waitFor(() =>
-      expect(stripAnsi(stderr.output)).toMatch(
+      expect(stripVTControlCharacters(stderr.output)).toMatch(
         new RegExp(`^${TIMESTAMP} {12}\\[ERROR\\] \\w+ boom$`, "m"),
       ),
     );
-    expect(stripAnsi(stderr.output)).not.toContain("Suggestion:");
+    expect(stripVTControlCharacters(stderr.output)).not.toContain("Suggestion:");
     watcher.emit("change", fnPath);
 
-    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("<--  [OK]"));
+    await vi.waitFor(() => expect(stripVTControlCharacters(stderr.output)).toContain("<--  [OK]"));
   });
 
   test.each([
@@ -257,11 +260,15 @@ describe("startFunctionRunWatch", () => {
 
       await start();
 
-      await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain(`[ERROR] ${message}\n`));
+      await vi.waitFor(() =>
+        expect(stripVTControlCharacters(stderr.output)).toContain(`[ERROR] ${message}\n`),
+      );
       expect(executeScriptReportingStart).not.toHaveBeenCalled();
       watcher.emit("change", fnPath);
 
-      await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("<--  [OK]"));
+      await vi.waitFor(() =>
+        expect(stripVTControlCharacters(stderr.output)).toContain("<--  [OK]"),
+      );
     },
   );
 
@@ -279,11 +286,11 @@ describe("startFunctionRunWatch", () => {
     await start();
 
     await vi.waitFor(() =>
-      expect(stripAnsi(stderr.output)).toContain(
+      expect(stripVTControlCharacters(stderr.output)).toContain(
         "Suggestion: Run `tailor workflow run <file> --job <name>` to select one.",
       ),
     );
-    const output = stripAnsi(stderr.output);
+    const output = stripVTControlCharacters(stderr.output);
     expect(output).toMatch(
       new RegExp(`^${TIMESTAMP} {12}\\[ERROR\\] Multiple workflow jobs found\\.$`, "m"),
     );
@@ -297,7 +304,7 @@ describe("startFunctionRunWatch", () => {
     await start();
 
     await vi.waitFor(() =>
-      expect(stripAnsi(stderr.output)).toMatch(/\[ERROR\] first\n {2}second$/m),
+      expect(stripVTControlCharacters(stderr.output)).toMatch(/\[ERROR\] first\n {2}second$/m),
     );
   });
 
@@ -310,11 +317,11 @@ describe("startFunctionRunWatch", () => {
     await start();
 
     await vi.waitFor(() =>
-      expect(stripAnsi(stderr.output)).toMatch(
+      expect(stripVTControlCharacters(stderr.output)).toMatch(
         /^ {2}Suggestion: Check the active token and profile with `tailor auth status`/m,
       ),
     );
-    expect(stripAnsi(stderr.output)).toMatch(
+    expect(stripVTControlCharacters(stderr.output)).toMatch(
       new RegExp(`^${TIMESTAMP} {12}\\[ERROR\\] \\[unauthenticated\\] invalid token$`, "m"),
     );
   });
@@ -337,7 +344,9 @@ describe("startFunctionRunWatch", () => {
 
     vi.mocked(bundleForRun).mockRejectedValueOnce(new Error("bundle boom"));
     watcher.emit("change", helper);
-    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("bundle boom"));
+    await vi.waitFor(() =>
+      expect(stripVTControlCharacters(stderr.output)).toContain("bundle boom"),
+    );
 
     watcher.emit("change", fnPath);
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(2));
@@ -389,7 +398,9 @@ describe("startFunctionRunWatch", () => {
     );
 
     await start();
-    await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("Invalid syntax"));
+    await vi.waitFor(() =>
+      expect(stripVTControlCharacters(stderr.output)).toContain("Invalid syntax"),
+    );
     watcher.emit(event, path.join(cwd, file));
 
     await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
@@ -408,7 +419,9 @@ describe("startFunctionRunWatch", () => {
       vi.mocked(detectFunctionType).mockRejectedValueOnce(new Error("detect boom"));
 
       await start();
-      await vi.waitFor(() => expect(stripAnsi(stderr.output)).toContain("detect boom"));
+      await vi.waitFor(() =>
+        expect(stripVTControlCharacters(stderr.output)).toContain("detect boom"),
+      );
       for (const event of events) watcher.emit(event, path.join(cwd, file));
       await settle();
 
@@ -530,8 +543,8 @@ describe("startFunctionRunWatch", () => {
       { ...record, executionId: "exec-1" },
       { ...record, executionId: "exec-2" },
     ]);
-    expect(stripAnsi(stderr.output)).not.toMatch(/-->|<--/);
-    expect(stripAnsi(stderr.output)).toContain("Ready!");
+    expect(stripVTControlCharacters(stderr.output)).not.toMatch(/-->|<--/);
+    expect(stripVTControlCharacters(stderr.output)).toContain("Ready!");
   });
 
   test("reports a failure as a JSON error envelope on stderr under --json", async () => {
@@ -547,7 +560,7 @@ describe("startFunctionRunWatch", () => {
     await vi.waitFor(() =>
       expect(stderr.output).toContain('{"error":{"code":"FUNCTION_TYPE_UNDETECTED"'),
     );
-    expect(stripAnsi(stderr.output)).not.toContain("[ERROR]");
+    expect(stripVTControlCharacters(stderr.output)).not.toContain("[ERROR]");
   });
 
   describe("onEvent", () => {
@@ -577,7 +590,7 @@ describe("startFunctionRunWatch", () => {
           executionId: "exec-1",
         },
       });
-      expect(stripAnsi(stderr.output)).not.toMatch(/Ready!|-->|<--/);
+      expect(stripVTControlCharacters(stderr.output)).not.toMatch(/Ready!|-->|<--/);
     });
 
     test("names the argument file in ready", async () => {
@@ -648,7 +661,7 @@ describe("startFunctionRunWatch", () => {
       await vi.waitFor(() => expect(types(events)).toContain("finished"));
 
       expect(types(events)).toEqual(["ready", "started", "finished"]);
-      expect(stripAnsi(stderr.output)).toContain("EMFILE: too many open files");
+      expect(stripVTControlCharacters(stderr.output)).toContain("EMFILE: too many open files");
     });
 
     test("holds back a change made while started paused and runs it once after resume", async () => {

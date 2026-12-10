@@ -9,10 +9,9 @@ import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-di
 import { errorToJson } from "#/cli/errors/error-json";
 import { logger } from "#/cli/ui/logger";
 import { warnTablesLeftRestricted } from "./migration-execution";
-import { applyTailorDB, captureMigrationFileState, preflightTailorDB } from "./index";
+import { applyTailorDB, preflightTailorDB } from "./index";
 import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { OperatorClient } from "#/cli/platform/client";
-import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
@@ -22,9 +21,8 @@ const remoteCheckpoint = vi.hoisted(() => ({
   historyId: null as string | null,
 }));
 
-vi.mock("../change-set", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("../change-set")>();
+vi.mock(import("../change-set"), async (importOriginal) => {
+  const original = await importOriginal();
   return {
     ...original,
     createChangeSet: (title: string) => ({
@@ -34,9 +32,8 @@ vi.mock("../change-set", async (importOriginal) => {
   };
 });
 
-vi.mock("./migration", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./migration")>();
+vi.mock(import("./migration"), async (importOriginal) => {
+  const original = await importOriginal();
   return {
     ...original,
     detectPendingMigrations: vi.fn(),
@@ -75,15 +72,14 @@ vi.mock("#/cli/tailordb/migrate/config", () => ({
 }));
 
 const snapshotFixtures = vi.hoisted(() => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const buildType = (name: string, pluralForm: string, fields: Record<string, any>): any => ({
-    name,
-    pluralForm,
-    fields,
-  });
+  const buildType = (
+    name: string,
+    pluralForm: string,
+    fields: Record<string, SnapshotFieldConfig>,
+  ): TailorDBSnapshotType => ({ name, pluralForm, fields });
 
   // Migration 1 adds a new table (StockReservation) and a `note` field on GoodsReceipt.
-  const typesByMigration: Record<number, unknown> = {
+  const typesByMigration: Record<number, Record<string, TailorDBSnapshotType>> = {
     0: {
       GoodsReceipt: buildType("GoodsReceipt", "goodsReceipts", {
         code: { type: "string", required: true },
@@ -120,19 +116,17 @@ const snapshotFixtures = vi.hoisted(() => {
         throw new Error(`No snapshot fixture configured for migration number: ${number}`);
       }
       return {
-        version: 1 as const,
+        version: 1,
         namespace: "test-ns",
         createdAt: new Date().toISOString(),
         tables,
-      };
+      } as NormalizedSchemaSnapshot;
     },
   };
 });
 
-vi.mock("#/cli/tailordb/migrate/snapshot", async (importOriginal) => {
-  const original =
-    // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-    await importOriginal<typeof import("#/cli/tailordb/migrate/snapshot")>();
+vi.mock(import("#/cli/tailordb/migrate/snapshot"), async (importOriginal) => {
+  const original = await importOriginal();
   return {
     ...original,
     assertValidMigrationFiles: vi.fn(),
@@ -145,17 +139,29 @@ import { requiredFieldNullValuesError } from "#/cli/commands/tailordb/migrate/te
 import { CLIError } from "#/cli/errors/errors";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { protoGqlPermission } from "#/cli/tailordb/migrate/snapshot-manifest";
-import { tailorDBPlanResultContext } from "../test-helpers/plan-results";
 import * as migrationModule from "./migration";
 import { MaintenanceTimeline, ScriptRunTimer } from "./migration-timing";
 import { assertSkippableSteps, removeMigrationWorkflowResources } from "./migration-workflow";
 import {
   createMockClient as createBaseMockClient,
+  createPlanResult,
+  gqlPermissionEntry,
+  mkPendingMigration,
   mockPendingMigrations,
+  type PlanResultOptions,
+  snapshotTable,
+  tableAdded,
+  typeEntry,
 } from "./test-helpers/migration-apply";
 import type { RemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
-import type { SnapshotGqlPermission } from "#/cli/tailordb/migrate/snapshot";
+import type {
+  NormalizedSchemaSnapshot,
+  SnapshotFieldConfig,
+  SnapshotGqlPermission,
+  TailorDBSnapshotType,
+} from "#/cli/tailordb/migrate/snapshot";
+import type { TailorDBPlanResult } from "./plan";
 
 const mockConfig = {
   path: "/test/tailor.config.ts",
@@ -190,87 +196,30 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     });
   }
 
-  interface ChangeSetGroupEntries {
-    creates?: unknown[];
-    updates?: unknown[];
-    deletes?: unknown[];
-  }
-
-  function changeSetGroup(title: string, entries: ChangeSetGroupEntries = {}) {
-    const creates = entries.creates ?? [];
-    const updates = entries.updates ?? [];
-    const deletes = entries.deletes ?? [];
-    return {
-      creates,
-      updates,
-      deletes,
-      unchanged: [],
-      title,
-      isEmpty: () => creates.length === 0 && updates.length === 0 && deletes.length === 0,
-      lines: () => [],
-    };
-  }
-
-  function buildPlanResult(
-    typeChanges: ChangeSetGroupEntries,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ): any {
+  function buildPlanResult(typeChanges: PlanResultOptions["type"]) {
     const mockService = {
       namespace: "test-ns",
       loadTypes: vi.fn().mockResolvedValue({}),
       types: {},
     } as unknown as TailorDBService;
 
-    return {
-      changeSet: {
-        service: changeSetGroup("TailorDB Services"),
-        type: changeSetGroup("TailorDB tables", typeChanges),
-        gqlPermission: changeSetGroup("TailorDB GQL Permissions"),
-      },
-      conflicts: [],
-      unmanaged: [],
-      resourceOwners: new Set<string>(),
-      context: tailorDBPlanResultContext({
-        workspaceId: "test-workspace",
-        application: {
-          name: "test-app",
-          tailorDBServices: [mockService],
-          authServices: [
-            {
-              config: { name: "auth", machineUsers: { migrator: {} } },
-            },
-          ],
-        } as unknown as Application,
-        config: mockConfig,
-        noSchemaCheck: true,
-        namespacesWithMigrations: [{ namespace: "test-ns", migrationsDir: "/test/migrations" }],
-        migrationFileState: captureMigrationFileState([
-          { namespace: "test-ns", migrationsDir: "/test/migrations" },
-        ]),
-      }),
-    };
+    return createPlanResult({
+      type: typeChanges,
+      application: { tailorDBServices: [mockService] },
+      context: { config: mockConfig },
+    });
   }
 
   function setPendingMigrations(migrations: PendingMigration[]) {
     return mockPendingMigrations(migrations, () => ({ ...remoteCheckpoint }));
   }
 
-  const stockReservation = {
-    name: "StockReservation",
-    request: {
-      workspaceId: "test-workspace",
-      namespaceName: "test-ns",
-      tailordbType: {
-        name: "StockReservation",
-        schema: {
-          fields: [
-            { name: "id", type: "uuid", required: true },
-            { name: "quantity", type: "integer", required: true },
-          ],
-        },
-      },
+  const stockReservation = typeEntry("StockReservation", {
+    fields: {
+      id: { type: "uuid", required: true },
+      quantity: { type: "integer", required: true },
     },
-  };
+  });
 
   function createMockPlanResult() {
     return buildPlanResult({ creates: [stockReservation] });
@@ -279,85 +228,26 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
   function createUpdatePlanResult() {
     return buildPlanResult({
       updates: [
-        {
-          name: "GoodsReceipt",
-          request: {
-            workspaceId: "test-workspace",
-            namespaceName: "test-ns",
-            tailordbType: {
-              name: "GoodsReceipt",
-              schema: {
-                fields: [
-                  { name: "id", type: "uuid", required: true },
-                  { name: "code", type: "string", required: true },
-                  { name: "note", type: "string", required: false },
-                ],
-              },
-            },
+        typeEntry("GoodsReceipt", {
+          fields: {
+            id: { type: "uuid", required: true },
+            code: { type: "string", required: true },
+            note: { type: "string", required: false },
           },
-        },
+        }),
       ],
     });
   }
 
-  function mkAddFieldMigration(
-    number: number,
-    tableName: string,
-    fieldName: string,
-  ): PendingMigration {
-    return {
-      number,
-      scriptPath: `/test/migrations/${String(number).padStart(4, "0")}/migrate.ts`,
-      diffPath: `/test/migrations/${String(number).padStart(4, "0")}/diff.json`,
-      hasScript: true,
-      scriptForm: { kind: "main" },
-      namespace: "test-ns",
-      migrationsDir: "/test/migrations",
-      diff: {
-        version: 1,
-        namespace: "test-ns",
-        createdAt: new Date().toISOString(),
-        changes: [
-          {
-            kind: "field_added",
-            tableName,
-            fieldName,
-            after: { type: "string", required: false },
-          },
-        ],
-        hasBreakingChanges: false,
-        breakingChanges: [],
-        requiresMigrationScript: true,
-      },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any;
+  function mkAddFieldMigration(number: number, tableName: string, fieldName: string) {
+    return mkPendingMigration(
+      [{ kind: "field_added", tableName, fieldName, after: { type: "string", required: false } }],
+      { number },
+    );
   }
 
-  function mkAddTypeMigration(number: number, tableName: string): PendingMigration {
-    return {
-      number,
-      scriptPath: `/test/migrations/${String(number).padStart(4, "0")}/migrate.ts`,
-      diffPath: `/test/migrations/${String(number).padStart(4, "0")}/diff.json`,
-      hasScript: true,
-      scriptForm: { kind: "main" },
-      namespace: "test-ns",
-      migrationsDir: "/test/migrations",
-      diff: {
-        version: 1,
-        namespace: "test-ns",
-        createdAt: new Date().toISOString(),
-        changes: [
-          {
-            kind: "table_added",
-            tableName,
-          },
-        ],
-        hasBreakingChanges: false,
-        breakingChanges: [],
-        requiresMigrationScript: true,
-      },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any;
+  function mkAddTypeMigration(number: number, tableName: string) {
+    return mkPendingMigration([tableAdded(snapshotTable(tableName, {}))], { number });
   }
 
   function mkFieldTypeMigration(number: number, tableNames: string[]): PendingMigration {
@@ -428,17 +318,9 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
 
   function createFieldTypePlanResult(tableNames: string[]) {
     return buildPlanResult({
-      updates: tableNames.map((tableName) => ({
-        name: tableName,
-        request: {
-          workspaceId: "test-workspace",
-          namespaceName: "test-ns",
-          tailordbType: {
-            name: tableName,
-            schema: { fields: { value: { type: "float", required: false } } },
-          },
-        },
-      })),
+      updates: tableNames.map((tableName) =>
+        typeEntry(tableName, { fields: { value: { type: "float", required: false } } }),
+      ),
     });
   }
 
@@ -448,10 +330,11 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       .map((call) => call[0].tailordbType?.schema?.fields?.value?.type);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function withRestorableGoodsReceipt(plan = createMockPlanResult()): any {
+  function withRestorableGoodsReceipt(plan = createMockPlanResult()) {
     const planResult = plan;
-    planResult.context.tailorDBInputs = [{ namespace: "test-ns", config: {}, types: {} }];
+    planResult.context.tailorDBInputs = [
+      { namespace: "test-ns", config: { files: [] }, types: {} },
+    ];
     return planResult;
   }
 
@@ -459,12 +342,11 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     return client.deleteTailorDBType.mock.calls.map((c) => c[0].tailordbTypeName);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function withInputs(planResult: any) {
+  function withInputs(planResult: TailorDBPlanResult) {
     planResult.context.tailorDBInputs = [
       {
         namespace: "test-ns",
-        config: {},
+        config: { files: [] },
         types: snapshotFixtures.reconstructSnapshotFromMigrations("/test/migrations", 1).tables,
       },
     ];
@@ -503,7 +385,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     try {
       await run();
     } finally {
-      snap.mockImplementation(snapshotFixtures.reconstructSnapshotFromMigrations as SnapImpl);
+      snap.mockImplementation(snapshotFixtures.reconstructSnapshotFromMigrations);
     }
   }
 
@@ -579,17 +461,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     const client = createMockClient();
     const planResult = createMockPlanResult();
     // The Pre-phase also created a GQL permission for the new table.
-    planResult.changeSet.gqlPermission.creates = [
-      {
-        name: "StockReservation",
-        request: {
-          workspaceId: "test-workspace",
-          namespaceName: "test-ns",
-          tableName: "StockReservation",
-          permission: {},
-        },
-      },
-    ];
+    planResult.changeSet.gqlPermission.creates.push(gqlPermissionEntry("StockReservation"));
 
     planResult.context.pendingMigrations = setPendingMigrations([
       mkAddTypeMigration(1, "StockReservation"),
@@ -630,11 +502,13 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         permission: afterPermission,
       };
       if (kind === "update") {
-        planResult.changeSet.gqlPermission.updates = [
-          { name: "GoodsReceipt", request, previousPermission: beforePermission },
-        ];
+        planResult.changeSet.gqlPermission.updates.push({
+          name: "GoodsReceipt",
+          request,
+          previousPermission: beforePermission,
+        });
       } else {
-        planResult.changeSet.gqlPermission.creates = [{ name: "GoodsReceipt", request }];
+        planResult.changeSet.gqlPermission.creates.push({ name: "GoodsReceipt", request });
       }
       return planResult;
     }
@@ -681,25 +555,8 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
   test("does not create or roll back a permission table absent from the migration snapshot", async () => {
     const client = createMockClient();
     const planResult = createMockPlanResult();
-    planResult.changeSet.type.creates.push({
-      name: "LeakedType",
-      request: {
-        workspaceId: "test-workspace",
-        namespaceName: "test-ns",
-        tailordbType: { name: "LeakedType", schema: { fields: [] } },
-      },
-    });
-    planResult.changeSet.gqlPermission.creates = [
-      {
-        name: "LeakedType",
-        request: {
-          workspaceId: "test-workspace",
-          namespaceName: "test-ns",
-          tableName: "LeakedType",
-          permission: {},
-        },
-      },
-    ];
+    planResult.changeSet.type.creates.push(typeEntry("LeakedType", { fields: {} }));
+    planResult.changeSet.gqlPermission.creates.push(gqlPermissionEntry("LeakedType"));
 
     planResult.context.pendingMigrations = setPendingMigrations([
       mkAddTypeMigration(1, "StockReservation"),
@@ -1002,14 +859,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     };
     const client = createMockClient();
     const planResult = buildPlanResult({
-      creates: ["Audit", "Existing", "New1", "New2"].map((name) => ({
-        name,
-        request: {
-          workspaceId: "test-workspace",
-          namespaceName: "test-ns",
-          tailordbType: { name, schema: { fields: [] } },
-        },
-      })),
+      creates: ["Audit", "Existing", "New1", "New2"].map((name) => typeEntry(name, { fields: {} })),
     });
     const migration2 = mkAddTypeMigration(2, "New2");
     migration2.diff.changes.push({
@@ -1214,7 +1064,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
     planResult.context.tailorDBInputs = [
       {
         namespace: "test-ns",
-        config: {},
+        config: { files: [] },
         types: snapshots(1).tables,
       },
     ];
@@ -1343,10 +1193,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         if ((maxVersion ?? 0) === 0 && ++baselineReads > 2) {
           throw new Error("rollback snapshot reconstruction failed");
         }
-        return snapshotFixtures.reconstructSnapshotFromMigrations(
-          migrationsDir,
-          maxVersion,
-        ) as SchemaSnapshot;
+        return snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion);
       },
       async () => {
         // The original failure must surface, not the rollback error.
@@ -1377,10 +1224,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       (migrationsDir, maxVersion) =>
         (maxVersion ?? 0) === 0 && ++baselineReads > 2
           ? null
-          : (snapshotFixtures.reconstructSnapshotFromMigrations(
-              migrationsDir,
-              maxVersion,
-            ) as SchemaSnapshot),
+          : snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion),
       async () => {
         await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
           "original migration failure",
@@ -1717,10 +1561,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         (migrationsDir, maxVersion) =>
           (maxVersion ?? 0) === 0 && ++baselineReads > 2
             ? null
-            : (snapshotFixtures.reconstructSnapshotFromMigrations(
-                migrationsDir,
-                maxVersion,
-              ) as SchemaSnapshot),
+            : snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion),
         async () => {
           await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
             "original migration failure",
@@ -1791,10 +1632,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         (migrationsDir, maxVersion) =>
           (maxVersion ?? 0) === 0 && ++baselineReads > 2
             ? null
-            : (snapshotFixtures.reconstructSnapshotFromMigrations(
-                migrationsDir,
-                maxVersion,
-              ) as SchemaSnapshot),
+            : snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion),
         async () => {
           await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
             "original migration failure",
@@ -2390,18 +2228,16 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       test("reports a table whose GraphQL permission could not be restored even though restoration writes its definition back", async () => {
         const client = createMockClient();
         const planResult = createUpdatePlanResult();
-        planResult.changeSet.gqlPermission.updates = [
-          {
-            name: "GoodsReceipt",
-            request: {
-              workspaceId: "test-workspace",
-              namespaceName: "test-ns",
-              typeName: "GoodsReceipt",
-              permission: { policies: [{ description: "after" }] },
-            },
-            previousPermission: { policies: [{ description: "before" }] },
+        planResult.changeSet.gqlPermission.updates.push({
+          name: "GoodsReceipt",
+          request: {
+            workspaceId: "test-workspace",
+            namespaceName: "test-ns",
+            typeName: "GoodsReceipt",
+            permission: { policies: [{ description: "after" }] },
           },
-        ];
+          previousPermission: { policies: [{ description: "before" }] },
+        });
         planResult.context.pendingMigrations = setPendingMigrations([
           { ...mkAddFieldMigration(1, "GoodsReceipt", "note"), scriptForm: rollbackForm },
         ]);
@@ -2549,10 +2385,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         await withOverriddenSnapshot(
           (migrationsDir, maxVersion) => {
             if (failed && maxVersion === 0) throw new Error("snapshot unreadable");
-            return snapshotFixtures.reconstructSnapshotFromMigrations(
-              migrationsDir,
-              maxVersion,
-            ) as SchemaSnapshot;
+            return snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion);
           },
           async () => {
             await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
@@ -2811,18 +2644,16 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         const checkpointGql = [{ conditions: [], actions: ["read"], permit: "allow" }];
         const installedGql = [{ conditions: [], actions: ["all"], permit: "allow" }];
         const planResult = createUpdatePlanResult();
-        planResult.changeSet.gqlPermission.updates = [
-          {
-            name: "GoodsReceipt",
-            request: {
-              workspaceId: "test-workspace",
-              namespaceName: "test-ns",
-              typeName: "GoodsReceipt",
-              permission: protoGqlPermission(checkpointGql as SnapshotGqlPermission),
-            },
-            previousPermission: protoGqlPermission(installedGql as SnapshotGqlPermission),
+        planResult.changeSet.gqlPermission.updates.push({
+          name: "GoodsReceipt",
+          request: {
+            workspaceId: "test-workspace",
+            namespaceName: "test-ns",
+            typeName: "GoodsReceipt",
+            permission: protoGqlPermission(checkpointGql as SnapshotGqlPermission),
           },
-        ];
+          previousPermission: protoGqlPermission(installedGql as SnapshotGqlPermission),
+        });
         planResult.context.pendingMigrations = leaveInProgress({
           ...mkAddFieldMigration(1, "GoodsReceipt", "note"),
           scriptForm: rollbackForm,
@@ -2982,18 +2813,16 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
         const priorGql = [{ conditions: [], actions: ["all"], permit: "allow" }];
         const laterGql = [{ conditions: [], actions: ["read"], permit: "allow" }];
         const planResult = createUpdatePlanResult();
-        planResult.changeSet.gqlPermission.updates = [
-          {
-            name: "GoodsReceipt",
-            request: {
-              workspaceId: "test-workspace",
-              namespaceName: "test-ns",
-              typeName: "GoodsReceipt",
-              permission: protoGqlPermission(laterGql as SnapshotGqlPermission),
-            },
-            previousPermission: protoGqlPermission(laterGql as SnapshotGqlPermission),
+        planResult.changeSet.gqlPermission.updates.push({
+          name: "GoodsReceipt",
+          request: {
+            workspaceId: "test-workspace",
+            namespaceName: "test-ns",
+            typeName: "GoodsReceipt",
+            permission: protoGqlPermission(laterGql as SnapshotGqlPermission),
           },
-        ];
+          previousPermission: protoGqlPermission(laterGql as SnapshotGqlPermission),
+        });
         planResult.context.pendingMigrations = leaveInProgress({
           ...mkAddFieldMigration(1, "GoodsReceipt", "note"),
           scriptForm: rollbackForm,

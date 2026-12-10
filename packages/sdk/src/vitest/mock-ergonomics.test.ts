@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { aroundEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { createWorkflowJob } from "../configure/services/workflow/job";
 import { createWaitPoint, createWaitPoints } from "../configure/services/workflow/wait-point";
@@ -14,6 +13,7 @@ import {
   mockTailordb,
   mockWorkflow,
 } from "./mock";
+import type { MockTailordbClient } from "./mocks/shared";
 
 const lookupCustomer = createWorkflowJob({
   name: "mock-ergonomics-lookup-customer",
@@ -53,7 +53,7 @@ describe("ergonomic runtime mocks", () => {
       .returnsRowsOnce([{ id: "log-1" }])
       .returnsRows([{ id: "log-2" }]);
 
-    const client = new (globalThis as any).tailordb.Client({});
+    const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
 
     await expect(
       client.queryObject("SELECT * FROM users WHERE id = $1", ["u-1"]),
@@ -70,7 +70,7 @@ describe("ergonomic runtime mocks", () => {
     using db = mockTailordb();
     db.enqueueRows([], [{ age: 30 }], []);
 
-    const client = new (globalThis as any).tailordb.Client({});
+    const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
     await expect(client.queryObject("BEGIN")).resolves.toMatchObject({ rows: [] });
     await expect(client.queryObject("SELECT age FROM users")).resolves.toMatchObject({
       rows: [{ age: 30 }],
@@ -82,7 +82,7 @@ describe("ergonomic runtime mocks", () => {
     using db = mockTailordb({ onUnhandled: "error" });
     db.onQuery(/DELETE FROM users/i).rejects(new Error("delete failed"));
 
-    const client = new (globalThis as any).tailordb.Client({});
+    const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
     await expect(client.queryObject("DELETE FROM users")).rejects.toThrow("delete failed");
     await expect(client.queryObject("SELECT * FROM users")).rejects.toThrow(
       "No TailorDB query behavior matched",
@@ -120,7 +120,7 @@ describe("ergonomic runtime mocks", () => {
       { matched: "bytes" },
     ]);
 
-    const client = new (globalThis as any).tailordb.Client({});
+    const client = new globalThis.tailordb.Client({ namespace: "tailordb" });
 
     await expect(client.queryObject("SELECT object", [{ b: 2, a: 1 }])).resolves.toMatchObject({
       rows: [{ matched: "object" }],
@@ -326,7 +326,7 @@ describe("ergonomic runtime mocks", () => {
     });
     namespace.deleteUser.mockResolvedValue(true);
 
-    const client = new (globalThis as any).tailor.idp.Client({ namespace: "customer-idp" });
+    const client = new globalThis.tailor.idp.Client({ namespace: "customer-idp" });
     await expect(client.users()).resolves.toMatchObject({ users: [] });
     await expect(client.user("u-1")).resolves.toMatchObject({ name: "alice" });
     await expect(client.deleteUser("u-1")).resolves.toBe(true);
@@ -357,10 +357,8 @@ describe("ergonomic runtime mocks", () => {
       .mockResolvedValueOnce(response);
 
     const args = ["main", "Document", "attachment", "record-1"] as const;
-    await expect((globalThis as any).tailordb.file.download(...args)).rejects.toThrow(
-      "file not found",
-    );
-    await expect((globalThis as any).tailordb.file.download(...args)).resolves.toEqual(response);
+    await expect(globalThis.tailordb.file.download(...args)).rejects.toThrow("file not found");
+    await expect(globalThis.tailordb.file.download(...args)).resolves.toEqual(response);
     expect(file.download).toHaveBeenNthCalledWith(2, ...args);
   });
 
@@ -370,8 +368,8 @@ describe("ergonomic runtime mocks", () => {
     iconv.encodings.mockReturnValue(["UTF-8", "Shift_JIS"]);
 
     const bytes = new Uint8Array([0x41]);
-    expect((globalThis as any).tailor.iconv.decode(bytes, "Shift_JIS")).toBe("decoded");
-    expect((globalThis as any).tailor.iconv.encodings()).toEqual(["UTF-8", "Shift_JIS"]);
+    expect(globalThis.tailor.iconv.decode(bytes, "Shift_JIS")).toBe("decoded");
+    expect(globalThis.tailor.iconv.encodings()).toEqual(["UTF-8", "Shift_JIS"]);
     expect(iconv.decode).toHaveBeenCalledWith(bytes, "Shift_JIS");
   });
 
@@ -462,7 +460,7 @@ describe("ergonomic runtime mocks", () => {
     };
 
     file.download.mockImplementation(async function (this: unknown) {
-      expect(this).toBe((globalThis as any).tailordb.file);
+      expect(this).toBe(globalThis.tailordb.file);
       return fileResponse;
     });
     idp.namespace("customer-idp").user.mockImplementation(async function (this: unknown) {
@@ -470,19 +468,19 @@ describe("ergonomic runtime mocks", () => {
       return user;
     });
     iconv.decode.mockImplementation(function (this: unknown) {
-      expect(this).toBe((globalThis as any).tailor.iconv);
+      expect(this).toBe(globalThis.tailor.iconv);
       return "decoded";
     });
 
-    const idpClient = new (globalThis as any).tailor.idp.Client({ namespace: "customer-idp" });
-    const iconvInstance = new (globalThis as any).tailor.iconv.Iconv("UTF-8", "Shift_JIS");
+    const idpClient = new globalThis.tailor.idp.Client({ namespace: "customer-idp" });
+    const iconvInstance = new globalThis.tailor.iconv.Iconv("UTF-8", "Shift_JIS");
     iconv.convert.mockImplementation(function (this: unknown) {
       expect(this).toBe(iconvInstance);
       return new Uint8Array();
     });
-    await (globalThis as any).tailordb.file.download("main", "Doc", "file", "r-1");
+    await globalThis.tailordb.file.download("main", "Doc", "file", "r-1");
     await idpClient.user("u-1");
-    (globalThis as any).tailor.iconv.decode(new Uint8Array(), "UTF-8");
+    globalThis.tailor.iconv.decode(new Uint8Array(), "UTF-8");
     iconvInstance.convert("hello");
   });
 
@@ -534,7 +532,7 @@ describe("ergonomic runtime mocks", () => {
     idp.reset();
     file.reset();
 
-    const client = new (globalThis as any).tailor.idp.Client({ namespace: "customer-idp" });
+    const client = new globalThis.tailor.idp.Client({ namespace: "customer-idp" });
     await expect(client.user("u-1")).resolves.toMatchObject({ name: "mock-user" });
     await expect(
       file.download("main", "Document", "attachment", "record-1"),
@@ -543,22 +541,29 @@ describe("ergonomic runtime mocks", () => {
 
   test("resets exposed client constructor implementations", async () => {
     using db = mockTailordb();
-    db.Client.mockImplementation(function (this: any) {
+    db.Client.mockImplementation(function (this: MockTailordbClient) {
       this.queryObject = vi.fn(async () => ({ rows: [{ id: "custom" }] }));
     });
 
     using idp = mockIdp();
-    idp.Client.mockImplementation(function (this: any) {
-      this.user = vi.fn(async () => ({ id: "custom", name: "custom" }));
+    idp.Client.mockImplementation(function () {
+      this.user = vi.fn(async () => ({
+        id: "custom",
+        name: "custom",
+        disabled: false,
+        mfaEnrolled: false,
+        mfaFactorIds: [],
+        passwordUpdatedAt: null,
+      }));
     });
 
     db.reset();
     idp.reset();
 
-    const dbClient = new (globalThis as any).tailordb.Client({});
+    const dbClient = new globalThis.tailordb.Client({ namespace: "tailordb" });
     await expect(dbClient.queryObject("SELECT 1")).resolves.toMatchObject({ rows: [] });
 
-    const idpClient = new (globalThis as any).tailor.idp.Client({ namespace: "customer-idp" });
+    const idpClient = new globalThis.tailor.idp.Client({ namespace: "customer-idp" });
     await expect(idpClient.user("u-1")).resolves.toMatchObject({ name: "mock-user" });
   });
 });

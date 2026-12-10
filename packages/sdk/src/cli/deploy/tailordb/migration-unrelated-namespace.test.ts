@@ -16,11 +16,12 @@ import {
   gqlPermissionEntry,
   mkPendingMigration as createPendingMigration,
   type RemoteCheckpoint,
+  snapshotTable,
+  tableAdded,
   typeDeletion,
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB } from "./index";
-import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 
 vi.mock("./migration", async (importOriginal) => ({
@@ -67,10 +68,10 @@ describe("migration flow: namespaces without pending migrations", () => {
   }
 
   function mkPendingMigration(): PendingMigration {
-    return createPendingMigration(
-      [{ kind: "table_added", typeName: "User" } as unknown as DiffChange],
-      { number: 0, hasScript: false },
-    );
+    return createPendingMigration([tableAdded(snapshotTable("User", {}))], {
+      number: 0,
+      hasScript: false,
+    });
   }
 
   let checkpoint: RemoteCheckpoint;
@@ -89,15 +90,13 @@ describe("migration flow: namespaces without pending migrations", () => {
     await applyTailorDB(client, planResult, "create-update");
 
     const createdTypes = vi.mocked(client.createTailorDBType).mock.calls.map((call) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const request = call[0] as any;
+      const request = call[0];
       return `${request.namespaceName}/${request.tailordbType?.name}`;
     });
     expect(createdTypes).toContain("analytics-ns/Event");
 
     const updatedTypes = vi.mocked(client.updateTailorDBType).mock.calls.map((call) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const request = call[0] as any;
+      const request = call[0];
       return `${request.namespaceName}/${request.tailordbType?.name}`;
     });
     expect(updatedTypes).toContain("analytics-ns/Session");
@@ -105,15 +104,13 @@ describe("migration flow: namespaces without pending migrations", () => {
     const createdPermissions = vi
       .mocked(client.createTailorDBGQLPermission)
       .mock.calls.map((call) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const request = call[0] as any;
+        const request = call[0];
         return `${request.namespaceName}/${request.typeName}`;
       });
     expect(createdPermissions).toContain("analytics-ns/Event");
 
     const deletedTypes = vi.mocked(client.deleteTailorDBType).mock.calls.map((call) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const request = call[0] as any;
+      const request = call[0];
       return `${request.namespaceName}/${request.tailordbTypeName}`;
     });
     expect(deletedTypes).toContain("analytics-ns/Legacy");
@@ -155,10 +152,7 @@ describe("migration flow: namespaces without pending migrations", () => {
 
     await applyTailorDB(client, planResult, "create-update");
 
-    const trns = vi.mocked(client.setMetadata).mock.calls.map((call) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (call[0] as any).trn as string;
-    });
+    const trns = vi.mocked(client.setMetadata).mock.calls.map((call) => call[0].trn);
     expect(trns).toContain("trn:v1:workspace:test-workspace:tailordb:analytics-ns:type:Event");
     expect(trns).toContain("trn:v1:workspace:test-workspace:tailordb:analytics-ns:type:Session");
   });

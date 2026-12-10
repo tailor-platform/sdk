@@ -16,7 +16,14 @@ import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { NamespaceWithMigrations } from "#/cli/tailordb/migrate/config";
-import type { DiffChange, MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
+import type {
+  DiffChange,
+  MigrationDiff,
+  SnapshotTypeSettingsState,
+  TableAddedChange,
+  TableRemovedChange,
+  TableSettingsModifiedChange,
+} from "#/cli/tailordb/migrate/diff-calculator";
 import type { RemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";
 import type {
   NormalizedSchemaSnapshot,
@@ -416,7 +423,7 @@ type ChangeEntries<Group extends TailorDBChangeSet[keyof TailorDBChangeSet]> = P
   Pick<Group, "creates" | "updates" | "deletes" | "unchanged">
 >;
 
-interface PlanResultOptions {
+export interface PlanResultOptions {
   type?: ChangeEntries<TailorDBChangeSet["type"]> | undefined;
   gqlPermission?: ChangeEntries<TailorDBChangeSet["gqlPermission"]> | undefined;
   application?: Partial<Application> | undefined;
@@ -578,6 +585,30 @@ export function snapshotTable(
   settings?: SnapshotSettings,
 ): TailorDBSnapshotType {
   return { name, pluralForm: `${name.toLowerCase()}s`, fields, ...(settings && { settings }) };
+}
+
+export function tableAdded(after: TailorDBSnapshotType): TableAddedChange {
+  return { kind: "table_added", tableName: after.name, after };
+}
+
+export function tableRemoved(before: TailorDBSnapshotType): TableRemovedChange {
+  return { kind: "table_removed", tableName: before.name, before };
+}
+
+function settingsState(table: TailorDBSnapshotType): SnapshotTypeSettingsState {
+  return { pluralForm: table.pluralForm, ...(table.settings && { settings: table.settings }) };
+}
+
+export function tableSettingsModified(
+  before: TailorDBSnapshotType,
+  after: TailorDBSnapshotType = before,
+): TableSettingsModifiedChange {
+  return {
+    kind: "table_settings_modified",
+    tableName: after.name,
+    before: settingsState(before),
+    after: settingsState(after),
+  };
 }
 
 export type SnapshotTablesByVersion = Record<number, Record<string, TailorDBSnapshotType>>;

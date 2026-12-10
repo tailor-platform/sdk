@@ -266,7 +266,6 @@ describe("buildResolverPermissionGuardExpr", () => {
     if (!guard) {
       return;
     }
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
     const fn = new Function("context", "TailorErrors", guard);
     fn({ caller, input }, TailorErrors);
   }

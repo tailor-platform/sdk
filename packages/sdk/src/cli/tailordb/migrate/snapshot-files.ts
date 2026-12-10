@@ -224,8 +224,6 @@ export function loadDiff(filePath: string): MigrationDiff {
   // removal changes so those migrations keep their data-loss classification.
   // hasWarnings is derived from the warnings array to stay consistent even if
   // a hand-edited diff.json sets one side without the other.
-  // `warnings` is optional in the schema (backcompat) but cast to required; guard for safety
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   const warnings = parsed.warnings ?? deriveWarningsFromChanges(parsed);
   return {
     ...parsed,

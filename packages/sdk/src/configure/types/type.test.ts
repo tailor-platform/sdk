@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, expect, test, expectTypeOf, vi } from "vitest";
+import { assertType, describe, expect, test, expectTypeOf, vi } from "vitest";
 import { t } from "./type";
 import type { TailorPrincipal } from "#/runtime/types";
 import type { output } from "#/types/helpers";
@@ -223,9 +222,9 @@ describe("TailorField enum field tests", () => {
 
   test("setting enum without values causes type error", () => {
     // @ts-expect-error AllowedValues requires at least one value
-    t.enum([]);
+    assertType(t.enum([]));
     // @ts-expect-error AllowedValues requires at least one value
-    t.enum([], { optional: true });
+    assertType(t.enum([], { optional: true }));
   });
 
   test("optional enum() works correctly", () => {
@@ -502,8 +501,7 @@ describe("t.object tests", () => {
       empty: t.object({}),
     });
     expectTypeOf<output<typeof _objectType>>().toEqualTypeOf<{
-      // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-      empty: {};
+      empty: Record<never, never>;
     }>();
   });
 });

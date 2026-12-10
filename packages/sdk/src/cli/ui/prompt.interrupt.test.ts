@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { describe, expect, test } from "vitest";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { tsHookPreamble } from "#/cli/test-helpers/ts-hook-child";
 
 const ptyScript = path.resolve(
@@ -32,7 +32,7 @@ function runPromptInPty(body: string, keys: string) {
     { encoding: "utf8", env: { ...process.env, NODE_NO_WARNINGS: "1" } },
   );
   const [exitCode, ...rest] = result.stdout.split("\n");
-  return { exitCode: Number(exitCode), output: stripAnsi(rest.join("\n")) };
+  return { exitCode: Number(exitCode), output: stripVTControlCharacters(rest.join("\n")) };
 }
 
 describe.skipIf(!hasPython)("prompt interrupted in a real terminal", () => {

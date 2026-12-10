@@ -5,6 +5,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { protoEnumLookup } from "#/cli/platform/proto-enum";
 import { logger } from "#/cli/ui/logger";
 import { statusLabels } from "./status";
 
@@ -38,9 +39,7 @@ export const domainGetCommand = defineAppCommand({
 
       const info = {
         domain: customDomain.domain,
-        // platform may return enum values newer than this SDK
-        // oxlint-disable-next-line typescript/no-unnecessary-condition
-        status: statusLabels[customDomain.status] ?? "unknown",
+        status: protoEnumLookup(statusLabels, customDomain.status, "unknown"),
         trafficCnameTarget: customDomain.trafficCnameTarget,
         certificateCnameTarget: customDomain.certificateCnameTarget,
         errorMessage: customDomain.errorMessage || undefined,
