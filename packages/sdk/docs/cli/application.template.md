@@ -246,22 +246,25 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 ```json
 {
   "summary": {
-    "create": 2,
-    "update": 2,
-    "delete": 0,
+    "create": 1,
+    "update": 3,
+    "delete": 1,
     "replace": 0,
     "forcedBySdkVersion": 1,
     "labelRefreshes": 0
   },
   "changes": [
     { "action": "create", "name": "Order", "labels": ["table"], "namespace": "tailordb" },
+    { "action": "delete", "name": "Invoice", "labels": ["table"], "namespace": "tailordb" },
     {
       "action": "update",
       "name": "Customer",
       "labels": ["table"],
       "namespace": "tailordb",
       "forcedBySdkVersion": true
-    }
+    },
+    { "action": "update", "name": "tailordb", "labels": ["tailorDB"] },
+    { "action": "update", "name": "legacy-site", "labels": ["staticWebsite"] }
   ],
   "warnings": [
     { "type": "unmanaged", "resourceType": "staticwebsite", "name": "legacy-site" },
@@ -271,26 +274,27 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
     { "resourceType": "tailordb.service", "name": "tailordb", "currentOwner": "other-app" }
   ],
   "confirmations": [
-    { "type": "unmanaged", "resourceType": "staticwebsite", "name": "legacy-site" },
     {
       "type": "ownerConflict",
       "resourceType": "tailordb.service",
       "name": "tailordb",
       "currentOwner": "other-app"
     },
+    { "type": "unmanaged", "resourceType": "staticwebsite", "name": "legacy-site" },
     {
       "type": "delete",
       "resourceType": "tailordb.type",
       "name": "Invoice",
       "namespace": "tailordb"
     }
-  ]
+  ],
+  "notes": []
 }
 ```
 
 - `summary` — counts of each change type. `forcedBySdkVersion` counts the updates forced by the SDK version, which are also included in `update`. `labelRefreshes` counts the resources that are left as they are while only the labels the SDK sets on them are rewritten, such as a function script's SDK version label after an SDK upgrade; they are not included in `update`. TailorDB tables and resolvers are not counted, although deploy rewrites their labels too.
 - `changes` — planned resource changes, each with `action`, `name`, and optional `labels` / `namespace`. An update forced by the SDK version also has `forcedBySdkVersion: true`.
-- `warnings` — resources not in config (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
+- `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
   - An `unmanaged` entry has `managedBy: "workspace"` when a [workspace config](../workspace.md) (Beta) manages the resource; deploying the `defineConfig()` config takes it over from the workspace config.
   - A `missingDependentApp` entry names the missing application's `appId`, the `reason` it depends on this deploy, and the resource whose event publishing turns off when applying without it (`resourceType` and `name`, plus `namespace` for a TailorDB table or resolver). An entry about a workflow's jobs rather than the workflow itself has `scope: "jobs"`.
 - `conflicts` — resources owned by another application that conflict with the current config. Require confirmation in apply mode; apply is cancelled if declined.
@@ -300,8 +304,8 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   - `missingDependentApp` — the same fields as its entry in `warnings`.
   - `ownerConflict` — the same fields as its entry in `conflicts`.
   - `unmanaged` — the same fields as its entry in `warnings`.
-  - `takeover` — the same fields as its entry in `takeovers`.
-  - `delete` and `replace` — a deletion, or a deletion followed by a create, from the Confirmation list, plus `namespace` for a resource inside one, such as a TailorDB table. A resource that a `takeover` entry deletes is not listed again, but each such resource inside it is, as a `delete` entry.
+  - `takeover` (Beta) — the same fields as its entry in `takeovers`.
+  - `delete` and `replace` — a deletion, or a deletion followed by a create, from the Confirmation list, plus `namespace` for a resource inside one, such as a TailorDB table. A resource that a `takeover` entry deletes is not listed again, but each resource inside it whose deletion needs confirmation is, as a `delete` entry.
 - `resourceType` in `warnings`, `conflicts`, and `confirmations` is a stable identifier of the resource kind, such as `executor`, `tailordb.service`, or `secret.secret`. The human-readable plan shows a display name instead.
 
 **Apply** (`--json`): writes a JSON object to stdout:
