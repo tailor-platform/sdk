@@ -574,6 +574,7 @@ button:hover {
 
 .table-field.is-match {
   background: color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--primary);
 }
 
 .table-field.is-diff-added {
@@ -668,8 +669,14 @@ button:hover {
   gap: 8px;
 }
 
+.details .studio-row {
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
+}
+
 .details .studio-row-value .studio-path {
   font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .details .studio-row-sub {

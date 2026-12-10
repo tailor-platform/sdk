@@ -1324,6 +1324,11 @@ a.who-name:hover,
   left: 8px;
 }
 
+.list-empty {
+  padding: 8px 16px;
+  color: var(--muted-foreground);
+}
+
 .untraced-panel p {
   margin: 0 0 12px;
   color: var(--muted-foreground);
@@ -1391,6 +1396,17 @@ a.who-name:hover,
 
   .flow-shell .tables > ul {
     max-height: 300px;
+  }
+
+  .flow-shell .untraced-lines {
+    position: relative;
+  }
+
+  .flow-shell .untraced-panel {
+    top: calc(100% + 8px);
+    bottom: auto;
+    left: auto;
+    right: 0;
   }
 
   .flow-shell .detail {

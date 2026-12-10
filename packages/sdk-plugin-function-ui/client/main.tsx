@@ -255,6 +255,21 @@ function storeRunsWidth(width: number) {
   }
 }
 
+function useAvailableWidth(main: RefObject<HTMLDivElement | null>): number {
+  const [available, setAvailable] = useState(Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    const measure = () =>
+      setAvailable(Math.max(MIN_RUNS_WIDTH, el.clientWidth - 1 - MIN_LEFT_WIDTH));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [main]);
+  return available;
+}
+
 function ColumnSplitter({
   width,
   onChange,
@@ -264,28 +279,27 @@ function ColumnSplitter({
   onChange: (width: number) => void;
   main: RefObject<HTMLDivElement | null>;
 }) {
-  const maxWidth = () =>
-    Math.max(MIN_RUNS_WIDTH, (main.current?.clientWidth ?? 0) - MIN_LEFT_WIDTH);
-  const clamp = (next: number, max = maxWidth()) =>
-    Math.round(Math.max(MIN_RUNS_WIDTH, Math.min(next, max)));
-  const start = useRef<{ x: number; width: number; max: number } | null>(null);
+  const max = useAvailableWidth(main);
+  const shown = Math.min(width, max);
+  const clamp = (next: number) => Math.round(Math.max(MIN_RUNS_WIDTH, Math.min(next, max)));
+  const start = useRef<{ x: number; width: number } | null>(null);
   return (
     <div
       className="fr-column-splitter"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize the runs"
-      aria-valuenow={width}
+      aria-valuenow={shown}
       aria-valuemin={MIN_RUNS_WIDTH}
+      aria-valuemax={Number.isFinite(max) ? max : undefined}
       tabIndex={0}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
-        const max = maxWidth();
-        start.current = { x: event.clientX, width: Math.min(width, max), max };
+        start.current = { x: event.clientX, width: shown };
       }}
       onPointerMove={(event) => {
         if (start.current === null) return;
-        onChange(clamp(start.current.width + start.current.x - event.clientX, start.current.max));
+        onChange(clamp(start.current.width + start.current.x - event.clientX));
       }}
       onPointerUp={() => {
         start.current = null;
@@ -297,17 +311,17 @@ function ColumnSplitter({
       onKeyDown={(event) => {
         const next =
           event.key === "ArrowLeft"
-            ? width + 24
+            ? shown + 24
             : event.key === "ArrowRight"
-              ? width - 24
+              ? shown - 24
               : event.key === "Home"
                 ? MIN_RUNS_WIDTH
                 : event.key === "End"
-                  ? maxWidth()
+                  ? max
                   : undefined;
         if (next === undefined) return;
         event.preventDefault();
-        onChange(clamp(Math.min(next, maxWidth())));
+        onChange(clamp(next));
       }}
     />
   );

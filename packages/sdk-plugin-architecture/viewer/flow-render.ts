@@ -259,6 +259,9 @@ function tableList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTM
       ),
     );
   }
+  if (items.length === 0) {
+    items.push(h("li", { class: "list-empty" }, "No table is read, written or watched by code."));
+  }
   const list = h("ul", { "data-scroll": "list:tables" }, ...items);
   const search = h("input", {
     class: "studio-input table-filter",
@@ -568,21 +571,11 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
   );
 }
 
-function emptyList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTMLElement {
-  if (view.counts.all === 0) {
-    return h(
-      "div",
-      { class: "status" },
-      h("p", {}, view.scope ? "None of its tables are used." : "This application has no tables."),
-    );
-  }
+function emptyList(view: FlowView): HTMLElement {
   return h(
     "div",
     { class: "status" },
-    h("p", {}, "No table is read, written or watched by code."),
-    onClick(h("button", { class: "studio-button", type: "button" }, "Show all tables"), () =>
-      handlers.navigate({ ...state, showAll: true }),
-    ),
+    h("p", {}, view.scope ? "None of its tables are used." : "This application has no tables."),
   );
 }
 
@@ -620,7 +613,7 @@ export function renderFlow(
   const focused = focusKey(root);
   const refreshFocused = document.activeElement === page.refresh;
   resetPage(page, handlers);
-  const listed = view.tables.length > 0;
+  const listed = view.counts.all > 0;
   showList(page, listed);
   page.tools.replaceChildren(...(listed ? [] : [modeSwitch(false, current, handlers)]));
   page.band.className = "band scope";
@@ -644,7 +637,7 @@ export function renderFlow(
   page.body.replaceChildren(
     listed
       ? flowPage(page.shell, tableList(view, state, handlers), detail(view, current))
-      : emptyList(view, state, handlers),
+      : emptyList(view),
   );
   revealCurrent(root);
   if (refreshFocused) page.refresh.focus({ preventScroll: true });

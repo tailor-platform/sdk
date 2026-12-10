@@ -29,10 +29,37 @@
   margin-left: auto;
 }
 
+.shell-theme {
+  flex: none;
+}
+
 .shell-theme > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.shell-context {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.shell-context-profile,
+.shell-context-workspace,
+.shell-platform {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell-platform {
+  flex-shrink: 1;
+}
+
+@media (max-width: 1100px) {
+  .shell-theme span {
+    display: none;
+  }
 }
 
 .tailor-logo {
@@ -273,10 +300,6 @@
   .shell-brand > :last-child {
     order: -1;
     margin-left: 0;
-  }
-
-  .shell-theme span {
-    display: none;
   }
 
   .shell-title {

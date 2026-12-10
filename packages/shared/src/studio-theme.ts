@@ -19,7 +19,7 @@ const lightTokens = `
   --studio-ok: #16794a;
   --studio-warn: #b45309;
   --studio-error: #c4302b;
-  --studio-edge: #c9cad4;
+  --studio-edge: #858797;
   --studio-shadow: none;
   --studio-write: #b8400f;
   --studio-write-soft: #fbe6dc;
@@ -64,7 +64,7 @@ const darkTokens = `
   --studio-ok: #4ccb86;
   --studio-warn: #f0a04b;
   --studio-error: #f2706b;
-  --studio-edge: #3d3f4a;
+  --studio-edge: #626574;
   --studio-shadow: none;
   --studio-write: #f4a57c;
   --studio-write-soft: #4a2716;
@@ -276,6 +276,10 @@ body {
   cursor: pointer;
   white-space: nowrap;
 }
+.studio-segmented > button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
 .studio-segmented > button:last-child {
   border-right: 0;
 }
@@ -336,7 +340,7 @@ body {
   gap: 5px;
   padding: 2px 8px;
   border-radius: 6px;
-  color: var(--tc);
+  color: color-mix(in srgb, var(--tc) 80%, var(--foreground));
   background: color-mix(in srgb, var(--tc) 12%, transparent);
   font-size: 12px;
   font-weight: 600;
@@ -345,6 +349,7 @@ body {
   width: 13px;
   height: 13px;
   flex: none;
+  color: var(--tc);
 }
 .studio-name {
   margin: 6px 0 2px;
