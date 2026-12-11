@@ -1,5 +1,13 @@
 # @tailor-platform/eslint-plugin-sdk
 
+## 0.7.1
+
+### Patch Changes
+
+- [#3571](https://github.com/tailor-platform/sdk/pull/3571) [`770f02c`](https://github.com/tailor-platform/sdk/commit/770f02c4949311425a758163a27333e9dbaf0324) Thanks [@dqn](https://github.com/dqn)! - `no-unsupported-tailordb-sql` now reports `UPDATE ... FROM`, which TailorDB rejects: `.from()` on an `updateTable()` query, and `UPDATE ... FROM` in raw SQL. An existing setup may report more.
+
+- [#3577](https://github.com/tailor-platform/sdk/pull/3577) [`293c681`](https://github.com/tailor-platform/sdk/commit/293c681ab96fe026be219b6f037c57335efa8924) Thanks [@dqn](https://github.com/dqn)! - The bundled docs gain a TailorDB SQL page (`docs/services/tailordb/sql.md`): the SQL TailorDB accepts from functions and migration scripts, the rejected constructs that the lint rule and the TailorDB test mocks catch with what to write instead, and row locks and the default `read committed` isolation level. The TailorDB docs also state that a `.permission()` rule covers whole records, so a field only some callers may read goes in a separate table. The `no-unsupported-tailordb-sql` README links to the page instead of listing the constructs.
+
 ## 0.7.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @tailor-platform/create-sdk
 
+## 2.56.0
+
+### Patch Changes
+
+- [#3574](https://github.com/tailor-platform/sdk/pull/3574) [`d395a55`](https://github.com/tailor-platform/sdk/commit/d395a55903945d5c6e3563d7ae5e1c29db158f1d) Thanks [@toiroakr](https://github.com/toiroakr)! - Make `lint` in every project template fail on a disable directive that suppresses nothing, such as an `// oxlint-disable-next-line` left behind after the code it covered was fixed. `lint:fix` now removes those unused directives automatically.
+
 ## 2.55.0
 
 No changes in this release.
