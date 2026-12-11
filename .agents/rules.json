@@ -1,6 +1,16 @@
 {
   "rules": [
     {
+      "name": "actions-lock",
+      "paths": [".github/workflows/**", ".github/actions/**"],
+      "file": ".agents/rules/actions-lock.md"
+    },
+    {
+      "name": "agent-instructions",
+      "paths": ["AGENTS.md", ".agents/**", ".claude/**"],
+      "file": ".agents/rules/agent-instructions.md"
+    },
+    {
       "name": "changeset",
       "paths": [".changeset/**"],
       "file": ".agents/rules/changeset.md"
@@ -74,6 +84,21 @@
         "packages/sdk/src/**/test-helpers/*-model.ts"
       ],
       "file": ".agents/rules/model-based-tests.md"
+    },
+    {
+      "name": "oxlint",
+      "paths": [
+        "**/*.test.ts",
+        "**/*.test-d.ts",
+        "**/*.test.js",
+        "packages/**/test-helpers/**/*.ts",
+        "packages/**/test-helpers.ts",
+        "packages/*/vitest.*.ts",
+        "packages/sdk/e2e/**/*.ts",
+        "**/.oxlintrc.json",
+        "oxlint*.json"
+      ],
+      "file": ".agents/rules/oxlint.md"
     },
     {
       "name": "schema-types",
