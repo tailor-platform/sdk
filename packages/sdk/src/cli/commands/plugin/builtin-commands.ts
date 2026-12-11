@@ -29,6 +29,7 @@ export const BUILTIN_COMMAND_NAMES = [
   "profile",
   "query",
   "remove",
+  "sandbox",
   "secret",
   "show",
   "skills",

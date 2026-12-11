@@ -843,6 +843,7 @@ export const REPEATABLE_METHODS: ReadonlySet<string> = new Set([
   "DeleteWorkflowJobFunction",
   "DeleteWorkflowJobFunctionExecutionPolicy",
   "DeleteWorkspace",
+  "DestroySandbox", // ends in the destroyed state the first attempt left
   "DismissMyNotification",
   "MarkMyNotificationsRead",
   "PublishDeployment",

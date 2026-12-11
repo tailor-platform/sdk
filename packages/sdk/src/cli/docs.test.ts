@@ -41,6 +41,7 @@ const templateFiles: [output: string, commands: string[]][] = [
   ["function", ["function"]],
   ["executor", ["executor"]],
   ["secret", ["secret"]],
+  ["sandbox", ["sandbox"]],
   ["staticwebsite", ["staticwebsite"]],
   ["crashreport", ["crashreport"]],
   ["notification", ["notification"]],

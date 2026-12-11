@@ -48,6 +48,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `cli/organization.md`: View and update organizations, and manage and display organization folder hierarchies with the tailor CLI.
 - `cli/plugin.md`: Discover and list tailor CLI plugins, the external tailor-<name> executables found on your PATH or in node_modules/.bin.
 - `cli/query.md`: Run ad-hoc SQL or GraphQL queries from the tailor CLI, or explore data interactively in the query REPL.
+- `cli/sandbox.md`: List, inspect and destroy sandboxes from the tailor CLI.
 - `cli/secret.md`: Create and manage Secret Manager vaults and secrets from the tailor CLI.
 - `cli/skills.md`: Install, sync, list, and remove Tailor SDK agent skills for AI coding assistants, and point AGENTS.md and CLAUDE.md at the SDK docs.
 - `cli/staticwebsite.md`: Deploy static website files and manage static websites with the tailor CLI.
