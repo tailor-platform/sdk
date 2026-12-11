@@ -360,17 +360,23 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
         "legacy-site": { "name": "legacy-site", "url": "https://legacy-site.example.com" }
       }
     }
+  ],
+  "warnings": [
+    { "type": "unmanaged", "resourceType": "staticwebsite", "name": "legacy-site" },
+    { "type": "skippedSecret", "resourceType": "secret.secret", "name": "my-vault/db-password" }
   ]
 }
 ```
 
 <!-- deploy-apply-json:end -->
 
-Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, or `warnings`, described below. Each is left out when it has no entries.
+Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, or `warnings` and `notes`, described below. Each is left out when it has no entries.
 
 After applying, `deploy` records its SDK version on the workspace as the `sdk-version` label, keeping the workspace's other labels.
 
-`warnings` lists the labels the deploy could not write. The deploy still succeeds and prints a warning for each entry:
+`notes` lists the custom domains that produced no change, each with `type` (`"transfer-pending"` or `"transfer-completed"`), `name` (the domain), and a `message` saying why; the dry run lists them in `notes` too.
+
+`warnings` lists the plan's warnings first, the same entries as the dry run's `warnings`, then the labels the deploy could not write. The deploy still succeeds and prints a warning for each label:
 
 - `{ "type": "workspaceSdkVersionNotRecorded", "details": "<error>" }` — the workspace's `sdk-version` label, for example because the workspace has no room for more labels. `details` holds the error.
 - `{ "type": "onAppLabelsDropped", "resourceType": "<type>", "name": "<name>", "applications": ["<app>"] }` (Beta) — with a `defineWorkspace()` or `defineApp()` config, the labels naming the `applications` that use the resource identified by `resourceType` and `name`, because that resource has no room for more labels.

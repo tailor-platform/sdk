@@ -902,8 +902,13 @@ export interface AppliedDeployResult {
   tailordbMaintenance?: RemainingApplyResult["maintenance"];
   /** What plugins' `onDeployed` hooks returned as `outputs`; left out when none did. */
   deployedHooks?: DeployedHookOutput[];
-  /** Labels the deploy could not write; left out when it wrote them all. */
-  warnings?: DeployWarning[];
+  /**
+   * The plan's warnings, as a dry run lists them, then the labels the deploy could not write; left
+   * out when there are none.
+   */
+  warnings?: Array<DeployPlan["warnings"][number] | DeployWarning>;
+  /** Custom domains that produced no change, with the reason; left out when there are none. */
+  notes?: DeployPlan["notes"];
 }
 
 /** What a dry run reports without applying anything; `tailor deploy --dry-run --json` prints it as is. */
@@ -1173,6 +1178,10 @@ async function deployInternal(
       logger.info("Dry run enabled. No changes applied.");
       return { status: "dryRun", ...reviewedPlan };
     }
+    // Only the first review asks about missing dependent apps; the URL rebuild's plan omits them.
+    const missingDependentAppWarnings = reviewedPlan.warnings.filter(
+      ({ type }) => type === "missingDependentApp",
+    );
 
     // Validate TailorDB's migration state before anything is applied, so a
     // stale migration checkpoint or schema fails the deploy with nothing yet
@@ -1217,12 +1226,15 @@ async function deployInternal(
     const workspaceSdkVersionWarning = await recordWorkspaceSdkVersion(client, workspaceId);
     const { maintenance: tailordbMaintenance, labelRejections } = applied;
     const warnings = [
+      ...reviewedPlan.warnings.filter(({ type }) => type !== "missingDependentApp"),
+      ...missingDependentAppWarnings,
       ...[...prerequisites.droppedOnAppLabels, ...applied.droppedOnAppLabels].map((dropped) => ({
         type: "onAppLabelsDropped" as const,
         ...dropped,
       })),
       ...(workspaceSdkVersionWarning ? [workspaceSdkVersionWarning] : []),
     ];
+    const { notes } = reviewedPlan;
 
     const loadApplications = internalContext?.loadApplications && labelRejections.length === 0;
     const deployed =
@@ -1273,6 +1285,7 @@ async function deployInternal(
       ...(tailordbMaintenance.length ? { tailordbMaintenance } : {}),
       ...(deployedHooks.length ? { deployedHooks } : {}),
       ...(warnings.length ? { warnings } : {}),
+      ...(notes.length ? { notes } : {}),
     };
     return result;
   });

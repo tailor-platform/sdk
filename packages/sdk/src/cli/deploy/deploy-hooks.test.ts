@@ -501,10 +501,21 @@ test("confirms a deletion against the printed plan before applying what the URL 
   );
 });
 
-test("asks again only about what the URL rebuild's plan adds", async () => {
+test("asks again only about what the URL rebuild's plan adds, and reports the warnings of both plans", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
   using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(true);
   mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
+  mocks.fetchMissingDependentApps.mockResolvedValue([
+    {
+      resource: 'TailorDB table "Order"',
+      resourceType: "tailordb.type",
+      namespace: "db",
+      name: "Order",
+      scope: "resource",
+      appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
+      reason: "publish-events",
+    },
+  ]);
   referenceWebsiteUrlFromEnv(() => {
     mocks.results = {
       ...mocks.results,
@@ -521,13 +532,21 @@ test("asks again only about what the URL rebuild's plan adds", async () => {
     };
   });
 
-  await deploy({ noValidate: true });
+  const result = await deploy({ noValidate: true });
 
   expect(confirm.mock.calls.map(([options]) => options.message)).toEqual([
+    "Continue without them?",
     "Are you sure you want to delete these resources?",
     'Allow tailor to manage these resources for "app"?',
   ]);
-  expect(confirm.mock.invocationCallOrder[1]).toBeGreaterThan(
+  expect(result).toMatchObject({
+    status: "applied",
+    warnings: [
+      { type: "unmanaged", resourceType: "function_registry", name: "legacy" },
+      { type: "missingDependentApp", resourceType: "tailordb.type", name: "Order" },
+    ],
+  });
+  expect(confirm.mock.invocationCallOrder[2]).toBeGreaterThan(
     mocks.prerequisite.mock.invocationCallOrder[0]!,
   );
   expect(mocks.apply).toHaveBeenCalledOnce();
@@ -1002,16 +1021,32 @@ test("does not record the SDK version when applying resources fails", async () =
   expect(workspaceLabelWrites()).toEqual([]);
 });
 
-test("warns that a workspace with no room for more labels does not record the SDK version, and reports it in JSON", async () => {
+test("warns that a workspace with no room for more labels does not record the SDK version, and reports it in JSON after the plan's warnings and notes", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   using _json = jsonMode();
   client.setMetadata.mockRejectedValueOnce(labelCountRejection());
+  mocks.results.secretManager.skippedSecrets.push("vault/api-key");
+  mocks.results.staticWebsite.customDomainNotes.push({
+    kind: "transfer-completed",
+    staticWebsiteName: "web",
+    domain: "www.example.com",
+    message: "transferred",
+  });
   await expect(deployFromCLI({ yes: true, noValidate: true }, {})).resolves.toMatchObject({
     status: "applied",
     warnings: [
+      { type: "skippedSecret", resourceType: "secret.secret", name: "vault/api-key" },
       {
         type: "workspaceSdkVersionNotRecorded",
         details: expect.stringContaining("map must be at most 20 entries"),
+      },
+    ],
+    notes: [
+      {
+        type: "transfer-completed",
+        resourceType: "staticwebsite.custom_domain_transfer",
+        name: "www.example.com",
+        message: "transferred",
       },
     ],
   });
