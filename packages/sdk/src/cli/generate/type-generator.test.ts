@@ -752,7 +752,7 @@ describe("generateTypeDefinitionFromWorkspace", () => {
       loadedWorkspace(defineWorkspace({ auth: { "corp-auth": auth }, apps: {} })),
     );
 
-    expect(content).toContain("tenantId: string;");
+    expect(content).toContain("tenantId?: string;");
     expect(content).toContain('role: "ADMIN" | "WORKER";');
   });
 

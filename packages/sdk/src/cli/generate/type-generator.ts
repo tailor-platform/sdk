@@ -376,7 +376,9 @@ function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
               acc[key] = inferAttributeType(fields?.[key]);
               return acc;
             }, {} as AttributesConfig),
-            ...(tenantIdField ? { tenantId: inferAttributeType(fields?.[tenantIdField]) } : {}),
+            ...(tenantIdField
+              ? { tenantId: { ...inferAttributeType(fields?.[tenantIdField]), optional: true } }
+              : {}),
           }
         : undefined;
 

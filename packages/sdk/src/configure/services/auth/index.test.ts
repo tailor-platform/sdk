@@ -10,6 +10,7 @@ import type {
   BeforeLoginHookArgs,
   FederatedIdentity,
   UserAttributeListKey,
+  UserTenantIdFieldKey,
 } from "#/configure/services/auth/types";
 import type { JsonObject } from "type-fest";
 
@@ -302,6 +303,37 @@ describe("defineAuth", () => {
       });
 
       expect(authConfig.machineUsers?.admin.attributeList).toHaveLength(2);
+    });
+  });
+
+  describe("userProfile.tenantIdField", () => {
+    const memberType = db.table("Member", {
+      email: db.string().unique(),
+      tenantId: db.uuid(),
+      optionalTenantId: db.uuid({ optional: true }),
+      orgIds: db.uuid({ array: true }),
+      name: db.string(),
+    });
+
+    test("selects only required, non-array UUID fields", () => {
+      expectTypeOf<UserTenantIdFieldKey<typeof memberType>>().toEqualTypeOf<"tenantId">();
+
+      const authConfig = defineAuth("member-auth", {
+        userProfile: { type: memberType, usernameField: "email", tenantIdField: "tenantId" },
+      });
+
+      expect(authConfig.userProfile.tenantIdField).toBe("tenantId");
+    });
+
+    test.each([
+      ["the id field", "id" as const],
+      ["an optional UUID field", "optionalTenantId" as const],
+      ["a UUID array field", "orgIds" as const],
+      ["a string field", "name" as const],
+    ])("rejects %s", (_label, tenantIdField) => {
+      const userProfile = { type: memberType, usernameField: "email" as const, tenantIdField };
+      // @ts-expect-error - the tenant ID field must be a required, non-array UUID field
+      assertType(defineAuth("member-auth", { userProfile }));
     });
   });
 

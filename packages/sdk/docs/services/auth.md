@@ -121,7 +121,7 @@ userProfile: {
 
 **attributes**: Specifies which fields from the TailorDB table are used as user attributes. Set to `true` to enable a field. Machine user definitions must assign values to attributes derived from required fields; attributes derived from optional fields may be omitted (see [Machine Users](#machine-users)). Only fields with ValueOperand types (string, boolean, string[], boolean[]) can be used as attributes. The `id` field and datetime/date/time types are excluded.
 
-**tenantIdField** (optional): The UUID field of the user table that holds the ID of the tenant the user belongs to. Required when the Auth service sets `tenantProvider`. Signing in then looks the user up within the tenant, and the runtime principal's `attributes.tenantId` holds the field's value. Leave `tenantId` out of `attributes` when you set it:
+**tenantIdField** (optional): The UUID field of the user table that holds the ID of the tenant the user belongs to. Required when the Auth service sets `tenantProvider`. Signing in then looks the user up within the tenant, and the runtime principal's `attributes.tenantId` holds the field's value. It is typed `string | undefined`: a machine user's token carries no tenant, so its `attributes.tenantId` is not set. Leave `tenantId` out of `attributes` when you set it:
 
 ```typescript
 const auth = defineAuth("my-auth", {

@@ -2579,9 +2579,8 @@ export const allCodemods: CodemodPackage[] = [
         after: "const tenantId = context.caller?.attributes.tenantId;",
       },
       {
-        caption: "Declare the field that holds it in `userProfile`:",
-        before:
-          '  userProfile: { type: user, usernameField: "email", attributeList: ["teamIds"] },',
+        caption: "Declare the field that holds the tenant ID in `userProfile`:",
+        before: '  userProfile: { type: user, usernameField: "email" },',
         after: '  userProfile: { type: user, usernameField: "email", tenantIdField: "tenantId" },',
       },
     ],

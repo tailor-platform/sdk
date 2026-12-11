@@ -132,13 +132,15 @@ export type UserAttributeListKey<User extends TailorDBInstance> = {
     : never;
 }[UserFieldKeys<User>];
 
-type UserTenantIdFieldKey<User extends TailorDBInstance> = {
+export type UserTenantIdFieldKey<User extends TailorDBInstance> = {
   [K in UserFieldKeys<User>]: K extends "id"
     ? never
-    : FieldIsOfType<User, K, "uuid"> extends true
-      ? FieldIsArray<User, K> extends true
-        ? never
-        : K
+    : FieldIsRequired<User, K> extends true
+      ? FieldIsOfType<User, K, "uuid"> extends true
+        ? FieldIsArray<User, K> extends true
+          ? never
+          : K
+        : never
       : never;
 }[UserFieldKeys<User>];
 
