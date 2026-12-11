@@ -8,10 +8,7 @@ import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { getOrNull, isRequestFailure, type OperatorClient } from "#/cli/platform/client";
 import { type ConfigServices } from "#/cli/services/application";
-import {
-  hasStaticWebsiteUrlPlaceholder,
-  staticWebsiteNameFromPlaceholder,
-} from "#/cli/services/static-website-urls";
+import { parseStaticWebsiteUrlPlaceholder } from "#/cli/services/static-website-urls";
 import {
   assertUniqueTailorDBTypeNamesWithExternal,
   type AssertUniqueTailorDBTypeNamesWithExternalArgs,
@@ -816,11 +813,10 @@ export function needsEnvRebuild(
       deployment.application.env,
       ...listEnvOverrides(deployment.envOverrides).map(({ env }) => env),
     ].some((env) =>
-      Object.values(env).some(
-        (value) =>
-          hasStaticWebsiteUrlPlaceholder(value) &&
-          expectedLocalStaticWebsiteNames.has(staticWebsiteNameFromPlaceholder(value)),
-      ),
+      Object.values(env).some((value) => {
+        const siteName = parseStaticWebsiteUrlPlaceholder(value)?.siteName;
+        return siteName !== undefined && expectedLocalStaticWebsiteNames.has(siteName);
+      }),
     ),
   );
 }

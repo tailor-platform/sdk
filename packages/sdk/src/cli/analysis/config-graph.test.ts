@@ -7,6 +7,23 @@ import type { AppGraph, Relation } from "./graph";
 
 const exampleDir = path.resolve(import.meta.dirname, "../../../../../example");
 
+function applicationWith(fields: Partial<Record<keyof Application, unknown>>): Application {
+  return {
+    name: "app",
+    config: {},
+    staticWebsiteServices: [],
+    subgraphs: [],
+    aiGatewayServices: [],
+    idpServices: [],
+    tailorDBServices: [],
+    externalTailorDBNamespaces: [],
+    authServices: [],
+    resolverServices: [],
+    secrets: [],
+    ...fields,
+  } as unknown as Application;
+}
+
 describe("buildConfigGraph", () => {
   let application: Application;
   let graph: Pick<AppGraph, "nodes" | "edges">;
@@ -47,6 +64,12 @@ describe("buildConfigGraph", () => {
     expect(has("application:my-app", "staticWebsite:my-frontend", "origin")).toBe(true);
     expect(has("oauth2Client:my-auth/sample", "staticWebsite:my-frontend", "origin")).toBe(true);
     expect(graph.edges.some((e) => e.to === "staticWebsite:my-erd-site")).toBe(false);
+
+    const cors = ["my-frontend", "other-site:url", "my-frontend:url/callback"];
+    const config = { ...application.config, cors };
+    const { edges } = buildConfigGraph({ ...application, config }, exampleDir);
+    const origins = edges.filter((e) => e.from === "application:my-app" && e.relation === "origin");
+    expect(origins.map((e) => e.to)).toEqual(["staticWebsite:my-frontend"]);
   });
 
   test("links executors to what triggers them and what they invoke", () => {
@@ -124,15 +147,7 @@ describe("buildConfigGraph with two Auth services", () => {
         }),
       },
     });
-    return {
-      name: "two-auth",
-      config: {},
-      staticWebsiteServices: [],
-      subgraphs: [],
-      aiGatewayServices: [],
-      idpServices: [],
-      tailorDBServices: [],
-      externalTailorDBNamespaces: [],
+    return applicationWith({
       authServices: [
         auth("customer-auth", ["shared", "customer-only"], "shared"),
         auth("staff-auth", ["shared", "staff-only"]),
@@ -148,8 +163,7 @@ describe("buildConfigGraph with two Auth services", () => {
           ),
         },
       ],
-      secrets: [],
-    } as unknown as Application;
+    });
   }
 
   const authEdgesFrom = (application: Application, from: string) =>
@@ -231,19 +245,12 @@ describe("buildConfigGraph with external services", () => {
   }, 120_000);
 
   test("an AI gateway without an Auth namespace uses the external Auth", () => {
-    const application = {
+    const application = applicationWith({
       name: "gateway-app",
       config: { auth: { name: "corp-auth", external: true } },
-      staticWebsiteServices: [],
       subgraphs: [{ Type: "auth", Name: "corp-auth" }],
       aiGatewayServices: [{ name: "assistant" }],
-      idpServices: [],
-      tailorDBServices: [],
-      externalTailorDBNamespaces: [],
-      authServices: [],
-      resolverServices: [],
-      secrets: [],
-    } as unknown as Application;
+    });
     const authEdges = buildConfigGraph(application, "/app")
       .edges.filter((e) => e.relation === "auth")
       .map((e) => [e.from, e.to]);
@@ -263,13 +270,7 @@ describe("buildConfigGraph direct GraphQL access", () => {
     namespaceDefault: GqlOperations | undefined,
     tables: Record<string, GqlOperations | undefined>,
   ): Application {
-    return {
-      name: "gql-app",
-      config: {},
-      staticWebsiteServices: [],
-      subgraphs: [],
-      aiGatewayServices: [],
-      idpServices: [],
+    return applicationWith({
       tailorDBServices: [
         {
           namespace: "main",
@@ -282,11 +283,7 @@ describe("buildConfigGraph direct GraphQL access", () => {
           ),
         },
       ],
-      externalTailorDBNamespaces: [],
-      authServices: [],
-      resolverServices: [],
-      secrets: [],
-    } as unknown as Application;
+    });
   }
 
   const gqlOperationsOf = (application: Application) =>

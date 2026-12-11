@@ -57,18 +57,21 @@ const STATIC_WEBSITE_URL_PATTERN = /:url(\/.*)?$/;
  * @param value - Value to test; non-strings are never placeholders
  * @returns True when the value still needs static website resolution
  */
-export function hasStaticWebsiteUrlPlaceholder(value: unknown): value is string {
-  return typeof value === "string" && STATIC_WEBSITE_URL_PATTERN.test(value);
+function hasStaticWebsiteUrlPlaceholder(value: unknown): value is string {
+  return parseStaticWebsiteUrlPlaceholder(value) !== undefined;
 }
 
 /**
- * Extract the static website name from a `name:url[/path]` placeholder.
- * @param value - A value already confirmed via {@link hasStaticWebsiteUrlPlaceholder}
- * @returns The site name, or the whole value if it does not actually match (defensive fallback)
+ * Split a `name:url[/path]` static website placeholder.
+ * @param value - Value to read; non-strings are never placeholders
+ * @returns The site name and the `/path` after `:url`, or undefined for a non-placeholder
  */
-export function staticWebsiteNameFromPlaceholder(value: string): string {
-  const match = value.match(STATIC_WEBSITE_URL_PATTERN);
-  return match?.index !== undefined ? value.substring(0, match.index) : value;
+export function parseStaticWebsiteUrlPlaceholder(
+  value: unknown,
+): { siteName: string; pathSuffix: string } | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = STATIC_WEBSITE_URL_PATTERN.exec(value);
+  return match ? { siteName: value.slice(0, match.index), pathSuffix: match[1] ?? "" } : undefined;
 }
 
 /**
@@ -110,11 +113,10 @@ export async function resolveStaticWebsiteUrls(
 
   const results = await Promise.all(
     urls.map(async (url) => {
-      const match = url.match(STATIC_WEBSITE_URL_PATTERN);
+      const placeholder = parseStaticWebsiteUrlPlaceholder(url);
 
-      if (match && match.index !== undefined) {
-        const siteName = url.substring(0, match.index);
-        const pathSuffix = match[1] || "";
+      if (placeholder) {
+        const { siteName, pathSuffix } = placeholder;
 
         try {
           const response = await lookupSite(siteName);
@@ -247,8 +249,8 @@ function warnUnresolvedEnvPlaceholders(
   expectedLocalNames: ReadonlySet<string> | undefined,
 ): void {
   for (const [key, value] of Object.entries(env)) {
-    if (!hasStaticWebsiteUrlPlaceholder(value)) continue;
-    const siteName = value.slice(0, value.search(STATIC_WEBSITE_URL_PATTERN));
+    const siteName = parseStaticWebsiteUrlPlaceholder(value)?.siteName;
+    if (siteName === undefined) continue;
     if (expectedLocalNames?.has(siteName)) {
       logger.warn(
         `${envLabel(key)} keeps the unresolved value "${value}" for now because static website "${siteName}" ` +
