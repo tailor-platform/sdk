@@ -692,7 +692,7 @@ test.each([
       code: "DEPLOY_RESULT_LOAD_FAILED",
       details: "application lookup failed",
       message: expect.stringContaining("resources were applied successfully"),
-      suggestion: expect.not.stringContaining("tailor deploy"),
+      suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
       context: { workspaceId: "ws" },
     });
     expect(mocks.apply).toHaveBeenCalledOnce();
@@ -717,7 +717,7 @@ test.each(outputModes)(
         /loading the deployed information.*application lookup failed$/s,
       ),
       details: "Hooks not run: a (app: app), b (app: app)",
-      suggestion: expect.not.stringContaining("tailor deploy"),
+      suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
     });
     expect(hook).not.toHaveBeenCalled();
   },
@@ -758,14 +758,15 @@ test("--json apply with a hook that logs through the provided logger keeps stdou
     deployedHooks: [{ pluginId: "hook", outputs: { published: true } }],
   });
 });
-test("--json dry-run prints one JSON object on stdout and resolves to it", async () => {
-  using _stderr = captureStderr();
+test("--json dry-run prints one JSON object on stdout and no plan text, and resolves to it", async () => {
+  using stderr = captureStderr();
   using _json = jsonMode();
   using stdout = captureStdoutStream();
   register(vi.fn());
   const result = await deploy({ dryRun: true, noValidate: true });
   expect(result).toMatchObject({ status: "dryRun", summary: expect.any(Object) });
   expect(expectOneJsonObject(stdout.output)).toEqual(JSON.parse(JSON.stringify(result)));
+  expect(stderr.output).not.toContain("Plan:");
 });
 test("--json dry-run lists a table deletion in confirmations without asking to confirm it", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
