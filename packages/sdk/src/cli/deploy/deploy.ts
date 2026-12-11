@@ -883,7 +883,7 @@ export function adjustApplicationForMigrationTest(
 
 type WorkspaceSdkVersionNotRecorded = { type: "workspaceSdkVersionNotRecorded"; details: string };
 
-type DeployWarning =
+type LabelWriteWarning =
   | ({ type: "onAppLabelsDropped" } & RemainingApplyResult["droppedOnAppLabels"][number])
   | WorkspaceSdkVersionNotRecorded;
 
@@ -906,7 +906,7 @@ export interface AppliedDeployResult {
    * The plan's warnings, as a dry run lists them, then the labels the deploy could not write; left
    * out when there are none.
    */
-  warnings?: Array<DeployPlan["warnings"][number] | DeployWarning>;
+  warnings?: Array<DeployPlan["warnings"][number] | LabelWriteWarning>;
   /** Custom domains that produced no change, with the reason; left out when there are none. */
   notes?: DeployPlan["notes"];
 }

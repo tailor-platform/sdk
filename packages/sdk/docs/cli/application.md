@@ -446,7 +446,7 @@ Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described und
 
 After applying, `deploy` records its SDK version on the workspace as the `sdk-version` label, keeping the workspace's other labels.
 
-`notes` lists the custom domains that produced no change, each with `type` (`"transfer-pending"` or `"transfer-completed"`), `name` (the domain), and a `message` saying why; the dry run lists them in `notes` too.
+`notes` lists the custom domains that produced no change, each with `type` (`"transfer-pending"` or `"transfer-completed"`), `resourceType` (`"staticwebsite.custom_domain_transfer"`), `name` (the domain), and a `message` saying why; the dry run lists them in `notes` too.
 
 `warnings` lists the plan's warnings first, the same entries as the dry run's `warnings`, then the labels the deploy could not write. The deploy still succeeds and prints a warning for each label:
 
@@ -477,6 +477,8 @@ tailor remove [options]
 | `--yes`                         | `-y`  | Skip confirmation prompts                                                                               | No       | `false` | -                              |
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
+
+With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`.
 
 A [workspace config](../workspace.md#commands) (Beta) is rejected with `CONFIG_KIND_UNSUPPORTED`. To remove an application or service, remove it from the config and run `tailor deploy`; to remove everything, run `tailor workspace delete`.
 

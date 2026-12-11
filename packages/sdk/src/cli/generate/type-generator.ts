@@ -537,7 +537,11 @@ export type GenerateUserTypesResult =
     }
   | {
       written: false;
-      /** `tsconfig.json` enables the content mapper, so TypeScript reads the definitions from the config */
+      /**
+       * `tsconfig.json` enables the content mapper, so TypeScript reads the definitions from the config.
+       *
+       * **Beta:** This API may change in future releases.
+       */
       reason: "contentMapper";
       /** An old definitions file that is no longer updated; left out when none exists */
       stalePath?: string;
@@ -575,6 +579,8 @@ export async function generateUserTypes(
 
 /**
  * Options for generating the user type definitions of a workspace config
+ *
+ * **Beta:** This API may change in future releases.
  */
 export interface GenerateWorkspaceUserTypesOptions {
   /** Workspace loaded from a `defineWorkspace()` or `defineApp()` config */

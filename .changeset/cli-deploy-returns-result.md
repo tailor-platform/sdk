@@ -14,4 +14,5 @@ What to check when upgrading:
 - `deploy({ buildOnly: true })` still resolves to the bundles. TypeScript code that passes `buildOnly` as a `boolean`, such as in an options object built beforehand, or relies on `TAILOR_DEPLOY_BUILD_ONLY`, and reads `bundledScripts` no longer compiles: check `result.status === "buildOnly"` first.
 - A typed mock such as `vi.mocked(deploy).mockResolvedValue(undefined)` no longer compiles: resolve it with a result object.
 - Code that tells a build-only run apart by checking the result for `undefined` must check `status` instead.
+- A `RemoveResult` built in TypeScript, such as the value a typed mock of `remove()` resolves to, no longer compiles without `removed`.
 - The `warnings` of an applied deploy, which listed only the labels the deploy could not write, now lists the plan's warnings before them, such as a secret skipped for having no value with `ignoreNullishValues`. Code that reads every entry as a label it could not write must check `type`.
