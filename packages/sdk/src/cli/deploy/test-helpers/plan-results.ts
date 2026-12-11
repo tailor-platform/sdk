@@ -1,7 +1,8 @@
 import { isPlainObject } from "es-toolkit/predicate";
 import { namespacedNames } from "#/cli/tailordb/publish-events";
 import { createChangeSet } from "../change-set";
-import type { PlanResults } from "../apply-phases";
+import type { PlannedDeployment, PlanResults } from "../apply-phases";
+import type { DeployOwner } from "../label";
 
 /** An item that every change set and delete list accepts, including workflow job function deletes. */
 export const PLANNED_ITEM = {
@@ -167,6 +168,32 @@ export function emptyPlanResults(): PlanResults {
       ...emptyOwnership(),
     },
   } satisfies PlanResults;
+}
+
+/**
+ * Build the deployment of one application config that plans the given results.
+ * @param name - Application and config name
+ * @param results - Plan results of the deployment
+ * @param owner - Owner the deployment labels its resources with
+ * @returns Planned deployment
+ */
+export function plannedDeployment(
+  name: string,
+  results: PlanResults,
+  owner: DeployOwner = { kind: "application", name, id: undefined },
+): PlannedDeployment {
+  return {
+    source: {
+      kind: "config",
+      config: { name, path: `/${name}/tailor.config.ts` },
+      application: { name },
+    },
+    application: {},
+    envOverrides: { resolver: {}, auth: {} },
+    applications: [{ name, subgraphs: [], authNamespace: undefined, settings: {} }],
+    owner,
+    ...results,
+  } as unknown as PlannedDeployment;
 }
 
 type PlannedChangeSet = { creates: unknown[]; updates: unknown[]; deletes: unknown[] };

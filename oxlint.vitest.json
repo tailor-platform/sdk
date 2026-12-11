@@ -28,6 +28,7 @@
           "assert",
           "assertType",
           "expectBundleExists",
+          "expectGeneratedBlock",
           "assertDocMatch"
         ]
       }

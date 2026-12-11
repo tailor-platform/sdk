@@ -38,6 +38,7 @@ A heading or list item in `packages/sdk/docs/**` dedicated to one beta API or be
 - A command's section: its `description` / `notes`, or the template. `packages/sdk/src/cli/docs.test.ts` fails with the `templateFiles` entry or placeholder a new command needs.
 - `docs/cli/error-codes.md`: the error code registry, `packages/sdk/src/cli/errors/codes.ts`, where a `CLIError` code is added, described, or retired.
 - The environment variable table of `cli-reference.template.md`: `packages/sdk/src/cli/args/env-vars.ts`. Register there every `TAILOR_*` variable the CLI reads, and read it through that file's accessors.
+- The `deploy --dry-run --json` and `deploy --json` examples of `cli/application.template.md`: what `deploy` prints for the plan and the deploy result that `packages/sdk/src/cli/docs.test.ts` builds. Change them there to change what the examples show.
 
 ## Keep this rule and the CI check in sync
 
