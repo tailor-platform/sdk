@@ -48,6 +48,8 @@ tailor generate [options]
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
+With `--json`, stdout gets whether the type definitions were written (`typeDefinitions`) and the `files` the plugins generated, each with the plugin, its path, and whether it was written.
+
 ## deploy
 
 Deploy your application by applying the Tailor configuration.

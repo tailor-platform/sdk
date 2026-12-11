@@ -124,7 +124,17 @@ describe("generate with a workspace config", () => {
     fs.writeFileSync(path.join(dir, "db", "ledger", "table.ts"), TABLE("Customer"));
     fs.writeFileSync(configPath, workspaceConfig(["corp-auth"]));
 
-    await expect(generate({ configPath })).resolves.toBeUndefined();
+    await expect(generate({ configPath })).resolves.toMatchObject({
+      typeDefinitions: { written: true, path: path.join(dir, "tailor.d.ts") },
+      files: [
+        {
+          plugin: "@tailor-platform/kysely-type",
+          path: path.join(dir, "generated", "db.ts"),
+          written: true,
+        },
+        { plugin: "record", path: path.join(dir, "generated", "ready.json"), written: true },
+      ],
+    });
   });
 
   test("asks for table names unique across the namespaces of one application", async () => {

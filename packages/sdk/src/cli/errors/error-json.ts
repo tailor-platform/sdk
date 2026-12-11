@@ -43,7 +43,7 @@ export interface ErrorToJsonOptions {
   includeStack?: boolean | undefined;
 }
 
-type ErrorEnvelope = { error: Readonly<Record<string, Jsonifiable | undefined>> };
+export type ErrorEnvelope = { error: Readonly<Record<string, Jsonifiable | undefined>> };
 
 /**
  * Convert a CLI failure into the stable JSON error envelope.

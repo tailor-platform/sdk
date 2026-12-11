@@ -180,6 +180,47 @@ describe("GenerationManager", () => {
       );
     });
 
+    test("returns the files of each phase in plugin order, whichever plugin finishes first", async () => {
+      const config = { ...mockConfig, db: {}, resolver: {} };
+      const fileOf = (name: string) => ({ path: path.join(tempDir, name), content: name });
+      const manager = createGenerationManager({
+        configServices: defineApplication({ config }),
+        config,
+        pluginManager: new PluginManager([
+          {
+            id: "slow-plugin",
+            description: "Finishes after its sibling has written its files",
+            onTailorDBReady: async () => {
+              await vi.waitFor(() => {
+                expect(fs.writeFile).toHaveBeenCalledWith(
+                  path.join(tempDir, "fast.txt"),
+                  "fast.txt",
+                  expect.any(Function),
+                );
+              });
+              return { files: [fileOf("slow-1.txt"), fileOf("slow-2.txt")] };
+            },
+          },
+          {
+            id: "fast-plugin",
+            description: "Finishes first, and writes again once resolvers are ready",
+            onTailorDBReady: async () => ({
+              files: [fileOf("fast.txt"), { ...fileOf("kept.txt"), skipIfExists: true }],
+            }),
+            onResolverReady: async () => ({ files: [fileOf("resolvers.txt")] }),
+          },
+        ]),
+      });
+
+      await expect(manager.generate()).resolves.toEqual([
+        { plugin: "slow-plugin", path: path.join(tempDir, "slow-1.txt"), written: true },
+        { plugin: "slow-plugin", path: path.join(tempDir, "slow-2.txt"), written: true },
+        { plugin: "fast-plugin", path: path.join(tempDir, "fast.txt"), written: true },
+        { plugin: "fast-plugin", path: path.join(tempDir, "kept.txt"), written: false },
+        { plugin: "fast-plugin", path: path.join(tempDir, "resolvers.txt"), written: true },
+      ]);
+    });
+
     test("reports a failed plugin while another plugin is still pending", async () => {
       const siblingStarted = Promise.withResolvers<void>();
       const finishSibling = Promise.withResolvers<void>();

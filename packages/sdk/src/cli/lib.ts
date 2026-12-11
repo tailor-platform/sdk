@@ -75,7 +75,11 @@ export {
   type RemoveAdoptedConfigIdsResult,
   type ResolveAppIdParams,
 } from "./deploy/app-id-lock";
-export { generate } from "./commands/generate/service";
+export {
+  generate,
+  type GeneratedPluginFile,
+  type GenerateResult,
+} from "./commands/generate/service";
 export type { GenerateOptions } from "./commands/generate/options";
 export { listProfileInfos } from "./commands/profile/list";
 export { createProfile, type CreateProfileOptions } from "./commands/profile/create";
@@ -92,7 +96,13 @@ export { extractOwnedNamespaces } from "./config/config";
 export { errorToJson, serializeError, type ErrorToJsonOptions } from "./errors/error-json";
 export { annotateTerminalError, withSourceLocation } from "./ui/github-actions";
 export type { ErrorSourceLocation } from "./errors/error-diagnostics";
-export { generateUserTypes, generateWorkspaceUserTypes } from "./generate/type-generator";
+export {
+  generateUserTypes,
+  generateWorkspaceUserTypes,
+  type GenerateUserTypesOptions,
+  type GenerateUserTypesResult,
+  type GenerateWorkspaceUserTypesOptions,
+} from "./generate/type-generator";
 export {
   loadTailorDBNamespaces,
   type TailorDBNamespaceSelector,

@@ -582,7 +582,10 @@ describe("generateUserTypes", () => {
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
 
-    await generateUserTypes({ config: { name: "app" }, configPath });
+    await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
+      written: true,
+      path: dts,
+    });
 
     expect(fs.readFileSync(dts, "utf8")).toContain('declare module "@tailor-platform/sdk"');
     expect(debug).toHaveBeenCalledWith("No attributes found in configuration");
@@ -594,20 +597,30 @@ describe("generateUserTypes", () => {
     using _t = t;
     vi.spyOn(logger, "success").mockImplementation(() => {});
 
-    await generateWorkspaceUserTypes({
-      workspace: loadedWorkspace(defineWorkspace({ env: { stage: "dev" }, apps: {} }), configPath),
-    });
+    await expect(
+      generateWorkspaceUserTypes({
+        workspace: loadedWorkspace(
+          defineWorkspace({ env: { stage: "dev" }, apps: {} }),
+          configPath,
+        ),
+      }),
+    ).resolves.toEqual({ written: true, path: dts });
 
     expect(fs.readFileSync(dts, "utf8")).toContain("stage: string;");
   });
 
-  test("does not write tailor.d.ts when the tsconfig enables the content mapper", async () => {
+  test("does not write or warn about tailor.d.ts when none exists and the tsconfig enables the content mapper", async () => {
     const { t, configPath, dts } = project(MAPPER_TSCONFIG);
     using _t = t;
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-    await generateUserTypes({ config: { name: "app" }, configPath });
+    await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
+      written: false,
+      reason: "contentMapper",
+    });
 
     expect(fs.existsSync(dts)).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   test("still writes the file TAILOR_DTS_PATH names when the content mapper is enabled", async () => {
@@ -617,7 +630,10 @@ describe("generateUserTypes", () => {
     vi.stubEnv("TAILOR_DTS_PATH", explicit);
     vi.spyOn(logger, "success").mockImplementation(() => {});
 
-    await generateUserTypes({ config: { name: "app" }, configPath });
+    await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
+      written: true,
+      path: explicit,
+    });
 
     expect(fs.existsSync(explicit)).toBe(true);
   });
@@ -628,20 +644,29 @@ describe("generateUserTypes", () => {
     fs.writeFileSync(dts, "// old");
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-    await generateUserTypes({ config: { name: "app" }, configPath });
+    await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
+      written: false,
+      reason: "contentMapper",
+      stalePath: dts,
+    });
 
     expect(fs.readFileSync(dts, "utf8")).toBe("// old");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("tailor.d.ts"));
   });
 
-  test("does not warn about tailor.d.ts when none exists and the content mapper is enabled", async () => {
-    const { t, configPath } = project(MAPPER_TSCONFIG);
+  test("logs a failed write and returns its error instead of throwing", async () => {
+    const { t, configPath } = project("{}");
     using _t = t;
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    vi.stubEnv("TAILOR_DTS_PATH", t.dir);
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
 
-    await generateUserTypes({ config: { name: "app" }, configPath });
+    await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
+      written: false,
+      reason: "failed",
+      error: expect.objectContaining({ message: expect.stringContaining("EISDIR") }),
+    });
 
-    expect(warn).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith("Error generating types");
   });
 });
 

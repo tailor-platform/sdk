@@ -3,6 +3,7 @@ import * as path from "pathe";
 import { readStringEnv } from "#/cli/args/env-vars";
 import { isContentMapperEnabled } from "#/cli/config/content-mapper-config";
 import { idpConfigList } from "#/cli/config/idp-config";
+import { errorToJson, type ErrorEnvelope } from "#/cli/errors/error-json";
 import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import type { LoadedWorkspaceConfig, ResolvedEnvAppConfig } from "#/cli/config/config-loader";
@@ -520,24 +521,49 @@ export function resolveTypeDefinitionPath(configPath: string): string {
 /**
  * Options for generating user type definitions
  */
-interface GenerateUserTypesOptions {
+export interface GenerateUserTypesOptions {
   /** Application config with resolved `env` values */
   config: ResolvedEnvAppConfig;
   /** Path to Tailor config file */
   configPath: string;
 }
 
+/** Whether user type definitions were written, and why not when they were not. */
+export type GenerateUserTypesResult =
+  | {
+      written: true;
+      /** The file the definitions were written to */
+      path: string;
+    }
+  | {
+      written: false;
+      /** `tsconfig.json` enables the content mapper, so TypeScript reads the definitions from the config */
+      reason: "contentMapper";
+      /** An old definitions file that is no longer updated; left out when none exists */
+      stalePath?: string;
+    }
+  | {
+      written: false;
+      /** Generating or writing the definitions failed; the failure is also logged */
+      reason: "failed";
+      /** The failure, as `--json` prints an error */
+      error: ErrorEnvelope["error"];
+    };
+
 /**
  * Generate user type definitions from the app config and write them to disk.
  * Writes nothing when `tsconfig.json` enables the content mapper for this config
  * (unless `TAILOR_DTS_PATH` is set), since TypeScript then reads the definitions
  * from the config itself; it only warns when an old file remains.
+ * A failure is logged and returned rather than thrown.
  * @param options - Generation options
- * @returns Promise that resolves when types are generated
+ * @returns Whether the definitions were written
  */
-export async function generateUserTypes(options: GenerateUserTypesOptions): Promise<void> {
+export async function generateUserTypes(
+  options: GenerateUserTypesOptions,
+): Promise<GenerateUserTypesResult> {
   const { config, configPath } = options;
-  await writeUserTypes(configPath, () => {
+  return writeUserTypes(configPath, () => {
     const extracted = extractAttributesFromConfig(config);
     return {
       extracted,
@@ -550,7 +576,7 @@ export async function generateUserTypes(options: GenerateUserTypesOptions): Prom
 /**
  * Options for generating the user type definitions of a workspace config
  */
-interface GenerateWorkspaceUserTypesOptions {
+export interface GenerateWorkspaceUserTypesOptions {
   /** Workspace loaded from a `defineWorkspace()` or `defineApp()` config */
   workspace: LoadedWorkspaceConfig;
 }
@@ -564,13 +590,13 @@ interface GenerateWorkspaceUserTypesOptions {
  *
  * **Beta:** This API may change in future releases.
  * @param options - Generation options
- * @returns Promise that resolves when types are generated
+ * @returns Whether the definitions were written
  */
 export async function generateWorkspaceUserTypes(
   options: GenerateWorkspaceUserTypesOptions,
-): Promise<void> {
+): Promise<GenerateUserTypesResult> {
   const { workspace } = options;
-  await writeUserTypes(workspace.path, () => {
+  return writeUserTypes(workspace.path, () => {
     const extracted = extractAttributesFromWorkspace(workspace);
     return {
       extracted,
@@ -586,16 +612,18 @@ interface UserTypes {
   content: string;
 }
 
-async function writeUserTypes(configPath: string, build: () => UserTypes): Promise<void> {
+async function writeUserTypes(
+  configPath: string,
+  build: () => UserTypes,
+): Promise<GenerateUserTypesResult> {
   try {
     if (!readStringEnv("TAILOR_DTS_PATH") && isContentMapperEnabled(configPath)) {
       const existing = resolveTypeDefinitionPath(configPath);
-      if (fs.existsSync(existing)) {
-        logger.warn(
-          `${path.relative(process.cwd(), existing)} is no longer updated because tsconfig.json enables the content mapper; delete it, since it keeps names you removed from the config, and enable the content mapper in every tsconfig project that reads it`,
-        );
-      }
-      return;
+      if (!fs.existsSync(existing)) return { written: false, reason: "contentMapper" };
+      logger.warn(
+        `${path.relative(process.cwd(), existing)} is no longer updated because tsconfig.json enables the content mapper; delete it, since it keeps names you removed from the config, and enable the content mapper in every tsconfig project that reads it`,
+      );
+      return { written: false, reason: "contentMapper", stalePath: existing };
     }
     const { extracted, env, content: typeDefContent } = build();
     const {
@@ -646,9 +674,15 @@ async function writeUserTypes(configPath: string, build: () => UserTypes): Promi
     logger.success(`Generated type definitions: ${relativePath}`, {
       mode: "plain",
     });
+    return { written: true, path: outputPath };
   } catch (error) {
     logger.error("Error generating types");
     logger.error(String(error));
     // Don't throw - this should not block apply/generate
+    return {
+      written: false,
+      reason: "failed",
+      error: errorToJson(error, { includeStack: logger.verbose }).error,
+    };
   }
 }

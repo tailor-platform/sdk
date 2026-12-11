@@ -12,6 +12,9 @@ Commands for managing Tailor Platform applications. These commands work with `ta
 
 {{politty:command:init}}
 {{politty:command:generate}}
+
+With `--json`, stdout gets whether the type definitions were written (`typeDefinitions`) and the `files` the plugins generated, each with the plugin, its path, and whether it was written.
+
 {{politty:command:deploy}}
 
 **JSON result:**
