@@ -1,5 +1,63 @@
 # @tailor-platform/sdk
 
+## 2.56.0
+
+### Minor Changes
+
+- [#3592](https://github.com/tailor-platform/sdk/pull/3592) [`f68f3f8`](https://github.com/tailor-platform/sdk/commit/f68f3f8d1d02a88c9519853e4aa13b67bef51fe0) Thanks [@dqn](https://github.com/dqn)! - **Breaking change**: `truncate()`, `remove()`, `deleteWorkspace()`, `restoreWorkspace()`, `inviteUser()`, `updateUser()`, `removeUser()`, and `deleteFolder()`, exported from `@tailor-platform/sdk/cli`, now return what they changed instead of `undefined`, and their result types (`TruncateResult`, `RemoveResult`, `DeleteWorkspaceResult`, ...) are exported. A result holds the fields the matching `tailor` command prints with `--json`, except the `name` that `tailor workspace delete` and `tailor organization folder delete` look up for their confirmation and the `removedProfiles` of `tailor workspace delete`. `remove()` returns `complete: false` when it left in place resources tagged with the application's name that carry an application ID the config does not match; `tailor remove` warns about these, but callers of `remove()` could not tell before.
+  
+  Code that awaits these calls is unaffected. TypeScript code that expects one of them to return `Promise<void>` no longer compiles:
+  
+  - An annotation such as `const run: () => Promise<void> = truncate`: drop it, or use `Promise<unknown>`.
+  - A typed mock such as `vi.mocked(truncate).mockResolvedValue(undefined)`: resolve it with a result object.
+  - A call passed where `() => Promise<void>` is expected, such as `retry(() => truncate())`: write `retry(async () => { await truncate(); })`.
+
+- [#3568](https://github.com/tailor-platform/sdk/pull/3568) [`0732bfe`](https://github.com/tailor-platform/sdk/commit/0732bfe9281775ea887b1bc64b34dfa7e0f08f25) Thanks [@dqn](https://github.com/dqn)! - `createStandardSchema` from `@tailor-platform/sdk/test` accepts any field schema that has a `parse` method.
+
+- [#3576](https://github.com/tailor-platform/sdk/pull/3576) [`44b9d55`](https://github.com/tailor-platform/sdk/commit/44b9d5564da8be53ab1660ca651dde5c8af3180b) Thanks [@dqn](https://github.com/dqn)! - `tailor deploy --dry-run` and `apply({ dryRun: true })` now list everything applying the plan would ask to confirm. The `--json` output has a new `confirmations` array, empty when applying asks nothing. Each entry has `type`, `resourceType`, and `name`, and `type` is one of `delete`, `replace`, `migrationCheckpointReset`, `missingDependentApp`, `ownerConflict`, `unmanaged`, or `takeover`. Before this change, deleting a TailorDB table or another resource that needs confirmation appeared only in `changes`, so it could not be told apart from a deletion that needs none. The text plan on stdout lists the same items under `Confirmation required on apply:`. The plan that `tailor deploy`, `tailor tailordb migration test`, and `apply()` print when they apply no longer lists unmanaged resources, owner conflicts, or workspace takeovers, since the confirmation prompts that follow it list them.
+
+- [#3582](https://github.com/tailor-platform/sdk/pull/3582) [`63f124a`](https://github.com/tailor-platform/sdk/commit/63f124ac65ec4227770a8216a357c16f7db79513) Thanks [@dqn](https://github.com/dqn)! - `apply()` and `ApplyOptions` from `@tailor-platform/sdk/cli` are deprecated and will be removed in v3. They are aliases of `deploy()` and `DeployOptions`, which behave the same, so code that uses them keeps working until then. Import `deploy` and `DeployOptions` instead:
+  
+  ```ts
+  import { deploy, type DeployOptions } from "@tailor-platform/sdk/cli";
+  ```
+  
+  `tailor upgrade` to v3 runs the `v3/cli-apply-to-deploy` codemod, which imports `deploy` and `DeployOptions` in their place.
+
+- [#3568](https://github.com/tailor-platform/sdk/pull/3568) [`7bd9838`](https://github.com/tailor-platform/sdk/commit/7bd98386f2ffd00a72ea15c890ae7f953eb5b21c) Thanks [@dqn](https://github.com/dqn)! - **Breaking change (beta)**: The `Client` mock that `mockTailordb()` and `mockTailordbWithPGlite()` install now types `this` as the mock client instead of `any`, so each entry of `Client.mock.contexts` has that type. Code that reads or sets a property the mock client does not declare on such an entry no longer compiles; cast the entry to the type you expect.
+
+- [#3572](https://github.com/tailor-platform/sdk/pull/3572) [`f748f12`](https://github.com/tailor-platform/sdk/commit/f748f12d19ab464f65aa3426efe55f5aafcd02fa) Thanks [@mocchira](https://github.com/mocchira)! - Add `tailor sandbox` commands (beta) to list, inspect and destroy the sandboxes that Functions create with `tailor.sandbox`: `tailor sandbox list`, `tailor sandbox get`, `tailor sandbox destroy` and `tailor sandbox executions`. A sandbox is given by its ID, or by its name with `--name`. The same operations are available as `listSandboxes`, `getSandbox`, `listSandboxExecutions` and `getSandboxExecution` from `@tailor-platform/sdk/cli`.
+
+- [#3570](https://github.com/tailor-platform/sdk/pull/3570) [`1c32af4`](https://github.com/tailor-platform/sdk/commit/1c32af41b012b2cd1a37e54b9aa402bbd630ca04) Thanks [@toiroakr](https://github.com/toiroakr)! - `seedPlugin` now accepts `directoryOptions` and `defaults`, so a project sets the seed defaults once instead of repeating flags in every script. `directoryOptions: { master: { upsert: true } }` makes `tailor seed apply` upsert, and `tailor seed validate` require an `id` in, the rows of `master/` only. `defaults` sets `upsert`, `truncate`, `skipIdp` and `noBase` for every run. A flag still wins: `--upsert=false`, `--truncate=false`, `--skip-idp=false` and `--no-base=false` turn a configured default off for one run. Workflows generated by `tailor setup ci` pin their seed flags, so project defaults do not change their branch, tag or preview seeding behavior.
+
+- [#3571](https://github.com/tailor-platform/sdk/pull/3571) [`770f02c`](https://github.com/tailor-platform/sdk/commit/770f02c4949311425a758163a27333e9dbaf0324) Thanks [@dqn](https://github.com/dqn)! - **Breaking change (beta)**: `mockTailordb`, `mockTailordbWithPGlite`, `createKyselyMock`, and `createKyselyPGlite` now also throw on `UPDATE ... FROM`, such as Kysely's `.updateTable(...).from(...)`, which TailorDB rejects, so a test of code that sends it fails as the query would at runtime. Select the rows with a join and write them back instead, with one `.updateTable()` per distinct value or in batches with `.insertInto()` and `.onConflict((oc) => oc.column("id").doUpdateSet(...))`, setting each column to `eb.ref("excluded.<column>")`; each upserted row must carry every column a new row needs, and a row deleted after the select is inserted again. If TailorDB starts accepting it, pass `allow: ["updateFrom"]` to the mock.
+
+### Patch Changes
+
+- [#3557](https://github.com/tailor-platform/sdk/pull/3557) [`f332c3a`](https://github.com/tailor-platform/sdk/commit/f332c3a1f97a84eb0e65a88a2d3b198ef03b7e47) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: CLI helpers for finding `tailor.config.ts`, reading Auth settings during deploy, and resolving static website URL placeholders now live with the code that uses them instead of in the Platform client modules. No user-facing behavior change.
+
+- [#3551](https://github.com/tailor-platform/sdk/pull/3551) [`148c440`](https://github.com/tailor-platform/sdk/commit/148c440bf25e6c835f09313c644c4281840c3874) Thanks [@dqn](https://github.com/dqn)! - `tailor deploy --yes` and `apply({ yes: true })` now print `Resetting these migration checkpoints (--yes flag specified)...` after listing the TailorDB migration checkpoints they reset, as they already did for their other confirmations. When applications recorded as depending on the deploy are missing, the `--yes` line now reads `Continuing without them, which turns publishing off (--yes flag specified)...` and is no longer a warning; this line also appears in `tailor tailordb migration test --target-workspace-id`. The warning listing those applications stays. `tailor remove --yes` prints `Removing all resources (--yes flag specified)...` without the ✔ mark, like `tailor deploy`. When a confirmation of `tailor deploy`, `apply()`, or `tailor remove` is declined, the error's `message` no longer carries the remedy: its `suggestion` does, printed as a separate `Suggestion:` line. For most of `tailor deploy`'s and `apply()`'s confirmations it reads `Run again and confirm, or skip the confirmation with --yes (CLI) or { yes: true } (deploy()).`, and for `tailor remove` it reads `Run the command again and confirm, or pass --yes to skip the confirmation.`
+
+- [#3558](https://github.com/tailor-platform/sdk/pull/3558) [`786a8b8`](https://github.com/tailor-platform/sdk/commit/786a8b887de4888cc2a811acd419f36050a36d3c) Thanks [@dqn](https://github.com/dqn)! - `tailor function logs --follow --timeout` now reports the timeout (`FUNCTION_EXECUTION_TIMEOUT`) when a poll is still waiting at the deadline, instead of sometimes failing with a `canceled` error.
+
+- [#3558](https://github.com/tailor-platform/sdk/pull/3558) [`8408546`](https://github.com/tailor-platform/sdk/commit/84085469fee1aedfafc4b4612639f95e066bc426) Thanks [@dqn](https://github.com/dqn)! - `tailor function logs --follow --timeout` and `tailor tailordb migration test --clone-timeout` refuse a timeout longer than 2147483647 ms (about 24 days), with `FUNCTION_LOGS_OPTIONS_INVALID` and `MIGRATION_TEST_OPTIONS_INVALID`, instead of ending the wait at once.
+
+- [#3555](https://github.com/tailor-platform/sdk/pull/3555) [`588ff87`](https://github.com/tailor-platform/sdk/commit/588ff87c03e8d5460e8e32954a0915f7ff57f72c) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: the CLI types the services an application exposes by their four known kinds instead of any string. No user-facing behavior change.
+
+- [#3522](https://github.com/tailor-platform/sdk/pull/3522) [`64aab6e`](https://github.com/tailor-platform/sdk/commit/64aab6e2092d6033d048e463967479c7621c69ba) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update rolldown
+
+- [#3562](https://github.com/tailor-platform/sdk/pull/3562) [`65d3b55`](https://github.com/tailor-platform/sdk/commit/65d3b558fc3202d39153556351a904d6d910bfb4) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.7
+
+- [#3566](https://github.com/tailor-platform/sdk/pull/3566) [`7d873ab`](https://github.com/tailor-platform/sdk/commit/7d873abed5748fdd6c79de270b5ff946b8915d18) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​inquirer/prompts to v9
+
+- [#3575](https://github.com/tailor-platform/sdk/pull/3575) [`b933e2b`](https://github.com/tailor-platform/sdk/commit/b933e2b9ec7ff5ae34b4d8e6190df4a3192277da) Thanks [@dqn](https://github.com/dqn)! - `tailor login`, `tailor authconnection authorize`, `tailor seed studio --open`, `tailor tailordb erd serve --open`, and `tailor architecture serve --open` now warn that the browser could not be opened when the browser launcher exits with an error, such as `xdg-open` without a display, not only when it cannot be started.
+
+- [#3594](https://github.com/tailor-platform/sdk/pull/3594) [`b0364a0`](https://github.com/tailor-platform/sdk/commit/b0364a08b2dfee58f37bb7c397adf2980988cb95) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: the architecture graph now reads static website `name:url[/path]` references with the same parser `tailor deploy` resolves them with. No user-facing behavior change.
+
+- [#3556](https://github.com/tailor-platform/sdk/pull/3556) [`33f5b14`](https://github.com/tailor-platform/sdk/commit/33f5b14a73506e1ee899735e0a14ab429afdd157) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring: the code that applies TailorDB migrations during a deploy is split into modules by deploy step. No user-facing behavior change.
+
+- [#3577](https://github.com/tailor-platform/sdk/pull/3577) [`293c681`](https://github.com/tailor-platform/sdk/commit/293c681ab96fe026be219b6f037c57335efa8924) Thanks [@dqn](https://github.com/dqn)! - The bundled docs gain a TailorDB SQL page (`docs/services/tailordb/sql.md`): the SQL TailorDB accepts from functions and migration scripts, the rejected constructs that the lint rule and the TailorDB test mocks catch with what to write instead, and row locks and the default `read committed` isolation level. The TailorDB docs also state that a `.permission()` rule covers whole records, so a field only some callers may read goes in a separate table. The `no-unsupported-tailordb-sql` README links to the page instead of listing the constructs.
+
 ## 2.55.0
 
 ### Minor Changes
