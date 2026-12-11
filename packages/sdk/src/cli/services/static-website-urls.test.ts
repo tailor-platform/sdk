@@ -4,9 +4,9 @@ import { type OperatorClient } from "#/cli/platform/client";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import {
+  parseStaticWebsiteUrlPlaceholder,
   resolveStaticWebsiteUrls,
   resolveStaticWebsiteUrlsInEnv,
-  staticWebsiteNameFromPlaceholder,
 } from "./static-website-urls";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { GetStaticWebsiteResponseSchema } from "@tailor-platform/tailor-proto/staticwebsite_pb";
@@ -17,17 +17,13 @@ function makeClient(
   return mockOperatorClient({ getStaticWebsite: (request) => impl(request.name ?? "") });
 }
 
-describe("staticWebsiteNameFromPlaceholder", () => {
-  test("extracts the name from a bare :url placeholder", () => {
-    expect(staticWebsiteNameFromPlaceholder("my-site:url")).toBe("my-site");
-  });
-
-  test("extracts the name from a :url placeholder with a path suffix", () => {
-    expect(staticWebsiteNameFromPlaceholder("my-site:url/callback")).toBe("my-site");
-  });
-
-  test("returns the value unchanged when it is not actually a placeholder", () => {
-    expect(staticWebsiteNameFromPlaceholder("https://example.com")).toBe("https://example.com");
+describe("parseStaticWebsiteUrlPlaceholder", () => {
+  test.each([
+    ["my-site:url", { siteName: "my-site", pathSuffix: "" }],
+    ["my-site:url/callback", { siteName: "my-site", pathSuffix: "/callback" }],
+    ["https://example.com", undefined],
+  ])("parses %j", (value, expected) => {
+    expect(parseStaticWebsiteUrlPlaceholder(value)).toEqual(expected);
   });
 });
 
