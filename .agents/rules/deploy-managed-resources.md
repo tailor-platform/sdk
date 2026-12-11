@@ -16,7 +16,8 @@ consumer below; the guard named with it fails while one is missing.
   fields, so a renamed request field fails to compile. Guard: `managed-resources.test.ts` fails for
   a change set or `*Deletes` list that is not exactly one entry's. The entry also states each
   decision below (guard: required fields under `satisfies Record`); the key order is the order
-  confirmation prompts and duplicate-name errors list the types in.
+  confirmations and duplicate-name errors list the types in, with duplicate BigQuery datasets after
+  them.
   - `globalNames` — the names each config defines when the type's name is workspace-global (its
     TRN carries no namespace or application), so two configs cannot define one name.
   - `confirms` — `"delete"` when deleting an item needs confirmation, or a `replace` note when

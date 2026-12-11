@@ -54,7 +54,7 @@ type ResourceRef = ResourceKey<InUseCheckedResourceType>;
 
 type CheckedResource = {
   label: (ref: ResourceRef) => string;
-  /** The deleted items as references name them, when that differs from `managedResourceRef`. */
+  /** The deleted items references can name, when not every planned delete of the type. */
   deletedRefs?: (plan: ResourceDeletePlan) => ManagedResourceRef[];
 };
 
@@ -90,11 +90,9 @@ const CHECKED_RESOURCES: Record<InUseCheckedResourceType, CheckedResource> = {
   "tailordb.type": {
     label: ({ namespace, name }) => `TailorDB table "${name}" in namespace "${namespace}"`,
     deletedRefs: (plan) =>
-      managedChangeSet(plan, "tailordb.type")
-        .deletes.filter(
-          (del) => !isRecreated(plan.tailorDB.changeSet, del.request.namespaceName ?? "", del.name),
-        )
-        .map((del) => managedResourceRef("tailordb.type", del)),
+      plannedDeleteRefs(plan, "tailordb.type").filter(
+        (ref) => !isRecreated(plan.tailorDB.changeSet, ref.namespace ?? "", ref.name),
+      ),
   },
   "pipeline.resolver": {
     label: ({ namespace, name }) => `Resolver "${name}" in namespace "${namespace}"`,
@@ -247,9 +245,7 @@ function applicationUses(deployments: ReadonlyArray<ResourceDeletePlan>): Resour
       ),
     ),
   );
-  const deletedNames = new Set(
-    deployments.flatMap(({ app }) => app.deletes.map((entry) => entry.name)),
-  );
+  const deletedNames = new Set(runDeleteRefs(deployments, "application").map(({ name }) => name));
   const writtenUses = deployments.flatMap(({ applications }) =>
     applications.flatMap((application) => {
       const request = writtenRequests.get(application.name);
@@ -469,18 +465,11 @@ function executorRefs(executor: MessageInitShape<typeof ExecutorExecutorSchema>)
 }
 
 function executorUses(deployments: ReadonlyArray<ResourceDeletePlan>): ResourceUse[] {
-  const planned = deployments.flatMap((deployment) =>
-    [...deployment.executor.changeSet.creates, ...deployment.executor.changeSet.updates].map(
-      (entry) => ({
-        resource: entry.request.executor ?? {},
-        name: entry.name,
-        ...deploymentUserOwner(deployment),
-      }),
-    ),
-  );
   const executors = finalUsers<MessageInitShape<typeof ExecutorExecutorSchema>>(
-    planned,
-    deployments.flatMap(({ executor }) => executor.changeSet.deletes),
+    deployments.flatMap((deployment) =>
+      plannedUsers(deployment, "executor", (entry) => entry.request.executor ?? {}),
+    ),
+    runDeleteRefs(deployments, "executor"),
     labelledUsers(
       deployments.flatMap(({ executor }) => Object.entries(executor.existingExecutors)),
     ),
@@ -489,18 +478,13 @@ function executorUses(deployments: ReadonlyArray<ResourceDeletePlan>): ResourceU
 }
 
 function aiGatewayUses(deployments: ReadonlyArray<ResourceDeletePlan>): ResourceUse[] {
-  const planned = deployments.flatMap((deployment) =>
-    [...deployment.aiGateway.changeSet.creates, ...deployment.aiGateway.changeSet.updates].map(
-      (entry) => ({
-        resource: { authNamespace: entry.request.authNamespace },
-        name: entry.name,
-        ...deploymentUserOwner(deployment),
-      }),
-    ),
-  );
   const gateways = finalUsers<{ authNamespace?: string | undefined }>(
-    planned,
-    deployments.flatMap(({ aiGateway }) => aiGateway.changeSet.deletes),
+    deployments.flatMap((deployment) =>
+      plannedUsers(deployment, "aigateway", (entry) => ({
+        authNamespace: entry.request.authNamespace,
+      })),
+    ),
+    runDeleteRefs(deployments, "aigateway"),
     labelledUsers(
       deployments.flatMap(({ aiGateway }) => Object.entries(aiGateway.existingGateways)),
     ),

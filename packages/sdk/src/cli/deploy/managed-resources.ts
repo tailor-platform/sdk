@@ -193,8 +193,8 @@ function workflowJobFunctionChangeSet(results: PlanResults): WorkflowJobFunction
 /**
  * Where each resource type's planned changes live in `PlanResults`, the
  * namespace each planned item belongs to, and the type's policy decisions.
- * The key order is the order confirmation prompts and duplicate-name errors
- * list the types in.
+ * The key order is the order confirmations and duplicate-name errors list the
+ * types in; duplicate BigQuery datasets come after them.
  */
 export const MANAGED_RESOURCES = {
   aigateway: managedResource(
@@ -216,9 +216,7 @@ export const MANAGED_RESOURCES = {
     },
   ),
   "auth.connection": managedResource(
-    {
-      changeSetOf: (results) => results.auth.changeSet.connection,
-    },
+    { changeSetOf: (results) => results.auth.changeSet.connection },
     {
       globalNames: (target) =>
         target.application.authServices.flatMap((authService) =>
@@ -234,36 +232,21 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.auth.changeSet.authHook,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   "auth.idp_config": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.idpConfig,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: true,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
   ),
   "auth.machine_user": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.machineUser,
       namespace: { owner: "auth.service", of: (item) => item.request.authNamespace },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: true,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
   ),
   "auth.oauth2_client": managedResource(
     {
@@ -285,24 +268,14 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.auth.changeSet.scim,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   "auth.scim_resource": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.scimResource,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   "auth.service": managedResource(
     { changeSetOf: (results) => results.auth.changeSet.service },
@@ -319,24 +292,14 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.auth.changeSet.tenantConfig,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   "auth.user_profile_config": managedResource(
     {
       changeSetOf: (results) => results.auth.changeSet.userProfileConfig,
       namespace: { owner: "auth.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   executor: managedResource(
     { changeSetOf: (results) => results.executor.changeSet },
@@ -351,15 +314,8 @@ export const MANAGED_RESOURCES = {
     },
   ),
   function_registry: managedResource(
-    {
-      changeSetOf: (results) => results.functionRegistry.changeSet,
-    },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { changeSetOf: (results) => results.functionRegistry.changeSet },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   "idp.client": managedResource(
     {
@@ -369,12 +325,7 @@ export const MANAGED_RESOURCES = {
         of: (item) => ("request" in item ? item.request.namespaceName : item.namespaceName),
       },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: true,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
   ),
   "idp.service": managedResource(
     { changeSetOf: (results) => results.idp.changeSet.service },
@@ -390,17 +341,10 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.pipeline.changeSet.resolver,
       namespace: { owner: "pipeline.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: true,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: true },
   ),
   "pipeline.service": managedResource(
-    {
-      changeSetOf: (results) => results.pipeline.changeSet.service,
-    },
+    { changeSetOf: (results) => results.pipeline.changeSet.service },
     {
       globalNames: (target) =>
         target.application.resolverServices.map((service) => service.namespace),
@@ -414,17 +358,10 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.secretManager.secretChangeSet,
       namespace: { owner: "secret.vault", of: (item) => item.vaultName },
     },
-    {
-      globalNames: false,
-      confirms: "delete",
-      claimedAcrossConfigs: true,
-      inUseChecked: true,
-    },
+    { globalNames: false, confirms: "delete", claimedAcrossConfigs: true, inUseChecked: true },
   ),
   "secret.vault": managedResource(
-    {
-      changeSetOf: (results) => results.secretManager.vaultChangeSet,
-    },
+    { changeSetOf: (results) => results.secretManager.vaultChangeSet },
     {
       globalNames: (target) => target.application.secrets.map((vault) => vault.vaultName),
       confirms: "delete",
@@ -453,17 +390,10 @@ export const MANAGED_RESOURCES = {
             : undefined,
       },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   "staticwebsite.custom_domain_transfer": managedResource(
-    {
-      changeSetOf: (results) => results.staticWebsite.customDomainTransferChangeSet,
-    },
+    { changeSetOf: (results) => results.staticWebsite.customDomainTransferChangeSet },
     {
       globalNames: false,
       confirms: false,
@@ -477,17 +407,10 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.tailorDB.changeSet.gqlPermission,
       namespace: { owner: "tailordb.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: false,
-      claimedAcrossConfigs: true,
-      inUseChecked: false,
-    },
+    { globalNames: false, confirms: false, claimedAcrossConfigs: true, inUseChecked: false },
   ),
   "tailordb.replication": managedResource(
-    {
-      changeSetOf: (results) => results.tailorDBReplication.changeSet.replication,
-    },
+    { changeSetOf: (results) => results.tailorDBReplication.changeSet.replication },
     {
       globalNames: (target) => target.application.dbReplications.map(({ name }) => name),
       confirms: { delete: true, replace: "replaced, which rewrites all its tables" },
@@ -496,9 +419,7 @@ export const MANAGED_RESOURCES = {
     },
   ),
   "tailordb.replication_destination": managedResource(
-    {
-      changeSetOf: (results) => results.tailorDBReplication.changeSet.destination,
-    },
+    { changeSetOf: (results) => results.tailorDBReplication.changeSet.destination },
     {
       globalNames: (target) => target.application.dbReplicationDestinations.map(({ name }) => name),
       confirms: false,
@@ -507,9 +428,7 @@ export const MANAGED_RESOURCES = {
     },
   ),
   "tailordb.service": managedResource(
-    {
-      changeSetOf: (results) => results.tailorDB.changeSet.service,
-    },
+    { changeSetOf: (results) => results.tailorDB.changeSet.service },
     {
       globalNames: (target) =>
         target.application.tailorDBServices.map((service) => service.namespace),
@@ -523,12 +442,7 @@ export const MANAGED_RESOURCES = {
       changeSetOf: (results) => results.tailorDB.changeSet.type,
       namespace: { owner: "tailordb.service", of: (item) => item.request.namespaceName },
     },
-    {
-      globalNames: false,
-      confirms: "delete",
-      claimedAcrossConfigs: true,
-      inUseChecked: true,
-    },
+    { globalNames: false, confirms: "delete", claimedAcrossConfigs: true, inUseChecked: true },
   ),
   workflow: managedResource(
     { changeSetOf: (results) => results.workflow.changeSet },
@@ -551,9 +465,7 @@ export const MANAGED_RESOURCES = {
     inUseChecked: false,
   },
   workflow_job_function_execution_policy: managedResource(
-    {
-      changeSetOf: (results) => results.workflowExecutionPolicy.changeSet,
-    },
+    { changeSetOf: (results) => results.workflowExecutionPolicy.changeSet },
     {
       globalNames: (target) =>
         Object.values(target.config.workflow?.executionPolicies ?? {}).map((policy) => policy.name),
@@ -625,11 +537,7 @@ export function managedResourceRef(
   item: ManagedResourceItem,
 ): ManagedResourceRef {
   const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
-  const namespace = resource.namespace?.of(item);
-  return {
-    ...(namespace !== undefined && { namespace }),
-    name: managedResourceName(resource, item),
-  };
+  return { namespace: resource.namespace?.of(item), name: managedResourceName(resource, item) };
 }
 
 function importantResourceDeletion(
