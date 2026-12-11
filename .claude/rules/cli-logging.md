@@ -79,6 +79,8 @@ This separation allows piping data to other commands without log messages interf
 
 ## Output Placement: default vs `--verbose` vs `--json`
 
+This section and the spinners in it apply to the command's `run` handler. Code a `lib.ts` export reaches returns its outcome and reports progress through `onProgress` instead, apart from the known exceptions in [Programmatic API](../../docs/programmatic-api.md).
+
 The method you call decides who sees a line. `logger.debug()` is gated on `logger.verbose` (see the
 Verbose Output section of `packages/sdk/docs/cli-reference.md`); everything else is unconditional.
 
@@ -121,7 +123,9 @@ let one carry information that is not also emitted as a line.
 
 Interactive prompts are not an output level either. `canPrompt()` is false under `--json`, in CI,
 and on non-TTY stdin, so every prompt needs a non-interactive path (an explicit option or `--yes`)
-rather than relying on the prompt being reached.
+rather than relying on the prompt being reached. A function that `lib.ts` exports, and the code it
+calls, asks nothing: the command asks before calling it. The known exceptions in
+[Programmatic API](../../docs/programmatic-api.md) still prompt.
 
 ### Errors under `--json`
 
@@ -150,6 +154,8 @@ these fields:
   than parse for it. A suggested `tailor` command, here or in `formatCommandHint()`, takes the
   run's env files, workspace, and profile from `recoveryContextArgs()`;
   `local/no-hand-built-context-args` rejects writing those flags by hand, but not leaving them out.
+  `recoveryContextArgs()` reads `process.argv`, so code a `lib.ts` export reaches leaves it to the
+  command and follows [Programmatic API](../../docs/programmatic-api.md) for `suggestion` and `next`.
 - `command` — the owning command path, serialized as an `error.help` action targeting its `--help`.
 - `context` — the machine-usable facts behind the failure (resource names, per-phase causes),
   never secrets. Values that name a kind or type reuse the stable identifier strings the code

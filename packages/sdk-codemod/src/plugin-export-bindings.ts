@@ -239,24 +239,31 @@ export function hasOtherBindingNamed(root: SgNode, name: string, excludeStart: n
   return isBoundAsParameterAnywhere(root, name);
 }
 
+/** Options for {@link renameBindingAndUsages}. */
+export interface RenameBindingOptions {
+  /** File root node */
+  root: SgNode;
+  /** The declaration/specifier name node to rename */
+  declNode: SgNode;
+  /** The binding's current name */
+  oldName: string;
+  /** The name to rename it to */
+  newName: string;
+  /** Edit list to append to */
+  edits: Edit[];
+  /** Keep the names a local `export { ... }` publishes */
+  preserveExportNames: boolean;
+}
+
 /**
- * Rename a binding's declaration/specifier node and every other bare identifier reference
- * to it in the file (the caller has already checked, via {@link hasOtherBindingNamed}, that
- * no shadowing binding makes this ambiguous).
- * @param root - File root node
- * @param declNode - The declaration/specifier name node to rename
- * @param oldName - The binding's current name
- * @param edits - Edit list to append to
- * @param preserveExportNames - Keep public names in modules other than Tailor configs
+ * Rename a binding's declaration/specifier node and every other bare identifier and type
+ * reference to it in the file (the caller has already checked, via {@link hasOtherBindingNamed},
+ * that no shadowing binding makes this ambiguous).
+ * @param options - The binding to rename and where to put the edits
  */
-export function renameBindingAndUsages(
-  root: SgNode,
-  declNode: SgNode,
-  oldName: string,
-  edits: Edit[],
-  preserveExportNames: boolean,
-): void {
-  edits.push(declNode.replace("plugins"));
+export function renameBindingAndUsages(options: RenameBindingOptions): void {
+  const { root, declNode, oldName, newName, edits, preserveExportNames } = options;
+  edits.push(declNode.replace(newName));
   const declStart = declNode.range().start.index;
   for (const idNode of root.findAll({ rule: { kind: "identifier", regex: `^${oldName}$` } })) {
     if (isIntrinsicJsxName(idNode)) continue;
@@ -267,19 +274,25 @@ export function renameBindingAndUsages(
       if (exportSpec.parent()?.parent()?.field("source")) continue;
       if (exportSpec.field("alias")?.range().start.index === idNode.range().start.index) continue;
       if (preserveExportNames && !exportSpec.field("alias")) {
-        edits.push(idNode.replace(`plugins as ${oldName}`));
+        edits.push(idNode.replace(`${newName} as ${oldName}`));
         continue;
       }
     }
-    edits.push(idNode.replace("plugins"));
+    edits.push(idNode.replace(newName));
+  }
+  for (const typeNode of root.findAll({
+    rule: { kind: "type_identifier", regex: `^${oldName}$` },
+  })) {
+    if (typeNode.parent()?.kind() === "nested_type_identifier") continue;
+    edits.push(typeNode.replace(newName));
   }
   // A shorthand `{ oldName }` is both the object key and the value reference; replacing the
-  // whole node would rename the key too (`{ oldName }` -> `{ plugins }`, not `{ oldName:
-  // plugins }`), silently changing the object's shape. Expand it to an explicit pair instead,
+  // whole node would rename the key too (`{ oldName }` -> `{ newName }`, not `{ oldName:
+  // newName }`), silently changing the object's shape. Expand it to an explicit pair instead,
   // so only the referenced value is renamed.
   for (const idNode of root.findAll({
     rule: { kind: "shorthand_property_identifier", regex: `^${oldName}$` },
   })) {
-    edits.push(idNode.replace(`${oldName}: plugins`));
+    edits.push(idNode.replace(`${oldName}: ${newName}`));
   }
 }

@@ -106,7 +106,7 @@ The CLI module cannot import from configure directly (except configure pure type
 
 ### CLI Command Boundaries
 
-A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in a feature directory, `cli/<name>/`, instead (or in a lower layer when a project or foundation module uses it; see [CLI Layers](#cli-layers)): `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. The `private` entry of [`local/import-boundaries`](#import-boundaries) rejects an import of a command's module from outside that command. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the programmatic API (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
+A top-level command's directory, `cli/commands/<name>/` (or its file, `cli/commands/<name>.ts`), holds the command's definition and the code only that command uses. Code that another command or a module outside `cli/commands/` uses lives in a feature directory, `cli/<name>/`, instead (or in a lower layer when a project or foundation module uses it; see [CLI Layers](#cli-layers)): `tailor remove` uses the deploy planners in `cli/deploy/`, not `cli/commands/deploy/`. The `private` entry of [`local/import-boundaries`](#import-boundaries) rejects an import of a command's module from outside that command. Two entry points are exempt: `cli/main.ts`, which builds the command tree, and `cli/lib.ts`, which re-exports command functions as the [programmatic API](programmatic-api.md) (`@tailor-platform/sdk/cli`). So are tests (`*.test.ts`, `*.test-d.ts`), test helpers, and test fixtures.
 
 Keeping the code other modules use out of `cli/commands/` lets a command change its options, output, and internal helpers without touching another command.
 
@@ -116,7 +116,7 @@ The directories under `src/cli/` form layers. A module may import its own layer 
 
 | Layer        | Under `src/cli/`                                                                                | Holds                                                                                                                                             |
 | ------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entry points | `main.ts`, `lib.ts`                                                                             | The command tree, and the programmatic API (`@tailor-platform/sdk/cli`)                                                                           |
+| Entry points | `main.ts`, `lib.ts`                                                                             | The command tree, and `@tailor-platform/sdk/cli`: the programmatic API and the CLI plugin toolkit                                                 |
 | Commands     | `commands/`                                                                                     | Command definitions and the code only one command uses ([CLI Command Boundaries](#cli-command-boundaries))                                        |
 | Features     | every directory no other layer lists (`deploy/`, `tailordb/`, `workflow/`, ...)                 | A feature's code that commands and other features use                                                                                             |
 | Project      | `bundler/`, `cache/`, `config/`, `services/`                                                    | Loading the user's project: `tailor.config.ts`, the services it defines, bundling, and the bundle cache                                           |
@@ -134,11 +134,11 @@ politty's plugin dispatch ([CLI Plugin Dispatch](#cli-plugin-dispatch)) skips an
 
 ## Package Exports
 
-| Entry point                     | Source module       | Used by                                                          |
-| ------------------------------- | ------------------- | ---------------------------------------------------------------- |
-| `@tailor-platform/sdk`          | `configure/`        | SDK users in `tailor.config.ts`, resolvers, executors, workflows |
-| `@tailor-platform/sdk/cli`      | `cli/lib.ts`        | Programmatic CLI access (e.g., `getDB()`)                        |
-| `@tailor-platform/sdk/test`     | `utils/test/`       | Test utilities (`createTailorDBHook`, etc.)                      |
-| `@tailor-platform/sdk/kysely`   | `kysely/`           | Kysely type re-exports                                           |
-| `@tailor-platform/sdk/plugin`   | `plugin/`           | Custom plugin development                                        |
-| `@tailor-platform/sdk/plugin/*` | `plugin/builtin/*/` | Built-in plugins (kysely-type, enum-constants, file-utils, seed) |
+| Entry point                     | Source module       | Used by                                                            |
+| ------------------------------- | ------------------- | ------------------------------------------------------------------ |
+| `@tailor-platform/sdk`          | `configure/`        | SDK users in `tailor.config.ts`, resolvers, executors, workflows   |
+| `@tailor-platform/sdk/cli`      | `cli/lib.ts`        | [Programmatic API](programmatic-api.md) and the CLI plugin toolkit |
+| `@tailor-platform/sdk/test`     | `utils/test/`       | Test utilities (`createTailorDBHook`, etc.)                        |
+| `@tailor-platform/sdk/kysely`   | `kysely/`           | Kysely type re-exports                                             |
+| `@tailor-platform/sdk/plugin`   | `plugin/`           | Custom plugin development                                          |
+| `@tailor-platform/sdk/plugin/*` | `plugin/builtin/*/` | Built-in plugins (kysely-type, enum-constants, file-utils, seed)   |
