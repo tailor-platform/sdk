@@ -654,16 +654,21 @@ describe("generateUserTypes", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("tailor.d.ts"));
   });
 
-  test("logs a failed write and returns its error instead of throwing", async () => {
+  test("logs a failed write and returns its error, with the stack under verbose output, instead of throwing", async () => {
     const { t, configPath } = project("{}");
     using _t = t;
     vi.stubEnv("TAILOR_DTS_PATH", t.dir);
+    vi.spyOn(logger, "verbose", "get").mockReturnValue(true);
+    vi.spyOn(logger, "debug").mockImplementation(() => {});
     const error = vi.spyOn(logger, "error").mockImplementation(() => {});
 
     await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
       written: false,
       reason: "failed",
-      error: expect.objectContaining({ message: expect.stringContaining("EISDIR") }),
+      error: expect.objectContaining({
+        message: expect.stringContaining("EISDIR"),
+        stack: expect.stringContaining("EISDIR"),
+      }),
     });
 
     expect(error).toHaveBeenCalledWith("Error generating types");

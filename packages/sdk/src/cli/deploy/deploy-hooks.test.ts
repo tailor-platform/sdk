@@ -1026,6 +1026,17 @@ test("warns that a workspace with no room for more labels does not record the SD
   using _json = jsonMode();
   client.setMetadata.mockRejectedValueOnce(labelCountRejection());
   mocks.results.secretManager.skippedSecrets.push("vault/api-key");
+  mocks.fetchMissingDependentApps.mockResolvedValue([
+    {
+      resource: 'TailorDB table "Order"',
+      resourceType: "tailordb.type",
+      namespace: "db",
+      name: "Order",
+      scope: "resource",
+      appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
+      reason: "publish-events",
+    },
+  ]);
   mocks.results.staticWebsite.customDomainNotes.push({
     kind: "transfer-completed",
     staticWebsiteName: "web",
@@ -1036,6 +1047,7 @@ test("warns that a workspace with no room for more labels does not record the SD
     status: "applied",
     warnings: [
       { type: "skippedSecret", resourceType: "secret.secret", name: "vault/api-key" },
+      { type: "missingDependentApp", resourceType: "tailordb.type", name: "Order" },
       {
         type: "workspaceSdkVersionNotRecorded",
         details: expect.stringContaining("map must be at most 20 entries"),
