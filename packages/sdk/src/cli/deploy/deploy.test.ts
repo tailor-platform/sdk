@@ -2134,9 +2134,9 @@ describe("printDeploymentPlans", () => {
         managedBy: "workspace",
       },
       { type: "unmanaged", resourceType: "staticwebsite", name: "legacy-site" },
-      { type: "delete", resourceType: "tailordb.type", name: "Item", namespace: "main" },
       { type: "replace", resourceType: "auth.oauth2_client", name: "web", namespace: "main-auth" },
       { type: "replace", resourceType: "tailordb.replication", name: "warehouse" },
+      { type: "delete", resourceType: "tailordb.type", name: "Item", namespace: "main" },
       {
         type: "missingDependentApp",
         resourceType: "tailordb.type",
@@ -2172,9 +2172,9 @@ describe("printDeploymentPlans", () => {
       '  ! TailorDB namespace "shared" — owned by "old-app"',
       '  ! TailorDB namespace "shared-db" — managed by a workspace config',
       '  ! StaticWebsite "legacy-site" — not tracked by tailor',
-      '  ! TailorDB table "Item" — deleted',
       '  ! OAuth2 client (client type change) "web" — deleted and recreated',
       '  ! TailorDB replication (replaced, which rewrites all its tables) "warehouse" — deleted and recreated',
+      '  ! TailorDB table "Item" — deleted',
     ]);
     expect(lines[inPlan + 8]).toMatch(/^Plan: /);
     expect(lines.slice(afterPlans + 1)).toEqual([
@@ -2236,9 +2236,9 @@ describe("printDeploymentPlans", () => {
       '  ! StaticWebsite "gone" — deleted (deployed by "shop")',
       '  ! Executor "old-sync" — deleted',
       '  ! Executor "kept-sync" — taken over',
-      '  ! TailorDB table "Legacy" — deleted',
-      '  ! StaticWebsite "other" — deleted',
       '  ! Secret Manager vault "gone" — deleted',
+      '  ! StaticWebsite "other" — deleted',
+      '  ! TailorDB table "Legacy" — deleted',
     ]);
     expect(lines[heading + 12]).toMatch(/^Plan: /);
     const payload = outSpy.mock.calls.at(-1)?.[0] as { confirmations: unknown[] };
@@ -2275,9 +2275,9 @@ describe("printDeploymentPlans", () => {
       },
       { type: "takeover", resourceType: "executor", name: "old-sync", action: "delete" },
       { type: "takeover", resourceType: "executor", name: "kept-sync", action: "update" },
-      { type: "delete", resourceType: "tailordb.type", name: "Legacy", namespace: "main" },
-      { type: "delete", resourceType: "staticwebsite", name: "other" },
       { type: "delete", resourceType: "secret.vault", name: "gone" },
+      { type: "delete", resourceType: "staticwebsite", name: "other" },
+      { type: "delete", resourceType: "tailordb.type", name: "Legacy", namespace: "main" },
     ]);
   });
 
@@ -2322,6 +2322,7 @@ type FakeBundledScripts = {
   vaultNames?: string[];
   workflowNames?: string[];
   executionPolicyNames?: string[];
+  replicationNames?: string[];
   replicationDestinations?: Array<{ name: string; bigquery: { project: string; dataset: string } }>;
 };
 
@@ -2362,7 +2363,7 @@ function fakeTarget(
       },
       staticWebsiteServices: (bundles.staticWebsiteNames ?? []).map((name) => ({ name })),
       dbReplicationDestinations: bundles.replicationDestinations ?? [],
-      dbReplications: [],
+      dbReplications: (bundles.replicationNames ?? []).map((name) => ({ name })),
       tailorDBServices: (bundles.tailorDBNamespaces ?? []).map((namespace) => ({ namespace })),
       authServices: bundles.authNamespace
         ? [
@@ -2810,51 +2811,87 @@ describe("collectHttpAdapterScripts", () => {
 });
 
 describe("assertUniqueGlobalResourceNames", () => {
-  test("reports every duplicate name in one error with the config paths", () => {
-    const erp = fakeTarget({
-      configDir: "apps/erp",
-      executorNames: ["recompute-on-role-permissions-updated", "sync-order"],
-      staticWebsiteNames: ["default-web"],
-      tailorDBNamespaces: ["main-db"],
+  test("reports every duplicate name in one error with the config paths, in resource type order", () => {
+    const shared = {
+      appName: "shared-app",
+      aiGatewayNames: ["shared-gateway"],
       authNamespace: "default",
+      authConnectionNames: ["google-sso"],
+      executorNames: ["sync-order"],
       idpNames: ["default"],
+      resolverNamespaces: ["shared-pipeline"],
+      vaultNames: ["shared-vault"],
+      staticWebsiteNames: ["default-web"],
+      replicationNames: ["warehouse-sync"],
+      tailorDBNamespaces: ["main-db"],
+      workflowNames: ["order-processing"],
+      executionPolicyNames: ["premium"],
+    };
+    const destination = (dataset: string) => [
+      { name: "warehouse", bigquery: { project: "acme-analytics", dataset } },
+    ];
+    const erp = fakeTarget({
+      ...shared,
+      configDir: "apps/erp",
+      workflowJobs: { "notify-job": "erp" },
+      replicationDestinations: destination("erp"),
     });
     const userManagement = fakeTarget({
+      ...shared,
       configDir: "apps/user-management",
-      executorNames: ["recompute-on-role-permissions-updated", "sync-user"],
-      staticWebsiteNames: ["default-web"],
-      tailorDBNamespaces: ["main-db"],
-      authNamespace: "default",
-      idpNames: ["default"],
+      workflowJobs: { "notify-job": "user-management" },
+      replicationDestinations: destination("user_management"),
     });
     const configPaths = [fakeConfigPath("apps/erp"), fakeConfigPath("apps/user-management")];
+    const duplicates = [
+      { resourceType: "aigateway", label: "AIGateway", name: "shared-gateway" },
+      { resourceType: "application", label: "Application", name: "shared-app" },
+      { resourceType: "auth.connection", label: "Auth connection", name: "google-sso" },
+      { resourceType: "auth.service", label: "Auth service", name: "default" },
+      { resourceType: "executor", label: "Executor", name: "sync-order" },
+      { resourceType: "idp.service", label: "IdP service", name: "default" },
+      { resourceType: "pipeline.service", label: "Resolver namespace", name: "shared-pipeline" },
+      { resourceType: "secret.vault", label: "Secret Manager vault", name: "shared-vault" },
+      { resourceType: "staticwebsite", label: "StaticWebsite", name: "default-web" },
+      {
+        resourceType: "tailordb.replication",
+        label: "TailorDB replication",
+        name: "warehouse-sync",
+      },
+      {
+        resourceType: "tailordb.replication_destination",
+        label: "TailorDB replication destination",
+        name: "warehouse",
+      },
+      { resourceType: "tailordb.service", label: "TailorDB namespace", name: "main-db" },
+      { resourceType: "workflow", label: "Workflow", name: "order-processing" },
+      { resourceType: "workflow_job_function", label: "Workflow job", name: "notify-job" },
+      {
+        resourceType: "workflow_job_function_execution_policy",
+        label: "Workflow execution policy",
+        name: "premium",
+      },
+    ];
 
     expect(() => assertUniqueGlobalResourceNames([erp, userManagement])).toThrow(
       expect.objectContaining({
         code: "DEPLOY_DUPLICATE_RESOURCE_NAME",
         message: [
           "Duplicate resource names in this deploy:",
-          '  - Executor "recompute-on-role-permissions-updated": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - StaticWebsite "default-web": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - TailorDB namespace "main-db": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - Auth service "default": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - IdP service "default": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
+          ...duplicates.map(
+            ({ label, name }) =>
+              `  - ${label} "${name}": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts`,
+          ),
         ].join("\n"),
         suggestion:
           "Rename the duplicates so each name is defined once across all configs in a single deploy. " +
           "To share a service namespace across configs, define it in one config and declare it with `external: true` in the others.",
         context: {
-          duplicates: [
-            {
-              resourceType: "executor",
-              name: "recompute-on-role-permissions-updated",
-              configPaths,
-            },
-            { resourceType: "staticwebsite", name: "default-web", configPaths },
-            { resourceType: "tailordb.service", name: "main-db", configPaths },
-            { resourceType: "auth.service", name: "default", configPaths },
-            { resourceType: "idp.service", name: "default", configPaths },
-          ],
+          duplicates: duplicates.map(({ resourceType, name }) => ({
+            resourceType,
+            name,
+            configPaths,
+          })),
         },
       }),
     );
@@ -2966,15 +3003,6 @@ describe("assertUniqueGlobalResourceNames", () => {
     );
   });
 
-  test("throws when two configs define the same application name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ appName: "shared-app" }),
-        fakeTarget({ appName: "shared-app" }),
-      ]),
-    ).toThrow('- Application "shared-app": ');
-  });
-
   test("throws when another config defines the name of any application a config deploys", () => {
     const twoApplications = {
       ...fakeTarget({ appName: "shop" }),
@@ -2987,15 +3015,6 @@ describe("assertUniqueGlobalResourceNames", () => {
     expect(() =>
       assertUniqueGlobalResourceNames([twoApplications, fakeTarget({ appName: "backoffice" })]),
     ).toThrow('- Application "backoffice": ');
-  });
-
-  test("throws when two configs define the same workflow job name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ workflowJobs: { "notify-job": "a" } }),
-        fakeTarget({ workflowJobs: { "notify-job": "b" } }),
-      ]),
-    ).toThrow('- Workflow job "notify-job": ');
   });
 
   test("accepts distinct executor names across configs", () => {
@@ -3029,60 +3048,6 @@ describe("assertUniqueGlobalResourceNames", () => {
         fakeTarget({ authHooks: { "before-login": "b" } }),
       ]),
     ).not.toThrow();
-  });
-
-  test("throws when two configs define the same Resolver namespace", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ resolverNamespaces: ["shared-pipeline"] }),
-        fakeTarget({ resolverNamespaces: ["shared-pipeline"] }),
-      ]),
-    ).toThrow('- Resolver namespace "shared-pipeline": ');
-  });
-
-  test("throws when two configs define the same AIGateway name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ aiGatewayNames: ["shared-gateway"] }),
-        fakeTarget({ aiGatewayNames: ["shared-gateway"] }),
-      ]),
-    ).toThrow('- AIGateway "shared-gateway": ');
-  });
-
-  test("throws when two configs define the same Secret Manager vault name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ vaultNames: ["shared-vault"] }),
-        fakeTarget({ vaultNames: ["shared-vault"] }),
-      ]),
-    ).toThrow('- Secret Manager vault "shared-vault": ');
-  });
-
-  test("throws when two configs define the same workflow name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ workflowNames: ["order-processing"] }),
-        fakeTarget({ workflowNames: ["order-processing"] }),
-      ]),
-    ).toThrow('- Workflow "order-processing": ');
-  });
-
-  test("throws when two configs define the same workflow execution policy name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ executionPolicyNames: ["premium"] }),
-        fakeTarget({ executionPolicyNames: ["premium"] }),
-      ]),
-    ).toThrow('- Workflow execution policy "premium": ');
-  });
-
-  test("throws when two configs define the same Auth connection name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ authNamespace: "auth-a", authConnectionNames: ["google-sso"] }),
-        fakeTarget({ authNamespace: "auth-b", authConnectionNames: ["google-sso"] }),
-      ]),
-    ).toThrow('- Auth connection "google-sso": ');
   });
 });
 

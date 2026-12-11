@@ -8,7 +8,7 @@ type DuplicateResourceName = {
   configPaths: string[];
 };
 
-export type ResourceNameCheck = {
+type ResourceNameCheck = {
   resourceType: string;
   resourceLabel: string;
   namesOf: (target: BuiltDeploymentTarget) => Iterable<string>;
