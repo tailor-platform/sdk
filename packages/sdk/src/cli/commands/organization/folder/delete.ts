@@ -5,7 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
+import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -19,21 +19,36 @@ const deleteFolderOptionsSchema = z.object({
 
 export type DeleteFolderOptions = z.input<typeof deleteFolderOptionsSchema>;
 
+/** The folder {@link deleteFolder} deleted. */
+export type DeleteFolderResult = {
+  changed: true;
+  organizationId: string;
+  folderId: string;
+};
+
+async function deleteLoadedFolder(
+  client: OperatorClient,
+  folder: Pick<DeleteFolderResult, "organizationId" | "folderId">,
+): Promise<DeleteFolderResult> {
+  await client.deleteOrganizationFolder({
+    organizationId: folder.organizationId,
+    folderId: folder.folderId,
+  });
+  return { changed: true, organizationId: folder.organizationId, folderId: folder.folderId };
+}
+
 /**
  * Delete a folder from an organization.
  * @param options - Folder deletion options
- * @returns Promise that resolves when deletion completes
+ * @returns The deleted folder
  */
-export async function deleteFolder(options: DeleteFolderOptions): Promise<void> {
+export async function deleteFolder(options: DeleteFolderOptions): Promise<DeleteFolderResult> {
   const validated = parseOptions(deleteFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
   const client = await initOperatorClient(accessToken);
 
-  await client.deleteOrganizationFolder({
-    organizationId: validated.organizationId,
-    folderId: validated.folderId,
-  });
+  return deleteLoadedFolder(client, validated);
 }
 
 export const deleteCommand = defineAppCommand({
@@ -87,17 +102,12 @@ export const deleteCommand = defineAppCommand({
       }
     }
 
-    await client.deleteOrganizationFolder({
+    const result = await deleteLoadedFolder(client, {
       organizationId: args["organization-id"],
       folderId: args["folder-id"],
     });
 
     logger.success(`Folder "${folderName}" deleted successfully.`);
-    printMutationResult({
-      changed: true,
-      organizationId: args["organization-id"],
-      folderId: args["folder-id"],
-      name: folderName,
-    });
+    printMutationResult({ ...result, name: folderName });
   },
 });

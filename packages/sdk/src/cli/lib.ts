@@ -116,7 +116,7 @@ export {
   type ShowOAuth2ClientInfo,
   type ShowSubgraphInfo,
 } from "./commands/show";
-export { remove, type RemoveOptions } from "./commands/remove";
+export { remove, type RemoveOptions, type RemoveResult } from "./commands/remove";
 export { analyzeApplication, type AnalyzeApplicationOptions } from "./analysis/analyze";
 export type {
   AppGraph,
@@ -128,14 +128,34 @@ export type {
 } from "./analysis/graph";
 export { createWorkspace, type CreateWorkspaceOptions } from "./workspace/create";
 export { listWorkspaces, listWorkspacesOfUser, type ListWorkspacesOptions } from "./workspace/list";
-export { deleteWorkspace, type DeleteWorkspaceOptions } from "./commands/workspace/delete";
+export {
+  deleteWorkspace,
+  type DeleteWorkspaceOptions,
+  type DeleteWorkspaceResult,
+} from "./commands/workspace/delete";
 export { getWorkspace, type GetWorkspaceOptions } from "./commands/workspace/get";
-export { restoreWorkspace, type RestoreWorkspaceOptions } from "./commands/workspace/restore";
+export {
+  restoreWorkspace,
+  type RestoreWorkspaceOptions,
+  type RestoreWorkspaceResult,
+} from "./commands/workspace/restore";
 export type { WorkspaceInfo, WorkspaceDetails } from "./workspace/transform";
 export { listUsers, type ListUsersOptions } from "./commands/workspace/user/list";
-export { inviteUser, type InviteUserOptions } from "./commands/workspace/user/invite";
-export { updateUser, type UpdateUserOptions } from "./commands/workspace/user/update";
-export { removeUser, type RemoveUserOptions } from "./commands/workspace/user/remove";
+export {
+  inviteUser,
+  type InviteUserOptions,
+  type InviteUserResult,
+} from "./commands/workspace/user/invite";
+export {
+  updateUser,
+  type UpdateUserOptions,
+  type UpdateUserResult,
+} from "./commands/workspace/user/update";
+export {
+  removeUser,
+  type RemoveUserOptions,
+  type RemoveUserResult,
+} from "./commands/workspace/user/remove";
 export type { UserInfo } from "./commands/workspace/user/transform";
 export { listApps, type ListAppsOptions } from "./commands/workspace/app/list";
 export {
@@ -269,11 +289,20 @@ export { listFolders, type ListFoldersOptions } from "./commands/organization/fo
 export { getFolder, type GetFolderOptions } from "./commands/organization/folder/get";
 export { createFolder, type CreateFolderOptions } from "./commands/organization/folder/create";
 export { updateFolder, type UpdateFolderOptions } from "./commands/organization/folder/update";
-export { deleteFolder, type DeleteFolderOptions } from "./commands/organization/folder/delete";
+export {
+  deleteFolder,
+  type DeleteFolderOptions,
+  type DeleteFolderResult,
+} from "./commands/organization/folder/delete";
 export { loadAccessToken, loadWorkspaceId } from "./platform/context";
 export { apiCall, type ApiCallOptions, type ApiCallResult } from "./commands/api";
 export { query } from "./query";
-export { truncate, type TruncateOptions } from "./commands/tailordb/truncate";
+export {
+  truncate,
+  type TruncateOptions,
+  type TruncateResult,
+  type TruncatedTable,
+} from "./commands/tailordb/truncate";
 
 // Migration exports
 export {

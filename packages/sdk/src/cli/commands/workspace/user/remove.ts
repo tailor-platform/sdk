@@ -19,6 +19,13 @@ const removeUserOptionsSchema = z.object({
 
 export type RemoveUserOptions = z.input<typeof removeUserOptionsSchema>;
 
+/** The membership {@link removeUser} removed. */
+export type RemoveUserResult = {
+  changed: true;
+  workspaceId: string;
+  email: string;
+};
+
 async function loadOptions(options: RemoveUserOptions) {
   const validated = parseOptions(removeUserOptionsSchema, options);
 
@@ -37,25 +44,16 @@ async function loadOptions(options: RemoveUserOptions) {
 /**
  * Remove a user from a workspace.
  * @param options - User remove options
- * @returns Promise that resolves when removal completes
+ * @returns The workspace and user removed
  */
-export async function removeUser(options: RemoveUserOptions): Promise<void> {
-  await removeUserFromWorkspace(options);
-}
-
-/**
- * Remove a user from a workspace.
- * @param options - Options identifying the user and workspace
- * @returns ID of the workspace the user was removed from
- */
-async function removeUserFromWorkspace(options: RemoveUserOptions): Promise<string> {
+export async function removeUser(options: RemoveUserOptions): Promise<RemoveUserResult> {
   const { client, workspaceId, email } = await loadOptions(options);
 
   await client.removeWorkspacePlatformUser({
     workspaceId,
     email,
   });
-  return workspaceId;
+  return { changed: true, workspaceId, email };
 }
 
 export const removeCommand = defineAppCommand({
@@ -85,13 +83,13 @@ export const removeCommand = defineAppCommand({
       }
     }
 
-    const workspaceId = await removeUserFromWorkspace({
+    const result = await removeUser({
       workspaceId: args["workspace-id"],
       profile: args.profile,
       email: args.email,
     });
 
     logger.success(`User "${args.email}" removed from workspace.`);
-    printMutationResult({ changed: true, workspaceId, email: args.email });
+    printMutationResult(result);
   },
 });

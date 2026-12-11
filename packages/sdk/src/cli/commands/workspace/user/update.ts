@@ -19,6 +19,14 @@ const updateUserOptionsSchema = z.object({
 
 export type UpdateUserOptions = z.input<typeof updateUserOptionsSchema>;
 
+/** The role change {@link updateUser} made. */
+export type UpdateUserResult = {
+  changed: true;
+  workspaceId: string;
+  email: string;
+  role: UpdateUserOptions["role"];
+};
+
 async function loadOptions(options: UpdateUserOptions) {
   const validated = parseOptions(updateUserOptionsSchema, options);
 
@@ -31,33 +39,24 @@ async function loadOptions(options: UpdateUserOptions) {
     client,
     workspaceId,
     email: validated.email,
-    role: stringToRole(validated.role),
+    role: validated.role,
   };
 }
 
 /**
  * Update a user's role in a workspace.
  * @param options - User update options
- * @returns Promise that resolves when update completes
+ * @returns The workspace, user, and role set
  */
-export async function updateUser(options: UpdateUserOptions): Promise<void> {
-  await updateUserInWorkspace(options);
-}
-
-/**
- * Update a user's role in a workspace.
- * @param options - Options identifying the user, role, and workspace
- * @returns The workspace the user belongs to
- */
-async function updateUserInWorkspace(options: UpdateUserOptions): Promise<string> {
+export async function updateUser(options: UpdateUserOptions): Promise<UpdateUserResult> {
   const { client, workspaceId, email, role } = await loadOptions(options);
 
   await client.updateWorkspacePlatformUser({
     workspaceId,
     email,
-    role,
+    role: stringToRole(role),
   });
-  return workspaceId;
+  return { changed: true, workspaceId, email, role };
 }
 
 export const updateCommand = defineAppCommand({
@@ -75,7 +74,7 @@ export const updateCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const workspaceId = await updateUserInWorkspace({
+    const result = await updateUser({
       workspaceId: args["workspace-id"],
       profile: args.profile,
       email: args.email,
@@ -83,6 +82,6 @@ export const updateCommand = defineAppCommand({
     });
 
     logger.success(`User "${args.email}" updated to role "${args.role}".`);
-    printMutationResult({ changed: true, workspaceId, email: args.email, role: args.role });
+    printMutationResult(result);
   },
 });

@@ -19,6 +19,14 @@ const inviteUserOptionsSchema = z.object({
 
 export type InviteUserOptions = z.input<typeof inviteUserOptionsSchema>;
 
+/** The invitation {@link inviteUser} sent. */
+export type InviteUserResult = {
+  changed: true;
+  workspaceId: string;
+  email: string;
+  role: InviteUserOptions["role"];
+};
+
 async function loadOptions(options: InviteUserOptions) {
   const validated = parseOptions(inviteUserOptionsSchema, options);
 
@@ -31,33 +39,24 @@ async function loadOptions(options: InviteUserOptions) {
     client,
     workspaceId,
     email: validated.email,
-    role: stringToRole(validated.role),
+    role: validated.role,
   };
 }
 
 /**
  * Invite a user to a workspace.
  * @param options - User invite options
- * @returns Promise that resolves when invitation is sent
+ * @returns The workspace, user, and role invited
  */
-export async function inviteUser(options: InviteUserOptions): Promise<void> {
-  await inviteUserInWorkspace(options);
-}
-
-/**
- * Invite a user to a workspace.
- * @param options - Options identifying the user, role, and workspace
- * @returns ID of the workspace the user was invited to
- */
-async function inviteUserInWorkspace(options: InviteUserOptions): Promise<string> {
+export async function inviteUser(options: InviteUserOptions): Promise<InviteUserResult> {
   const { client, workspaceId, email, role } = await loadOptions(options);
 
   await client.inviteWorkspacePlatformUser({
     workspaceId,
     email,
-    role,
+    role: stringToRole(role),
   });
-  return workspaceId;
+  return { changed: true, workspaceId, email, role };
 }
 
 export const inviteCommand = defineAppCommand({
@@ -75,7 +74,7 @@ export const inviteCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const workspaceId = await inviteUserInWorkspace({
+    const result = await inviteUser({
       workspaceId: args["workspace-id"],
       profile: args.profile,
       email: args.email,
@@ -83,6 +82,6 @@ export const inviteCommand = defineAppCommand({
     });
 
     logger.success(`User "${args.email}" invited successfully with role "${args.role}".`);
-    printMutationResult({ changed: true, workspaceId, email: args.email, role: args.role });
+    printMutationResult(result);
   },
 });

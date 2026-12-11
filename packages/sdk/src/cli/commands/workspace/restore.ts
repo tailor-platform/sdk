@@ -5,7 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
+import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -17,6 +17,12 @@ const restoreWorkspaceOptionsSchema = z.object({
 });
 
 export type RestoreWorkspaceOptions = z.input<typeof restoreWorkspaceOptionsSchema>;
+
+/** The workspace {@link restoreWorkspace} restored. */
+export type RestoreWorkspaceResult = {
+  changed: true;
+  workspaceId: string;
+};
 
 async function loadOptions(options: RestoreWorkspaceOptions) {
   const validated = parseOptions(restoreWorkspaceOptionsSchema, options);
@@ -30,17 +36,27 @@ async function loadOptions(options: RestoreWorkspaceOptions) {
   };
 }
 
-/**
- * Restore a deleted workspace by ID.
- * @param options - Workspace restore options
- * @returns Promise that resolves when restoration completes
- */
-export async function restoreWorkspace(options: RestoreWorkspaceOptions): Promise<void> {
-  const { client, workspaceId } = await loadOptions(options);
-
+async function restoreLoadedWorkspace(
+  client: OperatorClient,
+  workspaceId: string,
+): Promise<RestoreWorkspaceResult> {
   await client.restoreWorkspace({
     workspaceId,
   });
+  return { changed: true, workspaceId };
+}
+
+/**
+ * Restore a deleted workspace by ID.
+ * @param options - Workspace restore options
+ * @returns The restored workspace
+ */
+export async function restoreWorkspace(
+  options: RestoreWorkspaceOptions,
+): Promise<RestoreWorkspaceResult> {
+  const { client, workspaceId } = await loadOptions(options);
+
+  return restoreLoadedWorkspace(client, workspaceId);
 }
 
 export const restoreCommand = defineAppCommand({
@@ -74,11 +90,9 @@ export const restoreCommand = defineAppCommand({
       }
     }
 
-    await client.restoreWorkspace({
-      workspaceId,
-    });
+    const result = await restoreLoadedWorkspace(client, workspaceId);
 
     logger.success(`Workspace "${workspaceId}" restored successfully.`);
-    printMutationResult({ changed: true, workspaceId });
+    printMutationResult(result);
   },
 });
