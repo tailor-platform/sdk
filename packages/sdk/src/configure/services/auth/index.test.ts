@@ -315,6 +315,11 @@ describe("defineAuth", () => {
       name: db.string(),
     });
 
+    test("accepts any field name when the user table type is any", () => {
+      // oxlint-disable-next-line typescript/no-explicit-any -- AuthOwnConfig instantiates the field key with any.
+      expectTypeOf<UserTenantIdFieldKey<any>>().toEqualTypeOf<string>();
+    });
+
     test("selects only required, non-array UUID fields", () => {
       expectTypeOf<UserTenantIdFieldKey<typeof memberType>>().toEqualTypeOf<"tenantId">();
 
