@@ -407,6 +407,7 @@ export const erdServeCommand = defineAppCommand({
     const primary = selectPrimaryResult(results);
     const server = await startServer({
       port: args.port,
+      warn: (message) => logger.warn(message),
       createHandler: (port) => (request) =>
         guardRequest(request, { port }) ?? serveFile(primary.distDir, request),
     });
