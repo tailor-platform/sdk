@@ -345,6 +345,16 @@ test("adds hook outputs to the JSON deployment result", async () => {
     deployedHooks: [{ application: "app", pluginId: "hook", outputs: { value: 42 } }],
   });
 });
+const MISSING_ORDER_APP = {
+  resource: 'TailorDB table "Order"',
+  resourceType: "tailordb.type",
+  namespace: "db",
+  name: "Order",
+  scope: "resource",
+  appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
+  reason: "publish-events",
+} as const;
+
 const deployedApplication = {
   name: "app",
   configPath: "/repo/tailor.config.ts",
@@ -505,17 +515,7 @@ test("asks again only about what the URL rebuild's plan adds, and reports the wa
   using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
   using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(true);
   mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
-  mocks.fetchMissingDependentApps.mockResolvedValue([
-    {
-      resource: 'TailorDB table "Order"',
-      resourceType: "tailordb.type",
-      namespace: "db",
-      name: "Order",
-      scope: "resource",
-      appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
-      reason: "publish-events",
-    },
-  ]);
+  mocks.fetchMissingDependentApps.mockResolvedValue([MISSING_ORDER_APP]);
   referenceWebsiteUrlFromEnv(() => {
     mocks.results = {
       ...mocks.results,
@@ -806,17 +806,7 @@ test("--json dry-run lists a missing dependent application in warnings and confi
   using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
   using _json = jsonMode();
   using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
-  mocks.fetchMissingDependentApps.mockResolvedValue([
-    {
-      resource: 'TailorDB table "Order"',
-      resourceType: "tailordb.type",
-      namespace: "db",
-      name: "Order",
-      scope: "resource",
-      appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
-      reason: "publish-events",
-    },
-  ]);
+  mocks.fetchMissingDependentApps.mockResolvedValue([MISSING_ORDER_APP]);
   await deploy({ dryRun: true, noValidate: true });
   expect(confirm).not.toHaveBeenCalled();
   const missing = {
@@ -1026,17 +1016,7 @@ test("warns that a workspace with no room for more labels does not record the SD
   using _json = jsonMode();
   client.setMetadata.mockRejectedValueOnce(labelCountRejection());
   mocks.results.secretManager.skippedSecrets.push("vault/api-key");
-  mocks.fetchMissingDependentApps.mockResolvedValue([
-    {
-      resource: 'TailorDB table "Order"',
-      resourceType: "tailordb.type",
-      namespace: "db",
-      name: "Order",
-      scope: "resource",
-      appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
-      reason: "publish-events",
-    },
-  ]);
+  mocks.fetchMissingDependentApps.mockResolvedValue([MISSING_ORDER_APP]);
   mocks.results.staticWebsite.customDomainNotes.push({
     kind: "transfer-completed",
     staticWebsiteName: "web",

@@ -87,9 +87,10 @@ Verbose Output section of `packages/sdk/docs/cli-reference.md`); everything else
 `--json` is an orthogonal format axis, not a fourth verbosity level. It swaps a human rendering for
 its structured equivalent — the deploy plan text, a formatted error. Aim to keep the two paths
 informationally equal: when you add something to the human path, give it a JSON counterpart rather
-than leaving the machine caller worse off. Some paths do not meet that bar yet (`function logs
---json` omits the sourcemapped stack), so treat it as the target for new work, not as a
-description of today's output.
+than leaving the machine caller worse off. Some paths do not meet that bar yet (a real deploy's
+`--json` leaves out the owner conflicts and takeovers it confirmed, and `function logs --json`
+omits the sourcemapped stack), so treat it as the target for new work, not as a description of
+today's output.
 
 Decide the stream first: if the line is the command's primary result, it is `logger.out()` on
 stdout and none of the rows below apply. They cover stderr diagnostics only. "Default" below means
