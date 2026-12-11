@@ -481,7 +481,7 @@ snapshots:
 				"zod": "4.6.7",
 			},
 			"devDependencies": {
-				"@ark/attest": "0.59.5",
+				"@ark/attest": "0.59.6",
 				"@electric-sql/pglite": "0.6.1",
 				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
@@ -743,14 +743,14 @@ snapshots:
 			},
 		},
 
-		"@ark/attest@0.59.5": {
-			"integrity": "sha512-Wmh2SSKNHwM9b6MsBZzWDjzMr2b0Q7DCZLnXTTiqcmdvJhQAneTtqpIgfYeKtXXUBEjJO0PNaWtv2eqlIYFE3w==",
+		"@ark/attest@0.59.6": {
+			"integrity": "sha512-E4u376PC6As6TXuKnqLXhyOhrWn1OisCpUXrRP3CMq3clkfN7iPlP7uo8JOSOTKCH/dhRpzIUQOGpil25GNWxw==",
 			"engines": {"node": ">=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
 				"arktype": {
-					"specifier": "3.0.4",
-					"version": "3.0.4",
+					"specifier": "3.0.5",
+					"version": "3.0.5",
 				},
 				"supports-color": {
 					"version": "7.2.0",
@@ -767,7 +767,7 @@ snapshots:
 				},
 			},
 			"dependencies": {
-				"@ark/fs": "0.57.4",
+				"@ark/fs": "0.57.5",
 				"@prettier/sync": "0.6.1",
 				"@typescript/analyze-trace": "0.10.1",
 				"@typescript/vfs": "1.6.1",
@@ -775,8 +775,8 @@ snapshots:
 			},
 		},
 
-		"@ark/fs@0.57.4": {
-			"integrity": "sha512-iexEwrMKi75u0nF1TeRJ5ATmygy3VMvfiftZsYr8Sul/WO1tE5uw68GGQOP2XAbTPWuzHvg7vzHUQtL2Qv9hjw==",
+		"@ark/fs@0.57.5": {
+			"integrity": "sha512-GgNSYUEDdZ5xSQpB/K7UBg23P2YQ2MEg/GwO41dPGZlS4u7Fq4ZonZi1+PlWGzbspch2ni8WrJmw7rQxIKshGA==",
 			"engines": {"node": ">=22.12.0"},
 		},
 
@@ -4696,8 +4696,8 @@ snapshots:
 			"integrity": "sha512-gkco+qxENJV+8vFcDiiFhuoSvRXb2a/QPqpSoWhVz829VNJfOTnELbBmPmNKFxf3xdNnw4DWCkzkDaavcX/1YQ==",
 		},
 
-		"arktype@3.0.4": {
-			"integrity": "sha512-oPr5Oea7N8ssQ36QxBQ6PSHe7dOhGy+h1ub3AYQea5l/Ej+LSKYRsCn8m+YL4tJDRrwKpJNLWghzrHfLxBeyJw==",
+		"arktype@3.0.5": {
+			"integrity": "sha512-AnLCiAfDCSBMyQOkei1Zjd7zjICLjZ/0WVCJPiImuriQbW+l8Rd4sCZrdLxoMugKENH/h7Zlm3/G1s3CKIk4CQ==",
 			"hasBin": true,
 		},
 
