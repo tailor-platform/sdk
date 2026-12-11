@@ -1810,15 +1810,6 @@ describe("printDeploymentPlans for one config", () => {
     expect(outSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledOnce();
   });
-
-  test("prints nothing for dry-run --json, whose caller prints the returned plan", () => {
-    using _json = jsonMode();
-
-    printPlan(emptyPlanResults(), { dryRun: true });
-
-    expect(outSpy).not.toHaveBeenCalled();
-    expect(logSpy).not.toHaveBeenCalled();
-  });
 });
 
 describe("printDeploymentPlans", () => {

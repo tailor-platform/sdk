@@ -629,7 +629,7 @@ export default defineConfig({
         configPath,
         yes: true,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ status: "applied" });
   }, 120000);
 });
 

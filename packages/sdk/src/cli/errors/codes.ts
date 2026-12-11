@@ -233,7 +233,7 @@ export const cliErrorCodes = {
   },
   DEPLOYED_HOOK_FAILED: {
     description:
-      "after `tailor deploy` applied the resources, a plugin's `onDeployed` hook failed, including by returning `outputs` that are not a plain object of JSON values, or the deployed information passed to the hooks could not be loaded. The applied resources stay applied, and the error lists the hooks that did not run.",
+      "after `tailor deploy`, or `deploy()` from `@tailor-platform/sdk/cli`, applied the resources, a plugin's `onDeployed` hook failed, including by returning `outputs` that are not a plain object of JSON values, or the deployed information passed to the hooks could not be loaded. The applied resources stay applied, and the error lists the hooks that did not run.",
   },
   DEPLOYED_HOOK_OUTPUTS_INVALID: {
     description:

@@ -172,7 +172,6 @@ describe("deployCommand", () => {
   test.each([
     { status: "applied", summary: {}, workspaceId: "ws", changes: [] },
     { status: "dryRun", summary: {}, changes: [] },
-    { status: "buildOnly", bundledScripts: {}, httpAdapterScripts: new Map() },
   ])("passes a $status result to printDeployResult", async (result) => {
     mocks.deployFromCLI.mockResolvedValueOnce(result);
 

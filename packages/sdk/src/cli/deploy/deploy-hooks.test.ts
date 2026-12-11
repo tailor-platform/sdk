@@ -244,7 +244,7 @@ test("checks resources in use after the plan drops claimed deletes and schedules
   expect(dropped).toBeLessThan(checked!);
   expect(scheduledBefore).toBeLessThan(checked!);
 });
-test("lists the pending hook during dry-run without executing it", async () => {
+test("lists the pending hook during dry-run without executing it or reporting an apply", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   const hook = vi.fn();
   register(hook);
@@ -255,6 +255,7 @@ test("lists the pending hook during dry-run without executing it", async () => {
   expect(hook).not.toHaveBeenCalled();
   expect(client.getApplication).not.toHaveBeenCalled();
   expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/hook.*app/));
+  expect(logger.success).not.toHaveBeenCalled();
 });
 test("includes pending hooks in the JSON dry-run result", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");

@@ -2,6 +2,7 @@
 import {
   deploy,
   type AppliedDeployResult,
+  type BuildOnlyDeployOptions,
   type BuildOnlyDeployResult,
   type DeployOptions,
   type DeployResult,
@@ -36,6 +37,7 @@ export {
 export {
   deploy,
   type AppliedDeployResult,
+  type BuildOnlyDeployOptions,
   type BuildOnlyDeployResult,
   type DeployOptions,
   type DeployResult,

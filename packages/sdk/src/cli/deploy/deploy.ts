@@ -889,15 +889,20 @@ type DeployWarning =
 
 /** What an applied deploy reports; `tailor deploy --json` prints it as is. */
 export interface AppliedDeployResult {
+  /** Counts of the changes the deploy applied. */
   summary: PlanSummary;
   status: "applied";
+  /** The workspace the deploy applied the resources to. */
   workspaceId: string;
   /** The changes the deploy applied. */
   changes: DeployPlan["changes"];
   /** The deployed applications, in config order; `deploy()` always includes them. */
   applications?: DeployedApplication[] | undefined;
+  /** How long TailorDB migrations kept tables in maintenance mode; left out when none did. */
   tailordbMaintenance?: RemainingApplyResult["maintenance"];
+  /** What plugins' `onDeployed` hooks returned as `outputs`; left out when none did. */
   deployedHooks?: DeployedHookOutput[];
+  /** Labels the deploy could not write; left out when it wrote them all. */
   warnings?: DeployWarning[];
 }
 
@@ -1284,14 +1289,15 @@ export function printDeployResult(result: DeployResult): void {
   else if (result.status === "applied") logger.success("Successfully applied changes.");
 }
 
+/** Options of a build-only `deploy()`, which bundles the functions without planning or applying. */
+export type BuildOnlyDeployOptions = DeployOptions & { buildOnly: true };
+
 /**
  * Deploy using the programmatic CLI API.
  * @param options - Deploy execution options
  * @returns The bundles of a build-only run (`buildOnly`, or `TAILOR_DEPLOY_BUILD_ONLY=true`), the plan of a dry run, otherwise the applied deploy's result with the deployed applications
  */
-export function deploy(
-  options: DeployOptions & { buildOnly: true },
-): Promise<BuildOnlyDeployResult>;
+export function deploy(options: BuildOnlyDeployOptions): Promise<BuildOnlyDeployResult>;
 export function deploy(options?: DeployOptions): Promise<DeployResult>;
 export async function deploy(options?: DeployOptions): Promise<DeployResult> {
   const result = await deployInternal(options, undefined, { loadApplications: true });
