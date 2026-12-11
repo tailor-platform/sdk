@@ -15,7 +15,7 @@ import {
   type UseRelation,
 } from "./flow-model";
 import { styleOf } from "./icons";
-import { pageOf, resetPage, type Handlers, type PageSpec } from "./page";
+import { pageOf, resetPage, type Handlers, type Page, type PageSpec } from "./page";
 import type { NodeKind } from "@tailor-platform/sdk/cli";
 
 export const DATA_FLOW_PAGE: PageSpec = {
@@ -42,34 +42,32 @@ const RELATION_TITLE: Record<UseRelation, string> = {
 
 function currentState(view: FlowView, state: FlowHash): FlowHash {
   const table = view.selected?.key;
-  return { ...state, ...(table !== undefined && { table }) };
+  return { ...state, showAll: view.showAll, ...(table !== undefined && { table }) };
 }
 
-function filter(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTMLElement {
-  const option = (label: string, n: number, showAll: boolean) =>
-    onClick(
-      h(
-        "button",
-        {
-          type: "button",
-          "aria-pressed": String(view.showAll === showAll),
-          "data-focus": `filter:${showAll}`,
-        },
-        `${label} `,
-        h("b", {}, String(n)),
-      ),
-      () => handlers.navigate({ ...currentState(view, state), showAll }),
-    );
+function usedOnly(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTMLElement {
+  const box = h("input", { type: "checkbox", "data-focus": "used-only" });
+  box.checked = !view.showAll;
+  box.addEventListener("change", () => {
+    const { table, ...rest } = currentState(view, state);
+    const keepTable = !box.checked || view.selected?.used === true;
+    handlers.navigate({
+      ...rest,
+      showAll: !box.checked,
+      ...(keepTable && table !== undefined && { table }),
+    });
+  });
   return h(
-    "div",
-    { class: "studio-segmented", role: "group", "aria-label": "Tables to list" },
-    option("Used by code", view.counts.used, false),
-    option("All", view.counts.all, true),
+    "label",
+    { class: "used-only" },
+    box,
+    h("span", {}, "Used by code only"),
+    h("b", {}, `${view.counts.used} of ${view.counts.all}`),
   );
 }
 
 const LIST_WIDTH_KEY = "tailor-studio:data-flow:list-width";
-const LIST_WIDTH = { min: 200, max: 560, initial: 280, step: 16 };
+const LIST_WIDTH = { min: 200, max: 560, initial: 240, step: 16 };
 
 function clampWidth(width: number): number {
   return Math.round(Math.min(LIST_WIDTH.max, Math.max(LIST_WIDTH.min, width)));
@@ -95,8 +93,9 @@ function storeWidth(width: number): void {
 /**
  * Lay out the list and the detail side by side, with a handle between them that drags, or
  * moves with the arrow keys, to change the list's width. The width is kept for the next visit.
+ * The width is set on `shell`, whose grid also puts the page header above the list.
  */
-function flowPage(list: HTMLElement, detail: HTMLElement): HTMLElement {
+function flowPage(shell: HTMLElement, list: HTMLElement, detail: HTMLElement): HTMLElement {
   const page = h("div", { class: "flow-page" });
   const handle = h("div", {
     class: "resizer",
@@ -111,7 +110,7 @@ function flowPage(list: HTMLElement, detail: HTMLElement): HTMLElement {
   });
   const set = (width: number, keep: boolean) => {
     const next = clampWidth(width);
-    page.style.setProperty("--list-width", `${next}px`);
+    shell.style.setProperty("--list-width", `${next}px`);
     handle.setAttribute("aria-valuenow", String(next));
     if (keep) storeWidth(next);
   };
@@ -121,11 +120,11 @@ function flowPage(list: HTMLElement, detail: HTMLElement): HTMLElement {
     handle.setPointerCapture(event.pointerId);
     const startX = event.clientX;
     const startWidth = list.getBoundingClientRect().width;
-    page.classList.add("resizing");
+    shell.classList.add("resizing");
     const move = (e: PointerEvent) => set(startWidth + e.clientX - startX, false);
     const up = (e: PointerEvent) => {
       set(startWidth + e.clientX - startX, true);
-      page.classList.remove("resizing");
+      shell.classList.remove("resizing");
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
@@ -229,14 +228,14 @@ function hideUnmatched(list: HTMLElement, query: string): void {
 
 let tableFilter = "";
 
-function tableList(view: FlowView, state: FlowHash): HTMLElement {
+function tableList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTMLElement {
   const namespaces = new Set(view.tables.map((row) => row.namespace));
   const items: Child[] = [];
   let namespace: string | undefined;
   for (const row of view.tables) {
     if (namespaces.size > 1 && row.namespace !== namespace) {
       namespace = row.namespace;
-      items.push(h("li", { class: "ns cap" }, namespace));
+      items.push(h("li", { class: "ns studio-label" }, namespace));
     }
     items.push(
       h(
@@ -246,11 +245,10 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
           "a",
           {
             class: "trow",
-            href: flowHash({ ...state, table: row.key }),
+            href: flowHash({ ...currentState(view, state), table: row.key }),
             "aria-current": row.selected ? "true" : undefined,
             "data-focus": `table:${row.key}`,
           },
-          icon("tailordbType", true),
           h(
             "span",
             { class: "tbody" },
@@ -261,6 +259,9 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
       ),
     );
   }
+  if (items.length === 0) {
+    items.push(h("li", { class: "list-empty" }, "No table is read, written or watched by code."));
+  }
   const list = h("ul", { "data-scroll": "list:tables" }, ...items);
   const search = h("input", {
     class: "studio-input table-filter",
@@ -270,8 +271,15 @@ function tableList(view: FlowView, state: FlowHash): HTMLElement {
     "data-focus": "table-filter",
     value: tableFilter,
   });
-  filterList("tables", list, search as HTMLInputElement, (query) => (tableFilter = query));
-  return h("nav", { class: "tables", "aria-label": "Tables" }, search, list);
+  filterList("tables", list, search, (query) => (tableFilter = query));
+  return h(
+    "nav",
+    { class: "tables", "aria-label": "Tables" },
+    modeSwitch(false, currentState(view, state), handlers),
+    search,
+    usedOnly(view, state, handlers),
+    list,
+  );
 }
 
 /** Documents that already close the untraced panel on a click outside or Esc. */
@@ -349,30 +357,25 @@ function functionHref(id: string): string {
 
 function who(item: FlowItem): HTMLElement {
   return h(
-    "div",
+    "span",
     { class: "who" },
     icon(item.kind, true),
-    h(
-      "span",
-      { class: "who-text" },
-      FUNCTION_KINDS.has(item.kind)
-        ? h(
-            "a",
-            { class: "who-name", href: functionHref(item.id), title: `What ${item.name} does` },
-            item.name,
-          )
-        : h("span", { class: "who-name" }, item.name),
-      h("span", { class: "who-kind" }, item.label),
-    ),
+    FUNCTION_KINDS.has(item.kind)
+      ? h(
+          "a",
+          { class: "who-name", href: functionHref(item.id), title: `What ${item.name} does` },
+          item.name,
+        )
+      : h("span", { class: "who-name" }, item.name),
   );
 }
 
 function path(where: string): HTMLElement {
-  return h("span", { class: "src", title: where }, h("span", {}, where));
+  return h("span", { class: "src studio-path", title: where }, h("span", {}, where));
 }
 
-function source(item: FlowItem): HTMLElement | false {
-  return item.source !== undefined && path(item.source);
+function source(item: FlowItem): HTMLElement {
+  return item.source === undefined ? h("span", {}) : path(item.source);
 }
 
 function helperName(source: string): string {
@@ -392,8 +395,12 @@ function sharedUse(use: FlowUse): HTMLElement {
     h(
       "summary",
       {},
-      glyph(ChevronRight, "chev"),
-      h("span", { class: "who-name" }, helperName(where)),
+      h(
+        "span",
+        { class: "who" },
+        glyph(ChevronRight, "chev"),
+        h("span", { class: "who-name" }, helperName(where)),
+      ),
       h("span", { class: "who-kind" }, `called from ${use.items.length} functions`),
       path(where),
     ),
@@ -420,18 +427,24 @@ function sharedUse(use: FlowUse): HTMLElement {
     if (details.open) openShared.add(key);
     else openShared.delete(key);
   });
-  return h("li", { class: "row use" }, details);
+  return h("li", { class: "row use shared-use" }, details);
 }
 
 function useRow(use: FlowUse): HTMLElement {
   const [only] = use.items;
   if (use.items.length > 1 || !only) return sharedUse(use);
-  return h("li", { class: "row use" }, who(only), source(only));
+  return h(
+    "li",
+    { class: "row use" },
+    who(only),
+    h("span", { class: "who-kind" }, only.label),
+    source(only),
+  );
 }
 
 function useSection(title: string, uses: FlowUse[]): HTMLElement | false {
   if (uses.length === 0) return false;
-  return section(title, uses.length, h("ul", { class: "rows" }, ...uses.map(useRow)));
+  return section(title, uses.length, h("ul", { class: "studio-table" }, ...uses.map(useRow)));
 }
 
 function effectRow(effect: FlowEffect, state: FlowHash): HTMLElement {
@@ -442,12 +455,15 @@ function effectRow(effect: FlowEffect, state: FlowHash): HTMLElement {
     h(
       "span",
       { class: "events" },
-      ...(effect.events.length > 0 ? effect.events : ["any change"]).map((event) =>
-        h("span", { class: "event" }, event),
-      ),
+      `on ${effect.events.length > 0 ? effect.events.join(", ") : "any change"}`,
     ),
-    glyph(ArrowRight, "arrow"),
-    h("div", { class: "runs" }, who(effect.item), source(effect.item)),
+    h(
+      "span",
+      { class: "runs" },
+      who(effect.item),
+      h("span", { class: "who-kind" }, effect.item.label),
+    ),
+    source(effect.item),
     glyph(ArrowRight, steps.length > 0 ? "arrow" : "arrow none"),
     h(
       "ul",
@@ -487,10 +503,17 @@ function section(title: string, count: number, ...children: Child[]): HTMLElemen
       "h3",
       { class: "block-title" },
       title,
-      count > 0 && h("span", { class: "count" }, String(count)),
+      count > 0 && h("span", { class: "studio-count" }, String(count)),
     ),
     ...children,
   );
+}
+
+function kindTag(kind: NodeKind, label: string): HTMLElement {
+  const { icon: svg, colorVar } = styleOf(kind);
+  const tag = h("span", { class: "studio-kind" }, glyph(svg, "tag-icon"), label);
+  tag.style.setProperty("--tc", `var(${colorVar})`);
+  return tag;
 }
 
 function detail(view: FlowView, state: FlowHash): HTMLElement {
@@ -502,12 +525,11 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
     h(
       "header",
       { class: "dhead" },
-      icon("tailordbType"),
       h(
         "div",
         { class: "dtitle" },
         h("h2", {}, table.name),
-        h("span", { class: "dns" }, `TailorDB · ${table.namespace}`),
+        kindTag("tailordbType", `TailorDB · ${table.namespace}`),
       ),
       table.erdHref !== undefined &&
         h(
@@ -529,7 +551,11 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
       table.effects.length,
       table.effects.length === 0
         ? h("p", { class: "empty" }, "No executor runs when it changes.")
-        : h("ul", { class: "rows" }, ...table.effects.map((effect) => effectRow(effect, state))),
+        : h(
+            "ul",
+            { class: "studio-table" },
+            ...table.effects.map((effect) => effectRow(effect, state)),
+          ),
       table.clientWrites !== undefined &&
         h(
           "p",
@@ -545,22 +571,22 @@ function detail(view: FlowView, state: FlowHash): HTMLElement {
   );
 }
 
-function emptyList(view: FlowView, state: FlowHash, handlers: FlowHandlers): HTMLElement {
-  if (view.counts.all === 0) {
-    return h(
-      "div",
-      { class: "status" },
-      h("p", {}, view.scope ? "None of its tables are used." : "This application has no tables."),
-    );
-  }
+function emptyList(view: FlowView): HTMLElement {
   return h(
     "div",
     { class: "status" },
-    h("p", {}, "No table is read, written or watched by code."),
-    onClick(h("button", { class: "studio-button", type: "button" }, "Show all tables"), () =>
-      handlers.navigate({ ...state, showAll: true }),
-    ),
+    h("p", {}, view.scope ? "None of its tables are used." : "This application has no tables."),
   );
+}
+
+/**
+ * Put the page header and the band above the list, beside the detail, while there is a list.
+ * @param page - Page from `pageOf`
+ * @param listed - Whether the screen shows a list
+ */
+function showList(page: Page, listed: boolean): void {
+  page.shell.classList.toggle("flow-shell", listed);
+  if (!listed) page.shell.style.removeProperty("--list-width");
 }
 
 function focusKey(root: HTMLElement): string | undefined {
@@ -587,7 +613,9 @@ export function renderFlow(
   const focused = focusKey(root);
   const refreshFocused = document.activeElement === page.refresh;
   resetPage(page, handlers);
-  page.tools.replaceChildren(filter(view, state, handlers), modeSwitch(false, current, handlers));
+  const listed = view.counts.all > 0;
+  showList(page, listed);
+  page.tools.replaceChildren(...(listed ? [] : [modeSwitch(false, current, handlers)]));
   page.band.className = "band scope";
   page.band.replaceChildren(
     ...(view.scope
@@ -607,9 +635,9 @@ export function renderFlow(
   );
   page.body.className = "view flow";
   page.body.replaceChildren(
-    view.tables.length === 0
-      ? emptyList(view, state, handlers)
-      : flowPage(tableList(view, state), detail(view, current)),
+    listed
+      ? flowPage(page.shell, tableList(view, state, handlers), detail(view, current))
+      : emptyList(view),
   );
   revealCurrent(root);
   if (refreshFocused) page.refresh.focus({ preventScroll: true });
@@ -651,10 +679,10 @@ function modeSwitch(byFunction: boolean, state: FlowHash, handlers: FlowHandlers
 
 let functionFilter = "";
 
-function functionList(view: FunctionsView, state: FlowHash): HTMLElement {
+function functionList(view: FunctionsView, state: FlowHash, handlers: FlowHandlers): HTMLElement {
   const items: HTMLElement[] = [];
   for (const group of view.groups) {
-    if (view.groups.length > 1) items.push(h("li", { class: "ns cap" }, group.title));
+    if (view.groups.length > 1) items.push(h("li", { class: "ns studio-label" }, group.title));
     for (const row of group.rows) {
       items.push(
         h(
@@ -668,7 +696,6 @@ function functionList(view: FunctionsView, state: FlowHash): HTMLElement {
               "aria-current": row.selected ? "true" : undefined,
               "data-focus": `fn:${row.key}`,
             },
-            icon(row.kind, true),
             h(
               "span",
               { class: "tbody" },
@@ -689,8 +716,14 @@ function functionList(view: FunctionsView, state: FlowHash): HTMLElement {
     "data-focus": "fn-filter",
     value: functionFilter,
   });
-  filterList("functions", list, search as HTMLInputElement, (query) => (functionFilter = query));
-  return h("nav", { class: "tables", "aria-label": "Functions" }, search, list);
+  filterList("functions", list, search, (query) => (functionFilter = query));
+  return h(
+    "nav",
+    { class: "tables", "aria-label": "Functions" },
+    modeSwitch(true, state, handlers),
+    search,
+    list,
+  );
 }
 
 function targetHref(target: { table?: string; fn?: string }): string | undefined {
@@ -742,7 +775,11 @@ function fnRow(row: FnRow): HTMLElement {
 }
 
 function fnSection(part: FnSection): HTMLElement {
-  return section(part.title, part.rows.length, h("ul", { class: "rows" }, ...part.rows.map(fnRow)));
+  return section(
+    part.title,
+    part.rows.length,
+    h("ul", { class: "studio-table" }, ...part.rows.map(fnRow)),
+  );
 }
 
 function functionDetail(view: FunctionsView): HTMLElement {
@@ -754,17 +791,12 @@ function functionDetail(view: FunctionsView): HTMLElement {
     h(
       "header",
       { class: "dhead" },
-      icon(fn.kind),
       h(
         "div",
         { class: "dtitle" },
         h("h2", {}, fn.name),
-        h(
-          "span",
-          { class: "dns" },
-          fn.label,
-          fn.source !== undefined && h("span", { class: "src" }, ` · ${fn.source}`),
-        ),
+        kindTag(fn.kind, fn.label),
+        fn.source !== undefined && h("span", { class: "dsrc studio-mono" }, fn.source),
       ),
       fn.untraced.length > 0 &&
         h(
@@ -804,7 +836,9 @@ export function renderFunctions(
   const focused = focusKey(root);
   const refreshFocused = document.activeElement === page.refresh;
   resetPage(page, handlers);
-  page.tools.replaceChildren(modeSwitch(true, current, handlers));
+  const listed = view.count > 0;
+  showList(page, listed);
+  page.tools.replaceChildren(...(listed ? [] : [modeSwitch(true, current, handlers)]));
   page.band.className = "band scope";
   page.band.replaceChildren(
     ...(view.scope
@@ -824,9 +858,9 @@ export function renderFunctions(
   );
   page.body.className = "view flow";
   page.body.replaceChildren(
-    view.count === 0
-      ? h("div", { class: "status" }, h("p", {}, "This application has no functions."))
-      : flowPage(functionList(view, current), functionDetail(view)),
+    listed
+      ? flowPage(page.shell, functionList(view, current, handlers), functionDetail(view))
+      : h("div", { class: "status" }, h("p", {}, "This application has no functions.")),
   );
   revealCurrent(root);
   if (refreshFocused) page.refresh.focus({ preventScroll: true });

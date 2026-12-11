@@ -223,7 +223,7 @@ function diagram(screen: Screen, page: Page): HTMLElement {
       h(
         "section",
         { class: "col", "aria-label": column.title },
-        h("h2", { class: "cap" }, column.title),
+        h("h2", { class: "studio-label" }, column.title),
         ...column.cards.map((card) => {
           const box = cardElement(screen, card, kept);
           anchors.set(card.id, { column: index, box });
@@ -287,7 +287,7 @@ function lineRow(line: EdgeLine): HTMLElement {
     h("span", { class: "what" }, icon(line.what.kind, true), line.what.name),
     line.source === undefined
       ? h("span", { class: "src none" }, line.origin === "config" ? "Config" : "No location")
-      : h("span", { class: "src", title: line.source }, h("span", {}, line.source)),
+      : h("span", { class: "src studio-path", title: line.source }, h("span", {}, line.source)),
   );
 }
 

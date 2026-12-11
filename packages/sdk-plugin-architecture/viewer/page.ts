@@ -17,6 +17,7 @@ export type Status =
 
 /** The page around a screen: a header with the title, its tools and re-analyze, a band and a body. */
 export interface Page {
+  shell: HTMLElement;
   tools: HTMLElement;
   refresh: HTMLButtonElement;
   band: HTMLElement;
@@ -62,43 +63,37 @@ export function pageOf(root: HTMLElement, spec: PageSpec): Page {
   const existing = pages.get(root);
   if (existing) return existing;
   const page: Page = {
+    shell: h("div", { class: "shell" }),
     tools: h("div", { class: "tools" }),
     refresh: refreshButton(() => page),
     band: h("div", { class: "band", role: "group", "aria-label": spec.band }),
     body: h("div", { class: "view", "data-scroll": "view" }),
   };
-  root.replaceChildren(
+  page.shell.append(
     h(
-      "div",
-      { class: "shell" },
+      "header",
+      { class: "ctx studio-page-header" },
       h(
-        "header",
-        { class: "ctx studio-page-header" },
+        "div",
+        { class: "studio-page-heading" },
+        h("h1", { class: "studio-page-title" }, spec.title),
         h(
-          "div",
-          { class: "studio-page-heading" },
-          h(
-            "div",
-            { class: "studio-page-title-row" },
-            h("h1", { class: "studio-page-title" }, spec.title),
-            h(
-              "span",
-              {
-                class: "studio-pill",
-                title: "Read from tailor.config.ts and your code, not from a deployed workspace",
-              },
-              "Local definition",
-            ),
-          ),
+          "span",
+          {
+            class: "studio-page-meta",
+            title: "Read from tailor.config.ts and your code, not from a deployed workspace",
+          },
+          "Local definition",
         ),
-        h("span", { class: "studio-spacer" }),
-        page.tools,
-        page.refresh,
       ),
-      page.band,
-      page.body,
+      h("span", { class: "studio-spacer" }),
+      page.tools,
+      page.refresh,
     ),
+    page.band,
+    page.body,
   );
+  root.replaceChildren(page.shell);
   pages.set(root, page);
   return page;
 }
@@ -134,6 +129,8 @@ export function renderStatus(root: HTMLElement, spec: PageSpec, status: Status):
   const page = pageOf(root, spec);
   resetPage(page, undefined);
   page.observer?.disconnect();
+  page.shell.classList.remove("flow-shell");
+  page.shell.style.removeProperty("--list-width");
   page.tools.replaceChildren();
   page.band.replaceChildren();
   page.body.className = "view";

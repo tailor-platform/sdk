@@ -1,5 +1,5 @@
 :root {
-  --card-width: 300px;
+  --card-width: 240px;
 }
 
 * {
@@ -28,9 +28,9 @@ input {
 }
 
 button {
-  height: 34px;
+  height: 32px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--card);
   color: var(--foreground);
   cursor: pointer;
@@ -47,7 +47,7 @@ button:hover {
 }
 
 .toolbar {
-  gap: 12px;
+  gap: 8px;
 }
 
 .studio-page-heading .studio-page-title,
@@ -58,7 +58,7 @@ button:hover {
 }
 
 .toolbar-search {
-  flex: 0 1 280px;
+  flex: 0 1 240px;
   min-width: 0;
 }
 
@@ -71,12 +71,7 @@ button:hover {
   --tc: var(--kind-tailordb);
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 14px;
   white-space: nowrap;
-}
-
-.erd-kind svg {
-  flex: none;
 }
 
 #erd-kind-label {
@@ -85,25 +80,41 @@ button:hover {
   text-overflow: ellipsis;
 }
 
+.db-icon,
+.external-icon,
+.icon-button svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.db-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.external-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .icon-button {
   width: 32px;
   padding: 0;
 }
 
 .icon-button svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2;
+  width: 16px;
+  height: 16px;
 }
 
 .main {
   display: grid;
   min-height: 0;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) 330px;
 }
 
 .details {
@@ -119,53 +130,43 @@ button:hover {
   min-width: 0;
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr);
-  margin: 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--studio-sunk);
 }
 
 .diagram-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-}
-
-.diagram-toolbar button {
-  font-size: 14px;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
 }
 
 .menu-button {
-  height: 34px;
-  gap: 8px;
+  gap: 6px;
 }
 
 .menu-button-count {
   color: var(--muted-foreground);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
 .caret {
-  width: 7px;
-  height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: translateY(-2px) rotate(45deg);
+  color: var(--muted-foreground);
+  font-size: 12px;
 }
 
 .tables-menu {
   position: absolute;
-  top: 56px;
-  left: 14px;
+  top: 48px;
+  left: 12px;
   z-index: 5;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  width: 300px;
-  max-width: calc(100% - 28px);
-  max-height: calc(100% - 70px);
+  width: 280px;
+  max-width: calc(100% - 24px);
+  max-height: min(420px, calc(100% - 60px));
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--popover);
@@ -182,9 +183,8 @@ button:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 8px 8px 16px;
+  padding: 4px 6px 4px 14px;
   border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
 }
 
 .table-list {
@@ -198,7 +198,7 @@ button:hover {
 
 .table-list-empty {
   margin: 0;
-  padding: 8px 10px;
+  padding: 6px 8px;
   color: var(--muted-foreground);
 }
 
@@ -208,32 +208,33 @@ button:hover {
   align-items: center;
   min-width: 0;
   border-radius: 6px;
-  color: var(--muted-foreground);
+  color: var(--foreground);
 }
 
 .table-list-row:hover {
   background: var(--studio-sunk);
-  color: var(--foreground);
 }
 
 .table-list-row:has(.table-select[aria-current="true"]) {
   background: var(--accent);
-  color: var(--foreground);
 }
 
 .table-select {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-columns: 13px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 34px;
   border: 0;
   border-radius: 6px;
   padding: 0 8px;
   background: transparent;
   color: inherit;
   text-align: left;
+}
+
+.table-select .db-icon {
+  color: var(--kind-tailordb);
 }
 
 .table-list-row button:hover {
@@ -266,6 +267,10 @@ button:hover {
   white-space: nowrap;
 }
 
+.table-list-name {
+  font-size: 12px;
+}
+
 .diff-badge {
   display: inline-grid;
   flex: 0 0 auto;
@@ -275,8 +280,8 @@ button:hover {
   border: 1px solid currentColor;
   border-radius: 999px;
   font-family: var(--studio-font-mono);
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -302,7 +307,6 @@ button:hover {
 .table-visibility-toggle {
   display: grid;
   width: 32px;
-  height: 32px;
   place-items: center;
   border: 0;
   border-radius: 6px;
@@ -329,25 +333,12 @@ button:hover {
   stroke-width: 1.8;
 }
 
-.table-list-icon,
-.table-icon {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 1px solid currentColor;
-  border-radius: 2px;
-  opacity: 0.86;
-  background:
-    linear-gradient(90deg, transparent 45%, currentColor 45%, currentColor 55%, transparent 55%),
-    linear-gradient(transparent 45%, currentColor 45%, currentColor 55%, transparent 55%);
-}
-
 .canvas {
   position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-top: 1px solid var(--border);
+  background: var(--studio-canvas);
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -379,12 +370,12 @@ button:hover {
 .edge {
   fill: none;
   stroke: var(--studio-edge);
-  stroke-width: 2;
+  stroke-width: 1.5;
 }
 
 .edge.is-selected {
   stroke: var(--primary);
-  stroke-width: 3;
+  stroke-width: 2;
 }
 
 .edge.is-diff-added {
@@ -403,7 +394,7 @@ button:hover {
 .edge.is-selected.is-diff-added,
 .edge.is-selected.is-diff-changed,
 .edge.is-selected.is-diff-removed {
-  stroke-width: 3;
+  stroke-width: 2;
 }
 
 .edge-cardinality {
@@ -412,18 +403,17 @@ button:hover {
 
 .edge-cardinality line,
 .edge-cardinality circle {
-  fill: var(--studio-sunk);
+  fill: var(--studio-canvas);
   stroke: var(--studio-edge);
   stroke-linecap: square;
   stroke-linejoin: round;
-  stroke-width: 2;
+  stroke-width: 1.5;
 }
 
 .edge-cardinality.is-selected line,
 .edge-cardinality.is-selected circle {
-  fill: var(--studio-sunk);
   stroke: var(--primary);
-  stroke-width: 3;
+  stroke-width: 2;
 }
 
 .edge-cardinality.is-diff-added line,
@@ -447,19 +437,23 @@ button:hover {
   display: flex;
   flex-direction: column;
   width: var(--card-width);
-  min-height: 66px;
   align-items: stretch;
   padding: 0;
-  border: 1px solid var(--muted-foreground);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   overflow: hidden;
-  background: var(--card);
-  color: var(--muted-foreground);
+  background: var(--background);
+  color: var(--foreground);
   cursor: grab;
   font: inherit;
   text-align: left;
   touch-action: none;
   user-select: none;
+  transition: opacity 0.15s;
+}
+
+.table-card:hover {
+  background: var(--background);
 }
 
 .table-card:focus-visible {
@@ -469,32 +463,30 @@ button:hover {
 
 .table-card.is-selected {
   border-color: var(--kind-tailordb);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind-tailordb) 22%, transparent);
-  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--kind-tailordb);
 }
 
 .table-card.is-related:where(:not(.is-selected)) {
-  border-color: var(--muted-foreground);
-  color: var(--foreground);
+  border-color: var(--studio-edge);
 }
 
 .table-card.is-muted {
-  opacity: 0.36;
+  opacity: 0.35;
 }
 
 .table-card.is-diff-added {
   border-color: var(--studio-ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-ok) 22%, transparent);
+  box-shadow: 0 0 0 1px var(--studio-ok);
 }
 
 .table-card.is-diff-changed {
   border-color: var(--studio-warn);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-warn) 22%, transparent);
+  box-shadow: 0 0 0 1px var(--studio-warn);
 }
 
 .table-card.is-diff-removed {
   border-color: var(--studio-error);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-error) 22%, transparent);
+  box-shadow: 0 0 0 1px var(--studio-error);
 }
 
 .table-card.is-dragging {
@@ -504,12 +496,32 @@ button:hover {
 
 .table-head {
   display: flex;
+  flex: none;
   min-width: 0;
-  min-height: 64px;
+  height: 36px;
   align-items: center;
-  gap: 10px;
-  padding: 0 16px;
-  background: var(--studio-sunk);
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.table-head-icon,
+.erd-ident-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--kind-tailordb) 13%, transparent);
+  color: var(--kind-tailordb);
+}
+
+.table-head-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.table-head-icon .db-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .table-card.is-diff-added .table-head {
@@ -533,7 +545,7 @@ button:hover {
   min-width: 0;
   overflow: hidden;
   font-family: var(--studio-font-mono);
-  font-size: 15px;
+  font-size: 12px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -547,36 +559,34 @@ button:hover {
 .table-field {
   display: grid;
   min-width: 0;
-  height: 32px;
+  height: 26px;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
-  padding: 0 12px 0 16px;
-  color: var(--muted-foreground);
-  font-size: 13px;
+  padding: 0 10px;
+  font-family: var(--studio-font-mono);
+  font-size: 12px;
 }
 
-.table-field + .table-field {
-  border-top: 1px solid var(--border);
+.table-field.is-key .field-name-text {
+  font-weight: 600;
 }
 
-.table-field.is-key {
-  color: var(--foreground);
+.table-field.is-match {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--primary);
 }
 
 .table-field.is-diff-added {
   background: color-mix(in srgb, var(--studio-ok) 14%, transparent);
-  color: var(--foreground);
 }
 
 .table-field.is-diff-changed {
   background: color-mix(in srgb, var(--studio-warn) 14%, transparent);
-  color: var(--foreground);
 }
 
 .table-field.is-diff-removed {
   background: color-mix(in srgb, var(--studio-error) 14%, transparent);
-  color: var(--foreground);
 }
 
 .table-field.is-diff-removed .field-name-text {
@@ -585,37 +595,101 @@ button:hover {
 }
 
 .field-type {
-  max-width: 120px;
+  max-width: 96px;
   overflow: hidden;
   color: var(--muted-foreground);
-  font-family: var(--studio-font-mono);
-  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.details code {
-  font-family: var(--studio-font-mono);
+.details.studio-inspector {
+  padding: 0;
 }
 
-.details .studio-kind {
-  --tc: var(--kind-tailordb);
+.erd-ident {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
 }
 
-.details .studio-kind .table-icon {
-  margin-right: 0;
+.erd-ident-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.erd-ident-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.erd-ident .studio-name {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erd-ident-kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.erd-ident .studio-button {
+  flex: none;
+  text-decoration: none;
+}
+
+.erd-hint {
+  margin: 14px 16px 0;
+}
+
+.erd-descriptions {
+  padding-bottom: 12px;
+}
+
+.erd-descriptions .studio-desc + .studio-desc {
+  margin-top: 6px;
+}
+
+.details .studio-facts {
+  grid-template-columns: 96px minmax(0, 1fr);
+  margin-bottom: 0;
+  padding-bottom: 8px;
 }
 
 .details .studio-row-value {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--studio-font-mono);
+}
+
+.details .studio-row {
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
+}
+
+.details .studio-row-value .studio-path {
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.details .studio-row-sub {
+  font-size: 12px;
 }
 
 .details li.is-diff-removed .studio-row-name {
   text-decoration: line-through;
   text-decoration-color: var(--studio-error);
+}
+
+.details .studio-state {
+  font-size: 12px;
 }
 
 .muted {
@@ -646,115 +720,32 @@ button:hover {
   font-size: 14px;
 }
 
-.show-mode-control {
-  position: relative;
-  display: flex;
-}
-
-.show-mode-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 5;
-  display: grid;
-  width: 180px;
-  gap: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 5px;
-  background: var(--popover);
-  box-shadow: var(--studio-shadow-raised);
-}
-
-.show-mode-menu[hidden] {
-  display: none;
-}
-
-.show-mode-option {
-  display: grid;
-  width: 100%;
-  height: 34px;
-  grid-template-columns: minmax(0, 1fr) 14px;
-  gap: 8px;
-  align-items: center;
-  border: 0;
-  border-radius: 6px;
-  padding: 0 8px;
-  background: transparent;
-  color: var(--muted-foreground);
-  text-align: left;
-}
-
-.show-mode-option:hover {
-  background: var(--studio-sunk);
-  color: var(--foreground);
-}
-
-.show-mode-option[aria-checked="true"] {
-  background: var(--accent);
-  color: var(--foreground);
-}
-
-.show-mode-check {
-  display: grid;
-  place-items: center;
-}
-
-.check-icon {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: var(--primary);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2.3;
+.show-mode-control > button {
+  height: 30px;
+  border-radius: 0;
 }
 
 .zoom-control {
   display: flex;
   align-items: center;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--card);
+  gap: 8px;
 }
 
-.zoom-control button {
-  height: 100%;
-  min-width: 34px;
-  border: 0;
-  border-radius: 0;
-  padding: 0 10px;
-  background: transparent;
+.zoom-control .studio-button {
+  flex: none;
 }
 
-.zoom-control button:hover {
-  background: var(--studio-sunk);
-}
-
-.zoom-control button:focus-visible,
 .table-visibility-toggle:focus-visible,
 .table-select:focus-visible,
-.show-mode-option:focus-visible {
+.show-mode-control > button:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 
-#zoom-in,
-#zoom-out {
-  font-size: 17px;
-}
-
-#fit-view {
-  border-left: 1px solid var(--border);
-  font-weight: 500;
-}
-
 #zoom-label {
-  min-width: 48px;
+  min-width: 44px;
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -810,6 +801,8 @@ button:hover {
   }
 }
 
-.details.studio-inspector {
-  padding: 0;
+@media (prefers-reduced-motion: reduce) {
+  .table-card {
+    transition: none;
+  }
 }

@@ -57,7 +57,12 @@ the theme switch, and the selection it shares with the pages.
   does not detect them, so look for them yourself. Derive tints with
   `color-mix(in oklab, var(--token) N%, transparent)`.
 - Check every change in both light and dark themes.
-- Keep text generously sized. No gradients, no background grids, no left-only accent borders.
+- Use only three text sizes: 16px for the heading of the selected item, 14px for body text and
+  titles, 12px for meta (pills, counts, file paths, uppercase section labels). Do not enlarge a title
+  to mark it: make it 600 weight and let its position (header row, top of a pane) say it is a title.
+  Put a page's meta in a pill beside its title, not under it.
+- Divide panes with 1px borders only; no shadows on cards. Controls are 32px tall. Use the primary
+  color only for actions. No gradients, no background grids, no left-only accent borders.
 - Extend `studio-theme.ts` when a pattern is needed by more than one page; keep page-only styles in
   the page's own stylesheet.
 

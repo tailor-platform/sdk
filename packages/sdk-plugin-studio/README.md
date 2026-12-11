@@ -27,7 +27,7 @@ The server listens on `127.0.0.1` only. It is meant for a machine you use alone:
 
 The header at the top of the page shows the profile (and the workspace it points to) that every tab works against, as one button; open it to switch the profile or to create one. The profiles are the ones of `tailor profile list`. `--profile` (or `TAILOR_PLATFORM_PROFILE`) gives the first selection; a profile that does not exist stops the start. "New profile…" in that menu creates a profile (name, a user logged in with `tailor login`, a workspace that user can see, and read/write permission) and selects it. The platform is the one the environment names when `tailor studio` starts (`TAILOR_PLATFORM_URL`, `TAILOR_PLATFORM_OAUTH2_CLIENT_ID`, `TAILOR_PLATFORM_CONSOLE_URL`): only users logged in on it are offered, their workspaces are read from it, and the new profile stores it. When the environment changes any of them, the header shows a `platform: <URL>` badge (hover for all the values) and the New profile dialog lists them. The choice is remembered per project in `node_modules/.cache/tailor-studio/`, so the next `tailor studio` in the same project starts with it (`--profile` wins when given). The dot on the profile button is green while a profile is selected and gray while none is.
 
-The appearance button at the right of the header switches between light, dark and the OS setting; every tab follows it.
+The Light, Dark and System buttons at the right of the header switch the theme; every tab follows it.
 
 ## Function run tab
 

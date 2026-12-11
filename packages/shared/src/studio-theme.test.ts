@@ -25,16 +25,17 @@ describe("studioThemeCss", () => {
     for (const body of hovers) expect(body).not.toContain("var(--accent)");
   });
 
-  test("chrome text is at least 14px", () => {
-    const sizes = [...studioThemeCss.matchAll(/font-size: (\d+)px/g)].map((match) =>
-      Number(match[1]),
+  test("text uses only the 12, 14 and 16px steps", () => {
+    const sizes = new Set(
+      [...studioThemeCss.matchAll(/font-size: (\d+)px/g)].map((match) => Number(match[1])),
     );
-    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(14);
+    expect([...sizes].filter((size) => ![12, 14, 16].includes(size))).toEqual([]);
   });
 
-  test("every tab header has the same height and a title-over-meta heading", () => {
-    expect(block(".studio-page-header")).toContain("height: 64px");
-    expect(block(".studio-page-heading")).toContain("flex-direction: column");
+  test("titles stay at body size and sit beside their meta", () => {
+    expect(block(".studio-page-title")).toContain("font-size: 14px");
+    expect(block(".studio-page-header")).toContain("height: 56px");
+    expect(block(".studio-page-heading")).not.toContain("flex-direction: column");
   });
 
   test("defines the inspector parts every tab shares", () => {
@@ -56,14 +57,13 @@ describe("studioThemeCss", () => {
     }
   });
 
-  test("names in the inspector are monospace and states are words, not filled badges", () => {
-    expect(block(".studio-name")).toContain("var(--studio-font-mono)");
+  test("states are words, not filled badges", () => {
     expect(block(".studio-state")).not.toContain("background");
   });
 
   test("pins the accent and surfaces", () => {
     expect(block(":root")).toContain("--primary: #535ae8");
-    expect(block(":root.dark")).toContain("--background: #1c1917");
+    expect(block(":root.dark")).toContain("--background: #0f1014");
     expect(studioThemeCss).not.toMatch(/gradient|--sidebar-/);
   });
 });

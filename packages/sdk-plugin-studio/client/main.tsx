@@ -1,14 +1,14 @@
 import "@tailor-platform/app-shell/styles";
 import {
   AppShell,
-  AppearanceSwitcher,
   GlobalHeaderLayout,
   Menu,
   defineModule,
   useAppShellSidebar,
+  useTheme,
 } from "@tailor-platform/app-shell";
 import { studioThemeCss } from "@tailor-platform/shared/studio-theme";
-import { Check, ChevronDown, Menu as MenuIcon } from "lucide-react";
+import { Check, ChevronDown, Menu as MenuIcon, Monitor, Moon, Sun } from "lucide-react";
 import {
   StrictMode,
   useEffect,
@@ -43,6 +43,32 @@ function NavigationTrigger() {
     >
       <MenuIcon size={20} aria-hidden />
     </button>
+  );
+}
+
+const THEMES = [
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "dark", label: "Dark", Icon: Moon },
+  { value: "system", label: "System", Icon: Monitor },
+] as const;
+
+function ThemeSwitch() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <div className="studio-segmented shell-theme" role="group" aria-label="Theme">
+      {THEMES.map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={theme === value}
+          aria-label={label}
+          onClick={() => setTheme(value)}
+        >
+          <Icon size={14} aria-hidden />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -285,10 +311,10 @@ function StudioHeader() {
 
   return (
     <header className="shell-header">
-      <NavigationTrigger />
       <span className="shell-brand">
         <TailorLogo />
         <strong className="shell-title">Tailor Studio</strong>
+        <NavigationTrigger />
       </span>
       <NewProfileDialog
         platform={info?.platform}
@@ -348,7 +374,7 @@ function StudioHeader() {
       ) : null}
       {error ? <span className="shell-error">{error}</span> : null}
       <span className="studio-spacer" />
-      <AppearanceSwitcher />
+      <ThemeSwitch />
     </header>
   );
 }
@@ -437,6 +463,7 @@ async function main() {
       <AppShell title="Tailor Studio" modules={modules}>
         <style>{studioThemeCss}</style>
         <GlobalHeaderLayout
+          sidebarBehaviour="collapse"
           header={<StudioHeader />}
           sidebar={<GlobalHeaderLayout.DefaultSidebar hideSearch footer={<div />} />}
           body={

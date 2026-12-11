@@ -49,14 +49,14 @@ In `tailor studio`, the analysis starts when Studio starts, and the Architecture
 
 In `tailor studio`, a chosen resolver, executor, workflow or TailorDB card links to the Data flow tab, which lists the tables they use. The Data flow tab shows one table at a time:
 
-- on the left, the functions that write it and read it (with the file and line where the access was found) and the Auth service that uses it as its user profile;
-- in the middle, the table, with a link to it in the ERD tab;
-- on the right, the executors that run when it changes, grouped by event (create, update, delete), each with what it writes or starts in turn;
-- above them, a notice when GraphQL clients can create, update or delete the table directly, since those writes run the same executors.
+- the table, with a link to it in the ERD tab;
+- the functions that write it and read it (with the file and line where the access was found) and the Auth service that uses it as its user profile;
+- the executors that run when it changes, by event (create, update, delete), each with what it writes or starts in turn;
+- under them, a notice when GraphQL clients can create, update or delete the table directly, since those writes run the same executors.
 
-The list of tables shows how many functions write (`W`) and read (`R`) each one and how many executors it runs, and lists only the tables code uses until you choose `All`. The selected table, the filter and the card you came from are kept in the URL, so the page can be bookmarked or reloaded. Drag the edge of the list, or focus it and use the arrow keys, to change its width; Studio remembers it, and a double-click restores it.
+The list of tables shows how many functions write (`W`) and read (`R`) each one and how many executors it runs, and lists only the tables code uses until you clear `Used by code only`. The selected table, the filter and the card you came from are kept in the URL, so the page can be bookmarked or reloaded. Drag the edge of the list, or focus it and use the arrow keys, to change its width; Studio remembers it, and a double-click restores it.
 
-`Functions` at the top right lists the resolvers, executors and workflow jobs instead, and shows one function at a time: what makes it run (the GraphQL operation, the table events or schedule of an executor, the job or function that starts a job), the tables and secrets it reads, the tables it writes with the executors those writes run, what it starts with what that does in turn, and the executors that run after it. Each item links to its table or function, and a function's name on the table screen opens it here.
+`Functions` above the list lists the resolvers, executors and workflow jobs instead, and shows one function at a time: what makes it run (the GraphQL operation, the table events or schedule of an executor, the job or function that starts a job), the tables and secrets it reads, the tables it writes with the executors those writes run, what it starts with what that does in turn, and the executors that run after it. Each item links to its table or function, and a function's name on the table screen opens it here.
 
 Both tabs show the local definition regardless of the profile selected in the Studio header, and share one analysis.
 

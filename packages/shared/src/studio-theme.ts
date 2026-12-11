@@ -1,25 +1,26 @@
 const lightTokens = `
   color-scheme: light;
-  --background: #f9f9fb;
-  --foreground: #101010;
+  --background: #ffffff;
+  --foreground: #16171d;
   --card: #ffffff;
-  --card-foreground: #101010;
+  --card-foreground: #16171d;
   --popover: #ffffff;
-  --popover-foreground: #101010;
-  --muted: #f3f3f8;
-  --muted-foreground: #63637a;
-  --border: #e5e7eb;
-  --input: #e5e7eb;
+  --popover-foreground: #16171d;
+  --muted: #f7f7f9;
+  --muted-foreground: #6b6d7c;
+  --border: #e6e6ec;
+  --input: #e6e6ec;
   --primary: #535ae8;
   --primary-foreground: #ffffff;
-  --accent: #eceefe;
-  --accent-foreground: #101010;
-  --studio-sunk: #f3f3f8;
-  --studio-ok: #15803d;
+  --accent: #eef0fb;
+  --accent-foreground: #16171d;
+  --studio-canvas: #f5f5f8;
+  --studio-sunk: #f7f7f9;
+  --studio-ok: #16794a;
   --studio-warn: #b45309;
-  --studio-error: #b91c1c;
-  --studio-edge: #a3a6b8;
-  --studio-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.07);
+  --studio-error: #c4302b;
+  --studio-edge: #858797;
+  --studio-shadow: none;
   --studio-write: #b8400f;
   --studio-write-soft: #fbe6dc;
   --studio-read: #1f5fa8;
@@ -30,40 +31,41 @@ const lightTokens = `
   --studio-logo-1: #9891ff;
   --studio-logo-2: #7775ff;
   --studio-logo-3: #535ae8;
-  --kind-static-website: #a85a06;
-  --kind-application: #2456d6;
+  --kind-static-website: #b4610f;
+  --kind-application: #2f6fdb;
   --kind-ai-gateway: #0a7f99;
-  --kind-auth: #7137d8;
-  --kind-idp: #a3238f;
+  --kind-auth: #6e48d8;
+  --kind-idp: #b23a9a;
   --kind-resolver: #0b7468;
   --kind-executor: #4d7c0f;
-  --kind-workflow: #7a5230;
+  --kind-workflow: #8a6240;
   --kind-tailordb: #b4195f;
-  --kind-secret-vault: #475569;
+  --kind-secret-vault: #6b6d7c;
 `;
 
 const darkTokens = `
   color-scheme: dark;
-  --background: #1c1917;
-  --foreground: #f5f5f4;
-  --card: #231f1d;
-  --card-foreground: #f5f5f4;
-  --popover: #231f1d;
-  --popover-foreground: #f5f5f4;
-  --muted: #171412;
-  --muted-foreground: #a8a29e;
-  --border: #35302d;
-  --input: #35302d;
-  --primary: #8b90f7;
-  --primary-foreground: #111111;
-  --accent: #2a2a4a;
-  --accent-foreground: #f5f5f4;
-  --studio-sunk: #171412;
-  --studio-ok: #4ade80;
-  --studio-warn: #fbbf24;
-  --studio-error: #f87171;
-  --studio-edge: #6b625c;
-  --studio-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.3);
+  --background: #0f1014;
+  --foreground: #ececf1;
+  --card: #0f1014;
+  --card-foreground: #ececf1;
+  --popover: #16171c;
+  --popover-foreground: #ececf1;
+  --muted: #16171c;
+  --muted-foreground: #9a9cab;
+  --border: #2a2b33;
+  --input: #2a2b33;
+  --primary: #535ae8;
+  --primary-foreground: #ffffff;
+  --accent: #22243a;
+  --accent-foreground: #ececf1;
+  --studio-canvas: #121318;
+  --studio-sunk: #16171c;
+  --studio-ok: #4ccb86;
+  --studio-warn: #f0a04b;
+  --studio-error: #f2706b;
+  --studio-edge: #626574;
+  --studio-shadow: none;
   --studio-write: #f4a57c;
   --studio-write-soft: #4a2716;
   --studio-read: #8ebcf0;
@@ -74,22 +76,22 @@ const darkTokens = `
   --studio-logo-1: #9891ff;
   --studio-logo-2: #7775ff;
   --studio-logo-3: #dedbff;
-  --kind-static-website: #f0aa58;
-  --kind-application: #7fa5ff;
+  --kind-static-website: #e39a4f;
+  --kind-application: #6d9cf0;
   --kind-ai-gateway: #5fd3ec;
-  --kind-auth: #b9a0ff;
-  --kind-idp: #ee8fdc;
-  --kind-resolver: #52c9ba;
-  --kind-executor: #a3d65c;
-  --kind-workflow: #d2a679;
-  --kind-tailordb: #f490ba;
-  --kind-secret-vault: #a9b6c8;
+  --kind-auth: #a48af0;
+  --kind-idp: #e07cc9;
+  --kind-resolver: #36b3a4;
+  --kind-executor: #8bc34a;
+  --kind-workflow: #c79b74;
+  --kind-tailordb: #e0528e;
+  --kind-secret-vault: #a3a5b4;
 `;
 
 const modeIndependentTokens = `
   --radius: 0.5rem;
   --studio-font-sans: "Inter Variable", Inter, "Noto Sans JP", system-ui, sans-serif;
-  --studio-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --studio-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 `;
 
 /** Studio color tokens (AppShell variable names plus Studio extras) and page skeleton classes, as CSS text. */
@@ -105,6 +107,7 @@ body {
   color: var(--foreground);
   font-family: var(--studio-font-sans);
   font-size: 14px;
+  line-height: 1.5;
 }
 .studio-page {
   display: grid;
@@ -120,17 +123,17 @@ body {
 .studio-page-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 64px;
-  padding: 0 16px;
+  gap: 10px;
+  height: 56px;
+  padding: 0 16px 0 20px;
   box-sizing: border-box;
   background: var(--card);
   border-bottom: 1px solid var(--border);
 }
 .studio-page-heading {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 .studio-page-title-row {
@@ -141,14 +144,19 @@ body {
 .studio-page-title {
   margin: 0;
   line-height: 1.25;
-  font-size: 18px;
+  font-size: 14px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 .studio-page-meta {
   margin: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: 12px;
+  line-height: 1.5;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -159,7 +167,7 @@ body {
 @media (max-width: 640px) {
   .studio-page-header {
     height: auto;
-    min-height: 64px;
+    min-height: 56px;
     flex-wrap: wrap;
     row-gap: 10px;
     padding-block: 10px;
@@ -209,7 +217,7 @@ body {
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--card);
   color: var(--foreground);
   font: inherit;
@@ -228,7 +236,6 @@ body {
   border-color: var(--primary);
   background: var(--primary);
   color: var(--primary-foreground);
-  font-weight: 600;
 }
 .studio-button--primary:hover {
   background: var(--primary);
@@ -238,7 +245,7 @@ body {
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--background);
   color: var(--foreground);
   font: inherit;
@@ -255,7 +262,7 @@ body {
 .studio-segmented {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
 }
 .studio-segmented > button {
@@ -269,12 +276,17 @@ body {
   cursor: pointer;
   white-space: nowrap;
 }
+.studio-segmented > button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
 .studio-segmented > button:last-child {
   border-right: 0;
 }
 .studio-segmented > button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--foreground);
+  font-weight: 500;
 }
 .studio-pill {
   display: inline-flex;
@@ -284,11 +296,38 @@ body {
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .studio-mono {
   font-family: var(--studio-font-mono);
+}
+.studio-label {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.studio-table {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.studio-table > li + li {
+  border-top: 1px solid var(--border);
+}
+.studio-path {
+  color: var(--muted-foreground);
+  font-family: var(--studio-font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .studio-ident {
   padding: 16px 16px 14px;
@@ -298,23 +337,25 @@ body {
   --tc: var(--muted-foreground);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 10px 2px 8px;
-  border-radius: 999px;
-  color: color-mix(in srgb, var(--tc) 82%, var(--foreground));
-  background: color-mix(in srgb, var(--tc) 12%, var(--card));
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--tc) 80%, var(--foreground));
+  background: color-mix(in srgb, var(--tc) 12%, transparent);
+  font-size: 12px;
   font-weight: 600;
 }
 .studio-kind svg {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
   flex: none;
+  color: var(--tc);
 }
 .studio-name {
-  margin: 4px 0 2px;
-  font-family: var(--studio-font-mono);
-  font-size: 18px;
+  margin: 6px 0 2px;
+  font-size: 16px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -466,10 +507,10 @@ button.studio-row:hover .studio-row-name {
 .studio-code {
   margin: 0 0 10px;
   padding: 10px 12px;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--studio-sunk);
   font-family: var(--studio-font-mono);
-  font-size: 14px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

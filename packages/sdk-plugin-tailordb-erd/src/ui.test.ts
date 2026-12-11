@@ -33,6 +33,28 @@ describe("createErdUiHandler", () => {
     expect(await response.text()).toBe("<html>viewer</html>");
   });
 
+  test("tells the viewer where Studio's Data flow tab is, so a table can link to its data flow", async () => {
+    const handler = createErdUiHandler({
+      exportViewer: exportViewer(() => "<html><body>viewer</body></html>").run,
+    });
+
+    const response = await handler(new Request(root), { basePath: "/plugins/tailordb-erd/" });
+
+    expect(await response.text()).toBe(
+      '<html><body>viewer<script type="application/json" id="erd-studio-links">{"dataFlow":"/data-flow"}</script>\n  </body></html>',
+    );
+  });
+
+  test("adds no Data flow link when the viewer is not mounted in Studio", async () => {
+    const handler = createErdUiHandler({
+      exportViewer: exportViewer(() => "<html><body>viewer</body></html>").run,
+    });
+
+    const response = await handler(new Request(root), { basePath: "/" });
+
+    expect(await response.text()).toBe("<html><body>viewer</body></html>");
+  });
+
   test("hands the request's abort signal to the export, so a load the browser abandoned can stop it", async () => {
     const received: (AbortSignal | undefined)[] = [];
     const handler = createErdUiHandler({
