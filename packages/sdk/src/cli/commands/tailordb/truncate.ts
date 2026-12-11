@@ -33,12 +33,15 @@ interface TruncateSingleTypeOptions {
   tableName: string;
 }
 
-type TruncatedTable = {
+/** A table that {@link truncate} truncated by name. */
+export type TruncatedTable = {
   namespace: string;
   name: string;
 };
 
-type TruncateResult = {
+/** What {@link truncate} truncated. */
+export type TruncateResult = {
+  /** False when nothing was truncated, because the config has no namespace to truncate */
   changed: boolean;
   workspaceId: string;
   /** Namespaces whose tables were all truncated */
@@ -76,10 +79,10 @@ async function truncateNamespace(
 /**
  * Truncate TailorDB data based on the given options.
  * @param options - Truncate options (all, namespace, or tables)
- * @returns Promise that resolves when truncation completes
+ * @returns The namespaces and tables truncated
  */
-export async function truncate(options?: TruncateOptions): Promise<void> {
-  await $truncate({ ...options, yes: true });
+export async function truncate(options?: TruncateOptions): Promise<TruncateResult> {
+  return $truncate({ ...options, yes: true });
 }
 
 async function $truncate(options: InternalTruncateOptions = {}): Promise<TruncateResult> {

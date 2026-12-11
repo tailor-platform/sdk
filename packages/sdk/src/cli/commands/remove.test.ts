@@ -27,7 +27,7 @@ import {
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { prompt } from "#/cli/ui/prompt";
-import { removeCommand } from "./remove";
+import { remove, removeCommand } from "./remove";
 import type * as ConfigLoader from "#/cli/config/config-loader";
 import type { PlanResults } from "#/cli/deploy/apply-phases";
 import type * as LoggerModule from "#/cli/ui/logger";
@@ -507,6 +507,27 @@ describe("remove command", () => {
 
     expect(logger.out).toHaveBeenCalledWith({
       changed: false,
+      workspaceId: "workspace-id",
+      application: "my-app",
+      complete: false,
+    });
+  });
+
+  test("returns a removal that left same-name resources behind as changed but incomplete", async () => {
+    mockClient({
+      listWorkflowJobFunctionExecutionPolicies: {
+        policies: [{ name: "premium" }],
+        nextPageToken: "",
+      },
+      getMetadata: { metadata: { labels: { "sdk-name": "my-app" } } },
+      deleteWorkflowJobFunctionExecutionPolicy: {},
+    });
+    mocks.plans.executor.resourceOwners.add("my-app");
+
+    const result = await remove();
+
+    expect(result).toEqual({
+      changed: true,
       workspaceId: "workspace-id",
       application: "my-app",
       complete: false,

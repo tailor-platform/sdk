@@ -7,7 +7,7 @@ import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context"
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
-import { deleteCommand } from "./delete";
+import { deleteCommand, deleteWorkspace } from "./delete";
 import type * as LoggerModule from "#/cli/ui/logger";
 
 vi.mock("#/cli/platform/client", () => ({
@@ -157,5 +157,14 @@ describe("workspace delete command", () => {
       name: "sample-space",
       removedProfiles: ["dev"],
     });
+  });
+
+  test("returns the deleted workspace from the programmatic API", async () => {
+    const client = stubClient();
+
+    const result = await deleteWorkspace({ workspaceId });
+
+    expect(result).toEqual({ changed: true, workspaceId });
+    expect(client.deleteWorkspace).toHaveBeenCalledWith({ workspaceId });
   });
 });

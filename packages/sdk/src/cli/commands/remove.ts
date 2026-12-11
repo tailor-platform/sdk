@@ -53,6 +53,21 @@ export interface RemoveOptions {
   configPath?: string | undefined;
 }
 
+/** What {@link remove} removed. */
+export type RemoveResult = {
+  /** False when the application had no resources to remove */
+  changed: boolean;
+  workspaceId: string;
+  /** Name of the application whose resources were removed */
+  application: string;
+  /**
+   * False when resources tagged with the application's name were left in place because they carry
+   * an application ID this config does not match. Record that ID for the config (in
+   * `.github/tailor.lock`, or the config's `id`), or deploy to take them over, then remove again.
+   */
+  complete: boolean;
+};
+
 // remove never writes: a config whose id is not recorded yet is removed by
 // name, with the same warning deploy prints.
 async function resolveRemoveConfigId(config: LoadedConfig): Promise<LoadedConfig> {
@@ -147,7 +162,7 @@ async function execRemove(
   application: Application,
   config: LoadedConfig,
   confirm?: () => Promise<void>,
-) {
+): Promise<RemoveResult> {
   // Plan all resources with forRemoval=true
   const owner = applicationOwner(application);
   const ctx: PlanContext = {
@@ -206,8 +221,9 @@ async function execRemove(
   const removeLines = deletions.flatMap((changeSet) => changeSet.lines());
   if (removeLines.length > 0) logger.log(removeLines.join("\n"));
 
+  const result = { workspaceId, application: application.name, complete: !leftBehind };
   if (deletions.every((changeSet) => changeSet.deletes.length === 0)) {
-    return { removed: false, leftBehind };
+    return { changed: false, ...result };
   }
 
   // Confirm deletion
@@ -217,17 +233,17 @@ async function execRemove(
 
   await applyRemovalPlans(client, plans);
 
-  return { removed: true, leftBehind };
+  return { changed: true, ...result };
 }
 
 /**
  * Remove all resources managed by the current application.
  * @param options - Remove options
- * @returns Promise that resolves when removal completes
+ * @returns Whether anything was removed, and whether the removal is complete
  */
-export async function remove(options?: RemoveOptions): Promise<void> {
+export async function remove(options?: RemoveOptions): Promise<RemoveResult> {
   const { client, workspaceId, application, config } = await loadOptions(options);
-  await execRemove(client, workspaceId, application, config);
+  return execRemove(client, workspaceId, application, config);
 }
 
 export const removeCommand = defineAppCommand({
@@ -259,13 +275,8 @@ export const removeCommand = defineAppCommand({
       }),
     );
 
-    printMutationResult({
-      changed: removal.removed,
-      workspaceId,
-      application: application.name,
-      complete: !removal.leftBehind,
-    });
-    if (removal.leftBehind) {
+    printMutationResult(removal);
+    if (!removal.complete) {
       logger.warn(ml`
         Resources tagged with "${application.name}" were left in place: they carry an application id this config does not match.
         Record that id for this config (in .github/tailor.lock, or the config's 'id'), or run deploy to take them over first, then remove again.

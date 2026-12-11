@@ -9,7 +9,7 @@ import {
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
 import { prompt } from "#/cli/ui/prompt";
-import { deleteCommand } from "./delete";
+import { deleteCommand, deleteFolder } from "./delete";
 import type { OperatorClient } from "#/cli/platform/client";
 import type * as LoggerModule from "#/cli/ui/logger";
 
@@ -42,8 +42,8 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   logger,
 }));
 
-const ORGANIZATION_ID = "11111111-1111-1111-1111-111111111111";
-const FOLDER_ID = "22222222-2222-2222-2222-222222222222";
+const ORGANIZATION_ID = "11111111-1111-4111-8111-111111111111";
+const FOLDER_ID = "22222222-2222-4222-8222-222222222222";
 
 const argv = ["--organization-id", ORGANIZATION_ID, "--folder-id", FOLDER_ID, "--yes"];
 
@@ -147,6 +147,18 @@ describe("organization folder delete", () => {
       organizationId: ORGANIZATION_ID,
       folderId: FOLDER_ID,
       name: "docs",
+    });
+  });
+
+  test("returns the deleted folder from the programmatic API", async () => {
+    const client = mockClient();
+
+    const result = await deleteFolder({ organizationId: ORGANIZATION_ID, folderId: FOLDER_ID });
+
+    expect(result).toEqual({ changed: true, organizationId: ORGANIZATION_ID, folderId: FOLDER_ID });
+    expect(client.deleteOrganizationFolder).toHaveBeenCalledWith({
+      organizationId: ORGANIZATION_ID,
+      folderId: FOLDER_ID,
     });
   });
 });

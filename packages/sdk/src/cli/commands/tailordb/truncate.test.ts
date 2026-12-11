@@ -155,9 +155,15 @@ describe("truncate command", () => {
   });
 
   describe("truncate with --all flag", () => {
-    test("truncates all namespaces", async () => {
-      await truncate({ all: true });
+    test("truncates all namespaces and returns them", async () => {
+      const result = await truncate({ all: true });
 
+      expect(result).toEqual({
+        changed: true,
+        workspaceId: "mock-workspace-id",
+        namespaces: ["tailordb", "anotherdb"],
+        tables: [],
+      });
       expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(2);
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
         workspaceId: "mock-workspace-id",
