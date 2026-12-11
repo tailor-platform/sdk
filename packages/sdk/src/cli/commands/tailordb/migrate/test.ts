@@ -11,6 +11,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import {
   assertCloneTargetRegion,
   assertTargetWorkspaceDiffers,
@@ -72,6 +73,14 @@ export async function runMigrationTest(
       code: "MIGRATION_TEST_OPTIONS_INVALID",
       message: "--clone-timeout was given without --data clone.",
       suggestion: "Pass --data clone, or remove --clone-timeout.",
+      command: "tailordb migration test",
+    });
+  }
+  if (options.cloneTimeout !== undefined && options.cloneTimeout > MAX_DEADLINE_DELAY_MS) {
+    throw CLIError({
+      code: "MIGRATION_TEST_OPTIONS_INVALID",
+      message: `--clone-timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
+      suggestion: "Use a shorter --clone-timeout.",
       command: "tailordb migration test",
     });
   }

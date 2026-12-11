@@ -392,6 +392,14 @@ export const CASES = {
     platform: "rejects",
     run: (db) => raw(db, sql`delete from "Line" using "Line" as o where o.qty = 999`),
   },
+  updateFrom: {
+    platform: "rejects",
+    run: (db) =>
+      raw(
+        db,
+        sql`update "Line" set qty = o.qty from "Line" as o where o.id = "Line".id and o.qty = 999`,
+      ),
+  },
   parenthesizedLimit: {
     platform: "rejects",
     run: (db) => raw(db, sql`select qty from "Line" order by qty limit (1)`),

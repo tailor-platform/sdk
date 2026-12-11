@@ -33,7 +33,11 @@ A heading or list item in `packages/sdk/docs/**` dedicated to one beta API or be
 
 ## CLI docs are generated
 
-`packages/sdk/docs/cli-reference.md` and `packages/sdk/docs/cli/*.md` are generated. Change them through their templates or command definitions as the "CLI Documentation" section of `AGENTS.md` describes, `docs/cli/error-codes.md` through the error code registry, `packages/sdk/src/cli/errors/codes.ts`, and the environment variable table through the registry in `packages/sdk/src/cli/args/env-vars.ts`.
+`packages/sdk/docs/cli-reference.md` and `packages/sdk/docs/cli/*.md` are generated: [politty](https://github.com/toiroakr/politty) renders `cli-reference.md` and each `cli/<name>.md` from command definitions and the `<name>.template.md` beside it, and `pnpm docs:update` in `packages/sdk` overwrites every output in full. Change them at their sources:
+
+- A command's section: its `description` / `notes`, or the template. `packages/sdk/src/cli/docs.test.ts` fails with the `templateFiles` entry or placeholder a new command needs.
+- `docs/cli/error-codes.md`: the error code registry, `packages/sdk/src/cli/errors/codes.ts`, where a `CLIError` code is added, described, or retired.
+- The environment variable table of `cli-reference.template.md`: `packages/sdk/src/cli/args/env-vars.ts`. Register there every `TAILOR_*` variable the CLI reads, and read it through that file's accessors.
 
 ## Keep this rule and the CI check in sync
 

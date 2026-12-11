@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   type ClausePlacement,
@@ -27,6 +29,7 @@ describe("unsupportedSqlConstruct", () => {
   test.each([
     ["SELECT id FROM t JOIN u USING (id)", UNSUPPORTED_SQL.using],
     ["DELETE FROM t USING u WHERE t.a = u.a", UNSUPPORTED_SQL.using],
+    ["UPDATE t SET a = u.a\nFROM u WHERE u.id = t.id", UNSUPPORTED_SQL.updateFrom],
     ["SELECT id FROM t LIMIT (1)", UNSUPPORTED_SQL.parenthesizedLimit],
     ["SELECT id FROM t OFFSET (2)", UNSUPPORTED_SQL.parenthesizedLimit],
     ["UPDATE t SET a = CASE WHEN (b = 1) THEN (c) ELSE (d) END", UNSUPPORTED_SQL.case],
@@ -96,6 +99,8 @@ describe("unsupportedSqlConstruct", () => {
     "SELECT id FROM t ORDER BY id FOR UPDATE",
     "UPDATE t SET qty = qty + $1 WHERE id = $2 RETURNING qty, qty * 2 AS d",
     "INSERT INTO t (a) VALUES ($1) ON CONFLICT (a) DO UPDATE SET a = $2",
+    "SELECT updated_at, last_update FROM t",
+    "UPDATE t SET valid_from = 1, fromage = 2",
   ])("accepts %j", (sql) => {
     expect(unsupportedSqlConstruct(sql, parameters)).toBeNull();
   });
@@ -169,6 +174,9 @@ describe("unsupportedStatementConstruct", () => {
     ['select count(*)::int as "n" from "Line"', UNSUPPORTED_SQL.cast],
     ['select "qty" from "Line" where "flag" is true', UNSUPPORTED_SQL.isOther],
     ['select "qty" from "Line" where "grp" is distinct from $1', UNSUPPORTED_SQL.isOther],
+    ['update "Line" set "qty" = 1 where "grp" is distinct from $1', UNSUPPORTED_SQL.isOther],
+    ['update "Line" set "qty" = 1 where "grp" is not distinct from $1', UNSUPPORTED_SQL.isOther],
+    ['update "Line" set "qty" = extract(year from "d")', fn("extract")],
     [
       'insert into "Line" ("id") values ($1) on conflict do nothing',
       UNSUPPORTED_SQL.conflictTarget,
@@ -255,6 +263,10 @@ describe("unsupportedStatementConstruct with allowed SQL", () => {
     subquery: ['select "id" from "User" where "id" in (select "id" from "Admin")', null],
     union: ['select "id" from "A" union select "id" from "B"', null],
     untypedLeft: ['select "id" from "User" where $1 is null', null],
+    updateFrom: [
+      'update "Payment" set "memberId" = "Booking"."memberId" from "Booking" where "Booking"."id" = "Payment"."bookingId"',
+      null,
+    ],
     using: ['select "id" from "A" join "B" using ("id")', null],
     vector: ['select "id" from "Item" where vector_similarity("body", $1) > 0.5', null],
     with: ['with "x" as (select "id" from "User") select * from "x"', { construct: "subquery" }],
@@ -281,6 +293,27 @@ describe("unsupportedStatementConstruct with allowed SQL", () => {
   });
 
   test.each([
+    ['update "Line" set "qty" = (select "qty" from "Old")', ["subquery"], null],
+    [
+      'with "x" as (select "id" from "Old") update "Line" set "qty" = 1 from "x" where "x"."id" = "Line"."id"',
+      ["with", "subquery"],
+      { construct: "updateFrom" },
+    ],
+    [
+      'with "x" as (update "Line" set "qty" = "o"."qty" from "Old" as "o" where "o"."id" = "Line"."id" returning "Line"."id") select "id" from "x"',
+      ["with"],
+      { construct: "updateFrom" },
+    ],
+    [
+      'with "x" as (update "Line" set "qty" = 1 where "id" = $1 returning "id") select "id" from "x"',
+      ["with"],
+      null,
+    ],
+  ] as const)("checks %j with %j allowed: %j", (sql, allow, rejected) => {
+    expect(unsupportedStatementConstruct(sql, { allow })).toEqual(rejected);
+  });
+
+  test.each([
     ['select "f"("a") as "v" from "t"', { function: "_" }],
     ['select "id" from "t" as u (a)', { function: "u" }],
   ])("reports %j with asNameParenthesis allowed", (sql, rejected) => {
@@ -294,4 +327,13 @@ describe("unsupportedStatementConstruct with allowed SQL", () => {
       }),
     ).toEqual({ function: "lower" });
   });
+});
+
+test("the TailorDB SQL docs page names exactly the constructs UNSUPPORTED_SQL lists", () => {
+  const page = readFileSync(
+    join(import.meta.dirname, "..", "..", "sdk", "docs", "services", "tailordb", "sql.md"),
+    "utf8",
+  );
+  const named = [...page.matchAll(/\*\* \(`(\w+)`\)/g)].map(([, construct]) => construct);
+  expect(named.toSorted()).toEqual(Object.keys(UNSUPPORTED_SQL).toSorted());
 });

@@ -20,6 +20,7 @@ import {
   snapshotAt,
   snapshotTable,
   type SnapshotTablesByVersion,
+  tableAdded,
   tailordbTypeWrites,
   typeEntry,
 } from "./test-helpers/migration-apply";
@@ -73,8 +74,7 @@ describe("migration flow: creates of types predating the pending migrations", ()
 
   function createdTypeCalls(client: OperatorClient) {
     return vi.mocked(client.createTailorDBType).mock.calls.map((call) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const request = call[0] as any;
+      const request = call[0];
       return `${request.namespaceName}/${request.tailordbType?.name}`;
     });
   }
@@ -120,8 +120,7 @@ describe("migration flow: creates of types predating the pending migrations", ()
     });
     snapshotState.tablesByVersion = { 0: { Audit: audit }, 1: { Audit: audit, User: user } };
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "User" } as any]),
+      mkPendingMigration([tableAdded(user)]),
     ]);
 
     await applyTailorDB(client, planResult, "create-update");
@@ -188,14 +187,12 @@ describe("migration flow: creates of types predating the pending migrations", ()
       mkPendingMigration([]),
       mkPendingMigration(
         [
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           {
             kind: "field_added",
             tableName: "User",
             fieldName: "nickname",
             after: { type: "string", required: false },
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any,
+          },
         ],
         { number: 2, hasScript: false },
       ),
@@ -212,18 +209,15 @@ describe("migration flow: creates of types predating the pending migrations", ()
     const client = checkpoint.createMockClient();
     const planResult = createMockPlanResult({ creates: ["Report", "Audit"] });
     const audit = snapshotTable("Audit", { legacy: { type: "string", required: false } });
+    const report = snapshotTable("Report", { name: { type: "string", required: true } });
     snapshotState.tablesByVersion = {
       0: { Audit: audit },
       1: { Audit: audit },
-      2: {
-        Audit: audit,
-        Report: snapshotTable("Report", { name: { type: "string", required: true } }),
-      },
+      2: { Audit: audit, Report: report },
     };
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([]),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "Report" } as any], {
+      mkPendingMigration([tableAdded(report)], {
         number: 2,
         hasScript: false,
       }),

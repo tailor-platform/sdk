@@ -1,5 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
 import { describe, expect, test } from "vitest";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { highlightGraphqlLines, highlightSqlLines, replTransform } from "./repl-editor";
 import type { TransformEvent, TransformState } from "@toiroakr/read-multiline";
 
@@ -8,7 +8,7 @@ describe("highlightSqlLines", () => {
     const lines = ["SELECT id FROM users", "WHERE id = 1"];
     const out = highlightSqlLines(lines);
     expect(out).not.toEqual(lines);
-    expect(out.map(stripAnsi)).toEqual(lines);
+    expect(out.map(stripVTControlCharacters)).toEqual(lines);
   });
 
   test("treats a backslash in a string literal as an ordinary character", () => {
@@ -27,7 +27,7 @@ describe("highlightGraphqlLines", () => {
     const lines = ["query Q {", "  user(id: 1) { name }", "}"];
     const out = highlightGraphqlLines(lines);
     expect(out).not.toEqual(lines);
-    expect(out.map(stripAnsi)).toEqual(lines);
+    expect(out.map(stripVTControlCharacters)).toEqual(lines);
   });
 });
 

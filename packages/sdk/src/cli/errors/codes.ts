@@ -433,7 +433,8 @@ export const cliErrorCodes = {
       "the execution that `tailor function logs --follow` followed did not finish within `--timeout`.",
   },
   FUNCTION_LOGS_OPTIONS_INVALID: {
-    description: "`tailor function logs` was given `--follow` without an execution ID.",
+    description:
+      "`tailor function logs` was given `--follow` without an execution ID, or `--follow` with a `--timeout` longer than 2147483647 ms (about 24 days).",
   },
   FUNCTION_NOT_FOUND: {
     description:
@@ -1074,7 +1075,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_TEST_OPTIONS_INVALID: {
     description:
-      "the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone`, `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.",
+      "the options of `tailor tailordb migration test` conflict or do not match the workspaces, for example `--keep-ttl` without `--keep`, `--clone-timeout` without `--data clone` or longer than 2147483647 ms (about 24 days), `--target-workspace-id` without `--yes` or with `--keep`, `--assert-namespace` without `--assert`, a `--folder-id` that is not in the organization the temporary workspace would be created in, or an `--organization-id` or `--folder-id` that does not match the target workspace.",
     beta: true,
   },
   MIGRATION_TEST_REGION_MISMATCH: {
@@ -1437,6 +1438,25 @@ export const cliErrorCodes = {
   RPC_UNKNOWN: {
     description:
       "a request to the Platform failed with status `unknown`, and no more specific code covers the failure. `error.message` starts with `[unknown]` and carries the Platform's message.",
+  },
+  SANDBOX_DESTROY_CANCELLED: {
+    description: "the `tailor sandbox destroy` confirmation was declined.",
+  },
+  SANDBOX_EXECUTION_NOT_FOUND: {
+    description:
+      "the Platform reports no sandbox execution with the given ID (`tailor sandbox executions <execution-id>`).",
+  },
+  SANDBOX_NOT_FOUND: {
+    description:
+      "the Platform reports no sandbox with the given ID, or no sandbox that is not destroyed with the given name (`tailor sandbox get`, `tailor sandbox destroy`, `tailor sandbox executions`).",
+  },
+  SANDBOX_REFERENCE_INVALID: {
+    description:
+      "a call to `getSandbox()` or `listSandboxExecutions()` gives both or neither of `sandboxId` and `name`; an empty value counts as not given.",
+  },
+  SANDBOX_STATUS_INVALID: {
+    description:
+      "the `--status` given to `tailor sandbox list` or `tailor sandbox executions` is not one of their statuses.",
   },
   SCAFFOLD_FILE_EXISTS: {
     description:

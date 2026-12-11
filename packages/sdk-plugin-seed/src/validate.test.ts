@@ -271,4 +271,66 @@ describe("seedValidateCommand", () => {
     expect(result.exitCode).toBe(1);
     expect(String(result.error)).toContain("--no-base needs at least one --dataset");
   });
+
+  describe("with seedPlugin directory options and defaults", () => {
+    let master: string;
+    let local: string;
+
+    async function configure(overrides: Record<string, unknown>) {
+      const context = await sdk.loadSeedContext();
+      sdk.loadSeedContext.mockResolvedValue({ ...context, ...overrides });
+    }
+
+    function failedAt(result: Awaited<ReturnType<typeof runValidate>>): string | undefined {
+      const { message } = errorToJson(result.error).error;
+      return typeof message === "string" ? message.match(/^(\S+:\d+):/)?.[1] : undefined;
+    }
+
+    beforeEach(async () => {
+      vi.spyOn(process, "cwd").mockReturnValue(dataDir);
+      master = path.join(dataDir, "master");
+      local = path.join(dataDir, "local");
+      mkdirSync(master);
+      mkdirSync(local);
+      writeLines(path.join(master, "Item.jsonl"), [{ id: "m1", name: "master item" }]);
+      writeLines(path.join(local, "Item.jsonl"), [{ name: "local item without id" }]);
+      await configure({
+        directoryOptions: { master: { upsert: true }, local: { upsert: false } },
+      });
+    });
+
+    test("requires an id only in the directories that upsert", async () => {
+      expect((await runValidate(["--all-datasets"])).exitCode).toBe(0);
+
+      writeLines(path.join(master, "Item.jsonl"), [{ name: "master item without id" }]);
+      const result = await runValidate(["--all-datasets"]);
+
+      expect(result.exitCode).toBe(1);
+      expect(failedAt(result)).toBe("master/Item.jsonl:1");
+    });
+
+    test("lets --upsert require an id in every directory", async () => {
+      const result = await runValidate(["--upsert", "--all-datasets"]);
+
+      expect(result.exitCode).toBe(1);
+      expect(failedAt(result)).toBe("local/Item.jsonl:1");
+    });
+
+    test("lets --upsert=false skip the id check of a directory that upserts", async () => {
+      writeLines(path.join(master, "Item.jsonl"), [{ name: "master item without id" }]);
+      expect((await runValidate(["--all-datasets"])).exitCode).toBe(1);
+
+      expect((await runValidate(["--upsert=false", "--all-datasets"])).exitCode).toBe(0);
+    });
+
+    test("leaves the base data out when defaults.noBase is set", async () => {
+      await configure({ defaults: { noBase: true } });
+      writeLines(path.join(master, "ItemValuation.jsonl"), [{ id: "v1", name: "v", itemId: "i1" }]);
+
+      const result = await runValidate(["--dataset", "master"]);
+
+      expect(result.exitCode).toBe(1);
+      expect(String(result.error)).toContain(path.join(master, "ItemValuation.jsonl"));
+    });
+  });
 });

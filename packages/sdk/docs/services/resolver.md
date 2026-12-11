@@ -337,7 +337,7 @@ A top-level input declared with `optional: true` is `undefined` when the client 
 
 If you configure `kyselyTypePlugin`, you can use `getDB` to execute typed queries. Import it from the types file `tailor generate` writes at the plugin's `distPath`, or, when you set `contentMapper: true` instead of `distPath`, from `@tailor-platform/sdk/plugin/kysely-type/db`, whose `createScopedGetDB` also narrows `getDB` to some namespaces (see [Plugins](../configuration.md#plugins-beta)). By default, `date`/`datetime`/`time` columns come back as `Date`/`string`; configure `kyselyTypePlugin({ temporal: true })` to get `Temporal.PlainDate`/`Temporal.Instant` for date/datetime fields and `Temporal.PlainTime` for top-level time fields. Time fields inside nested objects remain strings.
 
-TailorDB accepts [a subset of SQL](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax), which leaves out `SELECT DISTINCT`, subqueries, and `WITH`, among others. A query outside it passes type checking and fails when it runs; the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports common cases, and the [TailorDB test mocks](../testing.md#tailordb-mock) throw on them when a test runs the query.
+TailorDB accepts [a subset of SQL](./tailordb/sql.md), which leaves out `SELECT DISTINCT`, subqueries, and `WITH`, among others; that page also covers row locks and isolation levels. A query outside it passes type checking and fails when it runs; the [`no-unsupported-tailordb-sql`](https://github.com/tailor-platform/sdk/tree/main/packages/eslint-plugin-sdk#no-unsupported-tailordb-sql-warning) lint rule reports common cases, and the [TailorDB test mocks](../testing.md#tailordb-mock) throw on them when a test runs the query. `getDB` works the same way in executors and workflow jobs.
 
 ```typescript
 import { getDB } from "../generated/tailordb";
@@ -377,30 +377,6 @@ const due = await db
   .where("dueDate", "<=", new Date("2026-07-10"))
   .execute();
 ```
-
-#### Locking Rows and Isolation Levels
-
-Add `.forUpdate()` to a query in a transaction to lock the rows it reads until the transaction ends. With `.noWait()` the query fails when another transaction holds a lock on a row, and with `.skipLocked()` it leaves locked rows out:
-
-```typescript
-await db.transaction().execute(async (trx) => {
-  const product = await trx
-    .selectFrom("Product")
-    .select(["id", "stock"])
-    .where("id", "=", productId)
-    .forUpdate()
-    .executeTakeFirstOrThrow();
-  await trx
-    .updateTable("Product")
-    .set({ stock: product.stock - quantity })
-    .where("id", "=", product.id)
-    .execute();
-});
-```
-
-Set the isolation level with `db.transaction().setIsolationLevel("serializable")`. A `repeatable read` or `serializable` transaction fails when it locks or updates a row that another transaction changed after it started, so catch the error and run the transaction again.
-
-For the accepted SQL, see [Lock rows](https://docs.tailor.tech/guides/function/accessing-tailordb#lock-rows) and [Syntax](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax) in the Tailor Platform documentation. `getDB` works the same way in executors and workflow jobs.
 
 ## Query vs Mutation
 

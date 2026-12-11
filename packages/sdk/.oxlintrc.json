@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../oxlint.shared.json"],
   "plugins": ["typescript", "import", "jsdoc", "unicorn"],
   "categories": {
     "correctness": "error"
@@ -32,13 +33,9 @@
     "no-regex-spaces": "error",
     "no-unexpected-multiline": "error",
     "preserve-caught-error": "error",
-    "typescript/await-thenable": "error",
     "typescript/no-array-delete": "off",
     "typescript/no-base-to-string": "off",
-    "typescript/no-deprecated": "error",
     "typescript/no-duplicate-type-constituents": "off",
-    "typescript/no-floating-promises": "error",
-    "typescript/no-misused-promises": "error",
     "typescript/only-throw-error": [
       "error",
       {
@@ -50,14 +47,6 @@
         ]
       }
     ],
-    "typescript/prefer-promise-reject-errors": "error",
-    "typescript/switch-exhaustiveness-check": [
-      "error",
-      {
-        "considerDefaultExhaustiveForUnions": true
-      }
-    ],
-    "no-param-reassign": "error",
     "typescript/no-for-in-array": "off",
     "typescript/no-implied-eval": "off",
     "typescript/no-meaningless-void-operator": "off",
@@ -69,7 +58,10 @@
     "typescript/require-array-sort-compare": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/unbound-method": "off",
-    "typescript/no-unnecessary-condition": "error",
+    "typescript/no-unnecessary-condition": [
+      "error",
+      { "allowConstantLoopConditions": "only-allowed-literals" }
+    ],
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-non-null-assertion": "error",
     "jsdoc/check-access": "warn",
@@ -92,14 +84,10 @@
     "jsdoc/require-returns": "error",
     "jsdoc/require-returns-description": "warn",
     "jsdoc/require-yields": "warn",
+    "import/default": "error",
+    "import/namespace": "error",
     "import/no-named-as-default": "warn",
     "import/no-named-as-default-member": "warn",
-    "import/no-duplicates": [
-      "error",
-      {
-        "considerQueryString": true
-      }
-    ],
     "typescript/ban-ts-comment": [
       "error",
       {
@@ -465,6 +453,10 @@
               {
                 "name": "@inquirer/core",
                 "message": "Use 'prompt' from '#/cli/ui/prompt' instead of @inquirer/core directly."
+              },
+              {
+                "name": "open",
+                "message": "Use openBrowser from '@tailor-platform/shared/open-browser', which also warns when the launcher exits with an error."
               }
             ]
           }
@@ -489,13 +481,20 @@
       "rules": {
         "local/no-plain-error": "error",
         "local/no-raw-zod-error": "error",
-        "local/no-hand-built-context-args": "error"
+        "local/no-hand-built-context-args": "error",
+        "local/no-computed-abort-timeout": "error"
       }
     },
     {
       "files": ["src/cli/errors/errors.ts"],
       "rules": {
         "local/no-plain-error": "off"
+      }
+    },
+    {
+      "files": ["src/cli/platform/read-within-deadline.ts"],
+      "rules": {
+        "local/no-computed-abort-timeout": "off"
       }
     },
     {
@@ -530,7 +529,8 @@
         "typescript/no-non-null-assertion": "off",
         "local/no-plain-error": "off",
         "local/no-raw-zod-error": "off",
-        "local/no-hand-built-context-args": "off"
+        "local/no-hand-built-context-args": "off",
+        "local/no-computed-abort-timeout": "off"
       }
     },
     {
@@ -562,9 +562,6 @@
       }
     }
   ],
-  "options": {
-    "typeAware": true
-  },
   "jsPlugins": [
     "./oxlint-plugins/index.js",
     "eslint-plugin-zod",

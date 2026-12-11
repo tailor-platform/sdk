@@ -22,6 +22,7 @@ import {
 } from "#/cli/deploy/label";
 import { CLIError, internalError } from "#/cli/errors/errors";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
+import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { isRetryableWaitError } from "#/cli/platform/wait-error";
 import { logger } from "#/cli/ui/logger";
 import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
@@ -434,36 +435,29 @@ export async function pollUntilTerminal(
     deadline,
     options = {},
   } = params;
-  const throwIfPastDeadline = (expired = false) => {
-    if (deadline === undefined || (!expired && Date.now() < deadline)) return;
-    throw CLIError({
+  const deadlineExceeded = () =>
+    CLIError({
       code: POLL_DEADLINE_EXCEEDED,
       message: `${subject} workflow execution '${executionId}' did not finish in time.`,
     });
-  };
   const sleepUntilNextPoll = async () => {
-    throwIfPastDeadline();
+    if (deadline !== undefined && Date.now() >= deadline) throw deadlineExceeded();
     const wait =
       deadline === undefined ? pollInterval : Math.min(pollInterval, deadline - Date.now());
     await new Promise((resolve) => setTimeout(resolve, wait));
   };
-  // loop exits when the workflow execution reaches a terminal status
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
     let execution: WorkflowExecution | undefined;
-    let lookupSignal: AbortSignal | undefined;
     try {
-      throwIfPastDeadline();
-      if (deadline !== undefined) {
-        lookupSignal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-      }
       const request = { workspaceId, executionId };
-      ({ execution } = await (lookupSignal
-        ? client.getWorkflowExecution(request, { signal: lookupSignal })
-        : client.getWorkflowExecution(request)));
+      const lookup = await readWithinDeadline(deadline, (signal) =>
+        signal
+          ? client.getWorkflowExecution(request, { signal })
+          : client.getWorkflowExecution(request),
+      );
+      if (lookup.timedOut) throw deadlineExceeded();
+      ({ execution } = lookup.value);
     } catch (error) {
-      // The signal fires on the deadline, but its timer can run a few milliseconds ahead of the clock.
-      throwIfPastDeadline(lookupSignal?.aborted);
       if (!isRetryableWaitError(error)) throw error;
       options.onPollFailed?.();
       await sleepUntilNextPoll();

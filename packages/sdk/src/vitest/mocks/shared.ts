@@ -13,8 +13,23 @@ export function withDispose<T extends object>(facade: T, dispose: () => void): T
   return facade as T & Disposable;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function tailorRoot(): Record<string, any> {
+type MockQueryObject = (query: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
+
+interface MockTailordbTransaction {
+  begin: () => Promise<unknown>;
+  commit: () => Promise<unknown>;
+  rollback: () => Promise<unknown>;
+  queryObject: MockQueryObject;
+}
+
+export interface MockTailordbClient {
+  connect: () => Promise<void>;
+  end: () => Promise<void>;
+  queryObject: MockQueryObject;
+  createTransaction: (name: string) => MockTailordbTransaction;
+}
+
+export function tailorRoot(): Record<string, unknown> {
   const g = globalThis as Record<string, unknown>;
   if (!g.tailor) {
     // Ensure the container (and the always-present context stub) exists even if
@@ -22,16 +37,13 @@ export function tailorRoot(): Record<string, any> {
     // a single mock without the tailor-runtime environment).
     g.tailor = { context: { getInvoker: () => null } };
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return g.tailor as Record<string, any>;
+  return g.tailor as Record<string, unknown>;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function tailordbRoot(): Record<string, any> {
+export function tailordbRoot(): Record<string, unknown> {
   const g = globalThis as Record<string, unknown>;
   if (!g.tailordb) {
     g.tailordb = {};
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return g.tailordb as Record<string, any>;
+  return g.tailordb as Record<string, unknown>;
 }

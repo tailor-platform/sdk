@@ -12,9 +12,7 @@ const inputHandlersSchema = z
   })
 
   .refine(
-    // optional fields become undefined after zod parses them
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    (val) => Object.values(val).some((v) => v !== undefined),
+    (val) => Object.values<unknown>(val).some((v) => v !== undefined),
     "input must declare at least one HTTP method handler",
   )
   .describe("Per-method functions that transform HTTP requests to GraphQL requests");

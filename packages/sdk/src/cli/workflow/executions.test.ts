@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -21,7 +22,6 @@ import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { getWorkflowExecution, listWorkflowExecutions, printExecutionWithLogs } from "./executions";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -224,10 +224,10 @@ describe("getWorkflowExecution", () => {
     expect(detail.jobDetails).toEqual([
       expect.objectContaining({ kind: { type: "jobFunction", name: "main" } }),
     ]);
-    expect(stripAnsi(stderr.output)).toContain(
+    expect(stripVTControlCharacters(stderr.output)).toContain(
       "Could not fetch logs for function execution 'fn-exec-1'",
     );
-    expect(stripAnsi(stderr.output)).toContain("try later");
+    expect(stripVTControlCharacters(stderr.output)).toContain("try later");
   });
 });
 
@@ -271,7 +271,7 @@ describe("printExecutionWithLogs", () => {
       ],
     });
 
-    const plain = stripAnsi(stderr.output);
+    const plain = stripVTControlCharacters(stderr.output);
     expect(plain).toContain("--- main ---\n  ID: job-1\n");
     expect(plain).toContain(
       "    2026-09-05T00:00:00.000Z [INFO] step 1\n    \n        continued\n    \n",
@@ -287,7 +287,7 @@ describe("printExecutionWithLogs", () => {
       jobDetails: [{ ...job, id: "job-9", kind: { type: "unknown" } }],
     });
 
-    expect(stripAnsi(stderr.output)).toContain("--- job-9 ---\n  Status: RUNNING\n");
+    expect(stripVTControlCharacters(stderr.output)).toContain("--- job-9 ---\n  Status: RUNNING\n");
   });
 
   test("marks entries the Platform wrote apart from the job's own output", () => {
@@ -317,7 +317,7 @@ describe("printExecutionWithLogs", () => {
       ],
     });
 
-    const plain = stripAnsi(stderr.output);
+    const plain = stripVTControlCharacters(stderr.output);
     expect(plain).toContain("2026-09-05T00:00:00.000Z [INFO] step 1\n");
     expect(plain).toContain(
       "    2026-09-05T00:00:01.000Z [WARNING] [PLATFORM] runs close to the limit\n    [PLATFORM] move long work elsewhere\n",

@@ -288,6 +288,115 @@ describe("loadSeedContext", () => {
     });
   });
 
+  test("exposes empty seed defaults when seedPlugin configures none", async () => {
+    mockLoadResult({ plugins: [seedPluginInstance({ distPath: "./seed" })] });
+
+    const context = await loadSeedContext();
+    expect(context.directoryOptions).toEqual({});
+    expect(context.defaults).toEqual({});
+  });
+
+  test("exposes the per-directory options and run defaults configured in seedPlugin", async () => {
+    mockLoadResult({
+      plugins: [
+        seedPluginInstance({
+          distPath: "./seed",
+          directoryOptions: { master: { upsert: true }, local: { upsert: false }, scratch: {} },
+          defaults: { upsert: true, truncate: false, skipIdp: true, noBase: true },
+        }),
+      ],
+    });
+
+    const context = await loadSeedContext();
+    expect(context.directoryOptions).toEqual({
+      master: { upsert: true },
+      local: { upsert: false },
+      scratch: {},
+    });
+    expect(context.defaults).toEqual({
+      upsert: true,
+      truncate: false,
+      skipIdp: true,
+      noBase: true,
+    });
+  });
+
+  test("treats explicit undefined boolean options as omitted", async () => {
+    mockLoadResult({
+      plugins: [
+        seedPluginInstance({
+          distPath: "./seed",
+          directoryOptions: { master: { upsert: undefined } },
+          defaults: { skipIdp: undefined },
+        }),
+      ],
+    });
+
+    const context = await loadSeedContext();
+    expect(context.directoryOptions).toEqual({ master: {} });
+    expect(context.defaults).toEqual({});
+  });
+
+  test.each([
+    {
+      options: { directoryOptions: { "bad/name": {} } },
+      issue: {
+        path: ["directoryOptions", "bad/name"],
+        message: 'Dataset name "bad/name" is invalid.',
+      },
+    },
+    {
+      options: { directoryOptions: { master: { upsert: "yes" } } },
+      issue: { path: ["directoryOptions", "master", "upsert"], message: "Must be a boolean." },
+    },
+    {
+      options: { directoryOptions: { master: { truncate: true } } },
+      issue: {
+        path: ["directoryOptions", "master", "truncate"],
+        message: "Unknown option. Supported: upsert.",
+      },
+    },
+    {
+      options: {
+        datasets: { preview: ["cogs"] },
+        directoryOptions: { preview: { upsert: true } },
+      },
+      issue: {
+        path: ["directoryOptions", "preview"],
+        message:
+          '"preview" is a name in datasets, not a dataset directory. Set the options on the directories it lists.',
+      },
+    },
+    {
+      options: { directoryOptions: ["master"] },
+      issue: {
+        path: ["directoryOptions"],
+        message: "Must map dataset directory names to their options.",
+      },
+    },
+    {
+      options: { defaults: { upsert: 1 } },
+      issue: { path: ["defaults", "upsert"], message: "Must be a boolean." },
+    },
+    {
+      options: { defaults: { dryRun: true } },
+      issue: {
+        path: ["defaults", "dryRun"],
+        message: "Unknown option. Supported: upsert, truncate, skipIdp, noBase.",
+      },
+    },
+  ])("rejects an invalid seed default: $options", async ({ options, issue }) => {
+    mockLoadResult({ plugins: [seedPluginInstance({ distPath: "./seed", ...options })] });
+
+    const error = await loadSeedContext().catch((error: unknown) => error);
+
+    expect(error).toMatchObject({
+      code: "CONFIG_INVALID",
+      message: `Invalid seedPlugin options:\n  - ${issue.path.join(".")}: ${issue.message}`,
+      context: { file: "/proj/tailor.config.ts", exportName: "plugins", issues: [issue] },
+    });
+  });
+
   test("builds per-namespace seed ordering from relations", async () => {
     const user = fakeType("User", { id: { config: {} } });
     const order = fakeType("Order", {

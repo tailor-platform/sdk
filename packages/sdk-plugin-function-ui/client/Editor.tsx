@@ -108,7 +108,6 @@ export function Editor({
     });
     view.current = editor;
     return () => editor.destroy();
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the editor owns its document after mount
   }, []);
 
   useEffect(() => {
@@ -140,7 +139,6 @@ export function Editor({
         })),
       ),
     );
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `typescript` never changes after mount
   }, [diagnostics]);
 
   return <div ref={host} className="fr-frame" data-invalid={invalid} style={{ height: "100%" }} />;

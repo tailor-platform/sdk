@@ -7,6 +7,7 @@ import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { verifyRemoteSchema } from "#/cli/tailordb/migrate/schema-checks";
+import { freezeDate, neverAnswers } from "#/cli/test-helpers/deadline-read";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -34,16 +35,13 @@ import type { RemoteSchemaVerificationResult } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
 
-vi.mock("./config", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./config")>();
+vi.mock(import("./config"), async (importOriginal) => {
+  const original = await importOriginal();
   return { ...original, getNamespacesWithMigrations: vi.fn() };
 });
 
-vi.mock("#/cli/tailordb/migrate/schema-checks", async (importOriginal) => {
-  const original =
-    // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-    await importOriginal<typeof import("#/cli/tailordb/migrate/schema-checks")>();
+vi.mock(import("#/cli/tailordb/migrate/schema-checks"), async (importOriginal) => {
+  const original = await importOriginal();
   return { ...original, verifyRemoteSchema: vi.fn() };
 });
 
@@ -422,23 +420,13 @@ describe("migration test runtime", () => {
     expect(error).toMatchObject({ code: "MIGRATION_TEST_CLONE_TIMEOUT" });
   });
 
-  test("bounds a poll that never answers by the remaining timeout", async () => {
+  test("bounds a poll that never answers by the remaining timeout, even before the clock reaches it", async () => {
+    freezeDate();
     const client = mockOperatorClient({
-      getCloneApplicationDataOperation: (_request, callOptions) => {
-        const timeoutMs = callOptions?.timeoutMs;
-        if (timeoutMs === undefined) {
-          return Promise.reject(new Error("poll sent without a timeout"));
-        }
-        return new Promise<never>((_, reject) =>
-          setTimeout(
-            () => reject(new ConnectError("deadline exceeded", Code.DeadlineExceeded)),
-            timeoutMs,
-          ),
-        );
-      },
+      getCloneApplicationDataOperation: (_request, callOptions) =>
+        neverAnswers(callOptions?.signal),
     });
 
-    const startedAt = Date.now();
     await expect(
       waitForCloneApplicationData(client, {
         sourceWorkspaceId: "source",
@@ -447,7 +435,6 @@ describe("migration test runtime", () => {
         timeout: 50,
       }),
     ).rejects.toMatchObject({ code: "MIGRATION_TEST_CLONE_TIMEOUT" });
-    expect(Date.now() - startedAt).toBeLessThan(1_000);
   });
 
   test("reports each change of a non-terminal status once", async () => {
@@ -476,25 +463,34 @@ describe("migration test runtime", () => {
   });
 
   test("waits up to 30 minutes when no timeout is given", async () => {
+    freezeDate();
+    const startedAt = Date.now();
+    const pendingAt = (elapsed: number) => async () => {
+      vi.setSystemTime(startedAt + elapsed);
+      return { status: CloneOperationStatus.PENDING, errorMessage: "" };
+    };
     const client = mockOperatorClient({
       getCloneApplicationDataOperation: {
         status: CloneOperationStatus.COMPLETED,
         errorMessage: "",
       },
     });
+    client.getCloneApplicationDataOperation
+      .mockImplementationOnce(pendingAt(30 * 60 * 1_000 - 1))
+      .mockImplementationOnce(pendingAt(30 * 60 * 1_000));
 
-    await waitForCloneApplicationData(client, {
-      sourceWorkspaceId: "source",
-      targetWorkspaceId: "target",
-      operationId: "operation",
-    });
-
-    const [, callOptions] = client.getCloneApplicationDataOperation.mock.calls[0]!;
-    expect(callOptions?.timeoutMs).toBeGreaterThan(29 * 60 * 1_000);
-    expect(callOptions?.timeoutMs).toBeLessThanOrEqual(30 * 60 * 1_000);
+    await expect(
+      waitForCloneApplicationData(client, {
+        sourceWorkspaceId: "source",
+        targetWorkspaceId: "target",
+        operationId: "operation",
+        pollInterval: 0,
+      }),
+    ).rejects.toMatchObject({ code: "MIGRATION_TEST_CLONE_TIMEOUT" });
+    expect(client.getCloneApplicationDataOperation).toHaveBeenCalledTimes(2);
   });
 
-  test("rethrows a deadline error that arrives long before the wait budget is spent", async () => {
+  test("rethrows a poll's own failure, even a deadline error from the server", async () => {
     const client = mockOperatorClient({
       getCloneApplicationDataOperation: () =>
         Promise.reject(new ConnectError("server deadline", Code.DeadlineExceeded)),

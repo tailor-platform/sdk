@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { orderAndLimitCrashReports } from "./list";
 
 vi.mock("std-env", () => ({
@@ -76,7 +76,7 @@ describe("crashreport list command", () => {
     const result = await runCommand(listCommand, ["--limit", "1"]);
 
     expect(result.success).toBe(true);
-    const output = stripAnsi(stderr.output);
+    const output = stripVTControlCharacters(stderr.output);
     const listed = output.indexOf("2026-03-02T00-00-00.crash.log");
     expect(listed).toBeGreaterThan(-1);
     expect(output).not.toContain("2026-03-01T00-00-00.crash.log");

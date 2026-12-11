@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
@@ -16,7 +17,6 @@ import {
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import { statusCommand } from "./status";
 import { migrationDbConfig } from "./test-helpers/migration-config";
 
@@ -487,7 +487,7 @@ describe("tailordb migration status --json", () => {
 
     await runCommand(statusCommand, []);
 
-    expect(stripAnsi(stderr.output)).toMatch(
+    expect(stripVTControlCharacters(stderr.output)).toMatch(
       /Migration status error: \[unavailable\] no route\n {4}Check network connectivity/,
     );
   });

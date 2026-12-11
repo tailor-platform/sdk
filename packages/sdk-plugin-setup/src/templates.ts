@@ -12,7 +12,7 @@ import tagTemplate from "./tag.workflow.yml";
 // true and when to re-record the fingerprint.
 // Released template fingerprint: 73e14fcf25e98bc82ec5ba56d4e7984513549ed59cbae9b030bd2a857d943bda
 const RELEASED_TEMPLATE_VERSION = 38;
-const TEMPLATE_CHANGED_SINCE_RELEASE = false;
+const TEMPLATE_CHANGED_SINCE_RELEASE = true;
 export const ACTIONS_SHA = "1be302caca016cdcbbc33beb3cd492300b8116e8";
 export const ACTIONS_VERSION = "v2.11.1";
 
@@ -470,7 +470,7 @@ function perAppSeedValidateSteps(apps: readonly RenderApp[]): string | undefined
     .filter((app) => app.seedValidate)
     .flatMap((app) => [
       `- id: tailor-seed-validate-${appSlug(app.dir)}`,
-      `  run: __TAILOR_CLI__ seed validate`,
+      `  run: __TAILOR_CLI__ seed validate --no-base=false --upsert=false`,
       `  env:`,
       `    SEED_USER_PASSWORD: \${{ github.event_name == 'pull_request' && 'validate-only' || secrets.SEED_USER_PASSWORD }}`,
       ...(app.dir === "." ? [] : [`  working-directory: ${app.dir}`]),
@@ -526,7 +526,7 @@ function applySeed(content: string, seed: RenderSeed | undefined): string {
   const seeded = block(content, "SEED", seed !== undefined);
   return block(seeded, "SEED_PREFLIGHT", seed !== undefined)
     .replaceAll("__SEED_ARGS__", () => args)
-    .replaceAll("__SEED_VALIDATE_ARGS__", () => `${seed ? " --upsert" : ""}${args}`);
+    .replaceAll("__SEED_VALIDATE_ARGS__", () => ` --upsert${seed ? "" : "=false"}${args}`);
 }
 
 function seedIds(job: string, seed: RenderSeed | undefined): string[] {

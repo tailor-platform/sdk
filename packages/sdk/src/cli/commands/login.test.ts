@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -15,6 +16,7 @@ import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { logger } from "#/cli/ui/logger";
 import { loginCommand } from "./login";
 
 type FailureTextResult = { error?: Error };
@@ -248,12 +250,13 @@ describe("login --profile", () => {
     expect(response?.body).not.toContain("<b>dev</b>");
   });
 
-  test("shows the message of a CLIError on the failure page", async () => {
+  test("shows the message of a CLIError on the failure page and warns when the browser launcher failed", async () => {
     getAuthorizeUriMock.mockResolvedValue("https://auth.example.test/authorize");
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     let pending: Promise<CallbackResponse> | undefined;
     openMock.mockImplementation(async () => {
       pending = fetchCallbackResponse("/other");
-      await pending;
+      return Object.assign(new EventEmitter(), { exitCode: 1 });
     });
 
     const result = await runCommand(loginCommand, []);
@@ -262,6 +265,9 @@ describe("login --profile", () => {
     expect(result.success).toBe(false);
     expect(response?.status).toBe(401);
     expect(response?.body).toContain("Invalid callback URL");
+    expect(warn).toHaveBeenCalledWith(
+      "Failed to open browser automatically. Please open the URL above manually.",
+    );
   });
 
   test("does not expose internal error messages on the failure page", async () => {

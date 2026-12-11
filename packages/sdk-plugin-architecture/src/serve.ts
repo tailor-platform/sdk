@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { watch, type FSWatcher } from "chokidar";
-import open from "open";
 import * as path from "pathe";
 import { z } from "zod";
 import { analyzeInChildProcess } from "./fresh-analysis";
@@ -316,13 +316,7 @@ export const architectureServeCommand = defineAppCommand({
       logger.out(url);
     }
 
-    if (args.open) {
-      try {
-        await open(url);
-      } catch {
-        logger.warn("Failed to open browser automatically. Please open the URL above manually.");
-      }
-    }
+    if (args.open) await openBrowser(url, (message) => logger.warn(message));
 
     await stopRequested;
     try {

@@ -26,6 +26,7 @@ import {
 } from "#/cli/function/function-execution";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { pollUntil } from "#/cli/platform/poll-until";
+import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import { logger } from "#/cli/ui/logger";
 import {
   assertMachineUserExists,
@@ -78,9 +79,6 @@ type WaitingCommand = "workflow run" | "function run";
 
 /** Longest poll interval a waiter may use: it must poll again well within {@link FINISHED_GRACE_MS}. */
 const MAX_POLL_INTERVAL_MS = 60_000;
-
-/** Longest wait a timer can count: a longer one ends at once. */
-const MAX_WAIT_TIMEOUT_MS = 2_147_483_647;
 
 interface StartWorkflowRunBaseParams {
   client: OperatorClient;
@@ -831,10 +829,10 @@ export function assertWaitTimeout(
   timeoutMs: number,
   command: WaitingCommand = "workflow run",
 ): void {
-  if (timeoutMs <= MAX_WAIT_TIMEOUT_MS || timeoutMs === Number.POSITIVE_INFINITY) return;
+  if (timeoutMs <= MAX_DEADLINE_DELAY_MS || timeoutMs === Number.POSITIVE_INFINITY) return;
   throw CLIError({
     code: "WORKFLOW_RUN_TIMEOUT_TOO_LONG",
-    message: `--timeout must not exceed ${MAX_WAIT_TIMEOUT_MS} ms (about 24 days).`,
+    message: `--timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
     suggestion: "Use a shorter --timeout, or omit it to wait without a limit.",
     command,
   });

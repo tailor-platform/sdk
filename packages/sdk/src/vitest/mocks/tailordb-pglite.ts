@@ -2,7 +2,7 @@ import { vi } from "vitest";
 import { toQueryFields } from "../pglite-decimal";
 import { deserializeTemporalRows, serializeTemporalParams } from "../pglite-temporal";
 import { assertTailordbAccepts, type TailordbSqlCheckOptions } from "../tailordb-sql";
-import { tailordbRoot, withDispose } from "./shared";
+import { type MockTailordbClient, tailordbRoot, withDispose } from "./shared";
 import type { PGliteClient, PGliteQueryResult } from "../pglite-kysely";
 
 /**
@@ -145,8 +145,7 @@ export function mockTailordbWithPGlite(options: MockTailordbPGliteOptions) {
    * @param config.temporal - When `true`, top-level date, datetime, and time columns come back as `Temporal` values
    */
   const defaultClient = function (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    this: any,
+    this: MockTailordbClient,
     config?: { namespace?: string; temporal?: boolean },
   ) {
     const namespace = config?.namespace;

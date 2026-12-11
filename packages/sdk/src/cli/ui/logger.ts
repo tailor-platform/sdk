@@ -363,9 +363,7 @@ export function plainRedacted(text: string): string {
 
 // C0 controls other than tab and newline, DEL, C1 controls, and the Unicode line and paragraph
 // separators. Tab and newline are handled as whitespace below so they become a single space.
-// The control characters are the point of this expression.
-// oxlint-disable-next-line no-control-regex
-const TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g;
+const TERMINAL_CONTROL_CHARACTERS = /(?![\t\n])[\p{Cc}\u2028\u2029]/gu;
 
 /**
  * Makes text that came from a remote source safe to print on a terminal: strips ANSI escape and
@@ -614,7 +612,6 @@ export const logger = {
     }
 
     if (this.jsonMode) {
-      // eslint-disable-next-line no-restricted-syntax
       console.log(JSON.stringify(data));
       return;
     }

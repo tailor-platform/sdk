@@ -22,6 +22,8 @@ import {
   snapshotAt,
   snapshotTable,
   type SnapshotTablesByVersion,
+  tableAdded,
+  tableRemoved,
   typeDeletion,
   typeEntry,
   typeUnchanged,
@@ -122,24 +124,13 @@ function mkPendingMigration(
   });
 }
 
-function tableAdded(tableName: string): DiffChange {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { kind: "table_added", tableName } as any;
-}
-
-function tableRemoved(tableName: string): DiffChange {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { kind: "table_removed", tableName } as any;
-}
-
 function requiredFieldAdded(tableName: string, fieldName: string): DiffChange {
   return {
     kind: "field_added",
     tableName,
     fieldName,
     after: { type: "string", required: true },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any;
+  };
 }
 
 function createMockClient() {
@@ -224,9 +215,9 @@ describe("migration flow: a table name shared across namespaces", () => {
   const subItem = { subName: { type: "string", required: true } };
   const moveOutOfMain = [
     mkPendingMigration(MAIN, 1, [requiredFieldAdded("Item", "mainCode")]),
-    mkPendingMigration(MAIN, 2, [tableRemoved("Item")], false),
+    mkPendingMigration(MAIN, 2, [tableRemoved(snapshotTable("Item", mainItemWithCode))], false),
   ];
-  const addToSub = mkPendingMigration(SUB, 1, [tableAdded("Item")]);
+  const addToSub = mkPendingMigration(SUB, 1, [tableAdded(snapshotTable("Item", subItem))]);
 
   test.each([
     {
@@ -302,8 +293,8 @@ describe("migration flow: a table name shared across namespaces", () => {
     state.checkpoints.set(MAIN, 0);
     state.checkpoints.set(SUB, 0);
     const pendingMigrations = mockPending([
-      mkPendingMigration(MAIN, 1, [tableRemoved("Legacy")]),
-      mkPendingMigration(SUB, 1, [tableRemoved("Legacy")]),
+      mkPendingMigration(MAIN, 1, [tableRemoved(snapshotTable("Legacy", legacy))]),
+      mkPendingMigration(SUB, 1, [tableRemoved(snapshotTable("Legacy", legacy))]),
     ]);
     const client = createMockClient();
 
@@ -332,7 +323,7 @@ describe("migration flow: a table name shared across namespaces", () => {
     };
     state.checkpoints.set(MAIN, 0);
     const pendingMigrations = mockPending([
-      mkPendingMigration(MAIN, 1, [tableRemoved("Legacy")], false),
+      mkPendingMigration(MAIN, 1, [tableRemoved(snapshotTable("Legacy", legacy))], false),
       mkPendingMigration(MAIN, 2, []),
     ]);
     const client = createMockClient();
@@ -362,7 +353,7 @@ describe("migration flow: a table name shared across namespaces", () => {
     };
     state.checkpoints.set(MAIN, 0);
     const pendingMigrations = mockPending([
-      mkPendingMigration(MAIN, 1, [tableRemoved("Legacy")], false),
+      mkPendingMigration(MAIN, 1, [tableRemoved(snapshotTable("Legacy", legacy))], false),
     ]);
     const client = createMockClient();
     const unchanged = typeUnchanged("Legacy", SUB);

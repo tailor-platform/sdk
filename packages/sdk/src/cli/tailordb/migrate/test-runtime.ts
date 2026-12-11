@@ -22,6 +22,7 @@ import { executeScript } from "#/cli/function/script-executor";
 import { bundleSeedScript } from "#/cli/generate/seed/bundler";
 import { getOrNull, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
+import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   fetchRemoteSchemaSnapshot,
@@ -74,7 +75,6 @@ import type { JsonObject, JsonValue } from "type-fest";
 
 const CLONE_POLL_INTERVAL = 3_000;
 const CLONE_TIMEOUT = 30 * 60 * 1_000;
-const CLOCK_SKEW_TOLERANCE = 100;
 
 /** A config file with the services it defines and its loaded TailorDB namespaces. */
 interface MigrationTestLoaded {
@@ -275,26 +275,20 @@ export async function waitForCloneApplicationData(
   let reportedStatus: CloneOperationStatus | undefined;
 
   for (let remaining = timeout; remaining > 0; remaining = deadline - Date.now()) {
-    let operation;
-    try {
-      operation = await client.getCloneApplicationDataOperation(
-        {
-          sourceWorkspaceId: options.sourceWorkspaceId,
-          targetWorkspaceId: options.targetWorkspaceId,
-          operationId: options.operationId,
-        },
-        Number.isFinite(remaining) ? { timeoutMs: remaining } : undefined,
-      );
-    } catch (error) {
-      if (
-        error instanceof ConnectError &&
-        error.code === Code.DeadlineExceeded &&
-        Date.now() >= deadline - CLOCK_SKEW_TOLERANCE
-      ) {
-        break;
-      }
-      throw error;
-    }
+    const poll = await readWithinDeadline(
+      Number.isFinite(deadline) ? deadline : undefined,
+      (signal) =>
+        client.getCloneApplicationDataOperation(
+          {
+            sourceWorkspaceId: options.sourceWorkspaceId,
+            targetWorkspaceId: options.targetWorkspaceId,
+            operationId: options.operationId,
+          },
+          signal ? { signal } : undefined,
+        ),
+    );
+    if (poll.timedOut) break;
+    const operation = poll.value;
     if (operation.status === CloneOperationStatus.COMPLETED) {
       return;
     }

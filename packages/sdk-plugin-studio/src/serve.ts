@@ -107,6 +107,7 @@ export const uiCommand = defineAppCommand({
       ];
       server = await startServer({
         port: args.port,
+        warn: (message) => logger.warn(message),
         createHandler: (port) =>
           createShellHandler({
             tabs,

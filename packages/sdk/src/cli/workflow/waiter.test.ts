@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   WorkflowExecution_Status,
@@ -6,7 +7,6 @@ import {
 import { describe, expect, test } from "vitest";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/test-helpers/strip-ansi";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecution,
@@ -103,7 +103,7 @@ describe("waitForWorkflowExecution", () => {
 
     await wait(client, { until: "suspended", trackJobs: true, showProgress: true });
 
-    expect(stripAnsi(stderr.output)).toContain("Job | job-2: RUNNING");
+    expect(stripVTControlCharacters(stderr.output)).toContain("Job | job-2: RUNNING");
   });
 
   test("reports a new execution of a job function that is already listed by name", async () => {
@@ -135,7 +135,7 @@ describe("waitForWorkflowExecution", () => {
 
     await wait(client, { until: "suspended", trackJobs: true, showProgress: true });
 
-    expect(stripAnsi(stderr.output).match(/Job \| fetch: RUNNING/g)).toHaveLength(2);
+    expect(stripVTControlCharacters(stderr.output).match(/Job \| fetch: RUNNING/g)).toHaveLength(2);
   });
 
   test("stops at a canceled execution as a terminal failure", async () => {

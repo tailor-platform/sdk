@@ -12,7 +12,13 @@ import {
   generateIdpSeedScriptCode,
   generateIdpTruncateScriptCode,
 } from "#/plugin/builtin/seed/idp-user-processor";
-import { SeedGeneratorID, soleIdpUser, type SeedPluginOptions } from "#/plugin/builtin/seed/index";
+import {
+  SeedGeneratorID,
+  soleIdpUser,
+  type SeedDirectoryOptions,
+  type SeedPluginOptions,
+  type SeedRunDefaults,
+} from "#/plugin/builtin/seed/index";
 import {
   buildSeedNamespaceConfigs,
   type SeedNamespaceConfig,
@@ -57,6 +63,10 @@ export interface SeedContext {
    * Always set by {@link loadSeedContext}; optional so a context built elsewhere stays valid.
    */
   datasets?: Record<string, readonly string[]> | undefined;
+  /** Options per dataset directory from seedPlugin options. */
+  directoryOptions?: Record<string, SeedDirectoryOptions> | undefined;
+  /** Defaults for every run from seedPlugin options. */
+  defaults?: SeedRunDefaults | undefined;
   /** Seed ordering information per TailorDB namespace. */
   namespaces: SeedNamespaceConfig[];
   /** IdP `_User` seeding context, or null when not applicable. */
@@ -165,13 +175,16 @@ export async function loadSeedContext(options: LoadSeedContextOptions = {}): Pro
 
   const auths = machineUserAuths(loaded);
   const distPath = path.resolve(path.dirname(config.path), pluginOptions.distPath);
+  const datasets = parseDatasets(pluginOptions.datasets, config.path);
   const seedNamespaces = buildSeedNamespaceConfigs(namespaces);
   assertNoSharedTableFileUnderItsOwnName(seedNamespaces, path.join(distPath, "data"));
   return {
     config: loaded.kind === "config" ? loaded.config : (config as unknown as LoadedConfig),
     distPath,
     machineUserName: machineUserValue(pluginOptions.machineUserName),
-    datasets: parseDatasets(pluginOptions.datasets, config.path),
+    datasets,
+    directoryOptions: parseDirectoryOptions(pluginOptions.directoryOptions, config.path, datasets),
+    defaults: parseRunDefaults(pluginOptions.defaults, config.path),
     namespaces: seedNamespaces,
     idpUser,
     appName: loaded.kind === "config" ? loaded.config.name : undefined,
@@ -247,7 +260,7 @@ function assertDatasetName(name: string, file: string, issuePath: FlatIssue["pat
 
 function parseDatasets(value: unknown, file: string): Record<string, readonly string[]> {
   if (value === undefined) return {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw seedOptionsError({
       file,
       issue: {
@@ -280,3 +293,97 @@ function parseDatasets(value: unknown, file: string): Record<string, readonly st
   }
   return datasets;
 }
+
+function parseBooleanOptions<K extends string>(
+  value: Record<string, unknown>,
+  keys: readonly K[],
+  basePath: FlatIssue["path"],
+  file: string,
+): Partial<Record<K, boolean>> {
+  const parsed: Partial<Record<K, boolean>> = {};
+  for (const [key, option] of Object.entries(value)) {
+    const optionPath = [...basePath, key];
+    if (!(keys as readonly string[]).includes(key)) {
+      throw seedOptionsError({
+        file,
+        issue: { path: optionPath, message: `Unknown option. Supported: ${keys.join(", ")}.` },
+      });
+    }
+    if (option === undefined) continue;
+    if (typeof option !== "boolean") {
+      throw seedOptionsError({ file, issue: { path: optionPath, message: "Must be a boolean." } });
+    }
+    parsed[key as K] = option;
+  }
+  return parsed;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseDirectoryOptions(
+  value: unknown,
+  file: string,
+  datasets: Record<string, readonly string[]>,
+): Record<string, SeedDirectoryOptions> {
+  if (value === undefined) return {};
+  if (!isRecord(value)) {
+    throw seedOptionsError({
+      file,
+      issue: {
+        path: ["directoryOptions"],
+        message: "Must map dataset directory names to their options.",
+      },
+    });
+  }
+  const parsed: Record<string, SeedDirectoryOptions> = {};
+  for (const [name, options] of Object.entries(value)) {
+    const optionsPath = ["directoryOptions", name];
+    assertDatasetName(name, file, optionsPath);
+    if (Object.hasOwn(datasets, name)) {
+      throw seedOptionsError({
+        file,
+        issue: {
+          path: optionsPath,
+          message: `"${name}" is a name in datasets, not a dataset directory. Set the options on the directories it lists.`,
+        },
+      });
+    }
+    if (!isRecord(options)) {
+      throw seedOptionsError({
+        file,
+        issue: { path: optionsPath, message: "Must be an object of options." },
+      });
+    }
+    parsed[name] = parseBooleanOptions(
+      options,
+      Object.keys(seedDirectoryOptionKeys),
+      optionsPath,
+      file,
+    );
+  }
+  return parsed;
+}
+
+function parseRunDefaults(value: unknown, file: string): SeedRunDefaults {
+  if (value === undefined) return {};
+  if (!isRecord(value)) {
+    throw seedOptionsError({
+      file,
+      issue: { path: ["defaults"], message: "Must be an object of options." },
+    });
+  }
+  return parseBooleanOptions(value, Object.keys(seedRunDefaultKeys), ["defaults"], file);
+}
+
+const seedDirectoryOptionKeys = {
+  upsert: true,
+} satisfies Record<keyof SeedDirectoryOptions, true>;
+
+const seedRunDefaultKeys = {
+  upsert: true,
+  truncate: true,
+  skipIdp: true,
+  noBase: true,
+} satisfies Record<keyof SeedRunDefaults, true>;

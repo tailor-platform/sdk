@@ -1,6 +1,6 @@
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { assertDocMatch, UPDATE_GOLDEN_ENV } from "@politty/zod/docs";
+import { assertDocMatch, collectAllCommands, UPDATE_GOLDEN_ENV } from "@politty/zod/docs";
 import { format } from "oxfmt";
 import { join, normalize } from "pathe";
 import { describe, expect, test, vi } from "vitest";
@@ -41,6 +41,7 @@ const templateFiles: [output: string, commands: string[]][] = [
   ["function", ["function"]],
   ["executor", ["executor"]],
   ["secret", ["secret"]],
+  ["sandbox", ["sandbox"]],
   ["staticwebsite", ["staticwebsite"]],
   ["crashreport", ["crashreport"]],
   ["notification", ["notification"]],
@@ -119,6 +120,31 @@ describe("CLI Documentation", () => {
         "<!-- politty:",
       );
     }
+  });
+
+  test("places every command in a template", async () => {
+    const templateText = Object.values(templates)
+      .map((templatePath) =>
+        readFileSync(new URL(`../../${templatePath}`, import.meta.url), "utf-8"),
+      )
+      .join("\n");
+    const commandPaths = [...(await collectAllCommands(mainCommand)).keys()].filter(
+      (path) => path !== "" && !path.split(" ").some((word) => word.startsWith("__")),
+    );
+    const placedWhole = (path: string): boolean =>
+      templateText.includes(`{{politty:command:${path}}}`) ||
+      (path.includes(" ") && placedWhole(path.slice(0, path.lastIndexOf(" "))));
+
+    expect(
+      commandPaths.filter((path) => !path.includes(" ") && !targetCommands.includes(path)),
+      "Add each top-level command to a `templateFiles` entry, or add an entry with a `docs/cli/<name>.template.md` that copies an existing template's front matter.",
+    ).toEqual([]);
+    expect(
+      commandPaths.filter(
+        (path) => !placedWhole(path) && !templateText.includes(`{{politty:command:${path}:`),
+      ),
+      "Put `{{politty:command:<path>}}` for each command in a template: it renders the command with its subcommands, and a parent split into section placeholders (`{{politty:command:<path>:heading}}`, ...) needs one for each child.",
+    ).toEqual([]);
   });
 
   test("matches golden files", { timeout: 60000 }, async () => {

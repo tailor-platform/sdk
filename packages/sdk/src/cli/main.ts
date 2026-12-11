@@ -35,6 +35,7 @@ import { pluginCommand } from "./commands/plugin";
 import { profileCommand } from "./commands/profile";
 import { queryCommand } from "./commands/query";
 import { removeCommand } from "./commands/remove";
+import { sandboxCommand } from "./commands/sandbox";
 import { secretCommand } from "./commands/secret";
 import { showCommand } from "./commands/show";
 import { findSkillsRoot, withAgentsCommand } from "./commands/skills/agents-md";
@@ -111,6 +112,7 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
       profile: profileCommand,
       query: queryCommand,
       remove: removeCommand,
+      sandbox: sandboxCommand,
       secret: secretCommand,
       show: showCommand,
       staticwebsite: staticwebsiteCommand,

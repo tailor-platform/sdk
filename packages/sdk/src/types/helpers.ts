@@ -83,16 +83,13 @@ export type NullableToOptional<T> = {
 };
 
 // Return Output type for TailorFields.
-// `_output` is intentionally unconstrained across field implementations.
-// oxlint-disable-next-line no-explicit-any
-export type InferFieldsOutput<F extends Record<string, { _output: any; [key: string]: any }>> =
-  DeepWritable<
-    Prettify<
-      NullableToOptional<{
-        [K in keyof F]: output<F[K]>;
-      }>
-    >
-  >;
+export type InferFieldsOutput<F extends Record<string, { _output: unknown }>> = DeepWritable<
+  Prettify<
+    NullableToOptional<{
+      [K in keyof F]: output<F[K]>;
+    }>
+  >
+>;
 
 export type JsonValue =
   | string
@@ -119,7 +116,6 @@ export type JsonValue =
  * indistinguishable from plain objects and cannot be rejected here. The
  * platform performs the authoritative check at runtime.
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
 export type JsonCompatible<T> = T extends string | number | boolean | null | undefined
   ? T
   : T extends readonly (infer U)[]

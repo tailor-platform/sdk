@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { isBlockedModule, getBlockedMessage } from "./blocked-modules";
 import { loadConfigDefaultsFromConfig } from "./date-default-loader";
 import type { ConfigDefaults } from "./date-default-loader";
-import type { Plugin } from "vitest/config";
+import type { Plugin, ViteUserConfig } from "vitest/config";
 
 const DEFAULT_TEST_INCLUDE = ["**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"];
 
@@ -21,6 +21,15 @@ interface ImportLikeNode {
   specifiers?: ExportSpecifierNode[] | null;
   exported?: { name?: unknown } | null;
 }
+
+type BlockPluginResolvedConfig = {
+  root: string;
+  test?: unknown;
+};
+
+type TransformParseContext = {
+  parse(code: string): unknown;
+};
 
 const IMPORT_LIKE_TYPES = new Set([
   "ImportDeclaration",
@@ -191,14 +200,14 @@ function supportsDefaultProjectInheritance(): boolean {
  * modules (e.g. `node:url` for `pathToFileURL`).
  * @returns Vite plugin
  */
-export function createBlockPlugin(): Plugin {
+export function createBlockPlugin() {
   let isTestFile: (id: string) => boolean = () => false;
   let isUserSourceFile: (id: string) => boolean = () => false;
 
   return {
     name: "tailor-runtime-block-node",
 
-    configResolved(config) {
+    configResolved(config: BlockPluginResolvedConfig) {
       type HostFileTestConfig = {
         include?: string[];
         setupFiles?: string | string[];
@@ -208,7 +217,7 @@ export function createBlockPlugin(): Plugin {
       // Read `test` as the user-facing shape rather than Vitest's resolved
       // config type: this hook may see the config before Vitest fills in
       // defaults, so every field keeps its fallback.
-      const testConfig = (config as { test?: unknown }).test as
+      const testConfig = config.test as
         | (HostFileTestConfig & { projects?: { test?: HostFileTestConfig }[] })
         | undefined;
       const root = testConfig?.root ?? config.root;
@@ -267,7 +276,7 @@ export function createBlockPlugin(): Plugin {
       };
     },
 
-    transform(code, id) {
+    transform(this: TransformParseContext, code: string, id: string) {
       // Vite can pass ids with query/hash suffixes (e.g. `file.ts?import`,
       // `file.ts?v=hash`). Strip them so exact-path lookups (Set membership,
       // glob matching, absolute-path checks) match what callers configured.
@@ -280,7 +289,7 @@ export function createBlockPlugin(): Plugin {
 
       let ast: { body: ImportLikeNode[] };
       try {
-        ast = this.parse(code) as unknown as { body: ImportLikeNode[] };
+        ast = this.parse(code) as { body: ImportLikeNode[] };
       } catch {
         // Not parseable as ESM (e.g. JSON, asset). Let other plugins handle it.
         return undefined;
@@ -309,7 +318,7 @@ export function createBlockPlugin(): Plugin {
 
       return { code: transformed, map: null };
     },
-  };
+  } satisfies Plugin;
 }
 
 const ENVIRONMENT_NAME = "tailor-runtime";
@@ -387,7 +396,7 @@ export type ConfigDefaultsLoader = (configAbsPath: string) => Promise<ConfigDefa
 export function createEnvironmentPlugin(
   options?: EnvironmentPluginOptions,
   loadConfigDefaults: ConfigDefaultsLoader = loadConfigDefaultsFromConfig,
-): Plugin {
+) {
   const currentDir = dirname(fileURLToPath(import.meta.url));
   const environmentPath = resolve(currentDir, "environment.mjs");
   const setupPath = resolve(currentDir, "setup.mjs");
@@ -409,7 +418,7 @@ export function createEnvironmentPlugin(
   return {
     name: "tailor-runtime-environment",
 
-    async config(config) {
+    async config(config: ViteUserConfig) {
       const testConfig = config.test as
         | (Record<string, unknown> & {
             projects?: (string | Record<string, unknown>)[];
@@ -514,5 +523,5 @@ export function createEnvironmentPlugin(
         },
       };
     },
-  };
+  } satisfies Plugin;
 }

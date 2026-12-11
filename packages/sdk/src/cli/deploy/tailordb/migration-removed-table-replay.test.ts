@@ -23,6 +23,8 @@ import {
   snapshotAt,
   snapshotTable,
   type SnapshotTablesByVersion,
+  tableAdded,
+  tableRemoved,
   tailordbTypeWrites,
   typeDeletion,
   typeEntry,
@@ -118,13 +120,8 @@ describe("migration flow: replaying a history that removes tables", () => {
     startAtCheckpoint(0);
     const planResult = createPlanResult(options);
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "Archive" } as any]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "Archive", before: archive } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableAdded(archive)]),
+      mkPendingMigration([tableRemoved(archive)], { number: 2, hasScript: false }),
     ]);
     return planResult;
   }
@@ -144,22 +141,15 @@ describe("migration flow: replaying a history that removes tables", () => {
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         {
           kind: "field_modified",
-          typeName: "C",
           tableName: "C",
           fieldName: "source",
           before: { type: "string", required: false },
           after: { type: "string", required: true },
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any,
+        },
       ]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: tableA } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(tableA)], { number: 2, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -187,11 +177,7 @@ describe("migration flow: replaying a history that removes tables", () => {
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: tableA } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(tableA)], { number: 2, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -222,15 +208,8 @@ describe("migration flow: replaying a history that removes tables", () => {
       local: [tableA, tableC],
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: tableA } as any],
-      ),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_added", tableName: "A", after: tableA } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(tableA)]),
+      mkPendingMigration([tableAdded(tableA)], { number: 2, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -285,21 +264,12 @@ describe("migration flow: replaying a history that removes tables", () => {
         {
           kind: "permission_modified",
           tableName: "A",
-          before: before.permissions,
-          after: after.permissions,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any,
+          before: { gqlPermission: before.permissions.gql },
+          after: { gqlPermission: after.permissions.gql },
+        },
       ]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: after } as any],
-        { number: 2, hasScript: false },
-      ),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_added", tableName: "A", after } as any],
-        { number: 3, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(after)], { number: 2, hasScript: false }),
+      mkPendingMigration([tableAdded(after)], { number: 3, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -326,16 +296,8 @@ describe("migration flow: replaying a history that removes tables", () => {
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "Draft", before: draft } as any],
-        { number: 2, hasScript: false },
-      ),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_added", tableName: "Draft" } as any],
-        { number: 3, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(draft)], { number: 2, hasScript: false }),
+      mkPendingMigration([tableAdded(draft)], { number: 3, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -366,23 +328,19 @@ describe("migration flow: replaying a history that removes tables", () => {
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([]),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_removed", tableName: "Draft", before: draft } as any], {
+      mkPendingMigration([tableRemoved(draft)], {
         number: 2,
         hasScript: false,
       }),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "Draft" } as any], {
+      mkPendingMigration([tableAdded(draft)], {
         number: 3,
         hasScript: false,
       }),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_removed", tableName: "Draft", before: draft } as any], {
+      mkPendingMigration([tableRemoved(draft)], {
         number: 4,
         hasScript: false,
       }),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "Draft" } as any], {
+      mkPendingMigration([tableAdded(draft)], {
         number: 5,
         hasScript: false,
       }),
@@ -409,18 +367,12 @@ describe("migration flow: replaying a history that removes tables", () => {
       mkPendingMigration([
         {
           kind: "field_added",
-          typeName: "A",
           tableName: "A",
           fieldName: "source",
           after: { type: "string", required: true },
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any,
+        },
       ]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: after } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(after)], { number: 2, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -446,18 +398,9 @@ describe("migration flow: replaying a history that removes tables", () => {
     });
     startAtCheckpoint(0);
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: tableA } as any],
-        { number: 1, hasScript: false },
-      ),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "A" } as any], { number: 2 }),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: tableA } as any],
-        { number: 3, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(tableA)], { number: 1, hasScript: false }),
+      mkPendingMigration([tableAdded(tableA)], { number: 2 }),
+      mkPendingMigration([tableRemoved(tableA)], { number: 3, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient({
       listTailorDBTypes: { tailordbTypes: [{ name: "A" }] },
@@ -569,8 +512,7 @@ describe("migration flow: replaying a history that removes tables", () => {
           previousTableName: "Old",
           before: oldTable,
           after: midTable,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any,
+        },
       ]),
       mkPendingMigration(
         [
@@ -580,8 +522,7 @@ describe("migration flow: replaying a history that removes tables", () => {
             previousTableName: "Mid",
             before: midTable,
             after: newTable,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any,
+          },
         ],
         { number: 2 },
       ),
@@ -614,18 +555,9 @@ describe("migration flow: replaying a history that removes tables", () => {
       local: [audit],
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "Draft", before: draft } as any],
-        { hasScript: false },
-      ),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "Draft" } as any], { number: 2 }),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "Draft", before: draft } as any],
-        { number: 3, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(draft)], { hasScript: false }),
+      mkPendingMigration([tableAdded(draft)], { number: 2 }),
+      mkPendingMigration([tableRemoved(draft)], { number: 3, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -660,8 +592,7 @@ describe("migration flow: replaying a history that removes tables", () => {
     startAtCheckpoint(0);
     const planResult = createPlanResult({ local: [item] });
     planResult.context.pendingMigrations = checkpoint.mockPending([
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mkPendingMigration([{ kind: "table_added", tableName: "Archive" } as any], {
+      mkPendingMigration([tableAdded(archive)], {
         hasScript: false,
       }),
     ]);
@@ -697,18 +628,12 @@ describe("migration flow: replaying a history that removes tables", () => {
       mkPendingMigration([
         {
           kind: "field_added",
-          typeName: "A",
           tableName: "A",
           fieldName: "source",
           after: { type: "string", required: true },
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any,
+        },
       ]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: after } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(after)], { number: 2, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient({
       listTailorDBTypes: { tailordbTypes: [{ name: "A" }] },
@@ -744,8 +669,7 @@ describe("migration flow: replaying a history that removes tables", () => {
             previousTableName: "Old",
             before: oldTable,
             after: newTable,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any,
+          },
         ],
         { number: 2 },
       ),
@@ -777,16 +701,8 @@ describe("migration flow: replaying a history that removes tables", () => {
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "Draft", before: draft } as any],
-        { number: 2, hasScript: false },
-      ),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_added", tableName: "Draft" } as any],
-        { number: 3, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(draft)], { number: 2, hasScript: false }),
+      mkPendingMigration([tableAdded(draft)], { number: 3, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -814,11 +730,7 @@ describe("migration flow: replaying a history that removes tables", () => {
     });
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "Draft", before: draft } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(draft)], { number: 2, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient();
 
@@ -851,11 +763,7 @@ describe("migration flow: replaying a history that removes tables", () => {
     startAtCheckpoint(0);
     planResult.context.pendingMigrations = checkpoint.mockPending([
       mkPendingMigration([]),
-      mkPendingMigration(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        [{ kind: "table_removed", tableName: "A", before: tableA } as any],
-        { number: 2, hasScript: false },
-      ),
+      mkPendingMigration([tableRemoved(tableA)], { number: 2, hasScript: false }),
     ]);
     const client = checkpoint.createMockClient({
       listTailorDBTypes: { tailordbTypes: [{ name: "A" }] },

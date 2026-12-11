@@ -401,15 +401,22 @@ describe("planIdP", () => {
       clients: defaultIdpClients,
     });
 
-    const context = createContext(client);
-    // oxlint-disable-next-line no-explicit-any
-    (context.application as any).idpServices[0].permission = {
-      create: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
-      read: [{ conditions: [], permit: true }],
-      update: [{ conditions: [], permit: true }],
-      delete: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
-      sendPasswordResetEmail: [{ conditions: [], permit: true }],
-      unenrollMfa: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+    const context = {
+      ...createContext(client),
+      application: createMockApplication({
+        idpServices: [
+          {
+            permission: {
+              create: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+              read: [{ conditions: [], permit: true }],
+              update: [{ conditions: [], permit: true }],
+              delete: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+              sendPasswordResetEmail: [{ conditions: [], permit: true }],
+              unenrollMfa: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+            },
+          },
+        ],
+      }),
     };
 
     const result = await planIdP(context);
@@ -436,15 +443,22 @@ describe("planIdP", () => {
       clients: defaultIdpClients,
     });
 
-    const context = createContext(client);
-    // oxlint-disable-next-line no-explicit-any
-    (context.application as any).idpServices[0].permission = {
-      create: [{ conditions: [], permit: true }],
-      read: [],
-      update: [],
-      delete: [],
-      sendPasswordResetEmail: [],
-      unenrollMfa: [],
+    const context = {
+      ...createContext(client),
+      application: createMockApplication({
+        idpServices: [
+          {
+            permission: {
+              create: [{ conditions: [], permit: true }],
+              read: [],
+              update: [],
+              delete: [],
+              sendPasswordResetEmail: [],
+              unenrollMfa: [],
+            },
+          },
+        ],
+      }),
     };
 
     const result = await planIdP(context);
@@ -483,9 +497,10 @@ describe("planIdP", () => {
         services: [createMatchingRemoteService({ permission: remote })],
         clients: defaultIdpClients,
       });
-      const context = createContext(client);
-      // oxlint-disable-next-line no-explicit-any
-      (context.application as any).idpServices[0].permission = local;
+      const context = {
+        ...createContext(client),
+        application: createMockApplication({ idpServices: [{ permission: local }] }),
+      };
 
       const result = await planIdP(context);
 

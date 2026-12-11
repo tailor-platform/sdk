@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, test } from "vitest";
+import { assertType, describe, test } from "vitest";
 import { createExecutor } from "#/configure/services/executor/index";
 import { scheduleTrigger } from "#/configure/services/executor/trigger/schedule";
 import { type GetExecutorTypedOptions } from "./get";
@@ -15,13 +14,11 @@ const myExecutor = createExecutor({
 
 describe("getExecutor API types", () => {
   test("accepts typed options with executor definition", () => {
-    const acceptsOptions = (_options: GetExecutorTypedOptions<typeof myExecutor>): void => {};
-
-    acceptsOptions({
+    assertType<GetExecutorTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
     });
 
-    acceptsOptions({
+    assertType<GetExecutorTypedOptions<typeof myExecutor>>({
       executor: myExecutor,
       workspaceId: "ws-1",
       profile: "dev",
@@ -29,21 +26,17 @@ describe("getExecutor API types", () => {
   });
 
   test("works with default generic when GetExecutorTypedOptions generic is omitted", () => {
-    const acceptsDefaultOptions = (_options: GetExecutorTypedOptions): void => {};
-
-    acceptsDefaultOptions({
+    assertType<GetExecutorTypedOptions>({
       executor: myExecutor,
     });
 
-    acceptsDefaultOptions({
+    assertType<GetExecutorTypedOptions>({
       executor: { name: "any-executor" },
     });
   });
 
   test("rejects legacy options shape in typed overload", () => {
-    const acceptsTypedOptions = (_options: GetExecutorTypedOptions): void => {};
-
-    acceptsTypedOptions({
+    assertType<GetExecutorTypedOptions>({
       // @ts-expect-error - typed overload requires executor, not name
       name: "legacy-executor",
     });

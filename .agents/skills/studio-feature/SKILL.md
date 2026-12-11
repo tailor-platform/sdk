@@ -105,7 +105,7 @@ This is what `tailor studio` runs, using the workspace builds. The plugins impor
 `@tailor-platform/sdk`, so build the whole workspace once on a fresh checkout; after that, rebuild
 only the packages you change (`pnpm --filter <package> run build`). `packages/shared` has no build of
 its own: its theme is bundled into every Studio package, so after changing it run `pnpm build` again. Open
-`http://127.0.0.1:7777/<tab-id>`.
+`<tab-id>` under the URL Studio prints: when 7777 is taken, it warns and listens on the next free port.
 
 Studio imports each plugin's UI handler once at startup, and pages that inline their HTML, CSS or
 the theme (`studioThemeCss`) are built into that handler. Restart Studio after rebuilding a

@@ -298,23 +298,47 @@ function managedResourceName(resource: ManagedResource, item: ManagedResourceIte
   return resource.nameOf ? resource.nameOf(item) : (item as HasName).name;
 }
 
+function importantResourceDeletion(
+  resourceType: ManagedResourceType,
+  item: ManagedResourceItem,
+  action: ImportantResourceDeletion["action"],
+  resourceLabel: string,
+): ImportantResourceDeletion {
+  const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
+  const parentName = resource.namespace?.of(item);
+  return {
+    resourceType,
+    resourceLabel,
+    resourceName: managedResourceName(resource, item),
+    action,
+    ...(resource.namespace &&
+      parentName !== undefined && {
+        parent: { resourceType: resource.namespace.owner, resourceName: parentName },
+      }),
+  };
+}
+
 function deletesNeedingConfirmation(
   results: PlanResults,
   resourceType: ManagedResourceType,
 ): ImportantResourceDeletion[] {
   const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
-  return resource.changeSetOf(results).deletes.map((item) => {
-    const parentName = resource.namespace?.of(item);
-    return {
-      resourceType,
-      resourceLabel: MANAGED_RESOURCE_LABELS[resourceType],
-      resourceName: managedResourceName(resource, item),
-      ...(resource.namespace &&
-        parentName !== undefined && {
-          parent: { resourceType: resource.namespace.owner, resourceName: parentName },
-        }),
-    };
-  });
+  const label = MANAGED_RESOURCE_LABELS[resourceType];
+  return resource
+    .changeSetOf(results)
+    .deletes.map((item) => importantResourceDeletion(resourceType, item, "delete", label));
+}
+
+function replacementsNeedingConfirmation(
+  results: PlanResults,
+  resourceType: ManagedResourceType,
+  note: string,
+): ImportantResourceDeletion[] {
+  const resource: ManagedResource = MANAGED_RESOURCES[resourceType];
+  const label = `${MANAGED_RESOURCE_LABELS[resourceType]} (${note})`;
+  return resource
+    .changeSetOf(results)
+    .replaces.map((item) => importantResourceDeletion(resourceType, item, "replace", label));
 }
 
 export function collectImportantResourceDeletions(
@@ -331,17 +355,13 @@ export function collectImportantResourceDeletions(
     ...deletesNeedingConfirmation(results, "staticwebsite"),
     ...deletesNeedingConfirmation(results, "aigateway"),
     ...deletesNeedingConfirmation(results, "auth.oauth2_client"),
-    ...results.auth.changeSet.oauth2Client.replaces.map((replace) => ({
-      resourceType: "auth.oauth2_client" as const,
-      resourceLabel: `${MANAGED_RESOURCE_LABELS["auth.oauth2_client"]} (client type change)`,
-      resourceName: replace.name,
-    })),
+    ...replacementsNeedingConfirmation(results, "auth.oauth2_client", "client type change"),
     ...deletesNeedingConfirmation(results, "tailordb.replication"),
-    ...results.tailorDBReplication.changeSet.replication.replaces.map((replace) => ({
-      resourceType: "tailordb.replication" as const,
-      resourceLabel: `${MANAGED_RESOURCE_LABELS["tailordb.replication"]} (replaced, which rewrites all its tables)`,
-      resourceName: replace.name,
-    })),
+    ...replacementsNeedingConfirmation(
+      results,
+      "tailordb.replication",
+      "replaced, which rewrites all its tables",
+    ),
     ...deletesNeedingConfirmation(results, "auth.connection"),
     ...deletesNeedingConfirmation(results, "secret.vault"),
     ...deletesNeedingConfirmation(results, "secret.secret"),

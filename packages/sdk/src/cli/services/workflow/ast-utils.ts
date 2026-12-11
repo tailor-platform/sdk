@@ -4,7 +4,6 @@ import { assertDefined } from "#/utils/assert";
 import type {
   Expression,
   CallExpression,
-  StaticMemberExpression,
   ObjectPropertyKind,
   ObjectProperty,
   ArrowFunctionExpression,
@@ -81,8 +80,6 @@ export function getImportSource(node: Expression | null | undefined): string | n
     if (callExpr.callee.type === "Identifier" && callExpr.callee.name === "require") {
       const arg = callExpr.arguments[0];
       if (
-        // callee may be a ComputedMemberExpression at runtime
-        // oxlint-disable-next-line typescript/no-unnecessary-condition
         arg &&
         "type" in arg &&
         arg.type === "Literal" &&
@@ -114,23 +111,17 @@ export function getStartCallInfo(node: ASTNode | null | undefined): StartCallInf
 
   const callExpr = node as unknown as CallExpression;
   const callee = callExpr.callee;
-  if (callee.type !== "MemberExpression") {
-    return null;
-  }
-
-  const memberExpr = callee as unknown as StaticMemberExpression;
   if (
-    // callee may be a ComputedMemberExpression at runtime
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    memberExpr.computed ||
-    memberExpr.property.name !== "start" ||
-    memberExpr.object.type !== "Identifier"
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property.name !== "start" ||
+    callee.object.type !== "Identifier"
   ) {
     return null;
   }
 
   return {
-    identifierName: memberExpr.object.name,
+    identifierName: callee.object.name,
     callRange: { start: callExpr.start, end: callExpr.end },
     argsRange: argumentRange(callExpr.arguments[0]),
     optionsRange: argumentRange(callExpr.arguments[1]),

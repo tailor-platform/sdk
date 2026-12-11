@@ -95,6 +95,11 @@ const READ_OR_LOCAL_COMMAND_PATHS = new Set([
   "profile/update.ts",
   // Runs under a machine user whose own permissions gate any application-data effects.
   "query.ts",
+  // Sandbox (read-only)
+  "sandbox/executions.ts",
+  "sandbox/get.ts",
+  "sandbox/index.ts",
+  "sandbox/list.ts",
   // Secret (read-only)
   "secret/index.ts",
   "secret/list.ts",

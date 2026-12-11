@@ -22,20 +22,18 @@ const stateScope = {
   configPath,
 };
 
-vi.mock("./secrets-state", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const actual = await importOriginal<typeof import("./secrets-state")>();
+vi.mock(import("./secrets-state"), async (importOriginal) => {
+  const actual = await importOriginal();
   return {
     ...actual,
     loadSecretsState: (...args: unknown[]) => mockLoadSecretsState(...args),
     saveSecretsState: (...args: unknown[]) => mockSaveSecretsState(...args),
-    withSecretsStateLock: (_scope: unknown, fn: () => Promise<unknown>) => fn(),
+    withSecretsStateLock: (_scope, fn) => fn(),
   };
 });
 
-vi.mock("#/cli/platform/client", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const actual = await importOriginal<typeof import("#/cli/platform/client")>();
+vi.mock(import("#/cli/platform/client"), async (importOriginal) => {
+  const actual = await importOriginal();
   return {
     ...actual,
     fetchAll: async <T>(fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>) => {
