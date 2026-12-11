@@ -62,7 +62,7 @@
     "@types/node": "26.6.11",
     "eslint-plugin-zod": "5.4.0",
     "knip": "6.53.0",
-    "lefthook": "2.3.1",
+    "lefthook": "2.3.2",
     "madge": "8.0.0",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
