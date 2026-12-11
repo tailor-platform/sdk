@@ -248,7 +248,7 @@
   },
   "devDependencies": {
     "@ark/attest": "0.59.6",
-    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite": "0.6.2",
     "@informalsystems/quint": "0.35.0",
     "@tailor-platform/shared": "workspace:^",
     "@tailor-platform/tailor-proto": "workspace:^",

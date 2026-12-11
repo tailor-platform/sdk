@@ -35,7 +35,7 @@
     "@bufbuild/protobuf": "2.17.0",
     "@connectrpc/connect": "2.3.0",
     "@connectrpc/connect-node": "2.3.0",
-    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite": "0.6.2",
     "@tailor-platform/sdk-plugin-architecture": "workspace:^",
     "@tailor-platform/sdk-plugin-seed": "workspace:^",
     "@tailor-platform/sdk-plugin-tailordb-erd": "workspace:^",

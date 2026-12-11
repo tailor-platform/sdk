@@ -227,7 +227,7 @@ snapshots:
 				"@bufbuild/protobuf": "2.17.0",
 				"@connectrpc/connect": "2.3.0",
 				"@connectrpc/connect-node": "2.3.0",
-				"@electric-sql/pglite": "0.6.1",
+				"@electric-sql/pglite": "0.6.2",
 				"@tailor-platform/sdk-plugin-architecture": "workspace:^",
 				"@tailor-platform/sdk-plugin-seed": "workspace:^",
 				"@tailor-platform/sdk-plugin-tailordb-erd": "workspace:^",
@@ -482,7 +482,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@ark/attest": "0.59.6",
-				"@electric-sql/pglite": "0.6.1",
+				"@electric-sql/pglite": "0.6.2",
 				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
@@ -1387,8 +1387,8 @@ snapshots:
 			"engines": {"node": ">=14.17.0"},
 		},
 
-		"@electric-sql/pglite@0.6.1": {
-			"integrity": "sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==",
+		"@electric-sql/pglite@0.6.2": {
+			"integrity": "sha512-YsK+TkngVxQ203VMfHSJYiIYMkHsLVVSRvzxead0DC9EiMePMNUZ701kloy1iPdsUtLXo+UPorguqfC5UKTn2Q==",
 		},
 
 		"@emnapi/core@2.0.0-beta.3": {
