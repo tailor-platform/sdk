@@ -37,7 +37,6 @@ import {
   emptyPlanResults,
   plannedChangeSets,
   plannedDeleteLists,
-  plannedDeployment,
   PLANNED_ITEM,
 } from "./test-helpers/plan-results";
 import {
@@ -54,6 +53,25 @@ type PlanResults = Parameters<typeof summarizePlanResults>[0];
 
 function entry(action: GroupedDisplayEntry["action"], name: string): GroupedDisplayEntry {
   return { action, symbol: "+", name, labels: [] };
+}
+
+function plannedDeployment(
+  name: string,
+  results: PlanResults,
+  owner: DeployOwner = { kind: "application", name, id: undefined },
+): PlannedDeployment {
+  return {
+    source: {
+      kind: "config",
+      config: { name, path: `/${name}/tailor.config.ts` },
+      application: { name },
+    },
+    application: {},
+    envOverrides: { resolver: {}, auth: {} },
+    applications: [{ name, subgraphs: [], authNamespace: undefined, settings: {} }],
+    owner,
+    ...results,
+  } as unknown as PlannedDeployment;
 }
 
 const legacyStaticWebsite = (action: "update" | "delete") => ({

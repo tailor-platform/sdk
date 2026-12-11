@@ -9,10 +9,8 @@ import { REFERENCE_MARKER } from "../../scripts/check-error-codes";
 import { commonArgs } from "./args/args";
 import { type CLIEnvVarEntry, cliEnvVars } from "./args/env-vars";
 import { FALSY_VALUES, TRUTHY_VALUES } from "./args/parse-boolean";
-import { printDeployResult } from "./deploy/deploy";
-import { collectPendingConfirmations } from "./deploy/pending-confirmations";
-import { printDeploymentPlans } from "./deploy/plan-report";
-import { emptyPlanResults, plannedDeployment } from "./deploy/test-helpers/plan-results";
+import { deployCommand } from "./commands/deploy/index";
+import { emptyPlanResults } from "./deploy/test-helpers/plan-results";
 import {
   cliErrorCodes,
   type CLIErrorCodeEntry,
@@ -20,9 +18,14 @@ import {
   type RemovedCLIErrorCodeEntry,
 } from "./errors/codes";
 import { mainCommand } from "./main";
-import { captureStdout } from "./test-helpers/capture-output";
+import { captureStdoutStream } from "./test-helpers/capture-output";
 import { extractFrontmatter } from "./test-helpers/frontmatter";
 import { jsonMode } from "./test-helpers/json-mode";
+import { mockOperatorClient } from "./test-helpers/operator-client";
+import { runCliCommand } from "./test-helpers/run-cli-command";
+import { silenceLogger } from "./test-helpers/silence-logger";
+import type { PlanResults } from "./deploy/apply-phases";
+import type { BuiltDeploymentTarget } from "./deploy/deployment-target";
 
 async function mdFormatter(content: string): Promise<string> {
   const result = await format("file.md", content);
@@ -69,6 +72,108 @@ vi.mock("@politty/zod", async () => {
   const actual = await vi.importActual("@politty/zod");
   return { ...actual, runMain: vi.fn() };
 });
+
+const deployRun = vi.hoisted(() => ({
+  target: undefined as unknown as BuiltDeploymentTarget,
+  plan: undefined as unknown as PlanResults,
+}));
+
+const EXAMPLE_WORKSPACE_ID = "550e8400-e29b-41d4-a716-446655440000";
+
+const platform = mockOperatorClient({
+  getApplication: {
+    application: { url: "https://my-app.example.com", domain: "my-app.example.com" },
+  },
+  getStaticWebsite: { staticwebsite: { url: "https://legacy-site.example.com" } },
+  getMetadata: { metadata: { labels: {} } },
+  setMetadata: {},
+  listWorkflows: { workflows: [], nextPageToken: "" },
+  listWorkflowJobFunctions: { jobFunctions: [], nextPageToken: "" },
+  listFunctionRegistries: { functions: [], nextPageToken: "" },
+});
+
+vi.mock(import("./telemetry/index"), async (original) => ({
+  ...(await original()),
+  initTelemetry: async () => {},
+}));
+
+vi.mock(import("./deploy/deployment-target"), async (original) => ({
+  ...(await original()),
+  loadDeployConfigs: async () => [
+    { kind: "config", config: deployRun.target.config as never, plugins: [] },
+  ],
+  buildDeploymentTargets: async () => [deployRun.target],
+}));
+vi.mock(import("./deploy/workspace"), async (original) => ({
+  ...(await original()),
+  resolveDeployWorkspace: async () => ({ workspaceId: EXAMPLE_WORKSPACE_ID, client: platform }),
+}));
+vi.mock(import("./deploy/metadata-lookup"), async (original) => ({
+  ...(await original()),
+  createMetadataLookupClient: async () => platform,
+}));
+vi.mock(import("./deploy/apply-phases"), async (original) => ({
+  ...(await original()),
+  preflightAllTailorDB: async () => {},
+  applyPrerequisiteResources: async () => ({ droppedOnAppLabels: [] }),
+  applyRemainingResources: async () => ({
+    maintenance: [],
+    labelRejections: [],
+    droppedOnAppLabels: [],
+  }),
+}));
+vi.mock(import("./deploy/function-registry"), async (original) => ({
+  ...(await original()),
+  planFunctionRegistry: async () => deployRun.plan.functionRegistry,
+}));
+vi.mock(import("./deploy/tailordb"), async (original) => ({
+  ...(await original()),
+  planTailorDB: async () => deployRun.plan.tailorDB,
+}));
+vi.mock(import("./deploy/tailordb-replication"), async (original) => ({
+  ...(await original()),
+  planTailorDBReplication: async () => deployRun.plan.tailorDBReplication,
+}));
+vi.mock(import("./deploy/staticwebsite"), async (original) => ({
+  ...(await original()),
+  planStaticWebsite: async () => deployRun.plan.staticWebsite,
+}));
+vi.mock(import("./deploy/aigateway"), async (original) => ({
+  ...(await original()),
+  planAIGateway: async () => deployRun.plan.aiGateway,
+}));
+vi.mock(import("./deploy/idp"), async (original) => ({
+  ...(await original()),
+  planIdP: async () => deployRun.plan.idp,
+}));
+vi.mock(import("./deploy/auth"), async (original) => ({
+  ...(await original()),
+  planAuth: async () => deployRun.plan.auth,
+}));
+vi.mock(import("./deploy/resolver"), async (original) => ({
+  ...(await original()),
+  planPipeline: async () => deployRun.plan.pipeline,
+}));
+vi.mock(import("./deploy/application"), async (original) => ({
+  ...(await original()),
+  planApplication: async () => deployRun.plan.app,
+}));
+vi.mock(import("./deploy/executor"), async (original) => ({
+  ...(await original()),
+  planExecutor: async () => deployRun.plan.executor,
+}));
+vi.mock(import("./deploy/workflow"), async (original) => ({
+  ...(await original()),
+  planWorkflow: async () => deployRun.plan.workflow,
+}));
+vi.mock(import("./deploy/workflow-execution-policy"), async (original) => ({
+  ...(await original()),
+  planWorkflowJobFunctionExecutionPolicy: async () => deployRun.plan.workflowExecutionPolicy,
+}));
+vi.mock(import("./deploy/secret-manager"), async (original) => ({
+  ...(await original()),
+  planSecretManager: async () => deployRun.plan.secretManager,
+}));
 
 const templateFiles: [output: string, commands: string[]][] = [
   ["application", ["init", "generate", "deploy", "remove", "show", "open", "api"]],
@@ -147,23 +252,18 @@ describe("deploy JSON output examples", () => {
     new URL("../../docs/cli/application.template.md", import.meta.url),
   );
 
-  type PrintedJson<T> = { returned: T; example: string };
-
-  function printJson<T>(print: () => T): PrintedJson<T> {
-    using _json = jsonMode();
-    using stdout = captureStdout();
-    const returned = print();
-    return { returned, example: `\`\`\`json\n${stdout.output}\n\`\`\`` };
-  }
-
-  function plannedChanges() {
+  function plannedChanges(): PlanResults {
     const results = emptyPlanResults();
-    const table = (tailordbTypeName: string) => ({
-      name: tailordbTypeName,
-      request: { workspaceId: "ws_abc123", namespaceName: "tailordb", tailordbTypeName },
+    const namespace = { workspaceId: EXAMPLE_WORKSPACE_ID, namespaceName: "tailordb" };
+    const table = (name: string) => ({
+      name,
+      request: { ...namespace, tailordbType: { name } },
     });
     results.tailorDB.changeSet.type.creates.push(table("Order") as never);
-    results.tailorDB.changeSet.type.deletes.push(table("Invoice"));
+    results.tailorDB.changeSet.type.deletes.push({
+      name: "Invoice",
+      request: { ...namespace, tailordbTypeName: "Invoice" },
+    });
     results.tailorDB.changeSet.type.updates.push({
       ...table("Customer"),
       forcedBySdkVersion: true,
@@ -175,7 +275,11 @@ describe("deploy JSON output examples", () => {
       resourceName: "tailordb",
       currentOwner: "other-app",
     });
-    results.staticWebsite.changeSet.updates.push({ name: "legacy-site" } as never);
+    results.tailorDB.resourceOwners.add("other-app");
+    results.staticWebsite.changeSet.updates.push({
+      name: "legacy-site",
+      request: { workspaceId: EXAMPLE_WORKSPACE_ID, staticwebsite: { name: "legacy-site" } },
+    } as never);
     results.staticWebsite.unmanaged.push({
       resourceType: "staticwebsite",
       resourceLabel: "StaticWebsite",
@@ -185,43 +289,65 @@ describe("deploy JSON output examples", () => {
     return results;
   }
 
-  // Before "CLI Documentation", whose update copies this template into application.md.
-  test("show what deploy --dry-run --json and deploy --json print", async () => {
-    const dryRun = printJson(() =>
-      printDeploymentPlans(
-        collectPendingConfirmations({
-          deployments: [plannedDeployment("my-app", plannedChanges())],
-        }),
-        { dryRun: true },
-      ),
-    );
-    const apply = printJson(() =>
-      printDeployResult({
-        summary: dryRun.returned,
-        status: "applied",
-        workspaceId: "ws_abc123",
-        applications: [
-          {
-            name: "my-app",
-            configPath: "/path/to/my-app/tailor.config.ts",
-            url: "https://my-app.example.com",
-            domain: "my-app.example.com",
-            aiGateways: [],
-            staticWebsites: {},
-          },
-        ],
-      }),
-    );
+  function configWithLegacySite(): BuiltDeploymentTarget {
+    const id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    const config = { id, name: "my-app", path: "/path/to/my-app/tailor.config.ts" };
+    const application = {
+      name: "my-app",
+      id,
+      config: {},
+      subgraphs: [],
+      tailorDBServices: [],
+      externalTailorDBNamespaces: [],
+      resolverServices: [],
+      idpServices: [],
+      authServices: [],
+      staticWebsiteServices: [{ name: "legacy-site" }],
+      aiGatewayServices: [],
+      dbReplicationDestinations: [],
+      dbReplications: [],
+      secrets: [],
+      env: {},
+    };
+    return {
+      source: { kind: "config", config, application },
+      config,
+      application,
+      envOverrides: { resolver: {}, auth: {} },
+      owner: { kind: "application", name: "my-app", id },
+      applications: [{ name: "my-app", subgraphs: [], authNamespace: undefined, settings: {} }],
+      plugins: [],
+      bundledScripts: {
+        resolvers: new Map(),
+        executors: new Map(),
+        workflowJobs: new Map(),
+        authHooks: new Map(),
+      },
+    } as unknown as BuiltDeploymentTarget;
+  }
 
+  async function deployStdout(argv: string[]): Promise<string> {
+    deployRun.target = configWithLegacySite();
+    deployRun.plan = plannedChanges();
+    using _json = jsonMode(false);
+    using _logger = silenceLogger("info", "warn", "success", "log");
+    using stdout = captureStdoutStream();
+    const result = await runCliCommand(deployCommand, argv);
+    expect(result).toMatchObject({ success: true });
+    return `\`\`\`json\n${stdout.output.trimEnd()}\n\`\`\``;
+  }
+
+  // Before "CLI Documentation", whose update copies this template into application.md.
+  test("show what deploy --dry-run --json and deploy --json --yes print", async () => {
     await expectGeneratedBlock({
       path: templatePath,
       name: "deploy-dry-run-json",
-      content: dryRun.example,
+      content: await deployStdout(["--dry-run", "--json"]),
     });
     await expectGeneratedBlock({
       path: templatePath,
       name: "deploy-apply-json",
-      content: apply.example,
+      content: await deployStdout(["--json", "--yes"]),
     });
   });
 });
