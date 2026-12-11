@@ -125,6 +125,29 @@ export function createAuthService(
         return definingNamespace;
       };
 
+      const tenantIdFieldIssues: FlatIssue[] = [];
+      if (config.userProfile) {
+        if (config.tenantProvider && !config.userProfile.tenantIdField) {
+          tenantIdFieldIssues.push({
+            path: [...configKeyPath, "userProfile", "tenantIdField"],
+            message: "tenantProvider is set, but userProfile.tenantIdField is missing",
+          });
+        }
+        if (config.userProfile.tenantIdField && config.userProfile.attributes?.tenantId) {
+          tenantIdFieldIssues.push({
+            path: [...configKeyPath, "userProfile", "attributes", "tenantId"],
+            message:
+              "attributes.tenantId is reserved for userProfile.tenantIdField; remove it from attributes",
+          });
+        }
+      }
+      if (tenantIdFieldIssues.length > 0) {
+        throw invalidConfig(
+          tenantIdFieldIssues,
+          "Set `userProfile.tenantIdField` to the user table field that holds the tenant ID, and leave `tenantId` out of `userProfile.attributes`.",
+        );
+      }
+
       const resolvedUserProfile = config.userProfile && {
         ...config.userProfile,
         namespace: resolveUserProfileNamespace(config.userProfile),

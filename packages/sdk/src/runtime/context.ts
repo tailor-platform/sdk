@@ -73,6 +73,7 @@ function getInvoker(): Invoker | null {
     type: raw.type,
     workspaceId: raw.workspaceId,
     attributes: raw.attributeMap as Invoker["attributes"],
+    // oxlint-disable-next-line typescript/no-deprecated -- Fills the deprecated attributeList until it is removed.
     attributeList: raw.attributes,
   };
 }

@@ -2559,6 +2559,47 @@ export const allCodemods: CodemodPackage[] = [
       "  since `migration.machineUser` takes only a name.",
     ].join("\n"),
   },
+  {
+    id: "v3/attribute-list-to-attributes",
+    name: "attributeList → attributes",
+    description: [
+      "In v3, `attributeList` is removed from `userProfile`, from machine users, and from the runtime principal.",
+      "Put what you read from a signed-in user's `attributeList` into `attributes` instead: list a field of the user table in `userProfile.attributes`, and read it from the runtime principal's `attributes` by name.",
+      "The tenant ID a user signed in to is `attributes.tenantId`, which `userProfile.tenantIdField` fills; `tenantProvider` requires it.",
+      "A machine user's `attributeList` has no `attributes` counterpart that keeps its order, so give each value a name in the machine user's `attributes` and read it by that name.",
+      "No transform rewrites this: which name each position gets is yours to choose, so the codemod only flags the places that use `attributeList`.",
+    ].join(" "),
+    since: "0.8.0",
+    until: "3.0.0",
+    suspiciousPatterns: ["attributeList"],
+    examples: [
+      {
+        caption: "A signed-in user's tenant ID, read by position:",
+        before: "const tenantId = context.caller?.attributeList.at(-1);",
+        after: "const tenantId = context.caller?.attributes.tenantId;",
+      },
+      {
+        caption: "Declare the field that holds it in `userProfile`:",
+        before:
+          '  userProfile: { type: user, usernameField: "email", attributeList: ["teamIds"] },',
+        after: '  userProfile: { type: user, usernameField: "email", tenantIdField: "tenantId" },',
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, `attributeList` is removed from `userProfile`, from machine users, and",
+      "from the runtime principal. The codemod only flagged where it is used.",
+      "",
+      "- `userProfile.attributeList`: it never held a signed-in user's scalar UUID fields, and",
+      "  array fields came back in no fixed order. List the user-table fields you need in",
+      "  `userProfile.attributes` and read them by name from `attributes`.",
+      "- The tenant ID: set `userProfile.tenantIdField` to the user-table field that holds it",
+      "  (required when `tenantProvider` is set) and read `attributes.tenantId`.",
+      "- A machine user's `attributeList`: name each UUID in the machine user's `attributes` and",
+      "  read it by that name.",
+      "- Code that reads the runtime principal's `attributeList` by position or with `includes`:",
+      "  switch it to the named attribute it stands for.",
+    ].join("\n"),
+  },
 ];
 
 /**

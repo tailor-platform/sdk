@@ -23,6 +23,7 @@ describe("showUserInfo resolver", () => {
       type: "machine_user" as const,
       workspaceId: "ws-456",
       attributes: { role: "admin" },
+      // oxlint-disable-next-line typescript/no-deprecated -- TailorPrincipal still requires attributeList until v3.
       attributeList: [],
     } satisfies TailorPrincipal;
     const result = await resolver.body({

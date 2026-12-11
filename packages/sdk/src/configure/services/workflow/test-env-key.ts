@@ -80,6 +80,7 @@ function readRuntimeInvoker(): TailorPrincipal | null {
     type: raw.type,
     workspaceId: raw.workspaceId,
     attributes: raw.attributeMap ?? (Array.isArray(raw.attributes) ? {} : (raw.attributes ?? {})),
+    // oxlint-disable-next-line typescript/no-deprecated -- Fills the deprecated attributeList until it is removed.
     attributeList: raw.attributeList ?? (Array.isArray(raw.attributes) ? raw.attributes : []),
   };
 }
