@@ -18,9 +18,16 @@ import {
 } from "./auth";
 import { idpClientVaultName } from "./idp";
 import { isWorkspaceManaged, sdkNameLabelKey } from "./label";
+import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import {
+  managedChangeSet,
+  managedResourceRef,
+  type InUseCheckedResourceType,
+  type ManagedChangeSetOf,
+  type ManagedResourceRef,
+} from "./managed-resources";
 import { isRecreated } from "./tailordb/plan";
-import type { PlannedDeployment } from "./apply-phases";
-import type { ManagedResourceType } from "./managed-resource-type";
+import type { PlannedDeployment, PlanResults } from "./apply-phases";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   AuthIDPConfigSchema,
@@ -34,37 +41,8 @@ import type { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/execu
 import type { PipelineResolverSchema } from "@tailor-platform/tailor-proto/pipeline_resource_pb";
 import type { SecretValueSchema } from "@tailor-platform/tailor-proto/secret_manager_resource_pb";
 
-type ResourceDeletePlan = Pick<
-  PlannedDeployment,
-  | "owner"
-  | "application"
-  | "applications"
-  | "app"
-  | "auth"
-  | "tailorDB"
-  | "pipeline"
-  | "idp"
-  | "executor"
-  | "aiGateway"
-  | "workflow"
-  | "secretManager"
->;
-
-type CheckedResourceType = Extract<
-  ManagedResourceType,
-  | "auth.service"
-  | "tailordb.service"
-  | "pipeline.service"
-  | "idp.service"
-  | "idp.client"
-  | "auth.idp_config"
-  | "auth.machine_user"
-  | "tailordb.type"
-  | "pipeline.resolver"
-  | "workflow"
-  | "application"
-  | "secret.secret"
->;
+type ResourceDeletePlan = PlanResults &
+  Pick<PlannedDeployment, "owner" | "application" | "applications">;
 
 type ResourceKey<T extends string> = {
   resourceType: T;
@@ -72,82 +50,61 @@ type ResourceKey<T extends string> = {
   name: string;
 };
 
-type ResourceRef = ResourceKey<CheckedResourceType>;
+type ResourceRef = ResourceKey<InUseCheckedResourceType>;
 
 type CheckedResource = {
   label: (ref: ResourceRef) => string;
-  deletesOf: (plan: ResourceDeletePlan) => ReadonlyArray<Omit<ResourceRef, "resourceType">>;
+  /** The deleted items as references name them, when that differs from `managedResourceRef`. */
+  deletedRefs?: (plan: ResourceDeletePlan) => ManagedResourceRef[];
 };
+
+function typeLabel(ref: ResourceRef): string {
+  return `${MANAGED_RESOURCE_LABELS[ref.resourceType]} "${ref.name}"`;
+}
 
 function idpConfigLabel(ref: ResourceKey<string>): string {
   return `IdP config "${ref.name}" of Auth service "${ref.namespace}"`;
 }
 
-const CHECKED_RESOURCES: Record<CheckedResourceType, CheckedResource> = {
-  "auth.service": {
-    label: ({ name }) => `Auth service "${name}"`,
-    deletesOf: (plan) => plan.auth.changeSet.service.deletes,
-  },
-  "tailordb.service": {
-    label: ({ name }) => `TailorDB namespace "${name}"`,
-    deletesOf: (plan) => plan.tailorDB.changeSet.service.deletes,
-  },
-  "pipeline.service": {
-    label: ({ name }) => `Resolver namespace "${name}"`,
-    deletesOf: (plan) => plan.pipeline.changeSet.service.deletes,
-  },
-  "idp.service": {
-    label: ({ name }) => `IdP service "${name}"`,
-    deletesOf: (plan) => plan.idp.changeSet.service.deletes,
-  },
+function plannedDeleteRefs(
+  plan: ResourceDeletePlan,
+  resourceType: ManagedResourceType,
+): ManagedResourceRef[] {
+  return managedChangeSet(plan, resourceType).deletes.map((item) =>
+    managedResourceRef(resourceType, item),
+  );
+}
+
+const CHECKED_RESOURCES: Record<InUseCheckedResourceType, CheckedResource> = {
+  "auth.service": { label: typeLabel },
+  "tailordb.service": { label: typeLabel },
+  "pipeline.service": { label: typeLabel },
+  "idp.service": { label: typeLabel },
   "idp.client": {
     label: ({ namespace, name }) => `IdP client "${name}" of IdP service "${namespace}"`,
-    deletesOf: (plan) => plan.idp.changeSet.client.deletes.map(namespacedName),
   },
-  "auth.idp_config": {
-    label: idpConfigLabel,
-    deletesOf: (plan) => plan.auth.changeSet.idpConfig.deletes.map(namespacedName),
-  },
+  "auth.idp_config": { label: idpConfigLabel },
   "auth.machine_user": {
     label: ({ namespace, name }) => `Machine user "${name}" of Auth service "${namespace}"`,
-    deletesOf: (plan) =>
-      plan.auth.changeSet.machineUser.deletes.map(({ name, request }) => ({
-        namespace: request.authNamespace,
-        name,
-      })),
   },
   "tailordb.type": {
     label: ({ namespace, name }) => `TailorDB table "${name}" in namespace "${namespace}"`,
-    deletesOf: (plan) =>
-      plan.tailorDB.changeSet.type.deletes
-        .filter(
+    deletedRefs: (plan) =>
+      managedChangeSet(plan, "tailordb.type")
+        .deletes.filter(
           (del) => !isRecreated(plan.tailorDB.changeSet, del.request.namespaceName ?? "", del.name),
         )
-        .map(({ name, request }) => ({
-          namespace: request.namespaceName,
-          name,
-        })),
+        .map((del) => managedResourceRef("tailordb.type", del)),
   },
   "pipeline.resolver": {
     label: ({ namespace, name }) => `Resolver "${name}" in namespace "${namespace}"`,
-    deletesOf: (plan) =>
-      plan.pipeline.changeSet.resolver.deletes.map(({ name, request }) => ({
-        namespace: request.namespaceName,
-        name,
-      })),
   },
-  workflow: {
-    label: ({ name }) => `Workflow "${name}"`,
-    deletesOf: (plan) => plan.workflow.changeSet.deletes,
-  },
-  application: {
-    label: ({ name }) => `Application "${name}"`,
-    deletesOf: (plan) => plan.app.deletes,
-  },
+  workflow: { label: typeLabel },
+  application: { label: typeLabel },
   "secret.secret": {
     label: ({ namespace, name }) => `Secret "${name}" in vault "${namespace}"`,
-    deletesOf: (plan) =>
-      plan.secretManager.secretChangeSet.deletes.map(({ vaultName, secretName }) => ({
+    deletedRefs: (plan) =>
+      managedChangeSet(plan, "secret.secret").deletes.map(({ vaultName, secretName }) => ({
         namespace: vaultName,
         name: secretName,
       })),
@@ -241,7 +198,7 @@ function inUseSuggestion(
   ].join(" ");
 }
 
-const SUBGRAPH_RESOURCE_TYPES = new Map<Subgraph_ServiceType, CheckedResourceType>([
+const SUBGRAPH_RESOURCE_TYPES = new Map<Subgraph_ServiceType, InUseCheckedResourceType>([
   [Subgraph_ServiceType.TAILORDB, "tailordb.service"],
   [Subgraph_ServiceType.PIPELINE, "pipeline.service"],
   [Subgraph_ServiceType.IDP, "idp.service"],
@@ -368,22 +325,29 @@ function labelledUsers<T>(
   );
 }
 
-type NamespacedEntry = { name: string; request: { namespaceName?: string | undefined } };
+type WrittenItem<R extends ManagedResourceType> =
+  | ManagedChangeSetOf<R>["creates"][number]
+  | ManagedChangeSetOf<R>["updates"][number];
 
-function namespacedName(entry: NamespacedEntry): UserName {
-  return { namespace: entry.request.namespaceName, name: entry.name };
+function plannedUsers<R extends UserResourceType & ManagedResourceType, T>(
+  deployment: ResourceDeletePlan,
+  resourceType: R,
+  resourceOf: (entry: WrittenItem<R>) => T,
+): FinalUser<T>[] {
+  const { creates, updates } = managedChangeSet(deployment, resourceType);
+  const entries: ReadonlyArray<WrittenItem<R>> = [...creates, ...updates];
+  return entries.map((entry) => ({
+    ...managedResourceRef(resourceType, entry),
+    resource: resourceOf(entry),
+    ...deploymentUserOwner(deployment),
+  }));
 }
 
-function plannedUsers<E extends NamespacedEntry, T>(
-  owner: UserOwner,
-  entries: ReadonlyArray<E>,
-  resourceOf: (entry: E) => T,
-): FinalUser<T>[] {
-  return entries.map((entry) => ({
-    ...namespacedName(entry),
-    resource: resourceOf(entry),
-    ...owner,
-  }));
+function runDeleteRefs(
+  deployments: ReadonlyArray<ResourceDeletePlan>,
+  resourceType: ManagedResourceType,
+): ManagedResourceRef[] {
+  return deployments.flatMap((plan) => plannedDeleteRefs(plan, resourceType));
 }
 
 type NamedResource<T> = Pick<FinalUser<T>, "resource" | "name">;
@@ -555,19 +519,10 @@ type WorkspaceUsesParams = {
 async function resolverUses(params: WorkspaceUsesParams): Promise<ResourceUse[]> {
   const { deployments, client, workspaceId } = params;
   const planned = deployments.flatMap((deployment) =>
-    plannedUsers(
-      deploymentUserOwner(deployment),
-      [
-        ...deployment.pipeline.changeSet.resolver.creates,
-        ...deployment.pipeline.changeSet.resolver.updates,
-      ],
-      (entry) => entry.request.pipelineResolver ?? {},
-    ),
+    plannedUsers(deployment, "pipeline.resolver", (entry) => entry.request.pipelineResolver ?? {}),
   );
   const deletedNamespaces = new Set(
-    deployments.flatMap(({ pipeline }) =>
-      pipeline.changeSet.service.deletes.map(({ name }) => name),
-    ),
+    runDeleteRefs(deployments, "pipeline.service").map(({ name }) => name),
   );
   const runResolvers = deployments.flatMap((deployment) =>
     [...deployment.pipeline.existingResolvers].flatMap(([namespace, { existingResolverDetails }]) =>
@@ -601,7 +556,7 @@ async function resolverUses(params: WorkspaceUsesParams): Promise<ResourceUse[]>
   });
   const resolvers = finalUsers<MessageInitShape<typeof PipelineResolverSchema>>(
     planned,
-    deployments.flatMap(({ pipeline }) => pipeline.changeSet.resolver.deletes.map(namespacedName)),
+    runDeleteRefs(deployments, "pipeline.resolver"),
     [...runResolvers, ...others],
   );
   return usesOf(resolvers, "pipeline.resolver", (resolver) =>
@@ -611,7 +566,7 @@ async function resolverUses(params: WorkspaceUsesParams): Promise<ResourceUse[]>
 
 function remainingAuthServices(deployments: ReadonlyArray<ResourceDeletePlan>): NamespaceServices {
   const deletedServices = new Set(
-    deployments.flatMap(({ auth }) => auth.changeSet.service.deletes.map(({ name }) => name)),
+    runDeleteRefs(deployments, "auth.service").map(({ name }) => name),
   );
   return new Map(
     deployments
@@ -620,35 +575,24 @@ function remainingAuthServices(deployments: ReadonlyArray<ResourceDeletePlan>): 
   );
 }
 
-type AuthChangeSet = ResourceDeletePlan["auth"]["changeSet"];
+type AuthUserType = Extract<UserResourceType, `auth.${string}`>;
 
-type WriteChangeSet<C, U> = {
-  creates: ReadonlyArray<C>;
-  updates: ReadonlyArray<U>;
-  deletes: ReadonlyArray<NamespacedEntry>;
-};
-
-function finalAuthUsers<C extends NamespacedEntry, U extends NamespacedEntry, T>(
+function finalAuthUsers<R extends AuthUserType, T>(
   deployments: ReadonlyArray<ResourceDeletePlan>,
-  changeSetOf: (changeSet: AuthChangeSet) => WriteChangeSet<C, U>,
-  resourceOf: (entry: C | U) => T,
+  resourceType: R,
+  resourceOf: (entry: WrittenItem<R>) => T,
   recorded: ReadonlyArray<FinalUser<T>>,
 ): FinalUser<T>[] {
   return finalUsers(
-    deployments.flatMap((deployment) => {
-      const { creates, updates } = changeSetOf(deployment.auth.changeSet);
-      return plannedUsers(deploymentUserOwner(deployment), [...creates, ...updates], resourceOf);
-    }),
-    deployments.flatMap(({ auth }) => changeSetOf(auth.changeSet).deletes.map(namespacedName)),
+    deployments.flatMap((deployment) => plannedUsers(deployment, resourceType, resourceOf)),
+    runDeleteRefs(deployments, resourceType),
     recorded,
   );
 }
 
-type IdPConfigWrite =
-  | AuthChangeSet["idpConfig"]["creates"][number]
-  | AuthChangeSet["idpConfig"]["updates"][number];
-
-function plannedIdPConfig(entry: IdPConfigWrite): MessageInitShape<typeof AuthIDPConfigSchema> {
+function plannedIdPConfig(
+  entry: WrittenItem<"auth.idp_config">,
+): MessageInitShape<typeof AuthIDPConfigSchema> {
   const { idpConfig } = entry;
   if (idpConfig.kind !== "BuiltInIdP") return entry.request.idpConfig ?? {};
   // A built-in IdP's request gets its config only at apply time.
@@ -672,12 +616,7 @@ async function idpConfigUses(params: IdPConfigUsesParams): Promise<ResourceUse[]
     const idpConfigs = await listAuthIDPConfigsTolerant(client, workspaceId, namespace);
     return idpConfigs.map((resource) => ({ resource, name: resource.name }));
   });
-  const idpConfigs = finalAuthUsers(
-    deployments,
-    (changeSet) => changeSet.idpConfig,
-    plannedIdPConfig,
-    recorded,
-  );
+  const idpConfigs = finalAuthUsers(deployments, "auth.idp_config", plannedIdPConfig, recorded);
   return usesOf(idpConfigs, "auth.idp_config", (idpConfig) => {
     const config = idpConfig.config?.config;
     const clientSecret = config?.case === "oidc" ? config.value.clientSecretKey : undefined;
@@ -699,7 +638,7 @@ async function scimConfigUses(params: WorkspaceUsesParams): Promise<ResourceUse[
   });
   const scimConfigs = finalAuthUsers(
     deployments,
-    (changeSet) => changeSet.scim,
+    "auth.scim",
     (entry): MessageInitShape<typeof AuthSCIMConfigSchema> => entry.request.scimConfig ?? {},
     recorded,
   );
@@ -738,21 +677,21 @@ async function authTableUses(params: WorkspaceUsesParams): Promise<ResourceUse[]
   ]);
   const userProfiles = finalAuthUsers(
     deployments,
-    (changeSet) => changeSet.userProfileConfig,
+    "auth.user_profile_config",
     (entry): MessageInitShape<typeof UserProfileProviderConfigSchema> =>
       entry.request.userProfileProviderConfig ?? {},
     recordedUserProfiles,
   );
   const tenants = finalAuthUsers(
     deployments,
-    (changeSet) => changeSet.tenantConfig,
+    "auth.tenant_config",
     (entry): MessageInitShape<typeof TenantProviderConfigSchema> =>
       entry.request.tenantProviderConfig ?? {},
     recordedTenants,
   );
   const scimResources = finalAuthUsers(
     deployments,
-    (changeSet) => changeSet.scimResource,
+    "auth.scim_resource",
     (entry): MessageInitShape<typeof AuthSCIMResourceSchema> => entry.request.scimResource ?? {},
     recordedSCIMResources,
   );
@@ -826,11 +765,10 @@ export async function assertResourcesNotInUse(
 ): Promise<void> {
   const { deployments, command, client, workspaceId } = params;
   const deletedRefs = deployments.flatMap((plan) =>
-    Object.entries(CHECKED_RESOURCES).flatMap(([resourceType, { deletesOf }]) =>
-      deletesOf(plan).map((resource) => ({
-        ...resource,
-        resourceType: resourceType as CheckedResourceType,
-      })),
+    (Object.keys(CHECKED_RESOURCES) as InUseCheckedResourceType[]).flatMap((resourceType) =>
+      (
+        CHECKED_RESOURCES[resourceType].deletedRefs?.(plan) ?? plannedDeleteRefs(plan, resourceType)
+      ).map((ref): ResourceRef => ({ ...ref, resourceType })),
     ),
   );
   if (deletedRefs.length === 0) return;

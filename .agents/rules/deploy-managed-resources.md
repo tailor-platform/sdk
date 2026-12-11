@@ -13,14 +13,20 @@ consumer below; the guard named with it fails while one is missing.
   planners and `confirm.ts` cannot import `managed-resources.ts` without an import cycle.
 - `managed-resources.ts`'s `MANAGED_RESOURCES` — map the type to its change set, and an item in a
   service namespace to that namespace and its owner type. Read the namespace from the items' own
-  fields, so a renamed request field fails to compile. The cross-config delete filter reads this
-  table, skipping the types in `NOT_CLAIMED_ACROSS_CONFIGS`. Guard: `managed-resources.test.ts`
-  fails for a change set or `*Deletes` list that is not exactly one entry's.
-- `managed-resources.ts`'s `GLOBAL_RESOURCE_NAMES` — add a type whose name is workspace-global
-  (its TRN carries no namespace or application), so two configs cannot define one name.
-- `managed-resources.ts`'s `collectImportantResourceDeletions` — add a type whose deletion needs
-  confirmation, and list it under **Confirmation** in
-  `packages/sdk/docs/cli/application.template.md`.
+  fields, so a renamed request field fails to compile. Guard: `managed-resources.test.ts` fails for
+  a change set or `*Deletes` list that is not exactly one entry's. The entry also states each
+  decision below (guard: required fields under `satisfies Record`); the key order is the order
+  confirmation prompts and duplicate-name errors list the types in.
+  - `globalNames` — the names each config defines when the type's name is workspace-global (its
+    TRN carries no namespace or application), so two configs cannot define one name.
+  - `confirms` — `"delete"` when deleting an item needs confirmation, or a `replace` note when
+    replacing one does too; list the type under **Confirmation** in
+    `packages/sdk/docs/cli/application.template.md`.
+  - `claimedAcrossConfigs` — `false` when another config planning the same item must not keep this
+    config from deleting it.
+  - `inUseChecked` — `true` when other resources reference the type, so deleting it while
+    referenced fails; give it a label in `resources-in-use.ts`'s `CHECKED_RESOURCES` (guard: its
+    `Record` over the checked types).
 - `test-helpers/plan-results.ts`'s `emptyPlanResults` — add the new plan result. `deploy.test.ts`
   puts a create, an update, and a delete into each change set and a delete into each `*Deletes`
   list, and checks the plan report; `remove.test.ts` checks that `remove` lists each delete. Name a
@@ -34,8 +40,6 @@ consumer below; the guard named with it fails while one is missing.
   send none an empty array (guard: `satisfies`, which requires each list the change set can hold).
   Check `unchanged` items only when deploy sends them again. `validate-plan.test.ts` plans an item
   whose workspace ID is not a UUID into each list with checks and expects a violation.
-- `resources-in-use.ts`'s `CHECKED_RESOURCES` — add a type that other resources reference, so
-  deleting it while referenced fails.
 - `label-refresh.test.ts`'s `CASES` — when the type's planner reads its SDK labels, attach a
   refresh to its unchanged items (`labeledResourceChecks` or `labelRefreshOf`) and write it in its
   create-update apply with `writeLabelRefreshes`; add its case, or the reason it has none (guard:
