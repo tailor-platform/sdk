@@ -2571,6 +2571,7 @@ export const allCodemods: CodemodPackage[] = [
     ].join(" "),
     since: "0.8.0",
     until: "3.0.0",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     suspiciousPatterns: ["attributeList"],
     examples: [
       {
