@@ -187,7 +187,9 @@ beforeEach(() => {
   mocks.apply.mockResolvedValue({ maintenance: [], labelRejections: [], droppedOnAppLabels: [] });
   mocks.prerequisite.mockResolvedValue({ droppedOnAppLabels: [] });
   mocks.fetchMissingDependentApps.mockResolvedValue([]);
-  client.getApplication.mockResolvedValue({ application: { url: "https://app", domain: "app" } });
+  client.getApplication
+    .mockReset()
+    .mockResolvedValue({ application: { url: "https://app", domain: "app" } });
   client.getStaticWebsite.mockResolvedValue({ staticwebsite: { url: "https://web" } });
   client.getAIGateway.mockResolvedValue({ aigateway: { name: "ai", url: "https://ai" } });
   client.listAuthOAuth2Clients.mockResolvedValue({
@@ -246,7 +248,10 @@ test("lists the pending hook during dry-run without executing it", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   const hook = vi.fn();
   register(hook);
-  await deploy({ dryRun: true, noValidate: true });
+  await expect(deploy({ dryRun: true, noValidate: true })).resolves.toMatchObject({
+    status: "dryRun",
+    pendingDeployedHooks: [{ application: "app", pluginId: "hook" }],
+  });
   expect(hook).not.toHaveBeenCalled();
   expect(client.getApplication).not.toHaveBeenCalled();
   expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/hook.*app/));
@@ -269,14 +274,24 @@ test("omits pendingDeployedHooks from the JSON dry-run result without deploy hoo
     expect.not.objectContaining({ pendingDeployedHooks: expect.anything() }),
   );
 });
-test("does not execute hooks in build-only mode", async () => {
+test("returns the bundles of a build-only run without executing hooks or printing", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   using _json = jsonMode();
   const hook = vi.fn();
   register(hook);
-  await deploy({ buildOnly: true });
+  await expect(deploy({ buildOnly: true })).resolves.toEqual({
+    status: "buildOnly",
+    bundledScripts: {
+      resolvers: new Map(),
+      executors: new Map(),
+      workflowJobs: new Map(),
+      authHooks: new Map(),
+    },
+    httpAdapterScripts: new Map(),
+  });
   expect(hook).not.toHaveBeenCalled();
   expect(client.getApplication).not.toHaveBeenCalled();
+  expect(logger.out).not.toHaveBeenCalled();
 });
 test.each(
   outputModes.flatMap(({ mode, json }) => [
@@ -304,6 +319,7 @@ test.each(
       summary: expect.any(Object),
       status: "applied",
       workspaceId: "ws",
+      changes: [],
     });
     expect(hook).not.toHaveBeenCalled();
     expect(client.getApplication).not.toHaveBeenCalled();
@@ -380,6 +396,7 @@ test.each([
       summary: expect.any(Object),
       status: "applied",
       workspaceId: "ws",
+      changes: [],
       applications,
     });
     expect(client.getApplication.mock.calls).toEqual(
@@ -392,11 +409,18 @@ test.each([
     expect(logger.success).not.toHaveBeenCalled();
   },
 );
-test("does not fetch hook context when no deploy hook is registered", async () => {
+test("deploy() returns the applied changes and the deployed applications in human mode without a hook", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
-  await deploy({ yes: true, noValidate: true });
-  expect(client.getApplication).not.toHaveBeenCalled();
-  expect(client.getStaticWebsite).not.toHaveBeenCalled();
+  mocks.results.staticWebsite.changeSet.creates.push({ name: "web" } as never);
+  await expect(deploy({ yes: true, noValidate: true })).resolves.toEqual({
+    summary: expect.objectContaining({ create: 1 }),
+    status: "applied",
+    workspaceId: "ws",
+    changes: [expect.objectContaining({ action: "create", name: "web" })],
+    applications: [deployedApplication],
+  });
+  expect(logger.success).toHaveBeenCalledExactlyOnceWith("Successfully applied changes.");
+  expect(logger.out).not.toHaveBeenCalled();
 });
 
 function referenceWebsiteUrlFromEnv(onPrerequisite?: () => void) {
@@ -611,6 +635,7 @@ test("includes a static website in JSON when the config has no application", asy
     summary: expect.any(Object),
     status: "applied",
     workspaceId: "ws",
+    changes: [],
     applications: [
       {
         name: "app",
@@ -646,17 +671,33 @@ test("includes AI Gateway URLs and public OAuth clients in JSON", async () => {
   });
 });
 
-test("reports that resources were applied when loading the JSON result fails", async () => {
-  using _logger = silenceLogger("info", "warn", "success", "out", "log");
-  using _json = jsonMode();
-  client.getApplication.mockRejectedValueOnce(new Error("application lookup failed"));
-  await expect(deployFromCLI({ yes: true, noValidate: true }, {})).rejects.toMatchObject({
-    code: "DEPLOY_RESULT_LOAD_FAILED",
-    details: "application lookup failed",
-    message: expect.stringContaining("resources were applied successfully"),
-  });
-  expect(mocks.apply).toHaveBeenCalledOnce();
-});
+test.each([
+  {
+    entry: "tailor deploy --json",
+    json: true,
+    run: () => deployFromCLI({ yes: true, noValidate: true }, {}),
+  },
+  {
+    entry: "deploy() in human mode",
+    json: false,
+    run: () => deploy({ yes: true, noValidate: true }),
+  },
+])(
+  "reports that resources were applied when loading the result of $entry fails",
+  async ({ json, run }) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    using _json = jsonMode(json);
+    client.getApplication.mockRejectedValueOnce(new Error("application lookup failed"));
+    await expect(run()).rejects.toMatchObject({
+      code: "DEPLOY_RESULT_LOAD_FAILED",
+      details: "application lookup failed",
+      message: expect.stringContaining("resources were applied successfully"),
+      suggestion: expect.not.stringContaining("tailor deploy"),
+      context: { workspaceId: "ws" },
+    });
+    expect(mocks.apply).toHaveBeenCalledOnce();
+  },
+);
 
 test.each(outputModes)(
   "names every hook not run when loading their context fails in $mode mode",
@@ -676,6 +717,7 @@ test.each(outputModes)(
         /loading the deployed information.*application lookup failed$/s,
       ),
       details: "Hooks not run: a (app: app), b (app: app)",
+      suggestion: expect.not.stringContaining("tailor deploy"),
     });
     expect(hook).not.toHaveBeenCalled();
   },
@@ -692,12 +734,13 @@ function expectOneJsonObject(output: string) {
   expect(Array.isArray(value)).toBe(false);
   return value;
 }
-test("--json apply prints one JSON object on stdout and resolves to undefined", async () => {
+test("--json apply prints one JSON object on stdout and resolves to it", async () => {
   using _stderr = captureStderr();
   using _json = jsonMode();
   using stdout = captureStdoutStream();
-  await expect(deploy({ yes: true, noValidate: true })).resolves.toBeUndefined();
-  expect(expectOneJsonObject(stdout.output)).toMatchObject({
+  const result = await deploy({ yes: true, noValidate: true });
+  expect(expectOneJsonObject(stdout.output)).toEqual(JSON.parse(JSON.stringify(result)));
+  expect(result).toMatchObject({
     status: "applied",
     applications: [expect.objectContaining({ url: "https://app" })],
   });
@@ -715,13 +758,14 @@ test("--json apply with a hook that logs through the provided logger keeps stdou
     deployedHooks: [{ pluginId: "hook", outputs: { published: true } }],
   });
 });
-test("--json dry-run prints one JSON object on stdout", async () => {
+test("--json dry-run prints one JSON object on stdout and resolves to it", async () => {
   using _stderr = captureStderr();
   using _json = jsonMode();
   using stdout = captureStdoutStream();
   register(vi.fn());
-  await deploy({ dryRun: true, noValidate: true });
-  expect(expectOneJsonObject(stdout.output)).toMatchObject({ summary: expect.any(Object) });
+  const result = await deploy({ dryRun: true, noValidate: true });
+  expect(result).toMatchObject({ status: "dryRun", summary: expect.any(Object) });
+  expect(expectOneJsonObject(stdout.output)).toEqual(JSON.parse(JSON.stringify(result)));
 });
 test("--json dry-run lists a table deletion in confirmations without asking to confirm it", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");

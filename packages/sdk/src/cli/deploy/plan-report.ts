@@ -116,11 +116,13 @@ type JsonConfirmation =
       namespace?: string;
     };
 
-type JsonDeploymentPlansPayload = Omit<JsonPlanPayload, "warnings"> & {
+/** The planned changes of every config in a deploy run, and what applying them asks to confirm. */
+export interface DeployPlan extends Omit<JsonPlanPayload, "warnings"> {
   warnings: Array<JsonPlanPayload["warnings"][number] | MissingDependentAppWarning>;
   confirmations: JsonConfirmation[];
+  /** Hooks that run after apply; left out when there are none. */
   pendingDeployedHooks?: readonly DeployedHookRef[] | undefined;
-};
+}
 
 type ConfirmationReport = {
   json: JsonConfirmation;
@@ -367,16 +369,14 @@ function buildPlanReport(
  * Print one deployment's human-readable plan: to stdout in a dry run, to stderr when applying.
  * @param report - The deployment's plan report
  * @param dryRun - Whether this is a dry run
- * @returns The deployment's plan summary
  */
-function printPlanText(report: PlanReport, dryRun: boolean): PlanSummary {
+function printPlanText(report: PlanReport, dryRun: boolean): void {
   const output = report.lines.join("\n");
   if (dryRun) {
     logger.out(output);
   } else {
     logger.log(output);
   }
-  return report.summary;
 }
 
 /**
@@ -579,61 +579,56 @@ function confirmationSection(reports: ReadonlyArray<ConfirmationReport>): string
 }
 
 /**
- * Print each deployment's plan, as one JSON payload in JSON dry-run mode. A dry run also lists
- * what applying the plans would ask to confirm.
+ * Print each deployment's plan as text, except in JSON dry-run mode, where the caller prints the
+ * returned plan. A dry run also lists what applying the plans would ask to confirm.
  * @param confirmations - Deployments to print, with what applying them asks to confirm
  * @param opts - Output options
- * @returns Plan summary summed across the deployments
+ * @returns The plans of every deployment as one value, summed and concatenated in deployment order
  */
 export function printDeploymentPlans(
   confirmations: PendingConfirmations,
   opts?: PrintDeploymentPlansOptions,
-): PlanSummary {
+): DeployPlan {
   const dryRun = opts?.dryRun ?? false;
-  const deployments = confirmations.deployments.map((deploymentConfirmations) => ({
-    results: deploymentPlanResults(deploymentConfirmations.deployment),
-    confirmations: deploymentConfirmationReports(deploymentConfirmations),
-  }));
-  const missingDependentApps = confirmations.missingDependentApps.map(missingDependentAppReport);
-
-  if (logger.jsonMode && dryRun) {
-    const reports = deployments.map(({ results }) => buildPlanReport(results));
-    const summary = sumPlanSummaries(reports.map((report) => report.summary));
-    logger.out({
-      summary,
-      changes: reports.flatMap((report) => report.json.changes),
-      warnings: [
-        ...reports.flatMap((report) => report.json.warnings),
-        ...confirmations.missingDependentApps.map(missingDependentAppWarning),
-      ],
-      conflicts: reports.flatMap((report) => report.json.conflicts),
-      ...(reports.some((report) => report.json.takeovers) && {
-        takeovers: reports.flatMap((report) => report.json.takeovers ?? []),
-      }),
-      confirmations: [
-        ...deployments.flatMap((deployment) => deployment.confirmations),
-        ...missingDependentApps,
-      ].map((report) => report.json),
-      notes: reports.flatMap((report) => report.json.notes),
-      ...(opts?.pendingDeployedHooks?.length
-        ? { pendingDeployedHooks: opts.pendingDeployedHooks }
-        : {}),
-    } satisfies JsonDeploymentPlansPayload);
-    return summary;
-  }
-
-  const summaries = deployments.map((deployment) =>
-    printPlanText(
-      buildPlanReport(
-        deployment.results,
-        dryRun ? confirmationSection(deployment.confirmations) : [],
+  const deployments = confirmations.deployments.map((deploymentConfirmations) => {
+    const confirmationReports = deploymentConfirmationReports(deploymentConfirmations);
+    return {
+      report: buildPlanReport(
+        deploymentPlanResults(deploymentConfirmations.deployment),
+        dryRun ? confirmationSection(confirmationReports) : [],
       ),
-      dryRun,
-    ),
-  );
-  const runConfirmations = dryRun ? confirmationSection(missingDependentApps) : [];
-  if (runConfirmations.length > 0) {
-    logger.out(runConfirmations.join("\n"));
+      confirmations: confirmationReports,
+    };
+  });
+  const missingDependentApps = confirmations.missingDependentApps.map(missingDependentAppReport);
+  const reports = deployments.map(({ report }) => report);
+
+  if (!(logger.jsonMode && dryRun)) {
+    for (const report of reports) printPlanText(report, dryRun);
+    const runConfirmations = dryRun ? confirmationSection(missingDependentApps) : [];
+    if (runConfirmations.length > 0) {
+      logger.out(runConfirmations.join("\n"));
+    }
   }
-  return sumPlanSummaries(summaries);
+
+  return {
+    summary: sumPlanSummaries(reports.map((report) => report.summary)),
+    changes: reports.flatMap((report) => report.json.changes),
+    warnings: [
+      ...reports.flatMap((report) => report.json.warnings),
+      ...confirmations.missingDependentApps.map(missingDependentAppWarning),
+    ],
+    conflicts: reports.flatMap((report) => report.json.conflicts),
+    ...(reports.some((report) => report.json.takeovers) && {
+      takeovers: reports.flatMap((report) => report.json.takeovers ?? []),
+    }),
+    confirmations: [
+      ...deployments.flatMap((deployment) => deployment.confirmations),
+      ...missingDependentApps,
+    ].map((report) => report.json),
+    notes: reports.flatMap((report) => report.json.notes),
+    ...(opts?.pendingDeployedHooks?.length
+      ? { pendingDeployedHooks: opts.pendingDeployedHooks }
+      : {}),
+  };
 }

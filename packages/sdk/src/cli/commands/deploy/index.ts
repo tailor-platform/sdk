@@ -82,6 +82,6 @@ export const deployCommand = defineAppCommand({
       },
       { verbose: args.verbose },
     );
-    if (result !== undefined && "status" in result) printDeployResult(result);
+    printDeployResult(result);
   },
 });

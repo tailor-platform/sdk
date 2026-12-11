@@ -194,8 +194,7 @@ function deployedHookFailure(what: string, error: unknown, notRun: readonly stri
     code: "DEPLOYED_HOOK_FAILED",
     message: `Platform resources were applied successfully, but ${what}: ${reason}`,
     details: notRun.length ? `Hooks not run: ${notRun.join(", ")}` : undefined,
-    suggestion:
-      "Fix the error and run `tailor deploy` again. Unchanged resources are not re-applied.",
+    suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
     cause: error,
   });
 }

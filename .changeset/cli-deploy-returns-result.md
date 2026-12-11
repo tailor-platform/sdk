@@ -1,0 +1,14 @@
+---
+"@tailor-platform/sdk": minor
+---
+
+**Breaking change**: `deploy()` and `apply()`, exported from `@tailor-platform/sdk/cli`, now return what the deploy did instead of `undefined`, told apart by `status`: an applied deploy returns the object `tailor deploy --json` prints, including `applications` with or without JSON output; a dry run returns the plan `tailor deploy --dry-run --json` prints, with `status: "dryRun"`; a build-only run returns its bundles with `status: "buildOnly"`. The result types `DeployResult`, `AppliedDeployResult`, `DryRunDeployResult`, and `BuildOnlyDeployResult` are exported.
+
+`tailor deploy --json` also lists the applied `changes`, and `tailor deploy --dry-run --json` adds `"status": "dryRun"`.
+
+What to check when upgrading:
+
+- `deploy()` without JSON output now loads the deployed applications after applying, as `tailor deploy --json` does. When that fails, it rejects with `DEPLOY_RESULT_LOAD_FAILED` after the resources were applied; deploy again to get the result.
+- `deploy({ buildOnly: true })` still resolves to the bundles. TypeScript code that passes `buildOnly` as a variable, or relies on `TAILOR_DEPLOY_BUILD_ONLY`, and reads `bundledScripts` no longer compiles: check `result.status === "buildOnly"` first.
+- A typed mock such as `vi.mocked(deploy).mockResolvedValue(undefined)` no longer compiles: resolve it with a result object.
+- Code that tells a build-only run apart by checking the result for `undefined` must check `status` instead.

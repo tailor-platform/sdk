@@ -87,7 +87,8 @@ Every workspace belongs to an organization; when none is given or set as a defau
 **JSON result:**
 
 After a successful `tailor deploy --json`, stdout includes `status: "applied"`,
-`summary`, `workspaceId`, and `applications` in config order. Each entry includes
+`summary`, `workspaceId`, the applied `changes` (in the form a dry run lists them, described under
+**JSON Output** below), and `applications` in config order. Each entry includes
 the config's `name`, `configPath`, and, when configured, `id`, plus `aiGateways`
 and `staticWebsites` keyed by site name. Endpoint `url` and `domain` are included
 when a Platform Application with that name exists. If Auth is configured, `auth`
@@ -123,6 +124,10 @@ the output unparseable; plugins report through `ctx.logger` and run commands thr
 Dry-run and build-only deployments do not return deployed application information.
 If resources were applied but loading the JSON result fails, the command reports
 `DEPLOY_RESULT_LOAD_FAILED`; fix the error and run `tailor deploy` again.
+
+`deploy()` from `@tailor-platform/sdk/cli` returns the object that `--json` prints: the apply
+result, including `applications` with or without JSON output, or the dry-run plan with
+`status: "dryRun"`. A build-only run returns `status: "buildOnly"` with the function bundles.
 
 **Build Only:**
 
@@ -317,6 +322,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 
 ```json
 {
+  "status": "dryRun",
   "summary": {
     "create": 1,
     "update": 3,
@@ -366,6 +372,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 
 <!-- deploy-dry-run-json:end -->
 
+- `status` — `"dryRun"`; an apply prints `"applied"`.
 - `summary` — counts of each change type. `forcedBySdkVersion` counts the updates forced by the SDK version, which are also included in `update`. `labelRefreshes` counts the resources that are left as they are while only the labels the SDK sets on them are rewritten, such as a function script's SDK version label after an SDK upgrade; they are not included in `update`. TailorDB tables and resolvers are not counted, although deploy rewrites their labels too.
 - `changes` — planned resource changes, each with `action`, `name`, and optional `labels` / `namespace`. An update forced by the SDK version also has `forcedBySdkVersion: true`.
 - `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
@@ -398,6 +405,19 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   },
   "status": "applied",
   "workspaceId": "550e8400-e29b-41d4-a716-446655440000",
+  "changes": [
+    { "action": "create", "name": "Order", "labels": ["table"], "namespace": "tailordb" },
+    { "action": "delete", "name": "Invoice", "labels": ["table"], "namespace": "tailordb" },
+    {
+      "action": "update",
+      "name": "Customer",
+      "labels": ["table"],
+      "namespace": "tailordb",
+      "forcedBySdkVersion": true
+    },
+    { "action": "update", "name": "tailordb", "labels": ["tailorDB"] },
+    { "action": "update", "name": "legacy-site", "labels": ["staticWebsite"] }
+  ],
   "applications": [
     {
       "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",

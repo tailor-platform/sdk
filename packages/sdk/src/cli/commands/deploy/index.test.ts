@@ -169,12 +169,15 @@ describe("deployCommand", () => {
     );
   });
 
-  test("prints the result of an applied deploy", async () => {
-    const applied = { summary: {}, status: "applied", workspaceId: "ws" };
-    mocks.deployFromCLI.mockResolvedValueOnce(applied);
+  test.each([
+    { status: "applied", summary: {}, workspaceId: "ws", changes: [] },
+    { status: "dryRun", summary: {}, changes: [] },
+    { status: "buildOnly", bundledScripts: {}, httpAdapterScripts: new Map() },
+  ])("passes a $status result to printDeployResult", async (result) => {
+    mocks.deployFromCLI.mockResolvedValueOnce(result);
 
     await runCommand(deployCommand, []);
 
-    expect(mocks.printDeployResult).toHaveBeenCalledExactlyOnceWith(applied);
+    expect(mocks.printDeployResult).toHaveBeenCalledExactlyOnceWith(result);
   });
 });

@@ -109,7 +109,11 @@ import {
   collectPendingConfirmations,
   type PendingConfirmations,
 } from "./pending-confirmations";
-import { printDeploymentPlans, type PrintDeploymentPlansOptions } from "./plan-report";
+import {
+  type DeployPlan,
+  printDeploymentPlans,
+  type PrintDeploymentPlansOptions,
+} from "./plan-report";
 import { planPipeline } from "./resolver";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { planSecretManager } from "./secret-manager";
@@ -129,6 +133,8 @@ import {
 import { planWorkflow } from "./workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "./workflow-execution-policy";
 import { resolveDeployWorkspace } from "./workspace";
+import type { BundledScripts } from "#/cli/services/function-registry-types";
+import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 import type { DeployedApplication } from "#/plugin/types";
 import type { DeployApplication } from "./deploy-application";
 import type {
@@ -771,9 +777,9 @@ export async function askConfirmations(params: AskConfirmationsParams): Promise<
  * Validate and print the plan, then ask for the confirmations it needs, so
  * each one is answered with the whole plan in view.
  * @param params - Deployments to review, and how to confirm them
- * @returns Summary of the printed plan
+ * @returns The reviewed plan
  */
-async function reviewDeploymentPlans(params: ReviewDeploymentPlansParams): Promise<PlanSummary> {
+async function reviewDeploymentPlans(params: ReviewDeploymentPlansParams): Promise<DeployPlan> {
   const { deployments, yes, dryRun, noValidate, pendingDeployedHooks } = params;
   if (noValidate) {
     logger.warn("Client-side validation skipped (--no-validate).");
@@ -786,9 +792,9 @@ async function reviewDeploymentPlans(params: ReviewDeploymentPlansParams): Promi
     );
   }
   const confirmations = collectPendingConfirmations(params);
-  const summary = printDeploymentPlans(confirmations, { dryRun, pendingDeployedHooks });
+  const plan = printDeploymentPlans(confirmations, { dryRun, pendingDeployedHooks });
   await withSpan("confirm", () => askConfirmations({ confirmations, yes, dryRun }));
-  return summary;
+  return plan;
 }
 
 /**
@@ -882,16 +888,34 @@ type DeployWarning =
   | WorkspaceSdkVersionNotRecorded;
 
 /** What an applied deploy reports; `tailor deploy --json` prints it as is. */
-interface DeployResult {
+export interface AppliedDeployResult {
   summary: PlanSummary;
   status: "applied";
   workspaceId: string;
-  /** Present when the deploy was asked to load the deployed applications. */
+  /** The changes the deploy applied. */
+  changes: DeployPlan["changes"];
+  /** The deployed applications, in config order; `deploy()` always includes them. */
   applications?: DeployedApplication[] | undefined;
   tailordbMaintenance?: RemainingApplyResult["maintenance"];
   deployedHooks?: DeployedHookOutput[];
   warnings?: DeployWarning[];
 }
+
+/** What a dry run reports without applying anything; `tailor deploy --dry-run --json` prints it as is. */
+export interface DryRunDeployResult extends DeployPlan {
+  status: "dryRun";
+}
+
+/** The function bundles of a build-only deploy, which neither logs in nor applies anything. */
+export interface BuildOnlyDeployResult {
+  status: "buildOnly";
+  bundledScripts: BundledScripts;
+  /** HTTP adapter bundles keyed by application name. */
+  httpAdapterScripts: Map<string, HttpAdapterBundleResult>;
+}
+
+/** What a deploy returns; `status` tells the three kinds apart. */
+export type DeployResult = AppliedDeployResult | DryRunDeployResult | BuildOnlyDeployResult;
 
 /**
  * Record on the workspace the SDK version that applied its resources, keeping its other labels.
@@ -925,13 +949,13 @@ async function recordWorkspaceSdkVersion(
  * @param options - Deploy execution options
  * @param cliContext - Global CLI arguments to preserve in recovery actions
  * @param internalContext - Behavior the entry points choose: loading the deployed applications into the result, skipping hooks, and migration test overrides
- * @returns `{ bundledScripts, httpAdapterScripts }` for a build-only run, undefined for a dry run, otherwise the applied deploy's result
+ * @returns The deploy's result
  */
 async function deployInternal(
   options?: DeployOptions,
   cliContext?: DeployCLIContext,
   internalContext?: DeployInternalContext,
-) {
+): Promise<DeployResult> {
   return withSpan("deploy", async (rootSpan) => {
     rootSpan.setAttribute("deploy.dry_run", options?.dryRun ?? false);
 
@@ -1007,6 +1031,7 @@ async function deployInternal(
     const targets = await build();
     if (buildOnly) {
       return {
+        status: "buildOnly",
         bundledScripts: mergeBundledScripts(targets),
         httpAdapterScripts: collectHttpAdapterScripts(targets),
       };
@@ -1126,7 +1151,7 @@ async function deployInternal(
     const hooks = internalContext?.skipDeployedHooks ? [] : collectDeployedHooks(targets);
     const pendingDeployedHooks = hooks.map(({ ref }) => ref);
     const reviewOptions = { yes: options?.yes ?? false, noValidate: options?.noValidate };
-    let planSummary = await reviewDeploymentPlans({
+    let reviewedPlan = await reviewDeploymentPlans({
       ...reviewOptions,
       deployments,
       dryRun,
@@ -1141,7 +1166,7 @@ async function deployInternal(
         );
       }
       logger.info("Dry run enabled. No changes applied.");
-      return undefined;
+      return { status: "dryRun", ...reviewedPlan };
     }
 
     // Validate TailorDB's migration state before anything is applied, so a
@@ -1175,7 +1200,7 @@ async function deployInternal(
         previousDeployments: deployments,
       });
       assertEnvResolvedAfterRebuild(rebuilt.deployments, expectedLocalStaticWebsiteNames);
-      planSummary = await reviewDeploymentPlans({
+      reviewedPlan = await reviewDeploymentPlans({
         ...reviewOptions,
         deployments: rebuilt.deployments,
         confirmedDeployments: deployments,
@@ -1205,8 +1230,8 @@ async function deployInternal(
               message:
                 "Platform resources were applied successfully, but loading the deployed application information failed.",
               details: error instanceof Error ? error.message : String(error),
-              suggestion:
-                "Fix the error and run tailor deploy again. Unchanged resources are not re-applied.",
+              suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
+              context: { workspaceId },
               cause: error,
             });
           })
@@ -1234,10 +1259,11 @@ async function deployInternal(
       logger.info(`Removed the resources of ${reclaimedRuns} finished \`workflow run\` run(s).`);
     }
 
-    const result: DeployResult = {
-      summary: planSummary,
+    const result: AppliedDeployResult = {
+      summary: reviewedPlan.summary,
       status: "applied",
       workspaceId,
+      changes: reviewedPlan.changes,
       applications: loadApplications ? deployed?.flatMap((entry) => entry.applications) : undefined,
       ...(tailordbMaintenance.length ? { tailordbMaintenance } : {}),
       ...(deployedHooks.length ? { deployedHooks } : {}),
@@ -1248,25 +1274,28 @@ async function deployInternal(
 }
 
 /**
- * Print an applied deploy's result: as JSON in JSON mode, otherwise as a success line.
- * @param result - Result of the applied deploy
+ * Print a deploy's result: an applied or dry-run result as JSON in JSON mode, otherwise the
+ * success line of an applied deploy. A build-only result prints nothing.
+ * @param result - Result of the deploy
  */
 export function printDeployResult(result: DeployResult): void {
+  if (result.status === "buildOnly") return;
   if (logger.jsonMode) logger.out(result);
-  else logger.success("Successfully applied changes.");
+  else if (result.status === "applied") logger.success("Successfully applied changes.");
 }
 
 /**
  * Deploy using the programmatic CLI API.
  * @param options - Deploy execution options
- * @returns `{ bundledScripts, httpAdapterScripts }` for a build-only run (`buildOnly`, or `TAILOR_DEPLOY_BUILD_ONLY=true`), otherwise undefined
+ * @returns The bundles of a build-only run (`buildOnly`, or `TAILOR_DEPLOY_BUILD_ONLY=true`), the plan of a dry run, otherwise the applied deploy's result with the deployed applications
  */
-export async function deploy(options?: DeployOptions) {
-  const result = await deployInternal(options, undefined, { loadApplications: logger.jsonMode });
-  if (result !== undefined && "status" in result) {
-    printDeployResult(result);
-    return undefined;
-  }
+export function deploy(
+  options: DeployOptions & { buildOnly: true },
+): Promise<BuildOnlyDeployResult>;
+export function deploy(options?: DeployOptions): Promise<DeployResult>;
+export async function deploy(options?: DeployOptions): Promise<DeployResult> {
+  const result = await deployInternal(options, undefined, { loadApplications: true });
+  printDeployResult(result);
   return result;
 }
 
@@ -1312,7 +1341,7 @@ export function deployMigrationTestTarget(
  * Deploy from the command adapter while preserving global CLI arguments in recovery actions.
  * @param options - Deploy execution options
  * @param cliContext - Global CLI arguments already applied by the command runner
- * @returns The applied deploy's result, which the command prints with {@link printDeployResult}; `{ bundledScripts, httpAdapterScripts }` for a build-only run; undefined for a dry run
+ * @returns The deploy's result, which the command prints with {@link printDeployResult}
  */
 export function deployFromCLI(options: DeployOptions | undefined, cliContext: DeployCLIContext) {
   return deployInternal(options, cliContext, { loadApplications: logger.jsonMode });
