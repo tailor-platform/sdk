@@ -191,7 +191,7 @@ snapshots:
 			"esbuild@>=0.17.0 <0.28.1": "0.28.2",
 			"glob@>=9.0.0 <=14.0.1": "14.0.7",
 			"minimatch@<11.0.1": "11.0.10",
-			"tar@<8.0.0": "8.1.4",
+			"tar@<8.0.0": "8.1.5",
 		},
 		"packageExtensionsChecksum": "sha256-366VrvjFdE9dy97BTVh0uNx88UlDPie1VVU5Ft1WOd4=",
 	},
@@ -1902,7 +1902,7 @@ snapshots:
 				"lodash.clonedeep": "4.5.0",
 				"protobufjs": "7.6.6",
 				"seedrandom": "3.0.5",
-				"tar": "8.1.4",
+				"tar": "8.1.5",
 				"yargs": "17.7.3",
 			},
 		},
@@ -7592,8 +7592,8 @@ snapshots:
 			"engines": {"node": ">=6"},
 		},
 
-		"tar@8.1.4": {
-			"integrity": "sha512-ECla8hXoVFtWxeDk4vZe7841EcAwLBP+W6YqKHZ95O+GEiyw5xI94UF6fKe4jTg+fa+njyf2iaBLtpn3zzPx/g==",
+		"tar@8.1.5": {
+			"integrity": "sha512-59kJNNa8gqGzB/R+qFijxZx6HY0ItDoEutkEG9BY00b4vbJ9F3QdP4jLg9LkP6sG0fPSBL9wVSCrEhFRHEbjaA==",
 			"engines": {"node": ">=22"},
 		},
 
