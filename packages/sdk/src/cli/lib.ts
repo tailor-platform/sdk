@@ -132,7 +132,12 @@ export {
   type ShowOAuth2ClientInfo,
   type ShowSubgraphInfo,
 } from "./commands/show";
-export { remove, type RemoveOptions, type RemoveResult } from "./commands/remove";
+export {
+  remove,
+  type RemovedResource,
+  type RemoveOptions,
+  type RemoveResult,
+} from "./commands/remove";
 export { analyzeApplication, type AnalyzeApplicationOptions } from "./analysis/analyze";
 export type {
   AppGraph,

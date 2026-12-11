@@ -6,6 +6,8 @@
 
 `tailor deploy --json` also lists the applied `changes`, the plan's warnings in `warnings`, and custom domain `notes`, as a dry run lists them, and `tailor deploy --dry-run --json` adds `"status": "dryRun"`. `DEPLOY_RESULT_LOAD_FAILED` carries the workspace the resources were applied to as `context.workspaceId`.
 
+`remove()` and `tailor remove --json` also list the resources the removal deleted in `removed`, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`. The type `RemovedResource` is exported.
+
 What to check when upgrading:
 
 - `deploy()` without JSON output now loads the deployed applications after applying, as `tailor deploy --json` does. When that fails, it rejects with `DEPLOY_RESULT_LOAD_FAILED` after the resources were applied; deploy again to load the applications. The second deploy applies nothing, so its `changes` is empty.

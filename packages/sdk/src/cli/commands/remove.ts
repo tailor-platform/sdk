@@ -24,7 +24,7 @@ import { planExecutor } from "#/cli/deploy/executor";
 import { planFunctionRegistry } from "#/cli/deploy/function-registry";
 import { planIdP } from "#/cli/deploy/idp";
 import { applicationOwner } from "#/cli/deploy/label";
-import { MANAGED_RESOURCES } from "#/cli/deploy/managed-resources";
+import { MANAGED_RESOURCES, managedResourceRef } from "#/cli/deploy/managed-resources";
 import { planPipeline } from "#/cli/deploy/resolver";
 import { assertResourcesNotInUse } from "#/cli/deploy/resources-in-use";
 import { planSecretManager } from "#/cli/deploy/secret-manager";
@@ -66,6 +66,16 @@ export type RemoveResult = {
    * `.github/tailor.lock`, or the config's `id`), or deploy to take them over, then remove again.
    */
   complete: boolean;
+  /** The resources the removal deleted, in the order `tailor remove` lists them */
+  removed: RemovedResource[];
+};
+
+/** A resource that `remove()` deleted */
+export type RemovedResource = {
+  resourceType: ManagedResourceType;
+  name: string;
+  /** The namespace the resource is in, such as a TailorDB table's */
+  namespace?: string;
 };
 
 // remove never writes: a config whose id is not recorded yet is removed by
@@ -215,14 +225,21 @@ async function execRemove(
     (plan) => "resourceOwners" in plan && plan.resourceOwners.has(application.name),
   );
 
-  const deletions = REMOVAL_LISTING_ORDER.map((resourceType) =>
-    MANAGED_RESOURCES[resourceType].changeSetOf(plans),
-  );
-  const removeLines = deletions.flatMap((changeSet) => changeSet.lines());
+  const deletions = REMOVAL_LISTING_ORDER.map((resourceType) => ({
+    resourceType,
+    changeSet: MANAGED_RESOURCES[resourceType].changeSetOf(plans),
+  }));
+  const removeLines = deletions.flatMap(({ changeSet }) => changeSet.lines());
   if (removeLines.length > 0) logger.log(removeLines.join("\n"));
 
-  const result = { workspaceId, application: application.name, complete: !leftBehind };
-  if (deletions.every((changeSet) => changeSet.deletes.length === 0)) {
+  const removed = deletions.flatMap(({ resourceType, changeSet }) =>
+    changeSet.deletes.map((item): RemovedResource => {
+      const { namespace, name } = managedResourceRef(resourceType, item);
+      return { resourceType, name, ...(namespace !== undefined && { namespace }) };
+    }),
+  );
+  const result = { workspaceId, application: application.name, complete: !leftBehind, removed };
+  if (removed.length === 0) {
     return { changed: false, ...result };
   }
 
@@ -239,7 +256,7 @@ async function execRemove(
 /**
  * Remove all resources managed by the current application.
  * @param options - Remove options
- * @returns Whether anything was removed, and whether the removal is complete
+ * @returns Whether anything was removed, the resources it removed, and whether the removal is complete
  */
 export async function remove(options?: RemoveOptions): Promise<RemoveResult> {
   const { client, workspaceId, application, config } = await loadOptions(options);
