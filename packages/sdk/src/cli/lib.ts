@@ -28,11 +28,11 @@ export {
 } from "./args/args";
 export { deploy, type DeployOptions };
 /**
- * @deprecated since NEXT_RELEASE — use {@link deploy} instead. codemod: v3/cli-apply-to-deploy
+ * @deprecated since 2.56.0 — use {@link deploy} instead. codemod: v3/cli-apply-to-deploy
  */
 export const apply: typeof deploy = deploy;
 /**
- * @deprecated since NEXT_RELEASE — use {@link DeployOptions} instead. codemod: v3/cli-apply-to-deploy
+ * @deprecated since 2.56.0 — use {@link DeployOptions} instead. codemod: v3/cli-apply-to-deploy
  */
 export type ApplyOptions = DeployOptions;
 export type { BundledScripts } from "./deploy/function-registry";
