@@ -1,20 +1,22 @@
 name: Changeset Publish
 
-# Tests changeset-publish.mjs, the publish script release.yml gives
-# changesets/action. The tests fake pnpm and git, so this only needs a
-# checkout.
+# Tests the Changesets publish wrapper and npm visibility follow-up.
 on:
   push:
     branches: [main]
     paths:
       - .github/scripts/changeset-publish.mjs
       - .github/scripts/changeset-publish.test.mjs
+      - .github/scripts/check-npm-visibility.mjs
+      - .github/scripts/check-npm-visibility.test.mjs
       - .github/workflows/changeset-publish.yml
       - .github/workflows/release.yml
   pull_request:
     paths:
       - .github/scripts/changeset-publish.mjs
       - .github/scripts/changeset-publish.test.mjs
+      - .github/scripts/check-npm-visibility.mjs
+      - .github/scripts/check-npm-visibility.test.mjs
       - .github/workflows/changeset-publish.yml
       - .github/workflows/release.yml
 
@@ -38,4 +40,4 @@ jobs:
           persist-credentials: false
 
       - name: Run tests
-        run: node --test .github/scripts/changeset-publish.test.mjs
+        run: node --test .github/scripts/changeset-publish.test.mjs .github/scripts/check-npm-visibility.test.mjs

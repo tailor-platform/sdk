@@ -5,10 +5,6 @@ on:
     branches:
       - main
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions: {}
 
 jobs:
@@ -16,6 +12,11 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+    outputs:
+      npm-unconfirmed-packages: ${{ steps.npm-visibility-output.outputs.pending }}
     permissions:
       contents: write # push release commits/tags and create GitHub releases
       pull-requests: write # open and update the release PR
@@ -60,6 +61,12 @@ jobs:
         shell: bash
         run: bash ./.github/scripts/resolve-pending-release-versions.sh
 
+      - name: Capture packages needing npm visibility confirmation
+        id: npm-visibility-output
+        if: steps.changesets.outputs.published == 'true' && env.NPM_UNCONFIRMED_PACKAGES != ''
+        shell: bash
+        run: printf 'pending=%s\n' "$NPM_UNCONFIRMED_PACKAGES" >> "$GITHUB_OUTPUT"
+
       - name: Notify Slack on publish
         if: steps.changesets.outputs.published == 'true'
         continue-on-error: true
@@ -92,3 +99,42 @@ jobs:
             --arg sha "$COMMIT_SHA" \
             '{text: ":rotating_light: Release workflow <\($run)|failed in \($sha[0:7])>"}' \
             | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
+
+  npm-visibility:
+    name: Confirm npm visibility
+    needs: release
+    if: needs.release.outputs.npm-unconfirmed-packages != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check unconfirmed versions
+        id: visibility
+        env:
+          NPM_UNCONFIRMED_PACKAGES: ${{ needs.release.outputs.npm-unconfirmed-packages }}
+        shell: bash
+        run: |
+          pending=$(node .github/scripts/check-npm-visibility.mjs)
+          printf 'pending=%s\n' "$pending" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack of npm visibility
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SDK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PENDING_PACKAGES: ${{ steps.visibility.outputs.pending }}
+        shell: bash
+        run: |
+          if [ -z "$PENDING_PACKAGES" ]; then
+            jq -n --arg run "$RUN_URL" '{text: (":warning: <\($run)|npm 公開の再確認>を実行できませんでした。")}'
+          else
+            jq -n --arg run "$RUN_URL" --argjson pending "$PENDING_PACKAGES" \
+              '{text: (if ($pending | length) == 0 then ":white_check_mark: <\($run)|npm 公開確認完了>。未確認だった版はすべて公開されています。" else ":warning: <\($run)|npm 公開の再確認>で次の版をまだ確認できません: " + ($pending | join(", ")) end)}'
+          fi | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
