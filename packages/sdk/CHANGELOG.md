@@ -1,5 +1,42 @@
 # @tailor-platform/sdk
 
+## 2.57.0
+
+### Minor Changes
+
+- [#3597](https://github.com/tailor-platform/sdk/pull/3597) [`e5a17c2`](https://github.com/tailor-platform/sdk/commit/e5a17c2aae3fd6d2a90bc7e1ea9aa87c4512063f) Thanks [@dqn](https://github.com/dqn)! - **Breaking change**: `deploy()` and `apply()`, exported from `@tailor-platform/sdk/cli`, now return what the deploy did instead of `undefined`, told apart by `status`: an applied deploy returns the object `tailor deploy --json` prints, including `applications` with or without JSON output; a dry run returns the plan `tailor deploy --dry-run --json` prints, with `status: "dryRun"`; a build-only run returns its bundles with `status: "buildOnly"`. The result types `DeployResult`, `AppliedDeployResult`, `DryRunDeployResult`, and `BuildOnlyDeployResult`, and `BuildOnlyDeployOptions`, the options type of `deploy({ buildOnly: true })`, are exported.
+  
+  `tailor deploy --json` also lists the applied `changes`, the plan's warnings in `warnings`, and custom domain `notes`, as a dry run lists them, and `tailor deploy --dry-run --json` adds `"status": "dryRun"`. `DEPLOY_RESULT_LOAD_FAILED` carries the workspace the resources were applied to as `context.workspaceId`.
+  
+  `remove()` and `tailor remove --json` also list the resources the removal deleted in `removed`, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`. The type `RemovedResource` is exported.
+  
+  What to check when upgrading:
+  
+  - `deploy()` without JSON output now loads the deployed applications after applying, as `tailor deploy --json` does. When that fails, it rejects with `DEPLOY_RESULT_LOAD_FAILED` after the resources were applied; deploy again to load the applications. The second deploy applies nothing, so its `changes` is empty.
+  - `deploy({ buildOnly: true })` still resolves to the bundles. TypeScript code that passes `buildOnly` as a `boolean`, such as in an options object built beforehand, or relies on `TAILOR_DEPLOY_BUILD_ONLY`, and reads `bundledScripts` no longer compiles: check `result.status === "buildOnly"` first.
+  - A typed mock such as `vi.mocked(deploy).mockResolvedValue(undefined)` no longer compiles: resolve it with a result object.
+  - Code that tells a build-only run apart by checking the result for `undefined` must check `status` instead.
+  - A `RemoveResult` built in TypeScript, such as the value a typed mock of `remove()` resolves to, no longer compiles without `removed`.
+  - The `warnings` of an applied deploy, which listed only the labels the deploy could not write, now lists the plan's warnings before them, such as a secret skipped for having no value with `ignoreNullishValues`. Code that reads every entry as a label it could not write must check `type`.
+
+- [#3601](https://github.com/tailor-platform/sdk/pull/3601) [`cc049e6`](https://github.com/tailor-platform/sdk/commit/cc049e6e00a8f819d5e596b668e7893357157cc2) Thanks [@dqn](https://github.com/dqn)! - `@tailor-platform/sdk/cli` exports the option and result types of its functions that it did not export before: `QueryOptions` and `QueryResult` for `query()`, `LoadWorkspaceIdOptions`, `LoadAccessTokenOptions`, `LoadConfigOptions`, `CompareSnapshotsOptions`, `AssertWritableOptions`, `AssertNoActiveScriptWorkflowOptions`, `CreatedWorkspaceInfo` for `createWorkspace()`, `WorkspaceDetailsWithExpiry` for `getWorkspace()`, `OrganizationTreeInfo` and `FolderTreeInfo` for `organizationTree()`, `EnsureConfigIdResult` for `ensureConfigId()`, `LoadConfigResult` for `loadConfig()`, `CommonArgsOptions` for `createCommonArgs()`, `ErrorEnvelope` for `errorToJson()`, `EnvFileArg` for `loadEnvFiles()`, `BuildOptionsSource` and `BuildOptions` for `buildOptionsOf()`, `ColumnTypeOptions` and `EffectiveDateDefault` for `bundleMigrationScript()`, and `MigrationFileType` for `getMigrationFilePath()`.
+
+- [#3597](https://github.com/tailor-platform/sdk/pull/3597) [`2d5e737`](https://github.com/tailor-platform/sdk/commit/2d5e7379d5866181f83965a6fde172ef02a1542e) Thanks [@dqn](https://github.com/dqn)! - **Breaking change**: `generate()`, `generateUserTypes()`, and `generateWorkspaceUserTypes()`, exported from `@tailor-platform/sdk/cli`, now return what they generated instead of `undefined`. `generateUserTypes()` and `generateWorkspaceUserTypes()` return whether they wrote the type definitions: the path they wrote, or why they did not, either because `tsconfig.json` enables the content mapper (with the old file that is no longer updated, when one exists) or because generating them failed (with the error, which they still log instead of throwing). `generate()` returns that result as `typeDefinitions`, and the `files` the plugins generated, each with the plugin, its path, and whether it was written. `tailor generate --json` prints the same result. The types `GenerateResult`, `GeneratedPluginFile`, `GenerateUserTypesResult`, `GenerateUserTypesOptions`, and `GenerateWorkspaceUserTypesOptions` are exported.
+  
+  What to check when upgrading:
+  
+  - TypeScript code that types these functions as returning `Promise<void>`, such as a function type `() => Promise<void>` or a typed mock like `vi.mocked(generate).mockResolvedValue(undefined)`, no longer compiles: drop the annotation, or resolve the mock with a result object.
+
+### Patch Changes
+
+- [#3515](https://github.com/tailor-platform/sdk/pull/3515) [`7963565`](https://github.com/tailor-platform/sdk/commit/7963565d14822bf379e6d77e12bec891dfd2ea96) Thanks [@dqn](https://github.com/dqn)! - Internal refactoring of how CLI commands connect to the Platform. No user-facing behavior change.
+
+- [#3596](https://github.com/tailor-platform/sdk/pull/3596) [`c7724ee`](https://github.com/tailor-platform/sdk/commit/c7724ee0697996b01685662ed0a2ab0ac4255cb0) Thanks [@dqn](https://github.com/dqn)! - `tailor deploy`, `tailor tailordb migration test`, and `deploy()` now list, for each config, the resources whose deletion or replacement needs confirmation by resource type (`aigateway`, `application`, `auth.connection`, and so on). The order changes under "The following resources will be deleted:", under `Confirmation required on apply:` in a dry run's plan, and in the `delete` and `replace` entries of a dry run's `--json` `confirmations`. The `DEPLOY_DUPLICATE_RESOURCE_NAME` error lists duplicate names by resource type too, in its message and in `context.duplicates`, with duplicate BigQuery datasets of TailorDB replication destinations still last. Which resources and names they list is unchanged.
+
+- [#3593](https://github.com/tailor-platform/sdk/pull/3593) [`0a470c3`](https://github.com/tailor-platform/sdk/commit/0a470c31806176fac6aed2fa1e56f0986ea52e5c) Thanks [@dqn](https://github.com/dqn)! - The `tailor deploy --dry-run --json` and `tailor deploy --json` examples in the bundled CLI docs now show what `tailor deploy` prints for the same plan. The `tailor deploy --json` example's `summary` now counts the changes of the `--dry-run --json` example, and its `applications` entry lists the `legacy-site` static website that the plan updates, with its URL.
+
+- [#3515](https://github.com/tailor-platform/sdk/pull/3515) [`31b058d`](https://github.com/tailor-platform/sdk/commit/31b058d953072595defcda5fe93dba1231e6de76) Thanks [@dqn](https://github.com/dqn)! - Update dependency `@politty/zod` to v0.7.10.
+
 ## 2.56.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @tailor-platform/sdk-plugin-seed
 
+## 0.13.1
+
+### Patch Changes
+
+- [#3515](https://github.com/tailor-platform/sdk/pull/3515) [`31b058d`](https://github.com/tailor-platform/sdk/commit/31b058d953072595defcda5fe93dba1231e6de76) Thanks [@dqn](https://github.com/dqn)! - Update dependency `@politty/zod` to v0.7.10.
+- Updated dependencies [[`e5a17c2`](https://github.com/tailor-platform/sdk/commit/e5a17c2aae3fd6d2a90bc7e1ea9aa87c4512063f), [`cc049e6`](https://github.com/tailor-platform/sdk/commit/cc049e6e00a8f819d5e596b668e7893357157cc2), [`2d5e737`](https://github.com/tailor-platform/sdk/commit/2d5e7379d5866181f83965a6fde172ef02a1542e), [`7963565`](https://github.com/tailor-platform/sdk/commit/7963565d14822bf379e6d77e12bec891dfd2ea96), [`c7724ee`](https://github.com/tailor-platform/sdk/commit/c7724ee0697996b01685662ed0a2ab0ac4255cb0), [`0a470c3`](https://github.com/tailor-platform/sdk/commit/0a470c31806176fac6aed2fa1e56f0986ea52e5c), [`31b058d`](https://github.com/tailor-platform/sdk/commit/31b058d953072595defcda5fe93dba1231e6de76)]:
+  - @tailor-platform/sdk@2.57.0
+
 ## 0.13.0
 
 ### Minor Changes
