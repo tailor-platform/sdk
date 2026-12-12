@@ -156,6 +156,98 @@ describe("query", () => {
     });
   });
 
+  test.each([
+    { engine: "sql" as const, query: 'select * from "User";' },
+    { engine: "gql" as const, query: "{ viewer { id } }" },
+  ])("passes the signal to the $engine script", async ({ engine, query: text }) => {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    const { signal } = new AbortController();
+
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
+      configPath: "tailor.config.ts",
+      engine,
+      machineUser: "bot",
+      query: text,
+      signal,
+    });
+
+    expect(executeScript).toHaveBeenCalledWith(expect.objectContaining({ signal }));
+  });
+
+  test("rejects with the reason of a signal aborted before the call, without loading the config", async () => {
+    const { loadConfigFile } = await import("#/cli/config/config-loader");
+
+    await expect(
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
+        configPath: "tailor.config.ts",
+        engine: "sql",
+        machineUser: "bot",
+        query: 'select * from "User";',
+        signal: AbortSignal.abort("stopped"),
+      }),
+    ).rejects.toBe("stopped");
+    expect(loadConfigFile).not.toHaveBeenCalled();
+  });
+
+  test("rejects with the reason of a signal that aborts the script, not a query failure", async () => {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    const controller = new AbortController();
+    vi.mocked(executeScript).mockImplementation(() => {
+      controller.abort("stopped");
+      return Promise.reject(new ConnectError("the operation was aborted", Code.Canceled));
+    });
+
+    await expect(
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
+        configPath: "tailor.config.ts",
+        engine: "sql",
+        machineUser: "bot",
+        query: 'select * from "User";',
+        signal: controller.signal,
+      }),
+    ).rejects.toBe("stopped");
+  });
+
+  test.each([
+    {
+      source: "--machine-user",
+      args: ["--machine-user", "other"],
+      env: undefined,
+      details: 'This profile fixes the machine user to "pinned" for application-data commands.',
+    },
+    {
+      source: "TAILOR_PLATFORM_MACHINE_USER_NAME",
+      args: [],
+      env: "other",
+      details:
+        'The machine user is being set to "other" via the TAILOR_PLATFORM_MACHINE_USER_NAME environment variable, which conflicts with this profile\'s pinned machine user "pinned".',
+    },
+  ])(
+    "names $source as what overrides the profile's pinned machine user",
+    async ({ args, env, details }) => {
+      platformLoginForTest({
+        profiles: {
+          dev: { workspaceId: testWorkspaceId, machineUser: "pinned", machineUserOverride: "deny" },
+        },
+      });
+      vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", env);
+
+      const result = await runCliCommand(
+        queryCommand,
+        ["--engine", "sql", "-q", 'select * from "User";', "--profile", "dev", ...args],
+        { deps },
+      );
+
+      expect(result.error).toMatchObject({
+        code: "PROFILE_MACHINE_USER_OVERRIDE_DENIED",
+        details,
+      });
+    },
+  );
+
   test("resolves namespace from SQL type names when multiple namespaces exist", async () => {
     const { extractAllNamespaces } = await import("#/cli/config/config");
     const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");

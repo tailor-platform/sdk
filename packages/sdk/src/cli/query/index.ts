@@ -63,6 +63,9 @@ const queryBaseFields = {
   configPath: z.string().optional(),
   engine: queryEngineSchema,
   machineUser: z.string().optional(),
+  /**
+   * @deprecated since NEXT_RELEASE — leave it out: it only changes which source an error about the profile's pinned machine user names. codemod: none (the option is deleted, with nothing to replace it)
+   */
   machineUserSource: z.enum(["option", "env"]).optional(),
   /** TailorDB namespace a SQL query runs in, in place of the one its tables give. */
   namespace: z.string().optional(),
@@ -99,7 +102,12 @@ function checkEngineOptions(options: EngineOptions, ctx: z.RefinementCtx): void 
 const queryBaseOptionsSchema = z.object(queryBaseFields).superRefine(checkEngineOptions);
 // strip unknown keys
 const queryOptionsSchema = z
-  .object({ ...queryBaseFields, query: z.string() })
+  .object({
+    ...queryBaseFields,
+    query: z.string(),
+    /** Stops waiting for the query when it aborts; the call then rejects with its reason. A statement the Platform already started keeps running. */
+    signal: z.custom<AbortSignal>((value) => value instanceof AbortSignal).optional(),
+  })
   .superRefine(checkEngineOptions);
 
 /** Options for {@link query}. */
@@ -195,6 +203,7 @@ async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
 
   const machineUser = await loadMachineUserName({
     machineUser: validated.machineUser,
+    // oxlint-disable-next-line typescript/no-deprecated -- kept working until v3 removes it
     machineUserSource: validated.machineUserSource,
     profile: validated.profile,
   });
@@ -297,6 +306,7 @@ type SqlQueryArgs = {
   namespace: string;
   bundledCode: string;
   query: string;
+  signal: AbortSignal | undefined;
 };
 
 async function sqlQuery(
@@ -315,6 +325,7 @@ async function sqlQuery(
       queries,
     },
     invoker,
+    signal: args.signal,
   });
 
   if (!executed.success) {
@@ -333,6 +344,7 @@ type GqlQueryArgs = {
   workspaceId: string;
   bundledCode: string;
   query: string;
+  signal: AbortSignal | undefined;
 };
 
 async function gqlQuery(
@@ -359,6 +371,7 @@ async function gqlQuery(
       query: args.query,
     },
     invoker,
+    signal: args.signal,
   });
 
   if (!executed.success) {
@@ -404,22 +417,23 @@ export async function queryWith(
   options: QueryOptions,
 ): Promise<QueryDispatchResult> {
   const validated = parseOptions(queryOptionsSchema, options);
+  validated.signal?.throwIfAborted();
 
   const executor = await prepareQueryExecutor(deps, validated);
-  return await executor(validated.query);
+  return await executor(validated.query, validated.signal);
 }
 
 async function prepareQueryExecutor(
   deps: CliDeps,
   options: QueryBaseOptions,
-): Promise<(query: string) => Promise<QueryDispatchResult>> {
+): Promise<(query: string, signal?: AbortSignal) => Promise<QueryDispatchResult>> {
   const loadedOptions = await loadOptions(deps, options);
   const { client, workspaceId, config, application, machineUserResource, engine, namespaces } =
     loadedOptions;
   const bundledCode = await bundleQueryScript(engine, path.dirname(config.path));
   const invoker = create(AuthInvokerSchema, loadedOptions.invoker);
 
-  return async (queryString: string) => {
+  return async (queryString: string, signal?: AbortSignal) => {
     let namespace: string | undefined;
 
     try {
@@ -431,6 +445,7 @@ async function prepareQueryExecutor(
             namespace,
             bundledCode,
             query: queryString,
+            signal,
           });
           return reorderSqlColumns(result, config, namespace, queryString);
         }
@@ -444,12 +459,14 @@ async function prepareQueryExecutor(
               workspaceId,
               bundledCode,
               query: queryString,
+              signal,
             },
           );
         default:
           throw internalError(`Unsupported query engine: ${engine satisfies never}`);
       }
     } catch (error) {
+      signal?.throwIfAborted();
       throw mapQueryExecutionError({
         error,
         engine,

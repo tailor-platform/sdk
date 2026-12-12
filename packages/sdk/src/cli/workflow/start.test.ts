@@ -1,7 +1,9 @@
+import { stripVTControlCharacters } from "node:util";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { resumeCommand } from "#/cli/commands/workflow/resume";
+import { resumeCommand, resumeWorkflowWith } from "#/cli/commands/workflow/resume";
 import { startCommand } from "#/cli/commands/workflow/start";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import {
@@ -51,6 +53,7 @@ function createClient() {
       },
     },
     getWorkflowExecution: executionResponse(WorkflowExecution_Status.SUCCESS),
+    getFunctionExecution: {},
     startWorkflow: {
       executionId: "execution-1",
     },
@@ -71,6 +74,20 @@ function runWaitCommand(deps: FakeCliDeps, command: "start" | "resume", ...flags
 describe("startWorkflow", () => {
   let client: ReturnType<typeof createClient>;
   let deps: FakeCliDeps;
+  const waitHandles = [
+    {
+      handle: "startWorkflow",
+      start: () =>
+        startWorkflowWith(deps, {
+          workflow: { name: "legacy-workflow", mainJob: { body: () => undefined } },
+          invoker: "typed-user",
+        }),
+    },
+    {
+      handle: "resumeWorkflow",
+      start: () => resumeWorkflowWith(deps, { executionId: "execution-1" }),
+    },
+  ];
 
   aroundEach(async (runTest) => {
     vi.mocked(loadConfigFile).mockResolvedValue({
@@ -268,6 +285,91 @@ describe("startWorkflow", () => {
       });
     },
   );
+
+  test.each(["start", "resume"] as const)(
+    "%s prints the warning of a log lookup and returns it in its JSON output",
+    async (command) => {
+      using stderr = captureStderr();
+      using stdout = captureStdout();
+      using _json = jsonMode();
+      client.getWorkflowExecution.mockResolvedValue(
+        executionResponse(WorkflowExecution_Status.SUCCESS, [
+          {
+            id: "job-1",
+            stackedJobName: "main",
+            status: 0,
+            executionId: "function-execution-1",
+            kind: { case: "jobFunction", value: { name: "main" } },
+          },
+        ]),
+      );
+      client.getFunctionExecution.mockRejectedValue(
+        new ConnectError("try later", Code.Unavailable),
+      );
+      const warning =
+        "Could not fetch logs for function execution 'function-execution-1': [unavailable] try later";
+
+      await runWaitCommand(deps, command, "--logs");
+
+      expect(stripVTControlCharacters(stderr.output)).toContain(warning);
+      expect(JSON.parse(stdout.output)).toMatchObject({ warnings: [warning] });
+    },
+  );
+
+  test.each(["start", "resume"] as const)(
+    "%s renders the wait's progress and outcome",
+    async (command) => {
+      using stderr = captureStderr();
+      using _stdout = captureStdout();
+      using _json = jsonMode(false);
+
+      await runWaitCommand(deps, command, "--until", "success", "--interval", "1ms");
+
+      expect(stderr.output).toContain("Status: SUCCESS");
+      expect(stderr.output).toContain("Completed: SUCCESS");
+    },
+  );
+
+  test.each(waitHandles)(
+    "the wait of $handle prints nothing and reports its progress",
+    async ({ start }) => {
+      using stderr = captureStderr();
+      using _json = jsonMode(false);
+      const { wait } = await start();
+      const statuses: string[] = [];
+
+      await wait({
+        until: "success",
+        onProgress: (event) => {
+          if (event.type === "statusChanged") statuses.push(event.status);
+        },
+      });
+
+      expect(statuses).toEqual(["SUCCESS"]);
+      expect(stderr.output).toBe("");
+    },
+  );
+
+  test.each(waitHandles)(
+    "the wait of $handle prints its progress when showProgress asks",
+    async ({ start }) => {
+      using stderr = captureStderr();
+      using _json = jsonMode(false);
+      const { wait } = await start();
+
+      // oxlint-disable-next-line typescript/no-deprecated -- pins what the deprecated option still prints
+      await wait({ until: "success", showProgress: true });
+
+      expect(stderr.output).toContain("Completed: SUCCESS");
+    },
+  );
+
+  test.each(waitHandles)("the wait of $handle stops when its signal aborts", async ({ start }) => {
+    const { wait } = await start();
+
+    await expect(wait({ signal: AbortSignal.abort("stopped") })).rejects.toBe("stopped");
+    expect(client.getWorkflowExecution).not.toHaveBeenCalled();
+  });
 
   test("uses machine user from profile default when --machine-user flag is absent", async () => {
     platformLoginForTest({

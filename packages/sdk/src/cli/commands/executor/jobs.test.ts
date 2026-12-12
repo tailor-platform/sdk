@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -19,6 +20,7 @@ import {
 import { aroundEach, beforeEach, describe, expect, test } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
@@ -32,6 +34,7 @@ import {
   watchExecutorJobWith,
 } from "./jobs";
 import type { OperatorClient } from "#/cli/platform/client";
+import type { ExecutorJobWatchProgressEvent } from "./watch-events";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ListExecutorJobAttemptsResponseSchema } from "@tailor-platform/tailor-proto/executor_pb";
 import type { ExecutorJobSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
@@ -45,6 +48,17 @@ function executorJob(status: ExecutorJobStatus): MessageInitShape<typeof Executo
     id: "job-1",
     executorName: "my-executor",
     status,
+  };
+}
+
+function attemptsReferencing(
+  operationReference: string,
+): MessageInitShape<typeof ListExecutorJobAttemptsResponseSchema> {
+  return {
+    attempts: [
+      { id: "attempt-1", jobId: "job-1", status: ExecutorJobStatus.SUCCESS, operationReference },
+    ],
+    nextPageToken: "",
   };
 }
 
@@ -78,13 +92,17 @@ describe("watchExecutorJob", () => {
     await runTest();
   });
 
-  test("retries retryable job polling failures", async () => {
+  test("retries retryable job polling failures, printing nothing", async () => {
+    using stderr = captureStderr();
+    using _json = jsonMode(false);
+    const events: ExecutorJobWatchProgressEvent[] = [];
+
     const result = await watchExecutorJobWith(deps, {
+      onProgress: (event) => events.push(event),
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
       timeout: 100,
-      showProgress: false,
     });
 
     expect(result).toMatchObject({
@@ -98,88 +116,159 @@ describe("watchExecutorJob", () => {
         status: "SUCCESS",
       },
     });
+    expect(result).not.toHaveProperty("warnings");
+    expect(events).toEqual([
+      { type: "pollFailed", target: "job", error: "[unavailable] temporarily unavailable" },
+      { type: "polled", target: "job" },
+      { type: "jobCompleted", job: expect.objectContaining({ id: "job-1", status: "SUCCESS" }) },
+    ]);
+    expect(stderr.output).toBe("");
   });
 
-  test("returns timeout diagnostics with the last observed job status", async () => {
-    client.getExecutorJob.mockReset().mockResolvedValue({
-      job: executorJob(ExecutorJobStatus.PENDING),
-    });
+  test("prints the watch outside JSON mode when showProgress asks, and still reports it", async () => {
+    using stderr = captureStderr();
+    using _json = jsonMode(false);
+    const events: ExecutorJobWatchProgressEvent[] = [];
 
-    const result = await watchExecutorJobWith(deps, {
-      executor: { name: "my-executor" },
-      jobId: "job-1",
-      interval: 1,
-      timeout: 5,
-      showProgress: false,
-    });
-
-    expect(result).toMatchObject({
-      targetType: "WEBHOOK",
-      timedOut: true,
-      lastError: null,
-      job: {
-        id: "job-1",
-        executorName: "my-executor",
-        status: "PENDING",
-      },
-    });
-    expect(result.attempts).toBeGreaterThan(0);
-  });
-
-  test("preserves workflow failure status when optional log fetch fails", async () => {
-    const { client: workflowClient, deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
-      listExecutorJobAttempts: {
-        attempts: [
-          {
-            id: "attempt-1",
-            jobId: "job-1",
-            status: ExecutorJobStatus.SUCCESS,
-            operationReference: "workflow-execution-1",
-          },
-        ],
-        nextPageToken: "",
-      },
-      getWorkflowExecution: {},
-    });
-    workflowClient.getWorkflowExecution
-      .mockResolvedValueOnce({
-        execution: {
-          id: "workflow-execution-1",
-          workflowName: "daily-workflow",
-          status: WorkflowExecution_Status.FAILED,
-          jobExecutions: [],
-        },
-      })
-      .mockRejectedValueOnce(new Error("logs unavailable"));
-
-    const result = await watchExecutorJobWith(workflowDeps, {
+    await watchExecutorJobWith(deps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
       timeout: 100,
-      logs: true,
-      showProgress: false,
+      // oxlint-disable-next-line typescript/no-deprecated -- pins what the deprecated option still prints
+      showProgress: true,
+      onProgress: (event) => events.push(event),
     });
 
-    expect(result).toMatchObject({
-      targetType: "WORKFLOW",
-      workflowExecutionId: "workflow-execution-1",
-      workflowStatus: "FAILED",
-      timedOut: false,
-      job: {
-        id: "job-1",
-        status: "SUCCESS",
-      },
-    });
-    expect(getExecutorWaitFailure(result)).toMatchObject({
-      code: "WORKFLOW_EXECUTION_FAILED",
-      message: "Workflow execution 'workflow-execution-1' failed.",
-      context: { jobId: "job-1", workflowExecutionId: "workflow-execution-1" },
-    });
-    expect(getExecutorWaitFailureMessage(result)).toBe(
-      "Workflow execution 'workflow-execution-1' failed.",
-    );
+    expect(stripVTControlCharacters(stderr.output)).toContain("Executor job completed: SUCCESS");
+    expect(events.map((event) => event.type)).toContain("jobCompleted");
   });
+
+  test.each([
+    {
+      when: "while it polls",
+      lookupMs: 0,
+      timeout: 50,
+      status: "PENDING",
+      fewestPolls: 1,
+      mostPolls: 51,
+    },
+    {
+      when: "before the first poll",
+      lookupMs: 10,
+      timeout: 5,
+      status: "UNKNOWN",
+      fewestPolls: 0,
+      mostPolls: 0,
+    },
+  ])(
+    "returns timeout diagnostics with the last observed job status when the deadline passes $when",
+    async ({ lookupMs, timeout, status, fewestPolls, mostPolls }) => {
+      client.getExecutorJob.mockReset().mockResolvedValue({
+        job: executorJob(ExecutorJobStatus.PENDING),
+      });
+      client.getExecutorExecutor.mockImplementation(async () => {
+        await delay(lookupMs);
+        return { executor: { targetType: ExecutorTargetType.WEBHOOK } };
+      });
+
+      const result = await watchExecutorJobWith(deps, {
+        executor: { name: "my-executor" },
+        jobId: "job-1",
+        interval: 1,
+        timeout,
+      });
+
+      expect(result).toMatchObject({
+        targetType: "WEBHOOK",
+        timedOut: true,
+        lastError: null,
+        job: {
+          id: "job-1",
+          executorName: "my-executor",
+          status,
+        },
+      });
+      expect(result.attempts).toBeGreaterThanOrEqual(fewestPolls);
+      expect(result.attempts).toBeLessThanOrEqual(mostPolls);
+    },
+  );
+
+  test.each([
+    {
+      failing: "the log fetch",
+      logsUnavailable: true,
+      jobExecutions: [],
+      warning: "Could not fetch workflow execution logs: [internal] logs unavailable",
+    },
+    {
+      failing: "the log fetch of one job",
+      logsUnavailable: false,
+      jobExecutions: [
+        {
+          id: "job-execution-1",
+          kind: { case: "jobFunction" as const, value: { name: "fetch" } },
+          status: WorkflowJobExecution_Status.FAILED,
+          executionId: "function-execution-1",
+        },
+      ],
+      warning:
+        "Could not fetch logs for function execution 'function-execution-1': [internal] boom",
+    },
+  ])(
+    "preserves workflow failure status when $failing fails",
+    async ({ logsUnavailable, jobExecutions, warning }) => {
+      const failed = {
+        execution: {
+          id: "workflow-execution-1",
+          workflowName: "daily-workflow",
+          status: WorkflowExecution_Status.FAILED,
+          jobExecutions,
+        },
+      };
+      const { client: workflowClient, deps: workflowDeps } = mockClient(
+        ExecutorTargetType.WORKFLOW,
+        {
+          listExecutorJobAttempts: attemptsReferencing("workflow-execution-1"),
+          getWorkflowExecution: failed,
+          getFunctionExecution: () => Promise.reject(new ConnectError("boom", Code.Internal)),
+        },
+      );
+      if (logsUnavailable) {
+        workflowClient.getWorkflowExecution
+          .mockResolvedValueOnce(failed)
+          .mockRejectedValueOnce(new ConnectError("logs unavailable", Code.Internal));
+      }
+
+      const result = await watchExecutorJobWith(workflowDeps, {
+        executor: { name: "my-executor" },
+        jobId: "job-1",
+        interval: 1,
+        timeout: 100,
+        logs: true,
+      });
+
+      expect(result).toMatchObject({
+        targetType: "WORKFLOW",
+        workflowExecutionId: "workflow-execution-1",
+        workflowStatus: "FAILED",
+        timedOut: false,
+        job: {
+          id: "job-1",
+          status: "SUCCESS",
+        },
+      });
+      expect(getExecutorWaitFailure(result)).toMatchObject({
+        code: "WORKFLOW_EXECUTION_FAILED",
+        message: "Workflow execution 'workflow-execution-1' failed.",
+        context: { jobId: "job-1", workflowExecutionId: "workflow-execution-1" },
+      });
+      expect(getExecutorWaitFailureMessage(result)).toBe(
+        "Workflow execution 'workflow-execution-1' failed.",
+      );
+      expect(result.warnings).toEqual([warning]);
+    },
+  );
 
   test("reports a canceled downstream workflow as a failure", async () => {
     const { deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
@@ -209,7 +298,6 @@ describe("watchExecutorJob", () => {
       jobId: "job-1",
       interval: 1,
       timeout: 100,
-      showProgress: false,
     });
 
     expect(result).toMatchObject({ workflowStatus: "CANCELED", timedOut: false });
@@ -246,7 +334,6 @@ describe("watchExecutorJob", () => {
       jobId: "job-1",
       interval: 1,
       timeout: 100,
-      showProgress: false,
     });
 
     expect(result).toMatchObject({
@@ -265,6 +352,342 @@ describe("watchExecutorJob", () => {
       context: { jobId: "job-1", functionExecutionId: "function-execution-1" },
     });
   });
+
+  test("reports the downstream workflow's progress after the job completes", async () => {
+    const { client: workflowClient, deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
+      listExecutorJobAttempts: attemptsReferencing("workflow-execution-1"),
+      getWorkflowExecution: {
+        execution: {
+          id: "workflow-execution-1",
+          workflowName: "daily-workflow",
+          status: WorkflowExecution_Status.SUCCESS,
+          jobExecutions: [],
+        },
+      },
+    });
+    workflowClient.getWorkflowExecution.mockResolvedValueOnce({
+      execution: {
+        id: "workflow-execution-1",
+        workflowName: "daily-workflow",
+        status: WorkflowExecution_Status.RUNNING,
+        jobExecutions: [
+          {
+            id: "job-execution-1",
+            kind: { case: "jobFunction", value: { name: "fetch" } },
+            status: WorkflowJobExecution_Status.RUNNING,
+          },
+        ],
+      },
+    });
+    const events: ExecutorJobWatchProgressEvent[] = [];
+
+    await watchExecutorJobWith(workflowDeps, {
+      executor: { name: "my-executor" },
+      jobId: "job-1",
+      interval: 1,
+      timeout: 100,
+      onProgress: (event) => events.push(event),
+    });
+
+    expect(events.slice(-7)).toEqual([
+      { type: "jobCompleted", job: expect.objectContaining({ status: "SUCCESS" }) },
+      { type: "downstreamStarted", target: "workflow", executionId: "workflow-execution-1" },
+      {
+        type: "workflow",
+        executionId: "workflow-execution-1",
+        event: { type: "statusChanged", status: "RUNNING" },
+      },
+      {
+        type: "workflow",
+        executionId: "workflow-execution-1",
+        event: {
+          type: "activeJobsChanged",
+          status: "RUNNING",
+          jobs: [expect.objectContaining({ id: "job-execution-1" })],
+        },
+      },
+      { type: "workflow", executionId: "workflow-execution-1", event: { type: "polled" } },
+      {
+        type: "workflow",
+        executionId: "workflow-execution-1",
+        event: { type: "statusChanged", status: "SUCCESS" },
+      },
+      { type: "workflow", executionId: "workflow-execution-1", event: { type: "polled" } },
+    ]);
+  });
+
+  test.each([
+    {
+      name: "the downstream function's polls",
+      target: ExecutorTargetType.FUNCTION,
+      reference: "function-execution-1",
+      failure: new ConnectError("temporarily unavailable", Code.Unavailable),
+      expected: {
+        status: "SUCCESS",
+        warnings: undefined,
+        events: [
+          { type: "downstreamStarted", target: "function", executionId: "function-execution-1" },
+          {
+            type: "pollFailed",
+            target: "function",
+            error: "[unavailable] temporarily unavailable",
+          },
+          { type: "polled", target: "function" },
+          { type: "polled", target: "function" },
+        ],
+      },
+    },
+    {
+      name: "a downstream function poll that fails for good as a tracking warning",
+      target: ExecutorTargetType.FUNCTION,
+      reference: "function-execution-1",
+      failure: new ConnectError("boom", Code.Internal),
+      expected: {
+        status: undefined,
+        warnings: ["Could not track function execution: [internal] boom"],
+        events: [
+          { type: "downstreamStarted", target: "function", executionId: "function-execution-1" },
+        ],
+      },
+    },
+    {
+      name: "a downstream workflow poll that fails for good as a tracking warning",
+      target: ExecutorTargetType.WORKFLOW,
+      reference: "workflow-execution-1",
+      failure: new ConnectError("boom", Code.Internal),
+      expected: {
+        status: undefined,
+        warnings: ["Could not track workflow execution: [internal] boom"],
+        events: [
+          { type: "downstreamStarted", target: "workflow", executionId: "workflow-execution-1" },
+        ],
+      },
+    },
+  ])("reports $name", async ({ target, reference, failure, expected }) => {
+    const { client: downstreamClient, deps: downstreamDeps } = mockClient(target, {
+      listExecutorJobAttempts: attemptsReferencing(reference),
+      getFunctionExecution: { execution: { status: FunctionExecution_Status.SUCCESS } },
+      getWorkflowExecution: {},
+    });
+    downstreamClient.getFunctionExecution
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ execution: { status: FunctionExecution_Status.RUNNING } });
+    downstreamClient.getWorkflowExecution.mockRejectedValueOnce(failure);
+    const events: ExecutorJobWatchProgressEvent[] = [];
+
+    const result = await watchExecutorJobWith(downstreamDeps, {
+      executor: { name: "my-executor" },
+      jobId: "job-1",
+      interval: 1,
+      timeout: 100,
+      onProgress: (event) => events.push(event),
+    });
+
+    expect({
+      executionId: result.functionExecutionId ?? result.workflowExecutionId,
+      timedOut: result.timedOut,
+      status: result.functionStatus ?? result.workflowStatus,
+      warnings: result.warnings,
+      events: events.slice(2),
+    }).toEqual({ executionId: reference, timedOut: false, ...expected });
+  });
+
+  test.each([
+    { target: ExecutorTargetType.WORKFLOW, reference: "workflow-execution-1" },
+    { target: ExecutorTargetType.FUNCTION, reference: "function-execution-1" },
+  ])(
+    "rejects with the reason of a signal that aborts the downstream wait of $reference",
+    async ({ target, reference }) => {
+      const controller = new AbortController();
+      const abortedRequest = (signal: AbortSignal | undefined) => {
+        controller.abort("stopped");
+        return signal?.aborted
+          ? Promise.reject(new ConnectError("the operation was aborted", Code.Canceled))
+          : Promise.resolve();
+      };
+      const { deps: downstreamDeps } = mockClient(target, {
+        listExecutorJobAttempts: attemptsReferencing(reference),
+        getWorkflowExecution: async (_request, options) => {
+          await abortedRequest(options?.signal);
+          return {
+            execution: {
+              id: "workflow-execution-1",
+              workflowName: "daily-workflow",
+              status: WorkflowExecution_Status.SUCCESS,
+              jobExecutions: [],
+            },
+          };
+        },
+        getFunctionExecution: async (_request, options) => {
+          await abortedRequest(options?.signal);
+          return { execution: { status: FunctionExecution_Status.SUCCESS } };
+        },
+      });
+
+      await expect(
+        watchExecutorJobWith(downstreamDeps, {
+          executor: { name: "my-executor" },
+          jobId: "job-1",
+          interval: 1,
+          timeout: 100,
+          signal: controller.signal,
+        }),
+      ).rejects.toBe("stopped");
+    },
+  );
+
+  test("reports a downstream function execution the Platform does not return as a tracking warning", async () => {
+    const { deps: functionDeps } = mockClient(ExecutorTargetType.FUNCTION, {
+      listExecutorJobAttempts: attemptsReferencing("function-execution-1"),
+      getFunctionExecution: {},
+    });
+
+    const result = await watchExecutorJobWith(functionDeps, {
+      executor: { name: "my-executor" },
+      jobId: "job-1",
+      interval: 1,
+      timeout: 100,
+    });
+
+    expect(result.warnings).toEqual([
+      "Could not track function execution: Function execution 'function-execution-1' not found.",
+    ]);
+  });
+
+  test.each([
+    { name: "downstream workflow's wait", target: ExecutorTargetType.WORKFLOW, failingCall: 1 },
+    {
+      name: "downstream workflow's log fetch",
+      target: ExecutorTargetType.WORKFLOW,
+      failingCall: 2,
+    },
+    { name: "downstream function's wait", target: ExecutorTargetType.FUNCTION, failingCall: 1 },
+  ])("rejects with an SDK error from the $name", async ({ target, failingCall }) => {
+    const bug = new TypeError("bug");
+    const succeeded = {
+      execution: {
+        id: "workflow-execution-1",
+        workflowName: "daily-workflow",
+        status: WorkflowExecution_Status.SUCCESS,
+        jobExecutions: [],
+      },
+    };
+    const { client: downstreamClient, deps: downstreamDeps } = mockClient(target, {
+      listExecutorJobAttempts: attemptsReferencing("downstream-execution-1"),
+      getWorkflowExecution: succeeded,
+      getFunctionExecution: () => Promise.reject(bug),
+    });
+    if (failingCall === 1) downstreamClient.getWorkflowExecution.mockRejectedValueOnce(bug);
+    else
+      downstreamClient.getWorkflowExecution
+        .mockResolvedValueOnce(succeeded)
+        .mockRejectedValueOnce(bug);
+
+    await expect(
+      watchExecutorJobWith(downstreamDeps, {
+        executor: { name: "my-executor" },
+        jobId: "job-1",
+        interval: 1,
+        timeout: 100,
+        logs: true,
+      }),
+    ).rejects.toBe(bug);
+  });
+
+  test("rejects with the reason of a signal that aborts while the downstream workflow's logs load", async () => {
+    const controller = new AbortController();
+    const succeeded = {
+      execution: {
+        id: "workflow-execution-1",
+        workflowName: "daily-workflow",
+        status: WorkflowExecution_Status.SUCCESS,
+        jobExecutions: [],
+      },
+    };
+    const { client: workflowClient, deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
+      listExecutorJobAttempts: attemptsReferencing("workflow-execution-1"),
+      getWorkflowExecution: succeeded,
+    });
+    workflowClient.getWorkflowExecution
+      .mockResolvedValueOnce(succeeded)
+      .mockImplementationOnce(async () => {
+        controller.abort("stopped");
+        return succeeded;
+      });
+
+    await expect(
+      watchExecutorJobWith(workflowDeps, {
+        executor: { name: "my-executor" },
+        jobId: "job-1",
+        interval: 1,
+        timeout: 100,
+        logs: true,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe("stopped");
+  });
+
+  test.each([
+    {
+      name: "a render error on the downstream workflow's events",
+      target: ExecutorTargetType.WORKFLOW,
+      reference: "workflow-execution-1",
+      failure: new Error("renderer failed"),
+      throwsOn: (event: ExecutorJobWatchProgressEvent) => event.type === "workflow",
+    },
+    {
+      name: "a request failure on the downstream workflow's status change",
+      target: ExecutorTargetType.WORKFLOW,
+      reference: "workflow-execution-1",
+      failure: new ConnectError("callback failed", Code.Unavailable),
+      throwsOn: (event: ExecutorJobWatchProgressEvent) =>
+        event.type === "workflow" && event.event.type === "statusChanged",
+    },
+    {
+      name: "a request failure on the job's poll",
+      target: ExecutorTargetType.WORKFLOW,
+      reference: "workflow-execution-1",
+      failure: new ConnectError("callback failed", Code.Unavailable),
+      throwsOn: (event: ExecutorJobWatchProgressEvent) =>
+        event.type === "polled" && event.target === "job",
+    },
+    {
+      name: "a request failure on the downstream function's poll",
+      target: ExecutorTargetType.FUNCTION,
+      reference: "function-execution-1",
+      failure: new ConnectError("callback failed", Code.Unavailable),
+      throwsOn: (event: ExecutorJobWatchProgressEvent) =>
+        event.type === "polled" && event.target === "function",
+    },
+  ])(
+    "lets an error thrown by onProgress through instead of a retry or a tracking warning: $name",
+    async ({ target, reference, failure, throwsOn }) => {
+      const { deps: downstreamDeps } = mockClient(target, {
+        listExecutorJobAttempts: attemptsReferencing(reference),
+        getWorkflowExecution: {
+          execution: {
+            id: "workflow-execution-1",
+            workflowName: "daily-workflow",
+            status: WorkflowExecution_Status.SUCCESS,
+            jobExecutions: [],
+          },
+        },
+        getFunctionExecution: { execution: { status: FunctionExecution_Status.SUCCESS } },
+      });
+
+      await expect(
+        watchExecutorJobWith(downstreamDeps, {
+          executor: { name: "my-executor" },
+          jobId: "job-1",
+          interval: 1,
+          timeout: 100,
+          onProgress: (event) => {
+            if (throwsOn(event)) throw failure;
+          },
+        }),
+      ).rejects.toBe(failure);
+    },
+  );
 });
 
 describe("downstream logs", () => {
@@ -284,17 +707,6 @@ describe("downstream logs", () => {
       },
     ],
   });
-
-  function attemptsReferencing(
-    operationReference: string,
-  ): MessageInitShape<typeof ListExecutorJobAttemptsResponseSchema> {
-    return {
-      attempts: [
-        { id: "attempt-1", jobId: "job-1", status: ExecutorJobStatus.SUCCESS, operationReference },
-      ],
-      nextPageToken: "",
-    };
-  }
 
   test("marks function log lines the Platform wrote", async () => {
     using _stdout = captureStdout();
@@ -322,7 +734,6 @@ describe("downstream logs", () => {
       jobId: "job-1",
       interval: 1,
       logs: true,
-      showProgress: false,
     });
 
     expect(result.functionLogEntries).toMatchObject([
@@ -360,7 +771,6 @@ describe("downstream logs", () => {
       jobId: "job-1",
       interval: 1,
       logs: true,
-      showProgress: false,
     });
     await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"], { deps });
 

@@ -13,7 +13,12 @@ import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { resolveWorkflow } from "./get";
 import { type WorkflowWaitUntil } from "./status";
-import { waitForWorkflowExecution, type WorkflowWaitResult } from "./waiter";
+import { renderWorkflowWaitOnRequest } from "./wait-output";
+import {
+  waitForWorkflowExecution,
+  type WorkflowWaitProgressEvent,
+  type WorkflowWaitResult,
+} from "./waiter";
 // Import from the public entry (not `#/configure/services/auth/types`) so the `./cli` d.ts references
 // `@tailor-platform/sdk` externally instead of inlining the registry — a single
 // generated `declare module "@tailor-platform/sdk"` then narrows both entries.
@@ -76,9 +81,16 @@ export type StartWorkflowTypedOptions<W extends WorkflowLike = WorkflowLike> =
 export { waitForWorkflowExecution as waitForExecution };
 
 export interface WaitOptions {
+  /**
+   * @deprecated since NEXT_RELEASE — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the progress to stderr. codemod: v3/cli-wait-show-progress
+   */
   showProgress?: boolean | undefined;
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
+  /** Stops waiting when it aborts; the call then rejects with its reason. The execution keeps running. */
+  signal?: AbortSignal | undefined;
+  /** Called with each change the wait observes; see {@link WorkflowWaitProgressEvent}. An error it throws ends the wait, which rejects with it; a promise it returns is not awaited. */
+  onProgress?: ((event: WorkflowWaitProgressEvent) => void) | undefined;
 }
 
 export interface StartWorkflowResultWithWait {
@@ -122,16 +134,19 @@ async function startWorkflowCore(
     return {
       executionId,
       wait: (waitOptions?: WaitOptions) =>
-        waitForWorkflowExecution({
-          client,
-          workspaceId,
-          executionId,
-          interval: options.interval ?? 3000,
-          timeout: waitOptions?.timeout,
-          until: waitOptions?.until,
-          showProgress: waitOptions?.showProgress,
-          trackJobs: true,
-        }),
+        renderWorkflowWaitOnRequest(waitOptions ?? {}, (onProgress) =>
+          waitForWorkflowExecution({
+            client,
+            workspaceId,
+            executionId,
+            interval: options.interval ?? 3000,
+            timeout: waitOptions?.timeout,
+            until: waitOptions?.until,
+            trackJobs: true,
+            signal: waitOptions?.signal,
+            onProgress,
+          }),
+        ),
     };
   } catch (error) {
     if (error instanceof ConnectError && error.code === Code.NotFound) {

@@ -183,8 +183,10 @@ export const queryCommand = defineAppCommand({
       profile: args.profile,
       configPath: args.config,
       engine: args.engine,
-      machineUser: args["machine-user"],
-      machineUserSource: resolveMachineUserInputSource(args["machine-user"]),
+      machineUser:
+        resolveMachineUserInputSource(args["machine-user"]) === "option"
+          ? args["machine-user"]
+          : undefined,
       namespace: args.namespace,
       app: args.app,
     };

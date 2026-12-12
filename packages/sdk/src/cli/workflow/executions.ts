@@ -28,7 +28,11 @@ import {
   toWorkflowJobExecutionInfo,
   workflowJobExecutionLabel,
 } from "./transform";
-import { waitForWorkflowExecution, type WorkflowWaitResult } from "./waiter";
+import {
+  type WaitWorkflowExecutionOptions,
+  waitForWorkflowExecution,
+  type WorkflowWaitResult,
+} from "./waiter";
 import type { FunctionExecution } from "@tailor-platform/tailor-proto/function_resource_pb";
 
 type WorkflowLike = {
@@ -62,6 +66,8 @@ export interface WorkflowExecutionDetailInfo extends WorkflowExecutionInfo {
         result?: string | undefined;
       })[]
     | undefined;
+  /** Why the logs of some job executions could not be read; those jobs come without logs. */
+  warnings?: string[] | undefined;
 }
 
 export interface WorkflowExecutionWaitInfo extends WorkflowExecutionDetailInfo {
@@ -72,9 +78,16 @@ export interface WorkflowExecutionWaitInfo extends WorkflowExecutionDetailInfo {
   lastError: string | null;
 }
 
+/** Options of the `wait()` that {@link getWorkflowExecution} returns. */
+export type WorkflowExecutionWaitOptions = Pick<
+  WaitWorkflowExecutionOptions,
+  "signal" | "onProgress"
+>;
+
 export interface GetWorkflowExecutionResult {
   execution: WorkflowExecutionDetailInfo;
-  wait: () => Promise<WorkflowExecutionWaitInfo>;
+  /** Waits for the execution, printing nothing, and reads it again with the same `logs`. */
+  wait: (options?: WorkflowExecutionWaitOptions) => Promise<WorkflowExecutionWaitInfo>;
 }
 
 function parseStatus(status: string): WorkflowExecution_Status {
@@ -253,6 +266,7 @@ export async function getWorkflowExecutionWith(
 
   async function fetchFunctionExecution(
     functionExecutionId: string,
+    warnings: string[],
   ): Promise<FunctionExecution | undefined> {
     try {
       const { execution } = await client.getFunctionExecution({
@@ -262,7 +276,7 @@ export async function getWorkflowExecutionWith(
       return execution;
     } catch (error) {
       if (!(error instanceof ConnectError && error.code === Code.NotFound)) {
-        logger.warn(
+        warnings.push(
           `Could not fetch logs for function execution '${functionExecutionId}': ${error instanceof Error ? error.message : String(error)}`,
         );
       }
@@ -289,11 +303,12 @@ export async function getWorkflowExecutionWith(
     const result: WorkflowExecutionDetailInfo = toWorkflowExecutionInfo(execution);
 
     if (includeLogs && execution.jobExecutions.length > 0) {
+      const warnings: string[] = [];
       result.jobDetails = await Promise.all(
         execution.jobExecutions.map(async (job) => {
           const jobInfo = toWorkflowJobExecutionInfo(job);
           if (job.executionId) {
-            const functionExecution = await fetchFunctionExecution(job.executionId);
+            const functionExecution = await fetchFunctionExecution(job.executionId, warnings);
             if (functionExecution) {
               return {
                 ...jobInfo,
@@ -305,12 +320,15 @@ export async function getWorkflowExecutionWith(
           return jobInfo;
         }),
       );
+      if (warnings.length > 0) result.warnings = warnings;
     }
 
     return result;
   }
 
-  async function waitForCompletion(): Promise<WorkflowExecutionWaitInfo> {
+  async function waitForCompletion(
+    waitOptions?: WorkflowExecutionWaitOptions,
+  ): Promise<WorkflowExecutionWaitInfo> {
     const interval = options.interval ?? 3000;
     const waitResult = await waitForWorkflowExecution({
       client,
@@ -319,8 +337,11 @@ export async function getWorkflowExecutionWith(
       interval,
       timeout: options.timeout,
       until: options.until ?? "terminal",
+      signal: waitOptions?.signal,
+      onProgress: waitOptions?.onProgress,
     });
     const execution = await fetchExecutionWithLogs(options.executionId, options.logs ?? false);
+    waitOptions?.signal?.throwIfAborted();
     return {
       ...execution,
       statusClass: waitResult.statusClass,
@@ -337,6 +358,16 @@ export async function getWorkflowExecutionWith(
     execution,
     wait: waitForCompletion,
   };
+}
+
+/**
+ * Print the warnings of a workflow execution read with its logs, or of an executor job watch.
+ * @param execution - The execution or watch result that collected the warnings
+ */
+export function printExecutionWarnings(
+  execution: Pick<WorkflowExecutionDetailInfo, "warnings">,
+): void {
+  for (const warning of execution.warnings ?? []) logger.warn(warning);
 }
 
 /**

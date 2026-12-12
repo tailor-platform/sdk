@@ -8,8 +8,10 @@ import { workflowWaitControlArgs } from "#/cli/workflow/args";
 import {
   type getWorkflowExecution,
   getWorkflowExecutionWith,
+  printExecutionWarnings,
   printExecutionWithLogs,
 } from "#/cli/workflow/executions";
+import { renderWorkflowWait, renderWorkflowWaitOnRequest } from "#/cli/workflow/wait-output";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecutionById,
@@ -21,10 +23,14 @@ export interface WorkflowWaitOutput extends WorkflowWaitResult {
   jobDetails?:
     | Awaited<ReturnType<typeof getWorkflowExecution>>["execution"]["jobDetails"]
     | undefined;
+  /** Why the logs of some job executions could not be read. */
+  warnings?: string[] | undefined;
 }
 
 /**
- * Wait for an existing workflow execution by ID.
+ * Wait for an existing workflow execution by ID. It prints nothing unless the deprecated
+ * `showProgress` asks: pass `onProgress` to follow the wait. Aborting `signal` stops waiting; it does
+ * not cancel the execution.
  * @param options - Workflow wait options
  * @returns Workflow wait result
  */
@@ -34,15 +40,23 @@ export async function waitWorkflowExecution(
   return await waitWorkflowExecutionWith(defaultCliDeps, options);
 }
 
-async function waitWorkflowExecutionWith(
+/**
+ * {@link waitWorkflowExecution} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workflow wait options
+ * @returns Workflow wait result
+ */
+export async function waitWorkflowExecutionWith(
   deps: CliDeps,
   options: WaitWorkflowExecutionOptions,
 ): Promise<WorkflowWaitResult> {
-  return await waitForWorkflowExecutionById(deps, {
-    ...options,
-    showProgress: options.showProgress ?? !logger.jsonMode,
-    trackJobs: options.trackJobs ?? true,
-  });
+  return await renderWorkflowWaitOnRequest(options, (onProgress) =>
+    waitForWorkflowExecutionById(deps, {
+      ...options,
+      trackJobs: options.trackJobs ?? true,
+      onProgress,
+    }),
+  );
 }
 
 /**
@@ -63,10 +77,12 @@ async function addWorkflowLogsToWaitResult(
     profile: options.profile,
     logs: true,
   });
+  printExecutionWarnings(execution);
 
   return {
     ...result,
     jobDetails: execution.jobDetails,
+    warnings: execution.warnings,
   };
 }
 
@@ -98,15 +114,17 @@ export const waitCommand = defineAppCommand({
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
     const deps = cliDeps(args);
-    const result = await waitWorkflowExecutionWith(deps, {
-      executionId: args.executionId,
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-      interval: parseDuration(args.interval),
-      timeout: parseDuration(args.timeout),
-      until: args.until,
-      showProgress: !jsonOutput,
-    });
+    const result = await renderWorkflowWait((onProgress) =>
+      waitWorkflowExecutionWith(deps, {
+        executionId: args.executionId,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        interval: parseDuration(args.interval),
+        timeout: parseDuration(args.timeout),
+        until: args.until,
+        onProgress,
+      }),
+    );
 
     const output: WorkflowWaitOutput = args.logs
       ? await addWorkflowLogsToWaitResult(deps, result, {

@@ -76,7 +76,8 @@ tailor workflow wait "$execution_id" \
 **Programmatic API**
 
 Use `waitWorkflowExecution` when a script already has an execution ID and needs
-the same waiter behavior as the CLI:
+to wait for it the way the CLI does. It prints nothing: pass `onProgress` to
+follow the wait, and `signal` to stop waiting.
 
 ```ts
 import { waitWorkflowExecution } from "@tailor-platform/sdk/cli";

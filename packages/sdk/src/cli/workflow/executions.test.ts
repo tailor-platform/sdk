@@ -17,6 +17,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test } from "vitest";
 import { executionsCommand } from "#/cli/commands/workflow/executions";
+import { waitCommand } from "#/cli/commands/workflow/wait";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -194,10 +195,11 @@ describe("getWorkflowExecution", () => {
       expect.objectContaining({ kind: { type: "jobFunction", name: "main" } }),
     ]);
     expect(detail.jobDetails?.[0]).not.toHaveProperty("logEntries");
+    expect(detail.warnings).toBeUndefined();
     expect(stderr.output).toBe("");
   });
 
-  test("warns and keeps the job info when the function execution lookup fails otherwise", async () => {
+  test("returns a warning and keeps the job info when the function execution lookup fails otherwise", async () => {
     using stderr = captureStderr();
     const deps = fakeCliDeps({
       client: mockOperatorClient({
@@ -208,18 +210,93 @@ describe("getWorkflowExecution", () => {
       }),
     });
 
-    const { execution: detail } = await getWorkflowExecutionWith(deps, {
+    const { execution: detail, wait } = await getWorkflowExecutionWith(deps, {
       executionId: "execution-1",
       logs: true,
+      interval: 1,
+      timeout: 5,
+      until: "success",
     });
 
     expect(detail.jobDetails).toEqual([
       expect.objectContaining({ kind: { type: "jobFunction", name: "main" } }),
     ]);
-    expect(stripVTControlCharacters(stderr.output)).toContain(
-      "Could not fetch logs for function execution 'fn-exec-1'",
-    );
-    expect(stripVTControlCharacters(stderr.output)).toContain("try later");
+    const warning =
+      "Could not fetch logs for function execution 'fn-exec-1': [unavailable] try later";
+    expect(detail.warnings).toEqual([warning]);
+    expect((await wait()).warnings).toEqual([warning]);
+    expect(stderr.output).toBe("");
+  });
+
+  test.each([
+    { name: "executions <id> --logs", command: executionsCommand, argv: ["--logs"] },
+    {
+      name: "executions <id> --wait --logs",
+      command: executionsCommand,
+      argv: ["--wait", "--logs"],
+    },
+    { name: "wait <id> --logs", command: waitCommand, argv: ["--logs"] },
+  ])(
+    "$name prints the warning of a log lookup and returns it in its JSON output",
+    async ({ command, argv }) => {
+      using stderr = captureStderr();
+      using stdout = captureStdout();
+      using _json = jsonMode();
+      const client = mockOperatorClient({
+        getWorkflowExecution: {
+          execution: execution(WorkflowExecution_Status.SUCCESS, [runningJob]),
+        },
+        getFunctionExecution: () => Promise.reject(new ConnectError("try later", Code.Unavailable)),
+      });
+      const warning =
+        "Could not fetch logs for function execution 'fn-exec-1': [unavailable] try later";
+
+      await runCommand(command, ["execution-1", "--interval", "1ms", ...argv], {
+        deps: fakeCliDeps({ client }),
+      });
+
+      expect(stripVTControlCharacters(stderr.output)).toContain(warning);
+      expect(JSON.parse(stdout.output)).toMatchObject({ warnings: [warning] });
+      expect(client.getWorkflowExecution).toHaveBeenLastCalledWith(
+        expect.objectContaining({ executionId: "execution-1" }),
+      );
+    },
+  );
+
+  test("passes the signal and progress callback of wait() to the wait", async () => {
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
+        getWorkflowExecution: { execution: execution(WorkflowExecution_Status.SUCCESS) },
+      }),
+    });
+    const { wait } = await getWorkflowExecutionWith(deps, {
+      executionId: "execution-1",
+      until: "success",
+    });
+    const events: string[] = [];
+
+    await wait({ onProgress: (event) => events.push(event.type) });
+
+    expect(events).toEqual(["statusChanged", "polled"]);
+    await expect(wait({ signal: AbortSignal.abort("stopped") })).rejects.toBe("stopped");
+  });
+
+  test("rejects wait() with the reason of a signal that aborts while the execution loads after the wait", async () => {
+    const controller = new AbortController();
+    const succeeded = { execution: execution(WorkflowExecution_Status.SUCCESS) };
+    const client = mockOperatorClient({ getWorkflowExecution: succeeded });
+    const { wait } = await getWorkflowExecutionWith(fakeCliDeps({ client }), {
+      executionId: "execution-1",
+      until: "success",
+    });
+    client.getWorkflowExecution
+      .mockResolvedValueOnce(succeeded)
+      .mockImplementationOnce(async () => {
+        controller.abort("stopped");
+        return succeeded;
+      });
+
+    await expect(wait({ signal: controller.signal })).rejects.toBe("stopped");
   });
 });
 
