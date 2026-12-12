@@ -601,6 +601,27 @@ describe("migration", () => {
       ).rejects.toThrow(/requires a migration script but migrate\.ts was not found/);
     });
 
+    test("refuses the whole pending set when only the second migration lacks its required script", async () => {
+      const client = createMockClient({ tailordb: 0 });
+
+      writeDiffFile(testDir, 1, createMockMigrationDiff({ requiresMigrationScript: false }));
+      writeDiffFile(
+        testDir,
+        2,
+        createMockMigrationDiff({ hasBreakingChanges: true, requiresMigrationScript: true }),
+      );
+
+      const error = await detectPendingMigrations(client, workspaceId, [
+        { namespace: "tailordb", migrationsDir: testDir },
+      ]).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+
+      expect(error).toMatchObject({ code: "MIGRATION_SCRIPT_REQUIRED" });
+      expect(error!.message).toContain("tailordb/0002");
+    });
+
     test("error for missing script mentions both resolution paths", async () => {
       const client = createMockClient({ tailordb: 0 });
 
