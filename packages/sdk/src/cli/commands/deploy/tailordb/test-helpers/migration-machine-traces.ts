@@ -29,6 +29,7 @@ const MODEL_CONFIG: DeployMachineConfig = {
 };
 
 const STEPS_PER_RUN = 12;
+const MAX_RUNS_PER_TRACE = 4;
 
 /** A state of the machine as a value; the history and optional-script fields are named by number. */
 interface MachineState {
@@ -44,7 +45,7 @@ interface MachineState {
   readonly [field: string]: unknown;
 }
 
-function shapeOf(bits: Record<string, boolean>): ModelShape {
+export function shapeOf(bits: Record<string, boolean>): ModelShape {
   const values = [bits.ex ? "X" : undefined, bits.ey ? "Y" : undefined].filter(
     (value): value is string => value !== undefined,
   );
@@ -170,7 +171,7 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
   });
   const traces = new Map<string, ModelTrace>();
   let drawn = 0;
-  for (let run = 0; drawn < count && run < count * 4; run++) {
+  for (let run = 0; drawn < count && run < count * MAX_RUNS_PER_TRACE; run++) {
     const report = simulateMachine(reachesDone, {
       runs: 1,
       steps: STEPS_PER_RUN,

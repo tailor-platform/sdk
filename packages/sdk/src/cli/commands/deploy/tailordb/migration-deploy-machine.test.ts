@@ -1,6 +1,8 @@
 import { runMachine } from "@toiroakr/chisel/runtime";
 import { checkMachine } from "@toiroakr/chisel/verification";
 import { beforeAll, describe, expect, test } from "vitest";
+import { compareSnapshots } from "#/cli/commands/tailordb/migrate/snapshot-comparison";
+import { snapshotAt } from "./test-helpers/migration-apply";
 import {
   buildDeployMachine,
   type DeployMachineConfig,
@@ -19,6 +21,8 @@ import {
   type RelaxMutation,
 } from "./test-helpers/migration-deploy-mutants";
 import { deploySpecification } from "./test-helpers/migration-deploy-spec";
+import { shapeOf } from "./test-helpers/migration-machine-traces";
+import { modelTable } from "./test-helpers/migration-model";
 
 const MODES: readonly MaintenanceMode[] = ["DuringMigrations", "DuringDeploy", "Off"];
 
@@ -95,16 +99,41 @@ describe("deploy flow machine", () => {
     expect(failingRelaxPairs(mutation).failing).toBeGreaterThan(0);
   });
 
+  test("the machine's breaking change is the one the SDK says needs a migration script", () => {
+    const disagreements = SHAPES.flatMap((before) =>
+      SHAPES.flatMap((after) => {
+        const diff = compareSnapshots(
+          snapshotAt({ 0: { A: modelTable("A", shapeOf(before)) } }, 0),
+          snapshotAt({ 0: { A: modelTable("A", shapeOf(after)) } }, 0),
+        );
+        return diff.requiresMigrationScript === !keepsRecords(after, before)
+          ? []
+          : [`${shapeName(before)} -> ${shapeName(after)}`];
+      }),
+    );
+    expect(SHAPES.length ** 2).toBe(400);
+    expect(disagreements).toEqual([]);
+  });
+
   describe("a pending migration without a script", () => {
     const flags = { fp: false, fr: false, fu: false, ex: false, ey: false };
     const machine = buildDeployMachine({
       tables: ["A"],
-      maxMigrations: 1,
+      maxMigrations: 2,
       maintenance: ["Off"],
       slot: "pair",
     });
-    const startWith = (before: string, after: string, opt1: boolean) => ({
-      n: 1,
+    interface Slot {
+      here: boolean;
+      shape: string;
+    }
+    const present = (shape: string): Slot => ({ here: true, shape });
+    const absent = (shape: string): Slot => ({ here: false, shape });
+    const startWith = (
+      history: readonly [Slot, Slot, Slot],
+      scripted: readonly [boolean, boolean],
+    ) => ({
+      n: 2,
       cp: 0,
       maintenance: "Off",
       step: "Start",
@@ -113,16 +142,28 @@ describe("deploy flow machine", () => {
       fresh: false,
       tables: { A: { here: true, ...flags } },
       records: { A: { rec: true, ...flags } },
-      h0: { A: { here: true, shape: before } },
-      h1: { A: { here: true, shape: after } },
-      opt1,
+      h0: { A: history[0] },
+      h1: { A: history[1] },
+      h2: { A: history[2] },
+      opt1: scripted[0],
+      opt2: scripted[1],
     });
-    const BREAKING = ["s10000", "s11000"] as const;
+    const ADDS_REQUIRED_FIELD = ["s10000", "s11000"] as const;
+    const DROPS_REQUIRED = ["s11000", "s10000"] as const;
     const advance = (state: ReturnType<typeof startWith>) =>
       runMachine(machine, state, "advance" as never).state;
+    const adding = (scripted: boolean) =>
+      startWith(
+        [
+          present(ADDS_REQUIRED_FIELD[0]),
+          present(ADDS_REQUIRED_FIELD[1]),
+          present(ADDS_REQUIRED_FIELD[1]),
+        ],
+        [scripted, false],
+      );
 
-    test("is refused when it breaks the schema, leaving tables and records as they were", () => {
-      const state = startWith(...BREAKING, false);
+    test("is refused when it adds a required field, leaving tables and records as they were", () => {
+      const state = adding(false);
       expect(advance(state)).toMatchObject({
         step: "Refused",
         tables: state.tables,
@@ -130,12 +171,35 @@ describe("deploy flow machine", () => {
       });
     });
 
-    test("runs its script when it breaks the schema and has one", () => {
-      expect(advance(startWith(...BREAKING, true))).toMatchObject({ step: "Script" });
+    test("runs its script when it adds a required field and has one", () => {
+      expect(advance(adding(true))).toMatchObject({ step: "Script" });
     });
 
-    test("commits without a script when the schema is the same", () => {
-      expect(advance(startWith("s00000", "s00000", false))).toMatchObject({ step: "Commit" });
+    test.each([
+      ["keeps the shape", [present("s00000"), present("s00000"), present("s00000")]],
+      [
+        "drops a required rule",
+        [present(DROPS_REQUIRED[0]), present(DROPS_REQUIRED[1]), present(DROPS_REQUIRED[1])],
+      ],
+      [
+        "changes the shape of a table that is absent",
+        [absent("s10000"), absent("s11000"), absent("s11000")],
+      ],
+    ] as const)("commits without a script when no table breaks: it %s", (_name, history) => {
+      expect(advance(startWith(history, [false, false]))).toMatchObject({ step: "Commit" });
+    });
+
+    test("is refused before the first migration is applied when only the second breaks without a script", () => {
+      const state = startWith(
+        [present("s00000"), present("s00000"), present(ADDS_REQUIRED_FIELD[1])],
+        [false, false],
+      );
+      expect(advance(state)).toMatchObject({
+        step: "Refused",
+        tables: state.tables,
+        records: state.records,
+        cp: 0,
+      });
     });
   });
 
