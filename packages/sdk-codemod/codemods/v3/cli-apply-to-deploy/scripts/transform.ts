@@ -165,6 +165,7 @@ function firstArgumentIsCliModule(call: SgNode): boolean {
 
 const NAME_KINDS = [
   "property_identifier",
+  "type_identifier",
   "shorthand_property_identifier",
   "shorthand_property_identifier_pattern",
   "string_fragment",
@@ -293,4 +294,38 @@ export function reviewFindings(
 ): LlmReviewFinding[] {
   const root = parse(source, filePath);
   return root ? reviewNodes(root, relativePath) : [];
+}
+
+/**
+ * Report each call other than `import()` that names the module, such as a test mock whose factory
+ * is defined outside it, in a file the transform rewrites and that names neither `apply` nor
+ * `ApplyOptions` afterward.
+ * @param source - File contents before the transform
+ * @param filePath - Path to the file being reviewed
+ * @param relativePath - Repository-relative path reported to the user
+ * @returns Findings for calls needing a manual change
+ */
+export function reviewFindingsBeforeTransform(
+  source: string,
+  filePath: string,
+  relativePath: string,
+): LlmReviewFinding[] {
+  const rewritten = transform(source, filePath);
+  const rewrittenRoot = rewritten === null ? null : parse(rewritten, filePath);
+  const root = parse(source, filePath);
+  if (!rewrittenRoot || !root || namesLegacyExport(rewrittenRoot)) return [];
+  const findings = new Map<number, LlmReviewFinding>();
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    if (call.children()[0]?.kind() === "import" || !firstArgumentIsCliModule(call)) continue;
+    const statement = enclosingStatement(call);
+    findings.set(
+      statement.range().start.index,
+      finding(
+        statement,
+        relativePath,
+        `This file read apply or ApplyOptions from ${CLI_MODULE}, which v3 removes, and now reads deploy and DeployOptions; where this call's mock factory, defined outside the call, or a manual mock of the module defines apply or ApplyOptions, define deploy and DeployOptions there instead.`,
+      ),
+    );
+  }
+  return [...findings.values()];
 }

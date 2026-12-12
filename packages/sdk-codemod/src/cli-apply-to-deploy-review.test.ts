@@ -98,18 +98,32 @@ await applyDefaults({ dryRun: false });
     ]);
   });
 
-  test("leaves a namespace alone when a local binding shadows its name, and reports the import", async () => {
-    const source = `import * as cli from "@tailor-platform/sdk/cli";
+  test.each([
+    {
+      name: "a value",
+      source: `import * as cli from "@tailor-platform/sdk/cli";
 export function run(cli: { apply(): void }) {
   cli.apply();
 }
-`;
+`,
+    },
+    {
+      name: "a type",
+      source: `import type * as cli from "@tailor-platform/sdk/cli";
+export function run(cli: string, options: cli.ApplyOptions) {
+  return [cli, options];
+}
+`,
+    },
+  ])(
+    "leaves a namespace alone when a local binding shadows its name, and reports the import read as $name",
+    async ({ source }) => {
+      const { transformed, findings } = await review(source);
 
-    const { transformed, findings } = await review(source);
-
-    expect(transformed).toBeNull();
-    expect(findings.map((finding) => finding.line)).toEqual([1]);
-  });
+      expect(transformed).toBeNull();
+      expect(findings.map((finding) => finding.line)).toEqual([1]);
+    },
+  );
 
   test("points an aliased import at deploy and leaves other apply references alone", async () => {
     const source = `import { apply as run, type ApplyOptions as Options } from "@tailor-platform/sdk/cli";
@@ -267,6 +281,52 @@ const { apply } = await import("./release-helpers");
 
   test.each([
     {
+      name: "named",
+      source: `import { apply } from "@tailor-platform/sdk/cli";
+import { cliMocks } from "./mocks";
+await apply();
+vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
+`,
+      rewritten: "await deploy();",
+    },
+    {
+      name: "aliased",
+      source: `import { apply as release } from "@tailor-platform/sdk/cli";
+import { cliMocks } from "./mocks";
+await release();
+vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
+`,
+      rewritten: "import { deploy as release }",
+    },
+    {
+      name: "namespace",
+      source: `import * as cli from "@tailor-platform/sdk/cli";
+import { cliMocks } from "./mocks";
+await cli.apply();
+vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
+`,
+      rewritten: "await cli.deploy();",
+    },
+  ])(
+    "reports a mock whose factory is defined outside the call in a file whose $name import of apply it rewrote",
+    async ({ source, rewritten }) => {
+      const { transformed, findings } = await review(source);
+
+      expect(transformed).toContain(rewritten);
+      expect(findings).toEqual([
+        {
+          file: "scripts/release.ts",
+          line: 4,
+          message:
+            "This file read apply or ApplyOptions from @tailor-platform/sdk/cli, which v3 removes, and now reads deploy and DeployOptions; where this call's mock factory, defined outside the call, or a manual mock of the module defines apply or ApplyOptions, define deploy and DeployOptions there instead.",
+          excerpt: 'vi.mock("@tailor-platform/sdk/cli", () => cliMocks);',
+        },
+      ]);
+    },
+  );
+
+  test.each([
+    {
       name: "names that only contain apply",
       source: `vi.mock("@tailor-platform/sdk/cli", () => ({ deploy: vi.fn(), applyDefaults: vi.fn(), reapply: vi.fn() }));
 `,
@@ -277,6 +337,21 @@ const { apply } = await import("./release-helpers");
 vi.mock("@tailor-platform/sdk/cli", () => ({ deploy: vi.fn() }));
 const { deploy } = await import("@tailor-platform/sdk/cli");
 execSync(\`tailor seed apply --workspace-id \${id}\`);
+`,
+    },
+    {
+      name: "a mock factory defined outside the call and no apply to rewrite",
+      source: `import { show } from "@tailor-platform/sdk/cli";
+import { cliMocks } from "./mocks";
+vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
+await show();
+`,
+    },
+    {
+      name: "a type import() and an apply import the codemod rewrites",
+      source: `import { apply } from "@tailor-platform/sdk/cli";
+type Cli = typeof import("@tailor-platform/sdk/cli");
+await apply();
 `,
     },
   ])("leaves calls that name the module alone in a file with $name", async ({ source }) => {
