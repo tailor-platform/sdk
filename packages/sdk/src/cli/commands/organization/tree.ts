@@ -19,16 +19,18 @@ export interface OrganizationTreeOptions {
   depth?: number | undefined;
 }
 
-interface OrganizationTreeJson {
+/** An organization and its folder tree, as {@link organizationTree} returns it. */
+export interface OrganizationTreeInfo {
   organizationId: string;
   organizationName: string;
-  folders: FolderTreeJson[];
+  folders: FolderTreeInfo[];
 }
 
-interface FolderTreeJson {
+/** A folder and its subfolders in an {@link OrganizationTreeInfo}. */
+export interface FolderTreeInfo {
   id: string;
   name: string;
-  children: FolderTreeJson[];
+  children: FolderTreeInfo[];
 }
 
 async function fetchChildFolders(
@@ -68,7 +70,7 @@ async function buildFolderTreeJson(
   parentFolderId: string,
   currentDepth: number,
   maxDepth: number | undefined,
-): Promise<FolderTreeJson[]> {
+): Promise<FolderTreeInfo[]> {
   if (maxDepth !== undefined && currentDepth >= maxDepth) {
     return [];
   }
@@ -83,7 +85,7 @@ async function buildFolderTreeJson(
     return [response.folders, response.nextPageToken];
   });
 
-  const result: FolderTreeJson[] = [];
+  const result: FolderTreeInfo[] = [];
   for (const folder of folders) {
     const children = folder.hasChildren
       ? await buildFolderTreeJson(client, organizationId, folder.id, currentDepth + 1, maxDepth)
@@ -125,7 +127,7 @@ async function buildOrgTree(
  */
 export async function organizationTree(
   options?: OrganizationTreeOptions,
-): Promise<OrganizationTreeJson[]> {
+): Promise<OrganizationTreeInfo[]> {
   const accessToken = await loadAccessToken();
   const client = await initOperatorClient(accessToken);
 
@@ -144,7 +146,7 @@ export async function organizationTree(
 
   const depth = options?.depth;
 
-  const jsonResult: OrganizationTreeJson[] = [];
+  const jsonResult: OrganizationTreeInfo[] = [];
   for (const org of orgs) {
     const folders = await buildFolderTreeJson(
       client,
@@ -197,7 +199,7 @@ export const treeCommand = defineAppCommand({
     }
 
     if (logger.jsonMode) {
-      const jsonResult: OrganizationTreeJson[] = [];
+      const jsonResult: OrganizationTreeInfo[] = [];
       for (const org of orgs) {
         const folders = await buildFolderTreeJson(
           client,

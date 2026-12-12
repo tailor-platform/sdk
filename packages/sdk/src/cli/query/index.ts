@@ -99,7 +99,8 @@ const queryOptionsSchema = z
   .object({ ...queryBaseFields, query: z.string() })
   .superRefine(checkEngineOptions);
 
-type QueryOptions = z.input<typeof queryOptionsSchema>;
+/** Options for {@link query}. */
+export type QueryOptions = z.input<typeof queryOptionsSchema>;
 export type QueryBaseOptions = z.input<typeof queryBaseOptionsSchema>;
 type Client = Awaited<ReturnType<typeof initOperatorClient>>;
 
@@ -116,7 +117,8 @@ type GQLQueryDispatchResult = {
   result: unknown;
 };
 
-type QueryDispatchResult = SQLQueryDispatchResult | GQLQueryDispatchResult;
+/** What {@link query} returns: the engine it ran on, the query, and the result. */
+export type QueryDispatchResult = SQLQueryDispatchResult | GQLQueryDispatchResult;
 
 type SQLResultRow = Record<string, unknown>;
 type SQLExecutionResult = {

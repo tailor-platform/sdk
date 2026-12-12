@@ -93,6 +93,12 @@ export interface LoadConfigOptions {
   importNonce?: string | undefined;
 }
 
+/** The config and plugins {@link loadConfig} loads. */
+export interface LoadConfigResult {
+  config: LoadedConfig;
+  plugins: Plugin[];
+}
+
 /** What a command that does not accept a workspace config says about it. */
 export interface ConfigKindUnsupportedOptions {
   message: string;
@@ -122,7 +128,7 @@ export function configKindUnsupportedError(
 export async function loadConfig(
   configPath?: string,
   options: LoadConfigOptions = {},
-): Promise<{ config: LoadedConfig; plugins: Plugin[] }> {
+): Promise<LoadConfigResult> {
   const loaded = await loadConfigFile(configPath, options);
   if (loaded.kind === "workspace") {
     throw configKindUnsupportedError(loaded.workspace, {

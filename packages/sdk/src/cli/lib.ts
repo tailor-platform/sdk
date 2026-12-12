@@ -33,6 +33,8 @@ export {
   loadEnvFiles,
   loadEnvFilesFromArgv,
   type CommonArgsType,
+  type CommonArgsOptions,
+  type EnvFileArg,
 } from "./args/args";
 export {
   deploy,
@@ -52,7 +54,7 @@ export const apply: typeof deploy = deploy;
  */
 export type ApplyOptions = DeployOptions;
 export type { BundledScripts } from "./deploy/function-registry";
-export { ensureConfigId } from "./deploy/config-id-injector";
+export { ensureConfigId, type EnsureConfigIdResult } from "./deploy/config-id-injector";
 export {
   TAILOR_LOCK_FILENAME,
   TAILOR_LOCK_VERSION,
@@ -91,9 +93,16 @@ export {
   type LoadedConfig,
   type LoadedConfigFile,
   type LoadedWorkspaceConfig,
+  type LoadConfigOptions,
+  type LoadConfigResult,
 } from "./config/config-loader";
 export { extractOwnedNamespaces } from "./config/config";
-export { errorToJson, serializeError, type ErrorToJsonOptions } from "./errors/error-json";
+export {
+  errorToJson,
+  serializeError,
+  type ErrorEnvelope,
+  type ErrorToJsonOptions,
+} from "./errors/error-json";
 export { annotateTerminalError, withSourceLocation } from "./ui/github-actions";
 export type { ErrorSourceLocation } from "./errors/error-diagnostics";
 export {
@@ -113,7 +122,7 @@ export {
   deployStaticWebsite,
   type DeployResult as StaticWebsiteDeployResult,
 } from "./staticwebsite/deploy";
-export { assertWritable } from "./args/readonly-guard";
+export { assertWritable, type AssertWritableOptions } from "./args/readonly-guard";
 export { isPluginGeneratedTable } from "#/parser/service/tailordb/type-source";
 export { relationKindByType } from "#/parser/service/tailordb/relation";
 export type {
@@ -157,14 +166,22 @@ export type {
   Relation,
   SourceRef,
 } from "./analysis/graph";
-export { createWorkspace, type CreateWorkspaceOptions } from "./workspace/create";
+export {
+  createWorkspace,
+  type CreateWorkspaceOptions,
+  type CreatedWorkspaceInfo,
+} from "./workspace/create";
 export { listWorkspaces, listWorkspacesOfUser, type ListWorkspacesOptions } from "./workspace/list";
 export {
   deleteWorkspace,
   type DeleteWorkspaceOptions,
   type DeleteWorkspaceResult,
 } from "./commands/workspace/delete";
-export { getWorkspace, type GetWorkspaceOptions } from "./commands/workspace/get";
+export {
+  getWorkspace,
+  type GetWorkspaceOptions,
+  type WorkspaceDetailsWithExpiry,
+} from "./commands/workspace/get";
 export {
   restoreWorkspace,
   type RestoreWorkspaceOptions,
@@ -309,7 +326,12 @@ export type { SandboxRef } from "./commands/sandbox/resolve";
 export { listOrganizations, type ListOrganizationsOptions } from "./commands/organization/list";
 export { getOrganization, type GetOrganizationOptions } from "./commands/organization/get";
 export { updateOrganization, type UpdateOrganizationOptions } from "./commands/organization/update";
-export { organizationTree, type OrganizationTreeOptions } from "./commands/organization/tree";
+export {
+  organizationTree,
+  type OrganizationTreeOptions,
+  type OrganizationTreeInfo,
+  type FolderTreeInfo,
+} from "./commands/organization/tree";
 export type {
   UserOrganizationInfo,
   OrganizationInfo,
@@ -325,9 +347,14 @@ export {
   type DeleteFolderOptions,
   type DeleteFolderResult,
 } from "./commands/organization/folder/delete";
-export { loadAccessToken, loadWorkspaceId } from "./platform/context";
+export {
+  loadAccessToken,
+  loadWorkspaceId,
+  type LoadAccessTokenOptions,
+  type LoadWorkspaceIdOptions,
+} from "./platform/context";
 export { apiCall, type ApiCallOptions, type ApiCallResult } from "./commands/api";
-export { query } from "./query";
+export { query, type QueryOptions, type QueryDispatchResult as QueryResult } from "./query";
 export {
   truncate,
   type TruncateOptions,
@@ -349,6 +376,8 @@ export {
   getLatestMigrationNumber,
   getMigrationFiles,
   compareLocalTypesWithSnapshot,
+  type CompareSnapshotsOptions,
+  type MigrationFileType,
 } from "./tailordb/migrate/snapshot";
 export {
   getNamespacesWithMigrations,
@@ -400,11 +429,14 @@ export {
   type SeedBundleResult,
   type SeedDumpBundleResult,
 } from "./generate/seed/bundler";
-export { buildOptionsOf } from "./bundler/build-options";
+export { buildOptionsOf, type BuildOptionsSource } from "./bundler/build-options";
+export type { BuildOptions } from "#/configure/config/types";
 export {
   bundleMigrationScriptOfAnyForm as bundleMigrationScript,
   type MigrationBundleResult,
 } from "./tailordb/migrate/bundler";
+export type { ColumnTypeOptions } from "#/utils/field-column-type";
+export type { EffectiveDateDefault } from "#/runtime/types";
 export {
   executeScript,
   waitForExecution,
@@ -416,6 +448,7 @@ export {
 export {
   assertNoActiveScriptWorkflow,
   withScriptWorkflow,
+  type AssertNoActiveScriptWorkflowOptions,
   type RunScript,
   type ScriptWorkflowOptions,
 } from "./workflow/script-workflow";

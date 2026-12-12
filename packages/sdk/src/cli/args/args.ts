@@ -142,7 +142,8 @@ export function resolveMachineUserInputSource(
 // Env File Helpers
 // ============================================================================
 
-type EnvFileArg = string | string[] | undefined;
+/** An env file path, or several, as `loadEnvFiles()` takes them. */
+export type EnvFileArg = string | string[] | undefined;
 
 /**
  * Load env files from parsed arguments.
