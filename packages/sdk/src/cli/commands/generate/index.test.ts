@@ -1,6 +1,8 @@
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { generateCommand } from "#/cli/commands/generate/index";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { logger } from "#/cli/ui/logger";
 
 const mocks = vi.hoisted(() => ({
   generate: vi.fn(),
@@ -30,7 +32,13 @@ describe("generateCommand", () => {
       args: ["--config", "flag/tailor.config.ts"],
       configPath: "flag/tailor.config.ts",
     },
-  ])("$name", async ({ env, args, configPath }) => {
+  ])("$name, and prints nothing on stdout without --json", async ({ env, args, configPath }) => {
+    using _json = jsonMode(false);
+    using out = vi.spyOn(logger, "out").mockImplementation(() => {});
+    mocks.generate.mockResolvedValue({
+      typeDefinitions: { written: true, path: "tailor.d.ts" },
+      files: [],
+    });
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     try {
       await runCommand(generateCommand, args);
@@ -39,5 +47,6 @@ describe("generateCommand", () => {
     }
 
     expect(mocks.generate).toHaveBeenCalledWith({ configPath });
+    expect(out).not.toHaveBeenCalled();
   });
 });

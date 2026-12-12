@@ -23,9 +23,6 @@ async function writeBundles(configPath: string, outDir: string): Promise<void> {
   try {
     process.env.TAILOR_BUILD_OUTPUT_DIR = buildDir;
     const result = await deploy({ configPath, buildOnly: true });
-    if (!result) {
-      throw new Error(`deploy returned no bundles for ${configPath}`);
-    }
     for (const [kind, scripts] of Object.entries<ReadonlyMap<string, string>>(
       result.bundledScripts,
     )) {

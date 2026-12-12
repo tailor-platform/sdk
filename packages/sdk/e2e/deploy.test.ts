@@ -629,7 +629,7 @@ export default defineConfig({
         configPath,
         yes: true,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ status: "applied" });
   }, 120000);
 });
 
@@ -683,7 +683,15 @@ export default defineConfig({
       .spyOn(logger, "info")
       .mockImplementation((message: string) => void infoMessages.push(message));
 
-    await expect(deploy({ workspaceId, configPath, yes: true })).resolves.toBeUndefined();
+    await expect(deploy({ workspaceId, configPath, yes: true })).resolves.toMatchObject({
+      status: "applied",
+      applications: [
+        {
+          name: appName,
+          staticWebsites: { [siteName]: { url: expect.stringMatching(/^https:\/\//) } },
+        },
+      ],
+    });
 
     // Left unresolved during the first pass, because the site does not exist
     // yet at that pass's plan time -- expected, not a failure.

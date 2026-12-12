@@ -313,6 +313,7 @@ describe("remove command", () => {
       workspaceId: "workspace-id",
       application: "my-app",
       complete: true,
+      removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
     });
   });
 
@@ -327,6 +328,7 @@ describe("remove command", () => {
       workspaceId: "workspace-id",
       application: "my-app",
       complete: true,
+      removed: [],
     });
   });
 
@@ -358,7 +360,12 @@ describe("remove command", () => {
 
     expect(logger.log).toHaveBeenCalledWith(expect.stringContaining(`- ${PLANNED_ITEM.name}`));
     expect(APPLY_BY_PLAN[kind].mock.calls.flat()).toContain(mocks.plans[kind]);
-    expect(logger.out).toHaveBeenCalledWith(expect.objectContaining({ changed: true }));
+    expect(logger.out).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changed: true,
+        removed: [expect.objectContaining({ name: PLANNED_ITEM.name })],
+      }),
+    );
   });
 
   test("stops before listing or deleting anything when another application uses a service it deletes", async () => {
@@ -437,18 +444,28 @@ describe("remove command", () => {
     expect(Object.values(APPLY_BY_PLAN).flatMap((apply) => apply.mock.calls)).toEqual([]);
   });
 
-  test("lists workflow job functions under their own heading", async () => {
+  test("lists workflow job functions under their own heading, and returns the removed resources in listing order", async () => {
     mockClient();
     mocks.plans.workflow.jobFunctionDeletes.push({
       workspaceId: "workspace-id",
       jobFunctionName: "process-order",
     });
+    mocks.plans.tailorDB.changeSet.type.deletes.push({
+      name: "Order",
+      request: { namespaceName: "main" },
+    });
+    mocks.plans.functionRegistry.changeSet.deletes.push({ ...PLANNED_ITEM, name: "order-script" });
 
-    await runCommand(removeCommand, ["--yes"]);
+    const result = await remove();
 
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining("Workflow job functions:\n  - process-order"),
     );
+    expect(result.removed).toEqual([
+      { resourceType: "function_registry", name: "order-script" },
+      { resourceType: "tailordb.type", name: "Order", namespace: "main" },
+      { resourceType: "workflow_job_function", name: "process-order" },
+    ]);
   });
 
   test("removes by the app id recorded in the governing lock", async () => {
@@ -510,6 +527,7 @@ describe("remove command", () => {
       workspaceId: "workspace-id",
       application: "my-app",
       complete: false,
+      removed: [],
     });
   });
 
@@ -531,6 +549,7 @@ describe("remove command", () => {
       workspaceId: "workspace-id",
       application: "my-app",
       complete: false,
+      removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
     });
   });
 

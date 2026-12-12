@@ -10,7 +10,11 @@ import {
 } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
-import { generateUserTypes, generateWorkspaceUserTypes } from "#/cli/generate/type-generator";
+import {
+  generateUserTypes,
+  generateWorkspaceUserTypes,
+  type GenerateUserTypesResult,
+} from "#/cli/generate/type-generator";
 import { defineUnambiguousContextField } from "#/cli/generate/unambiguous-context-field";
 import {
   defineApplication,
@@ -44,6 +48,27 @@ type TypeInfo = {
   pluginAttachments: ReadonlyMap<string, readonly PluginAttachment[]>;
 };
 
+/** A file that a plugin's generation hook returned. */
+export interface GeneratedPluginFile {
+  /** The ID of the plugin whose hook returned the file */
+  plugin: string;
+  /** The file's absolute path */
+  path: string;
+  /** `false` when the file sets `skipIfExists` and already existed */
+  written: boolean;
+}
+
+/** What `generate()` generated. */
+export interface GenerateResult {
+  /** The user type definitions, as `generateUserTypes()` reports them */
+  typeDefinitions: GenerateUserTypesResult;
+  /**
+   * The files plugins' generation hooks returned: by phase (TailorDB, resolvers, executors),
+   * then in plugin order, then in the order each hook returned them.
+   */
+  files: GeneratedPluginFile[];
+}
+
 /**
  * Generation manager type.
  */
@@ -55,7 +80,7 @@ export type GenerationManager = {
     resolver: Record<string, Record<string, Resolver>>;
     executor: Record<string, Executor>;
   };
-  generate: () => Promise<void>;
+  generate: () => Promise<GeneratedPluginFile[]>;
 };
 
 function generationTarget(config: LoadedConfig | LoadedWorkspaceConfig): string {
@@ -133,14 +158,14 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
    * Run a plugin's phase-complete hook and write any generated files.
    * @param plugin - Plugin to run the hook on
    * @param hookName - Name of the hook to call
-   * @returns Promise that resolves when hook completes
+   * @returns The files the hook returned
    */
   async function runPluginPhaseHook(
     plugin: Plugin,
     hookName: "onTailorDBReady" | "onResolverReady" | "onExecutorReady",
-  ): Promise<void> {
+  ): Promise<GeneratedPluginFile[]> {
     const hook = plugin[hookName];
-    if (!hook) return;
+    if (!hook) return [];
 
     const pluginBaseDir = path.join(baseDir, plugin.id);
     const auths = Object.fromEntries(
@@ -208,7 +233,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
         break;
     }
 
-    await writeGeneratedFiles(plugin.id, result);
+    return writeGeneratedFiles(plugin.id, result);
   }
 
   /**
@@ -216,16 +241,17 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
    * Each hook runs at its natural pipeline phase, ensuring outputs from earlier
    * phases are available when later phases load resolvers/executors.
    * @param hookName - Name of the hook to call
+   * @returns The files the hooks returned, in plugin order
    */
   async function runPluginHook(
     hookName: "onTailorDBReady" | "onResolverReady" | "onExecutorReady",
-  ): Promise<void> {
+  ): Promise<GeneratedPluginFile[]> {
     const plugins = generationPlugins.filter((p) => p[hookName] != null);
-    if (plugins.length === 0) return;
+    if (plugins.length === 0) return [];
     const results = await Promise.allSettled(
       plugins.map(async (plugin) => {
         try {
-          await runPluginPhaseHook(plugin, hookName);
+          return await runPluginPhaseHook(plugin, hookName);
         } catch (error) {
           logger.error(`Error processing plugin ${styles.bold(plugin.id)} (${hookName})`);
           logger.error(String(error));
@@ -262,6 +288,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
         },
       });
     }
+    return results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
   }
 
   // =========================================================================
@@ -272,17 +299,21 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
    * Write generated files to disk.
    * @param sourceId - Plugin ID for logging
    * @param result - Generation result containing files to write
+   * @returns The files, in the order the result lists them
    */
-  async function writeGeneratedFiles(sourceId: string, result: GeneratorResult): Promise<void> {
-    await Promise.all(
+  async function writeGeneratedFiles(
+    sourceId: string,
+    result: GeneratorResult,
+  ): Promise<GeneratedPluginFile[]> {
+    const files = await Promise.all(
       result.files.map(async (file) => {
         const filePath = path.resolve(configDir, file.path);
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
-        return new Promise<void>((resolve, reject) => {
+        return new Promise<GeneratedPluginFile>((resolve, reject) => {
           const relativePath = path.relative(process.cwd(), filePath);
           if (file.skipIfExists && fs.existsSync(filePath)) {
             logger.debug(`${sourceId} | skip existing: ${relativePath}`);
-            return resolve();
+            return resolve({ plugin: sourceId, path: filePath, written: false });
           }
 
           fs.writeFile(filePath, file.content, (err) => {
@@ -291,7 +322,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
               reject(err);
             } else {
               logger.debug(`${sourceId} | generate: ${styles.success(relativePath)}`);
-              resolve();
+              resolve({ plugin: sourceId, path: filePath, written: true });
             }
           });
         });
@@ -300,6 +331,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
     if (result.files.length > 0) {
       logger.log(`${sourceId} | generation complete`);
     }
+    return files;
   }
 
   return {
@@ -307,7 +339,8 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
     baseDir,
     services,
 
-    async generate(): Promise<void> {
+    async generate(): Promise<GeneratedPluginFile[]> {
+      const files: GeneratedPluginFile[] = [];
       logger.newline();
       logger.log(`Generation for ${generationTarget(config)}`);
 
@@ -386,9 +419,11 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
       // Run plugin hooks for onTailorDBReady
       const hasOnTailorDBReady = generationPlugins.some((p) => p.onTailorDBReady != null);
       if (hasOnTailorDBReady) {
-        await withSpan("generate.onTailorDBReady", async () => {
-          await runPluginHook("onTailorDBReady");
-        });
+        files.push(
+          ...(await withSpan("generate.onTailorDBReady", async () =>
+            runPluginHook("onTailorDBReady"),
+          )),
+        );
         logger.newline();
       }
 
@@ -417,9 +452,11 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
       // Run plugin hooks for onResolverReady
       const hasOnResolverReady = generationPlugins.some((p) => p.onResolverReady != null);
       if (hasOnResolverReady) {
-        await withSpan("generate.onResolversReady", async () => {
-          await runPluginHook("onResolverReady");
-        });
+        files.push(
+          ...(await withSpan("generate.onResolversReady", async () =>
+            runPluginHook("onResolverReady"),
+          )),
+        );
         logger.newline();
       }
 
@@ -442,11 +479,14 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
       // Run plugin hooks for onExecutorReady
       const hasOnExecutorReady = generationPlugins.some((p) => p.onExecutorReady != null);
       if (hasOnExecutorReady) {
-        await withSpan("generate.onExecutorsReady", async () => {
-          await runPluginHook("onExecutorReady");
-        });
+        files.push(
+          ...(await withSpan("generate.onExecutorsReady", async () =>
+            runPluginHook("onExecutorReady"),
+          )),
+        );
         logger.newline();
       }
+      return files;
     },
   };
 }
@@ -454,9 +494,9 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
 /**
  * Run code generation using the Tailor configuration.
  * @param options - Generation options
- * @returns Promise that resolves when generation completes
+ * @returns The type definitions and the files plugins generated
  */
-export async function generate(options?: GenerateOptions) {
+export async function generate(options?: GenerateOptions): Promise<GenerateResult> {
   return withSpan("generate", async (rootSpan) => {
     const loaded = await withSpan("generate.loadConfig", async () => {
       return loadConfigFile(options?.configPath);
@@ -465,20 +505,20 @@ export async function generate(options?: GenerateOptions) {
 
     if (loaded.kind === "workspace") {
       const { workspace } = loaded;
-      await withSpan("generate.generateUserTypes", async () =>
+      const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
         generateWorkspaceUserTypes({ workspace }),
       );
       const configServices = defineWorkspaceServices({ workspace, pluginManager });
-      await createGenerationManager({
+      const files = await createGenerationManager({
         configServices,
         config: workspace,
         pluginManager,
       }).generate();
-      return;
+      return { typeDefinitions, files };
     }
 
     const { config } = loaded;
-    await withSpan("generate.generateUserTypes", async () =>
+    const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
       generateUserTypes({ config, configPath: config.path }),
     );
 
@@ -492,6 +532,7 @@ export async function generate(options?: GenerateOptions) {
       config,
       pluginManager,
     });
-    await manager.generate();
+    const files = await manager.generate();
+    return { typeDefinitions, files };
   });
 }

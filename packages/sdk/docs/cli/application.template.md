@@ -12,12 +12,16 @@ Commands for managing Tailor Platform applications. These commands work with `ta
 
 {{politty:command:init}}
 {{politty:command:generate}}
+
+With `--json`, stdout gets whether the type definitions were written (`typeDefinitions`) and the `files` the plugins generated, each with the plugin, its path, and whether it was written.
+
 {{politty:command:deploy}}
 
 **JSON result:**
 
 After a successful `tailor deploy --json`, stdout includes `status: "applied"`,
-`summary`, `workspaceId`, and `applications` in config order. Each entry includes
+`summary`, `workspaceId`, the applied `changes` (in the form a dry run lists them, described under
+**JSON Output** below), and `applications` in config order. Each entry includes
 the config's `name`, `configPath`, and, when configured, `id`, plus `aiGateways`
 and `staticWebsites` keyed by site name. Endpoint `url` and `domain` are included
 when a Platform Application with that name exists. If Auth is configured, `auth`
@@ -53,6 +57,10 @@ the output unparseable; plugins report through `ctx.logger` and run commands thr
 Dry-run and build-only deployments do not return deployed application information.
 If resources were applied but loading the JSON result fails, the command reports
 `DEPLOY_RESULT_LOAD_FAILED`; fix the error and run `tailor deploy` again.
+
+`deploy()` from `@tailor-platform/sdk/cli` returns the object that `--json` prints: the apply
+result, including `applications` with or without JSON output, or the dry-run plan with
+`status: "dryRun"`. A build-only run returns `status: "buildOnly"` with the function bundles.
 
 **Build Only:**
 
@@ -247,6 +255,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 
 ```json
 {
+  "status": "dryRun",
   "summary": {
     "create": 1,
     "update": 3,
@@ -296,6 +305,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 
 <!-- deploy-dry-run-json:end -->
 
+- `status` — `"dryRun"`; an apply prints `"applied"`.
 - `summary` — counts of each change type. `forcedBySdkVersion` counts the updates forced by the SDK version, which are also included in `update`. `labelRefreshes` counts the resources that are left as they are while only the labels the SDK sets on them are rewritten, such as a function script's SDK version label after an SDK upgrade; they are not included in `update`. TailorDB tables and resolvers are not counted, although deploy rewrites their labels too.
 - `changes` — planned resource changes, each with `action`, `name`, and optional `labels` / `namespace`. An update forced by the SDK version also has `forcedBySdkVersion: true`.
 - `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
@@ -328,6 +338,19 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
   },
   "status": "applied",
   "workspaceId": "550e8400-e29b-41d4-a716-446655440000",
+  "changes": [
+    { "action": "create", "name": "Order", "labels": ["table"], "namespace": "tailordb" },
+    { "action": "delete", "name": "Invoice", "labels": ["table"], "namespace": "tailordb" },
+    {
+      "action": "update",
+      "name": "Customer",
+      "labels": ["table"],
+      "namespace": "tailordb",
+      "forcedBySdkVersion": true
+    },
+    { "action": "update", "name": "tailordb", "labels": ["tailorDB"] },
+    { "action": "update", "name": "legacy-site", "labels": ["staticWebsite"] }
+  ],
   "applications": [
     {
       "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
@@ -340,17 +363,23 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
         "legacy-site": { "name": "legacy-site", "url": "https://legacy-site.example.com" }
       }
     }
+  ],
+  "warnings": [
+    { "type": "unmanaged", "resourceType": "staticwebsite", "name": "legacy-site" },
+    { "type": "skippedSecret", "resourceType": "secret.secret", "name": "my-vault/db-password" }
   ]
 }
 ```
 
 <!-- deploy-apply-json:end -->
 
-Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, or `warnings`, described below. Each is left out when it has no entries.
+Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, or `warnings` and `notes`, described below. Each is left out when it has no entries.
 
 After applying, `deploy` records its SDK version on the workspace as the `sdk-version` label, keeping the workspace's other labels.
 
-`warnings` lists the labels the deploy could not write. The deploy still succeeds and prints a warning for each entry:
+`notes` lists the custom domains that produced no change, each with `type` (`"transfer-pending"` or `"transfer-completed"`), `resourceType` (`"staticwebsite.custom_domain_transfer"`), `name` (the domain), and a `message` saying why; the dry run lists them in `notes` too.
+
+`warnings` lists the plan's warnings first, the same entries as the dry run's `warnings`, then the labels the deploy could not write. The deploy still succeeds and prints a warning for each label:
 
 - `{ "type": "workspaceSdkVersionNotRecorded", "details": "<error>" }` — the workspace's `sdk-version` label, for example because the workspace has no room for more labels. `details` holds the error.
 - `{ "type": "onAppLabelsDropped", "resourceType": "<type>", "name": "<name>", "applications": ["<app>"] }` (Beta) — with a `defineWorkspace()` or `defineApp()` config, the labels naming the `applications` that use the resource identified by `resourceType` and `name`, because that resource has no room for more labels.
@@ -360,6 +389,8 @@ When the workspace or a resource has no room for more labels, remove labels that
 For a [workspace config](../workspace.md#deploying) (Beta), `warnings` lists the resources whose `sdk-on-app-*` labels did not all fit in the Platform's label limit, as `{ "type": "onAppLabelsDropped", "resourceType": "tailordb.service", "name": "...", "applications": ["..."] }` entries naming the applications whose labels were left off. When a resource other than an application holds too many labels even without its `sdk-on-app-*` labels, `deploy` fails with `METADATA_LABEL_LIMIT_EXCEEDED`; remove labels that `tailor` does not set from the resource. A `defineApp()` config stops with `DEPLOY_OTHER_CONFIG_RESOURCES` before applying anything when the workspace holds resources of another config (see [Workspace Configuration](../workspace.md#single-application-projects-defineapp)).
 
 {{politty:command:remove}}
+
+With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`.
 
 A [workspace config](../workspace.md#commands) (Beta) is rejected with `CONFIG_KIND_UNSUPPORTED`. To remove an application or service, remove it from the config and run `tailor deploy`; to remove everything, run `tailor workspace delete`.
 

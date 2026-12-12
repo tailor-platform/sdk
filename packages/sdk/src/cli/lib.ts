@@ -1,5 +1,13 @@
 // CLI API exports for programmatic usage
-import { deploy, type DeployOptions } from "./deploy/deploy";
+import {
+  deploy,
+  type AppliedDeployResult,
+  type BuildOnlyDeployOptions,
+  type BuildOnlyDeployResult,
+  type DeployOptions,
+  type DeployResult,
+  type DryRunDeployResult,
+} from "./deploy/deploy";
 import { registerTsHook } from "./process/register-ts-hook";
 
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
@@ -26,7 +34,15 @@ export {
   loadEnvFilesFromArgv,
   type CommonArgsType,
 } from "./args/args";
-export { deploy, type DeployOptions };
+export {
+  deploy,
+  type AppliedDeployResult,
+  type BuildOnlyDeployOptions,
+  type BuildOnlyDeployResult,
+  type DeployOptions,
+  type DeployResult,
+  type DryRunDeployResult,
+};
 /**
  * @deprecated since 2.56.0 — use {@link deploy} instead. codemod: v3/cli-apply-to-deploy
  */
@@ -59,7 +75,11 @@ export {
   type RemoveAdoptedConfigIdsResult,
   type ResolveAppIdParams,
 } from "./deploy/app-id-lock";
-export { generate } from "./commands/generate/service";
+export {
+  generate,
+  type GeneratedPluginFile,
+  type GenerateResult,
+} from "./commands/generate/service";
 export type { GenerateOptions } from "./commands/generate/options";
 export { listProfileInfos } from "./commands/profile/list";
 export { createProfile, type CreateProfileOptions } from "./commands/profile/create";
@@ -76,7 +96,13 @@ export { extractOwnedNamespaces } from "./config/config";
 export { errorToJson, serializeError, type ErrorToJsonOptions } from "./errors/error-json";
 export { annotateTerminalError, withSourceLocation } from "./ui/github-actions";
 export type { ErrorSourceLocation } from "./errors/error-diagnostics";
-export { generateUserTypes, generateWorkspaceUserTypes } from "./generate/type-generator";
+export {
+  generateUserTypes,
+  generateWorkspaceUserTypes,
+  type GenerateUserTypesOptions,
+  type GenerateUserTypesResult,
+  type GenerateWorkspaceUserTypesOptions,
+} from "./generate/type-generator";
 export {
   loadTailorDBNamespaces,
   type TailorDBNamespaceSelector,
@@ -116,7 +142,12 @@ export {
   type ShowOAuth2ClientInfo,
   type ShowSubgraphInfo,
 } from "./commands/show";
-export { remove, type RemoveOptions, type RemoveResult } from "./commands/remove";
+export {
+  remove,
+  type RemovedResource,
+  type RemoveOptions,
+  type RemoveResult,
+} from "./commands/remove";
 export { analyzeApplication, type AnalyzeApplicationOptions } from "./analysis/analyze";
 export type {
   AppGraph,

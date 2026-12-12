@@ -1413,8 +1413,6 @@ describe("printDeploymentPlans for one config", () => {
   });
 
   test("includes unmanaged resources and skipped secrets in warnings", () => {
-    using _json = jsonMode();
-
     const results = emptyPlanResults();
     results.tailorDB.unmanaged = [
       {
@@ -1431,12 +1429,7 @@ describe("printDeploymentPlans for one config", () => {
     ];
     results.secretManager.skippedSecrets = ["my-vault/DB_PASSWORD"];
 
-    printPlan(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      warnings: Array<{ type: string; resourceType: string; name: string }>;
-    };
-    expect(payload.warnings).toEqual([
+    expect(printPlan(results, { dryRun: true }).warnings).toEqual([
       { type: "unmanaged", resourceType: "tailordb.service", name: "legacy" },
       {
         type: "unmanaged",
@@ -1449,8 +1442,6 @@ describe("printDeploymentPlans for one config", () => {
   });
 
   test("includes owner conflicts in conflicts", () => {
-    using _json = jsonMode();
-
     const results = emptyPlanResults();
     results.tailorDB.conflicts = [
       {
@@ -1461,22 +1452,16 @@ describe("printDeploymentPlans for one config", () => {
       },
     ];
 
-    printPlan(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      conflicts: Array<{ resourceType: string; name: string; currentOwner: string }>;
-    };
-    expect(payload.conflicts).toEqual([
+    expect(printPlan(results, { dryRun: true }).conflicts).toEqual([
       { resourceType: "tailordb.service", name: "tailordb", currentOwner: "other-app" },
     ]);
   });
 
   test("lists the resources a workspace config takes over only when there are any", () => {
-    using _json = jsonMode();
-
-    printDeploymentPlans(pendingConfirmations([plannedDeployment("app", emptyPlanResults())]), {
-      dryRun: true,
-    });
+    const withoutTakeovers = printDeploymentPlans(
+      pendingConfirmations([plannedDeployment("app", emptyPlanResults())]),
+      { dryRun: true },
+    );
     const workspace = emptyPlanResults();
     workspace.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
     workspace.executor.takeovers.push({
@@ -1485,7 +1470,7 @@ describe("printDeploymentPlans for one config", () => {
       resourceName: "old-sync",
       action: "delete",
     });
-    printDeploymentPlans(
+    const withTakeovers = printDeploymentPlans(
       pendingConfirmations([
         plannedDeployment("workspace", workspace, { kind: "workspace" }),
         plannedDeployment("app", emptyPlanResults()),
@@ -1493,15 +1478,14 @@ describe("printDeploymentPlans for one config", () => {
       { dryRun: true },
     );
 
-    expect(outSpy.mock.calls[0]?.[0]).not.toHaveProperty("takeovers");
-    expect((outSpy.mock.calls[1]?.[0] as { takeovers: unknown }).takeovers).toEqual([
+    expect(withoutTakeovers).not.toHaveProperty("takeovers");
+    expect(withTakeovers.takeovers).toEqual([
       { resourceType: "staticwebsite", name: "old-site", action: "update", currentOwner: "shop" },
       { resourceType: "executor", name: "old-sync", action: "delete" },
     ]);
   });
 
-  test("includes migration checkpoint repairs in JSON dry-run changes and summary", () => {
-    using _json = jsonMode();
+  test("includes migration checkpoint repairs in the plan's changes and summary", () => {
     const results = emptyPlanResults();
     results.tailorDB.context.checkpointRepairs = [
       {
@@ -1513,20 +1497,10 @@ describe("printDeploymentPlans for one config", () => {
       },
     ];
 
-    const summary = printPlan(results, { dryRun: true });
+    const plan = printPlan(results, { dryRun: true });
 
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number };
-      changes: Array<{
-        action: string;
-        name: string;
-        labels: string[];
-        namespace?: string;
-      }>;
-    };
-    expect(summary.update).toBe(1);
-    expect(payload.summary.update).toBe(1);
-    expect(payload.changes).toContainEqual({
+    expect(plan.summary.update).toBe(1);
+    expect(plan.changes).toContainEqual({
       action: "update",
       name: "migration checkpoint 0005 → 0000",
       labels: ["migrationCheckpoint"],
@@ -1556,7 +1530,7 @@ describe("printDeploymentPlans for one config", () => {
     results.workflowExecutionPolicy.changeSet.updates.push({ name: "premium" } as never);
     results.workflowExecutionPolicy.changeSet.replaces.push({ name: "tenant-api" } as never);
 
-    const summary = printPlan(results, { dryRun: true });
+    const { summary } = printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     const workflowSection = lines.slice(lines.findIndex((line) => line.includes("Workflow:")));
@@ -1588,7 +1562,7 @@ describe("printDeploymentPlans for one config", () => {
       (["create", "update"] as const).map((action) => ({ path, action })),
     ),
   ])(
-    "reports a planned $action from $path in the text plan, the summary, and JSON changes",
+    "reports a planned $action from $path in the text plan, the summary, and the changes",
     ({ path, action }) => {
       const results = emptyPlanResults();
       const list =
@@ -1597,25 +1571,23 @@ describe("printDeploymentPlans for one config", () => {
           : plannedChangeSets(results).get(path)?.[`${action}s`];
       list!.push(PLANNED_ITEM);
 
-      const summary = printPlan(results, { dryRun: true });
-      {
-        using _json = jsonMode();
-        printPlan(results, { dryRun: true });
-      }
+      const plan = printPlan(results, { dryRun: true });
 
       expect(String(outSpy.mock.calls[0]?.[0])).toContain(` ${PLANNED_ITEM.name}`);
-      expect(summary).toMatchObject({ create: 0, update: 0, delete: 0, replace: 0, [action]: 1 });
-      const payload = outSpy.mock.calls[1]?.[0] as {
-        changes: Array<{ action: string; name: string }>;
-      };
-      expect(payload.changes).toContainEqual(
+      expect(plan.summary).toMatchObject({
+        create: 0,
+        update: 0,
+        delete: 0,
+        replace: 0,
+        [action]: 1,
+      });
+      expect(plan.changes).toContainEqual(
         expect.objectContaining({ action, name: PLANNED_ITEM.name }),
       );
     },
   );
 
   test("reports an OAuth2 client replacement under its Auth service", () => {
-    using _json = jsonMode();
     const results = emptyPlanResults();
     results.auth.changeSet.oauth2Client.replaces.push({
       name: "web",
@@ -1627,10 +1599,7 @@ describe("printDeploymentPlans for one config", () => {
       },
     });
 
-    printPlan(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as { changes: unknown[] };
-    expect(payload.changes).toContainEqual({
+    expect(printPlan(results, { dryRun: true }).changes).toContainEqual({
       action: "replace",
       name: "web",
       labels: ["oauth2Client"],
@@ -1674,27 +1643,17 @@ describe("printDeploymentPlans for one config", () => {
       ];
     }
 
-    printDeploymentPlans(pendingConfirmations([plannedDeployment("app", results)]), {
-      dryRun: true,
-    });
+    const plan = printPlan(results, { dryRun: true });
     const human = String(outSpy.mock.calls[0]?.[0]);
-    {
-      using _json = jsonMode();
-      printPlan(results, { dryRun: true });
-    }
-    const payload = outSpy.mock.calls[1]?.[0] as {
-      warnings: Array<{ type: string; resourceType: string; name: string }>;
-      conflicts: Array<{ resourceType: string; name: string; currentOwner: string }>;
-    };
 
-    expect(payload.warnings).toEqual(
+    expect(plan.warnings).toEqual(
       kinds.map((kind) => ({
         type: "unmanaged",
         resourceType: resourceTypes[kind],
         name: `unmanaged-${kind}`,
       })),
     );
-    expect(payload.conflicts).toEqual(
+    expect(plan.conflicts).toEqual(
       kinds.map((kind) => ({
         resourceType: resourceTypes[kind],
         name: `conflict-${kind}`,
@@ -1728,7 +1687,7 @@ describe("printDeploymentPlans for one config", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    const summary = printPlan(results, { dryRun: true });
+    const { summary } = printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     expect(lines.find((line) => line.includes("tailordb"))).toContain("[forced by SDK version]");
@@ -1741,8 +1700,7 @@ describe("printDeploymentPlans for one config", () => {
     expect(summary.forcedBySdkVersion).toBe(3);
   });
 
-  test("marks updates forced by the SDK version in JSON dry-run changes and summary", () => {
-    using _json = jsonMode();
+  test("marks updates forced by the SDK version in the plan's changes and summary", () => {
     const results = emptyPlanResults();
     results.tailorDB.changeSet.service.updates.push({
       name: "tailordb",
@@ -1750,12 +1708,7 @@ describe("printDeploymentPlans for one config", () => {
     } as never);
     results.aiGateway.changeSet.updates.push({ name: "my-gateway" } as never);
 
-    printPlan(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-      changes: Array<Record<string, unknown>>;
-    };
+    const payload = printPlan(results, { dryRun: true });
     expect(payload.summary).toMatchObject({ update: 2, forcedBySdkVersion: 1, labelRefreshes: 0 });
     expect(payload.changes).toContainEqual({
       action: "update",
@@ -1783,7 +1736,6 @@ describe("printDeploymentPlans for one config", () => {
       expected: true,
     },
   ])("$name", ({ typeForced, permissionForced, expected }) => {
-    using _json = jsonMode();
     const results = emptyPlanResults();
     results.tailorDB.changeSet.type.updates.push({
       name: "Customer",
@@ -1796,19 +1748,13 @@ describe("printDeploymentPlans for one config", () => {
       ...(permissionForced && { forcedBySdkVersion: true }),
     } as never);
 
-    printPlan(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-      changes: Array<Record<string, unknown>>;
-    };
+    const payload = printPlan(results, { dryRun: true });
     expect(payload.changes).toHaveLength(1);
-    expect(payload.changes[0]?.["forcedBySdkVersion"]).toBe(expected ? true : undefined);
+    expect(payload.changes[0]?.forcedBySdkVersion).toBe(expected ? true : undefined);
     expect(payload.summary).toMatchObject({ update: 1, forcedBySdkVersion: expected ? 1 : 0 });
   });
 
   test("keeps a gqlPermission-only update's forced marker", () => {
-    using _json = jsonMode();
     const results = emptyPlanResults();
     results.tailorDB.changeSet.gqlPermission.updates.push({
       name: "Customer",
@@ -1816,12 +1762,7 @@ describe("printDeploymentPlans for one config", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlan(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      changes: Array<Record<string, unknown>>;
-    };
-    expect(payload.changes).toEqual([
+    expect(printPlan(results, { dryRun: true }).changes).toEqual([
       expect.objectContaining({ labels: ["gqlPermission"], forcedBySdkVersion: true }),
     ]);
   });
@@ -1839,8 +1780,7 @@ describe("printDeploymentPlans for one config", () => {
     expect(lines.find((line) => line.includes("my-pipeline"))).toContain("[forced by SDK version]");
   });
 
-  test("keeps the forced marker on plain change-set entries in JSON dry-run changes", () => {
-    using _json = jsonMode();
+  test("keeps the forced marker on plain change-set entries in the plan's changes", () => {
     const results = emptyPlanResults();
     results.staticWebsite.changeSet.updates.push({
       name: "my-site",
@@ -1852,12 +1792,7 @@ describe("printDeploymentPlans for one config", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlan(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-      changes: Array<Record<string, unknown>>;
-    };
+    const payload = printPlan(results, { dryRun: true });
     expect(payload.changes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "my-site", forcedBySdkVersion: true }),
@@ -1878,16 +1813,15 @@ describe("printDeploymentPlans for one config", () => {
 });
 
 describe("printDeploymentPlans", () => {
-  test("emits one aggregate payload for multi-config dry-run --json", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+  test("returns one aggregate plan for a multi-config dry run", () => {
+    using _logger = silenceLogger("out");
 
     const first = emptyPlanResults();
     first.staticWebsite.changeSet.creates.push({ name: "buyer-site" } as never);
     const second = emptyPlanResults();
     second.aiGateway.changeSet.creates.push({ name: "supplier-gateway" } as never);
 
-    const summary = printDeploymentPlans(
+    const payload = printDeploymentPlans(
       pendingConfirmations([
         plannedDeployment("buyer", first),
         plannedDeployment("supplier", second),
@@ -1895,15 +1829,6 @@ describe("printDeploymentPlans", () => {
       { dryRun: true },
     );
 
-    expect(outSpy).toHaveBeenCalledOnce();
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { create: number };
-      changes: Array<{ action: string; name: string }>;
-      warnings: unknown[];
-      conflicts: unknown[];
-      confirmations: unknown[];
-    };
-    expect(summary.create).toBe(2);
     expect(payload.summary.create).toBe(2);
     expect(payload.changes).toEqual(
       expect.arrayContaining([
@@ -1914,13 +1839,10 @@ describe("printDeploymentPlans", () => {
     expect(payload.warnings).toEqual([]);
     expect(payload.conflicts).toEqual([]);
     expect(payload.confirmations).toEqual([]);
-
-    outSpy.mockRestore();
   });
 
   test("sums updates forced by the SDK version across configs", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using _logger = silenceLogger("out");
 
     const first = emptyPlanResults();
     first.staticWebsite.changeSet.updates.push({
@@ -1933,7 +1855,7 @@ describe("printDeploymentPlans", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    const summary = printDeploymentPlans(
+    const { summary } = printDeploymentPlans(
       pendingConfirmations([
         plannedDeployment("buyer", first),
         plannedDeployment("supplier", second),
@@ -1941,21 +1863,14 @@ describe("printDeploymentPlans", () => {
       { dryRun: true },
     );
 
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-    };
     expect(summary).toMatchObject({ update: 2, forcedBySdkVersion: 2, labelRefreshes: 0 });
-    expect(payload.summary).toMatchObject({ update: 2, forcedBySdkVersion: 2, labelRefreshes: 0 });
-
-    outSpy.mockRestore();
   });
 
   test("lists missing dependent applications in warnings, with scope only for a workflow's jobs", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using _logger = silenceLogger("out");
     const appId = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
 
-    printDeploymentPlans(
+    const { warnings } = printDeploymentPlans(
       pendingConfirmations(
         [plannedDeployment("supplier", emptyPlanResults())],
         [
@@ -1981,8 +1896,7 @@ describe("printDeploymentPlans", () => {
       { dryRun: true },
     );
 
-    const payload = outSpy.mock.calls[0]?.[0] as { warnings: unknown[] };
-    expect(payload.warnings).toEqual([
+    expect(warnings).toEqual([
       {
         type: "missingDependentApp",
         resourceType: "tailordb.type",
@@ -2000,8 +1914,6 @@ describe("printDeploymentPlans", () => {
         reason: "publish-events",
       },
     ]);
-
-    outSpy.mockRestore();
   });
 
   const MISSING_APP_ID = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
@@ -2100,11 +2012,10 @@ describe("printDeploymentPlans", () => {
     return plainRedacted(calls.map(([text]) => String(text)).join("\n")).split("\n");
   }
 
-  test("lists what applying would ask to confirm in confirmations for dry-run --json", () => {
-    using _json = jsonMode();
-    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+  test("lists what applying would ask to confirm in a dry run's confirmations", () => {
+    using _logger = silenceLogger("out");
 
-    printDeploymentPlans(
+    const { confirmations } = printDeploymentPlans(
       pendingConfirmations(
         [plannedDeployment("my-app", resultsNeedingConfirmation())],
         [missingOrderSubscriber],
@@ -2112,8 +2023,7 @@ describe("printDeploymentPlans", () => {
       { dryRun: true },
     );
 
-    const payload = outSpy.mock.calls[0]?.[0] as { confirmations: unknown[] };
-    expect(payload.confirmations).toEqual([
+    expect(confirmations).toEqual([
       {
         type: "migrationCheckpointReset",
         resourceType: "tailordb.service",
@@ -2219,12 +2129,8 @@ describe("printDeploymentPlans", () => {
       plannedDeployment("my-workspace", workspaceTakeovers(), { kind: "workspace" }),
     ]);
 
-    printDeploymentPlans(confirmations, { dryRun: true });
+    const plan = printDeploymentPlans(confirmations, { dryRun: true });
     const lines = stdoutLines(outSpy.mock.calls);
-    {
-      using _json = jsonMode();
-      printDeploymentPlans(confirmations, { dryRun: true });
-    }
 
     const heading = lines.indexOf("Confirmation required on apply:");
     expect(lines.slice(heading + 1, heading + 12)).toEqual([
@@ -2241,8 +2147,7 @@ describe("printDeploymentPlans", () => {
       '  ! TailorDB table "Legacy" — deleted',
     ]);
     expect(lines[heading + 12]).toMatch(/^Plan: /);
-    const payload = outSpy.mock.calls.at(-1)?.[0] as { confirmations: unknown[] };
-    expect(payload.confirmations).toEqual([
+    expect(plan.confirmations).toEqual([
       {
         type: "takeover",
         resourceType: "tailordb.service",
@@ -3208,18 +3113,15 @@ describe("custom domain notes", () => {
     expect(printed).toContain("cannot accept it yet");
   });
 
-  test("the JSON payload carries the same notes", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+  test("the returned plan carries the same notes", () => {
+    using _logger = silenceLogger("out");
 
-    printDeploymentPlans(pendingConfirmations([plannedDeployment("buyer", resultsWithNote())]), {
-      dryRun: true,
-    });
+    const { notes } = printDeploymentPlans(
+      pendingConfirmations([plannedDeployment("buyer", resultsWithNote())]),
+      { dryRun: true },
+    );
 
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      notes: Array<{ type: string; resourceType: string; name: string; message: string }>;
-    };
-    expect(payload.notes).toEqual([
+    expect(notes).toEqual([
       {
         type: "transfer-pending",
         resourceType: "staticwebsite.custom_domain_transfer",
@@ -3230,14 +3132,13 @@ describe("custom domain notes", () => {
   });
 
   test("a plan with no notes still reports an empty array", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using _logger = silenceLogger("out");
 
-    printDeploymentPlans(pendingConfirmations([plannedDeployment("buyer", emptyPlanResults())]), {
-      dryRun: true,
-    });
+    const { notes } = printDeploymentPlans(
+      pendingConfirmations([plannedDeployment("buyer", emptyPlanResults())]),
+      { dryRun: true },
+    );
 
-    const payload = outSpy.mock.calls[0]?.[0] as { notes: unknown[] };
-    expect(payload.notes).toEqual([]);
+    expect(notes).toEqual([]);
   });
 });
