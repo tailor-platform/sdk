@@ -34,6 +34,7 @@ export {
   loadEnvFilesFromArgv,
   type CommonArgsType,
   type CommonArgsOptions,
+  type EnvFileArg,
 } from "./args/args";
 export {
   deploy,
@@ -93,6 +94,7 @@ export {
   type LoadedConfigFile,
   type LoadedWorkspaceConfig,
   type LoadConfigOptions,
+  type LoadConfigResult,
 } from "./config/config-loader";
 export { extractOwnedNamespaces } from "./config/config";
 export {

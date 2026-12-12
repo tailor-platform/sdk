@@ -31,7 +31,7 @@ function declaredInSdk(symbol: ts.Symbol): boolean {
   );
 }
 
-test("lib.ts exports every named type its programmatic API functions take or return", () => {
+test("lib.ts exports every named SDK type that a function it exports takes or returns", () => {
   const libFile = path.join(srcRoot, "cli/lib.ts");
   const program = ts.createProgram([libFile], compilerOptions());
   const checker = program.getTypeChecker();
@@ -62,6 +62,31 @@ test("lib.ts exports every named type its programmatic API functions take or ret
     if (symbol && !symbol.name.startsWith("__") && declaredInSdk(symbol)) missing.add(symbol.name);
   };
 
+  const visitAnnotation = (node: ts.TypeNode | undefined): void => {
+    if (!node) return;
+    if (ts.isUnionTypeNode(node)) {
+      for (const member of node.types) visitAnnotation(member);
+      return;
+    }
+    if (ts.isArrayTypeNode(node) || ts.isParenthesizedTypeNode(node)) {
+      visitAnnotation(ts.isArrayTypeNode(node) ? node.elementType : node.type);
+      return;
+    }
+    if (!ts.isTypeReferenceNode(node)) return;
+    const name = ts.isIdentifier(node.typeName) ? node.typeName.text : undefined;
+    if (name === "Promise" || name === "Array" || name === "ReadonlyArray") {
+      for (const argument of node.typeArguments ?? []) visitAnnotation(argument);
+      return;
+    }
+    const referenced = checker.getSymbolAtLocation(node.typeName);
+    const symbol =
+      referenced && referenced.flags & ts.SymbolFlags.Alias
+        ? checker.getAliasedSymbol(referenced)
+        : referenced;
+    if (!symbol || symbol.flags & ts.SymbolFlags.TypeParameter) return;
+    if (declaredInSdk(symbol) && !exported.has(symbol)) missing.add(symbol.name);
+  };
+
   for (const symbol of exported) {
     if (!(symbol.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Variable))) continue;
     const type = checker.getTypeOfSymbol(symbol);
@@ -70,6 +95,11 @@ test("lib.ts exports every named type its programmatic API functions take or ret
         visit(checker.getNonNullableType(checker.getTypeOfSymbol(parameter)), new Set());
       }
       visit(signature.getReturnType(), new Set());
+      const declaration = signature.getDeclaration();
+      if (!ts.isJSDocSignature(declaration)) {
+        for (const parameter of declaration.parameters) visitAnnotation(parameter.type);
+        visitAnnotation(declaration.type);
+      }
     }
   }
 
