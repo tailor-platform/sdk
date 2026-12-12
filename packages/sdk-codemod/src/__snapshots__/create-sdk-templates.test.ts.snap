@@ -317,7 +317,14 @@ exports[`next-major codemods on create-sdk templates > resolver 1`] = `
      },
 ",
   },
-  "llmReviews": [],
+  "llmReviews": [
+    {
+      "codemodId": "v3/attribute-list-to-attributes",
+      "files": [
+        "src/resolver/showUserInfo.test.ts",
+      ],
+    },
+  ],
   "warnings": [
     "tailor.config.ts: the next \`tailor deploy\` asks to take over the resources that defineConfig() deployed. Check its plan with \`tailor deploy --dry-run\` first, then run it where it can prompt, or pass --yes.",
   ],

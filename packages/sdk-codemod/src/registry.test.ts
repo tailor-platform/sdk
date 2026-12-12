@@ -550,4 +550,10 @@ describe("getApplicableCodemods", () => {
     expect(codemod?.prompt).toContain("non-call");
     expect(codemod?.prompt).toContain("destructuring");
   });
+
+  test("scans JavaScript sources for attributeList uses", () => {
+    const codemod = allCodemods.find((entry) => entry.id === "v3/attribute-list-to-attributes");
+
+    expect(codemod?.filePatterns).toContain("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}");
+  });
 });

@@ -359,6 +359,7 @@ function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
                   }
                 | undefined;
               attributes?: Record<string, true> | undefined;
+              tenantIdField?: string | undefined;
             }
           | undefined;
       }
@@ -368,12 +369,19 @@ function collectAuthAttributes(auth: AppConfig["auth"]): AuthAttributes {
     const fields = userProfile?.type?.fields;
 
     // Convert attributes to AttributesConfig by inferring types from field metadata
-    const attributes: AttributesConfig | undefined = selectedAttributes
-      ? Object.keys(selectedAttributes).reduce((acc, key) => {
-          acc[key] = inferAttributeType(fields?.[key]);
-          return acc;
-        }, {} as AttributesConfig)
-      : undefined;
+    const tenantIdField = userProfile?.tenantIdField;
+    const attributes: AttributesConfig | undefined =
+      selectedAttributes || tenantIdField
+        ? {
+            ...Object.keys(selectedAttributes ?? {}).reduce((acc, key) => {
+              acc[key] = inferAttributeType(fields?.[key]);
+              return acc;
+            }, {} as AttributesConfig),
+            ...(tenantIdField
+              ? { tenantId: { ...inferAttributeType(fields?.[tenantIdField]), optional: true } }
+              : {}),
+          }
+        : undefined;
 
     return {
       attributes,

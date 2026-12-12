@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Cover the deprecated attributeList until it is removed.
 import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
@@ -773,6 +774,30 @@ describe("generateTypeDefinitionFromWorkspace", () => {
       loadedWorkspace(defineWorkspace({ auth: { "corp-auth": auth }, apps: {} })),
     );
 
+    expect(content).toContain('role: "ADMIN" | "WORKER";');
+  });
+
+  test("declares the tenantId attribute when userProfile.tenantIdField is set", () => {
+    const user = db.table("User", {
+      email: db.string().unique(),
+      tenantId: db.uuid(),
+      role: db.enum(["ADMIN", "WORKER"]),
+    });
+    const auth = defineAuth("corp-auth", {
+      userProfile: {
+        type: user,
+        usernameField: "email",
+        tenantIdField: "tenantId",
+        attributes: { role: true },
+      },
+      machineUsers: {},
+    });
+
+    const content = generateTypeDefinitionFromWorkspace(
+      loadedWorkspace(defineWorkspace({ auth: { "corp-auth": auth }, apps: {} })),
+    );
+
+    expect(content).toContain("tenantId?: string;");
     expect(content).toContain('role: "ADMIN" | "WORKER";');
   });
 

@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Cover the deprecated attributeList until it is removed.
 import { randomUUID } from "node:crypto";
 import { assertType, describe, expect, test, expectTypeOf } from "vitest";
 import { t } from "#/configure/types/type";
@@ -9,6 +10,7 @@ import type {
   BeforeLoginHookArgs,
   FederatedIdentity,
   UserAttributeListKey,
+  UserTenantIdFieldKey,
 } from "#/configure/services/auth/types";
 import type { JsonObject } from "type-fest";
 
@@ -301,6 +303,42 @@ describe("defineAuth", () => {
       });
 
       expect(authConfig.machineUsers?.admin.attributeList).toHaveLength(2);
+    });
+  });
+
+  describe("userProfile.tenantIdField", () => {
+    const memberType = db.table("Member", {
+      email: db.string().unique(),
+      tenantId: db.uuid(),
+      optionalTenantId: db.uuid({ optional: true }),
+      orgIds: db.uuid({ array: true }),
+      name: db.string(),
+    });
+
+    test("accepts any field name when the user table type is any", () => {
+      // oxlint-disable-next-line typescript/no-explicit-any -- AuthOwnConfig instantiates the field key with any.
+      expectTypeOf<UserTenantIdFieldKey<any>>().toEqualTypeOf<string>();
+    });
+
+    test("selects only required, non-array UUID fields", () => {
+      expectTypeOf<UserTenantIdFieldKey<typeof memberType>>().toEqualTypeOf<"tenantId">();
+
+      const authConfig = defineAuth("member-auth", {
+        userProfile: { type: memberType, usernameField: "email", tenantIdField: "tenantId" },
+      });
+
+      expect(authConfig.userProfile.tenantIdField).toBe("tenantId");
+    });
+
+    test.each([
+      ["the id field", "id" as const],
+      ["an optional UUID field", "optionalTenantId" as const],
+      ["a UUID array field", "orgIds" as const],
+      ["a string field", "name" as const],
+    ])("rejects %s", (_label, tenantIdField) => {
+      const userProfile = { type: memberType, usernameField: "email" as const, tenantIdField };
+      // @ts-expect-error - the tenant ID field must be a required, non-array UUID field
+      assertType(defineAuth("member-auth", { userProfile }));
     });
   });
 

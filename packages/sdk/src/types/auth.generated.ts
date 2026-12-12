@@ -1382,6 +1382,8 @@ export type AuthConfigInput =
               }[];
             };
             usernameField: string;
+            /** Field of the user table that holds the ID of the tenant the user belongs to */
+            tenantIdField?: string | undefined;
             attributes?:
               | {
                   [x: string]: true;
@@ -2888,6 +2890,8 @@ export type AuthConfig =
               };
             };
             usernameField: string;
+            /** Field of the user table that holds the ID of the tenant the user belongs to */
+            tenantIdField?: string | undefined;
             attributes?:
               | {
                   [x: string]: true;

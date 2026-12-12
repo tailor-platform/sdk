@@ -121,7 +121,21 @@ userProfile: {
 
 **attributes**: Specifies which fields from the TailorDB table are used as user attributes. Set to `true` to enable a field. Machine user definitions must assign values to attributes derived from required fields; attributes derived from optional fields may be omitted (see [Machine Users](#machine-users)). Only fields with ValueOperand types (string, boolean, string[], boolean[]) can be used as attributes. The `id` field and datetime/date/time types are excluded.
 
+**tenantIdField** (optional): The UUID field of the user table that holds the ID of the tenant the user belongs to. Required when the Auth service sets `tenantProvider`. Signing in then looks the user up within the tenant, and the runtime principal's `attributes.tenantId` holds the field's value. It is typed `string | undefined`: a machine user's token carries no tenant, so its `attributes.tenantId` is not set. Leave `tenantId` out of `attributes` when you set it:
+
+```typescript
+const auth = defineAuth("my-auth", {
+  userProfile: { type: user, usernameField: "email", tenantIdField: "tenantId" },
+  tenantProvider: { namespace: "main-db", type: tenant.name, signatureField: "signature" },
+});
+
+// In a resolver
+body: (context) => context.caller?.attributes.tenantId,
+```
+
 ## Attribute List
+
+> **Deprecated:** `attributeList` is removed in v3. Use `attributes` instead: list the fields you need in `userProfile.attributes` and read them by name. The tenant ID is `attributes.tenantId`; see `tenantIdField` above.
 
 In addition to `attributes` (key-value map), you can configure `attributeList` to put UUIDs stored on the user's record, such as the IDs of the roles or groups the user belongs to, into the runtime principal's `attributeList`.
 
@@ -151,9 +165,9 @@ export const user = db.table("User", {
 });
 ```
 
-The runtime principal's `attributeList` is typed as `string[]`:
+The runtime principal's `attributeList` is deprecated like the setting above, and is typed as `string[]`:
 
-- For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order. With `tenantProvider`, it also holds the ID of the tenant the user signed in to.
+- For a signed-in user (`type: "user"`), it holds the UUIDs stored in those fields of the user's record, merged into one list in no fixed order. With `tenantProvider`, it also holds the ID of the tenant the user signed in to; read it from `attributes.tenantId` instead.
 - For a machine user, it is the machine user's own [`attributeList`](#machine-users).
 
 Check whether the list contains an ID instead of reading it by position:
@@ -244,7 +258,7 @@ category: db.string({ optional: true }).hooks({
 })
 ```
 
-**attributeList** (optional): UUIDs for the machine user's `attributeList`. Any number of valid UUIDs, whether or not `userProfile.attributeList` lists fields:
+**attributeList** (optional, **deprecated**; removed in v3, use `attributes` instead): UUIDs for the machine user's `attributeList`. Any number of valid UUIDs, whether or not `userProfile.attributeList` lists fields:
 
 ```typescript
 machineUsers: {

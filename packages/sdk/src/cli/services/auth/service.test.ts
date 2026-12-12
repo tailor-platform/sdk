@@ -181,3 +181,56 @@ describe("createAuthService table references", () => {
     });
   });
 });
+
+describe("createAuthService tenantIdField", () => {
+  const tenantProvider = { namespace: "users-db", type: "Tenant", signatureField: "signature" };
+  const services = () => [tailorDBService("users-db", ["Customer", "Tenant"])];
+
+  test("asks for userProfile.tenantIdField when tenantProvider is set", async () => {
+    await expect(
+      resolvedNamespace(authConfig({ tenantProvider, userProfile: userProfile() }), services()),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile", "tenantIdField"],
+            message: "tenantProvider is set, but userProfile.tenantIdField is missing",
+          },
+        ],
+      },
+    });
+  });
+
+  test("accepts tenantProvider with userProfile.tenantIdField", async () => {
+    await expect(
+      resolvedNamespace(
+        authConfig({ tenantProvider, userProfile: userProfile({ tenantIdField: "tenantId" }) }),
+        services(),
+      ),
+    ).resolves.toBe("users-db");
+  });
+
+  test("rejects an attributes key tenantId next to tenantIdField", async () => {
+    await expect(
+      resolvedNamespace(
+        authConfig({
+          tenantProvider,
+          userProfile: userProfile({ tenantIdField: "tenantId", attributes: { tenantId: true } }),
+        }),
+        services(),
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      context: {
+        issues: [
+          {
+            path: ["auth", "corp-auth", "userProfile", "attributes", "tenantId"],
+            message:
+              "attributes.tenantId is reserved for userProfile.tenantIdField; remove it from attributes",
+          },
+        ],
+      },
+    });
+  });
+});
