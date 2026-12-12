@@ -61,4 +61,24 @@ describe("erdDeployCommand", () => {
     expect(result.exitCode).toBe(0);
     expect(writes.join("")).toBe("\rUploading files 1/2 (50%)\rUploading files 2/2 (100%)\n");
   });
+
+  test("draws no upload progress in JSON mode", async () => {
+    sdk.deployStaticWebsite.mockResolvedValue({
+      url: "https://main-erd.example",
+      fileCount: 2,
+      skippedFiles: [],
+    });
+
+    const jsonMode = logger.jsonMode;
+    logger.jsonMode = true;
+    try {
+      expect((await runCommand(erdDeployCommand, [])).exitCode).toBe(0);
+    } finally {
+      logger.jsonMode = jsonMode;
+    }
+
+    expect(sdk.deployStaticWebsite).toHaveBeenCalledWith({}, "ws-1", "main-erd", "/dist/main", {
+      onProgress: undefined,
+    });
+  });
 });
