@@ -8,6 +8,7 @@ import {
 import * as path from "pathe";
 import { z } from "zod";
 import { allDatasetsArg, assertDatasetSelection, selectDatasets } from "./datasets";
+import { printTypeDefinitions } from "./type-definitions";
 import type { DatasetSelection } from "./datasets";
 
 export const seedFillCommand = defineAppCommand({
@@ -63,6 +64,7 @@ export const seedFillCommand = defineAppCommand({
         configPath: args.config,
         allowSharedTableNames: true,
       });
+      printTypeDefinitions(context.typeDefinitions);
       targetPath = path.join(context.distPath, "data");
       datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
     }

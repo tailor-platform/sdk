@@ -27,6 +27,7 @@ import {
   existingSeedDataFiles,
 } from "./jsonl";
 import { topologicalSort } from "./topo-sort";
+import { printTypeDefinitions } from "./type-definitions";
 import type { OperatorClient, SeedData } from "@tailor-platform/sdk/cli";
 
 /** Rows read per script execution, kept well inside the operator message size limit. */
@@ -217,6 +218,7 @@ export const seedDumpCommand = defineAppCommand({
       configPath: args.config,
       allowSharedTableNames: true,
     });
+    printTypeDefinitions(context.typeDefinitions);
     const datasetDir =
       args.dataset !== undefined ? datasetDumpDirectory(context, args.dataset) : undefined;
 

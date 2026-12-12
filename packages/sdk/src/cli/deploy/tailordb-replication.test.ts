@@ -12,11 +12,13 @@ import {
 } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { applicationOwner } from "./label";
+import { withDeployProgress } from "./progress";
 import { applyTailorDBReplication, planTailorDBReplication } from "./tailordb-replication";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBReplication } from "#/parser/service/tailordb-replication/types";
 import type { TailorDBReplicationDestination } from "#/types/tailordb-replication.generated";
+import type { DeployProgressEvent } from "./progress-events";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
@@ -615,17 +617,20 @@ describe("applyTailorDBReplication", () => {
         verifyTailorDBReplicationDestination: { destination: existingWarehouse() },
       },
     );
-    const success = vi.spyOn(logger, "success").mockImplementation(() => {});
+    const events: DeployProgressEvent[] = [];
     const plan = await planTailorDBReplication(contextOf(client), noTailorDBDeletes);
 
-    await applyTailorDBReplication(client, plan, "prepare");
+    await withDeployProgress(
+      (event) => events.push(event),
+      () => applyTailorDBReplication(client, plan, "prepare"),
+    );
 
     expect(client.verifyTailorDBReplicationDestination).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId, name: "warehouse" }),
     );
-    expect(success).toHaveBeenCalledWith(
-      'Replication destination "warehouse" can write to acme-analytics.tailor.',
-    );
+    expect(events).toEqual([
+      { type: "replicationDestinationReady", name: "warehouse", dataset: "acme-analytics.tailor" },
+    ]);
   });
 
   test("writes replications in the planned order after TailorDB is applied", async () => {

@@ -8,6 +8,7 @@ import { describe, test, expect, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { logger } from "#/cli/ui/logger";
+import { withDeployProgress } from "../progress";
 import { warnTablesLeftRestricted } from "./migration-execution";
 import { applyTailorDB, preflightTailorDB } from "./index";
 import type { LoadedConfig } from "#/cli/config/config-loader";
@@ -15,6 +16,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
 import type { SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot-types";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
+import type { DeployProgressEvent } from "../progress-events";
 
 const remoteCheckpoint = vi.hoisted(() => ({
   number: 0,
@@ -660,10 +662,12 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       },
     );
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
-    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
     try {
-      const report = await applyTailorDB(client, planResult, "create-update");
+      const report = await withDeployProgress(progress, () =>
+        applyTailorDB(client, planResult, "create-update"),
+      );
 
       expect(vi.mocked(migrationModule.executeMigrations).mock.calls[0]![4]).toBeInstanceOf(
         MaintenanceTimeline,
@@ -694,13 +698,9 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           },
         ],
       });
-      expect(info).toHaveBeenCalledWith(
-        "Tables of namespace test-ns were in maintenance mode for 1m16s (job setup 2.0s, " +
-          "waiting to start 1m00s, running 9.0s, job cleanup 1.0s, post-migration 4.0s).",
-      );
+      expect(progress).toHaveBeenCalledWith({ type: "maintenanceModeEnded", report });
     } finally {
       now.mockRestore();
-      info.mockRestore();
     }
   });
 
@@ -711,17 +711,15 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       mkAddFieldMigration(1, "GoodsReceipt", "note"),
     ]);
     vi.mocked(migrationModule.executeMigrations).mockRejectedValue(new Error("script failed"));
-    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-    try {
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "script failed",
-      );
+    await expect(
+      withDeployProgress(progress, () => applyTailorDB(client, planResult, "create-update")),
+    ).rejects.toThrow("script failed");
 
-      expect(info).not.toHaveBeenCalledWith(expect.stringContaining("maintenance mode for"));
-    } finally {
-      info.mockRestore();
-    }
+    expect(progress).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "maintenanceModeEnded" }),
+    );
   });
 
   test("reports the maintenance window when a change applied after it fails", async () => {
@@ -740,19 +738,16 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       mkAddFieldMigration(1, "GoodsReceipt", "note"),
     ]);
     vi.mocked(migrationModule.executeMigrations).mockResolvedValue(undefined);
-    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-    try {
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "delete failed",
-      );
+    await expect(
+      withDeployProgress(progress, () => applyTailorDB(client, planResult, "create-update")),
+    ).rejects.toThrow("delete failed");
 
-      expect(info).toHaveBeenCalledWith(
-        expect.stringMatching(/^Tables of namespace test-ns were in maintenance mode for /),
-      );
-    } finally {
-      info.mockRestore();
-    }
+    expect(progress).toHaveBeenCalledWith({
+      type: "maintenanceModeEnded",
+      report: expect.objectContaining({ namespaces: ["test-ns"] }),
+    });
   });
 
   test("in a multi-migration run, rolls back the failed migration to snapshot[N-1] and keeps the prior one committed", async () => {

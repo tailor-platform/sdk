@@ -140,6 +140,16 @@ describe("workspace create", () => {
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
+  test("names the organizationId option and its flag when an environment token is set", async () => {
+    await expect(
+      createWorkspaceWith(deps, { name: "test-ws", region: "us-west" }),
+    ).rejects.toMatchObject({
+      code: "WORKSPACE_ORGANIZATION_REQUIRED",
+      suggestion:
+        "Pass `organizationId` / `--organization-id` or set TAILOR_PLATFORM_ORGANIZATION_ID.",
+    });
+  });
+
   test("validates programmatic options before initializing a client", async () => {
     await expect(createWorkspaceWith(deps, { name: "x", region: "us-west" })).rejects.toThrow(
       "Name must be at least 3 characters",
@@ -847,6 +857,19 @@ describe("workspace create with user defaults", () => {
       expect(isCLIError(error) && error.code).toBe("WORKSPACE_FOLDER_WITHOUT_ORGANIZATION");
       expect(deps.initOperatorClient).not.toHaveBeenCalled();
       expect(client.createWorkspace).not.toHaveBeenCalled();
+    });
+  });
+
+  test("names the organizationId option, its flag, and the user default when no organization is found", async () => {
+    seedUserDefaults({});
+    stubClient();
+
+    await expect(
+      createWorkspaceWith(deps, { name: "test-ws", region: "us-west" }),
+    ).rejects.toMatchObject({
+      code: "WORKSPACE_ORGANIZATION_REQUIRED",
+      suggestion:
+        "Pass `organizationId` / `--organization-id` (or set TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
     });
   });
 

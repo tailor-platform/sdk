@@ -121,7 +121,7 @@ export default resolver;
 
   test("does not reload after a load that yielded no resolvers", async () => {
     const file = writeResolver("not-a-resolver.ts", `export default { not: "a resolver" };\n`);
-    const log = vi.spyOn(logger, "log").mockImplementation(() => {});
+    const log = vi.spyOn(logger, "debug").mockImplementation(() => {});
 
     const service = createResolverService({
       namespace: "ns",

@@ -30,6 +30,7 @@ import {
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker, fetchExistingResourcesWithLabels } from "./owned-resource";
+import { reportDeployProgress } from "./progress";
 import type { ApplyPhase, PlanContext } from "#/cli/deploy/types";
 import type { TailorDBReplication } from "#/parser/service/tailordb-replication/types";
 import type { TailorDBReplicationDestination } from "#/types/tailordb-replication.generated";
@@ -702,7 +703,7 @@ function reportDestination(destination: ProtoDestination | undefined): void {
   const email = bigquery?.serviceAccountEmail ?? "";
   const state = destination.status?.state;
   if (state === DestinationState.ACTIVE) {
-    logger.success(`Replication destination "${destination.name}" can write to ${dataset}.`);
+    reportDeployProgress({ type: "replicationDestinationReady", name: destination.name, dataset });
     return;
   }
   const reason = destination.status?.message ? ` ${destination.status.message}` : "";

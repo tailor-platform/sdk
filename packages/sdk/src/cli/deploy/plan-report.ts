@@ -366,20 +366,6 @@ function buildPlanReport(
 }
 
 /**
- * Print one deployment's human-readable plan: to stdout in a dry run, to stderr when applying.
- * @param report - The deployment's plan report
- * @param dryRun - Whether this is a dry run
- */
-function printPlanText(report: PlanReport, dryRun: boolean): void {
-  const output = report.lines.join("\n");
-  if (dryRun) {
-    logger.out(output);
-  } else {
-    logger.log(output);
-  }
-}
-
-/**
  * Summarize plan counts from display entries, service actions, and non-grouped changesets.
  * @param results - Planned apply results
  * @param displayEntries - All grouped display entries across sections
@@ -578,17 +564,27 @@ function confirmationSection(reports: ReadonlyArray<ConfirmationReport>): string
   return lines.length > 0 ? [styles.bold("Confirmation required on apply:"), ...lines] : [];
 }
 
+/** The plans of a deploy, with the text `tailor deploy` prints for them. */
+export interface DeploymentPlanTexts {
+  plan: DeployPlan;
+  /** Each deployment's plan as text; in a dry run it lists what applying it asks to confirm. */
+  deploymentTexts: string[];
+  /** In a dry run, what applying asks to confirm for the whole run, such as missing dependent applications. */
+  runConfirmationText: string | undefined;
+  dryRun: boolean;
+}
+
 /**
- * Print each deployment's plan as text, except in JSON dry-run mode, where the caller prints the
- * returned plan. A dry run also lists what applying the plans would ask to confirm.
- * @param confirmations - Deployments to print, with what applying them asks to confirm
+ * Build each deployment's plan and its text. A dry run's text also lists what applying the plans
+ * would ask to confirm.
+ * @param confirmations - Deployments to report, with what applying them asks to confirm
  * @param opts - Output options
- * @returns The plans of every deployment as one value, summed and concatenated in deployment order
+ * @returns The plans of every deployment as one value, summed and concatenated in deployment order, and their text
  */
-export function printDeploymentPlans(
+export function buildDeploymentPlans(
   confirmations: PendingConfirmations,
   opts?: PrintDeploymentPlansOptions,
-): DeployPlan {
+): DeploymentPlanTexts {
   const dryRun = opts?.dryRun ?? false;
   const deployments = confirmations.deployments.map((deploymentConfirmations) => {
     const confirmationReports = deploymentConfirmationReports(deploymentConfirmations);
@@ -602,33 +598,61 @@ export function printDeploymentPlans(
   });
   const missingDependentApps = confirmations.missingDependentApps.map(missingDependentAppReport);
   const reports = deployments.map(({ report }) => report);
-
-  if (!(logger.jsonMode && dryRun)) {
-    for (const report of reports) printPlanText(report, dryRun);
-    const runConfirmations = dryRun ? confirmationSection(missingDependentApps) : [];
-    if (runConfirmations.length > 0) {
-      logger.out(runConfirmations.join("\n"));
-    }
-  }
+  const runConfirmations = dryRun ? confirmationSection(missingDependentApps) : [];
 
   return {
-    summary: sumPlanSummaries(reports.map((report) => report.summary)),
-    changes: reports.flatMap((report) => report.json.changes),
-    warnings: [
-      ...reports.flatMap((report) => report.json.warnings),
-      ...confirmations.missingDependentApps.map(missingDependentAppWarning),
-    ],
-    conflicts: reports.flatMap((report) => report.json.conflicts),
-    ...(reports.some((report) => report.json.takeovers) && {
-      takeovers: reports.flatMap((report) => report.json.takeovers ?? []),
-    }),
-    confirmations: [
-      ...deployments.flatMap((deployment) => deployment.confirmations),
-      ...missingDependentApps,
-    ].map((report) => report.json),
-    notes: reports.flatMap((report) => report.json.notes),
-    ...(opts?.pendingDeployedHooks?.length
-      ? { pendingDeployedHooks: opts.pendingDeployedHooks }
-      : {}),
+    plan: {
+      summary: sumPlanSummaries(reports.map((report) => report.summary)),
+      changes: reports.flatMap((report) => report.json.changes),
+      warnings: [
+        ...reports.flatMap((report) => report.json.warnings),
+        ...confirmations.missingDependentApps.map(missingDependentAppWarning),
+      ],
+      conflicts: reports.flatMap((report) => report.json.conflicts),
+      ...(reports.some((report) => report.json.takeovers) && {
+        takeovers: reports.flatMap((report) => report.json.takeovers ?? []),
+      }),
+      confirmations: [
+        ...deployments.flatMap((deployment) => deployment.confirmations),
+        ...missingDependentApps,
+      ].map((report) => report.json),
+      notes: reports.flatMap((report) => report.json.notes),
+      ...(opts?.pendingDeployedHooks?.length
+        ? { pendingDeployedHooks: opts.pendingDeployedHooks }
+        : {}),
+    },
+    deploymentTexts: reports.map((report) => report.lines.join("\n")),
+    runConfirmationText: runConfirmations.length > 0 ? runConfirmations.join("\n") : undefined,
+    dryRun,
   };
+}
+
+/**
+ * Print the plans' text: to stdout in a dry run, to stderr when applying. JSON dry-run mode prints
+ * nothing, since the caller prints the plan itself.
+ * @param texts - The plans and their text
+ */
+export function printDeploymentPlanTexts(texts: DeploymentPlanTexts): void {
+  if (logger.jsonMode && texts.dryRun) return;
+  for (const text of texts.deploymentTexts) {
+    if (texts.dryRun) logger.out(text);
+    else logger.log(text);
+  }
+  if (texts.runConfirmationText !== undefined) logger.out(texts.runConfirmationText);
+}
+
+/**
+ * Print each deployment's plan as text, except in JSON dry-run mode, where the caller prints the
+ * returned plan. A dry run also lists what applying the plans would ask to confirm.
+ * @param confirmations - Deployments to print, with what applying them asks to confirm
+ * @param opts - Output options
+ * @returns The plans of every deployment as one value, summed and concatenated in deployment order
+ */
+export function printDeploymentPlans(
+  confirmations: PendingConfirmations,
+  opts?: PrintDeploymentPlansOptions,
+): DeployPlan {
+  const texts = buildDeploymentPlans(confirmations, opts);
+  printDeploymentPlanTexts(texts);
+  return texts.plan;
 }

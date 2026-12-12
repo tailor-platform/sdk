@@ -46,6 +46,7 @@ import {
   relativeRowLocation,
 } from "./jsonl";
 import { topologicalSort } from "./topo-sort";
+import { printTypeDefinitions } from "./type-definitions";
 import { IDP_SEED_WORKFLOW_KINDS, seedWorkflowName } from "./workflow-name";
 import type { UpsertRun } from "./datasets";
 import type { LocatedSeedRow } from "./jsonl";
@@ -58,6 +59,7 @@ import type {
   SeedContext,
   SeedIdpUserContext,
   SeedNamespaceConfig,
+  TruncateProgressEvent,
 } from "@tailor-platform/sdk/cli";
 
 interface SeedExecutionContext {
@@ -710,6 +712,24 @@ async function truncateIdpUser(
   return success;
 }
 
+function printTruncateProgress(event: TruncateProgressEvent): void {
+  switch (event.type) {
+    case "namespaceTruncated":
+      logger.success(`Truncated all tables in namespace "${event.namespace}"`);
+      return;
+    case "tableTruncated":
+      logger.success(`Truncated table "${event.name}" in namespace "${event.namespace}"`);
+      return;
+    case "allNamespacesTruncated":
+      logger.success(
+        event.workspaceConfig
+          ? "Truncated all tables in every namespace"
+          : "Truncated all tables in all owned namespaces",
+      );
+      return;
+  }
+}
+
 export const seedApplyCommand = defineAppCommand({
   name: "apply",
   description: "Seed TailorDB (and IdP `_User`) data from generated JSONL files.",
@@ -754,6 +774,7 @@ export const seedApplyCommand = defineAppCommand({
       configPath: args.config,
       allowSharedTableNames: true,
     });
+    printTypeDefinitions(context.typeDefinitions);
     const datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
     const noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "apply");
     const { skipIdp: configuredSkipIdp, shouldTruncate } = resolveRunFlags(args, context.defaults);
@@ -883,6 +904,7 @@ export const seedApplyCommand = defineAppCommand({
           profile: args.profile,
           workspaceId: args["workspace-id"],
           namespace: args.namespace,
+          onProgress: printTruncateProgress,
         });
       } else if (args.entities.length > 0) {
         const tablesToTruncate = context.namespaces
@@ -895,6 +917,7 @@ export const seedApplyCommand = defineAppCommand({
           configPath: args.config,
           profile: args.profile,
           workspaceId: args["workspace-id"],
+          onProgress: printTruncateProgress,
         };
         const sharesTableName = context.namespaces.some((ns) =>
           selectedTables(ns, selection.entitiesToProcess).some(
@@ -920,6 +943,7 @@ export const seedApplyCommand = defineAppCommand({
           profile: args.profile,
           workspaceId: args["workspace-id"],
           all: true,
+          onProgress: printTruncateProgress,
         });
       }
 

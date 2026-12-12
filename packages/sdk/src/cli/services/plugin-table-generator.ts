@@ -91,7 +91,7 @@ export function generatePluginTableFiles(
     tableFilePaths.set(info.namespace, namespaceTablePaths);
 
     const displayPath = path.relative(process.cwd(), filePath);
-    logger.log(
+    logger.debug(
       `  Plugin Table File: ${styles.success(displayPath)} (${styles.dim(info.kind)}) from plugin ${styles.info(info.pluginId)}`,
     );
   }

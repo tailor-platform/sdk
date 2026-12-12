@@ -62,7 +62,7 @@ export const cliErrorCodes = {
   },
   APP_ID_NOT_RECORDED: {
     description:
-      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and the CLI could not ask whether it was: several configs or entries are involved, or it cannot prompt. A local `tailor deploy` without `--dry-run`, `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
+      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and whether it was could not be asked: several configs or entries are involved, the CLI cannot prompt, or a `planAppIds()` call passed no `confirmMove`. A local `tailor deploy` without `--dry-run`, `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
     beta: true,
   },
   AUTHORIZATION_CODE_MISSING: {
@@ -241,11 +241,15 @@ export const cliErrorCodes = {
   },
   DEPLOY_CANCELLED: {
     description:
-      "a confirmation that `tailor deploy` asked before applying was declined: to reset migration checkpoints, to continue without configs recorded as depending on the deploy, to take over or re-tag resources that another application, a workspace config, or no SDK config manages, or to delete resources.",
+      "a confirmation that `tailor deploy` asked before applying was declined, or the `confirm` callback of `deploy()` returned false: to reset migration checkpoints, to continue without configs recorded as depending on the deploy, to take over or re-tag resources that another application, a workspace config, or no SDK config manages, or to delete resources.",
   },
   DEPLOY_CONFIG_REQUIRED: {
     description:
-      "the comma-separated config list of `tailor deploy`, from `--config` or `TAILOR_CONFIG_PATH`, has an empty entry.",
+      "the config list of `tailor deploy` or `deploy()`, from `configPath` / `--config` or `TAILOR_CONFIG_PATH`, is empty or has an empty entry.",
+  },
+  DEPLOY_CONFIRMATION_REQUIRED: {
+    description:
+      "the plan of `deploy()` needs a confirmation (the entries of its `confirmations`) and the call passed no `confirm` callback; nothing was applied. `error.context.confirmations` lists them.",
   },
   DEPLOY_DUPLICATE_RESOURCE_NAME: {
     description:
@@ -743,7 +747,12 @@ export const cliErrorCodes = {
   },
   MIGRATION_GENERATE_CANCELLED: {
     description:
-      "the `--init` confirmation of `tailor tailordb migration generate` was declined, so no migration files were deleted.",
+      "the `--init` confirmation of `tailor tailordb migration generate`, or the `init` confirmation `migrateGenerate()` asks through `confirm`, was declined, so no migration files were deleted.",
+    beta: true,
+  },
+  MIGRATION_GENERATE_CONFIRMATION_REQUIRED: {
+    description:
+      "`migrateGenerate()` was called without `confirm` when it needed a confirmation: `init` deleting existing migration directories, or the breaking changes of a namespace. Nothing was written; `error.context.confirmations` lists the confirmations it needed.",
     beta: true,
   },
   MIGRATION_GENERATE_OPTIONS_CONFLICT: {
@@ -857,7 +866,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_RENAME_UNRESOLVED: {
     description:
-      "`tailor tailordb migration generate` could not prompt (with `--yes` or without a terminal) and found a removed field, table, or nested member that may have been renamed to an added one, which no `--rename` or `--drop` settles.",
+      "`tailor tailordb migration generate` could not prompt (with `--yes` or without a terminal), or `migrateGenerate()` ran, and found a removed field, table, or nested member that may have been renamed to an added one, which no `--rename` or `--drop` (`renames` or `drops`) settles. `error.context.candidates` lists them.",
     beta: true,
   },
   MIGRATION_RESOLVE_CANCELLED: {
@@ -1129,7 +1138,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_UNSUPPORTED_SCHEMA_CHANGE: {
     description:
-      "`tailor tailordb migration generate` found a field change that a migration cannot apply and that `--expand-contract` does not cover, such as a change between a single value and an array, or a type change that cannot be made in place. The message lists each table, field, and reason.",
+      "`tailor tailordb migration generate` or `migrateGenerate()` found a field change that a migration cannot apply and that `--expand-contract` (`expandContracts`) does not cover, such as a change between a single value and an array, or a type change that cannot be made in place. The message lists each table, field, and reason; `error.context` carries them with the fields `--expand-contract` can convert.",
     beta: true,
   },
   MIGRATION_VALIDATE_OPTIONS_CONFLICT: {
@@ -1907,7 +1916,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CONTEXT_CONFLICT: {
     description:
-      "the config files that `tailor deploy` deploys together have saved workspace selections that name different workspaces, no workspace was given explicitly, and the run cannot prompt. `error.context.savedWorkspaceIds` lists the saved workspaces.",
+      "the config files that `tailor deploy` deploys together have saved workspace selections that name different workspaces, no workspace was given explicitly, and the run cannot prompt (`deploy()` never does). `error.context.savedWorkspaceIds` lists the saved workspaces.",
   },
   WORKSPACE_CONTEXT_SAVE_FAILED: {
     description:
@@ -1915,7 +1924,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CONTEXT_STALE: {
     description:
-      "`tailor deploy` found a saved workspace selection for the config, but that workspace is not among the workspaces the account can access, for example because it was deleted, and the run cannot prompt for another. `error.context.savedWorkspaceIds` lists the saved selection and `error.context.workspaces` the accessible workspaces.",
+      "`tailor deploy` found a saved workspace selection for the config, but that workspace is not among the workspaces the account can access, for example because it was deleted, and the run cannot prompt for another (`deploy()` never does). `error.context.savedWorkspaceIds` lists the saved selection and `error.context.workspaces` the accessible workspaces.",
   },
   WORKSPACE_CREATE_CONFLICT: {
     description:
@@ -1931,7 +1940,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CREATE_OPTIONS_REQUIRED: {
     description:
-      "`tailor deploy --create-workspace` has to create a workspace in a run that cannot prompt, but `--workspace-name` or `--workspace-region` is missing. `error.context.missingOptions` lists the missing options.",
+      "`tailor deploy --create-workspace` has to create a workspace in a run that cannot prompt (`deploy()` never does), but `--workspace-name` or `--workspace-region` is missing. `error.context.missingOptions` lists the missing options.",
   },
   WORKSPACE_CREATION_CANCELLED: {
     description:
@@ -1963,7 +1972,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_NOT_FOUND: {
     description:
-      "the workspace with the given ID was not found: the Platform reports no such workspace (`tailor workspace get`, `tailor workspace delete`, `tailor deploy`), or it is not among the workspaces the user can access (`tailor profile create`, `tailor profile update`). `tailor deploy` also reports it when it is given no workspace, the project has no saved selection, the account has no workspace, and a run that cannot prompt has neither `--create-workspace` nor `--dry-run`.",
+      "the workspace with the given ID was not found: the Platform reports no such workspace (`tailor workspace get`, `tailor workspace delete`, `tailor deploy`), or it is not among the workspaces the user can access (`tailor profile create`, `tailor profile update`). `tailor deploy` also reports it when it is given no workspace, the project has no saved selection, the account has no workspace, and a run that cannot prompt (`deploy()` never does) has neither `--create-workspace` nor `--dry-run`.",
   },
   WORKSPACE_ORGANIZATION_MISSING: {
     description:
@@ -1983,7 +1992,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_SELECTION_REQUIRED: {
     description:
-      "`tailor deploy` was given no workspace and found no saved selection it could use, and the account has workspaces to choose from, but the run cannot prompt. `error.context.workspaces` lists the accessible workspaces.",
+      "`tailor deploy` or `deploy()` was given no workspace and found no saved selection it could use, and the account has workspaces to choose from, but the run cannot prompt (`deploy()` never does). `error.context.workspaces` lists the accessible workspaces.",
   },
   WORKSPACE_TTL_WRITE_FAILED: {
     description:

@@ -130,6 +130,10 @@ If resources were applied but loading the JSON result fails, the command reports
 `deploy()` from `@tailor-platform/sdk/cli` returns the object that `--json` prints: the apply
 result, including `applications` with or without JSON output, or the dry-run plan with
 `status: "dryRun"`. A build-only run returns `status: "buildOnly"` with the function bundles.
+It prints nothing; pass `onProgress` to follow its steps. When the plan needs a confirmation
+(see Confirmation below), `deploy()` calls `confirm` with the plan and applies it only if
+`confirm` returns true. Without `confirm`, it stops before applying anything with
+`DEPLOY_CONFIRMATION_REQUIRED`, which lists the confirmations in `context.confirmations`.
 
 **Build Only:**
 

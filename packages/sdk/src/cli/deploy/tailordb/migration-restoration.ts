@@ -11,6 +11,7 @@ import { formatMigrationNumber, type SchemaSnapshot } from "#/cli/tailordb/migra
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn } from "../label";
+import { reportDeployProgress } from "../progress";
 import { clearMaintenanceModeRecord } from "./migration";
 import {
   acceptsMigrationWrites,
@@ -30,9 +31,9 @@ import {
   deployCommandContext,
   migrationWithEarlierPrePhase,
 } from "./migration-flow";
-import { formatMaintenanceSummary, type MaintenanceReport } from "./migration-timing";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
+import type { MaintenanceReport } from "./migration-timing";
 import type { TableDeletion } from "./table-deletions";
 
 const ROLLBACK_LEFTOVER_RECOVERY =
@@ -487,7 +488,7 @@ export function warnIncompleteRollbacks(
 export function finishMaintenance(flow: MigrationFlow): MaintenanceReport | undefined {
   if (!flow.timeline) return undefined;
   const report = flow.timeline.report([...flow.migratingNamespaces]);
-  logger.info(formatMaintenanceSummary(report));
+  reportDeployProgress({ type: "maintenanceModeEnded", report });
   return report;
 }
 

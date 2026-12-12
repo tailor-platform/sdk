@@ -125,8 +125,8 @@ let one carry information that is not also emitted as a line.
 Interactive prompts are not an output level either. `canPrompt()` is false under `--json`, in CI,
 and on non-TTY stdin, so every prompt needs a non-interactive path (an explicit option or `--yes`)
 rather than relying on the prompt being reached. A function that `lib.ts` exports, and the code it
-calls, asks nothing: the command asks before calling it. The known exceptions in
-[Programmatic API](../../docs/programmatic-api.md) still prompt.
+calls, asks nothing: the command asks before calling it, or passes a callback when the question
+depends on what the function computes (see [Programmatic API](../../docs/programmatic-api.md)).
 
 ### Errors under `--json`
 
@@ -155,8 +155,9 @@ these fields:
   than parse for it. A suggested `tailor` command, here or in `formatCommandHint()`, takes the
   run's env files, workspace, and profile from `recoveryContextArgs()`;
   `local/no-hand-built-context-args` rejects writing those flags by hand, but not leaving them out.
-  `recoveryContextArgs()` reads `process.argv`, so code a `lib.ts` export reaches leaves it to the
-  command and follows [Programmatic API](../../docs/programmatic-api.md) for `suggestion` and `next`.
+  `recoveryContextArgs()` passes on only the env files a command line gave, so code a `lib.ts`
+  export reaches may call it, and follows [Programmatic API](../../docs/programmatic-api.md) for
+  `suggestion` and `next`.
 - `command` — the owning command path, serialized as an `error.help` action targeting its `--help`.
 - `context` — the machine-usable facts behind the failure (resource names, per-phase causes),
   never secrets. Values that name a kind or type reuse the stable identifier strings the code

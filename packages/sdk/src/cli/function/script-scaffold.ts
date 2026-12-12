@@ -39,8 +39,10 @@ import {
 } from "#/plugin/builtin/kysely-type/type-processor";
 import { type ColumnTypeOptions, isFilledOnCreate } from "#/utils/field-column-type";
 import type { LoadedConfigFile } from "#/cli/config/config-loader";
+import type { GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { SnapshotFieldConfig } from "#/cli/tailordb/migrate/snapshot-types";
+import type { TailorDBNamespaceData } from "#/plugin/types";
 
 /** File name of the script-scoped Kysely types written next to a scaffolded script. */
 export const SCRIPT_DB_TYPES_FILE_NAME = "db.ts";
@@ -228,6 +230,10 @@ export interface VerifyScriptSchemaSnapshotOptions {
   profileArgValue?: string | undefined;
   /** The snapshot sidecar found next to the script */
   sidecar: ScriptSchemaSnapshotSidecar;
+  /** Receives the user type definitions generated while loading the local tables */
+  onTypeDefinitions?: ((typeDefinitions: GenerateUserTypesResult) => void) | undefined;
+  /** Build the rerun of `tailor function run` that skips the check, from its context flags */
+  allowSchemaDriftCommand?: ((contextFlags: readonly string[]) => string) | undefined;
 }
 
 /**
@@ -244,13 +250,19 @@ export async function verifyScriptSchemaSnapshot(
   const namespace = snapshot.namespace;
 
   if (ownedNamespaces(loaded).includes(namespace)) {
-    const namespaces =
-      loaded.kind === "workspace"
-        ? await loadWorkspaceNamespaces(loaded.workspace, loaded.plugins, {
-            namespaces: [namespace],
-          })
-        : (await loadTailorDBNamespaces({ configPath: configArgValue, namespaces: [namespace] }))
-            .namespaces;
+    let namespaces: TailorDBNamespaceData[];
+    if (loaded.kind === "workspace") {
+      namespaces = await loadWorkspaceNamespaces(loaded.workspace, loaded.plugins, {
+        namespaces: [namespace],
+      });
+    } else {
+      const local = await loadTailorDBNamespaces({
+        configPath: configArgValue,
+        namespaces: [namespace],
+      });
+      if (local.typeDefinitions) options.onTypeDefinitions?.(local.typeDefinitions);
+      namespaces = local.namespaces;
+    }
     const namespaceData = namespaces[0];
     if (namespaceData) {
       const localTables: Record<string, TailorDBSnapshotType> = Object.fromEntries(
@@ -374,10 +386,9 @@ function schemaDriftError(
       ...contextFlags,
     ],
   });
-  const override = formatCommandHint({
-    command: "tailor",
-    args: ["function", "run", options.scriptArgValue, "--allow-schema-drift", ...contextFlags],
-  });
+  const override =
+    options.allowSchemaDriftCommand?.(contextFlags) ??
+    "`allowSchemaDrift` / `--allow-schema-drift`";
   return CLIError({
     code: "SCRIPT_SCHEMA_DRIFT",
     message: `Schema drift detected: ${SCRIPT_SNAPSHOT_FILE_NAME} next to the script no longer matches ${target}.`,

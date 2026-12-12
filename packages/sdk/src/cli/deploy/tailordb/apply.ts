@@ -29,6 +29,7 @@ import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
+import { reportDeployProgress } from "../progress";
 import {
   clearMigrationInProgress,
   removeRunResources,
@@ -154,15 +155,12 @@ async function reconcileMigrationLabels(
       targetVersion,
       historyId ?? undefined,
     );
-    if (remoteState) {
-      logger.info(
-        `Migration label for namespace ${namespace} reconciled: ${describeMigrationCheckpoint(currentVersion)} → ${formatMigrationNumber(targetVersion)}.`,
-      );
-    } else {
-      logger.info(
-        `Migration label for namespace ${namespace} reconciled to ${formatMigrationNumber(targetVersion)}.`,
-      );
-    }
+    reportDeployProgress({
+      type: "migrationLabelReconciled",
+      namespace,
+      migrationNumber: targetVersion,
+      ...(remoteState ? { previousMigrationNumber: currentVersion } : {}),
+    });
   }
 }
 
@@ -462,9 +460,11 @@ async function applyCreateUpdate(
       repair.to,
       repair.toHistoryId,
     );
-    logger.info(
-      `Migration checkpoint for namespace ${repair.namespace} reset: ${formatMigrationNumber(repair.from)} → 0000.`,
-    );
+    reportDeployProgress({
+      type: "migrationCheckpointReset",
+      namespace: repair.namespace,
+      previousMigrationNumber: repair.from,
+    });
   }
 
   for (const stale of staleInProgress) {
@@ -571,8 +571,10 @@ async function applyWithMigrations(
   const deferredGqlPermissionKeys = await applyChangesBeforeMigrations(flow);
 
   if (flow.migrationsRequiringScripts.length > 0) {
-    logger.info(`Executing ${flow.migrationsRequiringScripts.length} data migration(s)...`);
-    logger.newline();
+    reportDeployProgress({
+      type: "dataMigrationsStarted",
+      count: flow.migrationsRequiringScripts.length,
+    });
   }
 
   const restoration: RestorationState = {
@@ -671,8 +673,10 @@ async function runPendingMigrations(
     }
 
     if (flow.migrationsRequiringScripts.length > 0) {
-      logger.newline();
-      logger.success(`All data migrations completed successfully.`);
+      reportDeployProgress({
+        type: "dataMigrationsCompleted",
+        count: flow.migrationsRequiringScripts.length,
+      });
     }
     return undefined;
   } catch (error) {

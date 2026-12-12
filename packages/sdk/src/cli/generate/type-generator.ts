@@ -548,7 +548,7 @@ export type GenerateUserTypesResult =
     }
   | {
       written: false;
-      /** Generating or writing the definitions failed; the failure is also logged */
+      /** Generating or writing the definitions failed */
       reason: "failed";
       /** The failure, as `--json` prints an error */
       error: ErrorEnvelope["error"];
@@ -675,15 +675,8 @@ async function writeUserTypes(
     // Write to file
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     fs.writeFileSync(outputPath, typeDefContent);
-    const relativePath = path.relative(process.cwd(), outputPath);
-    logger.newline();
-    logger.success(`Generated type definitions: ${relativePath}`, {
-      mode: "plain",
-    });
     return { written: true, path: outputPath };
   } catch (error) {
-    logger.error("Error generating types");
-    logger.error(String(error));
     // Don't throw - this should not block apply/generate
     return {
       written: false,

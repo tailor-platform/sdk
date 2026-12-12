@@ -5,6 +5,7 @@ import {
   defineAppCommand,
   logger,
   arg,
+  type StaticWebsiteDeployProgressEvent,
 } from "@tailor-platform/sdk/cli";
 import { z } from "zod";
 import { prepareErdBuilds } from "./export";
@@ -20,6 +21,27 @@ function logSkippedFiles(skippedFiles: string[]): void {
   for (const file of skippedFiles) {
     logger.log(`  - ${file}`);
   }
+}
+
+function drawUploadProgress(): (event: StaticWebsiteDeployProgressEvent) => void {
+  let total = 0;
+  let processed = 0;
+  return (event) => {
+    switch (event.type) {
+      case "uploadStarted":
+        total = event.total;
+        return;
+      case "fileProcessed": {
+        processed += 1;
+        const percent = Math.round((processed / total) * 100);
+        process.stderr.write(`\rUploading files ${processed}/${total} (${percent}%)`);
+        return;
+      }
+      case "uploadFinished":
+        process.stderr.write("\n");
+        return;
+    }
+  };
 }
 
 export const erdDeployCommand = defineAppCommand({
@@ -55,7 +77,7 @@ export const erdDeployCommand = defineAppCommand({
           workspaceId,
           result.erdSite,
           result.distDir,
-          !logger.jsonMode,
+          { onProgress: logger.jsonMode ? undefined : drawUploadProgress() },
         );
 
         return {

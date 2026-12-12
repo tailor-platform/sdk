@@ -249,7 +249,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: TailorDB service should exist
@@ -289,7 +289,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath1,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Both TailorDB services should exist
@@ -321,7 +321,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath2,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Additional TailorDB service should be deleted
@@ -363,7 +363,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath1,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: IdP service should exist
@@ -390,7 +390,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath2,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: IdP service should be deleted
@@ -445,7 +445,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath1,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Auth and IdP services should exist
@@ -485,7 +485,7 @@ export default defineConfig({
     await deploy({
       workspaceId,
       configPath: configPath2,
-      yes: true,
+      confirm: () => true,
     });
 
     // Verify: Auth service should be deleted, IdP should remain
@@ -501,7 +501,7 @@ export default defineConfig({
    * This test verifies that the --no-schema-check flag properly skips
    * schema diff validation against migration snapshots.
    */
-  test("should skip schema check with --no-schema-check option", async () => {
+  test("skips the schema check with schemaCheck: false", async () => {
     // Create a config with migrations enabled
     const migrationsDir = path.join(dir, "migrations");
     fs.mkdirSync(migrationsDir, { recursive: true });
@@ -567,23 +567,23 @@ export default defineConfig({
 
     const configPath = createTestConfig(configWithMigrations);
 
-    // Without --no-schema-check, this should fail due to schema diff
+    // With the schema check, this should fail due to schema diff
     await expect(
       deploy({
         workspaceId,
         configPath,
-        yes: true,
-        noSchemaCheck: false,
+        confirm: () => true,
+        schemaCheck: true,
       }),
     ).rejects.toThrow(/Schema migration check failed/);
 
-    // With --no-schema-check, this should succeed despite schema diff
+    // Without the schema check, this should succeed despite schema diff
     await expect(
       deploy({
         workspaceId,
         configPath,
-        yes: true,
-        noSchemaCheck: true,
+        confirm: () => true,
+        schemaCheck: false,
       }),
     ).resolves.not.toThrow();
 
@@ -627,7 +627,7 @@ export default defineConfig({
       deploy({
         workspaceId,
         configPath,
-        yes: true,
+        confirm: () => true,
       }),
     ).resolves.toMatchObject({ status: "applied" });
   }, 120000);
@@ -683,7 +683,7 @@ export default defineConfig({
       .spyOn(logger, "info")
       .mockImplementation((message: string) => void infoMessages.push(message));
 
-    await expect(deploy({ workspaceId, configPath, yes: true })).resolves.toMatchObject({
+    await expect(deploy({ workspaceId, configPath, confirm: () => true })).resolves.toMatchObject({
       status: "applied",
       applications: [
         {

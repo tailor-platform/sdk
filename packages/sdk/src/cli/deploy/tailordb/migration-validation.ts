@@ -42,6 +42,7 @@ import {
 } from "#/cli/tailordb/migrate/snapshot";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
+import { reportDeployProgress } from "../progress";
 import { detectPendingMigrations } from "./migration";
 import {
   formatMigrationExecutionsHint,
@@ -486,14 +487,13 @@ export async function validateAndDetectMigrations(
         logger.log(formatRemoteVerificationResults(remoteVerificationResults));
         logger.newline();
         logRemoteDriftGuidance(commandContext, remoteVerificationResults);
-        logger.newline();
-        logger.info("Use '--no-schema-check' to skip this check (not recommended).");
         throw CLIError({
           code: "MIGRATION_REMOTE_DRIFT",
           message: "Remote schema verification failed",
-          suggestion:
-            unsetCheckpointDriftHints(remoteVerificationResults, commandContext).join("\n") ||
-            undefined,
+          suggestion: [
+            ...unsetCheckpointDriftHints(remoteVerificationResults, commandContext),
+            "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+          ].join("\n"),
         });
       }
       for (const result of remoteVerificationResults) {
@@ -583,7 +583,8 @@ export async function validateAndDetectMigrations(
 }
 
 /**
- * Tell what the deploy will do to the migration state it validated.
+ * Tell what the deploy will do to the migration state it validated: warn about what it changes
+ * besides running the migrations, and report the migrations it runs.
  * @param result - Validated migration state
  */
 export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
@@ -601,37 +602,32 @@ export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
     );
   }
   for (const [namespace, migrationNumber] of Object.entries(interruptedMigrations)) {
-    logger.info(
-      `An earlier deploy left the pre-migration schema or maintenance mode of migration ${namespace}/${formatMigrationNumber(migrationNumber)} in place without recording it as in progress; this deploy runs it again from the start.`,
-    );
+    reportDeployProgress({ type: "migrationInterrupted", namespace, migrationNumber });
   }
   for (const migration of pendingMigrations) {
-    const migrationLabel = `${migration.namespace}/${formatMigrationNumber(migration.number)}`;
     const { scriptSkipped } = migration.diff;
     if (scriptSkipped) {
-      logger.info(
-        `Migration ${migrationLabel} runs without a script (skip acknowledged at ${scriptSkipped.acknowledgedAt}: ${scriptSkipped.reason})`,
-      );
+      reportDeployProgress({
+        type: "migrationScriptSkipAcknowledged",
+        namespace: migration.namespace,
+        migrationNumber: migration.number,
+        acknowledgedAt: scriptSkipped.acknowledgedAt,
+        reason: scriptSkipped.reason,
+      });
     }
     if (migration.scriptForm?.kind === "main" && migration.scriptForm.ignoredSteps) {
-      logger.warn(ignoredStepsWarning(migrationLabel));
+      logger.warn(
+        ignoredStepsWarning(`${migration.namespace}/${formatMigrationNumber(migration.number)}`),
+      );
     }
   }
   if (pendingMigrations.length === 0) return;
-  logger.newline();
-  const withScripts = pendingMigrations.filter((m) => m.hasScript);
-  const withoutScripts = pendingMigrations.filter((m) => !m.hasScript);
-  logger.info(`${pendingMigrations.length} pending migration(s) will be applied:`);
-  if (withoutScripts.length > 0) {
-    logger.info(
-      `  • ${withoutScripts.length} schema change(s) (applied automatically with schema deployment)`,
-      { mode: "plain" },
-    );
-  }
-  if (withScripts.length > 0) {
-    logger.info(
-      `  • ${withScripts.length} data migration(s) (requires migration script execution)`,
-      { mode: "plain" },
-    );
-  }
+  reportDeployProgress({
+    type: "pendingMigrationsFound",
+    migrations: pendingMigrations.map((migration) => ({
+      namespace: migration.namespace,
+      migrationNumber: migration.number,
+      hasScript: migration.hasScript,
+    })),
+  });
 }

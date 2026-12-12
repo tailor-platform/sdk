@@ -1,0 +1,481 @@
+import {
+  excerptOf,
+  findImportStatements,
+  followingComma,
+  importSource,
+  isTypeOnlyImport,
+  lineOf,
+  localDeclarationNames,
+  objectEntries,
+  ownLineRange,
+  pairValue,
+  parseRoot,
+  stringValue,
+} from "../../../../src/ast-grep-helpers";
+import { hasOtherBindingNamed } from "../../../../src/plugin-export-bindings";
+import type { LlmReviewFinding } from "../../../../src/types";
+import type { Edit, SgNode } from "@ast-grep/napi";
+
+const CLI_MODULE = "@tailor-platform/sdk/cli";
+const FUNCTIONS: ReadonlySet<string> = new Set(["deploy", "apply"]);
+const OPTION_TYPES: ReadonlySet<string> = new Set([
+  "DeployOptions",
+  "ApplyOptions",
+  "BuildOnlyDeployOptions",
+]);
+const REPLACEMENTS: ReadonlyMap<string, string> = new Map([
+  ["yes", "confirm"],
+  ["noValidate", "validate"],
+  ["noCache", "cache"],
+]);
+const OPTION_NAMES: ReadonlySet<string> = new Set([
+  ...REPLACEMENTS.keys(),
+  ...REPLACEMENTS.values(),
+]);
+const WRAPPER_KINDS: ReadonlySet<string> = new Set([
+  "parenthesized_expression",
+  "satisfies_expression",
+  "as_expression",
+]);
+const BARE_OPERAND_KINDS: ReadonlySet<string> = new Set([
+  "identifier",
+  "member_expression",
+  "subscript_expression",
+  "call_expression",
+  "parenthesized_expression",
+  "unary_expression",
+  "await_expression",
+  "non_null_expression",
+  "new_expression",
+  "number",
+  "string",
+  "template_string",
+  "null",
+  "undefined",
+  "this",
+  "array",
+]);
+
+const HOW =
+  "write `confirm: () => true` for `yes: true`, delete `yes: false`, and write `validate: !X` and `cache: !X` for `noValidate: X` and `noCache: X`";
+const YES_NOT_LITERAL =
+  "`yes` is removed in v3 in favor of `confirm`, and this `yes` is not written as `true` or `false`, so it was left as it is: pass `confirm: () => true` where its value is true, and leave both out where it is false.";
+const DYNAMIC_OBJECT = `This options object has a spread or a computed key, which may set \`yes\`, \`noValidate\`, or \`noCache\`, so it was left as it is; they are removed in v3: where it sets them, ${HOW}.`;
+const UNSEEN_OPTIONS = `This call passes options the codemod cannot see; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the options set them, ${HOW}.`;
+
+function conflictMessage(name: string, replacement: string): string {
+  return `\`${name}\` is removed in v3 in favor of \`${replacement}\`, which this object also sets, so \`${name}\` was left as it is: delete it, and keep in \`${replacement}\` the value this call should use.`;
+}
+
+function accessorMessage(name: string, replacement: string): string {
+  return `\`${name}\` is removed in v3 in favor of \`${replacement}\`, and this object defines it as a method or accessor, so it was left as it is: ${HOW}.`;
+}
+
+function variableMessage(name: string): string {
+  return `\`${name}\` holds these options and this file also uses it in another way, so its \`yes\`, \`noValidate\`, and \`noCache\` were left as they are; they are removed in v3: ${HOW}, and update the code that reads them from \`${name}\`.`;
+}
+
+function shadowedMessage(name: string): string {
+  return `This file binds \`${name}\` again, so the options of calls through it were left as they are; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where a call reaches this import, ${HOW}.`;
+}
+
+type Finding = { node: SgNode; message: string };
+type Analysis = { edits: Edit[]; findings: Finding[] };
+
+type CliBindings = {
+  functions: Set<string>;
+  types: Set<string>;
+  namespaces: Set<string>;
+  shadowed: { name: string; statement: SgNode; isNamespace: boolean }[];
+};
+
+function cliBindings(root: SgNode): CliBindings {
+  const bindings: CliBindings = {
+    functions: new Set(),
+    types: new Set(),
+    namespaces: new Set(),
+    shadowed: [],
+  };
+  const declared = localDeclarationNames(root);
+  for (const statement of findImportStatements(root)) {
+    if (importSource(statement) !== CLI_MODULE) continue;
+    for (const spec of statement.findAll({ rule: { kind: "import_specifier" } })) {
+      const imported = spec.field("name")?.text();
+      const local = spec.field("alias") ?? spec.field("name");
+      if (!imported || !local) continue;
+      if (OPTION_TYPES.has(imported)) bindings.types.add(local.text());
+      if (!FUNCTIONS.has(imported) || isTypeOnlyImport(statement)) continue;
+      if (hasOtherBindingNamed(root, local.text(), local.range().start.index)) {
+        bindings.shadowed.push({ name: local.text(), statement, isNamespace: false });
+      } else {
+        bindings.functions.add(local.text());
+      }
+    }
+    for (const namespace of statement.findAll({ rule: { kind: "namespace_import" } })) {
+      const name = namespace.find({ rule: { kind: "identifier" } })?.text();
+      if (!name) continue;
+      if (declared.has(name)) bindings.shadowed.push({ name, statement, isNamespace: true });
+      else bindings.namespaces.add(name);
+    }
+  }
+  return bindings;
+}
+
+function callsTo(root: SgNode, matches: (callee: SgNode) => boolean): SgNode[] {
+  return root.findAll({ rule: { kind: "call_expression" } }).filter((call) => {
+    const callee = call.field("function");
+    return callee !== null && matches(callee);
+  });
+}
+
+function isTargetCallee(callee: SgNode, bindings: CliBindings): boolean {
+  if (callee.kind() === "identifier") return bindings.functions.has(callee.text());
+  if (callee.kind() !== "member_expression") return false;
+  const object = callee.field("object");
+  const property = callee.field("property");
+  return (
+    object?.kind() === "identifier" &&
+    bindings.namespaces.has(object.text()) &&
+    FUNCTIONS.has(property?.text() ?? "")
+  );
+}
+
+function isOptionType(type: SgNode | null | undefined, bindings: CliBindings): boolean {
+  if (type?.kind() === "type_identifier") return bindings.types.has(type.text());
+  if (type?.kind() !== "nested_type_identifier") return false;
+  const children = type.children();
+  return (
+    bindings.namespaces.has(children[0]?.text() ?? "") &&
+    OPTION_TYPES.has(children.at(-1)?.text() ?? "")
+  );
+}
+
+function firstArgument(call: SgNode): SgNode | null {
+  return (
+    call
+      .field("arguments")
+      ?.children()
+      .find((child) => child.isNamed() && child.kind() !== "comment") ?? null
+  );
+}
+
+function unwrap(node: SgNode | null): SgNode | null {
+  let current = node;
+  while (current && WRAPPER_KINDS.has(String(current.kind()))) {
+    current = current.children().find((child) => child.isNamed()) ?? null;
+  }
+  return current;
+}
+
+function unwrapObject(node: SgNode | null): SgNode | null {
+  const inner = unwrap(node);
+  return inner?.kind() === "object" ? inner : null;
+}
+
+/** The object literal a `const` holds, when it is the file's only binding of that name. */
+function constObject(root: SgNode, name: string): { object: SgNode; variable: SgNode } | null {
+  const declarators = root
+    .findAll({ rule: { kind: "variable_declarator" } })
+    .filter(
+      (decl) => decl.field("name")?.kind() === "identifier" && decl.field("name")?.text() === name,
+    );
+  if (declarators.length !== 1) return null;
+  const declarator = declarators[0]!;
+  const variable = declarator.field("name")!;
+  if (declarator.parent()?.children()[0]?.kind() !== "const") return null;
+  if (hasOtherBindingNamed(root, name, variable.range().start.index)) return null;
+  const object = unwrapObject(declarator.field("value"));
+  return object ? { object, variable } : null;
+}
+
+type EntryName = { name: string } | { dynamic: true };
+
+function entryName(entry: SgNode): EntryName {
+  const kind = entry.kind();
+  if (kind === "shorthand_property_identifier") return { name: entry.text() };
+  if (kind === "spread_element") return { dynamic: true };
+  const key =
+    kind === "pair"
+      ? entry.field("key")
+      : entry
+          .children()
+          .find((child) =>
+            ["property_identifier", "string", "number", "computed_property_name"].includes(
+              String(child.kind()),
+            ),
+          );
+  if (!key || key.kind() === "computed_property_name") return { dynamic: true };
+  return { name: key.kind() === "string" ? stringValue(key)! : key.text() };
+}
+
+/**
+ * A spread of a `const` object literal whose keys are all static and that neither holds nor
+ * has written to it an option this codemod renames or writes.
+ */
+function isPlainSpread(root: SgNode, spread: SgNode): boolean {
+  const argument = spread.children().find((child) => child.isNamed());
+  if (argument?.kind() !== "identifier") return false;
+  const source = constObject(root, argument.text());
+  const setsOption = root
+    .findAll({ rule: { kind: "member_expression" } })
+    .some(
+      (member) =>
+        member.field("object")?.text() === argument.text() &&
+        OPTION_NAMES.has(member.field("property")?.text() ?? ""),
+    );
+  return (
+    source !== null &&
+    !setsOption &&
+    objectEntries(source.object).every((entry) => {
+      const name = entryName(entry);
+      return "name" in name && !OPTION_NAMES.has(name.name);
+    })
+  );
+}
+
+const ALLOWED_REFERENCE_PARENTS: ReadonlySet<string> = new Set([
+  "export_specifier",
+  "export_statement",
+  "type_query",
+]);
+
+/** Whether the file reads `variable` only as options of a call it rewrites, or for other keys. */
+function usedOnlyAsOptions(root: SgNode, variable: SgNode, callArguments: Set<number>): boolean {
+  const name = variable.text();
+  const declaredAt = variable.range().start.index;
+  if (hasOtherBindingNamed(root, name, declaredAt)) return false;
+  const references = root.findAll({
+    rule: {
+      any: ["identifier", "shorthand_property_identifier"].map((kind) => ({
+        kind,
+        regex: `^${name.replaceAll("$", "\\$")}$`,
+      })),
+    },
+  });
+  return references.every((reference) => {
+    const start = reference.range().start.index;
+    if (start === declaredAt || callArguments.has(start)) return true;
+    if (reference.kind() !== "identifier") return false;
+    const parent = reference.parent();
+    if (!parent) return false;
+    if (parent.kind() === "member_expression") {
+      return (
+        parent.field("object")?.range().start.index === start &&
+        !OPTION_NAMES.has(parent.field("property")?.text() ?? "")
+      );
+    }
+    return ALLOWED_REFERENCE_PARENTS.has(String(parent.kind()));
+  });
+}
+
+function negated(value: SgNode): string {
+  if (value.kind() === "true") return "false";
+  if (value.kind() === "false") return "true";
+  return BARE_OPERAND_KINDS.has(String(value.kind())) ? `!${value.text()}` : `!(${value.text()})`;
+}
+
+function removalEdit(source: string, object: SgNode, entry: SgNode): Edit {
+  const entries = objectEntries(object);
+  if (entries.length === 1 && !object.children().some((child) => child.kind() === "comment")) {
+    return object.replace("{}");
+  }
+  const line = ownLineRange(source, entry);
+  if (line) return { startPos: line.start, endPos: line.end, insertedText: "" };
+  const comma = followingComma(entry);
+  if (comma) {
+    let end = comma.range().end.index;
+    while (source[end] === " " || source[end] === "\t") end += 1;
+    return { startPos: entry.range().start.index, endPos: end, insertedText: "" };
+  }
+  const siblings = object.children().filter((child) => child.kind() !== "comment");
+  const previous = siblings[siblings.findIndex((child) => child.id() === entry.id()) - 1];
+  const start = previous?.kind() === "," ? previous.range().start.index : entry.range().start.index;
+  return { startPos: start, endPos: entry.range().end.index, insertedText: "" };
+}
+
+function renameEdits(entry: SgNode, name: string, replacement: string): Analysis {
+  if (entry.kind() === "method_definition") {
+    return { edits: [], findings: [{ node: entry, message: accessorMessage(name, replacement) }] };
+  }
+  if (entry.kind() === "shorthand_property_identifier") {
+    return name === "yes"
+      ? { edits: [], findings: [{ node: entry, message: YES_NOT_LITERAL }] }
+      : { edits: [entry.replace(`${replacement}: !${name}`)], findings: [] };
+  }
+  const key = entry.field("key");
+  const value = pairValue(entry);
+  if (!key || !value) return { edits: [], findings: [] };
+  if (name !== "yes") {
+    return { edits: [key.replace(replacement), value.replace(negated(value))], findings: [] };
+  }
+  return value.kind() === "true"
+    ? { edits: [key.replace(replacement), value.replace("() => true")], findings: [] }
+    : { edits: [], findings: [{ node: entry, message: YES_NOT_LITERAL }] };
+}
+
+function analyzeObject(
+  source: string,
+  root: SgNode,
+  object: SgNode,
+  variable: SgNode | null,
+  callArguments: Set<number>,
+): Analysis {
+  const entries = objectEntries(object).map((entry) => ({ entry, name: entryName(entry) }));
+  const dynamic = entries.some(
+    ({ entry, name }) =>
+      !("name" in name) && !(entry.kind() === "spread_element" && isPlainSpread(root, entry)),
+  );
+  if (dynamic) return { edits: [], findings: [{ node: object, message: DYNAMIC_OBJECT }] };
+
+  const names = new Set(entries.flatMap(({ name }) => ("name" in name ? [name.name] : [])));
+  const legacy = entries.flatMap(({ entry, name }) =>
+    "name" in name && REPLACEMENTS.has(name.name) ? [{ entry, name: name.name }] : [],
+  );
+  if (legacy.length === 0) return { edits: [], findings: [] };
+  if (variable && !usedOnlyAsOptions(root, variable, callArguments)) {
+    return { edits: [], findings: [{ node: object, message: variableMessage(variable.text()) }] };
+  }
+
+  const analysis: Analysis = { edits: [], findings: [] };
+  for (const { entry, name } of legacy) {
+    const replacement = REPLACEMENTS.get(name)!;
+    if (name === "yes" && entry.kind() === "pair" && pairValue(entry)?.kind() === "false") {
+      analysis.edits.push(removalEdit(source, object, entry));
+      continue;
+    }
+    if (names.has(replacement)) {
+      analysis.findings.push({ node: entry, message: conflictMessage(name, replacement) });
+      continue;
+    }
+    const result = renameEdits(entry, name, replacement);
+    analysis.edits.push(...result.edits);
+    analysis.findings.push(...result.findings);
+  }
+  return analysis;
+}
+
+type OptionSite = { object: SgNode; variable: SgNode | null };
+
+function analyzeFile(source: string, root: SgNode): Analysis {
+  const bindings = cliBindings(root);
+  const analysis: Analysis = { edits: [], findings: [] };
+  const sites = new Map<number, OptionSite>();
+  const addSite = (object: SgNode, variable: SgNode | null) => {
+    const start = object.range().start.index;
+    const existing = sites.get(start);
+    sites.set(start, { object, variable: existing?.variable ?? variable });
+  };
+
+  const callArguments = new Set<number>();
+  for (const call of callsTo(root, (callee) => isTargetCallee(callee, bindings))) {
+    const argument = firstArgument(call);
+    if (!argument) continue;
+    const object = unwrapObject(argument);
+    if (object) {
+      addSite(object, null);
+      continue;
+    }
+    const inner = unwrap(argument);
+    if (inner?.kind() === "undefined") continue;
+    const named = inner?.kind() === "identifier" ? constObject(root, inner.text()) : null;
+    if (named) {
+      callArguments.add(inner!.range().start.index);
+      addSite(named.object, named.variable);
+    } else {
+      analysis.findings.push({ node: call, message: UNSEEN_OPTIONS });
+    }
+  }
+
+  for (const satisfies of root.findAll({ rule: { kind: "satisfies_expression" } })) {
+    const children = satisfies.children().filter((child) => child.isNamed());
+    const object = unwrapObject(children[0] ?? null);
+    if (!object || !isOptionType(children.at(-1), bindings)) continue;
+    const declarator = satisfies.parent();
+    const variable =
+      declarator?.kind() === "variable_declarator" &&
+      declarator.field("value")?.id() === satisfies.id() &&
+      declarator.field("name")?.kind() === "identifier"
+        ? declarator.field("name")
+        : null;
+    addSite(object, variable);
+  }
+
+  for (const declarator of root.findAll({ rule: { kind: "variable_declarator" } })) {
+    const annotation = declarator.field("type");
+    const type = annotation?.children().find((child) => child.isNamed());
+    const object = unwrapObject(declarator.field("value"));
+    const variable = declarator.field("name");
+    if (!object || !isOptionType(type, bindings) || variable?.kind() !== "identifier") continue;
+    addSite(object, variable);
+  }
+
+  for (const { object, variable } of sites.values()) {
+    const result = analyzeObject(source, root, object, variable, callArguments);
+    analysis.edits.push(...result.edits);
+    analysis.findings.push(...result.findings);
+  }
+
+  for (const { name, statement, isNamespace } of bindings.shadowed) {
+    const reachesImport = (callee: SgNode) =>
+      isNamespace
+        ? callee.kind() === "member_expression" &&
+          callee.field("object")?.text() === name &&
+          FUNCTIONS.has(callee.field("property")?.text() ?? "")
+        : callee.kind() === "identifier" && callee.text() === name;
+    if (callsTo(root, reachesImport).some((call) => firstArgument(call) !== null)) {
+      analysis.findings.push({ node: statement, message: shadowedMessage(name) });
+    }
+  }
+  return analysis;
+}
+
+function parse(source: string, filePath: string): SgNode | null {
+  return source.includes(CLI_MODULE) ? parseRoot(source, filePath) : null;
+}
+
+/**
+ * Rewrite the deprecated `yes`, `noValidate`, and `noCache` options of `deploy()` / `apply()`
+ * from `@tailor-platform/sdk/cli` to `confirm`, `validate`, and `cache`, in the object literal a
+ * call passes, directly or as a `const`, and in an object literal checked with `satisfies` or
+ * annotated as `DeployOptions`, `ApplyOptions`, or `BuildOnlyDeployOptions`.
+ * @param source - File contents
+ * @param filePath - Path to the file being transformed
+ * @returns Transformed source, or null when nothing matched
+ */
+export default function transform(source: string, filePath = ""): string | null {
+  const root = parse(source, filePath);
+  if (!root) return null;
+  const { edits } = analyzeFile(source, root);
+  return edits.length === 0 ? null : root.commitEdits(edits);
+}
+
+/**
+ * Report the options the transform leaves: a `yes` not written as `true` or `false`, an object
+ * with a spread or a computed key, an option set next to its replacement or as a method, options
+ * a call passes that the transform cannot see, a variable the file also uses in another way, and
+ * an import of `deploy`, `apply`, or the module whose name the file binds again.
+ * @param source - File contents
+ * @param filePath - Path to the file being reviewed
+ * @param relativePath - Repository-relative path reported to the user
+ * @returns Findings for options needing a manual change
+ */
+export function reviewFindings(
+  source: string,
+  filePath: string,
+  relativePath: string,
+): LlmReviewFinding[] {
+  const root = parse(source, filePath);
+  if (!root) return [];
+  const findings = new Map<string, LlmReviewFinding>();
+  for (const { node, message } of analyzeFile(source, root).findings) {
+    const key = `${node.range().start.index}:${message}`;
+    if (findings.has(key)) continue;
+    findings.set(key, {
+      file: relativePath,
+      line: lineOf(node),
+      message,
+      excerpt: excerptOf(node),
+    });
+  }
+  return [...findings.values()];
+}

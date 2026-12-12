@@ -8,9 +8,9 @@ import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger, plainRedacted, symbols } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { collectHttpAdapterScripts, mergeBundledScripts } from "./bundled-scripts";
+import { askConfirmations } from "./cli-deploy";
 import {
   adjustApplicationForMigrationTest,
-  askConfirmations,
   assertEnvResolvedAfterRebuild,
   assertUniqueTargetTailorDBTypeNames,
   collectExpectedLocalStaticWebsiteNamesFromConfigs,
@@ -450,9 +450,28 @@ describe("parseDeployConfigPaths", () => {
     ]);
   });
 
-  test("rejects empty comma-separated entries", () => {
-    expect(() => parseDeployConfigPaths("buyer/tailor.config.ts,")).toThrow(
-      "--config must contain one or more non-empty config paths.",
+  test("takes several config paths as an array, without splitting them", () => {
+    vi.stubEnv("TAILOR_CONFIG_PATH", "env/tailor.config.ts");
+    try {
+      expect(parseDeployConfigPaths(["buyer/tailor.config.ts", "a,b/tailor.config.ts"])).toEqual([
+        "buyer/tailor.config.ts",
+        "a,b/tailor.config.ts",
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test.each([
+    { configPath: "buyer/tailor.config.ts," },
+    { configPath: [] },
+    { configPath: ["buyer/tailor.config.ts", " "] },
+  ])("rejects $configPath for lacking a config path", ({ configPath }) => {
+    expect(() => parseDeployConfigPaths(configPath)).toThrow(
+      expect.objectContaining({
+        code: "DEPLOY_CONFIG_REQUIRED",
+        message: "`configPath` / `--config` must contain one or more non-empty config paths.",
+      }),
     );
   });
 });
@@ -941,8 +960,7 @@ describe("confirmDeploymentPlans", () => {
     },
   );
 
-  const DEFAULT_CANCEL_SUGGESTION =
-    "Run again and confirm, or skip the confirmation with --yes (CLI) or { yes: true } (deploy()).";
+  const DEFAULT_CANCEL_SUGGESTION = "Run again and confirm, or skip the confirmation with --yes.";
   const ownerConflict = (currentOwner: string) => ({
     resourceType: "tailordb.service" as const,
     resourceLabel: "TailorDB namespace",

@@ -181,6 +181,7 @@ describe("seedApplyCommand", () => {
       profile: undefined,
       workspaceId: undefined,
       all: true,
+      onProgress: expect.any(Function),
     });
     expect(logger.out).toHaveBeenCalledWith(
       expect.objectContaining({ success: true, datasets: ["cogs", "local"] }),
@@ -432,6 +433,7 @@ describe("seedApplyCommand", () => {
       configPath: undefined,
       profile: undefined,
       workspaceId: undefined,
+      onProgress: expect.any(Function),
     });
     expect(workflow.runScript).toHaveBeenNthCalledWith(
       1,
@@ -445,6 +447,59 @@ describe("seedApplyCommand", () => {
       3,
       expect.objectContaining({ name: "tailor-seed-idp-seed--idp" }),
     );
+  });
+
+  test.each([
+    {
+      args: [],
+      events: [
+        { type: "namespaceTruncated", namespace: "tailordb" },
+        { type: "allNamespacesTruncated", workspaceConfig: false },
+      ],
+      lines: [
+        'Truncated all tables in namespace "tailordb"',
+        "Truncated all tables in all owned namespaces",
+      ],
+    },
+    {
+      args: [],
+      events: [{ type: "allNamespacesTruncated", workspaceConfig: true }],
+      lines: ["Truncated all tables in every namespace"],
+    },
+    {
+      args: ["User"],
+      events: [{ type: "tableTruncated", namespace: "tailordb", name: "User" }],
+      lines: ['Truncated table "User" in namespace "tailordb"'],
+    },
+  ])(
+    "prints what truncate reports, as tailordb truncate does ($lines)",
+    async ({ args, events, lines }) => {
+      sdk.truncate.mockImplementation(
+        async ({ onProgress }: { onProgress: (event: unknown) => void }) => {
+          for (const event of events) onProgress(event);
+        },
+      );
+
+      await runApply(["--truncate", "--yes", ...args]);
+
+      expect(
+        logger.success.mock.calls.filter(([line]) => String(line).startsWith("Truncated")),
+      ).toEqual(lines.map((line) => [line]));
+    },
+  );
+
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    await runApply([]);
+
+    expect(logger.newline).toHaveBeenCalledWith();
+    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
+      mode: "plain",
+    });
   });
 
   test("checks every workflow the command touches for a running execution before truncating", async () => {
@@ -501,6 +556,7 @@ describe("seedApplyCommand", () => {
       namespace: "tailordb",
       profile: undefined,
       workspaceId: undefined,
+      onProgress: expect.any(Function),
     });
     expect(workflow.runScript).not.toHaveBeenCalled();
   });
@@ -513,6 +569,7 @@ describe("seedApplyCommand", () => {
       profile: undefined,
       tables: ["User"],
       workspaceId: undefined,
+      onProgress: expect.any(Function),
     });
     expect(workflow.runScript).not.toHaveBeenCalled();
   });
@@ -1688,6 +1745,7 @@ describe("seedApplyCommand with a table name several namespaces define", () => {
       workspaceId: undefined,
       namespace: "crm-db",
       tables: ["Customer"],
+      onProgress: expect.any(Function),
     });
   });
 });

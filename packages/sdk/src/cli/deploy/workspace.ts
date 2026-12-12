@@ -1,6 +1,4 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { basename } from "pathe";
-import { recoveryContextArgs } from "#/cli/args/args";
 import {
   CLIError,
   type CLIErrorNextAction,
@@ -16,9 +14,7 @@ import {
 } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
-import { canPrompt, prompt } from "#/cli/ui/prompt";
 import {
-  announceUserDefaults,
   createValidatedWorkspaceWithClient,
   pointAtUserDefaults,
   resolveWorkspaceCreationLocation,
@@ -29,12 +25,14 @@ import {
   validateWorkspaceName,
 } from "../workspace/create";
 import { listWorkspacesWithClient } from "../workspace/list";
-import { workspaceDisplayName, workspaceInfo, type WorkspaceInfo } from "../workspace/transform";
+import { workspaceInfo, type WorkspaceInfo } from "../workspace/transform";
+import { reportDeployProgress } from "./progress";
 import {
   loadWorkspaceContext,
   saveWorkspaceContext,
   type WorkspaceContext,
 } from "./workspace-context";
+import type { DeployWorkspaceSelection, DeployWorkspaceSummary } from "./progress-events";
 
 export interface ResolveDeployWorkspaceOptions {
   workspaceId?: string | undefined;
@@ -46,9 +44,36 @@ export interface ResolveDeployWorkspaceOptions {
   folderId?: string | undefined;
   dryRun?: boolean | undefined;
   contextTargets?: readonly WorkspaceContextTarget[] | undefined;
+  /** The `tailor deploy` command line of this run; without it, errors suggest no rerun. */
   deployArgs?: readonly string[] | undefined;
   workspaceCommandArgs?: readonly string[] | undefined;
   workspaceCommandJson?: boolean | undefined;
+  /** Questions to ask where a run without them stops with an error naming the option. */
+  prompts?: DeployWorkspacePrompts | undefined;
+}
+
+/** An organization the user can create a workspace in. */
+export interface WorkspaceOrganizationChoice {
+  organizationId: string;
+  organizationName: string;
+}
+
+/** The workspace a deploy is about to create. */
+export interface WorkspaceCreationRequest {
+  name: string;
+  region: string;
+  organizationId?: string | undefined;
+  folderId?: string | undefined;
+}
+
+/** The questions `tailor deploy` asks while it resolves its workspace. */
+export interface DeployWorkspacePrompts {
+  /** Returns the id of the chosen workspace, or undefined to create one. */
+  selectWorkspace: (workspaces: readonly WorkspaceInfo[]) => Promise<string | undefined>;
+  selectOrganization: (organizations: readonly WorkspaceOrganizationChoice[]) => Promise<string>;
+  workspaceName: () => Promise<string>;
+  workspaceRegion: (regions: readonly string[]) => Promise<string>;
+  confirmCreation: (request: WorkspaceCreationRequest) => Promise<boolean>;
 }
 
 interface WorkspaceContextTarget {
@@ -66,24 +91,19 @@ type DeployWorkspaceOptions = ResolveDeployWorkspaceOptions & {
 export interface ResolvedDeployWorkspace {
   client: OperatorClient;
   workspaceId: string;
-}
-
-function suggestedWorkspaceName(): string {
-  const name = basename(process.cwd())
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9-]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 63)
-    .replace(/-+$/, "");
-  return validateWorkspaceName(name) === true ? name : "my-workspace";
+  /** Set when the deploy created the workspace. */
+  created?: true | undefined;
 }
 
 function executableAction(args: readonly string[]): CLIErrorNextAction {
   return { command: "tailor", args };
 }
 
-function deployArgs(options: ResolveDeployWorkspaceOptions): readonly string[] {
-  return options.deployArgs ?? ["deploy"];
+function deployRerun(
+  options: ResolveDeployWorkspaceOptions,
+  args: readonly string[],
+): { next?: CLIErrorNextAction } {
+  return options.deployArgs ? { next: executableAction([...options.deployArgs, ...args]) } : {};
 }
 
 function workspaceCommandArgs(options: ResolveDeployWorkspaceOptions): readonly string[] {
@@ -103,7 +123,6 @@ function createDeployArgs(
   region: string,
 ): readonly string[] {
   return [
-    ...deployArgs(options),
     "--create-workspace",
     "--workspace-name",
     name,
@@ -114,9 +133,9 @@ function createDeployArgs(
   ];
 }
 
-function selectDeployArgs(options: ResolveDeployWorkspaceOptions): readonly string[] {
+function selectDeployRerun(options: ResolveDeployWorkspaceOptions) {
   // oxlint-disable-next-line local/no-hand-built-context-args -- deployArgs already carries the run's env files and profile
-  return [...deployArgs(options), "--workspace-id", "<workspace-id>"];
+  return deployRerun(options, ["--workspace-id", "<workspace-id>"]);
 }
 
 function userDefaultsDiagnostics(options: DeployWorkspaceOptions, suggestion: string) {
@@ -129,8 +148,17 @@ function userDefaultsDiagnostics(options: DeployWorkspaceOptions, suggestion: st
     : { suggestion, context: {} };
 }
 
-function workspaceLabel(workspace: WorkspaceInfo): string {
-  return `${workspaceDisplayName(workspace)} (${workspace.region}, org: ${workspace.organizationId}, id: ${workspace.id})`;
+function workspaceSummary(workspace: WorkspaceInfo): DeployWorkspaceSummary {
+  const { id, name, region, organizationId, folderId, folderName } = workspace;
+  return { id, name, region, organizationId, folderId, folderName };
+}
+
+function reportWorkspace(workspace: WorkspaceInfo, selection: DeployWorkspaceSelection): void {
+  reportDeployProgress({
+    type: "workspaceResolved",
+    workspace: workspaceSummary(workspace),
+    selection,
+  });
 }
 
 function workspaceMatchesRequestedIdentity(
@@ -216,7 +244,7 @@ async function rememberWorkspaceContext(
         details: error instanceof Error ? error.message : String(error),
         suggestion: "Fix project state permissions, then rerun deploy with the workspace ID.",
         // oxlint-disable-next-line local/no-hand-built-context-args -- deployArgs already carries the run's env files and profile
-        next: executableAction([...deployArgs(options), `--workspace-id=${context.workspaceId}`]),
+        ...deployRerun(options, [`--workspace-id=${context.workspaceId}`]),
         context: {
           workspaceId: context.workspaceId,
           configPaths: options.contextTargets?.map(({ configPath }) => configPath),
@@ -235,6 +263,7 @@ async function useWorkspace(
   platformUrl: string,
   workspace: WorkspaceInfo,
   options: ResolveDeployWorkspaceOptions,
+  selection: DeployWorkspaceSelection,
   failurePolicy: "error-on-partial" | "warn" = "error-on-partial",
 ): Promise<ResolvedDeployWorkspace> {
   await rememberWorkspaceContext(
@@ -246,7 +275,7 @@ async function useWorkspace(
     options,
     failurePolicy,
   );
-  logger.info(`Using workspace: ${workspaceLabel(workspace)}`);
+  reportWorkspace(workspace, selection);
   return { client, workspaceId: workspace.id };
 }
 
@@ -254,34 +283,24 @@ function useRememberedWorkspace(
   client: OperatorClient,
   workspace: WorkspaceInfo,
 ): ResolvedDeployWorkspace {
-  logger.warn(`Using saved workspace selection: ${workspaceLabel(workspace)}`);
+  reportWorkspace(workspace, "saved");
   return { client, workspaceId: workspace.id };
 }
-
-const createNewWorkspaceSelection = "create-new-workspace";
 
 async function chooseWorkspace(
   client: OperatorClient,
   platformUrl: string,
   workspaces: readonly WorkspaceInfo[],
   options: DeployWorkspaceOptions,
+  prompts: DeployWorkspacePrompts,
 ): Promise<ResolvedDeployWorkspace> {
-  const workspaceId = await prompt.select({
-    message: "Select a workspace",
-    choices: [
-      ...workspaces.map((workspace) => ({
-        name: workspaceLabel(workspace),
-        value: workspace.id,
-      })),
-      { name: "Create new workspace", value: createNewWorkspaceSelection },
-    ],
-  });
-  if (workspaceId === createNewWorkspaceSelection) {
-    return createWorkspaceForDeploy(client, platformUrl, options, true);
+  const workspaceId = await prompts.selectWorkspace(workspaces);
+  if (workspaceId === undefined) {
+    return createWorkspaceForDeploy(client, platformUrl, options);
   }
   const workspace = workspaces.find(({ id }) => id === workspaceId);
   if (!workspace) throw internalError("Selected workspace was not found");
-  return useWorkspace(client, platformUrl, workspace, options);
+  return useWorkspace(client, platformUrl, workspace, options, "selected");
 }
 
 function invalidCreateOptionsError(
@@ -295,16 +314,20 @@ function invalidCreateOptionsError(
     message: "Workspace creation options are invalid.",
     details,
     suggestion: "Correct the workspace creation options and rerun deploy.",
-    next: executableAction(createDeployArgs(options, name, region)),
+    ...deployRerun(options, createDeployArgs(options, name, region)),
   });
 }
 
 /**
  * Ask which organization a new workspace belongs to.
  * @param client - Authenticated Operator client
+ * @param prompts - The questions the run can ask
  * @returns Selected organization ID
  */
-async function promptOrganization(client: OperatorClient): Promise<string> {
+async function promptOrganization(
+  client: OperatorClient,
+  prompts: DeployWorkspacePrompts,
+): Promise<string> {
   const { userOrganizations } = await client.listUserOrganizations({});
   if (userOrganizations.length === 0) {
     throw CLIError({
@@ -313,55 +336,46 @@ async function promptOrganization(client: OperatorClient): Promise<string> {
       suggestion: "Ask an organization admin to add this user, then rerun deploy.",
     });
   }
-  return prompt.select({
-    message: "Organization",
-    choices: userOrganizations.map(({ organizationId, organizationName }) => ({
-      name: `${organizationName} (${organizationId})`,
-      value: organizationId,
+  return prompts.selectOrganization(
+    userOrganizations.map(({ organizationId, organizationName }) => ({
+      organizationId,
+      organizationName,
     })),
-  });
+  );
 }
 
 /**
  * Resolve the organization a new workspace belongs to: the given one, or the one the user
- * picks in an interactive run that can create a workspace. Otherwise it stays unresolved,
+ * picks in a run that can ask and can create a workspace. Otherwise it stays unresolved,
  * and validation rejects the creation with WORKSPACE_CREATE_OPTIONS_INVALID.
  * @param client - Authenticated Operator client
  * @param options - Deploy workspace options
- * @param interactive - Whether the run can prompt
  * @returns Options with the organization resolved where possible
  */
 async function resolveCreationOrganization(
   client: OperatorClient,
   options: DeployWorkspaceOptions,
-  interactive: boolean,
 ): Promise<DeployWorkspaceOptions> {
-  if (options.organizationId !== undefined || !interactive || options.dryRun) return options;
-  return { ...options, organizationId: await promptOrganization(client) };
+  const { prompts } = options;
+  if (options.organizationId !== undefined || !prompts || options.dryRun) return options;
+  return { ...options, organizationId: await promptOrganization(client, prompts) };
 }
 
 async function createWorkspace(
   client: OperatorClient,
   platformUrl: string,
   requestedOptions: DeployWorkspaceOptions,
-  interactive: boolean,
   availableRegions: readonly string[],
   validatedOptions?: ValidatedCreateWorkspaceOptions,
 ): Promise<ResolvedDeployWorkspace> {
-  const options = await resolveCreationOrganization(client, requestedOptions, interactive);
+  const options = await resolveCreationOrganization(client, requestedOptions);
+  const { prompts } = options;
   let name = options.workspaceName;
   let region = options.workspaceRegion;
 
-  if (interactive) {
-    name ??= await prompt.text({
-      message: "Workspace name",
-      default: suggestedWorkspaceName(),
-      validate: validateWorkspaceName,
-    });
-    region ??= await prompt.select({
-      message: "Workspace region",
-      choices: availableRegions.map((value) => ({ name: value, value })),
-    });
+  if (prompts) {
+    name ??= await prompts.workspaceName();
+    region ??= await prompts.workspaceRegion(availableRegions);
   } else {
     const missingOptions = [
       ...(name === undefined ? ["--workspace-name"] : []),
@@ -372,7 +386,7 @@ async function createWorkspace(
         code: "WORKSPACE_CREATE_OPTIONS_REQUIRED",
         message: "Workspace creation requires a name and region in non-interactive mode.",
         suggestion: "Provide every workspace creation option and rerun deploy.",
-        next: executableAction(createDeployArgs(options, name ?? "<name>", region ?? "<region>")),
+        ...deployRerun(options, createDeployArgs(options, name ?? "<name>", region ?? "<region>")),
         context: { missingOptions },
       });
     }
@@ -407,15 +421,15 @@ async function createWorkspace(
     }
   }
 
-  if (options.userDefaults) announceUserDefaults(options.userDefaults);
-  if (interactive) {
-    const scope = [
-      options.organizationId ? `organization: ${options.organizationId}` : undefined,
-      options.folderId ? `folder: ${options.folderId}` : undefined,
-    ].filter((value): value is string => value !== undefined);
-    const confirmed = await prompt.confirm({
-      message: `Create workspace "${name}" in ${region}${scope.length > 0 ? ` (${scope.join(", ")})` : ""}?`,
-      default: true,
+  if (options.userDefaults) {
+    reportDeployProgress({ type: "workspaceDefaultsApplied", ...options.userDefaults });
+  }
+  if (prompts) {
+    const confirmed = await prompts.confirmCreation({
+      name,
+      region,
+      organizationId: options.organizationId,
+      folderId: options.folderId,
     });
     if (!confirmed) {
       throw CLIError({
@@ -462,25 +476,14 @@ async function createWorkspace(
     },
     options,
   );
-  logger.success(`Created workspace: ${workspaceLabel(workspace)}`);
-  logger.info(
-    `Reuse this workspace by running ${formatCommandHint({
-      command: "tailor",
-      args: [
-        "deploy",
-        ...recoveryContextArgs({ workspaceId: workspace.id, profile: options.profile }),
-      ],
-    })}`,
-  );
-  logger.info(`Or set TAILOR_PLATFORM_WORKSPACE_ID=${workspace.id}.`);
-  return { client, workspaceId: workspace.id };
+  reportWorkspace(workspace, "created");
+  return { client, workspaceId: workspace.id, created: true };
 }
 
 async function createWorkspaceForDeploy(
   client: OperatorClient,
   platformUrl: string,
   options: DeployWorkspaceOptions,
-  interactive: boolean,
   requestedRegions?: readonly string[],
   validatedOptions?: ValidatedCreateWorkspaceOptions,
 ): Promise<ResolvedDeployWorkspace> {
@@ -494,7 +497,7 @@ async function createWorkspaceForDeploy(
       context: { availableRegions: regions },
     });
   }
-  return createWorkspace(client, platformUrl, options, interactive, regions, validatedOptions);
+  return createWorkspace(client, platformUrl, options, regions, validatedOptions);
 }
 
 /**
@@ -516,9 +519,11 @@ export async function resolveDeployWorkspace(
   if (!options.createWorkspace && createOptionNames.length > 0) {
     throw CLIError({
       code: "WORKSPACE_CREATE_FLAG_REQUIRED",
-      message: "Workspace creation options require --create-workspace.",
-      suggestion: "Add --create-workspace or remove the workspace creation options.",
-      next: executableAction(
+      message: "Workspace creation options require `createWorkspace` / `--create-workspace`.",
+      suggestion:
+        "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
+      ...deployRerun(
+        options,
         createDeployArgs(
           options,
           options.workspaceName ?? "<name>",
@@ -581,7 +586,14 @@ export async function resolveDeployWorkspace(
       throw error;
     }
     if (!response.workspace) throw workspaceNotFoundError();
-    return useWorkspace(client, platformUrl, workspaceInfo(response.workspace), options, "warn");
+    return useWorkspace(
+      client,
+      platformUrl,
+      workspaceInfo(response.workspace),
+      options,
+      "given",
+      "warn",
+    );
   }
 
   const location = await resolveWorkspaceCreationLocation(options);
@@ -593,11 +605,12 @@ export async function resolveDeployWorkspace(
     locationResolved: true,
   };
 
-  const interactive = canPrompt();
+  const { prompts } = options;
+  const interactive = prompts !== undefined;
   // An explicit creation request needs its organization before the reuse checks below
   // compare existing workspaces against it.
   if (options.createWorkspace) {
-    options = await resolveCreationOrganization(client, options, interactive);
+    options = await resolveCreationOrganization(client, options);
   }
 
   let requestedCreateOptions;
@@ -640,7 +653,7 @@ export async function resolveDeployWorkspace(
     const contextTargetCount = projectContextTargets(options.contextTargets)?.length ?? 1;
     return contexts.length === contextTargetCount
       ? useRememberedWorkspace(client, linkedWorkspace)
-      : useWorkspace(client, platformUrl, linkedWorkspace, options);
+      : useWorkspace(client, platformUrl, linkedWorkspace, options, "linked");
   }
 
   const onlyWorkspace = workspaces.length === 1 ? workspaces[0] : undefined;
@@ -672,7 +685,6 @@ export async function resolveDeployWorkspace(
         client,
         platformUrl,
         options,
-        interactive,
         regions,
         requestedCreateOptions,
       );
@@ -686,7 +698,7 @@ export async function resolveDeployWorkspace(
       code: "WORKSPACE_NOT_FOUND",
       message: "No workspaces are available for this account.",
       suggestion: diagnostics.suggestion,
-      next: executableAction(createDeployArgs(options, "<name>", "<region>")),
+      ...deployRerun(options, createDeployArgs(options, "<name>", "<region>")),
       context: { availableRegions: regions, ...diagnostics.context },
     });
   }
@@ -702,12 +714,12 @@ export async function resolveDeployWorkspace(
         code: "WORKSPACE_CONTEXT_CONFLICT",
         message: "The deployed configuration files are linked to different workspaces.",
         suggestion: "Choose one workspace explicitly for the combined deployment.",
-        next: executableAction(selectDeployArgs(options)),
+        ...selectDeployRerun(options),
         context: { savedWorkspaceIds: [...contextWorkspaceIds] },
       });
     }
-    if (workspaces.length > 0 && !options.createWorkspace) {
-      return chooseWorkspace(client, platformUrl, workspaces, options);
+    if (prompts && workspaces.length > 0 && !options.createWorkspace) {
+      return chooseWorkspace(client, platformUrl, workspaces, options, prompts);
     }
   }
 
@@ -722,15 +734,15 @@ export async function resolveDeployWorkspace(
         code: "WORKSPACE_CONTEXT_STALE",
         message: "The saved project workspace is no longer available.",
         suggestion: "Choose an available workspace explicitly before deploying.",
-        next: executableAction(selectDeployArgs(options)),
+        ...selectDeployRerun(options),
         context: {
           savedWorkspaceIds: [...contextWorkspaceIds],
           workspaces: workspaces.map(workspaceIdentity),
         },
       });
     }
-    if (workspaces.length > 0 && interactive && !options.createWorkspace) {
-      return chooseWorkspace(client, platformUrl, workspaces, options);
+    if (prompts && workspaces.length > 0 && !options.createWorkspace) {
+      return chooseWorkspace(client, platformUrl, workspaces, options, prompts);
     }
   }
 
@@ -767,24 +779,24 @@ export async function resolveDeployWorkspace(
     }
 
     if (options.createWorkspace) {
-      return useWorkspace(client, platformUrl, workspace, options);
+      return useWorkspace(client, platformUrl, workspace, options, "matched");
     }
   }
 
   if (workspaces.length > 0) {
-    if (!interactive) {
+    if (!prompts) {
       throw CLIError({
         code: "WORKSPACE_SELECTION_REQUIRED",
         message: "Non-interactive deployment requires an explicit workspace.",
-        suggestion: "Pass --workspace-id or set TAILOR_PLATFORM_WORKSPACE_ID.",
-        next: executableAction(selectDeployArgs(options)),
+        suggestion: "Pass `workspaceId` / `--workspace-id` or set TAILOR_PLATFORM_WORKSPACE_ID.",
+        ...selectDeployRerun(options),
         context: {
           workspaces: workspaces.map(workspaceIdentity),
         },
       });
     }
 
-    return chooseWorkspace(client, platformUrl, workspaces, options);
+    return chooseWorkspace(client, platformUrl, workspaces, options, prompts);
   }
 
   throw internalError("Workspace discovery returned an invalid result");

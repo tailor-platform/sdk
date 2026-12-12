@@ -8,7 +8,11 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
 import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { cliDeps } from "#/cli/platform/deps";
-import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "#/cli/staticwebsite/deploy";
+import {
+  deployStaticWebsite,
+  renderUploadProgress,
+  staticWebsiteDeployTimeoutError,
+} from "#/cli/staticwebsite/deploy";
 import { logger } from "#/cli/ui/logger";
 import { withTimeout } from "#/cli/ui/progress";
 
@@ -67,7 +71,9 @@ export const deployCommand = defineAppCommand({
     }
 
     const { url, skippedFiles } = await withTimeout(
-      deployStaticWebsite(client, workspaceId, name, dir, !logger.jsonMode),
+      deployStaticWebsite(client, workspaceId, name, dir, {
+        onProgress: logger.jsonMode ? undefined : renderUploadProgress(),
+      }),
       // 10 minutes
       10 * 60_000,
       staticWebsiteDeployTimeoutError,

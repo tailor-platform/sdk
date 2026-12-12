@@ -320,8 +320,46 @@ describe("verifyScriptSchemaSnapshot", () => {
       suggestion: expect.stringMatching(/--remote/),
     });
     await expect(verifyScriptSchemaSnapshot(makeOptions())).rejects.toMatchObject({
-      suggestion: expect.stringMatching(/--allow-schema-drift/),
+      suggestion: expect.stringMatching(
+        /, or run anyway with `allowSchemaDrift` \/ `--allow-schema-drift`\.$/,
+      ),
     });
+  });
+
+  test("suggests the rerun the command builds from the run's context flags", async () => {
+    const drifted = makeSnapshot();
+    drifted.tables.Product!.fields.price = { type: "float", required: false };
+    vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(normalizeSchemaSnapshot(drifted));
+
+    const error = await verifyScriptSchemaSnapshot({
+      ...makeOptions({}, makeSnapshot(), "remote", "apps/shop/tailor.config.ts"),
+      allowSchemaDriftCommand: (flags) => `rerun ${flags.join(" ")}`,
+    }).catch((error: unknown) => error);
+
+    expect(error).toMatchObject({
+      suggestion: expect.stringMatching(
+        /, or run anyway with rerun --config=apps\/shop\/tailor\.config\.ts --workspace-id=ws-1\.$/,
+      ),
+    });
+  });
+
+  test("hands the type definitions generated while loading the local tables to onTypeDefinitions", async () => {
+    const typeDefinitions = { written: true, path: "/proj/tailor.d.ts" } as const;
+    vi.mocked(loadTailorDBNamespaces).mockResolvedValue({
+      config: {} as never,
+      plugins: [],
+      namespaces: [],
+      typeDefinitions,
+    });
+    vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(normalizeSchemaSnapshot(makeSnapshot()));
+    const onTypeDefinitions = vi.fn();
+
+    await verifyScriptSchemaSnapshot({
+      ...makeOptions({ db: { tailordb: {} } }),
+      onTypeDefinitions,
+    });
+
+    expect(onTypeDefinitions).toHaveBeenCalledExactlyOnceWith(typeDefinitions);
   });
 
   test.each([

@@ -84,6 +84,12 @@ const FUNCTION_SCRIPT_SOURCE_STRING_PATTERN = new RegExp(
   `${tailorCommandPrefix(TAILOR_PACKAGE_RUNNER_TARGET, ["function"], { crossLines: true, valuesMayBeOmitted: true })}script(?![\\w.-])`,
 );
 
+// One call argument, holding at most one level of nested (), [], or {}; strings are masked.
+const CALL_ARGUMENT = String.raw`(?:[^(){}[\],]|\((?:[^()]|\([^()]*\))*\)|\[[^[\]]*\]|\{[^{}]*\})*`;
+const DEPLOY_STATIC_WEBSITE_FIFTH_ARGUMENT_PATTERN = new RegExp(
+  String.raw`\bdeployStaticWebsite\s*\(${CALL_ARGUMENT}(?:,${CALL_ARGUMENT}){3},(?!\s*[){])`,
+);
+
 const V2_NEXT_1 = "2.0.0-next.1";
 const V2_NEXT_2 = "2.0.0-next.2";
 const V2_NEXT_3 = "2.0.0-next.3";
@@ -2261,6 +2267,99 @@ export const allCodemods: CodemodPackage[] = [
       "- A namespace import used other than as `<name>.member` (destructured,",
       "  subscripted, or passed to `vi.spyOn()` and the like): where that use reaches",
       "  `apply` or `ApplyOptions`, use `deploy` or `DeployOptions` instead.",
+    ].join("\n"),
+  },
+  {
+    id: "v3/cli-option-names",
+    name: "deploy() options yes / noValidate / noCache → confirm / validate / cache",
+    description:
+      "The `yes`, `noValidate`, and `noCache` options of `deploy()` from `@tailor-platform/sdk/cli` (and of its alias `apply()`) are removed in v3 in favor of `confirm`, `validate`, and `cache`. In the options object literal passed to `deploy()` or `apply()` through a named, renamed, or namespace import of the module, directly or as a `const` the call names, and in an object literal checked with `satisfies` or annotated as `DeployOptions`, `ApplyOptions`, or `BuildOnlyDeployOptions`, the codemod rewrites `yes: true` to `confirm: () => true`, removes `yes: false`, and rewrites `noValidate: X` and `noCache: X` to `validate: !X` and `cache: !X`, folding `true` and `false`. It reports for a manual change a `yes` not written as `true` or `false`, an options object with a spread or a computed key, an option set next to its replacement, options a call passes that it cannot see, a variable holding the options that the file also uses in another way, and an import of `deploy`, `apply`, or the module whose name the file binds again. The codemod does not follow `deploy()` passed as a value.",
+    since: "0.9.0",
+    until: "3.0.0",
+    scriptPath: "v3/cli-option-names/scripts/transform.js",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    examples: [
+      {
+        before: [
+          'import { deploy } from "@tailor-platform/sdk/cli";',
+          "",
+          "await deploy({ yes: true, noValidate: true, noCache: skipCache });",
+        ].join("\n"),
+        after: [
+          'import { deploy } from "@tailor-platform/sdk/cli";',
+          "",
+          "await deploy({ confirm: () => true, validate: false, cache: !skipCache });",
+        ].join("\n"),
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, the `yes`, `noValidate`, and `noCache` options of `deploy()`",
+      "(and its alias `apply()`) from `@tailor-platform/sdk/cli` are removed:",
+      "",
+      "- `yes` becomes `confirm`, a function that receives the deploy plan and returns",
+      "  whether to go ahead. `yes: true` is the same as `confirm: () => true`; `yes: false`",
+      "  is the same as leaving both out, where a deploy that needs a confirmation throws",
+      "  `DEPLOY_CONFIRMATION_REQUIRED`.",
+      "- `noValidate` becomes `validate` and `noCache` becomes `cache`, each its negation:",
+      "  both default to `true`, so `noValidate: X` is `validate: !X`.",
+      "",
+      "For each flagged line, rewrite the options that reach `deploy()` or `apply()`:",
+      "",
+      "- `yes` not written as `true` or `false` (a variable, an expression, or `{ yes }`):",
+      "  pass `confirm: () => true` where its value is true, and leave both out where it",
+      "  is false.",
+      "- An options object with a spread or a computed key: where it sets `yes`,",
+      "  `noValidate`, or `noCache`, rewrite them where they are set.",
+      "- An option set next to its replacement (`yes` with `confirm`, `noValidate` with",
+      "  `validate`, `noCache` with `cache`): delete the old one, and keep in the new one",
+      "  the value the call should use.",
+      "- Options the codemod cannot see (a parameter, a value from another module, a",
+      "  function's result): rewrite them where they are built.",
+      "- A variable holding the options that the file also uses in another way: rewrite",
+      "  its options, and update the code that reads `yes`, `noValidate`, or `noCache`",
+      "  from it.",
+      "- An import of `deploy`, `apply`, or the module whose name the file binds again:",
+      "  rewrite the options of the calls that reach the import.",
+      "",
+      "Leave the options of other functions unchanged.",
+    ].join("\n"),
+  },
+  {
+    id: "v3/cli-static-website-show-progress",
+    name: "deployStaticWebsite() showProgress argument → onProgress",
+    description:
+      "The boolean fifth argument of `deployStaticWebsite()` from `@tailor-platform/sdk/cli`, `showProgress`, is removed in v3. Until then, `true` prints the upload progress at a terminal and leaving it out prints nothing; pass an options object with `onProgress` as the fifth argument to receive the progress as events.",
+    since: "2.0.0",
+    until: "3.0.0",
+    filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+    suspiciousPatterns: [
+      DEPLOY_STATIC_WEBSITE_FIFTH_ARGUMENT_PATTERN,
+      /\bdeployStaticWebsite\s+as\b/,
+    ],
+    examples: [
+      {
+        before: 'await deployStaticWebsite(client, workspaceId, "web", "./dist", true);',
+        after: [
+          'await deployStaticWebsite(client, workspaceId, "web", "./dist", {',
+          "  onProgress: (event) => console.error(event),",
+          "});",
+        ].join("\n"),
+      },
+    ],
+    prompt: [
+      "In Tailor SDK v3, the boolean fifth argument of `deployStaticWebsite()` from",
+      "`@tailor-platform/sdk/cli`, `showProgress`, is removed. Before v3, `true` printed the",
+      "upload progress at a terminal, and leaving it out printed nothing. For each call of",
+      "`deployStaticWebsite()`, under whatever name the file imports it, that passes a",
+      "fifth argument other than an options object:",
+      "",
+      "- Delete the fifth argument.",
+      "- If it could be `true` and the caller relies on the printed progress, pass",
+      "  `{ onProgress }` as the fifth argument instead and print the",
+      "  `StaticWebsiteDeployProgressEvent` events it needs.",
+      "",
+      "Leave a fifth argument that is already an options object, such as",
+      "`{ onProgress }`, unchanged.",
     ].join("\n"),
   },
   {

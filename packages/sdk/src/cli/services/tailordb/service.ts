@@ -405,8 +405,7 @@ export function createTailorDBService(params: CreateTailorDBServiceParams): Tail
 
           const tsconfig = await resolveTSConfigWithFallback(baseDir);
 
-          logger.newline();
-          logger.log(
+          logger.debug(
             `Found ${styles.highlight(typeFiles.length.toString())} table files for TailorDB service ${styles.highlight(`"${namespace}"`)}`,
           );
 

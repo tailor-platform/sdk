@@ -167,7 +167,7 @@ describe("loadWorkspaceId", () => {
     test("throws error when opts.workspaceId is invalid UUID", async () => {
       await expect(loadWorkspaceId({ workspaceId: invalidUUID })).rejects.toMatchObject({
         code: "WORKSPACE_ID_INVALID",
-        message: "Invalid value from --workspace-id option: must be a valid UUID",
+        message: "Invalid value from `workspaceId` / `--workspace-id`: must be a valid UUID",
       });
     });
 
@@ -175,7 +175,7 @@ describe("loadWorkspaceId", () => {
       process.env.TAILOR_PLATFORM_WORKSPACE_ID = otherUUID;
 
       await expect(loadWorkspaceId({ workspaceId: "" })).rejects.toThrow(
-        "Invalid value from --workspace-id option: must be a valid UUID",
+        "Invalid value from `workspaceId` / `--workspace-id`: must be a valid UUID",
       );
     });
 
@@ -306,7 +306,8 @@ describe("loadWorkspaceId", () => {
       await expect(loadWorkspaceId()).rejects.toMatchObject({
         code: "WORKSPACE_ID_REQUIRED",
         message: "Workspace ID not found.",
-        suggestion: expect.stringMatching(/--workspace-id.*TAILOR_PLATFORM_WORKSPACE_ID/),
+        suggestion:
+          "Specify the workspace ID with `workspaceId` / `--workspace-id`, or set the TAILOR_PLATFORM_WORKSPACE_ID environment variable.",
       });
     });
   });

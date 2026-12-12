@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import {
   appIdLockKey,
   appIdPlanModeForDeploy,
@@ -9,16 +10,18 @@ import {
   parseAppIds,
   planAppIds,
   readAppIdLock,
+  removeAdoptedConfigIds,
   resolveAppId,
   resolveLockedAppIds,
   TAILOR_LOCK_FILENAME,
   TAILOR_LOCK_VERSION,
   writeAppIds,
   type AppIdLock,
+  type AppIdMoveConfirmation,
 } from "./app-id-lock";
 import type * as LoggerModule from "#/cli/ui/logger";
 
-const env = vi.hoisted(() => ({ isCI: false, canPrompt: true }));
+const env = vi.hoisted(() => ({ isCI: false }));
 
 vi.mock("std-env", () => ({
   get isCI() {
@@ -27,7 +30,7 @@ vi.mock("std-env", () => ({
 }));
 
 vi.mock("#/cli/ui/prompt", () => ({
-  canPrompt: () => env.canPrompt,
+  canPrompt: () => true,
   prompt: { confirm: vi.fn() },
 }));
 
@@ -48,6 +51,22 @@ const ID_A = "11111111-1111-4111-8111-111111111111";
 const ID_B = "22222222-2222-4222-8222-222222222222";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const PRINTING_METHODS = ["info", "success", "warn", "error", "log", "newline", "out"] as const;
+
+async function printThroughRealLogger(): Promise<void> {
+  const { logger: real } = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  for (const method of PRINTING_METHODS) {
+    vi.mocked(logger[method]).mockImplementation(real[method].bind(real) as never);
+  }
+  onTestFinished(() => {
+    for (const method of PRINTING_METHODS) vi.mocked(logger[method]).mockReset();
+  });
+}
+
+function confirmMoveWith(answer: boolean) {
+  return vi.fn<AppIdMoveConfirmation>(async () => answer);
+}
+
 describe("app-id-lock", () => {
   let root: string;
 
@@ -55,7 +74,6 @@ describe("app-id-lock", () => {
     using tmp = tempDir("app-id-lock-");
     root = tmp.dir;
     env.isCI = false;
-    env.canPrompt = true;
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     await runTest();
@@ -334,6 +352,7 @@ describe("app-id-lock", () => {
       expect(plan.changed).toBe(true);
       expect(plan.appIds).toEqual({ "tailor.config.ts": ID_B, "apps/a/tailor.config.ts": ID_A });
       expect(plan.entries[0]).toMatchObject({ id: ID_A, source: "config", removeConfigId: true });
+      expect(plan.recorded).toEqual([]);
     });
 
     test.each(["read", "require"] as const)(
@@ -395,6 +414,9 @@ describe("app-id-lock", () => {
       });
       expect(plan.appIds).toEqual({ "apps/new/tailor.config.ts": ID_A });
       expect(plan.entries[0]).toMatchObject({ id: ID_A, source: "config", removeConfigId: true });
+      expect(plan.recorded).toEqual([
+        { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
+      ]);
       expect(prompt.confirm).not.toHaveBeenCalled();
     });
 
@@ -423,6 +445,9 @@ describe("app-id-lock", () => {
       expect(Object.keys(plan.appIds)).toEqual(["tailor.config.ts"]);
       expect(plan.entries[0]?.id).toBe(plan.appIds["tailor.config.ts"]);
       expect(plan.entries[1]?.id).toBe(plan.appIds["tailor.config.ts"]);
+      expect(plan.recorded).toEqual([
+        { key: "tailor.config.ts", id: plan.appIds["tailor.config.ts"] },
+      ]);
     });
 
     test("rejects a config id that is not a UUID", async () => {
@@ -447,6 +472,7 @@ describe("app-id-lock", () => {
       expect(plan.entries[0]).toMatchObject({ source: "generated", removeConfigId: false });
       expect(plan.entries[0]?.id).toMatch(UUID);
       expect(plan.appIds["tailor.config.ts"]).toBe(plan.entries[0]?.id);
+      expect(plan.recorded).toEqual([{ key: "tailor.config.ts", id: plan.entries[0]?.id }]);
     });
 
     test("leaves the id undefined with a warning in read mode", async () => {
@@ -477,29 +503,30 @@ describe("app-id-lock", () => {
       });
     });
 
-    test("re-keys a single orphaned entry when the user confirms the move", async () => {
-      vi.mocked(prompt.confirm).mockResolvedValue(true);
+    test("re-keys a single orphaned entry when confirmMove confirms the move", async () => {
+      const confirmMove = confirmMoveWith(true);
       writeConfig("tailor.config.ts");
       const configPath = writeConfig("apps/new/tailor.config.ts");
       const plan = await planAppIds({
         lock: lockWith({ "apps/old/tailor.config.ts": ID_A, "tailor.config.ts": ID_B }),
         entries: [{ configPath, configId: undefined }],
         mode: "write",
+        confirmMove,
       });
-      expect(prompt.confirm).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining(
-            "apps/old/tailor.config.ts moved to apps/new/tailor.config.ts",
-          ),
-          default: false,
-        }),
-      );
+      expect(confirmMove).toHaveBeenCalledWith({
+        from: "apps/old/tailor.config.ts",
+        to: "apps/new/tailor.config.ts",
+      });
       expect(plan.appIds).toEqual({ "tailor.config.ts": ID_B, "apps/new/tailor.config.ts": ID_A });
       expect(plan.entries[0]).toMatchObject({ id: ID_A, source: "lock" });
+      expect(plan.recorded).toEqual([
+        { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
+      ]);
+      expect(prompt.confirm).not.toHaveBeenCalled();
     });
 
     test("still offers the move when the same config is listed twice", async () => {
-      vi.mocked(prompt.confirm).mockResolvedValue(true);
+      const confirmMove = confirmMoveWith(true);
       const configPath = writeConfig("apps/new/tailor.config.ts");
       const plan = await planAppIds({
         lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
@@ -508,27 +535,30 @@ describe("app-id-lock", () => {
           { configPath, configId: undefined },
         ],
         mode: "write",
+        confirmMove,
       });
-      expect(prompt.confirm).toHaveBeenCalledTimes(1);
+      expect(confirmMove).toHaveBeenCalledTimes(1);
       expect(plan.appIds).toEqual({ "apps/new/tailor.config.ts": ID_A });
       expect(plan.entries.map((entry) => entry.id)).toEqual([ID_A, ID_A]);
     });
 
-    test("generates a fresh id and keeps the orphan when the user denies the move", async () => {
-      vi.mocked(prompt.confirm).mockResolvedValue(false);
+    test("generates a fresh id and keeps the orphan when confirmMove denies the move", async () => {
       const configPath = writeConfig("apps/new/tailor.config.ts");
       const plan = await planAppIds({
         lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
         entries: [{ configPath, configId: undefined }],
         mode: "write",
+        confirmMove: confirmMoveWith(false),
       });
       expect(plan.appIds["apps/old/tailor.config.ts"]).toBe(ID_A);
       expect(plan.entries[0]?.source).toBe("generated");
       expect(plan.appIds["apps/new/tailor.config.ts"]).not.toBe(ID_A);
+      expect(plan.recorded).toEqual([
+        { key: "apps/new/tailor.config.ts", id: plan.appIds["apps/new/tailor.config.ts"] },
+      ]);
     });
 
-    test("fails instead of guessing when a move cannot be confirmed interactively", async () => {
-      env.canPrompt = false;
+    test("fails instead of guessing without confirmMove, even when it could prompt", async () => {
       const configPath = writeConfig("apps/new/tailor.config.ts");
       await expect(
         planAppIds({
@@ -544,6 +574,7 @@ describe("app-id-lock", () => {
     });
 
     test("fails when several orphaned entries make the move ambiguous", async () => {
+      const confirmMove = confirmMoveWith(true);
       const configPath = writeConfig("apps/new/tailor.config.ts");
       await expect(
         planAppIds({
@@ -553,6 +584,7 @@ describe("app-id-lock", () => {
           }),
           entries: [{ configPath, configId: undefined }],
           mode: "write",
+          confirmMove,
         }),
       ).rejects.toMatchObject({
         code: "APP_ID_NOT_RECORDED",
@@ -560,7 +592,64 @@ describe("app-id-lock", () => {
           /apps\/old\/tailor.config.ts, apps\/older\/tailor.config.ts/,
         ),
       });
+      expect(confirmMove).not.toHaveBeenCalled();
+    });
+
+    test("lists the ids it recorded in the order it decided them", async () => {
+      const generated = writeConfig("apps/fresh/tailor.config.ts");
+      const moved = writeConfig("apps/new/tailor.config.ts");
+      const plan = await planAppIds({
+        lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
+        entries: [
+          { configPath: generated, configId: undefined },
+          { configPath: moved, configId: ID_A },
+        ],
+        mode: "write",
+      });
+      expect(plan.recorded).toEqual([
+        { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
+        { key: "apps/fresh/tailor.config.ts", id: plan.appIds["apps/fresh/tailor.config.ts"] },
+      ]);
+    });
+
+    test("records nothing outside write mode", async () => {
+      const configPath = writeConfig("apps/new/tailor.config.ts");
+      const plan = await planAppIds({
+        lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
+        entries: [{ configPath, configId: ID_A }],
+        mode: "read",
+      });
+      expect(plan.recorded).toEqual([]);
+    });
+
+    test("asks and prints nothing while it moves, generates, and adopts ids", async () => {
+      await printThroughRealLogger();
+      writeLock({ version: 2, targets: [], appIds: { "apps/old/tailor.config.ts": ID_A } });
+      const moved = writeConfig("apps/new/tailor.config.ts");
+      const adopted = writeConfig(
+        "apps/b/tailor.config.ts",
+        `export default defineConfig({ id: "${ID_B}", name: "app" });\n`,
+      );
+      using stdout = captureStdoutStream();
+      using stderr = captureStderr();
+
+      const plan = await planAppIds({
+        lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
+        entries: [
+          { configPath: moved, configId: undefined },
+          { configPath: adopted, configId: ID_B },
+        ],
+        mode: "write",
+        confirmMove: confirmMoveWith(true),
+      });
+      writeAppIds({ lock: lockWith({ "apps/old/tailor.config.ts": ID_A }), appIds: plan.appIds });
+      const removed = await removeAdoptedConfigIds(plan);
+
+      expect(plan.recorded).toHaveLength(1);
+      expect(removed.movedToLock).toEqual(["apps/b/tailor.config.ts"]);
       expect(prompt.confirm).not.toHaveBeenCalled();
+      expect(stdout.output).toBe("");
+      expect(stderr.output).toBe("");
     });
 
     test("returns entries in input order across every source", async () => {
@@ -650,6 +739,7 @@ export default defineConfig({
         mode: "write",
       });
       expect(plan.entries[0]?.id).toBe(ID_A);
+      expect(plan.movedToLock).toEqual(["tailor.config.ts"]);
       expect(readRawLock()).toEqual({
         version: 2,
         targets: [],
@@ -670,7 +760,7 @@ export default defineConfig({
         "tailor.config.ts",
         `export default defineConfig({ id: "${ID_A}", name: "app" });\n`,
       );
-      await resolveLockedAppIds({
+      const { movedToLock } = await resolveLockedAppIds({
         lock: lockWith({}),
         entries: [
           { configPath, configId: ID_A },
@@ -681,6 +771,7 @@ export default defineConfig({
       expect(fs.readFileSync(configPath, "utf-8")).toBe(
         `export default defineConfig({ name: "app" });\n`,
       );
+      expect(movedToLock).toEqual(["tailor.config.ts"]);
       expect(logger.warn).not.toHaveBeenCalled();
     });
 
@@ -688,26 +779,45 @@ export default defineConfig({
       writeLock({ version: 2, targets: [] });
       const source = `export { default } from "./base.config";\n`;
       const configPath = writeConfig("tailor.config.ts", source);
-      await resolveLockedAppIds({
+      const { movedToLock } = await resolveLockedAppIds({
         lock: lockWith({}),
         entries: [{ configPath, configId: ID_A }],
         mode: "write",
       });
       expect(fs.readFileSync(configPath, "utf-8")).toBe(source);
+      expect(movedToLock).toEqual([]);
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("by hand"));
+    });
+
+    test("passes confirmMove to the plan", async () => {
+      writeLock({ version: 2, targets: [], appIds: { "apps/old/tailor.config.ts": ID_A } });
+      const configPath = writeConfig("apps/new/tailor.config.ts");
+      const confirmMove = confirmMoveWith(true);
+      const plan = await resolveLockedAppIds({
+        lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
+        entries: [{ configPath, configId: undefined }],
+        mode: "write",
+        confirmMove,
+      });
+      expect(confirmMove).toHaveBeenCalledOnce();
+      expect(readRawLock().appIds).toEqual({ "apps/new/tailor.config.ts": ID_A });
+      expect(plan.recorded).toEqual([
+        { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
+      ]);
     });
 
     test("writes nothing outside write mode", async () => {
       writeLock({ version: 1, targets: [] });
       const source = `export default defineConfig({ id: "${ID_A}" });\n`;
       const configPath = writeConfig("tailor.config.ts", source);
-      await resolveLockedAppIds({
+      const { movedToLock } = await resolveLockedAppIds({
         lock: lockWith({}),
         entries: [{ configPath, configId: ID_A }],
         mode: "read",
       });
       expect(readRawLock()).toEqual({ version: 1, targets: [] });
       expect(fs.readFileSync(configPath, "utf-8")).toBe(source);
+      expect(movedToLock).toEqual([]);
     });
   });
 

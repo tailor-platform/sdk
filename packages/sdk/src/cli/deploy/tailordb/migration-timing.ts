@@ -1,5 +1,10 @@
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
+import type {
+  TailorDBMaintenancePhase,
+  TailorDBMaintenanceReport,
+  TailorDBMigrationScriptTiming,
+} from "../progress-events";
 
 const PHASE_LABELS = {
   restrict: "restrict",
@@ -12,10 +17,10 @@ const PHASE_LABELS = {
   postMigration: "post-migration",
   remainingDeploy: "remaining deploy",
   restore: "restore",
-} as const;
+} as const satisfies Record<TailorDBMaintenancePhase, string>;
 
 /** A stretch of the time a migration keeps tables in maintenance mode. */
-export type MaintenancePhase = keyof typeof PHASE_LABELS;
+export type MaintenancePhase = TailorDBMaintenancePhase;
 
 const MAINTENANCE_PHASES = Object.keys(PHASE_LABELS) as MaintenancePhase[];
 
@@ -27,26 +32,10 @@ interface Mark<Phase extends MaintenancePhase = MaintenancePhase> {
 }
 
 /** How long one migration script waited for its jobs to start and how long it ran. */
-export interface MigrationScriptTiming {
-  namespace: string;
-  migrationNumber: number;
-  /** Whether the script was seen running; when it was not, all of its time is in `waitingOrRunningMs`. */
-  startObserved: boolean;
-  waitingToStartMs: number;
-  runningMs: number;
-  /** Time when it could not be told whether the script was running. */
-  waitingOrRunningMs: number;
-}
+export type MigrationScriptTiming = TailorDBMigrationScriptTiming;
 
 /** How long a deploy kept tables in maintenance mode while applying migrations, by phase. */
-export interface MaintenanceReport {
-  namespaces: string[];
-  /** Length of the window, equal to the sum of `phases`. */
-  maintenanceMs: number;
-  phases: Record<MaintenancePhase, number>;
-  /** One entry per migration script that ran. */
-  migrations: MigrationScriptTiming[];
-}
+export type MaintenanceReport = TailorDBMaintenanceReport;
 
 /**
  * Format a duration for progress and summary lines.

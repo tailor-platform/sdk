@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   initTelemetry: vi.fn(),
 }));
 
-vi.mock("#/cli/deploy/deploy", () => ({
+vi.mock("#/cli/deploy/cli-deploy", () => ({
   deployFromCLI: mocks.deployFromCLI,
   printDeployResult: mocks.printDeployResult,
 }));
@@ -153,6 +153,22 @@ describe("deployCommand", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  test.each([
+    { args: [], options: { validate: true, cache: true, schemaCheck: true } },
+    {
+      args: ["--no-validate", "--no-cache", "--no-schema-check"],
+      options: { validate: false, cache: false, schemaCheck: false },
+    },
+  ])("maps $args to the deploy options $options", async ({ args, options }) => {
+    await runCommand(deployCommand, args, { deps });
+
+    expect(mocks.deployFromCLI).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining(options),
+      expect.any(Object),
+    );
   });
 
   test("does not treat --yes as workspace creation consent", async () => {

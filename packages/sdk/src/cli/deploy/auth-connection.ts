@@ -19,6 +19,7 @@ import {
   writeMetadataLabels,
 } from "./label";
 import { createOwnershipTracker } from "./owned-resource";
+import { reportDeployProgress } from "./progress";
 import {
   hashValue,
   loadSecretsState,
@@ -256,11 +257,7 @@ export async function applyAuthConnections(
           changeSet.creates.map(async (create) => {
             await client.createAuthConnection(create.request);
             await writeMetadataLabels(client, create.metaRequest);
-            logger.info(
-              `Connection "${create.name}" was created. Authorize it with:\n` +
-                `  tailor authconnection authorize --name ${create.name}\n` +
-                `Or via the Console: tailor authconnection open`,
-            );
+            reportDeployProgress({ type: "authConnectionCreated", name: create.name });
           }),
         );
 

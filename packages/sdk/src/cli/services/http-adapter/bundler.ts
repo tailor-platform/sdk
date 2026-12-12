@@ -67,8 +67,7 @@ export async function bundleHttpAdapters(
     return { bundledInputs: new Map(), bundledOutputs: new Map() };
   }
 
-  logger.newline();
-  logger.log(
+  logger.debug(
     `Bundling ${styles.highlight(adapters.length.toString())} files for ${styles.info('"http-adapter"')}`,
   );
 
@@ -101,7 +100,7 @@ export async function bundleHttpAdapters(
     }
   }
 
-  logger.log(`${styles.success("Bundled")} ${styles.info('"http-adapter"')}`);
+  logger.debug(`${styles.success("Bundled")} ${styles.info('"http-adapter"')}`);
 
   return { bundledInputs, bundledOutputs };
 }

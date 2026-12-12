@@ -1,5 +1,5 @@
 import * as path from "pathe";
-import { resolveFunctionRunTarget } from "#/cli/function/run";
+import { resolveFunctionRunTarget, type FunctionRunTargetProgressEvent } from "#/cli/function/run";
 import { defaultCliDeps } from "#/cli/platform/deps";
 import type { FunctionRunWatch, FunctionRunWatchEvent } from "#/cli/function/watch";
 
@@ -23,6 +23,8 @@ export interface RunFunctionWatchOptions {
   machineUser?: string | undefined;
   /** Path of the config file; the default lookup when undefined */
   config?: string | undefined;
+  /** Run a scaffolded script even when its schema snapshot no longer matches the tables; false when undefined */
+  allowSchemaDrift?: boolean | undefined;
 }
 
 /**
@@ -33,21 +35,30 @@ export interface RunFunctionWatchOptions {
  *
  * **Beta:** This API may change in future releases.
  * @param options - Function file, argument file, workspace selection, and the event receiver
- * @returns Handle that stops the watch
+ * @returns Handle that stops the watch, with what checking a scaffolded script's schema snapshot did
  */
 export async function runFunctionWatch(
   options: RunFunctionWatchOptions,
 ): Promise<FunctionRunWatch> {
-  const target = await resolveFunctionRunTarget(defaultCliDeps, {
-    file: options.file,
-    config: options.config,
-    profile: options.profile,
-    workspaceId: options.workspaceId,
-    machineUser: options.machineUser,
-    allowSchemaDrift: false,
-  });
+  const checked: Pick<FunctionRunWatch, "typeDefinitions" | "schemaSnapshotCheckSkipped"> = {};
+  const onProgress = (event: FunctionRunTargetProgressEvent): void => {
+    if (event.type === "typeDefinitionsGenerated") checked.typeDefinitions = event.typeDefinitions;
+    if (event.type === "schemaSnapshotCheckSkipped") checked.schemaSnapshotCheckSkipped = true;
+  };
+  const target = await resolveFunctionRunTarget(
+    defaultCliDeps,
+    {
+      file: options.file,
+      config: options.config,
+      profile: options.profile,
+      workspaceId: options.workspaceId,
+      machineUser: options.machineUser,
+      allowSchemaDrift: options.allowSchemaDrift ?? false,
+    },
+    { onProgress },
+  );
   const { startFunctionRunWatch } = await import("#/cli/function/watch");
-  return startFunctionRunWatch({
+  const watch = await startFunctionRunWatch({
     target,
     argFile: path.resolve(options.argFile),
     initialArg: undefined,
@@ -56,4 +67,5 @@ export async function runFunctionWatch(
     startPaused: options.startPaused,
     handleSignals: false,
   });
+  return { ...watch, ...checked };
 }

@@ -107,7 +107,7 @@ export function createResolverService(params: CreateResolverServiceParams): Reso
       const configuredFiles = loadFilesWithIgnores(config, baseDir);
       const resolverFiles = [...new Set([...configuredFiles, ...generatedFiles])];
 
-      logger.log(
+      logger.debug(
         `Found ${styles.highlight(resolverFiles.length.toString())} resolver files for service ${styles.highlight(`"${namespace}"`)}`,
       );
       const unmatched = config.files.length > 0 && configuredFiles.length === 0;

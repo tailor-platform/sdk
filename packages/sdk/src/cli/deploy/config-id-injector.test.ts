@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { ensureConfigId, removeConfigId, warnMissingAppId } from "./config-id-injector";
 import type * as LoggerModule from "#/cli/ui/logger";
 
@@ -109,6 +110,26 @@ export default defineConfig({
     expect(updated).toContain(
       "// SDK-managed app id — do not edit, except when copying this config to a separate app.",
     );
+  });
+
+  test("prints nothing when it injects an id", async () => {
+    const { logger: real } = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+    const printing = ["info", "success", "warn", "error", "log", "newline", "out"] as const;
+    for (const method of printing) {
+      vi.mocked(logger[method]).mockImplementation(real[method].bind(real) as never);
+    }
+    onTestFinished(() => {
+      for (const method of printing) vi.mocked(logger[method]).mockReset();
+    });
+    const filePath = await writeConfig(`export default defineConfig({ name: "my-app" });\n`);
+    using stdout = captureStdoutStream();
+    using stderr = captureStderr();
+
+    const result = await ensureConfigId(filePath);
+
+    expect(result?.injected).toBe(true);
+    expect(stdout.output).toBe("");
+    expect(stderr.output).toBe("");
   });
 
   test("returns the existing id when already present", async () => {

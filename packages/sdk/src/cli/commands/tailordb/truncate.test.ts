@@ -1,10 +1,16 @@
 import { runCommand } from "@politty/zod";
-import { describe, test, expect, vi, aroundEach } from "vitest";
+import { describe, test, expect, vi, aroundEach, onTestFinished } from "vitest";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
-import { truncateCommand, truncateWith, type TruncateOptions } from "./truncate";
+import {
+  truncateCommand,
+  truncateWith,
+  type TruncateOptions,
+  type TruncateProgressEvent,
+} from "./truncate";
 import type * as LoggerModule from "#/cli/ui/logger";
 
 const client = mockOperatorClient({
@@ -47,11 +53,24 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
 }));
 
 vi.mock("#/cli/ui/prompt", () => ({
+  canPrompt: vi.fn(() => true),
   prompt: {
     confirm: vi.fn().mockResolvedValue(true),
     text: vi.fn().mockResolvedValue(""),
   },
 }));
+
+const PRINTING_METHODS = ["info", "success", "warn", "error", "log", "newline", "out"] as const;
+
+async function printThroughRealLogger(): Promise<void> {
+  const { logger: real } = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  for (const method of PRINTING_METHODS) {
+    vi.mocked(logger[method]).mockImplementation(real[method].bind(real) as never);
+  }
+  onTestFinished(() => {
+    for (const method of PRINTING_METHODS) vi.mocked(logger[method]).mockReset();
+  });
+}
 
 describe("truncate command", () => {
   let deps: FakeCliDeps;
@@ -68,13 +87,13 @@ describe("truncate command", () => {
 
   describe("argument validation", () => {
     const mutuallyExclusiveError =
-      "--all truncates every table, so it takes neither --namespace nor table names.";
+      "`all` / `--all` truncates every table, so it takes neither `namespace` / `--namespace` nor `tables` / table names.";
 
     test.each<[string, TruncateOptions, string]>([
       [
         "no options are specified",
         {},
-        "Please specify one of: --all, --namespace <name>, or table names",
+        "Please specify one of: `all` / `--all`, `namespace` / `--namespace`, or `tables` / table names.",
       ],
       [
         "--all is specified with --namespace",
@@ -107,11 +126,26 @@ describe("truncate command", () => {
   });
 
   describe("confirmation through the command", () => {
-    test.each<[string, string[], "truncateTailorDBTypes" | "truncateTailorDBType"]>([
-      ["--all", ["--all"], "truncateTailorDBTypes"],
-      ["--namespace", ["--namespace", "tailordb"], "truncateTailorDBTypes"],
-      ["table names", ["User"], "truncateTailorDBType"],
-    ])("truncates after the prompt is accepted for %s", async (_, argv, rpc) => {
+    test.each<[string, string[], "truncateTailorDBTypes" | "truncateTailorDBType", string]>([
+      [
+        "--all",
+        ["--all"],
+        "truncateTailorDBTypes",
+        "This will truncate ALL tables in the following owned namespaces (external namespaces are excluded): tailordb, anotherdb. Continue?",
+      ],
+      [
+        "--namespace",
+        ["--namespace", "tailordb"],
+        "truncateTailorDBTypes",
+        'This will truncate ALL tables in namespace "tailordb". Continue?',
+      ],
+      [
+        "table names",
+        ["User"],
+        "truncateTailorDBType",
+        "This will truncate the following tables: User. Continue?",
+      ],
+    ])("truncates after the prompt is accepted for %s", async (_, argv, rpc, message) => {
       const { prompt } = await import("#/cli/ui/prompt");
       vi.mocked(prompt.confirm).mockResolvedValue(true);
       client[rpc].mockClear();
@@ -119,10 +153,76 @@ describe("truncate command", () => {
       const result = await runCommand(truncateCommand, argv, { deps });
 
       expect(result.success).toBe(true);
-      expect(prompt.confirm).toHaveBeenCalledWith(expect.objectContaining({ default: false }));
+      expect(prompt.confirm).toHaveBeenCalledExactlyOnceWith({ message, default: false });
       expect(client[rpc]).toHaveBeenCalledWith(
         expect.objectContaining({ namespaceName: "tailordb" }),
       );
+    });
+  });
+
+  describe("success lines through the command", () => {
+    test.each<[string, string[], string[]]>([
+      [
+        "--all",
+        ["--all"],
+        [
+          'Truncated all tables in namespace "tailordb"',
+          'Truncated all tables in namespace "anotherdb"',
+          "Truncated all tables in all owned namespaces",
+        ],
+      ],
+      [
+        "--namespace",
+        ["--namespace", "tailordb"],
+        ['Truncated all tables in namespace "tailordb"'],
+      ],
+      [
+        "table names",
+        ["User", "Order"],
+        [
+          'Truncated table "User" in namespace "tailordb"',
+          'Truncated table "Order" in namespace "tailordb"',
+        ],
+      ],
+    ])("prints what was truncated for %s", async (_, argv, lines) => {
+      const result = await runCommand(truncateCommand, [...argv, "--yes"], { deps });
+
+      expect(result.success).toBe(true);
+      expect(vi.mocked(logger.success).mock.calls).toEqual(lines.map((line) => [line]));
+    });
+  });
+
+  describe("truncate() as a core", () => {
+    test.each<[string, TruncateOptions]>([
+      ["all", { all: true }],
+      ["namespace", { namespace: "tailordb" }],
+      ["tables", { tables: ["User", "Order"] }],
+    ])("asks nothing and prints nothing for %s", async (_, options) => {
+      const { prompt } = await import("#/cli/ui/prompt");
+      await printThroughRealLogger();
+      using stdout = captureStdoutStream();
+      using stderr = captureStderr();
+
+      const result = await truncateWith(deps, options);
+
+      expect(result.changed).toBe(true);
+      expect(prompt.confirm).not.toHaveBeenCalled();
+      expect(stdout.output).toBe("");
+      expect(stderr.output).toBe("");
+    });
+
+    test("reports each namespace and table it truncates through onProgress", async () => {
+      const events: TruncateProgressEvent[] = [];
+
+      await truncateWith(deps, { all: true, onProgress: (event) => events.push(event) });
+      await truncateWith(deps, { tables: ["User"], onProgress: (event) => events.push(event) });
+
+      expect(events).toEqual([
+        { type: "namespaceTruncated", namespace: "tailordb" },
+        { type: "namespaceTruncated", namespace: "anotherdb" },
+        { type: "allNamespacesTruncated", workspaceConfig: false },
+        { type: "tableTruncated", namespace: "tailordb", name: "User" },
+      ]);
     });
   });
 

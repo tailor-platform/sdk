@@ -136,10 +136,15 @@ export default defineConfig({
       vi.resetModules();
     });
 
-    test("missing id: injects an id", async () => {
+    test("missing id: injects an id and returns it", async () => {
       const filePath = await writeConfig(configWithoutId);
-      await ensureConfigIdForDeploy({ configPath: filePath, dryRun: false, buildOnly: false });
-      expect(await fs.promises.readFile(filePath, "utf-8")).toMatch(/id:\s*"/);
+      const result = await ensureConfigIdForDeploy({
+        configPath: filePath,
+        dryRun: false,
+        buildOnly: false,
+      });
+      expect(result).toEqual({ id: expect.any(String), injected: true });
+      expect(await fs.promises.readFile(filePath, "utf-8")).toContain(`id: "${result?.id}"`);
     });
 
     test("dry-run + missing id: skips the check (no side effects)", async () => {

@@ -40,23 +40,13 @@ import type {
 } from "#/plugin/types";
 import type { Executor } from "#/types/executor.generated";
 import type { Resolver } from "#/types/resolver.generated";
-import type { GenerateOptions } from "./options";
+import type { GeneratedPluginFile, GenerateOptions, GenerateProgressEvent } from "./options";
 
 type TypeInfo = {
   types: Record<string, TailorDBType>;
   sourceInfo: TypeSourceInfo;
   pluginAttachments: ReadonlyMap<string, readonly PluginAttachment[]>;
 };
-
-/** A file that a plugin's generation hook returned. */
-export interface GeneratedPluginFile {
-  /** The ID of the plugin whose hook returned the file */
-  plugin: string;
-  /** The file's absolute path */
-  path: string;
-  /** `false` when the file sets `skipIfExists` and already existed */
-  written: boolean;
-}
 
 /** What `generate()` generated. */
 export interface GenerateResult {
@@ -83,14 +73,15 @@ export type GenerationManager = {
   generate: () => Promise<GeneratedPluginFile[]>;
 };
 
-function generationTarget(config: LoadedConfig | LoadedWorkspaceConfig): string {
-  if (!isLoadedWorkspaceConfig(config)) {
-    return `application: ${styles.highlight(config.name)}`;
-  }
+function generationStarted(
+  config: LoadedConfig | LoadedWorkspaceConfig,
+): Extract<GenerateProgressEvent, { type: "generationStarted" }> {
+  const event = { type: "generationStarted", configPath: config.path } as const;
+  if (!isLoadedWorkspaceConfig(config)) return { ...event, application: config.name };
   const [appName] = Object.keys(config.apps);
   return config.definedBy === "defineApp" && appName !== undefined
-    ? `application: ${styles.highlight(appName)}`
-    : `workspace: ${styles.highlight(path.relative(process.cwd(), config.path))}`;
+    ? { ...event, application: appName }
+    : event;
 }
 
 /**
@@ -103,6 +94,8 @@ export interface CreateGenerationManagerParams {
   config: LoadedConfig | LoadedWorkspaceConfig;
   /** Plugin manager for processing plugins */
   pluginManager?: PluginManager | undefined;
+  /** Receives what the generation does while it runs */
+  onProgress?: GenerateOptions["onProgress"];
 }
 
 /**
@@ -111,7 +104,7 @@ export interface CreateGenerationManagerParams {
  * @returns GenerationManager instance
  */
 export function createGenerationManager(params: CreateGenerationManagerParams): GenerationManager {
-  const { configServices, config, pluginManager } = params;
+  const { configServices, config, pluginManager, onProgress } = params;
   const configPath = config.path;
   const configDir = path.dirname(configPath);
   const baseDir = path.resolve(getDistDir(), "generated");
@@ -328,8 +321,8 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
         });
       }),
     );
-    if (result.files.length > 0) {
-      logger.log(`${sourceId} | generation complete`);
+    if (files.length > 0) {
+      onProgress?.({ type: "pluginFilesWritten", plugin: sourceId, files });
     }
     return files;
   }
@@ -341,8 +334,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
 
     async generate(): Promise<GeneratedPluginFile[]> {
       const files: GeneratedPluginFile[] = [];
-      logger.newline();
-      logger.log(`Generation for ${generationTarget(config)}`);
+      onProgress?.(generationStarted(config));
 
       // Load TailorDB tables (includes plugin-generated tables)
       await withSpan("generate.loadTailorDBTypes", async (span) => {
@@ -411,11 +403,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
         });
       }
 
-      // Add blank line after TailorDB tables loaded
-      if (configServices.tailorDBServices.length > 0 || pluginExecutorFiles.length > 0) {
-        logger.newline();
-      }
-
       // Run plugin hooks for onTailorDBReady
       const hasOnTailorDBReady = generationPlugins.some((p) => p.onTailorDBReady != null);
       if (hasOnTailorDBReady) {
@@ -424,7 +411,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
             runPluginHook("onTailorDBReady"),
           )),
         );
-        logger.newline();
       }
 
       // Load Resolvers (can now import generated files)
@@ -457,7 +443,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
             runPluginHook("onResolverReady"),
           )),
         );
-        logger.newline();
       }
 
       // Load Executors (can now import generated files)
@@ -484,7 +469,6 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
             runPluginHook("onExecutorReady"),
           )),
         );
-        logger.newline();
       }
       return files;
     },
@@ -503,16 +487,20 @@ export async function generate(options?: GenerateOptions): Promise<GenerateResul
     });
     const pluginManager = loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
 
+    const onProgress = options?.onProgress;
+
     if (loaded.kind === "workspace") {
       const { workspace } = loaded;
       const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
         generateWorkspaceUserTypes({ workspace }),
       );
+      onProgress?.({ type: "typeDefinitionsGenerated", typeDefinitions });
       const configServices = defineWorkspaceServices({ workspace, pluginManager });
       const files = await createGenerationManager({
         configServices,
         config: workspace,
         pluginManager,
+        onProgress,
       }).generate();
       return { typeDefinitions, files };
     }
@@ -521,6 +509,7 @@ export async function generate(options?: GenerateOptions): Promise<GenerateResul
     const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
       generateUserTypes({ config, configPath: config.path }),
     );
+    onProgress?.({ type: "typeDefinitionsGenerated", typeDefinitions });
 
     // Create a lightweight application (tables not yet loaded)
     const application = defineApplication({ config, pluginManager });
@@ -531,6 +520,7 @@ export async function generate(options?: GenerateOptions): Promise<GenerateResul
       configServices: application,
       config,
       pluginManager,
+      onProgress,
     });
     const files = await manager.generate();
     return { typeDefinitions, files };

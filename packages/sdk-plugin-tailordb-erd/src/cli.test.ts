@@ -60,7 +60,7 @@ describe("tailordb-erd CLI JSON errors", () => {
         error: {
           code: "CONFIG_NOT_FOUND",
           message: `Configuration file not found: ${path.resolve(missingConfigPath)}`,
-          suggestion: "Check the path given with --config or TAILOR_CONFIG_PATH.",
+          suggestion: "Check the path given with `configPath` / `--config` or TAILOR_CONFIG_PATH.",
           context: { file: path.resolve(missingConfigPath) },
         },
       });

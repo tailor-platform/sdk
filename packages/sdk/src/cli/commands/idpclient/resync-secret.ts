@@ -32,6 +32,17 @@ export interface ResyncedIdPClientSecret {
   name: string;
 }
 
+interface ResyncRetryParams {
+  workspaceId: string;
+  /** The IdP client as `<idp>/<name>` */
+  qualified: string;
+}
+
+interface ResyncHooks {
+  /** Build the command to run again with `--vault-name` when the vault cannot be written on its own */
+  retry?: ((params: ResyncRetryParams) => { command: string; args: string[] }) | undefined;
+}
+
 /**
  * Write an IdP client's current secret to the vault `tailor deploy` creates for it, without rotating.
  * @param options - IdP client and workspace to resync in
@@ -53,6 +64,14 @@ export async function resyncIdPClientSecretWith(
   deps: CliDeps,
   options: ResyncIdPClientSecretOptions,
 ): Promise<ResyncedIdPClientSecret> {
+  return await resync(deps, options);
+}
+
+async function resync(
+  deps: CliDeps,
+  options: ResyncIdPClientSecretOptions,
+  hooks: ResyncHooks = {},
+): Promise<ResyncedIdPClientSecret> {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
@@ -66,15 +85,7 @@ export async function resyncIdPClientSecretWith(
     workspaceId,
     target,
     vaultName: options.vaultName,
-    retry: {
-      command: "tailor",
-      args: [
-        "idpclient",
-        "resync-secret",
-        qualified,
-        ...recoveryContextArgs({ profile: options.profile, workspaceId }),
-      ],
-    },
+    retry: hooks.retry?.({ workspaceId, qualified }),
   });
 
   let clientSecret: string;
@@ -124,13 +135,27 @@ export const resyncSecretCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const resynced = await resyncIdPClientSecretWith(cliDeps(args), {
-      name: args.name,
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-      configPath: args.config,
-      vaultName: args["vault-name"],
-    });
+    const resynced = await resync(
+      cliDeps(args),
+      {
+        name: args.name,
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        configPath: args.config,
+        vaultName: args["vault-name"],
+      },
+      {
+        retry: (target) => ({
+          command: "tailor",
+          args: [
+            "idpclient",
+            "resync-secret",
+            target.qualified,
+            ...recoveryContextArgs({ profile: args.profile, workspaceId: target.workspaceId }),
+          ],
+        }),
+      },
+    );
 
     logger.success(
       `Vault of IdP client "${resynced.idpNamespace}/${resynced.name}" holds its current secret.`,

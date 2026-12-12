@@ -2,10 +2,12 @@ import { AuthConnection_Status } from "@tailor-platform/tailor-proto/auth_resour
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { applyAuthConnections, planAuthConnections } from "./auth-connection";
+import { withDeployProgress } from "./progress";
 import type { AuthService } from "#/cli/services/auth/service";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";
 import type { DeployOwner } from "./label";
+import type { DeployProgressEvent } from "./progress-events";
 import type { SecretsStateScope } from "./secrets-state";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthConnectionSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
@@ -365,7 +367,7 @@ describe("applyAuthConnections", () => {
     await runTest();
   });
 
-  test("notifies user to authorize a newly created connection", async () => {
+  test("reports a newly created connection, which the user authorizes", async () => {
     const client = createMockClient({ connections: [] });
     const result = await planAuthConnections(
       client,
@@ -375,11 +377,14 @@ describe("applyAuthConnections", () => {
     );
     expect(result.changeSet.creates.map((c) => c.name)).toEqual(["new-conn"]);
 
-    await applyAuthConnections(client, result, "create-update");
-
-    expect(logger.info).toHaveBeenCalledWith(
-      expect.stringContaining("tailor authconnection authorize --name new-conn"),
+    const events: DeployProgressEvent[] = [];
+    await withDeployProgress(
+      (event) => events.push(event),
+      () => applyAuthConnections(client, result, "create-update"),
     );
+
+    expect(events).toEqual([{ type: "authConnectionCreated", name: "new-conn" }]);
+    expect(logger.info).not.toHaveBeenCalled();
   });
 
   test("delete phase removes connections via deleteAuthConnection", async () => {

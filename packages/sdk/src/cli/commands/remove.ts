@@ -167,12 +167,18 @@ const REMOVAL_LISTING_ORDER: ReadonlyArray<ManagedResourceType> = [
   "secret.secret",
 ];
 
+interface PlannedRemoval {
+  removed: RemovedResource[];
+  /** The planned deletions as `tailor remove` lists them */
+  lines: string[];
+}
+
 async function execRemove(
   client: OperatorClient,
   workspaceId: string,
   application: Application,
   config: LoadedConfig,
-  confirm?: () => Promise<void>,
+  confirm?: (removal: PlannedRemoval) => Promise<void>,
 ): Promise<RemoveResult> {
   // Plan all resources with forRemoval=true
   const owner = applicationOwner(application);
@@ -230,9 +236,6 @@ async function execRemove(
     resourceType,
     changeSet: MANAGED_RESOURCES[resourceType].changeSetOf(plans),
   }));
-  const removeLines = deletions.flatMap(({ changeSet }) => changeSet.lines());
-  if (removeLines.length > 0) logger.log(removeLines.join("\n"));
-
   const removed = deletions.flatMap(({ resourceType, changeSet }) =>
     changeSet.deletes.map((item): RemovedResource => {
       const { namespace, name } = managedResourceRef(resourceType, item);
@@ -244,9 +247,8 @@ async function execRemove(
     return { changed: false, ...result };
   }
 
-  // Confirm deletion
   if (confirm) {
-    await confirm();
+    await confirm({ removed, lines: deletions.flatMap(({ changeSet }) => changeSet.lines()) });
   }
 
   await applyRemovalPlans(client, plans);
@@ -292,16 +294,17 @@ export const removeCommand = defineAppCommand({
     logger.info(`Planning removal of resources managed by "${application.name}"...`);
     logger.newline();
 
-    const removal = await execRemove(client, workspaceId, application, config, () =>
-      confirmOrCancel(args.yes ? "yes" : "prompt", {
+    const removal = await execRemove(client, workspaceId, application, config, async (planned) => {
+      if (planned.lines.length > 0) logger.log(planned.lines.join("\n"));
+      await confirmOrCancel(args.yes ? "yes" : "prompt", {
         question: "Are you sure you want to remove all resources?",
         proceeding: "Removing all resources",
         cancelled: {
           code: "REMOVE_CANCELLED",
           message: "Remove cancelled. No resources were deleted.",
         },
-      }),
-    );
+      });
+    });
 
     printMutationResult(removal);
     if (!removal.complete) {

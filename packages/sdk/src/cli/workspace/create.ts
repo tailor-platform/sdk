@@ -243,8 +243,8 @@ export function validateCreateWorkspaceOptions(
       message: "A workspace must be created in an organization.",
       // User defaults are not read while an environment token is set, so only point at them otherwise.
       suggestion: readEnvironmentToken()
-        ? "Pass --organization-id or set TAILOR_PLATFORM_ORGANIZATION_ID."
-        : "Pass --organization-id (or set TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
+        ? "Pass `organizationId` / `--organization-id` or set TAILOR_PLATFORM_ORGANIZATION_ID."
+        : "Pass `organizationId` / `--organization-id` (or set TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
     });
   }
   return validated;

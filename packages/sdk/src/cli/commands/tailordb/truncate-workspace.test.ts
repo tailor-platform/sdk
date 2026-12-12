@@ -1,3 +1,4 @@
+import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -6,7 +7,8 @@ import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
-import { truncateWith } from "./truncate";
+import { logger } from "#/cli/ui/logger";
+import { truncateCommand, truncateWith } from "./truncate";
 
 function workspaceClient(tables: Record<string, string[]>) {
   const client = mockOperatorClient({
@@ -45,6 +47,22 @@ describe("truncate with a workspace config", () => {
     expect(
       client.truncateTailorDBTypes.mock.calls.map(([request]) => request.namespaceName),
     ).toEqual(["customer-db", "order-db", "ledger-db"]);
+  });
+
+  test("--all through the command says it truncated every namespace", async () => {
+    const { deps } = workspaceClient({});
+
+    const result = await runCommand(truncateCommand, ["--all", "--yes", "--config", configPath], {
+      deps,
+    });
+
+    expect(result.success).toBe(true);
+    expect(vi.mocked(logger.success).mock.calls.map(([line]) => line)).toEqual([
+      'Truncated all tables in namespace "customer-db"',
+      'Truncated all tables in namespace "order-db"',
+      'Truncated all tables in namespace "ledger-db"',
+      "Truncated all tables in every namespace",
+    ]);
   });
 
   test("names the namespace --namespace gives when a table is not in it", async () => {

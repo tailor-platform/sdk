@@ -18,6 +18,7 @@ import {
 } from "./datasets";
 import { assertSeedDataDirectory } from "./jsonl";
 import { hasSchemaFiles, missingReferencedTableError } from "./seed-data";
+import { printTypeDefinitions } from "./type-definitions";
 import type { DatasetSelection } from "./datasets";
 
 export const seedStudioCommand = defineAppCommand({
@@ -68,6 +69,7 @@ export const seedStudioCommand = defineAppCommand({
         configPath: args.config,
         allowSharedTableNames: true,
       });
+      printTypeDefinitions(context.typeDefinitions);
       targetPath = path.join(context.distPath, "data");
       datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
       noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "open");

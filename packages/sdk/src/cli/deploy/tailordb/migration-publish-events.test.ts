@@ -10,6 +10,7 @@ import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapsh
 import { namespacedNames } from "#/cli/tailordb/publish-events";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { logger } from "#/cli/ui/logger";
+import { withDeployProgress } from "../progress";
 import * as migrationModule from "./migration";
 import {
   generateMigrationPhaseManifest,
@@ -39,6 +40,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 import type { FieldAddedChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
+import type { DeployProgressEvent } from "../progress-events";
 
 vi.mock("./migration", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -1339,7 +1341,6 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const released = { publishRecordEvents: true };
 
     test("leaves every write unrestricted when it is false", async () => {
-      using stderr = captureStderr();
       const client = createMockClient();
       const planResult = createMockPlanResult({
         creates: ["Order"],
@@ -1347,11 +1348,16 @@ describe("migration flow: namespace restrictions while migrations run", () => {
         maintenanceMode: false,
       });
       planResult.context.pendingMigrations = mockAddedOrderMigration();
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-      const report = await applyTailorDB(client, planResult, "create-update");
+      const report = await withDeployProgress(progress, () =>
+        applyTailorDB(client, planResult, "create-update"),
+      );
 
       expect(report).toBeUndefined();
-      expect(stderr.output).not.toContain("were in maintenance mode");
+      expect(progress).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "maintenanceModeEnded" }),
+      );
 
       const writes = typeSettingWrites(client).filter(([name]) => name === "Order");
       expect(writes.length).toBeGreaterThan(1);
@@ -1463,7 +1469,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     });
 
     test('"deploy" keeps the namespace restricted until the held release runs', async () => {
-      using stderr = captureStderr();
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
       const client = createMockClient();
       const planResult = createMockPlanResult({
         creates: ["Order"],
@@ -1475,12 +1481,16 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       const clock = vi.spyOn(performance, "now").mockReturnValue(0);
       try {
         const releases: MaintenanceModeRelease[] = [];
-        const report = await applyTailorDB(client, planResult, "create-update", {
-          holdMaintenanceMode: (release) => releases.push(release),
-        });
+        const report = await withDeployProgress(progress, () =>
+          applyTailorDB(client, planResult, "create-update", {
+            holdMaintenanceMode: (release) => releases.push(release),
+          }),
+        );
 
         expect(report).toBeUndefined();
-        expect(stderr.output).not.toContain("were in maintenance mode");
+        expect(progress).not.toHaveBeenCalledWith(
+          expect.objectContaining({ type: "maintenanceModeEnded" }),
+        );
         expect(lastOrderSettings(client)).toEqual(expect.objectContaining(restricted));
         expect(releases).toHaveLength(1);
 
@@ -1490,11 +1500,14 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           checkpoint.state.maintenanceMode = request.labels?.["sdk-maintenance-mode"] ?? null;
           return {};
         });
-        const releasedReport = await releases[0]?.(client);
+        const releasedReport = await withDeployProgress(progress, () => releases[0]?.(client));
 
         expect(releasedReport?.maintenanceMs).toBe(10_000);
         expect(releasedReport?.phases.remainingDeploy).toBe(10_000);
-        expect(stderr.output).toContain("were in maintenance mode");
+        expect(progress).toHaveBeenCalledWith({
+          type: "maintenanceModeEnded",
+          report: releasedReport,
+        });
         expect(lastOrderSettings(client)).toEqual(expect.objectContaining(released));
         expect(lastOrderSettings(client)).not.toHaveProperty("disableGqlOperations");
       } finally {

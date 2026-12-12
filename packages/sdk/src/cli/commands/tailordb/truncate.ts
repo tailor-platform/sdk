@@ -15,6 +15,17 @@ import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 
+/**
+ * What {@link truncate} reports while it runs, discriminated by `type`:
+ * - `namespaceTruncated`: every table of `namespace` was truncated.
+ * - `tableTruncated`: the table `name`, given by name, was truncated in `namespace`.
+ * - `allNamespacesTruncated`: with `all`, every namespace was truncated, after their `namespaceTruncated` events; `workspaceConfig` is true for a workspace config, which owns every namespace it lists, and false for an application config, whose external namespaces were left out.
+ */
+export type TruncateProgressEvent =
+  | { type: "namespaceTruncated"; namespace: string }
+  | { type: "tableTruncated"; namespace: string; name: string }
+  | { type: "allNamespacesTruncated"; workspaceConfig: boolean };
+
 export interface TruncateOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
@@ -22,10 +33,19 @@ export interface TruncateOptions {
   all?: boolean | undefined;
   namespace?: string | undefined;
   tables?: string[] | undefined;
+  /** Receives each namespace and table as it is truncated */
+  onProgress?: ((event: TruncateProgressEvent) => void) | undefined;
 }
 
-interface InternalTruncateOptions extends TruncateOptions {
-  yes?: boolean | undefined;
+/** What `tailor tailordb truncate` asks the user to confirm before truncating. */
+type TruncateConfirmation =
+  | { kind: "all"; namespaces: string[]; workspaceConfig: boolean }
+  | { kind: "namespace"; namespace: string }
+  | { kind: "tables"; tables: string[] };
+
+interface TruncateHooks {
+  /** Called once the targets are validated, before anything is truncated; throwing stops the truncate */
+  confirm?: ((confirmation: TruncateConfirmation) => Promise<void>) | undefined;
 }
 
 interface TruncateSingleTypeOptions {
@@ -60,8 +80,6 @@ async function truncateSingleType(
     namespaceName: options.namespaceName,
     tailordbTypeName: options.tableName,
   });
-
-  logger.success(`Truncated table "${options.tableName}" in namespace "${options.namespaceName}"`);
 }
 
 async function truncateNamespace(
@@ -73,8 +91,6 @@ async function truncateNamespace(
     workspaceId,
     namespaceName,
   });
-
-  logger.success(`Truncated all tables in namespace "${namespaceName}"`);
 }
 
 /**
@@ -96,12 +112,13 @@ export async function truncateWith(
   deps: CliDeps,
   options?: TruncateOptions,
 ): Promise<TruncateResult> {
-  return $truncate(deps, { ...options, yes: true });
+  return $truncate(deps, options);
 }
 
 async function $truncate(
   deps: CliDeps,
-  options: InternalTruncateOptions = {},
+  options: TruncateOptions = {},
+  hooks: TruncateHooks = {},
 ): Promise<TruncateResult> {
   // Load and validate options
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
@@ -117,15 +134,18 @@ async function $truncate(
   if (!hasAll && !hasNamespace && !hasTables) {
     throw CLIError({
       code: "TRUNCATE_TARGET_REQUIRED",
-      message: "Please specify one of: --all, --namespace <name>, or table names",
+      message:
+        "Please specify one of: `all` / `--all`, `namespace` / `--namespace`, or `tables` / table names.",
       command: "tailordb truncate",
     });
   }
   if (hasAll && (hasNamespace || hasTables)) {
     throw CLIError({
       code: "TRUNCATE_OPTIONS_CONFLICT",
-      message: "--all truncates every table, so it takes neither --namespace nor table names.",
-      suggestion: "Pass --all alone, or --namespace and table names without --all.",
+      message:
+        "`all` / `--all` truncates every table, so it takes neither `namespace` / `--namespace` nor `tables` / table names.",
+      suggestion:
+        "Pass `all` / `--all` alone, or `namespace` / `--namespace` and `tables` / table names without it.",
       command: "tailordb truncate",
     });
   }
@@ -142,27 +162,13 @@ async function $truncate(
       return { changed: false, workspaceId, namespaces: [], tables: [] };
     }
 
-    if (!options.yes) {
-      const namespaceList = namespaces.join(", ");
-      const confirmation = await prompt.confirm({
-        message: isWorkspace
-          ? `This will truncate ALL tables in every namespace of the workspace: ${namespaceList}. Continue?`
-          : `This will truncate ALL tables in the following owned namespaces (external namespaces are excluded): ${namespaceList}. Continue?`,
-        default: false,
-      });
-      if (!confirmation) {
-        throw CLIError({ code: "TRUNCATE_CANCELLED", message: "Truncate cancelled." });
-      }
-    }
+    await hooks.confirm?.({ kind: "all", namespaces, workspaceConfig: isWorkspace });
 
     for (const namespace of namespaces) {
       await truncateNamespace(workspaceId, namespace, client);
+      options.onProgress?.({ type: "namespaceTruncated", namespace });
     }
-    logger.success(
-      isWorkspace
-        ? "Truncated all tables in every namespace"
-        : "Truncated all tables in all owned namespaces",
-    );
+    options.onProgress?.({ type: "allNamespacesTruncated", workspaceConfig: isWorkspace });
     return { changed: true, workspaceId, namespaces, tables: [] };
   }
 
@@ -187,17 +193,10 @@ async function $truncate(
 
   // Handle --namespace flag
   if (namespace && !hasTables) {
-    if (!options.yes) {
-      const confirmation = await prompt.confirm({
-        message: `This will truncate ALL tables in namespace "${namespace}". Continue?`,
-        default: false,
-      });
-      if (!confirmation) {
-        throw CLIError({ code: "TRUNCATE_CANCELLED", message: "Truncate cancelled." });
-      }
-    }
+    await hooks.confirm?.({ kind: "namespace", namespace });
 
     await truncateNamespace(workspaceId, namespace, client);
+    options.onProgress?.({ type: "namespaceTruncated", namespace });
     return { changed: true, workspaceId, namespaces: [namespace], tables: [] };
   }
 
@@ -224,16 +223,7 @@ async function $truncate(
       });
     }
 
-    if (!options.yes) {
-      const tableList = tableNames.join(", ");
-      const confirmation = await prompt.confirm({
-        message: `This will truncate the following tables: ${tableList}. Continue?`,
-        default: false,
-      });
-      if (!confirmation) {
-        throw CLIError({ code: "TRUNCATE_CANCELLED", message: "Truncate cancelled." });
-      }
-    }
+    await hooks.confirm?.({ kind: "tables", tables: tableNames });
 
     for (const tableName of tableNames) {
       const tableNamespace = tableNamespaceMap.get(tableName);
@@ -249,6 +239,7 @@ async function $truncate(
         },
         client,
       );
+      options.onProgress?.({ type: "tableTruncated", namespace: tableNamespace, name: tableName });
       truncatedTables.push({ namespace: tableNamespace, name: tableName });
     }
   }
@@ -283,15 +274,62 @@ export const truncateCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable({ profile: args.profile });
     const tables = args.tables && args.tables.length > 0 ? args.tables : undefined;
-    const truncated = await $truncate(cliDeps(args), {
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-      configPath: args.config,
-      all: args.all,
-      namespace: args.namespace,
-      tables,
-      yes: args.yes,
-    });
+    const truncated = await $truncate(
+      cliDeps(args),
+      {
+        workspaceId: args["workspace-id"],
+        profile: args.profile,
+        configPath: args.config,
+        all: args.all,
+        namespace: args.namespace,
+        tables,
+        onProgress: printTruncateProgress,
+      },
+      { confirm: args.yes ? undefined : confirmTruncate },
+    );
     printMutationResult(truncated);
   },
 });
+
+function confirmationMessage(confirmation: TruncateConfirmation): string {
+  switch (confirmation.kind) {
+    case "all": {
+      const namespaceList = confirmation.namespaces.join(", ");
+      return confirmation.workspaceConfig
+        ? `This will truncate ALL tables in every namespace of the workspace: ${namespaceList}. Continue?`
+        : `This will truncate ALL tables in the following owned namespaces (external namespaces are excluded): ${namespaceList}. Continue?`;
+    }
+    case "namespace":
+      return `This will truncate ALL tables in namespace "${confirmation.namespace}". Continue?`;
+    case "tables":
+      return `This will truncate the following tables: ${confirmation.tables.join(", ")}. Continue?`;
+  }
+}
+
+async function confirmTruncate(confirmation: TruncateConfirmation): Promise<void> {
+  const confirmed = await prompt.confirm({
+    message: confirmationMessage(confirmation),
+    default: false,
+  });
+  if (!confirmed) {
+    throw CLIError({ code: "TRUNCATE_CANCELLED", message: "Truncate cancelled." });
+  }
+}
+
+function printTruncateProgress(event: TruncateProgressEvent): void {
+  switch (event.type) {
+    case "namespaceTruncated":
+      logger.success(`Truncated all tables in namespace "${event.namespace}"`);
+      return;
+    case "tableTruncated":
+      logger.success(`Truncated table "${event.name}" in namespace "${event.namespace}"`);
+      return;
+    case "allNamespacesTruncated":
+      logger.success(
+        event.workspaceConfig
+          ? "Truncated all tables in every namespace"
+          : "Truncated all tables in all owned namespaces",
+      );
+      return;
+  }
+}

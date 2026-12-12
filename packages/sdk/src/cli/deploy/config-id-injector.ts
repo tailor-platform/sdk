@@ -184,8 +184,6 @@ export async function ensureConfigId(configPath: string): Promise<EnsureConfigId
   const newSource = insertIdProperty(source, configObj, id);
   await fs.promises.writeFile(configPath, newSource, "utf-8");
 
-  logger.info(`Generated app id and wrote to ${configPath}: ${id}`);
-
   return { id, injected: true };
 }
 
@@ -272,14 +270,16 @@ async function assertConfigIdInCI(configPath: string): Promise<void> {
  * @param obj.configPath - Absolute path to the config file
  * @param obj.dryRun - Whether this is a dry-run
  * @param obj.buildOnly - Whether this is a build-only run
+ * @returns What {@link ensureConfigId} resolved, or undefined when the run only checks or skips
+ * the config, or the config has no inline `defineConfig()` call
  */
 export async function ensureConfigIdForDeploy(obj: {
   configPath: string;
   dryRun: boolean;
   buildOnly: boolean;
-}): Promise<void> {
+}): Promise<EnsureConfigIdResult | undefined> {
   const { configPath, dryRun, buildOnly } = obj;
-  if (buildOnly) return;
+  if (buildOnly) return undefined;
 
   const allowCIInjection = readBooleanEnv("TAILOR_CI_ALLOW_ID_INJECTION");
   const strictCI = isCI && !allowCIInjection;
@@ -288,15 +288,15 @@ export async function ensureConfigIdForDeploy(obj: {
     if (strictCI) {
       await assertConfigIdInCI(configPath);
     }
-    return;
+    return undefined;
   }
 
   if (strictCI) {
     await assertConfigIdInCI(configPath);
-    return;
+    return undefined;
   }
 
-  await ensureConfigId(configPath);
+  return (await ensureConfigId(configPath)) ?? undefined;
 }
 
 const idComment =

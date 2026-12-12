@@ -45,8 +45,7 @@ export async function bundleExecutors(
     return bundledCode;
   }
 
-  logger.newline();
-  logger.log(
+  logger.debug(
     `Bundling ${styles.highlight(files.length.toString())} files for ${styles.info('"executor"')}`,
   );
 
@@ -106,7 +105,7 @@ export async function bundleExecutors(
     bundledCode.set(name, code);
   }
 
-  logger.log(`${styles.success("Bundled")} ${styles.info('"executor"')}`);
+  logger.debug(`${styles.success("Bundled")} ${styles.info('"executor"')}`);
 
   return bundledCode;
 }

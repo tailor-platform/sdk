@@ -1,7 +1,28 @@
-import { describe, expect, test } from "vitest";
-import { resolveErdSites, resolveLocalErdSchemaNamespaces } from "./local-schema";
+import * as path from "pathe";
+import { describe, expect, test, vi } from "vitest";
+import {
+  loadLocalErdSchema,
+  resolveErdSites,
+  resolveLocalErdSchemaNamespaces,
+} from "./local-schema";
 import { tailordbErdPlugin } from "./index";
 import type { LoadedConfig, Plugin } from "@tailor-platform/sdk/cli";
+
+const sdk = vi.hoisted(() => ({ loadTailorDBNamespaces: vi.fn() }));
+
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof import("@tailor-platform/sdk/cli")>(
+    "@tailor-platform/sdk/cli",
+  );
+  return mockCliLogger(actual.logger);
+});
+
+vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
+  ...sdk,
+  logger,
+}));
 
 const config = {
   path: "/tmp/tailor.config.ts",
@@ -112,5 +133,54 @@ describe("resolveLocalErdSchemaNamespaces", () => {
 
   test("loads all owned namespaces when an ERD site is not required", () => {
     expect(resolveLocalErdSchemaNamespaces(sites, {})).toBeUndefined();
+  });
+});
+
+describe("loadLocalErdSchema", () => {
+  test("prints the type definitions loading the namespaces generated, before the site issues", async () => {
+    const plugins = [tailordbErdPlugin({ sites: { missing: "main-erd" } })] as Plugin[];
+    sdk.loadTailorDBNamespaces.mockImplementation(
+      async ({
+        namespaces,
+      }: {
+        namespaces: (config: LoadedConfig, plugins: Plugin[]) => unknown;
+      }) => {
+        namespaces(config, plugins);
+        return {
+          config,
+          plugins,
+          namespaces: [],
+          typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+        };
+      },
+    );
+
+    await loadLocalErdSchema({});
+
+    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
+      mode: "plain",
+    });
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"missing"'));
+    expect(logger.success.mock.invocationCallOrder[0]).toBeLessThan(
+      logger.warn.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  test("still warns about the site issues when loading the namespaces fails", async () => {
+    const plugins = [tailordbErdPlugin({ sites: { missing: "main-erd" } })] as Plugin[];
+    sdk.loadTailorDBNamespaces.mockImplementation(
+      async ({
+        namespaces,
+      }: {
+        namespaces: (config: LoadedConfig, plugins: Plugin[]) => unknown;
+      }) => {
+        namespaces(config, plugins);
+        throw new Error("load failed");
+      },
+    );
+
+    await expect(loadLocalErdSchema({})).rejects.toThrow("load failed");
+
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"missing"'));
   });
 });

@@ -7,6 +7,7 @@ import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { createChangeSet } from "./change-set";
 import { applicationOwner } from "./label";
+import { withDeployProgress } from "./progress";
 import {
   applyStaticWebsite,
   assertStaticWebsiteDeletesNotOffered,
@@ -14,6 +15,7 @@ import {
 } from "./staticwebsite";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
+import type { DeployProgressEvent } from "./progress-events";
 import type { PlanContext } from "./types";
 
 vi.mock(import("#/cli/process/package-json"), () => ({
@@ -917,6 +919,32 @@ describe("applyStaticWebsite custom domains", () => {
       "removeCustomDomain",
       "cancelCustomDomainTransfer",
       "requestCustomDomainTransfer",
+    ]);
+  });
+
+  test("reports a custom domain whose add completed a transfer", async () => {
+    const client = createRecordingClient([]);
+    client.addCustomDomain.mockImplementation(async (request) => ({
+      transfer:
+        request.domain === "moved.example.com" ? { sourceWorkspaceId: "ws-old" } : undefined,
+    }));
+    const result = planWith({});
+    for (const domain of ["moved.example.com", "new.example.com"]) {
+      result.customDomainChangeSet.creates.push({
+        name: domain,
+        request: { workspaceId, staticWebsiteName: "site-a", domain },
+        metaRequest: meta(`trn-${domain}`),
+      });
+    }
+    const events: DeployProgressEvent[] = [];
+
+    await withDeployProgress(
+      (event) => events.push(event),
+      () => applyStaticWebsite(client, result, "create-update"),
+    );
+
+    expect(events).toEqual([
+      { type: "customDomainTransferred", domain: "moved.example.com", sourceWorkspaceId: "ws-old" },
     ]);
   });
 

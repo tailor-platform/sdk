@@ -1,7 +1,8 @@
+import { printTypeDefinitions } from "./type-definitions";
 import type { WatchWorkerCommand, WatchWorkerInput, WatchWorkerMessage } from "./watch-worker";
 import type { FunctionRunWatch, RunFunctionWatchOptions } from "@tailor-platform/sdk/cli";
 
-type WatchHandle = Pick<FunctionRunWatch, "resume" | "close">;
+type WatchHandle = Pick<FunctionRunWatch, "resume" | "close" | "typeDefinitions">;
 
 interface WorkerPort {
   on(event: "message", handler: (command: WatchWorkerCommand) => void): unknown;
@@ -64,6 +65,7 @@ export async function serveWatchCommands(options: WorkerSessionOptions): Promise
     exit(1);
     return;
   }
+  printTypeDefinitions(watch.typeDefinitions);
   if (activateRequested) watch.resume();
   if (stopRequested) await watch.close();
 }

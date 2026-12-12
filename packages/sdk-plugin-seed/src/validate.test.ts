@@ -99,6 +99,19 @@ function runValidate(args: string[]) {
 }
 
 describe("seedValidateCommand", () => {
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    expect((await runValidate([])).exitCode).toBe(0);
+
+    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
+      mode: "plain",
+    });
+  });
+
   test.each([undefined, null])("requires an id with --upsert: %s", async (id) => {
     writeLines(path.join(dataDir, "Item.jsonl"), [{ id, name: "item" }]);
     expect((await runValidate([])).exitCode).toBe(0);

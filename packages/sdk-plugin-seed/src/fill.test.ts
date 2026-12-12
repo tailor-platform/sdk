@@ -387,6 +387,19 @@ describe("seedFillCommand", () => {
     });
   }
 
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    expect((await runFill([])).exitCode).toBe(0);
+
+    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
+      mode: "plain",
+    });
+  });
+
   test("loads a seed context that accepts tables several namespaces define", async () => {
     expect((await runFill([])).exitCode).toBe(0);
 

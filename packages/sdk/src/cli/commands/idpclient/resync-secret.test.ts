@@ -60,7 +60,13 @@ describe("idpclient resync-secret command", () => {
 
     const refused = await runCommand(resyncSecretCommand, ["idp/web"], { deps });
     expect(refused.success).toBe(false);
-    expect(refused.error).toMatchObject({ code: "IDP_CLIENT_VAULT_UNREFERENCED" });
+    expect(refused.error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_UNREFERENCED",
+      next: {
+        command: "tailor",
+        args: expect.arrayContaining(["resync-secret", "idp/web", "--vault-name", "idp-idp-web"]),
+      },
+    });
     expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
 
     const named = await runCommand(
@@ -85,6 +91,21 @@ describe("idpclient resync-secret command", () => {
 });
 
 describe("resyncIdPClientSecret", () => {
+  test("names the vaultName option, without a rerun of the CLI, for a vault no built-in IdP reads", async () => {
+    const client = mockContextClient();
+    client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
+
+    const error = await resyncIdPClientSecretWith(deps, { name: "idp/web" }).catch(
+      (error: unknown) => error,
+    );
+
+    expect(error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_UNREFERENCED",
+      suggestion: "Pass idp-idp-web as `vaultName` / `--vault-name` to write the secret to it.",
+    });
+    expect(error).toHaveProperty("next", undefined);
+  });
+
   test("returns the IdP client whose vault was written", async () => {
     mockContextClient();
 
