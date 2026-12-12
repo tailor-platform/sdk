@@ -14,7 +14,7 @@ import {
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
-import { triggerCommand, triggerExecutor, triggerExecutorWith } from "./trigger";
+import { triggerCommand, triggerExecutorWith } from "./trigger";
 import type { OperatorClient } from "#/cli/platform/client";
 
 function createClient() {
@@ -165,7 +165,7 @@ describe("triggerExecutor", () => {
 
   test("rejects a payload for an executor whose trigger is not an incoming webhook", async () => {
     await expect(
-      triggerExecutor({
+      triggerExecutorWith(deps, {
         executor: {
           name: "scheduled-executor",
           trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
@@ -179,7 +179,7 @@ describe("triggerExecutor", () => {
 
   test("rejects headers for an executor whose trigger is not an incoming webhook", async () => {
     await expect(
-      triggerExecutor({
+      triggerExecutorWith(deps, {
         executor: {
           name: "scheduled-executor",
           trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },

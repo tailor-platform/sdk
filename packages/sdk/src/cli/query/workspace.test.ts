@@ -9,7 +9,7 @@ import { machineUserTokenRoute, platformHttpForTest } from "#/cli/test-helpers/p
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
-import { query, queryWith } from "./index";
+import { queryWith } from "./index";
 
 vi.mock("./query-bundler", () => ({
   bundleQueryScript: vi.fn(async () => "bundled"),
@@ -184,7 +184,7 @@ describe("query with a workspace config", () => {
 
   test("rejects --namespace with the gql engine", async () => {
     await expect(
-      query({
+      queryWith(deps, {
         configPath,
         engine: "gql",
         query: "{ __typename }",
@@ -196,7 +196,13 @@ describe("query with a workspace config", () => {
 
   test("rejects --app with the sql engine", async () => {
     await expect(
-      query({ configPath, engine: "sql", query: "SELECT 1", machineUser: "seeder", app: "shop" }),
+      queryWith(deps, {
+        configPath,
+        engine: "sql",
+        query: "SELECT 1",
+        machineUser: "seeder",
+        app: "shop",
+      }),
     ).rejects.toMatchObject({ code: "OPTIONS_INVALID" });
   });
 });
