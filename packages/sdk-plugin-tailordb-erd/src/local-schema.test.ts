@@ -8,7 +8,7 @@ import {
 import { tailordbErdPlugin } from "./index";
 import type { LoadedConfig, Plugin } from "@tailor-platform/sdk/cli";
 
-const sdk = vi.hoisted(() => ({ loadTailorDBNamespaces: vi.fn() }));
+const sdk = vi.hoisted(() => ({ loadTailorDBNamespaces: vi.fn(), printTypeDefinitions: vi.fn() }));
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -157,11 +157,12 @@ describe("loadLocalErdSchema", () => {
 
     await loadLocalErdSchema({});
 
-    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
-      mode: "plain",
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledExactlyOnceWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
     });
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"missing"'));
-    expect(logger.success.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(sdk.printTypeDefinitions.mock.invocationCallOrder[0]).toBeLessThan(
       logger.warn.mock.invocationCallOrder[0]!,
     );
   });

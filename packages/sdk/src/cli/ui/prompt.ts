@@ -3,6 +3,10 @@ import { confirm, input, password, select } from "@inquirer/prompts";
 import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CIPromptError, interactiveTerminal, logger } from "./logger";
 
+/**
+ * Whether the CLI can ask a question: it runs at an interactive terminal and JSON output is off.
+ * @returns True when a prompt can be shown
+ */
 export function canPrompt(): boolean {
   return interactiveTerminal() && !logger.jsonMode;
 }

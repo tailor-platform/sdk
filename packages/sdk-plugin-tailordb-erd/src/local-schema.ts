@@ -1,6 +1,5 @@
-import { loadTailorDBNamespaces, logger } from "@tailor-platform/sdk/cli";
+import { loadTailorDBNamespaces, logger, printTypeDefinitions } from "@tailor-platform/sdk/cli";
 import { z } from "zod";
-import { printTypeDefinitions } from "./type-definitions";
 import { TailorDBErdPluginID } from "./index";
 import type { LoadedConfig, Plugin, TailorDBNamespaceData } from "@tailor-platform/sdk/cli";
 

@@ -32,7 +32,12 @@ import {
   collectPendingConfirmations,
   type CollectPendingConfirmationsParams,
 } from "./pending-confirmations";
-import { printDeploymentPlans, summarizePlanResults } from "./plan-report";
+import {
+  buildDeploymentPlans,
+  type DeploymentPlanOptions,
+  printDeploymentPlanTexts,
+  summarizePlanResults,
+} from "./plan-report";
 import {
   emptyPlanResults,
   plannedChangeSets,
@@ -904,7 +909,16 @@ function pendingConfirmations(
   return collectPendingConfirmations({ deployments, missingDependentApps });
 }
 
-function printPlan(results: PlanResults, opts: Parameters<typeof printDeploymentPlans>[1]) {
+function printDeploymentPlans(
+  confirmations: ReturnType<typeof collectPendingConfirmations>,
+  opts?: DeploymentPlanOptions,
+) {
+  const texts = buildDeploymentPlans(confirmations, opts);
+  printDeploymentPlanTexts(texts);
+  return texts.plan;
+}
+
+function printPlan(results: PlanResults, opts: DeploymentPlanOptions | undefined) {
   return printDeploymentPlans(pendingConfirmations([plannedDeployment("app", results)]), opts);
 }
 

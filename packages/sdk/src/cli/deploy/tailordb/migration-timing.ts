@@ -19,20 +19,14 @@ const PHASE_LABELS = {
   restore: "restore",
 } as const satisfies Record<TailorDBMaintenancePhase, string>;
 
-/** A stretch of the time a migration keeps tables in maintenance mode. */
-export type MaintenancePhase = TailorDBMaintenancePhase;
-
-const MAINTENANCE_PHASES = Object.keys(PHASE_LABELS) as MaintenancePhase[];
+const MAINTENANCE_PHASES = Object.keys(PHASE_LABELS) as TailorDBMaintenancePhase[];
 
 type ScriptRunPhase = "jobSetup" | "waitingToStart" | "running" | "waitingOrRunning" | "jobCleanup";
 
-interface Mark<Phase extends MaintenancePhase = MaintenancePhase> {
+interface Mark<Phase extends TailorDBMaintenancePhase = TailorDBMaintenancePhase> {
   phase: Phase;
   at: number;
 }
-
-/** How long one migration script waited for its jobs to start and how long it ran. */
-export type MigrationScriptTiming = TailorDBMigrationScriptTiming;
 
 /** How long a deploy kept tables in maintenance mode while applying migrations, by phase. */
 export type MaintenanceReport = TailorDBMaintenanceReport;
@@ -54,8 +48,8 @@ export function formatDuration(ms: number): string {
   return `${seconds}s`;
 }
 
-function sumDurations(marks: readonly Mark[], end: number): Map<MaintenancePhase, number> {
-  const durations = new Map<MaintenancePhase, number>();
+function sumDurations(marks: readonly Mark[], end: number): Map<TailorDBMaintenancePhase, number> {
+  const durations = new Map<TailorDBMaintenancePhase, number>();
   marks.forEach((mark, index) => {
     const until = marks[index + 1]?.at ?? end;
     durations.set(mark.phase, (durations.get(mark.phase) ?? 0) + (until - mark.at));
@@ -180,7 +174,7 @@ export class ScriptRunTimer {
  */
 export class MaintenanceTimeline {
   readonly #marks: Mark[] = [];
-  readonly #scripts: MigrationScriptTiming[] = [];
+  readonly #scripts: TailorDBMigrationScriptTiming[] = [];
   #end: number | undefined;
 
   /**
@@ -188,7 +182,7 @@ export class MaintenanceTimeline {
    * @param phase - Phase to start
    * @param at - When it started
    */
-  enter(phase: MaintenancePhase, at = performance.now()): void {
+  enter(phase: TailorDBMaintenancePhase, at = performance.now()): void {
     this.#logPrevious(at);
     this.#marks.push({ phase, at });
   }
@@ -202,7 +196,7 @@ export class MaintenanceTimeline {
     const marks = run.marks();
     for (const mark of marks) this.enter(mark.phase, mark.at);
     const durations = sumDurations(marks, at);
-    const ms = (phase: MaintenancePhase) => Math.round(durations.get(phase) ?? 0);
+    const ms = (phase: TailorDBMaintenancePhase) => Math.round(durations.get(phase) ?? 0);
     this.#scripts.push({
       namespace: run.namespace,
       migrationNumber: run.migrationNumber,
@@ -229,7 +223,7 @@ export class MaintenanceTimeline {
     const durations = sumDurations(this.#marks, end);
     const phases = Object.fromEntries(
       MAINTENANCE_PHASES.map((phase) => [phase, Math.round(durations.get(phase) ?? 0)]),
-    ) as Record<MaintenancePhase, number>;
+    ) as Record<TailorDBMaintenancePhase, number>;
     return {
       namespaces: [...namespaces],
       maintenanceMs: Object.values(phases).reduce((total, ms) => total + ms, 0),

@@ -466,16 +466,10 @@ export function reviewFindings(
 ): LlmReviewFinding[] {
   const root = parse(source, filePath);
   if (!root) return [];
-  const findings = new Map<string, LlmReviewFinding>();
-  for (const { node, message } of analyzeFile(source, root).findings) {
-    const key = `${node.range().start.index}:${message}`;
-    if (findings.has(key)) continue;
-    findings.set(key, {
-      file: relativePath,
-      line: lineOf(node),
-      message,
-      excerpt: excerptOf(node),
-    });
-  }
-  return [...findings.values()];
+  return analyzeFile(source, root).findings.map(({ node, message }) => ({
+    file: relativePath,
+    line: lineOf(node),
+    message,
+    excerpt: excerptOf(node),
+  }));
 }

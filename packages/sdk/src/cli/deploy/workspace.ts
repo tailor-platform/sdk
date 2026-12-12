@@ -252,8 +252,7 @@ async function rememberWorkspaceContext(
       });
     }
     logger.warn(
-      // oxlint-disable-next-line local/no-hand-built-context-args -- names the option for later runs, not a command to paste
-      `Could not save the project workspace selection (${error instanceof Error ? error.message : String(error)}). Continue with --workspace-id ${context.workspaceId} on later runs.`,
+      `Could not save the project workspace selection (${error instanceof Error ? error.message : String(error)}). Pass ${context.workspaceId} as \`workspaceId\` / \`--workspace-id\` on later runs.`,
     );
   }
 }
@@ -512,14 +511,17 @@ export async function resolveDeployWorkspace(
   input: ResolveDeployWorkspaceOptions = {},
 ): Promise<ResolvedDeployWorkspace> {
   let options: DeployWorkspaceOptions = input;
-  const createOptionNames = [
-    options.workspaceName !== undefined ? "--workspace-name" : undefined,
-    options.workspaceRegion !== undefined ? "--workspace-region" : undefined,
-  ].filter((name): name is string => name !== undefined);
-  if (!options.createWorkspace && createOptionNames.length > 0) {
+  const createOptions = (
+    [
+      ["workspaceName", "--workspace-name"],
+      ["workspaceRegion", "--workspace-region"],
+    ] as const
+  ).filter(([option]) => options[option] !== undefined);
+  if (!options.createWorkspace && createOptions.length > 0) {
+    const given = createOptions.map(([option, flag]) => `\`${option}\` / \`${flag}\``);
     throw CLIError({
       code: "WORKSPACE_CREATE_FLAG_REQUIRED",
-      message: "Workspace creation options require `createWorkspace` / `--create-workspace`.",
+      message: `\`createWorkspace\` / \`--create-workspace\` is required with ${given.join(" and ")}.`,
       suggestion:
         "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
       ...deployRerun(
@@ -530,7 +532,7 @@ export async function resolveDeployWorkspace(
           options.workspaceRegion ?? "<region>",
         ),
       ),
-      context: { options: createOptionNames },
+      context: { options: createOptions.map(([, flag]) => flag) },
     });
   }
   if (options.createWorkspace && options.workspaceName !== undefined) {
@@ -692,7 +694,7 @@ export async function resolveDeployWorkspace(
 
     const diagnostics = userDefaultsDiagnostics(
       options,
-      "Create one during deploy by providing the workspace name and one of the available regions.",
+      "Create one during deploy by passing `createWorkspace` / `--create-workspace` with `workspaceName` / `--workspace-name` and one of the available regions as `workspaceRegion` / `--workspace-region`.",
     );
     throw CLIError({
       code: "WORKSPACE_NOT_FOUND",
@@ -713,7 +715,8 @@ export async function resolveDeployWorkspace(
       throw CLIError({
         code: "WORKSPACE_CONTEXT_CONFLICT",
         message: "The deployed configuration files are linked to different workspaces.",
-        suggestion: "Choose one workspace explicitly for the combined deployment.",
+        suggestion:
+          "Choose one workspace for the combined deployment with `workspaceId` / `--workspace-id`.",
         ...selectDeployRerun(options),
         context: { savedWorkspaceIds: [...contextWorkspaceIds] },
       });
@@ -733,7 +736,7 @@ export async function resolveDeployWorkspace(
       throw CLIError({
         code: "WORKSPACE_CONTEXT_STALE",
         message: "The saved project workspace is no longer available.",
-        suggestion: "Choose an available workspace explicitly before deploying.",
+        suggestion: "Choose an available workspace with `workspaceId` / `--workspace-id`.",
         ...selectDeployRerun(options),
         context: {
           savedWorkspaceIds: [...contextWorkspaceIds],

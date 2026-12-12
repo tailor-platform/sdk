@@ -23,6 +23,8 @@ export { logger, styles, type LogMode, type LogOptions, type OutOptions } from "
 export { definePublicAppCommand as defineAppCommand } from "./args/command";
 export { logBetaWarning } from "./ui/beta";
 export { canPrompt, prompt } from "./ui/prompt";
+export { printTypeDefinitions } from "./generate/type-definitions-output";
+export { printTruncateProgress } from "./commands/tailordb/truncate";
 export { WORKSPACE_NAME_MAX_LENGTH, workspaceNameSchema } from "./workspace/workspace-name";
 export {
   createCommonArgs,
@@ -137,6 +139,7 @@ export {
 export {
   // oxlint-disable-next-line typescript/no-deprecated -- only the boolean overload is deprecated
   deployStaticWebsite,
+  renderUploadProgress,
   type DeployResult as StaticWebsiteDeployResult,
   type DeployStaticWebsiteOptions,
   type StaticWebsiteDeployProgressEvent,

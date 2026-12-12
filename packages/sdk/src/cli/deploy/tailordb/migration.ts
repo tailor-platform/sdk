@@ -87,6 +87,7 @@ import { reportDeployProgress } from "../progress";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
+  MIGRATION_SKIP_STEPS_OPTION,
   type MigrationSkipStepsCheck,
 } from "./migration-skip-steps";
 import { ScriptRunTimer, type MaintenanceTimeline } from "./migration-timing";
@@ -331,7 +332,7 @@ export async function detectPendingMigrations(
 // ============================================================================
 
 /** Receives a migration run's progress for reporting and timing. */
-interface MigrationRunDisplay {
+interface MigrationRunReporter {
   onRunEvent: (event: MigrationRunEvent) => void;
   onProgress: (completedSteps: number, totalSteps: number) => void;
 }
@@ -362,7 +363,7 @@ function runStatusOf(execution: WorkflowExecution): RunStatus {
 function reportMigrationRun(
   migration: PendingMigration,
   timer: ScriptRunTimer,
-): MigrationRunDisplay {
+): MigrationRunReporter {
   const ref = { namespace: migration.namespace, migrationNumber: migration.number };
   let steps: { completed: number; total: number } | undefined;
   let lastStatus: string | undefined;
@@ -533,19 +534,19 @@ function inProgressRecordOf(
  * @param {MigrationExecutionOptions} options - Execution options
  * @param {PendingMigration} migration - Migration to execute
  * @param inProgress - What an earlier deploy recorded for this migration, if anything
- * @param display - Receives the run's progress
+ * @param reporter - Receives the run's progress
  * @returns {Promise<ExecutionResult>} Execution result
  */
 async function executeSingleMigration(
   options: MigrationExecutionOptions,
   migration: PendingMigration,
   inProgress: MigrationInProgress | undefined,
-  display: MigrationRunDisplay,
+  reporter: MigrationRunReporter,
 ): Promise<ExecutionResult> {
   const { client, workspaceId, invoker, env, configDir, owner } = options;
   const form = migration.scriptForm;
   if (form?.kind === "steps" && usesStepRunner(form, inProgress !== undefined)) {
-    return executeStepsMigration(options, migration, form, inProgress, display);
+    return executeStepsMigration(options, migration, form, inProgress, reporter);
   }
 
   const bundleResult = await bundlePendingMigration(migration, {
@@ -582,7 +583,7 @@ async function executeSingleMigration(
           executionId,
           kind: "main",
         }),
-      onRunEvent: display.onRunEvent,
+      onRunEvent: reporter.onRunEvent,
     });
   } catch (error) {
     const failure =
@@ -914,7 +915,7 @@ function canceledRunAdvice(namespace: string, completedSteps: readonly string[])
   const skipSteps = formatMigrationSkipSteps(new Map([[namespace, completedSteps]]));
   return skipSteps
     ? "The run was canceled, so the next deploy runs every step again. " +
-        `To keep ${completedSteps.join(", ")} from running again, pass --migration-skip-steps ${skipSteps} to that deploy; every other step must be safe to run twice.`
+        `To keep ${completedSteps.join(", ")} from running again, pass ${skipSteps} as ${MIGRATION_SKIP_STEPS_OPTION} to that deploy; every other step must be safe to run twice.`
     : "The run was canceled, so the next deploy runs every step again; each step must be safe to run twice.";
 }
 
@@ -1191,7 +1192,7 @@ async function releaseMigrationInProgress(
  * @param migration - Migration to execute
  * @param form - The script's validated steps
  * @param inProgress - What an earlier deploy recorded for this migration, if anything
- * @param display - Receives the run's progress
+ * @param reporter - Receives the run's progress
  * @returns Execution result
  */
 async function executeStepsMigration(
@@ -1199,7 +1200,7 @@ async function executeStepsMigration(
   migration: PendingMigration,
   form: Extract<MigrationScriptForm, { kind: "steps" }>,
   inProgress: MigrationInProgress | undefined,
-  display: MigrationRunDisplay,
+  reporter: MigrationRunReporter,
 ): Promise<ExecutionResult> {
   const { client, workspaceId, invoker, env, configDir, owner } = options;
   const skipSteps = (inProgress && options.skipSteps?.get(migration.namespace)) || [];
@@ -1244,8 +1245,8 @@ async function executeStepsMigration(
           kind: "steps",
         });
       },
-      onProgress: display.onProgress,
-      onRunEvent: display.onRunEvent,
+      onProgress: reporter.onProgress,
+      onRunEvent: reporter.onRunEvent,
     });
   } catch (error) {
     if (isCLIError(error) && error.code === "MIGRATION_START_UNCONFIRMED") {
@@ -1406,10 +1407,12 @@ export async function executeMigrations(
           logs: result.logs ?? "",
         });
       } else {
-        reportDeployProgress({ type: "migrationFailed", ...ref, startRefused: false });
-        if (result.logs) {
-          logger.error(`Logs:\n${result.logs}`);
-        }
+        reportDeployProgress({
+          type: "migrationFailed",
+          ...ref,
+          startRefused: false,
+          ...(result.logs ? { logs: result.logs } : {}),
+        });
         throw (
           result.failure ??
           CLIError({

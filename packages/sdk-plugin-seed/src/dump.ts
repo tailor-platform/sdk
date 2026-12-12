@@ -11,6 +11,7 @@ import {
   logger,
   styles,
   arg,
+  printTypeDefinitions,
 } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
 import { z } from "zod";
@@ -27,7 +28,6 @@ import {
   existingSeedDataFiles,
 } from "./jsonl";
 import { topologicalSort } from "./topo-sort";
-import { printTypeDefinitions } from "./type-definitions";
 import type { OperatorClient, SeedData } from "@tailor-platform/sdk/cli";
 
 /** Rows read per script execution, kept well inside the operator message size limit. */

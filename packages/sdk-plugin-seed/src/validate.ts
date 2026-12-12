@@ -5,6 +5,7 @@ import {
   loadSeedContext,
   logger,
   withSourceLocation,
+  printTypeDefinitions,
 } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
 import { z } from "zod";
@@ -19,7 +20,6 @@ import {
 } from "./datasets";
 import { entityNameOf, keyedByEntityName } from "./entity-names";
 import { assertSeedDataDirectory, loadSeedData } from "./jsonl";
-import { printTypeDefinitions } from "./type-definitions";
 import type { DatasetSelection } from "./datasets";
 
 export const seedValidateCommand = defineAppCommand({

@@ -81,7 +81,7 @@ export function deployStaticWebsite(
 ): Promise<DeployResult>;
 /**
  * Deploy a static website by creating a deployment, uploading files, and publishing it.
- * @deprecated since NEXT_RELEASE — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the upload progress at a terminal. codemod: v3/cli-static-website-show-progress
+ * @deprecated since NEXT_RELEASE — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the upload progress to stderr. codemod: v3/cli-static-website-show-progress
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param name - Static website name
@@ -94,19 +94,19 @@ export function deployStaticWebsite(
   workspaceId: string,
   name: string,
   distDir: string,
-  showProgress: boolean,
+  showProgress?: boolean,
 ): Promise<DeployResult>;
 export async function deployStaticWebsite(
   client: OperatorClient,
   workspaceId: string,
   name: string,
   distDir: string,
-  options?: DeployStaticWebsiteOptions | boolean,
+  options?: DeployStaticWebsiteOptions | boolean | null,
 ): Promise<DeployResult> {
   const onProgress =
     options === true
       ? renderUploadProgress()
-      : typeof options === "object"
+      : typeof options === "object" && options !== null
         ? options.onProgress
         : undefined;
   const { deploymentId } = await client.createDeployment({

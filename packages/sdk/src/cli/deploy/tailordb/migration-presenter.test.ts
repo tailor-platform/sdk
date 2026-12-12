@@ -1,8 +1,5 @@
 import { describe, expect, test, vi, aroundEach } from "vitest";
-import {
-  createMigrationProgressRenderer,
-  isTailorDBMigrationProgressEvent,
-} from "./migration-presenter";
+import { createMigrationProgressRenderer } from "./migration-presenter";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { TailorDBMigrationProgressEvent } from "../progress-events";
 
@@ -259,6 +256,19 @@ describe("createMigrationProgressRenderer", () => {
     expect(output.slice(1)).toEqual([["spinner.stop"], ["spinner.fail", outcome]]);
   });
 
+  test("prints a failed script's logs after the failure", () => {
+    render(
+      { type: "migrationStarted", ...migration },
+      { type: "migrationRunEnded", ...migration },
+      { type: "migrationFailed", ...migration, startRefused: false, logs: "[backfill] boom" },
+    );
+
+    expect(output.slice(2)).toEqual([
+      ["spinner.fail", "Migration tailordb/0001 failed"],
+      ["error", "Logs:\n[backfill] boom"],
+    ]);
+  });
+
   describe("what the run is doing in detail", () => {
     const events: TailorDBMigrationProgressEvent[] = [
       { type: "migrationStarted", ...migration },
@@ -463,12 +473,5 @@ describe("createMigrationProgressRenderer", () => {
     render(event);
 
     expect(output).toEqual(lines);
-  });
-});
-
-describe("isTailorDBMigrationProgressEvent", () => {
-  test("tells a migration's progress from the rest of a deploy's", () => {
-    expect(isTailorDBMigrationProgressEvent({ type: "migrationStarted", ...migration })).toBe(true);
-    expect(isTailorDBMigrationProgressEvent({ type: "cacheCleaned" })).toBe(false);
   });
 });

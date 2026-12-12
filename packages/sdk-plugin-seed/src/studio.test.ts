@@ -10,7 +10,7 @@ import { seedStudioCommand } from "./studio";
 
 vi.mock("open", () => ({ default: vi.fn() }));
 
-const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn() }));
+const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn(), printTypeDefinitions: vi.fn() }));
 const lines = vi.hoisted(() => ({ startStudioServer: vi.fn() }));
 
 const logger = await vi.hoisted(async () => {
@@ -109,8 +109,9 @@ describe("seedStudioCommand", () => {
 
     expect((await runStudio([])).exitCode).toBe(0);
 
-    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
-      mode: "plain",
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
     });
   });
 

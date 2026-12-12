@@ -16,6 +16,8 @@ import {
   styles,
   arg,
   withSourceLocation,
+  printTypeDefinitions,
+  printTruncateProgress,
 } from "@tailor-platform/sdk/cli";
 import { sortBySelfReference } from "@tailor-platform/shared/seed-order";
 import * as path from "pathe";
@@ -46,7 +48,6 @@ import {
   relativeRowLocation,
 } from "./jsonl";
 import { topologicalSort } from "./topo-sort";
-import { printTypeDefinitions } from "./type-definitions";
 import { IDP_SEED_WORKFLOW_KINDS, seedWorkflowName } from "./workflow-name";
 import type { UpsertRun } from "./datasets";
 import type { LocatedSeedRow } from "./jsonl";
@@ -59,7 +60,6 @@ import type {
   SeedContext,
   SeedIdpUserContext,
   SeedNamespaceConfig,
-  TruncateProgressEvent,
 } from "@tailor-platform/sdk/cli";
 
 interface SeedExecutionContext {
@@ -710,24 +710,6 @@ async function truncateIdpUser(
     });
   }
   return success;
-}
-
-function printTruncateProgress(event: TruncateProgressEvent): void {
-  switch (event.type) {
-    case "namespaceTruncated":
-      logger.success(`Truncated all tables in namespace "${event.namespace}"`);
-      return;
-    case "tableTruncated":
-      logger.success(`Truncated table "${event.name}" in namespace "${event.namespace}"`);
-      return;
-    case "allNamespacesTruncated":
-      logger.success(
-        event.workspaceConfig
-          ? "Truncated all tables in every namespace"
-          : "Truncated all tables in all owned namespaces",
-      );
-      return;
-  }
 }
 
 export const seedApplyCommand = defineAppCommand({

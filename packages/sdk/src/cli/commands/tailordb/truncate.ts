@@ -316,7 +316,11 @@ async function confirmTruncate(confirmation: TruncateConfirmation): Promise<void
   }
 }
 
-function printTruncateProgress(event: TruncateProgressEvent): void {
+/**
+ * Print what `truncate()` reports, as `tailor tailordb truncate` prints it.
+ * @param event - What `truncate()` truncated
+ */
+export function printTruncateProgress(event: TruncateProgressEvent): void {
   switch (event.type) {
     case "namespaceTruncated":
       logger.success(`Truncated all tables in namespace "${event.namespace}"`);

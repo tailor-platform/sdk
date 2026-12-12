@@ -555,7 +555,7 @@ async function generateMigrations(
     });
   }
 
-  if (options.dataOnly && options.namespace === undefined && namespacesWithMigrations.length > 1) {
+  if (options.dataOnly && !options.namespace && namespacesWithMigrations.length > 1) {
     const namespaces = namespacesWithMigrations.map(({ namespace }) => namespace);
     throw CLIError({
       code: "MIGRATION_NAMESPACE_REQUIRED",
@@ -576,12 +576,6 @@ async function generateMigrations(
   const initTarget = options.init ? namespacesToLoad[0] : undefined;
   if (initTarget && targetNamespace !== undefined) {
     assertNoNestedNamespaceMigrations(initTarget, namespacesWithMigrations);
-  }
-  if (options.init && !options.confirm) {
-    const directories = existingMigrationDirectories(namespacesToLoad);
-    if (directories.length > 0) {
-      throw confirmationRequiredError([{ type: "init", directories }]);
-    }
   }
 
   // Load application and all tables
@@ -1860,13 +1854,6 @@ function printGenerateProgress(event: MigrateGenerateProgressEvent, view: Genera
         logger.newline();
         logger.error(`Unsupported change: ${change.tableName}.${change.fieldName}`);
         logger.error(`  ${change.reason}`);
-      }
-      if (event.convertibleFields.length > 0) {
-        logger.newline();
-        logger.info("Convert these fields through a temporary field with:");
-        for (const key of event.convertibleFields) {
-          logger.info(`  --expand-contract "${key}"`);
-        }
       }
       if (event.changes.some((change) => change.showThreeStepHint)) {
         logger.newline();

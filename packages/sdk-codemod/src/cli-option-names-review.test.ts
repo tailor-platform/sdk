@@ -85,15 +85,6 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     ]);
   });
 
-  test("reports options passed as a parameter at the call", async () => {
-    const { transformed, findings } = await review(
-      "export async function run(options: DeployOptions) {\n  await deploy(options);\n}\n",
-    );
-
-    expect(transformed).toBeNull();
-    expect(findings).toEqual([expect.objectContaining({ line: 3, excerpt: "deploy(options)" })]);
-  });
-
   test.each([
     [
       "reads an option from it",
@@ -170,11 +161,11 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     ]);
   });
 
-  test("leaves deploy() of another module alone", async () => {
+  test("leaves deploy() and DeployOptions of another module alone", async () => {
     expect(
       await reviewThroughRunner(
         "v3/cli-option-names",
-        'import { deploy } from "./deploy";\nimport * as cli from "@tailor-platform/sdk/cli";\nawait deploy(options);\nawait deploy({ yes: flag });\nawait cli.migrateGenerate({ yes: true });\n',
+        'import { deploy } from "./deploy";\nimport type { DeployOptions } from "./types";\nimport * as cli from "@tailor-platform/sdk/cli";\nconst settings: DeployOptions = { noValidate: true };\nawait deploy(options);\nawait deploy({ yes: flag });\nawait cli.migrateGenerate({ yes: true });\n',
         "scripts/release.ts",
       ),
     ).toEqual({ transformed: null, findings: [] });

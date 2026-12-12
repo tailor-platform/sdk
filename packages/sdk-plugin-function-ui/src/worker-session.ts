@@ -1,4 +1,4 @@
-import { printTypeDefinitions } from "./type-definitions";
+import { printTypeDefinitions } from "@tailor-platform/sdk/cli";
 import type { WatchWorkerCommand, WatchWorkerInput, WatchWorkerMessage } from "./watch-worker";
 import type { FunctionRunWatch, RunFunctionWatchOptions } from "@tailor-platform/sdk/cli";
 

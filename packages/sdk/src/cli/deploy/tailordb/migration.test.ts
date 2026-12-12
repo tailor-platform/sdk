@@ -1424,7 +1424,7 @@ describe("migration", () => {
       });
     });
 
-    test("reports a partial failure before logging its logs as part of the error", async () => {
+    test("reports a partial failure with its logs, printing nothing", async () => {
       const migration = createMockMigration({ scriptForm: stepsForm });
       executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
         success: false,
@@ -1445,17 +1445,14 @@ describe("migration", () => {
         ),
       ).rejects.toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED" });
 
-      const failed = progress.mock.calls.findIndex(([event]) => event.type === "migrationFailed");
-      expect(progress.mock.calls[failed]?.[0]).toEqual({
+      expect(progress).toHaveBeenCalledWith({
         type: "migrationFailed",
         namespace: "tailordb",
         migrationNumber: 1,
         startRefused: false,
+        logs: "[backfill] boom",
       });
-      expect(vi.mocked(logger.error)).toHaveBeenCalledWith("Logs:\n[backfill] boom");
-      expect(progress.mock.invocationCallOrder[failed]).toBeLessThan(
-        vi.mocked(logger.error).mock.invocationCallOrder[0] ?? Number.NaN,
-      );
+      expect(vi.mocked(logger.error)).not.toHaveBeenCalled();
     });
 
     test("qualifies the resume advice of a step failure with what runs every step again", async () => {
@@ -1489,7 +1486,7 @@ describe("migration", () => {
         failedSteps: ["recompute"],
         stepsMayHaveCommitted: true,
         suggestion:
-          /^The run was canceled, so the next deploy runs every step again\. To keep backfill from running again, pass --migration-skip-steps tailordb\/backfill to that deploy; every other step must be safe to run twice\./,
+          /^The run was canceled, so the next deploy runs every step again\. To keep backfill from running again, pass tailordb\/backfill as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy; every other step must be safe to run twice\./,
       },
       {
         outcome: "that each step must be safe to run twice when none completed",

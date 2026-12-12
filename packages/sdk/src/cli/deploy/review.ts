@@ -1,5 +1,4 @@
 import { CLIError } from "#/cli/errors/errors";
-import type { DeployedHookRef } from "./deployed-hooks";
 import type { PendingConfirmations } from "./pending-confirmations";
 import type { DeployPlan, DeploymentPlanTexts } from "./plan-report";
 
@@ -7,10 +6,8 @@ import type { DeployPlan, DeploymentPlanTexts } from "./plan-report";
 interface DeployReview {
   confirmations: PendingConfirmations;
   plans: DeploymentPlanTexts;
-  dryRun: boolean;
   /** Whether `validate: false` skipped the client-side validation. */
   validationSkipped: boolean;
-  pendingDeployedHooks?: readonly DeployedHookRef[] | undefined;
 }
 
 /**
@@ -29,8 +26,8 @@ export type ConfirmDeployPlan = (plan: DeployPlan) => boolean | Promise<boolean>
  * @returns The review
  */
 export function confirmationReview(confirm: ConfirmDeployPlan | undefined): ReviewDeployPlan {
-  return async ({ plans, dryRun }) => {
-    const { plan } = plans;
+  return async ({ plans }) => {
+    const { plan, dryRun } = plans;
     if (dryRun || plan.confirmations.length === 0) return;
     if (!confirm) {
       throw CLIError({

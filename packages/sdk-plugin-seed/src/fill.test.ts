@@ -7,7 +7,7 @@ import { z } from "zod";
 import { seedFillCommand } from "./fill";
 import { fillSeedData } from "./seed-data";
 
-const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn() }));
+const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn(), printTypeDefinitions: vi.fn() }));
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -395,8 +395,9 @@ describe("seedFillCommand", () => {
 
     expect((await runFill([])).exitCode).toBe(0);
 
-    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
-      mode: "plain",
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
     });
   });
 

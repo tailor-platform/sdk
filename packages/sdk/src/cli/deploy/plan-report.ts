@@ -40,11 +40,8 @@ import type {
 import type { DeployedHookRef } from "./deployed-hooks";
 import type { DeploymentConfirmations, PendingConfirmations } from "./pending-confirmations";
 import type { CustomDomainNoteKind } from "./staticwebsite";
-type PrintPlanOptions = {
+export type DeploymentPlanOptions = {
   dryRun?: boolean | undefined;
-};
-
-export type PrintDeploymentPlansOptions = PrintPlanOptions & {
   pendingDeployedHooks?: readonly DeployedHookRef[] | undefined;
 };
 
@@ -583,7 +580,7 @@ export interface DeploymentPlanTexts {
  */
 export function buildDeploymentPlans(
   confirmations: PendingConfirmations,
-  opts?: PrintDeploymentPlansOptions,
+  opts?: DeploymentPlanOptions,
 ): DeploymentPlanTexts {
   const dryRun = opts?.dryRun ?? false;
   const deployments = confirmations.deployments.map((deploymentConfirmations) => {
@@ -639,20 +636,4 @@ export function printDeploymentPlanTexts(texts: DeploymentPlanTexts): void {
     else logger.log(text);
   }
   if (texts.runConfirmationText !== undefined) logger.out(texts.runConfirmationText);
-}
-
-/**
- * Print each deployment's plan as text, except in JSON dry-run mode, where the caller prints the
- * returned plan. A dry run also lists what applying the plans would ask to confirm.
- * @param confirmations - Deployments to print, with what applying them asks to confirm
- * @param opts - Output options
- * @returns The plans of every deployment as one value, summed and concatenated in deployment order
- */
-export function printDeploymentPlans(
-  confirmations: PendingConfirmations,
-  opts?: PrintDeploymentPlansOptions,
-): DeployPlan {
-  const texts = buildDeploymentPlans(confirmations, opts);
-  printDeploymentPlanTexts(texts);
-  return texts.plan;
 }

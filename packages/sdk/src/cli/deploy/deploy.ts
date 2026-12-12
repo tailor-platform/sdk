@@ -100,11 +100,7 @@ import {
   type CollectPendingConfirmationsParams,
   collectPendingConfirmations,
 } from "./pending-confirmations";
-import {
-  buildDeploymentPlans,
-  type DeployPlan,
-  type PrintDeploymentPlansOptions,
-} from "./plan-report";
+import { buildDeploymentPlans, type DeployPlan, type DeploymentPlanOptions } from "./plan-report";
 import { reportDeployProgress, withDeployProgress } from "./progress";
 import { planPipeline } from "./resolver";
 import { assertResourcesNotInUse } from "./resources-in-use";
@@ -123,6 +119,7 @@ import {
 import { planWorkflow } from "./workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "./workflow-execution-policy";
 import { type DeployWorkspacePrompts, resolveDeployWorkspace } from "./workspace";
+import type { GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import type { BundledScripts } from "#/cli/services/function-registry-types";
 import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 import type { DeployedApplication } from "#/plugin/types";
@@ -173,13 +170,13 @@ export interface DeployOptions {
   /** Validate the planned requests before applying them (default true). */
   validate?: boolean | undefined;
   /**
-   * @deprecated since NEXT_RELEASE — use `validate` instead. codemod: v3/cli-option-names
+   * @deprecated since NEXT_RELEASE — use `validate: false` in place of `noValidate: true`. codemod: v3/cli-option-names
    */
   noValidate?: boolean | undefined;
   /** Reuse cached function bundles (default true). */
   cache?: boolean | undefined;
   /**
-   * @deprecated since NEXT_RELEASE — use `cache` instead. codemod: v3/cli-option-names
+   * @deprecated since NEXT_RELEASE — use `cache: false` in place of `noCache: true`. codemod: v3/cli-option-names
    */
   noCache?: boolean | undefined;
   /** Remove the bundle cache before building. */
@@ -191,7 +188,10 @@ export interface DeployOptions {
   folderId?: string | undefined;
   // NOTE(remiposo): This could potentially be exposed as a CLI option.
   buildOnly?: boolean | undefined;
-  /** Called with each step the deploy reports while it runs; see {@link DeployProgressEvent}. */
+  /**
+   * Called with each step the deploy reports while it runs; see {@link DeployProgressEvent}. When
+   * it throws, the deploy stops calling it, finishes, and then rejects with that error.
+   */
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
 }
 
@@ -212,6 +212,7 @@ export interface DeployAdapter {
   rerunArgs?: ((configPaths: readonly string[]) => readonly string[]) | undefined;
   /** Arguments that make a suggested `tailor workspace` command select this run's profile. */
   workspaceCommandArgs?: readonly string[] | undefined;
+  /** Whether a suggested `tailor workspace` command adds `--json`. */
   workspaceCommandJson?: boolean | undefined;
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
 }
@@ -396,7 +397,7 @@ type PlanDeploymentTargetParams = {
 };
 
 type ReviewDeploymentPlansParams = CollectPendingConfirmationsParams &
-  Pick<PrintDeploymentPlansOptions, "pendingDeployedHooks"> & {
+  Pick<DeploymentPlanOptions, "pendingDeployedHooks"> & {
     review: ReviewDeployPlan;
     validate: boolean;
     dryRun?: boolean | undefined;
@@ -759,9 +760,7 @@ async function reviewDeploymentPlans(params: ReviewDeploymentPlansParams): Promi
   }
   const confirmations = collectPendingConfirmations(params);
   const plans = buildDeploymentPlans(confirmations, { dryRun, pendingDeployedHooks });
-  await withSpan("confirm", () =>
-    review({ confirmations, plans, dryRun, validationSkipped: !validate, pendingDeployedHooks }),
-  );
+  await withSpan("confirm", () => review({ confirmations, plans, validationSkipped: !validate }));
   return plans.plan;
 }
 
@@ -861,6 +860,27 @@ type MigrationNoticeWarning = Omit<
   "level"
 >;
 
+/** Type definitions the deploy could not generate for a config; the deploy goes on without them. */
+interface TypeDefinitionsFailedWarning {
+  type: "typeDefinitionsFailed";
+  /** The config whose type definitions were not written. */
+  configPath: string;
+  /** The failure, as `--json` prints an error. */
+  error: Extract<GenerateUserTypesResult, { reason: "failed" }>["error"];
+}
+
+/** An app id the deploy wrote to `.github/tailor.lock` or a config, as `onProgress` reported it. */
+type AppIdChange = Extract<
+  DeployProgressEvent,
+  { type: "appIdRecorded" | "appIdInjected" | "appIdMovedToLock" }
+>;
+
+interface RunReports {
+  typeDefinitions: TypeDefinitionsFailedWarning[];
+  migration: MigrationNoticeWarning[];
+  appIdChanges: AppIdChange[];
+}
+
 /** What an applied deploy reports; `tailor deploy --json` prints it as is. */
 export interface AppliedDeployResult {
   /** Counts of the changes the deploy applied. */
@@ -877,12 +897,16 @@ export interface AppliedDeployResult {
   /** What plugins' `onDeployed` hooks returned as `outputs`; left out when none did. */
   deployedHooks?: DeployedHookOutput[];
   /**
-   * The plan's warnings, as a dry run lists them, then the labels the deploy could not write, then
-   * the warnings TailorDB migration runs raised; left out when there are none.
+   * The warnings a dry run lists, then the labels the deploy could not write, then the warnings
+   * TailorDB migration runs raised; left out when there are none.
    */
-  warnings?: Array<DeployPlan["warnings"][number] | LabelWriteWarning | MigrationNoticeWarning>;
+  warnings?: Array<
+    DryRunDeployResult["warnings"][number] | LabelWriteWarning | MigrationNoticeWarning
+  >;
   /** Custom domains that produced no change, with the reason; left out when there are none. */
   notes?: DeployPlan["notes"];
+  /** The app ids the deploy generated, kept, or moved, in the order it wrote them; left out when none. */
+  appIdChanges?: AppIdChange[];
   /** True when the deploy created its workspace; left out otherwise. */
   workspaceCreated?: true | undefined;
   /** How many finished `workflow run` runs had their resources removed; left out when none. */
@@ -890,8 +914,10 @@ export interface AppliedDeployResult {
 }
 
 /** What a dry run reports without applying anything; `tailor deploy --dry-run --json` prints it as is. */
-export interface DryRunDeployResult extends DeployPlan {
+export interface DryRunDeployResult extends Omit<DeployPlan, "warnings"> {
   status: "dryRun";
+  /** The type definitions the deploy could not generate, then the plan's warnings. */
+  warnings: Array<TypeDefinitionsFailedWarning | DeployPlan["warnings"][number]>;
 }
 
 /** The function bundles of a build-only deploy, which neither logs in nor applies anything. */
@@ -900,6 +926,8 @@ export interface BuildOnlyDeployResult {
   bundledScripts: BundledScripts;
   /** HTTP adapter bundles keyed by application name. */
   httpAdapterScripts: Map<string, HttpAdapterBundleResult>;
+  /** The type definitions the deploy could not generate; left out when there are none. */
+  warnings?: TypeDefinitionsFailedWarning[];
 }
 
 /** What a deploy returns; `status` tells the three kinds apart. */
@@ -940,23 +968,50 @@ async function recordWorkspaceSdkVersion(
  * @param internalContext - Behavior the entry points choose: loading the deployed applications into the result, skipping hooks, and migration test overrides
  * @returns The deploy's result
  */
-export function runDeploy(
+export async function runDeploy(
   deps: CliDeps,
   options: DeployRunOptions,
   adapter: DeployAdapter,
   internalContext?: DeployInternalContext,
 ): Promise<DeployResult> {
-  const migrationWarnings: MigrationNoticeWarning[] = [];
+  const reports: RunReports = { typeDefinitions: [], migration: [], appIdChanges: [] };
+  let listenerFailure: { error: unknown } | undefined;
   const listener = (event: DeployProgressEvent) => {
     if (event.type === "migrationNotice" && event.level === "warn") {
       const { level: _level, ...warning } = event;
-      migrationWarnings.push(warning);
+      reports.migration.push(warning);
     }
-    adapter.onProgress?.(event);
+    if (
+      event.type === "appIdRecorded" ||
+      event.type === "appIdInjected" ||
+      event.type === "appIdMovedToLock"
+    ) {
+      reports.appIdChanges.push(event);
+    }
+    if (
+      event.type === "typeDefinitionsGenerated" &&
+      !event.result.written &&
+      event.result.reason === "failed"
+    ) {
+      const { configPath, result } = event;
+      reports.typeDefinitions.push({
+        type: "typeDefinitionsFailed",
+        configPath,
+        error: result.error,
+      });
+    }
+    if (listenerFailure) return;
+    try {
+      adapter.onProgress?.(event);
+    } catch (error) {
+      listenerFailure = { error };
+    }
   };
-  return withDeployProgress(listener, () =>
-    deployInternal(deps, options, adapter, internalContext, migrationWarnings),
+  const result = await withDeployProgress(listener, () =>
+    deployInternal(deps, options, adapter, internalContext, reports),
   );
+  if (listenerFailure) throw listenerFailure.error;
+  return result;
 }
 
 async function deployInternal(
@@ -964,7 +1019,7 @@ async function deployInternal(
   options: DeployRunOptions,
   adapter: DeployAdapter,
   internalContext: DeployInternalContext | undefined,
-  migrationWarnings: readonly MigrationNoticeWarning[],
+  reports: RunReports,
 ): Promise<DeployResult> {
   return withSpan("deploy", async (rootSpan) => {
     rootSpan.setAttribute("deploy.dry_run", options.dryRun ?? false);
@@ -1051,6 +1106,7 @@ async function deployInternal(
         status: "buildOnly",
         bundledScripts: mergeBundledScripts(targets),
         httpAdapterScripts: collectHttpAdapterScripts(targets),
+        ...(reports.typeDefinitions.length ? { warnings: reports.typeDefinitions } : {}),
       };
     }
 
@@ -1176,7 +1232,13 @@ async function deployInternal(
       pendingDeployedHooks,
     });
 
-    if (dryRun) return { status: "dryRun", ...reviewedPlan };
+    if (dryRun) {
+      return {
+        status: "dryRun",
+        ...reviewedPlan,
+        warnings: [...reports.typeDefinitions, ...reviewedPlan.warnings],
+      };
+    }
     // Only the first review asks about missing dependent apps; the URL rebuild's plan omits them.
     const missingDependentAppWarnings = reviewedPlan.warnings.filter(
       ({ type }) => type === "missingDependentApp",
@@ -1223,6 +1285,7 @@ async function deployInternal(
     const workspaceSdkVersionWarning = await recordWorkspaceSdkVersion(client, workspaceId);
     const { maintenance: tailordbMaintenance, labelRejections } = applied;
     const warnings = [
+      ...reports.typeDefinitions,
       ...reviewedPlan.warnings.filter(({ type }) => type !== "missingDependentApp"),
       ...missingDependentAppWarnings,
       ...[...prerequisites.droppedOnAppLabels, ...applied.droppedOnAppLabels].map((dropped) => ({
@@ -1230,7 +1293,7 @@ async function deployInternal(
         ...dropped,
       })),
       ...(workspaceSdkVersionWarning ? [workspaceSdkVersionWarning] : []),
-      ...migrationWarnings,
+      ...reports.migration,
     ];
     const { notes } = reviewedPlan;
 
@@ -1281,6 +1344,7 @@ async function deployInternal(
       ...(deployedHooks.length ? { deployedHooks } : {}),
       ...(warnings.length ? { warnings } : {}),
       ...(notes.length ? { notes } : {}),
+      ...(reports.appIdChanges.length ? { appIdChanges: reports.appIdChanges } : {}),
       ...(workspace.created ? { workspaceCreated: true } : {}),
       ...(reclaimedRuns ? { reclaimedWorkflowRuns: reclaimedRuns } : {}),
     };

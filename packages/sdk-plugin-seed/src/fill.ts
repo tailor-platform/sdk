@@ -4,11 +4,11 @@ import {
   defineAppCommand,
   logger,
   arg,
+  printTypeDefinitions,
 } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
 import { z } from "zod";
 import { allDatasetsArg, assertDatasetSelection, selectDatasets } from "./datasets";
-import { printTypeDefinitions } from "./type-definitions";
 import type { DatasetSelection } from "./datasets";
 
 export const seedFillCommand = defineAppCommand({

@@ -35,15 +35,6 @@ describe("getApplicableCodemods", () => {
     );
   });
 
-  test("renames deploy() options after v3/cli-apply-to-deploy renames apply() to deploy()", () => {
-    const ids = getApplicableCodemods("0.9.0", "3.0.0").map((codemod) => codemod.id);
-
-    expect(ids.indexOf("v3/cli-option-names")).toBeGreaterThan(
-      ids.indexOf("v3/cli-apply-to-deploy"),
-    );
-    expect(ids.indexOf("v3/cli-apply-to-deploy")).toBeGreaterThanOrEqual(0);
-  });
-
   test("bundles every registered transform script", () => {
     const tsdownConfig = fs.readFileSync(path.resolve(__dirname, "../tsdown.config.ts"), "utf-8");
     const missing = allCodemods

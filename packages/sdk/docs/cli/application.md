@@ -130,10 +130,11 @@ If resources were applied but loading the JSON result fails, the command reports
 `deploy()` from `@tailor-platform/sdk/cli` returns the object that `--json` prints: the apply
 result, including `applications` with or without JSON output, or the dry-run plan with
 `status: "dryRun"`. A build-only run returns `status: "buildOnly"` with the function bundles.
-It prints nothing; pass `onProgress` to follow its steps. When the plan needs a confirmation
+It prints neither its plan nor its progress, only warnings and errors and what plugins'
+`onDeployed` hooks log; pass `onProgress` to follow its steps. When the plan needs a confirmation
 (see Confirmation below), `deploy()` calls `confirm` with the plan and applies it only if
-`confirm` returns true. Without `confirm`, it stops before applying anything with
-`DEPLOY_CONFIRMATION_REQUIRED`, which lists the confirmations in `context.confirmations`.
+`confirm` returns true. Without `confirm`, it stops with `DEPLOY_CONFIRMATION_REQUIRED` before
+applying the changes that need confirmation, and lists them in `context.confirmations`.
 
 **Build Only:**
 
@@ -381,7 +382,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 - `status` — `"dryRun"`; an apply prints `"applied"`.
 - `summary` — counts of each change type. `forcedBySdkVersion` counts the updates forced by the SDK version, which are also included in `update`. `labelRefreshes` counts the resources that are left as they are while only the labels the SDK sets on them are rewritten, such as a function script's SDK version label after an SDK upgrade; they are not included in `update`. TailorDB tables and resolvers are not counted, although deploy rewrites their labels too.
 - `changes` — planned resource changes, each with `action`, `name`, and optional `labels` / `namespace`. An update forced by the SDK version also has `forcedBySdkVersion: true`.
-- `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
+- `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). Before them come the configs whose type definitions the deploy could not generate (`type: "typeDefinitionsFailed"`, with the `configPath` and the `error` in the form `--json` prints an error); the deploy goes on without them. Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
   - An `unmanaged` entry has `managedBy: "workspace"` when a [workspace config](../workspace.md) (Beta) manages the resource; deploying the `defineConfig()` config takes it over from the workspace config.
   - A `missingDependentApp` entry names the missing application's `appId`, the `reason` it depends on this deploy, and the resource whose event publishing turns off when applying without it (`resourceType` and `name`, plus `namespace` for a TailorDB table or resolver). An entry about a workflow's jobs rather than the workflow itself has `scope: "jobs"`.
 - `conflicts` — resources owned by another application that conflict with the current config. Require confirmation in apply mode; apply is cancelled if declined.
@@ -446,16 +447,17 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 
 <!-- deploy-apply-json:end -->
 
-Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, or `warnings` and `notes`, described below. Each is left out when it has no entries.
+Some deploys also add `tailordbMaintenance` or `deployedHooks`, as described under **JSON result** above, or `warnings` and `notes`, described below. Each is left out when it has no entries. A deploy that created its workspace adds `workspaceCreated: true`; one that removed the resources of finished `workflow run` runs adds their count as `reclaimedWorkflowRuns`; and one that generated, kept, or moved app ids adds them as `appIdChanges`, in the order it wrote them, each an `appIdRecorded` (`key`, `id`, and `movedFrom` for an app directory that moved), `appIdInjected` (`configPath` and `id`), or `appIdMovedToLock` (`key`) entry.
 
 After applying, `deploy` records its SDK version on the workspace as the `sdk-version` label, keeping the workspace's other labels.
 
 `notes` lists the custom domains that produced no change, each with `type` (`"transfer-pending"` or `"transfer-completed"`), `resourceType` (`"staticwebsite.custom_domain_transfer"`), `name` (the domain), and a `message` saying why; the dry run lists them in `notes` too.
 
-`warnings` lists the plan's warnings first, the same entries as the dry run's `warnings`, then the labels the deploy could not write. The deploy still succeeds and prints a warning for each label:
+`warnings` lists the same entries as the dry run's `warnings` first, then the labels the deploy could not write, then the warnings TailorDB migration runs raised. The deploy still succeeds, and `tailor deploy` also prints each of them:
 
 - `{ "type": "workspaceSdkVersionNotRecorded", "details": "<error>" }` — the workspace's `sdk-version` label, for example because the workspace has no room for more labels. `details` holds the error.
 - `{ "type": "onAppLabelsDropped", "resourceType": "<type>", "name": "<name>", "applications": ["<app>"] }` (Beta) — with a `defineWorkspace()` or `defineApp()` config, the labels naming the `applications` that use the resource identified by `resourceType` and `name`, because that resource has no room for more labels.
+- `{ "type": "migrationNotice", "namespace": "<namespace>", "migrationNumber": <number>, "message": "<message>", "suggestion": "<what to do>" }` (Beta) — a warning a TailorDB migration's run raised, such as running a migration's steps again because its earlier run is no longer available or its steps changed. `suggestion` is left out when there is nothing to do.
 
 When the workspace or a resource has no room for more labels, remove labels that `tailor` does not set from it to make room.
 

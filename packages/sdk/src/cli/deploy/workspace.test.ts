@@ -420,6 +420,7 @@ describe("resolveDeployWorkspace", () => {
     await expect(resolveDeployWorkspace(deps)).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CONTEXT_STALE",
+      suggestion: "Choose an available workspace with `workspaceId` / `--workspace-id`.",
     });
   });
 
@@ -673,6 +674,11 @@ describe("resolveDeployWorkspace", () => {
     ).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CREATE_FLAG_REQUIRED",
+      message:
+        "`createWorkspace` / `--create-workspace` is required with `workspaceName` / `--workspace-name` and `workspaceRegion` / `--workspace-region`.",
+      suggestion:
+        "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
+      context: { options: ["--workspace-name", "--workspace-region"] },
       next: {
         command: "tailor",
         args: [
@@ -782,6 +788,8 @@ describe("resolveDeployWorkspace", () => {
     ).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CONTEXT_CONFLICT",
+      suggestion:
+        "Choose one workspace for the combined deployment with `workspaceId` / `--workspace-id`.",
     });
   });
 
@@ -1221,7 +1229,11 @@ describe("resolveDeployWorkspace", () => {
         workspaceRegion: created.region,
       }),
     ).resolves.toEqual({ client, workspaceId: created.id, created: true });
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(created.id));
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `Pass ${created.id} as \`workspaceId\` / \`--workspace-id\` on later runs.`,
+      ),
+    );
   });
 
   test("stops when a multi-config workspace selection is only partially saved", async () => {
@@ -1393,14 +1405,12 @@ describe("resolveDeployWorkspace without the CLI's prompts", () => {
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
-  test("names the option beside the flag when creation options lack createWorkspace", async () => {
-    await expect(
-      resolveWorkspace(deps, { workspaceName: "example-workspace" }),
-    ).rejects.toMatchObject({
-      code: "WORKSPACE_CREATE_FLAG_REQUIRED",
-      message: "Workspace creation options require `createWorkspace` / `--create-workspace`.",
+  test("names every option that creates a workspace when the account has none", async () => {
+    await expect(resolveWorkspace(deps)).rejects.toMatchObject({
+      code: "WORKSPACE_NOT_FOUND",
       suggestion:
-        "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
+        "Create one during deploy by passing `createWorkspace` / `--create-workspace` with `workspaceName` / `--workspace-name` and one of the available regions as `workspaceRegion` / `--workspace-region`.",
+      context: { availableRegions: ["us-west"] },
     });
   });
 

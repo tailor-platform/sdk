@@ -4,6 +4,7 @@ import {
   defineAppCommand,
   logger,
   arg,
+  printTypeDefinitions,
 } from "@tailor-platform/sdk/cli";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import * as path from "pathe";
@@ -18,7 +19,6 @@ import {
 } from "./datasets";
 import { assertSeedDataDirectory } from "./jsonl";
 import { hasSchemaFiles, missingReferencedTableError } from "./seed-data";
-import { printTypeDefinitions } from "./type-definitions";
 import type { DatasetSelection } from "./datasets";
 
 export const seedStudioCommand = defineAppCommand({

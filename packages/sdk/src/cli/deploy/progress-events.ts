@@ -57,7 +57,11 @@ export type DeployApplyProgressEvent =
       upload: StaticWebsiteDeployProgressEvent;
     };
 
-/** A stretch of the time TailorDB migrations keep tables in maintenance mode. */
+/**
+ * A stretch of the time TailorDB migrations keep tables in maintenance mode.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export type TailorDBMaintenancePhase =
   | "restrict"
   | "preMigration"
@@ -70,7 +74,11 @@ export type TailorDBMaintenancePhase =
   | "remainingDeploy"
   | "restore";
 
-/** How long one migration script waited for its jobs to start and how long it ran. */
+/**
+ * How long one migration script waited for its jobs to start and how long it ran.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface TailorDBMigrationScriptTiming {
   namespace: string;
   migrationNumber: number;
@@ -82,7 +90,11 @@ export interface TailorDBMigrationScriptTiming {
   waitingOrRunningMs: number;
 }
 
-/** How long a deploy kept tables in maintenance mode while applying migrations, by phase. */
+/**
+ * How long a deploy kept tables in maintenance mode while applying migrations, by phase.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export interface TailorDBMaintenanceReport {
   namespaces: string[];
   /** Length of the window, equal to the sum of `phases`. */
@@ -92,7 +104,11 @@ export interface TailorDBMaintenanceReport {
   migrations: TailorDBMigrationScriptTiming[];
 }
 
-/** Progress a deploy reports while it checks and runs TailorDB migrations. */
+/**
+ * Progress a deploy reports while it checks and runs TailorDB migrations.
+ *
+ * **Beta:** This API may change in future releases.
+ */
 export type TailorDBMigrationProgressEvent =
   | { type: "migrationInterrupted"; namespace: string; migrationNumber: number }
   | {
@@ -173,6 +189,8 @@ export type TailorDBMigrationProgressEvent =
       migrationNumber: number;
       /** Whether the run was refused before it started because the namespace's checkpoint changed or could not be confirmed. */
       startRefused: boolean;
+      /** What the script logged; left out when it logged nothing. */
+      logs?: string;
     }
   | { type: "migrationOutcomeUnknown"; namespace: string; migrationNumber: number }
   | { type: "dataMigrationsCompleted"; count: number }

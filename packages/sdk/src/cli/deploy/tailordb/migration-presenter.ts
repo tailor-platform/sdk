@@ -211,6 +211,7 @@ export function createMigrationProgressRenderer(): (event: TailorDBMigrationProg
             ? `Migration ${labelOf(event)} did not start`
             : `Migration ${labelOf(event)} failed`,
         );
+        if (event.logs) logger.error(`Logs:\n${event.logs}`);
         return;
       case "migrationOutcomeUnknown":
         settle().fail(`Could not confirm the outcome of migration ${labelOf(event)}`);

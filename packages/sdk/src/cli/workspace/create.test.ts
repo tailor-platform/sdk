@@ -146,7 +146,7 @@ describe("workspace create", () => {
     ).rejects.toMatchObject({
       code: "WORKSPACE_ORGANIZATION_REQUIRED",
       suggestion:
-        "Pass `organizationId` / `--organization-id` or set TAILOR_PLATFORM_ORGANIZATION_ID.",
+        "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID).",
     });
   });
 
@@ -869,7 +869,7 @@ describe("workspace create with user defaults", () => {
     ).rejects.toMatchObject({
       code: "WORKSPACE_ORGANIZATION_REQUIRED",
       suggestion:
-        "Pass `organizationId` / `--organization-id` (or set TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
+        "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
     });
   });
 
@@ -969,6 +969,9 @@ describe("workspace create with user defaults", () => {
     expect(error).toBeInstanceOf(ConnectError);
     const diagnostics = getErrorDiagnostics(error as Error);
     expect(diagnostics.suggestion).toContain("tailor user update");
+    expect(diagnostics.suggestion).toContain(
+      "or pass `organizationId` / `--organization-id` (and `folderId` / `--folder-id`) to choose another location.",
+    );
     expect(diagnostics.context).toEqual({
       method: "CreateWorkspace",
       defaultOrganizationId,

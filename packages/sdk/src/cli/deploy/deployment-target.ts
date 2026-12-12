@@ -359,7 +359,7 @@ function assertWorkspaceConfigAlone(loaded: ReadonlyArray<LoadedDeployConfig>): 
   if (!workspace) return;
   throw CLIError({
     code: "DEPLOY_WORKSPACE_CONFIG_WITH_OTHERS",
-    message: `A config defined with defineWorkspace() or defineApp() deploys alone, but --config also names ${loaded.length - 1} other config(s).`,
+    message: `A config defined with defineWorkspace() or defineApp() deploys alone, but \`configPath\` / \`--config\` also names ${loaded.length - 1} other config(s).`,
     suggestion: "Deploy the workspace config on its own, or move the other configs into it.",
     context: { configPath: workspace.workspace.path },
     command: "deploy",

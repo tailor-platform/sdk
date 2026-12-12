@@ -1,6 +1,8 @@
 import * as path from "pathe";
 import { expect, test, vi } from "vitest";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { deployProgressPrinter, printDeployResult } from "./cli-deploy";
+import type { StaticWebsiteDeployProgressEvent } from "#/cli/staticwebsite/deploy";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { AppliedDeployResult, DryRunDeployResult } from "./deploy";
 import type { DeployProgressEvent, DeployWorkspaceSummary } from "./progress-events";
@@ -128,6 +130,34 @@ test("prints the type definitions a deploy generated", () => {
       mode: "plain",
     },
   );
+});
+
+test.each([
+  {
+    mode: "human",
+    jsonMode: false,
+    output: "\rUploading files 1/2 (50%)\rUploading files 1/1 (100%)\n",
+  },
+  { mode: "JSON", jsonMode: true, output: "" },
+])("draws each static website's upload separately in $mode mode", ({ jsonMode, output }) => {
+  using stderr = captureStderr();
+  const jsonModeBefore = logger.jsonMode;
+  logger.jsonMode = jsonMode;
+  try {
+    const print = deployProgressPrinter({});
+    const upload = (staticWebsite: string, event: StaticWebsiteDeployProgressEvent) =>
+      print({ type: "staticWebsiteUploadProgress", staticWebsite, upload: event });
+
+    upload("docs", { type: "uploadStarted", total: 2 });
+    upload("web", { type: "uploadStarted", total: 1 });
+    upload("docs", { type: "fileProcessed", path: "a.html", skipped: false });
+    upload("web", { type: "fileProcessed", path: "b.html", skipped: false });
+    upload("web", { type: "uploadFinished", total: 1, skipped: 0 });
+  } finally {
+    logger.jsonMode = jsonModeBefore;
+  }
+
+  expect(stderr.output).toBe(output);
 });
 
 test("prints the TailorDB migration events of a deploy", () => {

@@ -316,9 +316,10 @@ export type AppIdPlan = {
   /** One entry per input, in input order. */
   entries: AppIdEntry[];
   /**
-   * The ids this plan records for configs whose own `id` it does not adopt, in the order it
-   * decided them: a generated id, or, with `movedFrom`, the id recorded for the config at
-   * `movedFrom`, which no longer exists. Empty outside `write` mode.
+   * The ids this plan generates or moves, in the order it decided them: a generated id, or, with
+   * `movedFrom`, the id recorded for the config at `movedFrom`, which no longer exists, now
+   * recorded for `key` because `confirmMove` confirmed the move or the config carries that id. A
+   * config's own id that no entry recorded is not listed. Empty outside `write` mode.
    */
   recorded: Array<{ key: string; id: string; movedFrom?: string | undefined }>;
 };
@@ -332,7 +333,7 @@ export type AppIdMove = {
 };
 
 /** Decides whether a config is another one moved: true keeps the moved config's app id. */
-export type AppIdMoveConfirmation = (move: AppIdMove) => Promise<boolean>;
+export type AppIdMoveConfirmation = (move: AppIdMove) => boolean | Promise<boolean>;
 
 export type PlanAppIdsParams = {
   lock: AppIdLock;
@@ -447,10 +448,12 @@ async function confirmMove(
     throw CLIError({
       code: "APP_ID_NOT_RECORDED",
       message: `No app id is recorded for ${move.to}.`,
-      suggestion: rekeyInstructions([move.from]),
+      suggestion:
+        `${rekeyInstructions([move.from])} ` +
+        "A `planAppIds()` call can instead pass `confirmMove` to decide whether the app moved.",
     });
   }
-  return confirm(move);
+  return await confirm(move);
 }
 
 /**

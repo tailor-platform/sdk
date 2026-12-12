@@ -781,6 +781,82 @@ describe("deploy() for API callers", () => {
     expect(result.status === "applied" && result.warnings?.[0]).not.toHaveProperty("level");
   });
 
+  test.each([
+    { status: "applied", options: {} },
+    { status: "dryRun", options: { dryRun: true } },
+    { status: "buildOnly", options: { buildOnly: true } },
+  ] as const)(
+    "returns the type definitions it could not generate in the $status result's warnings",
+    async ({ status, options }) => {
+      const error = { code: "UNEXPECTED_ERROR", message: "disk full" };
+      mocks.buildDeploymentTargets.mockImplementationOnce(async () => {
+        reportDeployProgress({
+          type: "typeDefinitionsGenerated",
+          configPath: "/app/tailor.config.ts",
+          result: { written: false, reason: "failed", error },
+        });
+        return [mocks.target];
+      });
+
+      const result = await deploy({ validate: false, ...options });
+
+      expect(result).toMatchObject({
+        status,
+        warnings: [{ type: "typeDefinitionsFailed", configPath: "/app/tailor.config.ts", error }],
+      });
+    },
+  );
+
+  test.each([
+    { created: true, workspaceCreated: true },
+    { created: false, workspaceCreated: undefined },
+  ])(
+    "says whether it created the workspace when created is $created",
+    async ({ created, workspaceCreated }) => {
+      mocks.resolveDeployWorkspace.mockResolvedValueOnce({ workspaceId: "ws", client, created });
+
+      const result = await deploy({ validate: false });
+
+      expect(result.status === "applied" && result.workspaceCreated).toBe(workspaceCreated);
+    },
+  );
+
+  test("returns the app ids it wrote to the lock and the configs", async () => {
+    const changes = [
+      { type: "appIdRecorded", key: "apps/b", id: "id-b", movedFrom: "apps/a" },
+      { type: "appIdMovedToLock", key: "apps/b" },
+      { type: "appIdInjected", configPath: "/c/tailor.config.ts", id: "id-c" },
+    ] as const;
+    mocks.loadDeployConfigs.mockImplementationOnce(async () => {
+      for (const change of changes) reportDeployProgress(change);
+      return loadedConfigs();
+    });
+
+    const result = await deploy({ validate: false });
+
+    expect(result).toMatchObject({ status: "applied", appIdChanges: changes });
+  });
+
+  test("finishes the deploy when onProgress throws, then rejects with its error", async () => {
+    const steps: string[] = [];
+    mocks.apply.mockImplementationOnce(async () => {
+      reportDeployProgress({ type: "migrationStarted", namespace: "main-db", migrationNumber: 2 });
+      steps.push("after the first event");
+      reportDeployProgress({ type: "migrationRunEnded", namespace: "main-db", migrationNumber: 2 });
+      steps.push("after the second event");
+      return { maintenance: [], labelRejections: [], droppedOnAppLabels: [] };
+    });
+    const listenerError = new Error("listener failed");
+    const onProgress = vi.fn((_event: DeployProgressEvent) => {
+      throw listenerError;
+    });
+
+    await expect(deploy({ validate: false, onProgress })).rejects.toBe(listenerError);
+
+    expect(steps).toEqual(["after the first event", "after the second event"]);
+    expect(onProgress).toHaveBeenCalledOnce();
+  });
+
   test("reports the URL rebuild through onProgress", async () => {
     const events: unknown[] = [];
     referenceWebsiteUrlFromEnv();

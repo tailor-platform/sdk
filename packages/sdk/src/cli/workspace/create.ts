@@ -243,8 +243,8 @@ export function validateCreateWorkspaceOptions(
       message: "A workspace must be created in an organization.",
       // User defaults are not read while an environment token is set, so only point at them otherwise.
       suggestion: readEnvironmentToken()
-        ? "Pass `organizationId` / `--organization-id` or set TAILOR_PLATFORM_ORGANIZATION_ID."
-        : "Pass `organizationId` / `--organization-id` (or set TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
+        ? "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID)."
+        : "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
     });
   }
   return validated;
@@ -298,7 +298,7 @@ export function pointAtUserDefaults(error: unknown, defaults: UserWorkspaceDefau
     (error.code === Code.NotFound || error.code === Code.PermissionDenied)
   ) {
     withErrorDiagnostics(error, {
-      suggestion: `${userDefaultsTarget(defaults)} Check that it exists and that this user can create workspaces there, or pass --organization-id (and --folder-id) to choose another location.`,
+      suggestion: `${userDefaultsTarget(defaults)} Check that it exists and that this user can create workspaces there, or pass \`organizationId\` / \`--organization-id\` (and \`folderId\` / \`--folder-id\`) to choose another location.`,
       context: {
         ...getErrorDiagnostics(error).context,
         ...userDefaultsContext(defaults),

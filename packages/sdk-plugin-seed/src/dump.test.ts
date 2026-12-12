@@ -11,6 +11,7 @@ const sdk = vi.hoisted(() => ({
   loadAccessToken: vi.fn(),
   loadSeedContext: vi.fn(),
   loadWorkspaceId: vi.fn(),
+  printTypeDefinitions: vi.fn(),
   show: vi.fn(),
 }));
 
@@ -149,8 +150,9 @@ describe("seedDumpCommand", () => {
 
     await runDump([]);
 
-    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
-      mode: "plain",
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
     });
   });
 

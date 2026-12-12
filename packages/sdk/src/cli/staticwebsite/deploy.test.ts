@@ -4,11 +4,7 @@ import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import {
-  deployStaticWebsite,
-  renderUploadProgress,
-  type StaticWebsiteDeployProgressEvent,
-} from "./deploy";
+import { deployStaticWebsite, type StaticWebsiteDeployProgressEvent } from "./deploy";
 
 function siteClient() {
   return mockOperatorClient({
@@ -82,6 +78,20 @@ describe("deployStaticWebsite", () => {
     );
   });
 
+  test.each([
+    { value: "an optional flag left unset", showProgress: undefined as boolean | undefined },
+    { value: "null", showProgress: null as unknown as boolean },
+  ])("prints nothing when the fifth argument is $value", async ({ showProgress }) => {
+    using tmp = tempDir("static-website-deploy-");
+    writeSite(tmp.dir);
+    using stderr = captureStderr();
+
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the deprecated overload until v3 removes it
+    await deployStaticWebsite(siteClient(), "ws-1", "site", tmp.dir, showProgress);
+
+    expect(stderr.output).toBe("");
+  });
+
   test("warns about a directory without files, reporting no upload", async () => {
     using tmp = tempDir("static-website-deploy-");
     const events: StaticWebsiteDeployProgressEvent[] = [];
@@ -94,19 +104,5 @@ describe("deployStaticWebsite", () => {
     expect(result).toMatchObject({ fileCount: 0, skippedFiles: [] });
     expect(events).toEqual([]);
     expect(stderr.output).toContain(`No files found under ${tmp.dir}`);
-  });
-});
-
-describe("renderUploadProgress", () => {
-  test("draws the upload line the CLI prints", () => {
-    using stderr = captureStderr();
-    const render = renderUploadProgress();
-
-    render({ type: "uploadStarted", total: 2 });
-    render({ type: "fileProcessed", path: "index.html", skipped: false });
-    render({ type: "fileProcessed", path: "notes.unknownext", skipped: true });
-    render({ type: "uploadFinished", total: 2, skipped: 1 });
-
-    expect(stderr.output).toBe("\rUploading files 1/2 (50%)\rUploading files 2/2 (100%)\n");
   });
 });

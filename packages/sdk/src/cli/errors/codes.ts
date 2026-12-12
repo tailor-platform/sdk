@@ -62,7 +62,7 @@ export const cliErrorCodes = {
   },
   APP_ID_NOT_RECORDED: {
     description:
-      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and whether it was could not be asked: several configs or entries are involved, the CLI cannot prompt, or a `planAppIds()` call passed no `confirmMove`. A local `tailor deploy` without `--dry-run`, `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
+      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and whether it was could not be asked: several configs or entries are involved, the CLI cannot prompt, the call is `deploy()`, which never asks, or a `planAppIds()` call passed no `confirmMove`. A local `tailor deploy` or `deploy()` without `--dry-run` (`dryRun`), `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
     beta: true,
   },
   AUTHORIZATION_CODE_MISSING: {
@@ -249,7 +249,7 @@ export const cliErrorCodes = {
   },
   DEPLOY_CONFIRMATION_REQUIRED: {
     description:
-      "the plan of `deploy()` needs a confirmation (the entries of its `confirmations`) and the call passed no `confirm` callback; nothing was applied. `error.context.confirmations` lists them.",
+      "the plan of `deploy()` needs a confirmation (the entries of its `confirmations`) and the call passed no `confirm` callback. `error.context.confirmations` lists them. Nothing they cover was applied, but when `env` references the URL of a static website the deploy creates, its secret manager, static website, AI gateway, IdP, and auth resources may already have been applied.",
   },
   DEPLOY_DUPLICATE_RESOURCE_NAME: {
     description:
@@ -688,7 +688,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_DROP_FLAG_INVALID: {
     description:
-      "a `--drop` value of `tailor tailordb migration generate` is not in the form `Table`, `Table.field`, or `Table.field.member`.",
+      "a `--drop` (`drops`) value of `tailor tailordb migration generate` or `migrateGenerate()` is not in the form `Table`, `Table.field`, or `Table.field.member`.",
     beta: true,
   },
   MIGRATION_EXECUTION_ACTIVE: {
@@ -698,12 +698,12 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXPAND_CONTRACT_FLAG_INVALID: {
     description:
-      "an `--expand-contract` value of `tailor tailordb migration generate` is not in the form `Table.field`.",
+      "an `--expand-contract` (`expandContracts`) value of `tailor tailordb migration generate` or `migrateGenerate()` is not in the form `Table.field`.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_INELIGIBLE: {
     description:
-      "an `--expand-contract` value of `tailor tailordb migration generate` names a field whose change cannot be carried through a temporary field, for example because another schema feature references the field. The message gives the reason for each value.",
+      "an `--expand-contract` (`expandContracts`) value of `tailor tailordb migration generate` or `migrateGenerate()` names a field whose change cannot be carried through a temporary field, for example because another schema feature references the field. The message gives the reason for each value.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_NAME_UNAVAILABLE: {
@@ -713,7 +713,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXPAND_CONTRACT_UNMATCHED: {
     description:
-      "an `--expand-contract` value of `tailor tailordb migration generate` names no field whose type or array-ness changed.",
+      "an `--expand-contract` (`expandContracts`) value of `tailor tailordb migration generate` or `migrateGenerate()` names no field whose type or array-ness changed.",
     beta: true,
   },
   MIGRATION_FAILED: {
@@ -742,7 +742,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_FLAG_UNMATCHED: {
     description:
-      "a `--rename` or `--drop` value of `tailor tailordb migration generate` matches no change in any namespace: the field, table, or nested member it names was not removed, or, for a rename, the new one was not added.",
+      "a `--rename` or `--drop` (`renames` or `drops`) value of `tailor tailordb migration generate` or `migrateGenerate()` matches no change in any namespace: the field, table, or nested member it names was not removed, or, for a rename, the new one was not added.",
     beta: true,
   },
   MIGRATION_GENERATE_CANCELLED: {
@@ -806,7 +806,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_NAMESPACE_REQUIRED: {
     description:
-      "the config has more than one TailorDB namespace with migrations configured, and a command that works on one namespace was not given `--namespace`: `tailor tailordb migration script`, `sync`, `resolve`, `rebaseline`, or `generate --data-only`.",
+      "the config has more than one TailorDB namespace with migrations configured, and a command that works on one namespace was not given `--namespace`: `tailor tailordb migration script`, `sync`, `resolve`, `rebaseline`, or `generate --data-only`. `error.context.namespaces` lists the namespaces.",
     beta: true,
   },
   MIGRATION_NOT_FOUND: {
@@ -851,12 +851,12 @@ export const cliErrorCodes = {
   },
   MIGRATION_RENAME_DROP_CONFLICT: {
     description:
-      "a `--rename` and a `--drop` of `tailor tailordb migration generate` name the same field, table, or nested member.",
+      "a `--rename` and a `--drop` (`renames` and `drops`) of `tailor tailordb migration generate` or `migrateGenerate()` name the same field, table, or nested member.",
     beta: true,
   },
   MIGRATION_RENAME_FLAG_INVALID: {
     description:
-      "a `--rename` value of `tailor tailordb migration generate` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same.",
+      "a `--rename` (`renames`) value of `tailor tailordb migration generate` or `migrateGenerate()` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same.",
     beta: true,
   },
   MIGRATION_RENAME_INVALID: {
@@ -945,7 +945,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_SCHEMA_CHANGES_PENDING: {
     description:
-      "`tailor tailordb migration generate --data-only` found that the namespace's local table definitions have changes that no migration file records.",
+      "`tailor tailordb migration generate --data-only`, or `migrateGenerate()` with `dataOnly`, found that the namespace's local table definitions have changes that no migration file records.",
     beta: true,
   },
   MIGRATION_SCHEMA_CHECK_FAILED: {

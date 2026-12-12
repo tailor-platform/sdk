@@ -12,6 +12,8 @@ const sdk = vi.hoisted(() => ({
   loadAccessToken: vi.fn(),
   loadSeedContext: vi.fn(),
   loadWorkspaceId: vi.fn(),
+  printTruncateProgress: vi.fn(),
+  printTypeDefinitions: vi.fn(),
   prompt: { confirm: vi.fn() },
   show: vi.fn(),
   truncate: vi.fn(),
@@ -449,42 +451,14 @@ describe("seedApplyCommand", () => {
     );
   });
 
-  test.each([
-    {
-      args: [],
-      events: [
-        { type: "namespaceTruncated", namespace: "tailordb" },
-        { type: "allNamespacesTruncated", workspaceConfig: false },
-      ],
-      lines: [
-        'Truncated all tables in namespace "tailordb"',
-        "Truncated all tables in all owned namespaces",
-      ],
-    },
-    {
-      args: [],
-      events: [{ type: "allNamespacesTruncated", workspaceConfig: true }],
-      lines: ["Truncated all tables in every namespace"],
-    },
-    {
-      args: ["User"],
-      events: [{ type: "tableTruncated", namespace: "tailordb", name: "User" }],
-      lines: ['Truncated table "User" in namespace "tailordb"'],
-    },
-  ])(
-    "prints what truncate reports, as tailordb truncate does ($lines)",
-    async ({ args, events, lines }) => {
-      sdk.truncate.mockImplementation(
-        async ({ onProgress }: { onProgress: (event: unknown) => void }) => {
-          for (const event of events) onProgress(event);
-        },
-      );
-
+  test.each([{ args: [] }, { args: ["User"] }])(
+    "prints what truncate reports, as tailordb truncate does (args: $args)",
+    async ({ args }) => {
       await runApply(["--truncate", "--yes", ...args]);
 
-      expect(
-        logger.success.mock.calls.filter(([line]) => String(line).startsWith("Truncated")),
-      ).toEqual(lines.map((line) => [line]));
+      expect(sdk.truncate).toHaveBeenCalledWith(
+        expect.objectContaining({ onProgress: sdk.printTruncateProgress }),
+      );
     },
   );
 
@@ -496,9 +470,9 @@ describe("seedApplyCommand", () => {
 
     await runApply([]);
 
-    expect(logger.newline).toHaveBeenCalledWith();
-    expect(logger.success).toHaveBeenCalledWith("Generated type definitions: tailor.d.ts", {
-      mode: "plain",
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
     });
   });
 

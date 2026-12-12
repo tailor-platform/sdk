@@ -209,6 +209,8 @@ export function deployProgressPrinter(
       case "replicationDestinationReady":
         logger.success(`Replication destination "${event.name}" can write to ${event.dataset}.`);
         return;
+      default:
+        event satisfies never;
     }
   };
 }
@@ -255,10 +257,10 @@ export async function askConfirmations(params: AskConfirmationsParams): Promise<
  * @returns The review
  */
 function terminalReview(yes: boolean): ReviewDeployPlan {
-  return async ({ confirmations, plans, dryRun, validationSkipped }) => {
+  return async ({ confirmations, plans, validationSkipped }) => {
     if (validationSkipped) logger.warn("Client-side validation skipped (--no-validate).");
     printDeploymentPlanTexts(plans);
-    await askConfirmations({ confirmations, yes, dryRun });
+    await askConfirmations({ confirmations, yes, dryRun: plans.dryRun });
   };
 }
 

@@ -2918,7 +2918,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       expect(errorToJson(error).error).toMatchObject({
         code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
         suggestion: expect.stringMatching(
-          /Editing a completed step has no effect\..*--migration-skip-steps test-ns\/backfill,test-ns\/recompute /,
+          /Editing a completed step has no effect\..*pass test-ns\/backfill,test-ns\/recompute as `migrationSkipSteps` \/ `--migration-skip-steps` to that deploy/,
         ),
       });
       // The Pre-phase schema is written again, so the next deploy finds the
@@ -3003,7 +3003,9 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
 
         expect(errorToJson(error).error).toMatchObject({
           code: "TAILORDB_REQUIRED_FIELD_HAS_NULL_VALUES",
-          suggestion: expect.stringContaining("--migration-skip-steps test-ns/backfill"),
+          suggestion: expect.stringContaining(
+            "pass test-ns/backfill as `migrationSkipSteps` / `--migration-skip-steps`",
+          ),
         });
         expect(migrationModule.updateMigrationLabel).not.toHaveBeenCalled();
       });
