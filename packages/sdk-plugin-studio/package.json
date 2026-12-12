@@ -52,7 +52,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "lucide-react": "1.89.0",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tsdown": "0.23.8",

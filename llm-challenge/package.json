@@ -16,7 +16,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "6.0.3"
   },
