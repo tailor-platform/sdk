@@ -7,7 +7,8 @@ import { resolveBundleLogLevel } from "./bundle-log-level";
 import { resolveInlineSourcemap } from "./inline-sourcemap";
 import type { AppConfig, BuildOptions } from "#/configure/config/types";
 
-type BuildOptionsSource = Pick<AppConfig, "buildOptions" | "inlineSourcemap" | "logLevel">;
+/** The parts of a loaded app config that {@link buildOptionsOf} reads. */
+export type BuildOptionsSource = Pick<AppConfig, "buildOptions" | "inlineSourcemap" | "logLevel">;
 
 /**
  * Read a config's bundling options from `buildOptions`, falling back to the

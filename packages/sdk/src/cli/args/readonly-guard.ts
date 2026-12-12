@@ -3,7 +3,8 @@ import { readPlatformConfig } from "#/cli/platform/context";
 import { profileUpdateArgs } from "./args";
 import { resolveProfileName } from "./env-vars";
 
-interface AssertWritableOptions {
+/** Options for {@link assertWritable}. */
+export interface AssertWritableOptions {
   /** Explicit profile name from command args. Falls back to TAILOR_PLATFORM_PROFILE. */
   profile?: string | undefined;
 }

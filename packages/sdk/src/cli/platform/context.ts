@@ -136,11 +136,13 @@ type PfConfigV2 = z.output<typeof pfConfigSchemaV2>;
 type PfConfig = z.output<typeof pfConfigSchemaV3>;
 type PfUser = z.output<typeof pfUserSchemaV3>;
 type UserTokens = { accessToken: string; refreshToken?: string | undefined };
-type LoadWorkspaceIdOptions = {
+/** Options for {@link loadWorkspaceId}. */
+export type LoadWorkspaceIdOptions = {
   workspaceId?: string | undefined;
   profile?: string | undefined;
 };
-type LoadAccessTokenOptions = {
+/** Options for {@link loadAccessToken}. */
+export type LoadAccessTokenOptions = {
   profile?: string | undefined;
 };
 type LoadPlatformClientConfigOptions = {
