@@ -548,6 +548,13 @@
       }
     },
     {
+      "files": ["**/*.test.ts", "**/test-helpers/**/*.ts", "vitest.setup.ts"],
+      "excludeFiles": ["src/cli/platform/**"],
+      "rules": {
+        "local/no-platform-module-mock": "error"
+      }
+    },
+    {
       "files": ["e2e/**/*.ts"],
       "rules": {
         "no-restricted-imports": [

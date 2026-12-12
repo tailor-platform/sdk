@@ -34,6 +34,7 @@ vi.mock("open", () => ({
   default: openMock,
 }));
 
+// oxlint-disable-next-line local/no-platform-module-mock -- closeConnectionPool would close the process-wide HTTP pool
 vi.mock("#/cli/platform/client", async (importOriginal) => ({
   ...(await importOriginal()),
   closeConnectionPool: vi.fn(),
