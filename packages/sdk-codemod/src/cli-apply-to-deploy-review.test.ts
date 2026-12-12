@@ -294,9 +294,11 @@ vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
       source: `import { apply as release } from "@tailor-platform/sdk/cli";
 import { cliMocks } from "./mocks";
 await release();
-vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
+vi.mock("@tailor-platform/sdk/cli", async () => ({ ...(await vi.importActual("@tailor-platform/sdk/cli")), ...cliMocks }));
 `,
       rewritten: "import { deploy as release }",
+      excerpt:
+        'vi.mock("@tailor-platform/sdk/cli", async () => ({ ...(await vi.importActual("@tailor-platform/sdk/cli")), ...cliMocks }));',
     },
     {
       name: "namespace",
@@ -309,7 +311,11 @@ vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
     },
   ])(
     "reports a mock whose factory is defined outside the call in a file whose $name import of apply it rewrote",
-    async ({ source, rewritten }) => {
+    async ({
+      source,
+      rewritten,
+      excerpt = 'vi.mock("@tailor-platform/sdk/cli", () => cliMocks);',
+    }) => {
       const { transformed, findings } = await review(source);
 
       expect(transformed).toContain(rewritten);
@@ -318,10 +324,43 @@ vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
           file: "scripts/release.ts",
           line: 4,
           message:
-            "This file read apply or ApplyOptions from @tailor-platform/sdk/cli, which v3 removes, and now reads deploy and DeployOptions; where this call's mock factory, defined outside the call, or a manual mock of the module defines apply or ApplyOptions, define deploy and DeployOptions there instead.",
-          excerpt: 'vi.mock("@tailor-platform/sdk/cli", () => cliMocks);',
+            "This file read apply from @tailor-platform/sdk/cli, which v3 removes, and now reads deploy; where this call's mock factory, defined outside the call, or a manual mock of the module defines apply, define deploy there instead.",
+          excerpt,
         },
       ]);
+    },
+  );
+
+  test.each([
+    {
+      name: "the file's own pass",
+      source: `import * as cli from "@tailor-platform/sdk/cli";
+import { cliMocks } from "./mocks";
+const options = <Options>{ dryRun: true };
+await cli.apply(options);
+vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
+const closingTag = "</div>";
+`,
+      lines: [5],
+    },
+    {
+      name: "the rewritten file's pass",
+      source: `import { apply } from "@tailor-platform/sdk/cli";
+import { cliMocks } from "./mocks";
+const options = <Options>{ dryRun: true };
+await apply(options);
+helper.apply(null, []);
+vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
+const closingTag = "</div>";
+`,
+      lines: [6],
+    },
+  ])(
+    "parses a .ts file with a closing tag as TypeScript in $name before the rewrite",
+    async ({ source, lines }) => {
+      const { findings } = await review(source);
+
+      expect(findings.map((finding) => finding.line)).toEqual(lines);
     },
   );
 
@@ -340,11 +379,11 @@ execSync(\`tailor seed apply --workspace-id \${id}\`);
 `,
     },
     {
-      name: "a mock factory defined outside the call and no apply to rewrite",
-      source: `import { show } from "@tailor-platform/sdk/cli";
+      name: "a mock factory defined outside the call and only ApplyOptions to rewrite",
+      source: `import type { ApplyOptions } from "@tailor-platform/sdk/cli";
 import { cliMocks } from "./mocks";
 vi.mock("@tailor-platform/sdk/cli", () => cliMocks);
-await show();
+export const options: ApplyOptions = {};
 `,
     },
     {
