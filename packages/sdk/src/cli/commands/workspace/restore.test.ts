@@ -7,7 +7,7 @@ import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
-import { restoreCommand, restoreWorkspace } from "./restore";
+import { restoreCommand, restoreWorkspaceWith } from "./restore";
 
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
@@ -64,9 +64,8 @@ describe("workspace restore command", () => {
 
   test("returns the restored workspace from the programmatic API", async () => {
     const client = mockOperatorClient({ restoreWorkspace: {} });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
 
-    const result = await restoreWorkspace({ workspaceId });
+    const result = await restoreWorkspaceWith(fakeCliDeps({ client }), { workspaceId });
 
     expect(result).toEqual({ changed: true, workspaceId });
     expect(client.restoreWorkspace).toHaveBeenCalledWith({ workspaceId });

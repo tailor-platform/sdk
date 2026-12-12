@@ -55,7 +55,20 @@ async function restoreLoadedWorkspace(
 export async function restoreWorkspace(
   options: RestoreWorkspaceOptions,
 ): Promise<RestoreWorkspaceResult> {
-  const { client, workspaceId } = await loadOptions(defaultCliDeps, options);
+  return restoreWorkspaceWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link restoreWorkspace} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workspace restore options
+ * @returns The restored workspace
+ */
+export async function restoreWorkspaceWith(
+  deps: CliDeps,
+  options: RestoreWorkspaceOptions,
+): Promise<RestoreWorkspaceResult> {
+  const { client, workspaceId } = await loadOptions(deps, options);
 
   return restoreLoadedWorkspace(client, workspaceId);
 }

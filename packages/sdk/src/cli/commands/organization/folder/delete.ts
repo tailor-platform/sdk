@@ -6,7 +6,7 @@ import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
 import { loadAccessToken } from "#/cli/platform/context";
-import { cliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
@@ -44,10 +44,23 @@ async function deleteLoadedFolder(
  * @returns The deleted folder
  */
 export async function deleteFolder(options: DeleteFolderOptions): Promise<DeleteFolderResult> {
+  return deleteFolderWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link deleteFolder} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Folder deletion options
+ * @returns The deleted folder
+ */
+export async function deleteFolderWith(
+  deps: CliDeps,
+  options: DeleteFolderOptions,
+): Promise<DeleteFolderResult> {
   const validated = parseOptions(deleteFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await defaultCliDeps.initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   return deleteLoadedFolder(client, validated);
 }

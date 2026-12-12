@@ -59,8 +59,21 @@ async function deleteLoadedWorkspace(
 export async function deleteWorkspace(
   options: DeleteWorkspaceOptions,
 ): Promise<DeleteWorkspaceResult> {
+  return deleteWorkspaceWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link deleteWorkspace} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workspace deletion options
+ * @returns The deleted workspace
+ */
+export async function deleteWorkspaceWith(
+  deps: CliDeps,
+  options: DeleteWorkspaceOptions,
+): Promise<DeleteWorkspaceResult> {
   // Load and validate options
-  const { client, workspaceId } = await loadOptions(defaultCliDeps, options);
+  const { client, workspaceId } = await loadOptions(deps, options);
 
   return deleteLoadedWorkspace(client, workspaceId);
 }

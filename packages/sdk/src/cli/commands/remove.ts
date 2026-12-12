@@ -260,7 +260,17 @@ async function execRemove(
  * @returns Whether anything was removed, the resources it removed, and whether the removal is complete
  */
 export async function remove(options?: RemoveOptions): Promise<RemoveResult> {
-  const { client, workspaceId, application, config } = await loadOptions(defaultCliDeps, options);
+  return removeWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link remove} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Remove options
+ * @returns Whether anything was removed, and whether the removal is complete
+ */
+export async function removeWith(deps: CliDeps, options?: RemoveOptions): Promise<RemoveResult> {
+  const { client, workspaceId, application, config } = await loadOptions(deps, options);
   return execRemove(client, workspaceId, application, config);
 }
 

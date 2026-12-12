@@ -8,7 +8,7 @@ import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { type PlatformLoginOptions, platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
-import { deleteCommand, deleteWorkspace } from "./delete";
+import { deleteCommand, deleteWorkspaceWith } from "./delete";
 import type * as LoggerModule from "#/cli/ui/logger";
 
 const logger = await vi.hoisted(async () => {
@@ -147,9 +147,9 @@ describe("workspace delete command", () => {
   });
 
   test("returns the deleted workspace from the programmatic API", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
 
-    const result = await deleteWorkspace({ workspaceId });
+    const result = await deleteWorkspaceWith(deps, { workspaceId });
 
     expect(result).toEqual({ changed: true, workspaceId });
     expect(client.deleteWorkspace).toHaveBeenCalledWith({ workspaceId });

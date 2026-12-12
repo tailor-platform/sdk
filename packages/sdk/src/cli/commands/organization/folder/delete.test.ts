@@ -10,7 +10,7 @@ import {
 } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
-import { deleteCommand, deleteFolder } from "./delete";
+import { deleteCommand, deleteFolderWith } from "./delete";
 import type { OperatorClient } from "#/cli/platform/client";
 import type * as LoggerModule from "#/cli/ui/logger";
 
@@ -151,7 +151,10 @@ describe("organization folder delete", () => {
   test("returns the deleted folder from the programmatic API", async () => {
     const client = mockClient();
 
-    const result = await deleteFolder({ organizationId: ORGANIZATION_ID, folderId: FOLDER_ID });
+    const result = await deleteFolderWith(fakeCliDeps({ client }), {
+      organizationId: ORGANIZATION_ID,
+      folderId: FOLDER_ID,
+    });
 
     expect(result).toEqual({ changed: true, organizationId: ORGANIZATION_ID, folderId: FOLDER_ID });
     expect(client.deleteOrganizationFolder).toHaveBeenCalledWith({

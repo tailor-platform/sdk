@@ -29,7 +29,7 @@ import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platfo
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { prompt } from "#/cli/ui/prompt";
-import { remove, removeCommand } from "./remove";
+import { removeCommand, removeWith } from "./remove";
 import type * as ConfigLoader from "#/cli/config/config-loader";
 import type { PlanResults } from "#/cli/deploy/apply-phases";
 import type * as LoggerModule from "#/cli/ui/logger";
@@ -220,11 +220,11 @@ describe("remove command", () => {
   });
 
   test("deletes nothing when the confirmation is declined", async () => {
-    mockClient();
+    const client = mockClient();
     mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
     using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
 
-    const result = await runCommand(removeCommand, []);
+    const result = await runCommand(removeCommand, [], { deps: fakeCliDeps({ client }) });
 
     expect(confirm).toHaveBeenCalledExactlyOnceWith({
       message: "Are you sure you want to remove all resources?",
@@ -440,7 +440,7 @@ describe("remove command", () => {
   });
 
   test("lists workflow job functions under their own heading, and returns the removed resources in listing order", async () => {
-    mockClient();
+    const client = mockClient();
     mocks.plans.workflow.jobFunctionDeletes.push({
       workspaceId: testWorkspaceId,
       jobFunctionName: "process-order",
@@ -451,7 +451,7 @@ describe("remove command", () => {
     });
     mocks.plans.functionRegistry.changeSet.deletes.push({ ...PLANNED_ITEM, name: "order-script" });
 
-    const result = await remove();
+    const result = await removeWith(fakeCliDeps({ client }));
 
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining("Workflow job functions:\n  - process-order"),
@@ -527,7 +527,7 @@ describe("remove command", () => {
   });
 
   test("returns a removal that left same-name resources behind as changed but incomplete", async () => {
-    mockClient({
+    const client = mockClient({
       listWorkflowJobFunctionExecutionPolicies: {
         policies: [{ name: "premium" }],
         nextPageToken: "",
@@ -537,11 +537,11 @@ describe("remove command", () => {
     });
     mocks.plans.executor.resourceOwners.add("my-app");
 
-    const result = await remove();
+    const result = await removeWith(fakeCliDeps({ client }));
 
     expect(result).toEqual({
       changed: true,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       application: "my-app",
       complete: false,
       removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],

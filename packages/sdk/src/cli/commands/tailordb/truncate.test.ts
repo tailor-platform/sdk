@@ -153,7 +153,7 @@ describe("truncate command", () => {
 
       expect(result).toEqual({
         changed: true,
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaces: ["tailordb", "anotherdb"],
         tables: [],
       });

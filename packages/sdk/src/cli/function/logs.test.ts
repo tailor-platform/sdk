@@ -886,9 +886,9 @@ describe("logs command detail output", () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
-    mockClient([functionExecution({ status: FunctionExecution_Status.SUCCESS })]);
+    const { deps } = mockClient([functionExecution({ status: FunctionExecution_Status.SUCCESS })]);
 
-    const result = await runCommand(logsCommand, ["exec-1", ...options]);
+    const result = await runCommand(logsCommand, ["exec-1", ...options], { deps });
 
     expect(result.success).toBe(true);
   });
@@ -896,14 +896,13 @@ describe("logs command detail output", () => {
   test("--follow refuses a --timeout a timer cannot count, before reading the execution", async () => {
     using _stdout = captureStdout();
     using _stderr = captureStderr();
-    const getFunctionExecution = mockClient([]);
+    const { getFunctionExecution, deps } = mockClient([]);
 
-    const result = await runCommand(logsCommand, [
-      "exec-1",
-      "--follow",
-      "--timeout",
-      "2147483648ms",
-    ]);
+    const result = await runCommand(
+      logsCommand,
+      ["exec-1", "--follow", "--timeout", "2147483648ms"],
+      { deps },
+    );
 
     expect(result.error).toMatchObject({
       code: "FUNCTION_LOGS_OPTIONS_INVALID",
