@@ -190,7 +190,7 @@ snapshots:
 			"brace-expansion@>=5.0.5 <5.0.8": "5.1.2",
 			"esbuild@>=0.17.0 <0.28.1": "0.28.2",
 			"glob@>=9.0.0 <=14.0.1": "14.0.7",
-			"minimatch@<11.0.1": "11.0.10",
+			"minimatch@<11.0.1": "11.0.12",
 			"tar@<8.0.0": "8.1.5",
 		},
 		"packageExtensionsChecksum": "sha256-366VrvjFdE9dy97BTVh0uNx88UlDPie1VVU5Ft1WOd4=",
