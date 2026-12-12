@@ -32,7 +32,9 @@ async function mockFetch() {
     if (action === "network-error") throw new Error("connection failed");
     if (action === "slow") await sleep(2000, undefined, { signal: options.signal });
     if (action === "mismatch") return Response.json({ name, version: "0.0.0" });
-    return action === "visible" ? Response.json({ name, version }) : new Response(null, { status: 404 });
+    return action === "visible"
+      ? Response.json({ name, version })
+      : new Response(null, { status: 404 });
   };
 }
 
@@ -44,8 +46,13 @@ function run(t, specs, responses, timeout = "0.5") {
   const result = spawnSync(
     process.execPath,
     [
-      "--import", "data:text/javascript," + encodeURIComponent(mock), script,
-      "--timeout", timeout, "--interval", "0.01",
+      "--import",
+      "data:text/javascript," + encodeURIComponent(mock),
+      script,
+      "--timeout",
+      timeout,
+      "--interval",
+      "0.01",
     ],
     {
       encoding: "utf8",
@@ -60,7 +67,10 @@ function run(t, specs, responses, timeout = "0.5") {
   );
   let calls = [];
   try {
-    calls = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    calls = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
@@ -74,8 +84,15 @@ test("checks exact versions and stops probing each one once visible", (t) => {
   });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), []);
-  assert.deepEqual(result.calls.map((call) => call.spec), [first, second, first]);
-  assert.ok(result.calls.every((call) => call.origin === "https://registry.npmjs.org" && call.method === "GET"));
+  assert.deepEqual(
+    result.calls.map((call) => call.spec),
+    [first, second, first],
+  );
+  assert.ok(
+    result.calls.every(
+      (call) => call.origin === "https://registry.npmjs.org" && call.method === "GET",
+    ),
+  );
   assert.equal(result.calls[0].pathname, "/%40tailor-platform%2Fsdk/2.56.0");
 });
 
