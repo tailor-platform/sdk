@@ -5,6 +5,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -26,10 +27,10 @@ export type RemoveUserResult = {
   email: string;
 };
 
-async function loadOptions(options: RemoveUserOptions) {
+async function loadOptions(deps: CliDeps, options: RemoveUserOptions) {
   const validated = parseOptions(removeUserOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -47,7 +48,20 @@ async function loadOptions(options: RemoveUserOptions) {
  * @returns The workspace and user removed
  */
 export async function removeUser(options: RemoveUserOptions): Promise<RemoveUserResult> {
-  const { client, workspaceId, email } = await loadOptions(options);
+  return removeUserWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link removeUser} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - User remove options
+ * @returns The workspace and user removed
+ */
+async function removeUserWith(
+  deps: CliDeps,
+  options: RemoveUserOptions,
+): Promise<RemoveUserResult> {
+  const { client, workspaceId, email } = await loadOptions(deps, options);
 
   await client.removeWorkspacePlatformUser({
     workspaceId,
@@ -83,7 +97,7 @@ export const removeCommand = defineAppCommand({
       }
     }
 
-    const result = await removeUser({
+    const result = await removeUserWith(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       email: args.email,

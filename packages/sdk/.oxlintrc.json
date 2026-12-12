@@ -458,6 +458,14 @@
                 "name": "open",
                 "message": "Use openBrowser from '@tailor-platform/shared/open-browser', which also warns when the launcher exits with an error."
               }
+            ],
+            "patterns": [
+              {
+                "group": ["**/platform/client"],
+                "importNames": ["initOperatorClient"],
+                "allowTypeImports": true,
+                "message": "Take Platform access from the command's deps (cliDeps(args) from '#/cli/platform/deps') so tests can pass fakes."
+              }
             ]
           }
         ],
@@ -537,6 +545,13 @@
       "files": ["**/*.test.ts", "**/test-helpers/**/*.ts"],
       "rules": {
         "local/typed-operator-client-mock": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/test-helpers/**/*.ts", "vitest.setup.ts"],
+      "excludeFiles": ["src/cli/platform/**"],
+      "rules": {
+        "local/no-platform-module-mock": "error"
       }
     },
     {

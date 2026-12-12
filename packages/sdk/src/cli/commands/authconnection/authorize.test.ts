@@ -4,42 +4,30 @@ import * as net from "node:net";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { logger } from "#/cli/ui/logger";
 import { authorizeAuthConnectionCommand } from "./authorize";
-import type * as ClientModule from "#/cli/platform/client";
 
 const fetchMock = vi.fn();
 const openMock = vi.hoisted(() => vi.fn());
-const clientMocks = vi.hoisted(() => ({
-  initOperatorClient: vi.fn(),
-}));
 
 vi.mock("open", () => ({ default: openMock }));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof ClientModule>();
-  return {
-    ...actual,
-    initOperatorClient: clientMocks.initOperatorClient,
-  };
-});
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("access-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("workspace-id"),
-}));
-
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn().mockResolvedValue(undefined),
-}));
 
 const providerUrl = "https://idp.example.com";
 const discoveryUrl = `${providerUrl}/.well-known/openid-configuration`;
 
+let deps: FakeCliDeps;
+
 aroundEach(async (runTest) => {
   vi.stubGlobal("fetch", fetchMock);
+  platformLoginForTest({
+    workspaceId: testWorkspaceId,
+    profiles: { dev: { workspaceId: testWorkspaceId }, dev$1: { workspaceId: testWorkspaceId } },
+  });
+  deps = fakeCliDeps();
   mockOAuth2Connection("");
 
   try {
@@ -86,7 +74,7 @@ function mockOAuth2Connection(authUrl = "https://idp.example.com/authorize") {
     },
     exchangeAuthConnectionAuthorizationCode: {},
   });
-  clientMocks.initOperatorClient.mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client;
 }
 
@@ -95,7 +83,9 @@ describe("authconnection authorize", () => {
     const fetchError = new TypeError("fetch failed");
     fetchMock.mockRejectedValue(fetchError);
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -131,7 +121,9 @@ describe("authconnection authorize", () => {
       });
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(registerSecretSpy).toHaveBeenCalledWith("test-authorization-code");
@@ -142,14 +134,14 @@ describe("authconnection authorize", () => {
     expect(exchangeOrder).toBeDefined();
     expect(registerOrder).toBeLessThan(exchangeOrder as number);
     expect(client.exchangeAuthConnectionAuthorizationCode).toHaveBeenCalledWith({
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       connectionName: "my-connection",
       authorizationCode: "test-authorization-code",
       redirectUri: "http://localhost:8080/callback",
     });
     expect(JSON.parse(stdout.output)).toEqual({
       changed: true,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       name: "my-connection",
     });
   });
@@ -163,7 +155,9 @@ describe("authconnection authorize", () => {
       await pending;
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
     const response = await pending;
 
     expect(result.success).toBe(true);
@@ -183,7 +177,9 @@ describe("authconnection authorize", () => {
       return Object.assign(new EventEmitter(), { exitCode: 1 });
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
     const response = await pending;
 
     expect(result.success).toBe(false);
@@ -209,7 +205,9 @@ describe("authconnection authorize", () => {
       await pending;
     });
 
-    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"]);
+    const result = await runCommand(authorizeAuthConnectionCommand, ["--name", "my-connection"], {
+      deps,
+    });
     const response = await pending;
 
     expect(result.success).toBe(false);
@@ -231,21 +229,25 @@ describe("authconnection authorize", () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
 
     try {
-      const result = await runCommand(authorizeAuthConnectionCommand, [
-        "--name",
-        "my-connection",
-        "--port",
-        String(port),
-        "--profile",
-        "dev",
-        "--workspace-id",
-        "workspace-id",
-      ]);
+      const result = await runCommand(
+        authorizeAuthConnectionCommand,
+        [
+          "--name",
+          "my-connection",
+          "--port",
+          String(port),
+          "--profile",
+          "dev",
+          "--workspace-id",
+          testWorkspaceId,
+        ],
+        { deps },
+      );
 
       expect(result.success).toBe(false);
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining(
-          "tailor authconnection open --workspace-id=workspace-id --profile=dev",
+          `tailor authconnection open --workspace-id=${testWorkspaceId} --profile=dev`,
         ),
       );
     } finally {
@@ -268,21 +270,25 @@ describe("authconnection authorize", () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
 
     try {
-      const result = await runCommand(authorizeAuthConnectionCommand, [
-        "--name",
-        "my-connection",
-        "--port",
-        String(port),
-        "--profile",
-        "dev$1",
-        "--workspace-id",
-        "workspace-id",
-      ]);
+      const result = await runCommand(
+        authorizeAuthConnectionCommand,
+        [
+          "--name",
+          "my-connection",
+          "--port",
+          String(port),
+          "--profile",
+          "dev$1",
+          "--workspace-id",
+          testWorkspaceId,
+        ],
+        { deps },
+      );
 
       expect(result.success).toBe(false);
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining(
-          `instead:\n  \`tailor authconnection open --workspace-id=workspace-id '--profile=dev$1'\` in PowerShell or \`tailor authconnection open --workspace-id=workspace-id "--profile=dev$1"\` in cmd.exe`,
+          `instead:\n  \`tailor authconnection open --workspace-id=${testWorkspaceId} '--profile=dev$1'\` in PowerShell or \`tailor authconnection open --workspace-id=${testWorkspaceId} "--profile=dev$1"\` in cmd.exe`,
         ),
       );
     } finally {

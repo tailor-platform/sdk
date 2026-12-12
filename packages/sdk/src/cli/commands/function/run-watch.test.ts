@@ -28,7 +28,7 @@ describe("runFunctionWatch", () => {
 
     expect([
       watch,
-      vi.mocked(resolveFunctionRunTarget).mock.calls[0]![0],
+      vi.mocked(resolveFunctionRunTarget).mock.calls[0]![1],
       vi.mocked(startFunctionRunWatch).mock.calls[0]![0],
     ]).toEqual([
       handle,

@@ -2,16 +2,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
-import { rotateIdPClientSecret, rotateSecretCommand } from "./rotate-secret";
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
+import { rotateIdPClientSecretWith, rotateSecretCommand } from "./rotate-secret";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -19,10 +16,6 @@ vi.mock("#/cli/config/config-loader", () => ({
 
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: { text: vi.fn() },
-}));
-
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
 }));
 
 function builtinIdPConfig(namespaceName: string, name: string, clientId = "client-id") {
@@ -43,6 +36,8 @@ function builtinIdPConfig(namespaceName: string, name: string, clientId = "clien
   };
 }
 
+let deps: FakeCliDeps;
+
 function mockContextClient() {
   const client = mockOperatorClient({
     listAuthServices: { authServices: [{ namespace: { name: "app-auth" } }], nextPageToken: "" },
@@ -62,7 +57,8 @@ function mockContextClient() {
     createSecretManagerSecret: {},
     getIdPClient: { client: { name: "web", clientId: "client-id", clientSecret: "new-secret" } },
   });
-  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  deps = fakeCliDeps({ client });
   return client;
 }
 
@@ -72,17 +68,17 @@ describe("idpclient rotate-secret command", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(loadConfigFile).not.toHaveBeenCalled();
     expect(client.rotateIdPClientSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       namespaceName: "idp",
       name: "web",
     });
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "idp-idp-web",
       secretmanagerSecretName: "client-secret-idp-web",
       secretmanagerSecretValue: "new-secret",
@@ -102,7 +98,7 @@ describe("idpclient rotate-secret command", () => {
       new ConnectError("not found", Code.NotFound),
     );
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.createSecretManagerSecret).toHaveBeenCalledWith(
@@ -118,7 +114,7 @@ describe("idpclient rotate-secret command", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.updateSecretManagerSecret).toHaveBeenLastCalledWith(
@@ -134,7 +130,7 @@ describe("idpclient rotate-secret command", () => {
       client: { clientId: "client-id", clientSecret: `changed-${n++}` },
     }));
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_UPDATE_FAILED" });
@@ -147,7 +143,7 @@ describe("idpclient rotate-secret command", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
@@ -165,7 +161,7 @@ describe("idpclient rotate-secret command", () => {
     );
 
     await expect(
-      rotateIdPClientSecret({ name: `${namespaceName}/${name}` }),
+      rotateIdPClientSecretWith(deps, { name: `${namespaceName}/${name}` }),
     ).resolves.toMatchObject({ vault: "no-vault" });
     expect(client.getSecretManagerVault).not.toHaveBeenCalled();
   });
@@ -177,7 +173,7 @@ describe("idpclient rotate-secret command", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -193,12 +189,11 @@ describe("idpclient rotate-secret command", () => {
     const client = mockContextClient();
     client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
 
-    const result = await runCommand(rotateSecretCommand, [
-      "idp/web",
-      "--vault-name",
-      "idp-idp-web",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      rotateSecretCommand,
+      ["idp/web", "--vault-name", "idp-idp-web", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith(
@@ -209,12 +204,11 @@ describe("idpclient rotate-secret command", () => {
   test("refuses a --vault-name other than the vault tailor deploy creates for the client", async () => {
     const client = mockContextClient();
 
-    const result = await runCommand(rotateSecretCommand, [
-      "idp/web",
-      "--vault-name",
-      "api-keys",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      rotateSecretCommand,
+      ["idp/web", "--vault-name", "api-keys", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NAME_MISMATCH" });
@@ -226,7 +220,7 @@ describe("idpclient rotate-secret command", () => {
     client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
     client.getSecretManagerVault.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    await expect(rotateIdPClientSecret({ name: "idp/web" })).resolves.toMatchObject({
+    await expect(rotateIdPClientSecretWith(deps, { name: "idp/web" })).resolves.toMatchObject({
       vault: "no-vault",
     });
     expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
@@ -240,7 +234,7 @@ describe("idpclient rotate-secret command", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(client.updateSecretManagerSecret).toHaveBeenCalledTimes(1);
@@ -259,7 +253,7 @@ describe("idpclient rotate-secret command", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "new-secret" });
@@ -283,7 +277,7 @@ describe("idpclient rotate-secret command", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "newer-secret" });
@@ -299,7 +293,7 @@ describe("idpclient rotate-secret command", () => {
       plugins: [],
     } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
 
-    const result = await runCommand(rotateSecretCommand, ["web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["web", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.rotateIdPClientSecret).toHaveBeenCalledWith(
@@ -316,7 +310,7 @@ describe("idpclient rotate-secret command", () => {
       throw new ConnectError("not found", Code.NotFound);
     });
 
-    const result = await runCommand(rotateSecretCommand, ["aaa-bbb/ccc", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["aaa-bbb/ccc", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -329,7 +323,7 @@ describe("idpclient rotate-secret command", () => {
   test("looks up only the other splits the Platform accepts as names", async () => {
     const client = mockContextClient();
 
-    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["my-idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.getIdPClient).not.toHaveBeenCalledWith(
@@ -341,7 +335,7 @@ describe("idpclient rotate-secret command", () => {
     const client = mockContextClient();
     vi.mocked(prompt.text).mockResolvedValue("other");
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_SECRET_ROTATION_CANCELLED" });
@@ -354,7 +348,7 @@ describe("idpclient rotate-secret command", () => {
       new ConnectError("deadline exceeded", Code.DeadlineExceeded),
     );
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -369,7 +363,7 @@ describe("idpclient rotate-secret command", () => {
       new ConnectError("denied", Code.PermissionDenied),
     );
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(ConnectError);
@@ -379,7 +373,7 @@ describe("idpclient rotate-secret command", () => {
     const client = mockContextClient();
     client.rotateIdPClientSecret.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"]);
+    const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_NOT_FOUND" });
@@ -391,7 +385,7 @@ describe("rotateIdPClientSecret", () => {
   test("returns the rotated client without asking for confirmation", async () => {
     mockContextClient();
 
-    await expect(rotateIdPClientSecret({ name: "idp/web" })).resolves.toEqual({
+    await expect(rotateIdPClientSecretWith(deps, { name: "idp/web" })).resolves.toEqual({
       idpNamespace: "idp",
       name: "web",
       clientId: "client-id",
@@ -408,7 +402,7 @@ describe("rotateIdPClientSecret", () => {
     );
     using stdout = captureStdout();
 
-    await expect(rotateIdPClientSecret({ name: "idp/web" })).rejects.toMatchObject({
+    await expect(rotateIdPClientSecretWith(deps, { name: "idp/web" })).rejects.toMatchObject({
       code: "IDP_CLIENT_VAULT_UPDATE_FAILED",
     });
     expect(stdout.output).toBe("");

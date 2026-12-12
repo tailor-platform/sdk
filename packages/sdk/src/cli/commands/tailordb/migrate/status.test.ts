@@ -6,8 +6,6 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   writeDiff,
@@ -15,8 +13,11 @@ import {
   writeRebaselineMarker,
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { statusCommand } from "./status";
 import { migrationDbConfig } from "./test-helpers/migration-config";
 
@@ -30,25 +31,16 @@ vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-const workspaceArg = "--workspace-id=12345678-1234-4abc-8def-123456789012";
+const workspaceId = "12345678-1234-4abc-8def-123456789012";
+const workspaceArg = `--workspace-id=${workspaceId}`;
 
 describe("tailordb migration status --json", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
     using tmp = tempDir("tailordb-migration-status-json-test-");
     const tmpDir = tmp.dir;
     state.migrationsDir = path.join(tmpDir, "migrations");
-    vi.mocked(loadAccessToken).mockReset().mockResolvedValue("mock-token");
-    vi.mocked(initOperatorClient).mockReset();
     writeInitialSchema(state.migrationsDir, {});
     writeDiff(state.migrationsDir, 1, [], { description: "Add users" });
     writeDiff(state.migrationsDir, 2, [], { description: "Add orders" });
@@ -74,7 +66,8 @@ describe("tailordb migration status --json", () => {
         },
       },
     });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
 
     await runTest();
 
@@ -86,7 +79,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(stdout.output).not.toBe("");
     expect(JSON.parse(stdout.output)).toEqual([
@@ -116,7 +109,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject([
       {
@@ -167,7 +160,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject([
       {
@@ -204,7 +197,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     const [row] = JSON.parse(stdout.output) as Record<string, unknown>[];
     expect(row).toMatchObject({
@@ -224,7 +217,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject([
       {
@@ -268,7 +261,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     const [row] = JSON.parse(stdout.output) as Record<string, unknown>[];
     expect(row).not.toHaveProperty("maintenanceModeRelease");
@@ -284,7 +277,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     const [row] = JSON.parse(stdout.output) as Record<string, unknown>[];
     expect(row).toMatchObject({
@@ -337,7 +330,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     const [status] = JSON.parse(stdout.output) as {
       inProgressMigrationActions: { action: string }[];
@@ -355,7 +348,9 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, ["--config", "apps/tailor.config.ts", "--profile", "staging"]);
+    await runCommand(statusCommand, ["--config", "apps/tailor.config.ts", "--profile", "staging"], {
+      deps,
+    });
 
     const [row] = JSON.parse(stdout.output) as {
       inProgressMigrationActions: { args: string[] }[];
@@ -376,7 +371,7 @@ describe("tailordb migration status --json", () => {
     });
     using stderr = captureStderr();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(stderr.output).toContain("In progress: 0002");
     expect(stderr.output).toContain(
@@ -398,7 +393,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     const [row] = JSON.parse(stdout.output) as Record<string, unknown>[];
     expect(row).toMatchObject({ status: "ok", currentMigration: 2 });
@@ -414,7 +409,7 @@ describe("tailordb migration status --json", () => {
     });
     using stderr = captureStderr();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(stderr.output).toContain("In progress: 0002");
     expect(stderr.output).toContain(`Resume: \`tailor deploy ${workspaceArg}\``);
@@ -436,7 +431,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -450,7 +445,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(JSON.parse(stdout.output)).toMatchObject([
       {
@@ -468,7 +463,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Migration status check failed for 1 namespace: tailordb/);
@@ -485,7 +480,7 @@ describe("tailordb migration status --json", () => {
     client.getMetadata.mockRejectedValue(new ConnectError("no route", Code.Unavailable));
     using stderr = captureStderr();
 
-    await runCommand(statusCommand, []);
+    await runCommand(statusCommand, [], { deps });
 
     expect(stripVTControlCharacters(stderr.output)).toMatch(
       /Migration status error: \[unavailable\] no route\n {4}Check network connectivity/,
@@ -501,7 +496,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -520,12 +515,12 @@ describe("tailordb migration status --json", () => {
       path.join(state.migrationsDir, "0002", "diff.json"),
       JSON.stringify({ version: MAX_SUPPORTED_MIGRATION_FILE_VERSION + 1 }),
     );
-    vi.mocked(loadAccessToken).mockRejectedValueOnce(new Error("authentication unavailable"));
+    tempPlatformConfigDirForTest();
     using stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -537,8 +532,7 @@ describe("tailordb migration status --json", () => {
         ),
       },
     ]);
-    expect(loadAccessToken).not.toHaveBeenCalled();
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("reports a migration directory that has migrate.ts but no diff.json", async () => {
@@ -548,7 +542,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -577,7 +571,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -602,7 +596,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -622,12 +616,11 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, [
-      "--config",
-      "custom.config.ts",
-      "--profile",
-      "staging",
-    ]);
+    const result = await runCommand(
+      statusCommand,
+      ["--config", "custom.config.ts", "--profile", "staging"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -658,7 +651,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [{ error }] = JSON.parse(stdout.output);
@@ -707,7 +700,7 @@ describe("tailordb migration status --json", () => {
       using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
       using _json = jsonMode();
 
-      const result = await runCommand(statusCommand, []);
+      const result = await runCommand(statusCommand, [], { deps });
 
       expect(result.success).toBe(true);
       expect(JSON.parse(stdout.output)).toEqual([
@@ -756,7 +749,7 @@ describe("tailordb migration status --json", () => {
       client.getMetadata.mockResolvedValue({ metadata: { labels } });
       using stderr = captureStderr();
 
-      const result = await runCommand(statusCommand, []);
+      const result = await runCommand(statusCommand, [], { deps });
 
       expect(result.success).toBe(true);
       expect(stderr.output).toContain("Current migration: 0005");
@@ -806,7 +799,7 @@ describe("tailordb migration status --json", () => {
       using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
       using _json = jsonMode();
 
-      const result = await runCommand(statusCommand, []);
+      const result = await runCommand(statusCommand, [], { deps });
 
       expect(result.success).toBe(false);
       expect(JSON.parse(stdout.output)).toEqual([
@@ -833,7 +826,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [row] = JSON.parse(stdout.output) as Record<string, unknown>[];
@@ -854,7 +847,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [{ error }] = JSON.parse(stdout.output);
@@ -871,7 +864,7 @@ describe("tailordb migration status --json", () => {
     });
     using stderr = captureStderr();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
@@ -891,7 +884,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -910,7 +903,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toMatchObject([
@@ -939,7 +932,7 @@ describe("tailordb migration status --json", () => {
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using _json = jsonMode();
 
-    const result = await runCommand(statusCommand, []);
+    const result = await runCommand(statusCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(

@@ -1,25 +1,27 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
 import { writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  platformLoginForTest,
+  testAccessToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { decodeExpiresAt, encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { clearCommand } from "./clear";
 import { setCommand } from "./set";
 
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
 const workspaceId = "12345678-1234-4abc-8def-123456789012";
 const workspaceTrn = `trn:v1:workspace:${workspaceId}`;
+
+let deps: FakeCliDeps;
 
 function seedConfig() {
   writePlatformConfig({
@@ -43,7 +45,7 @@ function stubClient(labels: Record<string, string> = {}) {
     getMetadata: { metadata: { labels } },
     setMetadata: {},
   });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client;
 }
 
@@ -55,6 +57,7 @@ aroundEach(async (runTest) => {
 describe("workspace ttl", () => {
   aroundEach(async (runTest) => {
     vi.clearAllMocks();
+    deps = fakeCliDeps();
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "mock-token");
@@ -69,7 +72,9 @@ describe("workspace ttl", () => {
       using _logger = silenceLogger("success");
       const before = Date.now();
 
-      const result = await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "24h"]);
+      const result = await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "24h"], {
+        deps,
+      });
 
       expect(result.success).toBe(true);
       const written = client.setMetadata.mock.calls[0]?.[0];
@@ -85,7 +90,7 @@ describe("workspace ttl", () => {
       const client = stubClient({ "sdk-name": "keep-me", [expiresAtLabelKey]: "s-1" });
       using _logger = silenceLogger("success");
 
-      await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"]);
+      await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"], { deps });
 
       const written = client.setMetadata.mock.calls[0]?.[0];
       expect(written?.labels?.["sdk-name"]).toBe("keep-me");
@@ -96,7 +101,9 @@ describe("workspace ttl", () => {
       const client = stubClient({ [expiresAtLabelKey]: "not-an-expiry" });
       using _logger = silenceLogger("success");
 
-      const result = await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"]);
+      const result = await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"], {
+        deps,
+      });
 
       expect(result.success).toBe(true);
       const written = client.setMetadata.mock.calls[0]?.[0];
@@ -111,7 +118,7 @@ describe("workspace ttl", () => {
         using _logger = silenceLogger("success");
         using stdout = captureStdout();
 
-        await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"]);
+        await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"], { deps });
 
         const written = client.setMetadata.mock.calls[0]?.[0];
         expect(decodeExpiresAt(written?.labels?.[expiresAtLabelKey])?.toISOString()).toBe(
@@ -134,7 +141,7 @@ describe("workspace ttl", () => {
         using _logger = silenceLogger("out");
         using successSpy = vi.spyOn(logger, "success").mockImplementation(() => {});
 
-        await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"]);
+        await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"], { deps });
 
         expect(successSpy).toHaveBeenCalledWith(
           "Workspace becomes prunable at 2026-10-04T01:00:00.000Z.",
@@ -155,7 +162,7 @@ describe("workspace ttl", () => {
         using _logger = silenceLogger("success");
         using stdout = captureStdout();
 
-        await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"]);
+        await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", "1h"], { deps });
 
         expect(client.setMetadata).not.toHaveBeenCalled();
         expect(JSON.parse(stdout.output)).toEqual({
@@ -175,7 +182,9 @@ describe("workspace ttl", () => {
       const client = stubClient();
       using _logger = silenceLogger("success", "error");
 
-      const result = await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", ttl]);
+      const result = await runCommand(setCommand, ["--workspace-id", workspaceId, "--ttl", ttl], {
+        deps,
+      });
 
       expect(result.success).toBe(false);
       expect(String(result.error)).toContain(message);
@@ -188,11 +197,11 @@ describe("workspace ttl", () => {
       const client = stubClient({ "sdk-name": "keep-me", [expiresAtLabelKey]: "s-1" });
       using _logger = silenceLogger("success");
 
-      const result = await runCommand(clearCommand, ["--workspace-id", workspaceId]);
+      const result = await runCommand(clearCommand, ["--workspace-id", workspaceId], { deps });
 
       expect(result.success).toBe(true);
       const written = client.setMetadata.mock.calls[0]?.[0];
-      expect(written).toBeDefined();
+      expect(written?.trn).toBe(workspaceTrn);
       expect(expiresAtLabelKey in (written?.labels ?? {})).toBe(false);
       expect(written?.labels?.["sdk-name"]).toBe("keep-me");
     });
@@ -206,7 +215,7 @@ describe("workspace ttl", () => {
       using _logger = silenceLogger("success");
       using stdout = captureStdout();
 
-      await runCommand(clearCommand, ["--workspace-id", workspaceId]);
+      await runCommand(clearCommand, ["--workspace-id", workspaceId], { deps });
 
       expect(JSON.parse(stdout.output)).toEqual({ changed, workspaceId, expiresAt: null });
     });
@@ -215,10 +224,23 @@ describe("workspace ttl", () => {
       const client = stubClient({ "sdk-name": "keep-me" });
       using _logger = silenceLogger("success");
 
-      const result = await runCommand(clearCommand, ["--workspace-id", workspaceId]);
+      const result = await runCommand(clearCommand, ["--workspace-id", workspaceId], { deps });
 
       expect(result.success).toBe(true);
       expect(client.setMetadata).not.toHaveBeenCalled();
     });
   });
+});
+
+test("workspace ttl set targets the workspace the environment names, with the stored login", async () => {
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const client = mockOperatorClient({ getMetadata: { metadata: { labels: {} } }, setMetadata: {} });
+  const loginDeps = fakeCliDeps({ client });
+  using _logger = silenceLogger("success");
+
+  const result = await runCommand(setCommand, ["--ttl", "1h"], { deps: loginDeps });
+
+  expect(result.success).toBe(true);
+  expect(loginDeps.initOperatorClient.mock.calls[0]?.[0]).toBe(testAccessToken);
+  expect(client.setMetadata.mock.calls[0]?.[0]?.trn).toBe(`trn:v1:workspace:${testWorkspaceId}`);
 });

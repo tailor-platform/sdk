@@ -23,6 +23,7 @@ import {
   isGeneratedScriptDbTypes,
   loadScriptSchemaSnapshot,
 } from "#/cli/function/script-scaffold";
+import { cliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
 import {
@@ -173,7 +174,7 @@ Pass \`--remote\` to generate the script-scoped files from the deployed schema i
     } else {
       let snapshot: NormalizedSchemaSnapshot;
       if (args.remote) {
-        const { client, workspaceId } = await loadOperatorWorkspaceContext({
+        const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
           profile: args.profile,
           workspaceId: args["workspace-id"],
         });

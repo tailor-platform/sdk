@@ -6,8 +6,9 @@ import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, errorSummary, indentContinuation } from "#/cli/errors/errors";
 import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
-import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { formatTimestamp } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
@@ -413,9 +414,10 @@ export const pruneCommand = defineAppCommand({
         `No location was specified. Every workspace visible to this login is a candidate for the name and age filters. ${UNSCOPED_SWEEP_SUGGESTION}`,
       );
     }
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken({ profile: args.profile });
     const platformConfig = await loadPlatformClientConfig({ profile: args.profile });
-    const client = await initOperatorClient(accessToken, platformConfig);
+    const client = await deps.initOperatorClient(accessToken, platformConfig);
 
     const now = new Date();
     const selection = selectPruneCandidates(await fetchAllWorkspaces(client), criteria, now);

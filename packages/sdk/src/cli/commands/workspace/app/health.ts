@@ -3,6 +3,7 @@ import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { appHealthInfo, type AppHealthInfo } from "./transform";
@@ -16,10 +17,10 @@ const healthOptionsSchema = z.object({
 
 export type HealthOptions = z.input<typeof healthOptionsSchema>;
 
-async function loadOptions(options: HealthOptions) {
+async function loadOptions(deps: CliDeps, options: HealthOptions) {
   const validated = parseOptions(healthOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -37,7 +38,11 @@ async function loadOptions(options: HealthOptions) {
  * @returns Application health information
  */
 export async function getAppHealth(options: HealthOptions): Promise<AppHealthInfo> {
-  const { client, workspaceId, name } = await loadOptions(options);
+  return await getAppHealthWith(defaultCliDeps, options);
+}
+
+async function getAppHealthWith(deps: CliDeps, options: HealthOptions): Promise<AppHealthInfo> {
+  const { client, workspaceId, name } = await loadOptions(deps, options);
 
   const response = await client.getApplicationSchemaHealth({
     workspaceId,
@@ -58,7 +63,7 @@ export const healthCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const health = await getAppHealth({
+    const health = await getAppHealthWith(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       name: args.name,

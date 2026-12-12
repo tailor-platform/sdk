@@ -4,6 +4,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -27,10 +28,10 @@ export type UpdateUserResult = {
   role: UpdateUserOptions["role"];
 };
 
-async function loadOptions(options: UpdateUserOptions) {
+async function loadOptions(deps: CliDeps, options: UpdateUserOptions) {
   const validated = parseOptions(updateUserOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -49,7 +50,20 @@ async function loadOptions(options: UpdateUserOptions) {
  * @returns The workspace, user, and role set
  */
 export async function updateUser(options: UpdateUserOptions): Promise<UpdateUserResult> {
-  const { client, workspaceId, email, role } = await loadOptions(options);
+  return updateUserWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link updateUser} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - User update options
+ * @returns The workspace, user, and role set
+ */
+async function updateUserWith(
+  deps: CliDeps,
+  options: UpdateUserOptions,
+): Promise<UpdateUserResult> {
+  const { client, workspaceId, email, role } = await loadOptions(deps, options);
 
   await client.updateWorkspacePlatformUser({
     workspaceId,
@@ -74,7 +88,7 @@ export const updateCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const result = await updateUser({
+    const result = await updateUserWith(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       email: args.email,

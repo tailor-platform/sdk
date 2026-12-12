@@ -1,4 +1,5 @@
-import { describe, expectTypeOf, test } from "vitest";
+import { runCommand, type Deps } from "@politty/zod";
+import { assertType, describe, expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import { defineAppCommand, definePublicAppCommand } from "./command";
 
@@ -16,6 +17,13 @@ describe("defineAppCommand", () => {
       },
     });
   });
+
+  test("checks the deps a test passes to runCommand", () => {
+    const command = defineAppCommand({ name: "probe", args: z.strictObject({}), run: () => {} });
+
+    // @ts-expect-error Deps without the CLI deps members
+    assertType(runCommand(command, [], { deps: {} }));
+  });
 });
 
 describe("definePublicAppCommand", () => {
@@ -25,6 +33,16 @@ describe("definePublicAppCommand", () => {
       args: ownArgs,
       run: (args) => {
         expectTypeOf(args.json).toEqualTypeOf<boolean>();
+      },
+    });
+  });
+
+  test("leaves args.$deps to the plugin's own deps", () => {
+    definePublicAppCommand({
+      name: "probe",
+      args: z.strictObject({}),
+      run: (args) => {
+        expectTypeOf(args.$deps).toEqualTypeOf<Deps | undefined>();
       },
     });
   });

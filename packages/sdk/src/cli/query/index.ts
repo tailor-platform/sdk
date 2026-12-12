@@ -32,9 +32,10 @@ import {
   locatedMessage,
 } from "#/cli/errors/errors";
 import { executeScript } from "#/cli/function/script-executor";
-import { fetchMachineUserToken, initOperatorClient } from "#/cli/platform/client";
+import { fetchMachineUserToken } from "#/cli/platform/client";
 import { platformConfigDir } from "#/cli/platform/config-dir";
 import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
 import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
 import { logger, styles } from "#/cli/ui/logger";
@@ -102,7 +103,7 @@ const queryOptionsSchema = z
 /** Options for {@link query}. */
 export type QueryOptions = z.input<typeof queryOptionsSchema>;
 export type QueryBaseOptions = z.input<typeof queryBaseOptionsSchema>;
-type Client = Awaited<ReturnType<typeof initOperatorClient>>;
+type Client = Awaited<ReturnType<CliDeps["initOperatorClient"]>>;
 
 type SQLQueryDispatchResult = {
   engine: "sql";
@@ -187,7 +188,7 @@ async function getNamespaceFromSqlQuery(
   });
 }
 
-async function loadOptions(options: QueryBaseOptions) {
+async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
   const validated = parseOptions(queryBaseOptionsSchema, options);
 
   const machineUser = await loadMachineUserName({
@@ -207,7 +208,7 @@ async function loadOptions(options: QueryBaseOptions) {
   const accessToken = await loadAccessToken({
     profile: validated.profile,
   });
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
   const workspaceId = await loadWorkspaceId({
     workspaceId: validated.workspaceId,
     profile: validated.profile,
@@ -387,16 +388,30 @@ function parseExecutionResult(result: string): unknown {
  * @returns Dispatch result
  */
 export async function query(options: QueryOptions): Promise<QueryDispatchResult> {
+  return await queryWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link query} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Query command options
+ * @returns Dispatch result
+ */
+export async function queryWith(
+  deps: CliDeps,
+  options: QueryOptions,
+): Promise<QueryDispatchResult> {
   const validated = parseOptions(queryOptionsSchema, options);
 
-  const executor = await prepareQueryExecutor(validated);
+  const executor = await prepareQueryExecutor(deps, validated);
   return await executor(validated.query);
 }
 
 async function prepareQueryExecutor(
+  deps: CliDeps,
   options: QueryBaseOptions,
 ): Promise<(query: string) => Promise<QueryDispatchResult>> {
-  const loadedOptions = await loadOptions(options);
+  const loadedOptions = await loadOptions(deps, options);
   const { client, workspaceId, config, application, machineUserResource, engine, namespaces } =
     loadedOptions;
   const bundledCode = await bundleQueryScript(engine, path.dirname(config.path));
@@ -523,14 +538,15 @@ type ReplOptions = QueryBaseOptions & {
 
 /**
  * Run the interactive query REPL until the user quits.
+ * @param deps - Platform access
  * @param options - Query target and key binding options
  */
-export async function runRepl(options: ReplOptions): Promise<void> {
+export async function runRepl(deps: CliDeps, options: ReplOptions): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw queryInputRequiredError();
   }
 
-  const execute = await prepareQueryExecutor(options);
+  const execute = await prepareQueryExecutor(deps, options);
   const historyPath = getReplHistoryPath(options.engine, options.profile, options.workspaceId);
   const validate = createReplValidator(options.engine);
   // Lazy-load the editor module so the `@enlumine/*` highlighters are

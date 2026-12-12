@@ -3,6 +3,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -25,12 +26,13 @@ interface ClearedExpiry {
  * Drop a workspace's recorded prune expiry.
  *
  * A workspace recording no expiry is never deleted by `prune --expired`.
+ * @param deps - Platform access
  * @param options - Clear options
  * @returns The workspace, and whether an expiry label was removed
  */
-async function clearWorkspaceTtl(options: ClearTtlOptions): Promise<ClearedExpiry> {
+async function clearWorkspaceTtl(deps: CliDeps, options: ClearTtlOptions): Promise<ClearedExpiry> {
   const validated = parseOptions(clearTtlOptionsSchema, options);
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -50,7 +52,7 @@ export const clearCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { workspaceId, changed } = await clearWorkspaceTtl({
+    const { workspaceId, changed } = await clearWorkspaceTtl(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
     });

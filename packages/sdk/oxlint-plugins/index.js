@@ -156,6 +156,30 @@ function importedPath(context, spec) {
   return resolved.replaceAll("\\", "/").replace(/\.[cm]?[jt]s$/, "");
 }
 
+function importsModule(context, spec, module) {
+  const imported = importedPath(context, spec);
+  return imported !== undefined && (imported === module || imported.endsWith(`/${module}`));
+}
+
+function isViCall(node, names) {
+  const callee = node?.type === "CallExpression" ? node.callee : undefined;
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "vi" &&
+    names.includes(callee.property.name)
+  );
+}
+
+// The string a `vi.mock` target names, given as a literal or as `import("...")`.
+function specifier(node) {
+  const literal = node?.type === "ImportExpression" ? node.source : node;
+  return literal?.type === "Literal" && typeof literal.value === "string"
+    ? literal.value
+    : undefined;
+}
+
 export default {
   meta: { name: "local" },
   rules: {
@@ -520,17 +544,25 @@ export default {
           ) {
             mocked = mocked.callee.object;
           }
-          const viMocked =
-            mocked?.type === "CallExpression" &&
-            mocked.callee.type === "MemberExpression" &&
-            mocked.callee.object.name === "vi" &&
-            mocked.callee.property.name === "mocked";
+          const viMocked = isViCall(mocked, ["mocked"]);
           return { target: viMocked ? mocked.arguments[0] : mocked, viMocked };
         }
         function isMockedClientFactory(callee) {
           if (callee?.type !== "MemberExpression") return false;
           const { target, viMocked } = mockedTarget(callee.object);
-          return viMocked && clientFactories.has(exportedName(target));
+          const injected =
+            target?.type === "MemberExpression" && /^mock[A-Z]/.test(calledMember(callee));
+          return (viMocked || injected) && clientFactories.has(exportedName(target));
+        }
+        function isFakeDepsClient(property) {
+          const call = property.parent?.parent;
+          return (
+            !property.computed &&
+            property.key.name === "client" &&
+            call?.type === "CallExpression" &&
+            call.arguments[0] === property.parent &&
+            exportedName(call.callee) === "fakeCliDeps"
+          );
         }
         function isClientMethod(node) {
           const { target } = mockedTarget(node);
@@ -613,6 +645,9 @@ export default {
           },
           Property(node) {
             if (isMethodMocks(node.parent)) checkResponse(node.value);
+            else if (isFakeDepsClient(node) && isUncheckedCast(node.value)) {
+              context.report({ node: node.value, messageId: "cast" });
+            }
           },
           ArrowFunctionExpression: checkImplementation,
           FunctionExpression: checkImplementation,
@@ -659,16 +694,6 @@ export default {
             current = current.type === "AwaitExpression" ? current.argument : current.expression;
           }
           return current;
-        }
-        function isViCall(node, names) {
-          const callee = node?.type === "CallExpression" ? node.callee : undefined;
-          return (
-            callee?.type === "MemberExpression" &&
-            !callee.computed &&
-            callee.object.type === "Identifier" &&
-            callee.object.name === "vi" &&
-            names.includes(callee.property.name)
-          );
         }
         function isHelperCall(node) {
           return (
@@ -720,26 +745,13 @@ export default {
           const init = unwrap(declarator.init);
           return isViCall(init, ["hoisted"]) && containsHelperCall(init.arguments[0]);
         }
-        function specifier(node) {
-          const literal = node?.type === "ImportExpression" ? node.source : node;
-          return literal?.type === "Literal" && typeof literal.value === "string"
-            ? literal.value
-            : undefined;
-        }
-        function isLoggerModule(spec) {
-          const imported = importedPath(context, spec);
-          return (
-            imported !== undefined &&
-            (imported === loggerModule || imported.endsWith(`/${loggerModule}`))
-          );
-        }
         return {
           CallExpression(node) {
             if (!isViCall(node, ["mock", "doMock"])) return;
             const [target, factory] = node.arguments;
             const spec = specifier(target);
             if (spec === undefined) return;
-            const sdkLogger = isLoggerModule(spec);
+            const sdkLogger = importsModule(context, spec, loggerModule);
             if (!sdkLogger && spec !== pluginLoggerModule) return;
             if (
               factory?.type !== "ArrowFunctionExpression" &&
@@ -754,6 +766,39 @@ export default {
               if (!isHelperLogger(property.value)) {
                 context.report({ node: property, messageId: "handBuilt" });
               }
+            }
+          },
+        };
+      },
+    },
+
+    "no-platform-module-mock": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Reject module mocks of the CLI's Platform access modules in tests, which pass a fake client through CLI deps and seed the login instead.",
+        },
+        messages: {
+          mock: "Pass a fake client with fakeCliDeps and seed the login with platformLoginForTest instead of mocking a Platform access module, as docs/testing.md describes.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const platformModules = [
+          "src/cli/platform/client",
+          "src/cli/platform/context",
+          "src/cli/platform/operator-context",
+          "src/cli/platform/deps",
+          "src/cli/args/readonly-guard",
+        ];
+        return {
+          CallExpression(node) {
+            if (!isViCall(node, ["mock", "doMock"])) return;
+            const spec = specifier(node.arguments[0]);
+            if (spec === undefined) return;
+            if (platformModules.some((module) => importsModule(context, spec, module))) {
+              context.report({ node: node.arguments[0], messageId: "mock" });
             }
           },
         };

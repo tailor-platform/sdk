@@ -10,6 +10,7 @@ import {
 import { defineAppCommand } from "#/cli/args/command";
 import { formatCommandHint } from "#/cli/errors/errors";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger, styles } from "#/cli/ui/logger";
@@ -36,7 +37,14 @@ export interface ListWebhookExecutorsOptions {
 export async function listWebhookExecutors(
   options?: ListWebhookExecutorsOptions,
 ): Promise<WebhookExecutorInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await listWebhookExecutorsWith(defaultCliDeps, options);
+}
+
+async function listWebhookExecutorsWith(
+  deps: CliDeps,
+  options?: ListWebhookExecutorsOptions,
+): Promise<WebhookExecutorInfo[]> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -73,8 +81,9 @@ const listWebhookCommand = defineAppCommand({
   }),
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listWebhookExecutors({
+      listWebhookExecutorsWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         order: args.order,

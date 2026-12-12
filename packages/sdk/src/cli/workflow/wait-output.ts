@@ -1,5 +1,6 @@
+import { type CliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
-import { getWorkflowExecution, printExecutionWithLogs } from "./executions";
+import { getWorkflowExecutionWith, printExecutionWithLogs } from "./executions";
 import { getWorkflowWaitFailure, type WorkflowWaitResult } from "./waiter";
 import type { WorkflowWaitUntil } from "./status";
 
@@ -13,15 +14,17 @@ interface WorkflowWaitOutputOptions {
 
 /**
  * Print a started or resumed execution's wait result, then report a failed wait.
+ * @param deps - Platform access
  * @param result - Result of waiting for the execution
  * @param options - Execution lookup and output options
  */
 export async function printWorkflowWaitResult(
+  deps: CliDeps,
   result: WorkflowWaitResult,
   options: WorkflowWaitOutputOptions,
 ): Promise<void> {
   if (options.logs) {
-    const { execution } = await getWorkflowExecution({
+    const { execution } = await getWorkflowExecutionWith(deps, {
       executionId: options.executionId,
       workspaceId: options.workspaceId,
       profile: options.profile,

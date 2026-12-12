@@ -7,6 +7,7 @@ import { ownedNamespaces } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { type initOperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
 import { logger } from "#/cli/ui/logger";
@@ -82,12 +83,28 @@ async function truncateNamespace(
  * @returns The namespaces and tables truncated
  */
 export async function truncate(options?: TruncateOptions): Promise<TruncateResult> {
-  return $truncate({ ...options, yes: true });
+  return truncateWith(defaultCliDeps, options);
 }
 
-async function $truncate(options: InternalTruncateOptions = {}): Promise<TruncateResult> {
+/**
+ * {@link truncate} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Truncate options (all, namespace, or tables)
+ * @returns The namespaces and tables truncated
+ */
+export async function truncateWith(
+  deps: CliDeps,
+  options?: TruncateOptions,
+): Promise<TruncateResult> {
+  return $truncate(deps, { ...options, yes: true });
+}
+
+async function $truncate(
+  deps: CliDeps,
+  options: InternalTruncateOptions = {},
+): Promise<TruncateResult> {
   // Load and validate options
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -266,7 +283,7 @@ export const truncateCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable({ profile: args.profile });
     const tables = args.tables && args.tables.length > 0 ? args.tables : undefined;
-    const truncated = await $truncate({
+    const truncated = await $truncate(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       configPath: args.config,

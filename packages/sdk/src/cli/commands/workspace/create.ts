@@ -18,6 +18,7 @@ import {
   resolveConfigUser,
   writePlatformConfig,
 } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import {
@@ -171,7 +172,7 @@ export const createCommand = defineAppCommand({
       };
     }
 
-    const { client, validated, defaults } = await prepareWorkspaceCreation({
+    const { client, validated, defaults } = await prepareWorkspaceCreation(cliDeps(args), {
       name: args.name,
       region: args.region,
       deleteProtection: args["delete-protection"],

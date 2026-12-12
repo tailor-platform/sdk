@@ -5,11 +5,12 @@ import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
 import { prompt } from "#/cli/ui/prompt";
+import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const deleteFolderOptionsSchema = z.object({
@@ -43,10 +44,23 @@ async function deleteLoadedFolder(
  * @returns The deleted folder
  */
 export async function deleteFolder(options: DeleteFolderOptions): Promise<DeleteFolderResult> {
+  return deleteFolderWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link deleteFolder} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Folder deletion options
+ * @returns The deleted folder
+ */
+export async function deleteFolderWith(
+  deps: CliDeps,
+  options: DeleteFolderOptions,
+): Promise<DeleteFolderResult> {
   const validated = parseOptions(deleteFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   return deleteLoadedFolder(client, validated);
 }
@@ -61,8 +75,9 @@ export const deleteCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable();
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken();
-    const client = await initOperatorClient(accessToken);
+    const client = await deps.initOperatorClient(accessToken);
 
     // Check if folder exists and get its name
     let response: Awaited<ReturnType<typeof client.getOrganizationFolder>>;

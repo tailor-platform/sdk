@@ -4,6 +4,7 @@ import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args"
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -20,10 +21,10 @@ const listFunctionRegistriesOptionsSchema = z.object({
 
 export type ListFunctionRegistriesOptions = z.input<typeof listFunctionRegistriesOptionsSchema>;
 
-async function loadOptions(options: ListFunctionRegistriesOptions) {
+async function loadOptions(deps: CliDeps, options: ListFunctionRegistriesOptions) {
   const validated = parseOptions(listFunctionRegistriesOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -44,7 +45,20 @@ async function loadOptions(options: ListFunctionRegistriesOptions) {
 export async function listFunctionRegistries(
   options: ListFunctionRegistriesOptions,
 ): Promise<FunctionRegistryInfo[]> {
-  const { client, workspaceId, order, limit } = await loadOptions(options);
+  return await listFunctionRegistriesWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listFunctionRegistries} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Function registry listing options
+ * @returns List of function registries
+ */
+export async function listFunctionRegistriesWith(
+  deps: CliDeps,
+  options: ListFunctionRegistriesOptions,
+): Promise<FunctionRegistryInfo[]> {
+  const { client, workspaceId, order, limit } = await loadOptions(deps, options);
   const pageDirection = toPageDirection(order);
 
   const registries = await fetchPaged(
@@ -81,8 +95,9 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listFunctionRegistries({
+      listFunctionRegistriesWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         order: args.order,

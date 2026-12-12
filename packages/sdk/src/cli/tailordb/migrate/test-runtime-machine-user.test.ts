@@ -3,10 +3,11 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { FunctionExecution_Status } from "@tailor-platform/tailor-proto/function_resource_pb";
 import * as path from "pathe";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runMigrationTest } from "#/cli/commands/tailordb/migrate/test";
-import { initOperatorClient } from "#/cli/platform/client";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import {
   remoteType,
@@ -16,18 +17,6 @@ import {
 } from "./test-helpers/schema-fixtures";
 import { createMigrationTestDependencies } from "./test-runtime";
 import type { MigrationTestOptions } from "./test-types";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn().mockResolvedValue("test-token"),
-  loadPlatformClientConfig: vi.fn().mockResolvedValue({}),
-  loadWorkspaceId: vi.fn().mockResolvedValue("source"),
-}));
 
 interface FixtureOptions {
   auth?: boolean;
@@ -96,7 +85,7 @@ function fixture(directory: string, options: FixtureOptions = {}) {
   const assertionPath = path.join(directory, "assert.ts");
   fs.writeFileSync(assertionPath, "export async function main() {}\n");
   const client = mockOperatorClient({
-    getWorkspace: { workspace: { id: "source", region: "asia-northeast" } },
+    getWorkspace: { workspace: { id: testWorkspaceId, region: "asia-northeast" } },
     getApplication: { application: { name: "migration-test" } },
     getMetadata: { metadata: { labels: { "sdk-migration": "m0000" } } },
     listTailorDBTypes: {
@@ -114,15 +103,22 @@ function fixture(directory: string, options: FixtureOptions = {}) {
       },
     },
   });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
   return {
     client,
     configPath,
     assertionPath,
-    dependencies: createMigrationTestDependencies(),
-    options: { configPath, workspaceId: "source", data: "seed" } satisfies MigrationTestOptions,
+    dependencies: createMigrationTestDependencies(fakeCliDeps({ client })),
+    options: {
+      configPath,
+      workspaceId: testWorkspaceId,
+      data: "seed",
+    } satisfies MigrationTestOptions,
   };
 }
+
+beforeEach(() => {
+  platformLoginForTest();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -230,7 +226,7 @@ describe("migration test machine users", () => {
     await app.dependencies.seedData({
       prepared,
       targetWorkspaceId: "target",
-      sourceWorkspaceId: "source",
+      sourceWorkspaceId: testWorkspaceId,
       applicationName: "migration-test",
     });
     await app.dependencies.runAssertion({
@@ -296,7 +292,7 @@ describe("migration test machine users", () => {
       await app.dependencies.seedData({
         prepared,
         targetWorkspaceId: "target",
-        sourceWorkspaceId: "source",
+        sourceWorkspaceId: testWorkspaceId,
         applicationName: "migration-test",
       });
 
@@ -371,7 +367,7 @@ describe("migration test source application", () => {
       app.dependencies.prepare({ ...app.options, data: "clone" }),
     ).resolves.toMatchObject({ sourceApplicationName: "migration-test" });
     expect(app.client.getApplication).toHaveBeenCalledExactlyOnceWith({
-      workspaceId: "source",
+      workspaceId: testWorkspaceId,
       applicationName: "migration-test",
     });
   });
@@ -389,7 +385,7 @@ describe("migration test source application", () => {
       runMigrationTest({ ...app.options, data: "clone" }, app.dependencies),
     ).rejects.toBe(notFound);
     expect(app.client.getApplication).toHaveBeenCalledWith({
-      workspaceId: "source",
+      workspaceId: testWorkspaceId,
       applicationName: "migration-test",
     });
     expect(app.client.createWorkspace).not.toHaveBeenCalled();

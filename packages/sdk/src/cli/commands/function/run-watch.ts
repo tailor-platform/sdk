@@ -1,5 +1,6 @@
 import * as path from "pathe";
 import { resolveFunctionRunTarget } from "#/cli/function/run";
+import { defaultCliDeps } from "#/cli/platform/deps";
 import type { FunctionRunWatch, FunctionRunWatchEvent } from "#/cli/function/watch";
 
 /** **Beta:** This API may change in future releases. */
@@ -37,7 +38,7 @@ export interface RunFunctionWatchOptions {
 export async function runFunctionWatch(
   options: RunFunctionWatchOptions,
 ): Promise<FunctionRunWatch> {
-  const target = await resolveFunctionRunTarget({
+  const target = await resolveFunctionRunTarget(defaultCliDeps, {
     file: options.file,
     config: options.config,
     profile: options.profile,

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { pagedLogArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { humanizeRelativeTime } from "#/cli/ui/format";
 import { logger } from "#/cli/ui/logger";
@@ -53,7 +54,7 @@ export const listCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const client = await createNotificationClient(args.profile);
+    const client = await createNotificationClient(cliDeps(args), args.profile);
 
     const pageDirection = toPageDirection(args.order);
     const category = args.category

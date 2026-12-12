@@ -34,13 +34,14 @@ import {
   isFunctionExecutionTerminalStatus,
 } from "#/cli/function/function-execution";
 import { fetchAll, fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
 import { spinner } from "#/cli/ui/spinner";
-import { getWorkflowExecution } from "#/cli/workflow/executions";
+import { getWorkflowExecutionWith } from "#/cli/workflow/executions";
 import { waitForExecution } from "#/cli/workflow/start";
 import {
   type WorkflowJobExecutionKindInfo,
@@ -155,8 +156,15 @@ function createUnknownExecutorJob(executorName: string, jobId: string): Executor
 export async function listExecutorJobs<E extends ExecutorLike>(
   options: ListExecutorJobsTypedOptions<E>,
 ): Promise<ExecutorJobListInfo[]> {
+  return await listExecutorJobsWith(defaultCliDeps, options);
+}
+
+async function listExecutorJobsWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: ListExecutorJobsTypedOptions<E>,
+): Promise<ExecutorJobListInfo[]> {
   const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -219,8 +227,15 @@ export async function listExecutorJobs<E extends ExecutorLike>(
 export async function getExecutorJob<E extends ExecutorLike>(
   options: GetExecutorJobTypedOptions<E>,
 ): Promise<ExecutorJobDetailInfo> {
+  return await getExecutorJobWith(defaultCliDeps, options);
+}
+
+async function getExecutorJobWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: GetExecutorJobTypedOptions<E>,
+): Promise<ExecutorJobDetailInfo> {
   const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -280,8 +295,21 @@ export async function getExecutorJob<E extends ExecutorLike>(
 export async function watchExecutorJob<E extends ExecutorLike>(
   options: WatchExecutorJobTypedOptions<E>,
 ): Promise<WatchExecutorJobResult> {
+  return await watchExecutorJobWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link watchExecutorJob} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Options for watching executor job
+ * @returns Result including job details and downstream execution info
+ */
+export async function watchExecutorJobWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: WatchExecutorJobTypedOptions<E>,
+): Promise<WatchExecutorJobResult> {
   const executorName = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -467,7 +495,7 @@ export async function watchExecutorJob<E extends ExecutorLike>(
             let workflowJobLogs: WorkflowJobLog[] | undefined;
             if (options.logs) {
               try {
-                const { execution: execWithLogs } = await getWorkflowExecution({
+                const { execution: execWithLogs } = await getWorkflowExecutionWith(deps, {
                   executionId: operationReference,
                   workspaceId: options.workspaceId,
                   profile: options.profile,
@@ -853,9 +881,10 @@ export const jobsCommand = defineAppCommand({
   }),
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
+    const deps = cliDeps(args);
     if (args.jobId) {
       if (args.wait) {
-        const result = await watchExecutorJob({
+        const result = await watchExecutorJobWith(deps, {
           executor: { name: args.executorName },
           jobId: args.jobId,
           workspaceId: args["workspace-id"],
@@ -881,7 +910,7 @@ export const jobsCommand = defineAppCommand({
         return;
       }
 
-      const job = await getExecutorJob({
+      const job = await getExecutorJobWith(deps, {
         executor: { name: args.executorName },
         jobId: args.jobId,
         attempts: args.attempts,
@@ -898,7 +927,7 @@ export const jobsCommand = defineAppCommand({
         logger.warn("--wait flag is ignored in list mode. Specify a job ID to wait.");
       }
       const listed = await fetchWithinLimit(args.limit, (limit) =>
-        listExecutorJobs({
+        listExecutorJobsWith(deps, {
           executor: { name: args.executorName },
           status: args.status,
           order: args.order,

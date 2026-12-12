@@ -1,7 +1,7 @@
-import { initOperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
+import type { CliDeps } from "#/cli/platform/deps";
 
-export async function createPatOperatorClient(activeProfile?: string) {
+export async function createPatOperatorClient(deps: CliDeps, activeProfile?: string) {
   const accessToken = await loadAccessToken({ profile: activeProfile });
-  return await initOperatorClient(accessToken);
+  return await deps.initOperatorClient(accessToken);
 }

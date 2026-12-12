@@ -5,6 +5,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { CLIError } from "#/cli/errors/errors";
 import { type initOperatorClient } from "#/cli/platform/client";
+import { type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
 import { logger, styles } from "#/cli/ui/logger";
@@ -287,13 +288,15 @@ export async function waitForWorkflowExecution(
 
 /**
  * Wait for an existing workflow execution by ID.
+ * @param deps - Platform access
  * @param options - Workflow execution wait options
  * @returns Workflow wait result
  */
 export async function waitForWorkflowExecutionById(
+  deps: CliDeps,
   options: WaitWorkflowExecutionOptions,
 ): Promise<WorkflowWaitResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });

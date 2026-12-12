@@ -11,6 +11,7 @@ import { loadConfigFile } from "#/cli/config/config-loader";
 import { resourceTrn } from "#/cli/deploy/label";
 import { updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
 import { getNamespacesWithMigrations, selectTargetNamespace } from "#/cli/tailordb/migrate/config";
@@ -138,7 +139,7 @@ type RebaselineResult = {
   schemaPath: string;
 };
 
-async function rebaseline(options: RebaselineOptions): Promise<RebaselineResult> {
+async function rebaseline(deps: CliDeps, options: RebaselineOptions): Promise<RebaselineResult> {
   logBetaWarning("tailordb migration");
 
   const loaded = await loadConfigFile(options.configPath);
@@ -206,7 +207,7 @@ async function rebaseline(options: RebaselineOptions): Promise<RebaselineResult>
   assertLocalTypesReady();
   const initialLocalFileState = captureFileState(localSourceFiles());
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -396,7 +397,7 @@ export const rebaselineCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const rebaselined = await rebaseline({
+    const rebaselined = await rebaseline(cliDeps(args), {
       configPath: args.config,
       namespace: args.namespace,
       yes: args.yes,

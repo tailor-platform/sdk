@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type Order, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -21,7 +22,14 @@ export interface ListWorkflowsOptions {
  * @returns List of workflows
  */
 export async function listWorkflows(options?: ListWorkflowsOptions): Promise<WorkflowListInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await listWorkflowsWith(defaultCliDeps, options);
+}
+
+async function listWorkflowsWith(
+  deps: CliDeps,
+  options?: ListWorkflowsOptions,
+): Promise<WorkflowListInfo[]> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -53,8 +61,9 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listWorkflows({
+      listWorkflowsWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         order: args.order,

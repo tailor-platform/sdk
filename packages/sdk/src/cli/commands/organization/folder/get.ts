@@ -3,8 +3,8 @@ import { folderArgs, organizationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
 import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
 
@@ -22,10 +22,14 @@ export type GetFolderOptions = z.input<typeof getFolderOptionsSchema>;
  * @returns Folder details
  */
 export async function getFolder(options: GetFolderOptions): Promise<FolderInfo> {
+  return await getFolderWith(defaultCliDeps, options);
+}
+
+async function getFolderWith(deps: CliDeps, options: GetFolderOptions): Promise<FolderInfo> {
   const validated = parseOptions(getFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.getOrganizationFolder({
     organizationId: validated.organizationId,
@@ -50,7 +54,7 @@ export const getCommand = defineAppCommand({
     ...folderArgs,
   }),
   run: async (args) => {
-    const folder = await getFolder({
+    const folder = await getFolderWith(cliDeps(args), {
       organizationId: args["organization-id"],
       folderId: args["folder-id"],
     });

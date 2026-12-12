@@ -3,7 +3,6 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { assertWritable } from "#/cli/args/readonly-guard";
 import { bundleSettingsOf } from "#/cli/bundler/build-options";
 import {
   awaitFunctionAsyncRun,
@@ -12,13 +11,12 @@ import {
 import { functionCommand } from "#/cli/commands/function/index";
 import { runFunctionCommand } from "#/cli/commands/function/run";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { CLIError } from "#/cli/errors/errors";
 import { executeScriptReportingStart } from "#/cli/function/script-executor";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadMachineUserName } from "#/cli/platform/context";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import { definePlugins } from "#/configure/config/index";
@@ -34,16 +32,6 @@ vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
-  loadMachineUserName: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-}));
-
 vi.mock("#/cli/function/script-executor", () => ({
   executeScriptReportingStart: vi.fn(),
 }));
@@ -53,9 +41,6 @@ vi.mock("#/cli/commands/function/function-async-run", () => ({
   awaitFunctionAsyncRun: vi.fn(),
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn().mockResolvedValue(undefined),
-}));
 vi.mock("#/cli/workflow/workflow-run-sweep", () => ({
   sweepBeforeRun: vi.fn(),
 }));
@@ -100,8 +85,13 @@ describe("function run --json", () => {
   let scriptPath: string;
   let tsScriptPath: string;
   let client: ReturnType<typeof createClient>;
+  let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
+    platformLoginForTest({
+      workspaceId: testWorkspaceId,
+      profiles: { dev: { workspaceId: testWorkspaceId } },
+    });
     using tmp = tempDir("function-run-json-test-");
     const tmpDir = tmp.dir;
     scriptPath = path.join(tmpDir, "fn.js");
@@ -114,7 +104,6 @@ describe("function run --json", () => {
     vi.mocked(startFunctionRunWatch).mockClear();
     vi.mocked(verifyScriptSchemaSnapshot).mockReset();
     vi.mocked(loadScriptSchemaSnapshot).mockReset().mockReturnValue(null);
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {
@@ -129,7 +118,7 @@ describe("function run --json", () => {
       plugins: [],
     } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
     client = createClient();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    deps = fakeCliDeps({ client });
     vi.mocked(executeScriptReportingStart).mockResolvedValue({
       success: true,
       logs: "",
@@ -152,7 +141,7 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"]);
+    await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"], { deps });
 
     expect(JSON.parse(stdout.output)).toEqual({
       success: true,
@@ -164,12 +153,14 @@ describe("function run --json", () => {
   });
 
   test("uses machine user from profile default when --machine-user flag is absent", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId, machineUser: "profile-bot" } },
+    });
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [scriptPath]);
+    await runCommand(runFunctionCommand, [scriptPath, "--profile", "dev"], { deps });
 
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
       expect.objectContaining({ name: "profile-bot" }),
@@ -178,12 +169,11 @@ describe("function run --json", () => {
   });
 
   test("falls back to first config machine user when profile default is absent", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [scriptPath]);
+    await runCommand(runFunctionCommand, [scriptPath, "--profile", "dev"], { deps });
 
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
       expect.objectContaining({ name: "admin" }),
@@ -197,7 +187,7 @@ describe("function run --json", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
     try {
-      await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"]);
+      await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"], { deps });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -210,7 +200,7 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(functionCommand, ["run", scriptPath, "--machine-user", "admin"]);
+    await runCommand(functionCommand, ["run", scriptPath, "--machine-user", "admin"], { deps });
 
     expect(stderr.output).not.toContain("deprecated");
   });
@@ -230,15 +220,11 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [
-        scriptPath,
-        "--arg",
-        '{"a":1}',
-        "--machine-user",
-        "admin",
-        "--profile",
-        "dev",
-      ]);
+      await runCommand(
+        runFunctionCommand,
+        [scriptPath, "--arg", '{"a":1}', "--machine-user", "admin", "--profile", "dev"],
+        { deps },
+      );
 
       const { suggestion } = JSON.parse(stdout.output) as { suggestion: string };
       expect(suggestion).toContain("tailor function run");
@@ -260,7 +246,7 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [dashed, "--machine-user", "admin"]);
+      await runCommand(runFunctionCommand, [dashed, "--machine-user", "admin"], { deps });
 
       const { suggestion } = JSON.parse(stdout.output) as { suggestion: string };
       expect(suggestion).toContain("function run ./-backfill.js --async");
@@ -276,12 +262,11 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [
-        scriptPath,
-        `--arg-file=${argFile}`,
-        "--machine-user",
-        "admin",
-      ]);
+      await runCommand(
+        runFunctionCommand,
+        [scriptPath, `--arg-file=${argFile}`, "--machine-user", "admin"],
+        { deps },
+      );
 
       const { suggestion } = JSON.parse(stdout.output) as { suggestion: string };
       expect(suggestion).toContain(`--arg-file=${argFile}`);
@@ -306,7 +291,7 @@ describe("function run --json", () => {
       using _json = jsonMode();
 
       try {
-        await runCommand(runFunctionCommand, args);
+        await runCommand(runFunctionCommand, args, { deps });
       } finally {
         delete process.env.FUNCTION_RUN_TEST_ENV_FILE;
       }
@@ -323,7 +308,7 @@ describe("function run --json", () => {
       using _stdout = captureStdout();
       using stderr = captureStderr();
 
-      await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"]);
+      await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"], { deps });
 
       expect(stderr.output).toContain("synchronous run");
       expect(stderr.output).toContain("--async");
@@ -339,28 +324,26 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"]);
+      await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "admin"], { deps });
 
       expect(JSON.parse(stdout.output)).not.toHaveProperty("suggestion");
     });
 
     test("gives no hint for a read-only profile, which --async refuses", async () => {
       vi.mocked(executeScriptReportingStart).mockResolvedValue(stopped);
-      vi.mocked(assertWritable).mockRejectedValueOnce(
-        CLIError({ code: "PROFILE_READONLY", message: 'Profile "dev" is read-only.' }),
-      );
+      platformLoginForTest({
+        profiles: { dev: { workspaceId: testWorkspaceId, readonly: true } },
+      });
       vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
       using stdout = captureStdout();
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [
-        scriptPath,
-        "--machine-user",
-        "admin",
-        "--profile",
-        "dev",
-      ]);
+      await runCommand(
+        runFunctionCommand,
+        [scriptPath, "--machine-user", "admin", "--profile", "dev"],
+        { deps },
+      );
 
       expect(JSON.parse(stdout.output)).not.toHaveProperty("suggestion");
     });
@@ -372,13 +355,11 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [
-        scriptPath,
-        "--name",
-        "job",
-        "--machine-user",
-        "admin",
-      ]);
+      await runCommand(
+        runFunctionCommand,
+        [scriptPath, "--name", "job", "--machine-user", "admin"],
+        { deps },
+      );
 
       expect(JSON.parse(stdout.output)).not.toHaveProperty("suggestion");
     });
@@ -386,13 +367,11 @@ describe("function run --json", () => {
 
   describe("--async", () => {
     const runAsync = async (...extra: string[]) =>
-      await runCommand(runFunctionCommand, [
-        scriptPath,
-        "--async",
-        "--machine-user",
-        "admin",
-        ...extra,
-      ]);
+      await runCommand(
+        runFunctionCommand,
+        [scriptPath, "--async", "--machine-user", "admin", ...extra],
+        { deps },
+      );
 
     test.each([
       { extra: ["--watch"], conflicting: "--watch" },
@@ -447,7 +426,7 @@ describe("function run --json", () => {
 
       expect(startFunctionAsyncRun).toHaveBeenCalledWith(
         expect.objectContaining({
-          workspaceId: "12345678-1234-4abc-8def-123456789012",
+          workspaceId: testWorkspaceId,
           code: "export default async function main() { return { ok: true }; }",
           arg: { a: 1 },
           invoker: expect.objectContaining({ namespace: "auth", machineUserName: "admin" }),
@@ -624,13 +603,11 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [
-      scriptPath,
-      "--name",
-      "validate-order",
-      "--machine-user",
-      "admin",
-    ]);
+    await runCommand(
+      runFunctionCommand,
+      [scriptPath, "--name", "validate-order", "--machine-user", "admin"],
+      { deps },
+    );
 
     expect(stderr.output).toContain(
       "`tailor function run --name` is deprecated and will be removed in v3. Use `tailor workflow run <file> --job <name>` instead.",
@@ -647,7 +624,7 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
+    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], { deps });
 
     expect(stderr.output).toContain(
       'Only the body of workflow job "validate-order" runs, and the jobs it starts with `.start()` do not. Use `tailor workflow run <file> --job <name>` to run them too.',
@@ -665,13 +642,11 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [
-      tsScriptPath,
-      "--name",
-      "validate-order",
-      "--machine-user",
-      "admin",
-    ]);
+    await runCommand(
+      runFunctionCommand,
+      [tsScriptPath, "--name", "validate-order", "--machine-user", "admin"],
+      { deps },
+    );
 
     expect(stderr.output).toContain("`tailor function run --name` is deprecated");
     expect(stderr.output).not.toContain("do not. Use");
@@ -682,7 +657,7 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
+    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], { deps });
 
     expect(stderr.output).not.toContain("workflow run");
   });
@@ -692,7 +667,9 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(functionCommand, ["test-run", scriptPath, "--machine-user", "admin"]);
+    await runCommand(functionCommand, ["test-run", scriptPath, "--machine-user", "admin"], {
+      deps,
+    });
 
     expect(JSON.parse(stdout.output)).toMatchObject({ success: true });
     expect(stderr.output).toContain("`tailor function test-run` is deprecated");
@@ -708,7 +685,7 @@ describe("function run --json", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
+    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], { deps });
 
     expect(bundleForRun).toHaveBeenCalledWith(expect.objectContaining({ kyselyTemporal: true }));
   });
@@ -732,7 +709,7 @@ describe("function run --json", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
+    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], { deps });
 
     expect(bundleForRun).toHaveBeenCalledWith(expect.objectContaining(bundleSettingsOf(config)));
   });
@@ -744,10 +721,10 @@ describe("function run --json", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
+    await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], { deps });
 
     expect(verifyScriptSchemaSnapshot).toHaveBeenCalledWith(
-      expect.objectContaining({ sidecar, workspaceId: "12345678-1234-4abc-8def-123456789012" }),
+      expect.objectContaining({ sidecar, workspaceId: testWorkspaceId }),
     );
     expect(JSON.parse(stdout.output)).toMatchObject({ success: true });
   });
@@ -762,7 +739,9 @@ describe("function run --json", () => {
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    const result = await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"]);
+    const result = await runCommand(runFunctionCommand, [tsScriptPath, "--machine-user", "admin"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(result.error?.message).toMatch(/Schema drift detected/);
@@ -778,12 +757,11 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [
-      tsScriptPath,
-      "--machine-user",
-      "admin",
-      "--allow-schema-drift",
-    ]);
+    await runCommand(
+      runFunctionCommand,
+      [tsScriptPath, "--machine-user", "admin", "--allow-schema-drift"],
+      { deps },
+    );
 
     expect(loadScriptSchemaSnapshot).not.toHaveBeenCalled();
     expect(verifyScriptSchemaSnapshot).not.toHaveBeenCalled();
@@ -792,19 +770,14 @@ describe("function run --json", () => {
   });
 
   test("forwards the --machine-user flag to machine user resolution and uses the resolved name", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("flag-or-profile-bot");
-
     using _stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "flag-bot"]);
+    await runCommand(runFunctionCommand, [scriptPath, "--machine-user", "flag-bot"], { deps });
 
-    expect(loadMachineUserName).toHaveBeenCalledWith(
-      expect.objectContaining({ machineUser: "flag-bot", machineUserSource: "option" }),
-    );
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "flag-or-profile-bot" }),
+      expect.objectContaining({ name: "flag-bot" }),
     );
   });
 
@@ -829,7 +802,7 @@ describe("function run --json", () => {
     using stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(runFunctionCommand, [tsScriptPath, "--arg", "{}"]);
+    await runCommand(runFunctionCommand, [tsScriptPath, "--arg", "{}"], { deps });
 
     expect(stderr.output).toContain(
       '--arg is ignored because this resolver has no input schema. Define "input" in your resolver to use --arg.',
@@ -844,7 +817,7 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [scriptPath, "--arg-file", argFile]);
+      await runCommand(runFunctionCommand, [scriptPath, "--arg-file", argFile], { deps });
 
       expect(executeScriptReportingStart).toHaveBeenCalledWith(
         expect.objectContaining({ arg: { a: 1, b: 2 } }),
@@ -921,7 +894,7 @@ describe("function run --json", () => {
       using stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [tsScriptPath, "--arg-file", argFile]);
+      await runCommand(runFunctionCommand, [tsScriptPath, "--arg-file", argFile], { deps });
 
       expect(stderr.output).toMatch(
         /arg\.json is ignored because this resolver has no input schema/,
@@ -938,7 +911,7 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [tsScriptPath, "--watch", "--arg", '{"a":1}']);
+      await runCommand(runFunctionCommand, [tsScriptPath, "--watch", "--arg", '{"a":1}'], { deps });
 
       expect(startFunctionRunWatch).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -957,7 +930,9 @@ describe("function run --json", () => {
       using _stderr = captureStderr();
       using _json = jsonMode();
 
-      await runCommand(runFunctionCommand, [tsScriptPath, "--watch", "--arg-file", argFile]);
+      await runCommand(runFunctionCommand, [tsScriptPath, "--watch", "--arg-file", argFile], {
+        deps,
+      });
       const missing = await runCommand(runFunctionCommand, [
         tsScriptPath,
         "--watch",
@@ -992,7 +967,10 @@ describe("function run --json", () => {
 describe("resolveFunctionRunTarget", () => {
   test("rejects a function file that does not exist before loading the config, naming it", async () => {
     await expect(
-      resolveFunctionRunTarget({ file: "/nonexistent/fn.ts", allowSchemaDrift: false }),
+      resolveFunctionRunTarget(fakeCliDeps(), {
+        file: "/nonexistent/fn.ts",
+        allowSchemaDrift: false,
+      }),
     ).rejects.toMatchObject({
       code: "FILE_NOT_FOUND",
       message: "File not found: /nonexistent/fn.ts",

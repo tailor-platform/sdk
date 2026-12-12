@@ -5,6 +5,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { CLIError } from "#/cli/errors/errors";
 import { type initOperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { type ExecutorInfo, toExecutorInfo } from "./transform";
@@ -56,8 +57,15 @@ async function resolveExecutor(
 export async function getExecutor<E extends ExecutorLike>(
   options: GetExecutorTypedOptions<E>,
 ): Promise<ExecutorInfo> {
+  return await getExecutorWith(defaultCliDeps, options);
+}
+
+async function getExecutorWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: GetExecutorTypedOptions<E>,
+): Promise<ExecutorInfo> {
   const name = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -85,7 +93,7 @@ export const getCommand = defineAppCommand({
     ...nameArgs,
   }),
   run: async (args) => {
-    const executor = await getExecutor({
+    const executor = await getExecutorWith(cliDeps(args), {
       executor: { name: args.name },
       workspaceId: args["workspace-id"],
       profile: args.profile,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logBetaWarning } from "#/cli/ui/beta";
 import { logger } from "#/cli/ui/logger";
@@ -22,7 +23,20 @@ export type GetSandboxOptions = SandboxRef & {
  * @returns Sandbox information
  */
 export async function getSandbox(options: GetSandboxOptions): Promise<SandboxInfo> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return getSandboxWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getSandbox} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Sandbox lookup options
+ * @returns Sandbox information
+ */
+export async function getSandboxWith(
+  deps: CliDeps,
+  options: GetSandboxOptions,
+): Promise<SandboxInfo> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -44,7 +58,7 @@ export const getCommand = defineAppCommand({
     .superRefine(refineSandboxRef),
   run: async (args) => {
     logBetaWarning("sandbox");
-    const sandbox = await getSandbox({
+    const sandbox = await getSandboxWith(cliDeps(args), {
       ...sandboxRefFromArgs(args),
       workspaceId: args["workspace-id"],
       profile: args.profile,

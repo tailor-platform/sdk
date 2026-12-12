@@ -7,37 +7,20 @@ import {
   type Workspace,
 } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { assertWritable } from "#/cli/args/readonly-guard";
 import { isCLIError } from "#/cli/errors/errors";
-import { initOperatorClient } from "#/cli/platform/client";
-import {
-  loadAccessToken,
-  loadPlatformClientConfig,
-  loadUserWorkspaceDefaults,
-  readPlatformConfig,
-  writePlatformConfig,
-} from "#/cli/platform/context";
+import { readPlatformConfig } from "#/cli/platform/context";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
 import { encodeExpiresAt, expiresAtLabelKey } from "#/cli/workspace/expiry";
 import { parseAge, pruneCommand, selectPruneCandidates } from "./prune";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { RunResult } from "@politty/zod";
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadPlatformClientConfig: vi.fn().mockResolvedValue(undefined),
-  loadUserWorkspaceDefaults: vi.fn().mockResolvedValue({
-    organizationId: "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa",
-  }),
-  readPlatformConfig: vi.fn().mockResolvedValue({ profiles: {} }),
-  writePlatformConfig: vi.fn(),
-}));
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -56,15 +39,14 @@ vi.mock("#/cli/ui/prompt", () => ({
   },
 }));
 
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
 const NOW = new Date("2026-09-07T12:00:00Z");
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
 const FOLDER_A = "33333333-3333-4333-8333-333333333333";
 const FOLDER_B = "44444444-4444-4444-8444-444444444444";
+const DEFAULT_ORG = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa";
+
+let deps: FakeCliDeps;
 
 function hoursAgo(hours: number): Date {
   return new Date(NOW.getTime() - hours * 3_600_000);
@@ -117,8 +99,15 @@ function stubClient(workspaces: Workspace[], expiries: Record<string, Date | Err
     deleteWorkspace: {},
     getMetadata: stubExpiries(expiries),
   });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client;
+}
+
+async function profileWorkspaceIds(): Promise<Record<string, string | undefined>> {
+  const { profiles } = await readPlatformConfig();
+  return Object.fromEntries(
+    Object.entries(profiles).map(([name, profile]) => [name, profile?.workspace_id]),
+  );
 }
 
 function expectFailure(result: RunResult, message: string): void {
@@ -282,7 +271,9 @@ describe("selectPruneCandidates", () => {
 
 describe("workspace prune command", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest({ defaults: { organizationId: DEFAULT_ORG } });
     vi.clearAllMocks();
+    deps = fakeCliDeps();
     logger.jsonMode = false;
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", undefined);
@@ -304,20 +295,23 @@ describe("workspace prune command", () => {
         workspace("e2e-ws-b", { organizationId: ORG_B, createdAt: hoursAgo(240) }),
       ]);
       logger.jsonMode = mode === "--json";
-      const result = await runCommand(pruneCommand, [
-        "--name",
-        "e2e-ws-.*",
-        "--older-than",
-        "7d",
-        ...(mode === "--dry-run" ? [mode] : []),
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        [
+          "--name",
+          "e2e-ws-.*",
+          "--older-than",
+          "7d",
+          ...(mode === "--dry-run" ? [mode] : []),
+          "--yes",
+        ],
+        { deps },
+      );
       expect(result.success).toBe(true);
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringContaining("Every workspace visible to this login"),
       );
       expect(logger.warn).toHaveBeenCalledBefore(client.listWorkspaces);
-      expect(loadUserWorkspaceDefaults).not.toHaveBeenCalled();
       expect(client.deleteWorkspace).toHaveBeenCalledTimes(mode === "--dry-run" ? 0 : 2);
     },
   );
@@ -327,14 +321,11 @@ describe("workspace prune command", () => {
     ["--folder-id", FOLDER_A],
   ])("does not warn about an unscoped sweep with %j", async (...location) => {
     stubClient([]);
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "7d",
-      "--yes",
-      ...location,
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "7d", "--yes", ...location],
+      { deps },
+    );
     expect(result.success).toBe(true);
     expect(logger.warn).not.toHaveBeenCalledWith(
       expect.stringContaining("Every workspace visible to this login"),
@@ -344,7 +335,7 @@ describe("workspace prune command", () => {
   test("requires a name filter", async () => {
     const client = stubClient([workspace("e2e-ws-1")]);
 
-    const result = await runCommand(pruneCommand, ["--older-than", "24h", "--yes"]);
+    const result = await runCommand(pruneCommand, ["--older-than", "24h", "--yes"], { deps });
 
     expectFailure(result, "--name");
     expect(client.listWorkspaces).not.toHaveBeenCalled();
@@ -353,7 +344,9 @@ describe("workspace prune command", () => {
   test("rejects a malformed --older-than value", async () => {
     const client = stubClient([]);
 
-    const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24"]);
+    const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24"], {
+      deps,
+    });
 
     expectFailure(result, "older-than");
     expect(client.listWorkspaces).not.toHaveBeenCalled();
@@ -362,13 +355,11 @@ describe("workspace prune command", () => {
   test("only accepts a zero age together with a location", async () => {
     const client = stubClient([workspace("e2e-ws-1", { createdAt: NOW })]);
 
-    const unscoped = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "0s",
-      "--yes",
-    ]);
+    const unscoped = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "0s", "--yes"],
+      { deps },
+    );
     expectFailure(unscoped, "--older-than 0s requires --organization-root or --folder-id.");
     if (unscoped.success || !isCLIError(unscoped.error)) throw new Error("Expected CLIError");
     expect(unscoped.error.suggestion).toContain("`tailor user update`");
@@ -376,15 +367,11 @@ describe("workspace prune command", () => {
     expect(unscoped.error.message).not.toContain("user update");
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
 
-    const scoped = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "0s",
-      "--organization-root",
-      ORG_A,
-      "--yes",
-    ]);
+    const scoped = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "0s", "--organization-root", ORG_A, "--yes"],
+      { deps },
+    );
     expect(scoped.success).toBe(true);
     expect(client.deleteWorkspace).toHaveBeenCalledWith({ workspaceId: "id-e2e-ws-1" });
   });
@@ -392,13 +379,11 @@ describe("workspace prune command", () => {
   test("anchors --name to the whole name", async () => {
     const client = stubClient([workspace("my-app-pr-42"), workspace("my-app-pr-42-copy")]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "my-app-pr-\\d+",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "my-app-pr-\\d+", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace.mock.calls).toEqual([[{ workspaceId: "id-my-app-pr-42" }]]);
@@ -407,13 +392,11 @@ describe("workspace prune command", () => {
   test("rejects a --name whose parentheses would escape the whole-name anchor", async () => {
     const client = stubClient([workspace("production"), workspace("temp")]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "prod)|(?:temp",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "prod)|(?:temp", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "--name");
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -422,7 +405,7 @@ describe("workspace prune command", () => {
   test("rejects an invalid --name", async () => {
     const client = stubClient([]);
 
-    const result = await runCommand(pruneCommand, ["--name", "(", "--older-than", "1h"]);
+    const result = await runCommand(pruneCommand, ["--name", "(", "--older-than", "1h"], { deps });
 
     expectFailure(result, "--name");
     expect(client.listWorkspaces).not.toHaveBeenCalled();
@@ -431,13 +414,11 @@ describe("workspace prune command", () => {
   test("lists candidates without deleting in dry-run mode", async () => {
     const client = stubClient([workspace("e2e-ws-1"), workspace("prod")]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--dry-run",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--dry-run"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(logger.out).toHaveBeenCalledWith(
@@ -457,10 +438,11 @@ describe("workspace prune command", () => {
     ]);
     vi.mocked(prompt.confirm).mockResolvedValue(true);
 
-    const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h"]);
+    const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
-    expect(assertWritable).toHaveBeenCalledWith({ profile: undefined });
     expect(prompt.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         message: expect.stringContaining("2 workspace(s)"),
@@ -478,13 +460,11 @@ describe("workspace prune command", () => {
   test("skips the prompt with --yes", async () => {
     const client = stubClient([workspace("e2e-ws-1")]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(prompt.confirm).not.toHaveBeenCalled();
@@ -495,7 +475,9 @@ describe("workspace prune command", () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-    const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h"]);
+    const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "PRUNE_CANCELLED" });
@@ -509,15 +491,11 @@ describe("workspace prune command", () => {
       workspace("e2e-ws-3"),
     ]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--limit",
-      "2",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--limit", "2", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "3 workspaces matched, but --limit is 2");
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -526,14 +504,11 @@ describe("workspace prune command", () => {
   test("rejects an empty --limit instead of treating it as no cap", async () => {
     const client = stubClient([workspace("e2e-ws-1")]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--limit=",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--limit=", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "limit");
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -546,15 +521,11 @@ describe("workspace prune command", () => {
       workspace("e2e-ws-3"),
     ]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--limit",
-      "2",
-      "--dry-run",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--limit", "2", "--dry-run"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(logger.out).toHaveBeenCalledWith(
@@ -573,15 +544,11 @@ describe("workspace prune command", () => {
     const workspaces = Array.from({ length: 25 }, (_, i) => workspace(`e2e-ws-${i}`));
     const client = stubClient(workspaces);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--limit",
-      "0",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--limit", "0", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).toHaveBeenCalledTimes(25);
@@ -591,13 +558,11 @@ describe("workspace prune command", () => {
     const workspaces = Array.from({ length: 21 }, (_, i) => workspace(`e2e-ws-${i}`));
     const client = stubClient(workspaces);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "--limit is 20");
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -609,13 +574,11 @@ describe("workspace prune command", () => {
       .mockRejectedValueOnce(new Error("permission denied"))
       .mockResolvedValueOnce({});
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "Failed to delete 1 workspace(s)");
     expect(client.deleteWorkspace).toHaveBeenCalledTimes(2);
@@ -628,7 +591,9 @@ describe("workspace prune command", () => {
 
     logger.jsonMode = true;
 
-    await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"]);
+    await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"], {
+      deps,
+    });
 
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringMatching(/: \[unavailable\] no route\n {2}Check network connectivity/),
@@ -651,13 +616,11 @@ describe("workspace prune command", () => {
       .mockResolvedValueOnce({ workspaces: [workspace("e2e-ws-1")], nextPageToken: "page-2" })
       .mockResolvedValueOnce({ workspaces: [workspace("e2e-ws-2")], nextPageToken: "" });
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.listWorkspaces).toHaveBeenCalledTimes(2);
@@ -670,47 +633,59 @@ describe("workspace prune command", () => {
     ]);
   });
 
-  test("forwards --profile to authentication and the read-only guard", async () => {
+  test("forwards --profile to authentication", async () => {
+    const platformConfig = { consoleUrl: "https://console.staging.tailor.tech" };
+    platformLoginForTest({
+      profiles: { staging: { workspaceId: testWorkspaceId, ...platformConfig } },
+    });
     stubClient([]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--profile",
-      "staging",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--profile", "staging", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
-    expect(assertWritable).toHaveBeenCalledWith({ profile: "staging" });
-    expect(loadAccessToken).toHaveBeenCalledWith({ profile: "staging" });
-    expect(loadPlatformClientConfig).toHaveBeenCalledWith({ profile: "staging" });
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(
+      testProfileToken("staging"),
+      platformConfig,
+    );
+  });
+
+  test("refuses a read-only --profile before listing workspaces", async () => {
+    platformLoginForTest({
+      profiles: { staging: { workspaceId: testWorkspaceId, readonly: true } },
+    });
+    const client = stubClient([workspace("e2e-ws-1")]);
+
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--profile", "staging", "--yes"],
+      { deps },
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatchObject({ code: "PROFILE_READONLY" });
+    expect(client.listWorkspaces).not.toHaveBeenCalled();
+    expect(client.deleteWorkspace).not.toHaveBeenCalled();
   });
 
   test("removes local profiles that pointed at the deleted workspaces", async () => {
     const client = stubClient([workspace("e2e-ws-1"), workspace("e2e-ws-2")]);
-    vi.mocked(readPlatformConfig).mockResolvedValue({
-      profiles: {
-        stale: { workspace_id: "id-e2e-ws-1" },
-        live: { workspace_id: "id-other" },
-      },
-    } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+    platformLoginForTest({
+      profiles: { stale: { workspaceId: "id-e2e-ws-1" }, live: { workspaceId: "id-other" } },
+    });
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).toHaveBeenCalledTimes(2);
-    expect(writePlatformConfig).toHaveBeenCalledWith({
-      profiles: { live: { workspace_id: "id-other" } },
-    });
+    expect(await profileWorkspaceIds()).toEqual({ live: "id-other" });
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("1 local profile(s)"));
   });
 
@@ -720,13 +695,11 @@ describe("workspace prune command", () => {
       .mockRejectedValueOnce(new ConnectError("workspace not found", Code.NotFound))
       .mockResolvedValueOnce({});
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).toHaveBeenCalledTimes(2);
@@ -737,15 +710,11 @@ describe("workspace prune command", () => {
   test("refuses to sweep when a location option is passed empty", async () => {
     const client = stubClient([workspace("e2e-ws-a")]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--folder-id",
-      "",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--folder-id", "", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "--folder-id");
     expect(client.listWorkspaces).not.toHaveBeenCalled();
@@ -754,17 +723,21 @@ describe("workspace prune command", () => {
   test("refuses an empty location even when another valid one is given alongside it", async () => {
     const client = stubClient([workspace("e2e-ws-a", { folderId: FOLDER_A })]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--folder-id",
-      FOLDER_A,
-      "--organization-root",
-      "",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      [
+        "--name",
+        "e2e-ws-.*",
+        "--older-than",
+        "24h",
+        "--folder-id",
+        FOLDER_A,
+        "--organization-root",
+        "",
+        "--yes",
+      ],
+      { deps },
+    );
 
     expectFailure(result, "--organization-root resolved to an empty value");
     expect(client.listWorkspaces).not.toHaveBeenCalled();
@@ -777,15 +750,11 @@ describe("workspace prune command", () => {
       workspace("production"),
     ]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--name",
-      "my-app-pr-\\d+",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--name", "my-app-pr-\\d+", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace.mock.calls).toEqual([
@@ -803,13 +772,11 @@ describe("workspace prune command", () => {
     vi.stubEnv("TAILOR_PLATFORM_ORGANIZATION_ID", ORG_A);
     vi.stubEnv("TAILOR_PLATFORM_FOLDER_ID", FOLDER_A);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace.mock.calls).toEqual([
@@ -826,13 +793,11 @@ describe("workspace prune command", () => {
       workspace("e2e-ws-protected", { deleteProtection: true }),
     ]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).toHaveBeenCalledTimes(1);
@@ -864,13 +829,11 @@ describe("workspace prune command", () => {
           : workspace("e2e-ws-2"),
     }));
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace.mock.calls).toEqual([[{ workspaceId: "id-e2e-ws-2" }]]);
@@ -886,15 +849,11 @@ describe("workspace prune command", () => {
           : workspace("e2e-ws-2"),
     }));
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--organization-root",
-      ORG_A,
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--organization-root", ORG_A, "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace.mock.calls).toEqual([[{ workspaceId: "id-e2e-ws-2" }]]);
@@ -905,13 +864,11 @@ describe("workspace prune command", () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     client.getWorkspace.mockResolvedValue({ workspace: workspace("kept-alive") });
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -922,13 +879,11 @@ describe("workspace prune command", () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     client.getWorkspace.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -939,13 +894,11 @@ describe("workspace prune command", () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     client.getWorkspace.mockRejectedValue(new Error("permission denied"));
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "Failed to delete 1 workspace(s)");
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -954,37 +907,28 @@ describe("workspace prune command", () => {
   test("removes local profiles for workspaces whose delete failed", async () => {
     const client = stubClient([workspace("e2e-ws-1")]);
     client.deleteWorkspace.mockRejectedValue(new Error("transport timeout"));
-    vi.mocked(readPlatformConfig).mockResolvedValue({
-      profiles: {
-        stale: { workspace_id: "id-e2e-ws-1" },
-        live: { workspace_id: "id-other" },
-      },
-    } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+    platformLoginForTest({
+      profiles: { stale: { workspaceId: "id-e2e-ws-1" }, live: { workspaceId: "id-other" } },
+    });
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expectFailure(result, "Failed to delete 1 workspace(s)");
-    expect(writePlatformConfig).toHaveBeenCalledWith({
-      profiles: { live: { workspace_id: "id-other" } },
-    });
+    expect(await profileWorkspaceIds()).toEqual({ live: "id-other" });
   });
 
   test("reports when nothing matched", async () => {
     const client = stubClient([workspace("prod")]);
 
-    const result = await runCommand(pruneCommand, [
-      "--name",
-      "e2e-ws-.*",
-      "--older-than",
-      "24h",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      pruneCommand,
+      ["--name", "e2e-ws-.*", "--older-than", "24h", "--yes"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -1000,12 +944,11 @@ describe("workspace prune command", () => {
         [pending.id]: new Date(NOW.getTime() + 3_600_000),
       });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: expired.id });
@@ -1032,12 +975,11 @@ describe("workspace prune command", () => {
           }),
         );
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -1047,22 +989,22 @@ describe("workspace prune command", () => {
       const target = workspace("ws-renewed-during-read");
       const expiries = { [target.id]: hoursAgo(1) };
       const client = stubClient([target], expiries);
+      platformLoginForTest({ profiles: { retained: { workspaceId: target.id } } });
       client.getWorkspace.mockImplementation(async () => {
         expiries[target.id] = new Date(NOW.getTime() + 86_400_000);
         return { workspace: target };
       });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.getWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: target.id });
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
-      expect(writePlatformConfig).not.toHaveBeenCalled();
+      expect(await profileWorkspaceIds()).toEqual({ retained: target.id });
     });
 
     test.each(["workspace", "metadata"])(
@@ -1070,12 +1012,9 @@ describe("workspace prune command", () => {
       async (missingAt) => {
         const target = workspace("ws-disappeared");
         const client = stubClient([target], { [target.id]: hoursAgo(1) });
-        vi.mocked(readPlatformConfig).mockResolvedValue({
-          profiles: {
-            stale: { workspace_id: target.id },
-            live: { workspace_id: "id-other" },
-          },
-        } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+        platformLoginForTest({
+          profiles: { stale: { workspaceId: target.id }, live: { workspaceId: "id-other" } },
+        });
         vi.mocked(prompt.confirm).mockImplementation(async () => {
           const missing = new ConnectError("workspace not found", Code.NotFound);
           client.getMetadata.mockRejectedValue(missing);
@@ -1083,46 +1022,41 @@ describe("workspace prune command", () => {
           return true;
         });
 
-        const result = await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A]);
+        const result = await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A], {
+          deps,
+        });
 
         expect(result.success).toBe(true);
         expect(client.deleteWorkspace).not.toHaveBeenCalled();
         expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("already deleted"));
-        expect(writePlatformConfig).toHaveBeenCalledExactlyOnceWith({
-          profiles: { live: { workspace_id: "id-other" } },
-        });
+        expect(await profileWorkspaceIds()).toEqual({ live: "id-other" });
       },
     );
 
     test("keeps the workspace and its profiles when the final expiry read is denied", async () => {
       const target = workspace("ws-expiry-denied");
       const client = stubClient([target], { [target.id]: hoursAgo(1) });
-      vi.mocked(readPlatformConfig).mockResolvedValue({
-        profiles: { retained: { workspace_id: target.id } },
-      } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+      platformLoginForTest({ profiles: { retained: { workspaceId: target.id } } });
       client.getWorkspace.mockImplementation(async () => {
         client.getMetadata.mockRejectedValue(new ConnectError("denied", Code.PermissionDenied));
         return { workspace: target };
       });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
-      expect(writePlatformConfig).not.toHaveBeenCalled();
+      expect(await profileWorkspaceIds()).toEqual({ retained: target.id });
     });
 
     test("keeps local profiles when the final workspace read is denied", async () => {
       const target = workspace("ws-details-denied");
       const client = stubClient([target], { [target.id]: hoursAgo(1) });
-      vi.mocked(readPlatformConfig).mockResolvedValue({
-        profiles: { retained: { workspace_id: target.id } },
-      } as unknown as Awaited<ReturnType<typeof readPlatformConfig>>);
+      platformLoginForTest({ profiles: { retained: { workspaceId: target.id } } });
       vi.mocked(prompt.confirm).mockImplementation(async () => {
         const denied = new ConnectError("denied", Code.PermissionDenied);
         client.getWorkspace.mockRejectedValue(denied);
@@ -1130,23 +1064,24 @@ describe("workspace prune command", () => {
         return true;
       });
 
-      const result = await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A]);
+      const result = await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A], {
+        deps,
+      });
 
       expectFailure(result, "Failed to delete 1 workspace(s)");
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
-      expect(writePlatformConfig).not.toHaveBeenCalled();
+      expect(await profileWorkspaceIds()).toEqual({ retained: target.id });
     });
 
     test("keeps a workspace that records no expiry", async () => {
       const unlabelled = workspace("ws-unlabelled", { createdAt: hoursAgo(999) });
       const client = stubClient([unlabelled]);
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -1158,12 +1093,11 @@ describe("workspace prune command", () => {
         [unreadable.id]: new Error("permission denied"),
       });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -1178,7 +1112,9 @@ describe("workspace prune command", () => {
         [unreadable.id]: new ConnectError("no route", Code.Unavailable),
       });
 
-      await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A, "--yes"]);
+      await runCommand(pruneCommand, ["--expired", "--organization-root", ORG_A, "--yes"], {
+        deps,
+      });
 
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringMatching(/^Keeping ws-unreadable .*no route\n {2}Check network connectivity/),
@@ -1193,14 +1129,11 @@ describe("workspace prune command", () => {
         [excluded.id]: hoursAgo(1),
       });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--exclude",
-        "ws-excluded",
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--exclude", "ws-excluded", "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).not.toHaveBeenCalled();
@@ -1218,14 +1151,11 @@ describe("workspace prune command", () => {
         [other.id]: hoursAgo(1),
       });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--name",
-        "e2e-ws-.*",
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--name", "e2e-ws-.*", "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: matching.id });
@@ -1234,7 +1164,7 @@ describe("workspace prune command", () => {
     test("rejects an unscoped sweep, which would delete on a metadata writer's behalf", async () => {
       const client = stubClient([workspace("ws-expired", { createdAt: hoursAgo(99) })]);
 
-      const result = await runCommand(pruneCommand, ["--expired", "--yes"]);
+      const result = await runCommand(pruneCommand, ["--expired", "--yes"], { deps });
 
       expectFailure(result, "--expired requires --organization-root or --folder-id.");
       if (result.success || !isCLIError(result.error)) throw new Error("Expected CLIError");
@@ -1242,19 +1172,17 @@ describe("workspace prune command", () => {
       expect(result.error.suggestion).toContain("on the command line");
       expect(result.error.message).not.toContain("user update");
       expect(client.listWorkspaces).not.toHaveBeenCalled();
-      expect(loadUserWorkspaceDefaults).not.toHaveBeenCalled();
     });
 
     test("accepts a folder as the location", async () => {
       const target = workspace("ws-expired", { createdAt: hoursAgo(99), folderId: FOLDER_A });
       const client = stubClient([target], { [target.id]: hoursAgo(1) });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--folder-id",
-        FOLDER_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--folder-id", FOLDER_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: target.id });
@@ -1268,12 +1196,11 @@ describe("workspace prune command", () => {
         [inFolder.id]: hoursAgo(1),
       });
 
-      const result = await runCommand(pruneCommand, [
-        "--expired",
-        "--organization-root",
-        ORG_A,
-        "--yes",
-      ]);
+      const result = await runCommand(
+        pruneCommand,
+        ["--expired", "--organization-root", ORG_A, "--yes"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(client.deleteWorkspace).toHaveBeenCalledExactlyOnceWith({ workspaceId: atRoot.id });
@@ -1283,7 +1210,9 @@ describe("workspace prune command", () => {
     test("rejects being combined with --older-than", async () => {
       const client = stubClient([]);
 
-      const result = await runCommand(pruneCommand, ["--expired", "--older-than", "24h", "--yes"]);
+      const result = await runCommand(pruneCommand, ["--expired", "--older-than", "24h", "--yes"], {
+        deps,
+      });
 
       expectFailure(result, "--expired and --older-than cannot be combined");
       expect(client.listWorkspaces).not.toHaveBeenCalled();
@@ -1292,7 +1221,7 @@ describe("workspace prune command", () => {
     test("requires --older-than when it is not given", async () => {
       const client = stubClient([]);
 
-      const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--yes"]);
+      const result = await runCommand(pruneCommand, ["--name", "e2e-ws-.*", "--yes"], { deps });
 
       expectFailure(result, "--older-than");
       expect(client.listWorkspaces).not.toHaveBeenCalled();

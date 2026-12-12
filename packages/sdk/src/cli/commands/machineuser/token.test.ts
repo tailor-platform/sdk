@@ -1,21 +1,11 @@
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
-import { fetchMachineUserToken, initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { getMachineUserToken, tokenCommand } from "./token";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-  loadMachineUserName: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-  fetchMachineUserToken: vi.fn(),
-}));
+import { machineUserTokenRoute, platformHttpForTest } from "#/cli/test-helpers/platform-http";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { getMachineUserTokenWith, tokenCommand } from "./token";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
@@ -34,10 +24,11 @@ function createClient() {
 
 describe("getMachineUserToken", () => {
   let client: ReturnType<typeof createClient>;
+  let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    platformHttpForTest(machineUserTokenRoute("machine-token"));
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: { name: "my-app" } as LoadedConfig,
@@ -45,12 +36,7 @@ describe("getMachineUserToken", () => {
     });
 
     client = createClient();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
-    vi.mocked(fetchMachineUserToken).mockResolvedValue({
-      token_type: "Bearer",
-      access_token: "machine-token",
-      expires_in: 3600,
-    });
+    deps = fakeCliDeps({ client });
 
     await runTest();
 
@@ -58,24 +44,19 @@ describe("getMachineUserToken", () => {
   });
 
   test("forwards the name option to machine user resolution", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("flag-bot");
+    await getMachineUserTokenWith(deps, { name: "flag-bot" });
 
-    await getMachineUserToken({ name: "flag-bot" });
-
-    expect(loadMachineUserName).toHaveBeenCalledWith({
-      machineUser: "flag-bot",
-      machineUserSource: undefined,
-      profile: undefined,
-    });
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
       expect.objectContaining({ name: "flag-bot" }),
     );
   });
 
   test("uses machine user from profile default when name is absent", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId, machineUser: "profile-bot" } },
+    });
 
-    const token = await getMachineUserToken({});
+    const token = await getMachineUserTokenWith(deps, { profile: "dev" });
 
     expect(client.getAuthMachineUser).toHaveBeenCalledWith(
       expect.objectContaining({ name: "profile-bot" }),
@@ -84,23 +65,27 @@ describe("getMachineUserToken", () => {
   });
 
   test("throws when no machine user source is available", async () => {
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
-
-    await expect(getMachineUserToken({})).rejects.toThrow("Machine user is required");
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
+    await expect(getMachineUserTokenWith(deps, {})).rejects.toThrow("Machine user is required");
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("treats a positional name as an option source when it matches the env fallback", async () => {
+    platformLoginForTest({
+      profiles: {
+        dev: {
+          workspaceId: testWorkspaceId,
+          machineUser: "pinned-bot",
+          machineUserOverride: "deny",
+        },
+      },
+    });
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "manager-bot");
-    vi.mocked(loadMachineUserName).mockResolvedValue("manager-bot");
-    using _stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
-    await runCommand(tokenCommand, ["manager-bot"]);
+    const result = await runCommand(tokenCommand, ["manager-bot", "--profile", "dev"], { deps });
 
-    expect(loadMachineUserName).toHaveBeenCalledWith({
-      machineUser: "manager-bot",
-      machineUserSource: "option",
-      profile: undefined,
+    expect(result.error).toMatchObject({
+      code: "PROFILE_MACHINE_USER_OVERRIDE_DENIED",
+      details: 'This profile fixes the machine user to "pinned-bot" for application-data commands.',
     });
   });
 });

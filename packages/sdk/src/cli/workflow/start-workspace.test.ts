@@ -1,28 +1,18 @@
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
-import { startWorkflow, startWorkflowByName } from "./start";
-
-const client = vi.hoisted(() => ({ current: undefined as unknown }));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(async () => "token"),
-  loadWorkspaceId: vi.fn(async () => "workspace-id"),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(async () => client.current),
-}));
+import { startWorkflowByName, startWorkflowWith } from "./start";
 
 describe("workflow start with a workspace config", () => {
   let dir: string;
   let configPath: string;
   let mock: ReturnType<typeof workspaceClient>;
+  let deps: FakeCliDeps;
 
   function workspaceClient() {
     return mockOperatorClient({
@@ -39,7 +29,8 @@ describe("workflow start with a workspace config", () => {
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
     mock = workspaceClient();
-    client.current = mock;
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client: mock });
   });
 
   afterEach(() => {
@@ -50,13 +41,13 @@ describe("workflow start with a workspace config", () => {
   const invokerOf = () => mock.startWorkflow.mock.calls[0]?.[0].authInvoker;
 
   test("starts as the Auth service that defines the machine user", async () => {
-    await startWorkflowByName({ name: "close-books", machineUser: "seeder", configPath });
+    await startWorkflowByName(deps, { name: "close-books", machineUser: "seeder", configPath });
 
     expect(invokerOf()).toMatchObject({ namespace: "corp-auth", machineUserName: "seeder" });
   });
 
   test("starts as the Auth service a qualified machine user names", async () => {
-    await startWorkflowByName({
+    await startWorkflowByName(deps, {
       name: "close-books",
       machineUser: "partner-auth/admin",
       configPath,
@@ -67,13 +58,13 @@ describe("workflow start with a workspace config", () => {
 
   test("rejects a machine user name that several Auth services define", async () => {
     await expect(
-      startWorkflowByName({ name: "close-books", machineUser: "admin", configPath }),
+      startWorkflowByName(deps, { name: "close-books", machineUser: "admin", configPath }),
     ).rejects.toMatchObject({ code: "MACHINE_USER_AMBIGUOUS" });
     expect(mock.startWorkflow).not.toHaveBeenCalled();
   });
 
   test("starts a typed workflow as the invoker object's Auth service", async () => {
-    await startWorkflow({
+    await startWorkflowWith(deps, {
       workflow: { name: "close-books", mainJob: { body: () => undefined } },
       invoker: { namespace: "partner-auth", machineUserName: "admin" },
       configPath,

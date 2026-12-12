@@ -1,8 +1,10 @@
 import { runCommand } from "@politty/zod";
 import { describe, test, expect, vi, aroundEach } from "vitest";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { truncate, truncateCommand, type TruncateOptions } from "./truncate";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { truncateCommand, truncateWith, type TruncateOptions } from "./truncate";
 import type * as LoggerModule from "#/cli/ui/logger";
 
 const client = mockOperatorClient({
@@ -15,19 +17,6 @@ const client = mockOperatorClient({
 });
 
 // Mock dependencies
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("mock-workspace-id"),
-}));
-
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn().mockImplementation(async () => client),
-}));
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn().mockResolvedValue({
@@ -65,10 +54,14 @@ vi.mock("#/cli/ui/prompt", () => ({
 }));
 
 describe("truncate command", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
     // Re-setup default mock behavior after clearAllMocks
     const { prompt } = await import("#/cli/ui/prompt");
     vi.mocked(prompt.confirm).mockResolvedValue(true);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client });
     await runTest();
     vi.restoreAllMocks();
   });
@@ -99,17 +92,17 @@ describe("truncate command", () => {
         mutuallyExclusiveError,
       ],
     ])("throws error when %s", async (_, options, message) => {
-      await expect(truncate(options)).rejects.toThrow(message);
+      await expect(truncateWith(deps, options)).rejects.toThrow(message);
     });
 
     test("rejects table names split between --tables and positional arguments", async () => {
-      const { initOperatorClient } = await import("#/cli/platform/client");
-
-      const result = await runCommand(truncateCommand, ["--tables", "User", "Order", "--yes"]);
+      const result = await runCommand(truncateCommand, ["--tables", "User", "Order", "--yes"], {
+        deps,
+      });
 
       expect(result.success).toBe(false);
       expect(result.error?.message).toContain("Order");
-      expect(initOperatorClient).not.toHaveBeenCalled();
+      expect(deps.initOperatorClient).not.toHaveBeenCalled();
     });
   });
 
@@ -123,7 +116,7 @@ describe("truncate command", () => {
       vi.mocked(prompt.confirm).mockResolvedValue(true);
       client[rpc].mockClear();
 
-      const result = await runCommand(truncateCommand, argv);
+      const result = await runCommand(truncateCommand, argv, { deps });
 
       expect(result.success).toBe(true);
       expect(prompt.confirm).toHaveBeenCalledWith(expect.objectContaining({ default: false }));
@@ -144,7 +137,7 @@ describe("truncate command", () => {
       client.truncateTailorDBTypes.mockClear();
       client.truncateTailorDBType.mockClear();
 
-      const result = await runCommand(truncateCommand, argv);
+      const result = await runCommand(truncateCommand, argv, { deps });
 
       expect(prompt.confirm).toHaveBeenCalledWith(expect.objectContaining({ default: false }));
       expect(result.error).toMatchObject({ code: "TRUNCATE_CANCELLED" });
@@ -156,21 +149,21 @@ describe("truncate command", () => {
 
   describe("truncate with --all flag", () => {
     test("truncates all namespaces and returns them", async () => {
-      const result = await truncate({ all: true });
+      const result = await truncateWith(deps, { all: true });
 
       expect(result).toEqual({
         changed: true,
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaces: ["tailordb", "anotherdb"],
         tables: [],
       });
       expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(2);
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "tailordb",
       });
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "anotherdb",
       });
     });
@@ -188,11 +181,11 @@ describe("truncate command", () => {
         },
       } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
 
-      await truncate({ all: true });
+      await truncateWith(deps, { all: true });
 
       expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(1);
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "owned",
       });
     });
@@ -209,7 +202,7 @@ describe("truncate command", () => {
         },
       } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
 
-      await truncate({ all: true });
+      await truncateWith(deps, { all: true });
 
       expect(client.truncateTailorDBTypes).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith("No namespaces found in config file.");
@@ -218,17 +211,17 @@ describe("truncate command", () => {
 
   describe("truncate with --namespace flag", () => {
     test("truncates all tables in specified namespace", async () => {
-      await truncate({ namespace: "tailordb" });
+      await truncateWith(deps, { namespace: "tailordb" });
 
       expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(1);
       expect(client.truncateTailorDBTypes).toHaveBeenCalledWith({
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaceName: "tailordb",
       });
     });
 
     test("throws error when namespace not found in config", async () => {
-      await expect(truncate({ namespace: "nonexistent" })).rejects.toThrow(
+      await expect(truncateWith(deps, { namespace: "nonexistent" })).rejects.toThrow(
         'Namespace "nonexistent" not found in config. Available owned namespaces (external namespaces are excluded): tailordb, anotherdb',
       );
     });
@@ -246,7 +239,7 @@ describe("truncate command", () => {
         },
       } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
 
-      await expect(truncate({ namespace: "shared-db" })).rejects.toMatchObject({
+      await expect(truncateWith(deps, { namespace: "shared-db" })).rejects.toMatchObject({
         code: "TAILORDB_NAMESPACE_EXTERNAL",
         message:
           'Namespace "shared-db" is declared as external in this app\'s config and cannot be truncated from here.',
@@ -260,12 +253,12 @@ describe("truncate command", () => {
       ["truncates a single table", ["User"]],
       ["truncates multiple tables", ["User", "Order"]],
     ])("%s", async (_, names) => {
-      await truncate({ tables: names });
+      await truncateWith(deps, { tables: names });
 
       expect(client.truncateTailorDBType).toHaveBeenCalledTimes(names.length);
       for (const tailordbTypeName of names) {
         expect(client.truncateTailorDBType).toHaveBeenCalledWith({
-          workspaceId: "mock-workspace-id",
+          workspaceId: testWorkspaceId,
           namespaceName: "tailordb",
           tailordbTypeName,
         });
@@ -273,9 +266,7 @@ describe("truncate command", () => {
     });
 
     test("throws error when table not found in any namespace", async () => {
-      const { initOperatorClient } = await import("#/cli/platform/client");
-
-      vi.mocked(initOperatorClient).mockResolvedValueOnce(
+      deps.initOperatorClient.mockResolvedValueOnce(
         mockOperatorClient({
           truncateTailorDBType: {},
           truncateTailorDBTypes: {},
@@ -286,13 +277,12 @@ describe("truncate command", () => {
         }),
       );
 
-      await expect(truncate({ tables: ["NonExistentType"] })).rejects.toThrow(
+      await expect(truncateWith(deps, { tables: ["NonExistentType"] })).rejects.toThrow(
         "The following tables were not found in any namespace: NonExistentType",
       );
     });
 
     test("does not truncate when listing a namespace's tables fails", async () => {
-      const { initOperatorClient } = await import("#/cli/platform/client");
       const listError = new Error("list failed");
       const client = mockOperatorClient({
         truncateTailorDBType: {},
@@ -302,9 +292,9 @@ describe("truncate command", () => {
       client.listTailorDBTypes
         .mockRejectedValueOnce(listError)
         .mockResolvedValueOnce({ tailordbTypes: [{ name: "User" }], nextPageToken: "" });
-      vi.mocked(initOperatorClient).mockResolvedValueOnce(client);
+      deps.initOperatorClient.mockResolvedValueOnce(client);
 
-      await expect(truncate({ tables: ["User"] })).rejects.toBe(listError);
+      await expect(truncateWith(deps, { tables: ["User"] })).rejects.toBe(listError);
       expect(client.truncateTailorDBType).not.toHaveBeenCalled();
     });
   });
@@ -336,8 +326,7 @@ describe("truncate command", () => {
         },
       ],
     ])("prints what was truncated for %s", async (_, argv, truncated) => {
-      const { initOperatorClient } = await import("#/cli/platform/client");
-      vi.mocked(initOperatorClient).mockResolvedValueOnce(
+      deps.initOperatorClient.mockResolvedValueOnce(
         mockOperatorClient({
           truncateTailorDBType: {},
           truncateTailorDBTypes: {},
@@ -350,12 +339,12 @@ describe("truncate command", () => {
       );
       using _json = jsonMode();
 
-      const result = await runCommand(truncateCommand, [...argv, "--yes"]);
+      const result = await runCommand(truncateCommand, [...argv, "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(logger.out).toHaveBeenCalledWith({
         changed: true,
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         ...truncated,
       });
     });
@@ -369,12 +358,12 @@ describe("truncate command", () => {
       } as unknown as Awaited<ReturnType<typeof loadConfigFile>>);
       using _json = jsonMode();
 
-      const result = await runCommand(truncateCommand, ["--all", "--yes"]);
+      const result = await runCommand(truncateCommand, ["--all", "--yes"], { deps });
 
       expect(result.success).toBe(true);
       expect(logger.out).toHaveBeenCalledWith({
         changed: false,
-        workspaceId: "mock-workspace-id",
+        workspaceId: testWorkspaceId,
         namespaces: [],
         tables: [],
       });

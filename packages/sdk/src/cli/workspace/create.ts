@@ -4,7 +4,7 @@ import { z } from "zod";
 import { parseOptions } from "#/cli/args/parse-options";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
-import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";
+import { type OperatorClient } from "#/cli/platform/client";
 import {
   loadAccessToken,
   loadPlatformClientConfig,
@@ -12,6 +12,7 @@ import {
   readEnvironmentToken,
   type UserWorkspaceDefaults,
 } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { workspaceNameSchema } from "#/cli/workspace/workspace-name";
@@ -88,7 +89,20 @@ const validateRegion = async (region: string, client: OperatorClient) => {
 export async function createWorkspace(
   options: CreateWorkspaceOptions,
 ): Promise<CreatedWorkspaceInfo> {
-  const { client, validated } = await prepareWorkspaceCreation(options);
+  return await createWorkspaceWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link createWorkspace} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workspace creation options
+ * @returns Created workspace info
+ */
+export async function createWorkspaceWith(
+  deps: CliDeps,
+  options: CreateWorkspaceOptions,
+): Promise<CreatedWorkspaceInfo> {
+  const { client, validated } = await prepareWorkspaceCreation(deps, options);
   return createValidatedWorkspaceWithClient(client, validated);
 }
 
@@ -100,10 +114,12 @@ type PreparedWorkspaceCreation = {
 
 /**
  * Validate workspace creation options, resolve the organization and folder, and connect to the Platform.
+ * @param deps - Platform access
  * @param options - Workspace creation options as the caller gave them
  * @returns The client, the validated options, and the user's workspace defaults
  */
 export async function prepareWorkspaceCreation(
+  deps: CliDeps,
   options: CreateWorkspaceOptions,
 ): Promise<PreparedWorkspaceCreation> {
   const provided = parseCreateWorkspaceOptions(options);
@@ -111,7 +127,7 @@ export async function prepareWorkspaceCreation(
   const validated = validateCreateWorkspaceOptions({ ...provided, organizationId, folderId });
   const accessToken = await loadAccessToken({ profile: validated.profile });
   const platformConfig = await loadPlatformClientConfig({ profile: validated.profile });
-  const client = await initOperatorClient(accessToken, platformConfig);
+  const client = await deps.initOperatorClient(accessToken, platformConfig);
   await validateRegion(validated.region, client);
   return { client, validated, defaults };
 }

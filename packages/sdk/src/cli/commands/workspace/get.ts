@@ -3,6 +3,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { fetchWorkspaceExpiry, reportedExpiry, type ReportedExpiry } from "#/cli/workspace/expiry";
@@ -20,10 +21,10 @@ const getWorkspaceOptionsSchema = z.object({
 
 export type GetWorkspaceOptions = z.input<typeof getWorkspaceOptionsSchema>;
 
-async function loadOptions(options: GetWorkspaceOptions) {
+async function loadOptions(deps: CliDeps, options: GetWorkspaceOptions) {
   const validated = parseOptions(getWorkspaceOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -45,7 +46,20 @@ export type WorkspaceDetailsWithExpiry = WorkspaceDetails & { expiresAt: Reporte
 export async function getWorkspace(
   options: GetWorkspaceOptions,
 ): Promise<WorkspaceDetailsWithExpiry> {
-  const { client, workspaceId } = await loadOptions(options);
+  return await getWorkspaceWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getWorkspace} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workspace get options
+ * @returns Workspace details
+ */
+export async function getWorkspaceWith(
+  deps: CliDeps,
+  options: GetWorkspaceOptions,
+): Promise<WorkspaceDetailsWithExpiry> {
+  const { client, workspaceId } = await loadOptions(deps, options);
 
   const response = await client.getWorkspace({
     workspaceId,
@@ -73,7 +87,7 @@ export const getCommand = defineAppCommand({
     ...workspaceArgs,
   }),
   run: async (args) => {
-    const workspace = await getWorkspace({
+    const workspace = await getWorkspaceWith(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
     });

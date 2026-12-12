@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { CLIError } from "#/cli/errors/errors";
 import { type initOperatorClient } from "#/cli/platform/client";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { type WorkflowInfo, toWorkflowInfo } from "./transform";
 
@@ -44,8 +45,21 @@ export async function resolveWorkflow(
 export async function getWorkflow<W extends WorkflowLike>(
   options: GetWorkflowTypedOptions<W>,
 ): Promise<WorkflowInfo> {
+  return await getWorkflowWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getWorkflow} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workflow lookup options
+ * @returns Workflow information
+ */
+export async function getWorkflowWith<W extends WorkflowLike>(
+  deps: CliDeps,
+  options: GetWorkflowTypedOptions<W>,
+): Promise<WorkflowInfo> {
   const name = options.workflow.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });

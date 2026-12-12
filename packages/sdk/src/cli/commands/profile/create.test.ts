@@ -4,34 +4,33 @@ import * as path from "pathe";
 import { afterEach, aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { fakeKeyringPasswords } from "#/cli/test-helpers/fake-keyring";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  type PlatformHttpRoute,
+  platformHttpForTest,
+  platformOAuth2Paths,
+} from "#/cli/test-helpers/platform-http";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
-import { createCommand, createProfile } from "./create";
-import type * as ClientModule from "#/cli/platform/client";
+import { createCommand, createProfileWith } from "./create";
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 const otherUUID = "abcdef12-3456-4abc-8def-abcdef123456";
 
-const clientMocks = vi.hoisted(() => ({
-  fetchUserInfo: vi.fn(),
-  refreshToken: vi.fn(),
-  initOperatorClient: vi.fn(),
-  fetchAll: vi.fn(),
-}));
+const refreshRoute: Record<string, PlatformHttpRoute> = {
+  [`POST ${platformOAuth2Paths.token}`]: () =>
+    Response.json({
+      token_type: "Bearer",
+      access_token: "new-access-token",
+      refresh_token: "new-refresh-token",
+      expires_in: 3600,
+    }),
+};
 
-vi.mock("#/cli/platform/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof ClientModule>();
-  return {
-    ...actual,
-    fetchUserInfo: clientMocks.fetchUserInfo,
-    initOperatorClient: clientMocks.initOperatorClient,
-    fetchAll: clientMocks.fetchAll,
-    initOAuth2Client: () => ({ refreshToken: clientMocks.refreshToken }),
-  };
-});
+const listedWorkspaces = { workspaces: [{ id: validUUID }], nextPageToken: "" };
 
 let configDir: string;
 
@@ -54,17 +53,12 @@ describe("profile create with a migrating legacy email user", () => {
     using _logger = silenceLogger("out", "success");
 
     const pastDate = new Date(Date.now() - 3600 * 1000).toISOString();
-    clientMocks.refreshToken.mockResolvedValue({
-      accessToken: "new-access-token",
-      refreshToken: "new-refresh-token",
-      expiresAt: Date.now() + 3600 * 1000,
+    platformHttpForTest({
+      ...refreshRoute,
+      "GET /auth/platform/userinfo": () =>
+        Response.json({ sub: "platform-user-sub", email: "legacy@example.com" }),
     });
-    clientMocks.fetchUserInfo.mockResolvedValue({
-      sub: "platform-user-sub",
-      email: "legacy@example.com",
-    });
-    clientMocks.initOperatorClient.mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
-    clientMocks.fetchAll.mockResolvedValue([{ id: validUUID }]);
+    const deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: listedWorkspaces }) });
 
     writePlatformConfig({
       version: 3,
@@ -81,13 +75,11 @@ describe("profile create with a migrating legacy email user", () => {
       current_user: "legacy@example.com",
     });
 
-    await runCommand(createCommand, [
-      "myprofile",
-      "--user",
-      "legacy@example.com",
-      "--workspace-id",
-      validUUID,
-    ]);
+    await runCommand(
+      createCommand,
+      ["myprofile", "--user", "legacy@example.com", "--workspace-id", validUUID],
+      { deps },
+    );
 
     const config = await readPlatformConfig();
     expect(config.profiles.myprofile?.user).toBe("platform-user-sub");
@@ -110,12 +102,8 @@ describe("profile create while another process updates the config", () => {
   });
 
   test("does not overwrite a profile another process created while the token was refreshed", async () => {
-    clientMocks.initOperatorClient.mockClear();
-    clientMocks.refreshToken.mockResolvedValue({
-      accessToken: "new-access-token",
-      refreshToken: "new-refresh-token",
-      expiresAt: Date.now() + 3600 * 1000,
-    });
+    const deps = fakeCliDeps();
+    platformHttpForTest(refreshRoute);
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
@@ -142,28 +130,29 @@ describe("profile create while another process updates the config", () => {
       })();
     }, 100);
 
-    const result = await runCommand(createCommand, [
-      "myprofile",
-      "--user",
-      "platform-user-sub",
-      "--workspace-id",
-      validUUID,
-    ]);
+    const result = await runCommand(
+      createCommand,
+      ["myprofile", "--user", "platform-user-sub", "--workspace-id", validUUID],
+      { deps },
+    );
 
     expect(result).toMatchObject({ success: false, error: { code: "PROFILE_EXISTS" } });
     expect((await readPlatformConfig()).profiles.myprofile).toEqual(otherProfile);
-    expect(clientMocks.initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("keeps a profile another process created while the workspaces were listed", async () => {
     using _logger = silenceLogger("out", "success");
-    clientMocks.initOperatorClient.mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
     const otherProfile = { user: "platform-user-sub", workspace_id: otherUUID };
-    clientMocks.fetchAll.mockImplementation(async () => {
-      const config = await readPlatformConfig();
-      config.profiles.other = otherProfile;
-      writePlatformConfig(config);
-      return [{ id: validUUID }];
+    const deps = fakeCliDeps({
+      client: mockOperatorClient({
+        listWorkspaces: async () => {
+          const config = await readPlatformConfig();
+          config.profiles.other = otherProfile;
+          writePlatformConfig(config);
+          return listedWorkspaces;
+        },
+      }),
     });
     writePlatformConfig({
       version: 3,
@@ -180,39 +169,38 @@ describe("profile create while another process updates the config", () => {
       current_user: "platform-user-sub",
     });
 
-    await runCommand(createCommand, [
-      "myprofile",
-      "--user",
-      "platform-user-sub",
-      "--workspace-id",
-      validUUID,
-    ]);
+    await runCommand(
+      createCommand,
+      ["myprofile", "--user", "platform-user-sub", "--workspace-id", validUUID],
+      { deps },
+    );
 
     const { profiles } = await readPlatformConfig();
     expect([profiles.other, profiles.myprofile?.workspace_id]).toEqual([otherProfile, validUUID]);
   });
 
   test("rejects a console URL that is not a URL before it reads or writes anything", async () => {
-    clientMocks.initOperatorClient.mockClear();
+    const deps = fakeCliDeps();
     await expect(
-      createProfile({
+      createProfileWith(deps, {
         name: "myprofile",
         user: "platform-user-sub",
         workspaceId: validUUID,
         consoleUrl: "not-a-url",
       }),
     ).rejects.toThrow('console URL "not-a-url" is not a URL');
-    expect(clientMocks.initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect((await readPlatformConfig()).profiles.myprofile).toBeUndefined();
   });
 });
 
 describe("createProfile with the platform taken from the environment", () => {
+  let deps: FakeCliDeps;
+
   beforeEach(() => {
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
-    clientMocks.initOperatorClient.mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
-    clientMocks.fetchAll.mockResolvedValue([{ id: validUUID }]);
+    deps = fakeCliDeps({ client: mockOperatorClient({ listWorkspaces: listedWorkspaces }) });
   });
 
   afterEach(() => {
@@ -240,7 +228,7 @@ describe("createProfile with the platform taken from the environment", () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");
     loginOn("https://api.dev.tailor.tech|platform-user-sub");
 
-    const created = await createProfile({
+    const created = await createProfileWith(deps, {
       name: "myprofile",
       user: "platform-user-sub",
       workspaceId: validUUID,
@@ -256,7 +244,7 @@ describe("createProfile with the platform taken from the environment", () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.tailor.tech");
     loginOn("platform-user-sub");
 
-    const created = await createProfile({
+    const created = await createProfileWith(deps, {
       name: "myprofile",
       user: "platform-user-sub",
       workspaceId: validUUID,
@@ -270,7 +258,7 @@ describe("createProfile with the platform taken from the environment", () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");
     loginOn("https://api.stg.tailor.tech|platform-user-sub");
 
-    const created = await createProfile({
+    const created = await createProfileWith(deps, {
       name: "myprofile",
       user: "platform-user-sub",
       workspaceId: validUUID,

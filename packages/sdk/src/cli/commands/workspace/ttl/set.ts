@@ -4,6 +4,7 @@ import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { assertWritable } from "#/cli/args/readonly-guard";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
@@ -30,12 +31,13 @@ interface RecordedExpiry {
  *
  * The expiry runs from now rather than from the workspace's creation, so a
  * duration shorter than the workspace's age still leaves it a full window.
+ * @param deps - Platform access
  * @param options - Expiry options
  * @returns The workspace, the instant it becomes prunable, and whether that changed its expiry
  */
-async function setWorkspaceTtl(options: SetTtlOptions): Promise<RecordedExpiry> {
+async function setWorkspaceTtl(deps: CliDeps, options: SetTtlOptions): Promise<RecordedExpiry> {
   const validated = parseOptions(setTtlOptionsSchema, options);
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -61,7 +63,7 @@ export const setCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { workspaceId, expiresAt, changed } = await setWorkspaceTtl({
+    const { workspaceId, expiresAt, changed } = await setWorkspaceTtl(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       ttl: args.ttl,

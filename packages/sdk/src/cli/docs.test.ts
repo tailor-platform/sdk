@@ -19,6 +19,7 @@ import {
 } from "./errors/codes";
 import { mainCommand } from "./main";
 import { captureStdoutStream } from "./test-helpers/capture-output";
+import { fakeCliDeps } from "./test-helpers/cli-deps";
 import { extractFrontmatter } from "./test-helpers/frontmatter";
 import { jsonMode } from "./test-helpers/json-mode";
 import { mockOperatorClient } from "./test-helpers/operator-client";
@@ -332,7 +333,7 @@ describe("deploy JSON output examples", () => {
     using _json = jsonMode(false);
     using _logger = silenceLogger("info", "warn", "success", "log");
     using stdout = captureStdoutStream();
-    const result = await runCliCommand(deployCommand, argv);
+    const result = await runCliCommand(deployCommand, argv, { deps: fakeCliDeps() });
     expect(result).toMatchObject({ success: true });
     return `\`\`\`json\n${stdout.output.trimEnd()}\n\`\`\``;
   }

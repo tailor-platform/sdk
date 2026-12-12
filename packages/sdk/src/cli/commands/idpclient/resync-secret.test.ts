@@ -1,17 +1,12 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
-import { describe, expect, test, vi } from "vitest";
-import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { describe, expect, test } from "vitest";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
-import { resyncIdPClientSecret, resyncSecretCommand } from "./resync-secret";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { resyncIdPClientSecretWith, resyncSecretCommand } from "./resync-secret";
 
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
-
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
+let deps: FakeCliDeps;
 
 function mockContextClient() {
   const client = mockOperatorClient({
@@ -39,7 +34,8 @@ function mockContextClient() {
     getSecretManagerVault: { vault: { name: "idp-idp-web" } },
     updateSecretManagerSecret: {},
   });
-  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  deps = fakeCliDeps({ client });
   return client;
 }
 
@@ -47,11 +43,11 @@ describe("idpclient resync-secret command", () => {
   test("writes the client's current secret to its vault without rotating", async () => {
     const client = mockContextClient();
 
-    const result = await runCommand(resyncSecretCommand, ["idp/web"]);
+    const result = await runCommand(resyncSecretCommand, ["idp/web"], { deps });
 
     expect(result.success).toBe(true);
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "idp-idp-web",
       secretmanagerSecretName: "client-secret-idp-web",
       secretmanagerSecretValue: "current-secret",
@@ -62,12 +58,16 @@ describe("idpclient resync-secret command", () => {
     const client = mockContextClient();
     client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
 
-    const refused = await runCommand(resyncSecretCommand, ["idp/web"]);
+    const refused = await runCommand(resyncSecretCommand, ["idp/web"], { deps });
     expect(refused.success).toBe(false);
     expect(refused.error).toMatchObject({ code: "IDP_CLIENT_VAULT_UNREFERENCED" });
     expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
 
-    const named = await runCommand(resyncSecretCommand, ["idp/web", "--vault-name", "idp-idp-web"]);
+    const named = await runCommand(
+      resyncSecretCommand,
+      ["idp/web", "--vault-name", "idp-idp-web"],
+      { deps },
+    );
     expect(named.success).toBe(true);
     expect(client.updateSecretManagerSecret).toHaveBeenCalledTimes(1);
   });
@@ -76,7 +76,7 @@ describe("idpclient resync-secret command", () => {
     const client = mockContextClient();
     client.getSecretManagerVault.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(resyncSecretCommand, ["idp/web"]);
+    const result = await runCommand(resyncSecretCommand, ["idp/web"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NOT_FOUND" });
@@ -88,8 +88,8 @@ describe("resyncIdPClientSecret", () => {
   test("returns the IdP client whose vault was written", async () => {
     mockContextClient();
 
-    await expect(resyncIdPClientSecret({ name: "idp/web" })).resolves.toEqual({
-      workspaceId: "workspace-1",
+    await expect(resyncIdPClientSecretWith(deps, { name: "idp/web" })).resolves.toEqual({
+      workspaceId: testWorkspaceId,
       idpNamespace: "idp",
       name: "web",
     });

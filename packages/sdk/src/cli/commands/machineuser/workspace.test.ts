@@ -8,33 +8,21 @@ import { MachineUserSummarySchema } from "@tailor-platform/tailor-proto/auth_res
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { fetchMachineUserToken } from "#/cli/platform/client";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  machineUserTokenRoute,
+  platformHttpForTest,
+  type PlatformHttpRequest,
+} from "#/cli/test-helpers/platform-http";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { brandedDefault, writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
-import { listCommand, listMachineUsers, type MachineUserInfo } from "./list";
-import { getMachineUserToken } from "./token";
-
-const client = vi.hoisted(() => ({ current: undefined as unknown }));
-
-vi.mock("#/cli/platform/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(async () => ({
-    client: client.current,
-    workspaceId: "workspace-id",
-  })),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  fetchMachineUserToken: vi.fn(async () => ({
-    access_token: "machine-token",
-    token_type: "Bearer",
-    expires_in: 3600,
-  })),
-}));
+import { listCommand, listMachineUsersWith, type MachineUserInfo } from "./list";
+import { getMachineUserTokenWith } from "./token";
 
 type DeployedMachineUsers = Record<string, Array<{ name: string; createdAt: string }>>;
 
@@ -96,17 +84,31 @@ function workspaceClient(deployed: DeployedMachineUsers = DEPLOYED) {
 const qualifiedNames = (users: MachineUserInfo[]) =>
   users.map(({ authNamespace, name }) => `${authNamespace}/${name}`);
 
+const tokenRequests = (requests: PlatformHttpRequest[]) =>
+  requests.map(({ url, body }) => {
+    const form = new URLSearchParams(body);
+    return {
+      url: url.href,
+      clientId: form.get("client_id"),
+      clientSecret: form.get("client_secret"),
+    };
+  });
+
 describe("machineuser with a workspace config", () => {
   let dir: string;
   let configPath: string;
+  let deps: FakeCliDeps;
+  let httpRequests: PlatformHttpRequest[];
 
   beforeEach(() => {
     dir = tempDirForTest(".workspace-machineuser-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    httpRequests = platformHttpForTest(machineUserTokenRoute("machine-token"));
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
     silenceLogger("log", "info", "success", "debug");
-    client.current = workspaceClient();
+    deps = fakeCliDeps({ client: workspaceClient() });
   });
 
   afterEach(() => {
@@ -116,7 +118,7 @@ describe("machineuser with a workspace config", () => {
 
   describe("list", () => {
     test("lists the machine users of every Auth service, ordered together by creation", async () => {
-      const users = await listMachineUsers({ configPath, order: "desc" });
+      const users = await listMachineUsersWith(deps, { configPath, order: "desc" });
 
       expect(qualifiedNames(users)).toEqual([
         "corp-auth/seeder",
@@ -129,14 +131,11 @@ describe("machineuser with a workspace config", () => {
       using stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(listCommand, [
-        "--config",
-        configPath,
-        "--order",
-        "asc",
-        "--limit",
-        "2",
-      ]);
+      const result = await runCommand(
+        listCommand,
+        ["--config", configPath, "--order", "asc", "--limit", "2"],
+        { deps },
+      );
 
       expect(result.success).toBe(true);
       expect(qualifiedNames(JSON.parse(stdout.output))).toEqual([
@@ -152,7 +151,7 @@ describe("machineuser with a workspace config", () => {
         return true;
       });
 
-      const result = await runCommand(listCommand, ["--config", configPath]);
+      const result = await runCommand(listCommand, ["--config", configPath], { deps });
 
       expect(result.success).toBe(true);
       expect(output).toMatch(/│\s+authNamespace\s+│/);
@@ -160,10 +159,12 @@ describe("machineuser with a workspace config", () => {
     });
 
     test("skips an Auth service that is not deployed yet, with a warning", async () => {
-      client.current = workspaceClient({ "corp-auth": DEPLOYED["corp-auth"]! });
+      deps.initOperatorClient.mockResolvedValue(
+        workspaceClient({ "corp-auth": DEPLOYED["corp-auth"]! }),
+      );
       using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-      const users = await listMachineUsers({ configPath, order: "asc" });
+      const users = await listMachineUsersWith(deps, { configPath, order: "asc" });
 
       expect(qualifiedNames(users)).toEqual(["corp-auth/admin", "corp-auth/seeder"]);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('"partner-auth"'));
@@ -172,32 +173,40 @@ describe("machineuser with a workspace config", () => {
 
   describe("token", () => {
     test("fetches the token from the first application on the Auth service that defines the machine user", async () => {
-      await expect(getMachineUserToken({ configPath, name: "seeder" })).resolves.toMatchObject({
+      await expect(
+        getMachineUserTokenWith(deps, { configPath, name: "seeder" }),
+      ).resolves.toMatchObject({
         accessToken: "machine-token",
       });
 
-      expect(fetchMachineUserToken).toHaveBeenCalledWith(
-        "https://shop.example",
-        "corp-auth-seeder",
-        "secret",
-      );
+      expect(tokenRequests(httpRequests)).toEqual([
+        {
+          url: "https://shop.example/oauth2/token",
+          clientId: "corp-auth-seeder",
+          clientSecret: "secret",
+        },
+      ]);
     });
 
     test("takes a machine user qualified by its Auth service", async () => {
-      await getMachineUserToken({ configPath, name: "partner-auth/admin" });
+      await getMachineUserTokenWith(deps, { configPath, name: "partner-auth/admin" });
 
-      expect(fetchMachineUserToken).toHaveBeenCalledWith(
-        "https://partner.example",
-        "partner-auth-admin",
-        "secret",
-      );
+      expect(tokenRequests(httpRequests)).toEqual([
+        {
+          url: "https://partner.example/oauth2/token",
+          clientId: "partner-auth-admin",
+          clientSecret: "secret",
+        },
+      ]);
     });
 
     test("rejects a machine user name that several Auth services define", async () => {
-      await expect(getMachineUserToken({ configPath, name: "admin" })).rejects.toMatchObject({
+      await expect(
+        getMachineUserTokenWith(deps, { configPath, name: "admin" }),
+      ).rejects.toMatchObject({
         code: "MACHINE_USER_AMBIGUOUS",
       });
-      expect(fetchMachineUserToken).not.toHaveBeenCalled();
+      expect(httpRequests).toEqual([]);
     });
 
     test("stops when no application uses the Auth service of the machine user", async () => {
@@ -219,12 +228,12 @@ ${brandedDefault(
       );
 
       await expect(
-        getMachineUserToken({ configPath: opsConfigPath, name: "robot" }),
+        getMachineUserTokenWith(deps, { configPath: opsConfigPath, name: "robot" }),
       ).rejects.toMatchObject({
         code: "MACHINE_USER_TOKEN_APP_NOT_FOUND",
         context: { applications: ["shop"] },
       });
-      expect(fetchMachineUserToken).not.toHaveBeenCalled();
+      expect(httpRequests).toEqual([]);
     });
   });
 });

@@ -7,8 +7,6 @@ import {
   SCRIPT_DB_TYPES_FILE_NAME,
   SCRIPT_SNAPSHOT_FILE_NAME,
 } from "#/cli/function/script-scaffold";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
 import {
   SCHEMA_SNAPSHOT_VERSION,
@@ -17,7 +15,13 @@ import {
 } from "#/cli/tailordb/migrate/snapshot";
 import { loadTailorDBNamespaces } from "#/cli/tailordb/tailordb-namespaces";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testAccessToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
@@ -27,15 +31,6 @@ import { functionCommand } from "./index";
 
 vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
 }));
 
 vi.mock("#/cli/tailordb/tailordb-namespaces", () => ({
@@ -111,6 +106,8 @@ const kyselyPluginStub = {
 };
 
 describe("function scaffold", () => {
+  let deps: FakeCliDeps;
+
   beforeEach(() => {
     vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
@@ -118,10 +115,8 @@ describe("function scaffold", () => {
     vi.mocked(loadConfigFile).mockReset();
     vi.mocked(fetchRemoteSchemaSnapshot).mockReset();
     vi.mocked(loadTailorDBNamespaces).mockReset();
-    vi.mocked(loadAccessToken).mockClear();
-    vi.mocked(loadWorkspaceId).mockClear();
-    vi.mocked(initOperatorClient).mockClear();
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({}));
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    deps = fakeCliDeps({ client: mockOperatorClient({}) });
     mockLocalNamespace();
   });
 
@@ -285,7 +280,7 @@ describe("function scaffold", () => {
     using _logger = silenceLogger("info", "success", "warn");
     mockConfig(tmp.dir);
 
-    await runCommand(scaffoldCommand, ["scripts/fix.ts"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts"], { deps });
 
     const script = fs.readFileSync(path.join(tmp.dir, "scripts/fix.ts"), "utf-8");
     expect(script).toContain('import { getDB } from "./db";');
@@ -304,9 +299,7 @@ describe("function scaffold", () => {
       configPath: undefined,
       namespaces: ["tailordb"],
     });
-    expect(loadAccessToken).not.toHaveBeenCalled();
-    expect(loadWorkspaceId).not.toHaveBeenCalled();
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect(fetchRemoteSchemaSnapshot).not.toHaveBeenCalled();
   });
 
@@ -316,18 +309,19 @@ describe("function scaffold", () => {
     mockConfig(tmp.dir);
     vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(normalizeSchemaSnapshot(makeSnapshot()));
 
-    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--namespace", "tailordb", "--remote"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--namespace", "tailordb", "--remote"], {
+      deps,
+    });
 
     const snapshot = JSON.parse(
       fs.readFileSync(path.join(tmp.dir, "scripts", SCRIPT_SNAPSHOT_FILE_NAME), "utf-8"),
     );
     expect(snapshot.source).toBe("remote");
     expect(loadTailorDBNamespaces).not.toHaveBeenCalled();
-    expect(loadAccessToken).toHaveBeenCalledOnce();
-    expect(loadWorkspaceId).toHaveBeenCalledOnce();
+    expect(deps.initOperatorClient.mock.calls.map(([token]) => token)).toEqual([testAccessToken]);
     expect(fetchRemoteSchemaSnapshot).toHaveBeenCalledWith(
       expect.anything(),
-      "12345678-1234-4abc-8def-123456789012",
+      testWorkspaceId,
       "tailordb",
     );
   });
@@ -338,7 +332,7 @@ describe("function scaffold", () => {
     mockConfig(tmp.dir, { plugins: [kyselyPluginStub] });
     vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(normalizeSchemaSnapshot(makeSnapshot()));
 
-    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"], { deps });
 
     expect(fs.readFileSync(path.join(tmp.dir, "scripts/fix.ts"), "utf-8")).toContain(
       'import { getDB } from "./db";',
@@ -356,7 +350,7 @@ describe("function scaffold", () => {
     });
     vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(normalizeSchemaSnapshot(makeSnapshot()));
 
-    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"], { deps });
 
     const dbTypes = fs.readFileSync(
       path.join(tmp.dir, "scripts", SCRIPT_DB_TYPES_FILE_NAME),
@@ -564,11 +558,11 @@ describe("function scaffold", () => {
     vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(
       normalizeSchemaSnapshot({ ...makeSnapshot(), namespace: "theirs" }),
     );
-    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"], { deps });
 
     expect(fetchRemoteSchemaSnapshot).toHaveBeenCalledWith(
       expect.anything(),
-      "12345678-1234-4abc-8def-123456789012",
+      testWorkspaceId,
       "theirs",
     );
   });
@@ -598,12 +592,14 @@ describe("function scaffold", () => {
       normalizeSchemaSnapshot({ ...makeSnapshot(), namespace: "theirs" }),
     );
 
-    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--namespace", "theirs", "--remote"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--namespace", "theirs", "--remote"], {
+      deps,
+    });
 
     expect(loadTailorDBNamespaces).not.toHaveBeenCalled();
     expect(fetchRemoteSchemaSnapshot).toHaveBeenCalledWith(
       expect.anything(),
-      "12345678-1234-4abc-8def-123456789012",
+      testWorkspaceId,
       "theirs",
     );
   });
@@ -627,7 +623,7 @@ describe("function scaffold", () => {
     using _logger = silenceLogger("info", "success", "warn");
     mockConfig(tmp.dir);
     vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(normalizeSchemaSnapshot(makeSnapshot()));
-    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"], { deps });
 
     vi.mocked(fetchRemoteSchemaSnapshot).mockClear();
     await runCommand(scaffoldCommand, ["scripts/fix.ts"]);
@@ -650,7 +646,9 @@ describe("function scaffold", () => {
     vi.mocked(fetchRemoteSchemaSnapshot).mockResolvedValue(
       normalizeSchemaSnapshot({ ...makeSnapshot(), namespace: "theirs" }),
     );
-    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--namespace", "theirs", "--remote"]);
+    await runCommand(scaffoldCommand, ["scripts/fix.ts", "--namespace", "theirs", "--remote"], {
+      deps,
+    });
 
     const result = await runCommand(scaffoldCommand, ["scripts/fix.ts"]);
 
@@ -666,7 +664,7 @@ describe("function scaffold", () => {
       normalizeSchemaSnapshot({ ...makeSnapshot(), tables: {} }),
     );
 
-    const result = await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"]);
+    const result = await runCommand(scaffoldCommand, ["scripts/fix.ts", "--remote"], { deps });
     expect(result.success).toBe(false);
     expect(result.error?.message).toMatch(/no deployed tables/);
   });

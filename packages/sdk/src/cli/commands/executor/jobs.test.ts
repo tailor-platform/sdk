@@ -16,40 +16,29 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { aroundEach, beforeEach, describe, expect, test } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import {
   getExecutorWaitFailure,
   getExecutorWaitFailureMessage,
   jobsCommand,
-  watchExecutorJob,
+  watchExecutorJobWith,
 } from "./jobs";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { ListExecutorJobAttemptsResponseSchema } from "@tailor-platform/tailor-proto/executor_pb";
 import type { ExecutorJobSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  fetchAll: async <T>(
-    fn: (pageToken: string, maxPageSize: number) => Promise<[T[], string]>,
-  ): Promise<T[]> => {
-    const [items] = await fn("", 1000);
-    return items;
-  },
-  initOperatorClient: vi.fn(),
-}));
+beforeEach(() => {
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+});
 
 function executorJob(status: ExecutorJobStatus): MessageInitShape<typeof ExecutorJobSchema> {
   return {
@@ -71,18 +60,16 @@ function mockClient<K extends keyof OperatorClient = never>(
     }),
     overrides,
   );
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
-  return client;
+  const deps = fakeCliDeps({ client });
+  return { client, deps };
 }
 
 describe("watchExecutorJob", () => {
-  let client: ReturnType<typeof mockClient<never>>;
+  let client: ReturnType<typeof mockClient<never>>["client"];
+  let deps: FakeCliDeps;
 
   aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
-
-    client = mockClient();
+    ({ client, deps } = mockClient());
     client.getExecutorJob
       .mockRejectedValueOnce(new ConnectError("temporarily unavailable", Code.Unavailable))
       .mockResolvedValueOnce({
@@ -92,7 +79,7 @@ describe("watchExecutorJob", () => {
   });
 
   test("retries retryable job polling failures", async () => {
-    const result = await watchExecutorJob({
+    const result = await watchExecutorJobWith(deps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
@@ -118,7 +105,7 @@ describe("watchExecutorJob", () => {
       job: executorJob(ExecutorJobStatus.PENDING),
     });
 
-    const result = await watchExecutorJob({
+    const result = await watchExecutorJobWith(deps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
@@ -140,7 +127,7 @@ describe("watchExecutorJob", () => {
   });
 
   test("preserves workflow failure status when optional log fetch fails", async () => {
-    const workflowClient = mockClient(ExecutorTargetType.WORKFLOW, {
+    const { client: workflowClient, deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
       listExecutorJobAttempts: {
         attempts: [
           {
@@ -165,7 +152,7 @@ describe("watchExecutorJob", () => {
       })
       .mockRejectedValueOnce(new Error("logs unavailable"));
 
-    const result = await watchExecutorJob({
+    const result = await watchExecutorJobWith(workflowDeps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
@@ -195,7 +182,7 @@ describe("watchExecutorJob", () => {
   });
 
   test("reports a canceled downstream workflow as a failure", async () => {
-    mockClient(ExecutorTargetType.WORKFLOW, {
+    const { deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
       listExecutorJobAttempts: {
         attempts: [
           {
@@ -217,7 +204,7 @@ describe("watchExecutorJob", () => {
       },
     });
 
-    const result = await watchExecutorJob({
+    const result = await watchExecutorJobWith(workflowDeps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
@@ -234,7 +221,7 @@ describe("watchExecutorJob", () => {
   });
 
   test("reports a canceled downstream function as a failure", async () => {
-    mockClient(ExecutorTargetType.FUNCTION, {
+    const { deps: functionDeps } = mockClient(ExecutorTargetType.FUNCTION, {
       listExecutorJobAttempts: {
         attempts: [
           {
@@ -254,7 +241,7 @@ describe("watchExecutorJob", () => {
       },
     });
 
-    const result = await watchExecutorJob({
+    const result = await watchExecutorJobWith(functionDeps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
@@ -309,21 +296,15 @@ describe("downstream logs", () => {
     };
   }
 
-  aroundEach(async (runTest) => {
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
-    await runTest();
-  });
-
   test("marks function log lines the Platform wrote", async () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
-    mockClient(ExecutorTargetType.FUNCTION, {
+    const { deps } = mockClient(ExecutorTargetType.FUNCTION, {
       listExecutorJobAttempts: attemptsReferencing("function-execution-1"),
       getFunctionExecution: { execution: functionExecution },
     });
 
-    await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"]);
+    await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"], { deps });
 
     expect(stripVTControlCharacters(stderr.output)).toContain(
       "  Logs:\n    step 1\n    step 2\n    [PLATFORM] runs close to the limit\n    [PLATFORM] move long work elsewhere\n",
@@ -331,12 +312,12 @@ describe("downstream logs", () => {
   });
 
   test("reports the source of each function log entry", async () => {
-    mockClient(ExecutorTargetType.FUNCTION, {
+    const { deps } = mockClient(ExecutorTargetType.FUNCTION, {
       listExecutorJobAttempts: attemptsReferencing("function-execution-1"),
       getFunctionExecution: { execution: functionExecution },
     });
 
-    const result = await watchExecutorJob({
+    const result = await watchExecutorJobWith(deps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
@@ -353,7 +334,7 @@ describe("downstream logs", () => {
   test("marks workflow job log lines the Platform wrote and reports their source", async () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
-    mockClient(ExecutorTargetType.WORKFLOW, {
+    const { deps } = mockClient(ExecutorTargetType.WORKFLOW, {
       listExecutorJobAttempts: attemptsReferencing("workflow-execution-1"),
       getWorkflowExecution: {
         execution: {
@@ -374,14 +355,14 @@ describe("downstream logs", () => {
       getFunctionExecution: { execution: functionExecution },
     });
 
-    const result = await watchExecutorJob({
+    const result = await watchExecutorJobWith(deps, {
       executor: { name: "my-executor" },
       jobId: "job-1",
       interval: 1,
       logs: true,
       showProgress: false,
     });
-    await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"]);
+    await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"], { deps });
 
     expect(result.workflowJobLogs?.[0]).toMatchObject({
       jobExecutionId: "job-execution-1",
@@ -401,7 +382,7 @@ describe("downstream logs", () => {
   test("heads a workflow job of an unknown kind with its id alone", async () => {
     using _stdout = captureStdout();
     using stderr = captureStderr();
-    mockClient(ExecutorTargetType.WORKFLOW, {
+    const { deps } = mockClient(ExecutorTargetType.WORKFLOW, {
       listExecutorJobAttempts: attemptsReferencing("workflow-execution-1"),
       getWorkflowExecution: {
         execution: {
@@ -421,7 +402,7 @@ describe("downstream logs", () => {
       getFunctionExecution: { execution: functionExecution },
     });
 
-    await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"]);
+    await runCommand(jobsCommand, ["my-executor", "job-1", "-W", "-l", "-i", "1ms"], { deps });
 
     expect(stripVTControlCharacters(stderr.output)).toContain("  Job: job-execution-9\n");
   });

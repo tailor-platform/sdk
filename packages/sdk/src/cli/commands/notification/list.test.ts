@@ -6,32 +6,28 @@ import {
 } from "@tailor-platform/tailor-proto/notification_resource_pb";
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken } from "#/cli/platform/context";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import {
+  platformLoginForTest,
+  testProfileToken,
+  testWorkspaceId,
+} from "#/cli/test-helpers/platform-login";
 import { listCommand } from "./list";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { NotificationSchema } from "@tailor-platform/tailor-proto/notification_resource_pb";
 
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(),
-}));
-
 const WORKSPACE_ID = "6739b373-7371-4b50-99c9-a0c9db07cdee";
 const ORGANIZATION_ID = "9fff4dcf-0000-4000-8000-000000000000";
+
+let deps: FakeCliDeps;
 
 function mockClient(
   listMyNotifications: OperatorClientMocks<"listMyNotifications">["listMyNotifications"],
 ) {
   const client = mockOperatorClient({ listMyNotifications });
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
+  deps.initOperatorClient.mockResolvedValue(client);
   return client.listMyNotifications;
 }
 
@@ -77,8 +73,11 @@ function tableRows(output: string): string[][] {
 
 describe("notification list", () => {
   aroundEach(async (runTest) => {
+    platformLoginForTest({
+      profiles: { dev: { workspaceId: testWorkspaceId }, prod: { workspaceId: testWorkspaceId } },
+    });
     vi.clearAllMocks();
-    vi.mocked(loadAccessToken).mockResolvedValue("scoped-token");
+    deps = fakeCliDeps();
     mockClient({ notifications: [], nextPageToken: "", totalCount: 0n });
     await runTest();
     vi.unstubAllEnvs();
@@ -88,18 +87,17 @@ describe("notification list", () => {
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "dev");
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, ["--profile", "prod"]);
+    const result = await runCommand(listCommand, ["--profile", "prod"], { deps });
 
     expect(result.success).toBe(true);
-    expect(loadAccessToken).toHaveBeenCalledWith({ profile: "prod" });
-    expect(initOperatorClient).toHaveBeenCalledWith("scoped-token");
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testProfileToken("prod"));
   });
 
   test("lists the whole inbox newest first with no filters by default", async () => {
     const list = mockClient({ notifications: [], nextPageToken: "", totalCount: 0n });
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(list).toHaveBeenCalledWith({
@@ -118,19 +116,23 @@ describe("notification list", () => {
     const list = mockClient({ notifications: [], nextPageToken: "", totalCount: 0n });
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, [
-      "--category",
-      "maintenance",
-      "--severity",
-      "warning",
-      "--unread",
-      "--scope-workspace",
-      WORKSPACE_ID,
-      "--scope-organization",
-      ORGANIZATION_ID,
-      "--order",
-      "asc",
-    ]);
+    const result = await runCommand(
+      listCommand,
+      [
+        "--category",
+        "maintenance",
+        "--severity",
+        "warning",
+        "--unread",
+        "--scope-workspace",
+        WORKSPACE_ID,
+        "--scope-organization",
+        ORGANIZATION_ID,
+        "--order",
+        "asc",
+      ],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(list).toHaveBeenCalledWith(
@@ -169,7 +171,7 @@ describe("notification list", () => {
     using logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     using _stderr = captureStderr();
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(list).toHaveBeenCalledWith(
@@ -182,7 +184,7 @@ describe("notification list", () => {
     const list = mockClient({ notifications: [], nextPageToken: "", totalCount: 0n });
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, ["--limit", "0"]);
+    const result = await runCommand(listCommand, ["--limit", "0"], { deps });
 
     expect(result.success).toBe(true);
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ pageSize: expect.any(Number) }));
@@ -192,7 +194,7 @@ describe("notification list", () => {
   test("rejects a scope that is not a UUID", async () => {
     using _json = jsonMode();
 
-    const result = await runCommand(listCommand, ["--scope-workspace", "not-a-uuid"]);
+    const result = await runCommand(listCommand, ["--scope-workspace", "not-a-uuid"], { deps });
 
     expect(result.success).toBe(false);
   });
@@ -201,7 +203,7 @@ describe("notification list", () => {
     using stdout = captureStdout();
     using stderr = captureStderr();
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(stdout.text()).toBe("");
@@ -239,7 +241,7 @@ describe("notification list", () => {
     });
     using stdout = captureStdout();
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(tableRows(stdout.text())).toEqual([
@@ -284,7 +286,7 @@ describe("notification list", () => {
     using _json = jsonMode();
     using logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const result = await runCommand(listCommand, []);
+    const result = await runCommand(listCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(logSpy.mock.calls[0]?.[0] as string)).toEqual([

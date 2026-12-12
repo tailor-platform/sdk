@@ -14,8 +14,10 @@ import { afterEach, aroundAll, beforeAll, beforeEach, describe, expect, test, vi
 import { resourceTrn } from "#/cli/deploy/label";
 import { loadSnapshot, reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
 import { assertDefined } from "#/utils/assert";
@@ -28,21 +30,9 @@ import { statusCommand } from "./status";
 import { syncCommand } from "./sync";
 import { validateCommand } from "./validate";
 
-const platform = vi.hoisted(() => ({
+const platform = {
   workspaceId: "12345678-1234-4abc-8def-123456789012",
-  client: undefined as unknown,
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(async () => "token"),
-  loadWorkspaceId: vi.fn(async () => platform.workspaceId),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(async () => platform.client),
-}));
+};
 
 const LEDGER = "ledger-db";
 const LEDGER_TRN = resourceTrn(platform.workspaceId, "tailordb", LEDGER);
@@ -177,9 +167,9 @@ describe("tailordb migration commands with a workspace config", () => {
     configPath = path.join(dir, "tailor.config.ts");
     migrationsDir = path.join(dir, "migrations", "ledger");
     stubProjectEnv(dir);
+    platformLoginForTest({ workspaceId: platform.workspaceId });
     logs = silenceCommandLogs();
     remote = fakePlatform();
-    platform.client = remote.client;
   });
 
   afterEach(() => {
@@ -188,7 +178,9 @@ describe("tailordb migration commands with a workspace config", () => {
   });
 
   async function run(command: AnyCommand, args: string[]): Promise<void> {
-    const result = await runCommand(command, [...args, "--config", configPath]);
+    const result = await runCommand(command, [...args, "--config", configPath], {
+      deps: fakeCliDeps({ client: remote.client }),
+    });
     if (!result.success) throw result.error;
   }
 

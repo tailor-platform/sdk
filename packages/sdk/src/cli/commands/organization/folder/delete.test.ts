@@ -1,29 +1,18 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
-import { describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "#/cli/platform/client";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { prompt } from "#/cli/ui/prompt";
-import { deleteCommand, deleteFolder } from "./delete";
+import { deleteCommand, deleteFolderWith } from "./delete";
 import type { OperatorClient } from "#/cli/platform/client";
 import type * as LoggerModule from "#/cli/ui/logger";
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-}));
-
-vi.mock("#/cli/args/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", () => ({
-  initOperatorClient: vi.fn(),
-}));
 
 vi.mock("#/cli/ui/prompt", () => ({
   prompt: {
@@ -55,17 +44,26 @@ function mockClient<K extends keyof OperatorClient = never>(overrides?: Operator
     }),
     overrides,
   );
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
   return client;
 }
 
+function runDelete(client: OperatorClient, args: string[] = argv) {
+  return runCommand(deleteCommand, args, { deps: fakeCliDeps({ client }) });
+}
+
 describe("organization folder delete", () => {
+  beforeEach(() => {
+    platformLoginForTest();
+  });
+
   test("deletes the folder after the existence check succeeds", async () => {
     const client = mockClient({});
+    const deps = fakeCliDeps({ client });
 
-    const result = await runCommand(deleteCommand, argv);
+    const result = await runCommand(deleteCommand, argv, { deps });
 
     expect(result.error).toBeUndefined();
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testAccessToken);
     expect(client.deleteOrganizationFolder).toHaveBeenCalledWith({
       organizationId: ORGANIZATION_ID,
       folderId: FOLDER_ID,
@@ -78,7 +76,7 @@ describe("organization folder delete", () => {
       getOrganizationFolder: {},
     });
 
-    const result = await runCommand(deleteCommand, argv);
+    const result = await runDelete(client);
 
     expect(result.error?.message).toBe(`Folder "${FOLDER_ID}" not found.`);
     expect(client.deleteOrganizationFolder).not.toHaveBeenCalled();
@@ -90,7 +88,7 @@ describe("organization folder delete", () => {
       getOrganizationFolder: () => Promise.reject(failure),
     });
 
-    const result = await runCommand(deleteCommand, argv);
+    const result = await runDelete(client);
 
     expect(result.error?.message).toBe(`Folder "${FOLDER_ID}" not found.`);
     expect(result.error?.cause).toBe(failure);
@@ -101,7 +99,7 @@ describe("organization folder delete", () => {
     const client = mockClient({});
     vi.mocked(prompt.confirm).mockResolvedValue(true);
 
-    const result = await runCommand(deleteCommand, argv.slice(0, -1));
+    const result = await runDelete(client, argv.slice(0, -1));
 
     expect(result.success).toBe(true);
     expect(client.deleteOrganizationFolder).toHaveBeenCalledWith({
@@ -114,7 +112,7 @@ describe("organization folder delete", () => {
     const client = mockClient({});
     vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-    const result = await runCommand(deleteCommand, argv.slice(0, -1));
+    const result = await runDelete(client, argv.slice(0, -1));
 
     expect(prompt.confirm).toHaveBeenCalledWith({
       message: 'Are you sure you want to delete folder "docs"?',
@@ -129,17 +127,17 @@ describe("organization folder delete", () => {
       getOrganizationFolder: () => Promise.reject(failure),
     });
 
-    const result = await runCommand(deleteCommand, argv);
+    const result = await runDelete(client);
 
     expect(result.error).toBe(failure);
     expect(client.deleteOrganizationFolder).not.toHaveBeenCalled();
   });
 
   test("prints the deleted folder under JSON output", async () => {
-    mockClient({});
+    const client = mockClient({});
     using _json = jsonMode();
 
-    const result = await runCommand(deleteCommand, argv);
+    const result = await runDelete(client);
 
     expect(result.error).toBeUndefined();
     expect(logger.out).toHaveBeenCalledWith({
@@ -153,7 +151,10 @@ describe("organization folder delete", () => {
   test("returns the deleted folder from the programmatic API", async () => {
     const client = mockClient();
 
-    const result = await deleteFolder({ organizationId: ORGANIZATION_ID, folderId: FOLDER_ID });
+    const result = await deleteFolderWith(fakeCliDeps({ client }), {
+      organizationId: ORGANIZATION_ID,
+      folderId: FOLDER_ID,
+    });
 
     expect(result).toEqual({ changed: true, organizationId: ORGANIZATION_ID, folderId: FOLDER_ID });
     expect(client.deleteOrganizationFolder).toHaveBeenCalledWith({

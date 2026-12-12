@@ -9,8 +9,6 @@ import {
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { initOperatorClient } from "#/cli/platform/client";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import {
   bundleMigrationScript,
   bundleMigrationSteps,
@@ -26,14 +24,19 @@ import {
   writeRebaselineMarker,
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
 import { validateCommand } from "./validate";
 import type { CLIError } from "#/cli/errors/errors";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { WorkflowJobExecutionSchema } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
 const LEGACY_REVIEW_MARKER = "TODO(tailor-migration-review)";
+
+const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -53,16 +56,6 @@ const client = mockOperatorClient({
 vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConfigFile: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue("12345678-1234-4abc-8def-123456789012"),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
 }));
 
 vi.mock("#/cli/tailordb/migrate/bundler", () => ({
@@ -143,6 +136,7 @@ function writeMigrationFile(number: number, fileName: string, content: string): 
 
 describe("tailordb migration validate", () => {
   let tmpDir: string;
+  let deps: FakeCliDeps;
 
   beforeEach(() => {
     vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
@@ -171,9 +165,8 @@ describe("tailordb migration validate", () => {
     });
     client.getWorkflowExecution.mockReset();
     client.getFunctionExecution.mockReset();
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
-    vi.mocked(loadAccessToken).mockResolvedValue("mock-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("12345678-1234-4abc-8def-123456789012");
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
   });
 
   afterEach(() => {
@@ -185,7 +178,7 @@ describe("tailordb migration validate", () => {
     using stdout = captureStdout();
     using _json = jsonMode();
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(stdout.output)).toEqual([
@@ -208,7 +201,7 @@ describe("tailordb migration validate", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Migration validation failed for 1 namespace/);
@@ -240,7 +233,7 @@ describe("tailordb migration validate", () => {
     state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
     if (!snapshot) fs.rmSync(state.migrationsDir, { recursive: true });
 
-    const result = await runCommand(validateCommand, ["--config", "custom.config.ts"]);
+    const result = await runCommand(validateCommand, ["--config", "custom.config.ts"], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
@@ -257,7 +250,7 @@ describe("tailordb migration validate", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -278,7 +271,7 @@ describe("tailordb migration validate", () => {
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 2, []);
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -298,7 +291,7 @@ describe("tailordb migration validate", () => {
     using _json = jsonMode();
     client.getMetadata.mockResolvedValue({ metadata: { labels: {} } });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -315,7 +308,7 @@ describe("tailordb migration validate", () => {
     using stderr = captureStderr();
     client.getMetadata.mockResolvedValue({ metadata: { labels: {} } });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(stderr.output).toContain("Remote schema: OK (no checkpoint yet; tables match 0000)");
@@ -330,7 +323,7 @@ describe("tailordb migration validate", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(validateCommand, ["--profile", "staging"]);
+    const result = await runCommand(validateCommand, ["--profile", "staging"], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -358,7 +351,7 @@ describe("tailordb migration validate", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
@@ -374,7 +367,7 @@ describe("tailordb migration validate", () => {
       metadata: { labels: { "sdk-migration": "m10000" } },
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -398,7 +391,7 @@ describe("tailordb migration validate", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -427,7 +420,7 @@ describe("tailordb migration validate", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(stderr.output).toContain("next deploy will reset the checkpoint to 0000");
@@ -456,7 +449,7 @@ describe("tailordb migration validate", () => {
       using stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       const [report] = JSON.parse(stdout.output);
@@ -472,7 +465,7 @@ describe("tailordb migration validate", () => {
     test("is explained as a table the next deploy deletes", async () => {
       using stderr = captureStderr();
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       expect(stderr.output).toContain("Remote schema: OK (remote migration: 0001)");
@@ -501,7 +494,7 @@ describe("tailordb migration validate", () => {
       using stdout = captureStdout();
       using _json = jsonMode();
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       const [report] = JSON.parse(stdout.output);
@@ -517,7 +510,7 @@ describe("tailordb migration validate", () => {
     test("explains that the next deploy runs the migration again", async () => {
       using stderr = captureStderr();
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       expect(stderr.output).toContain(
@@ -539,7 +532,7 @@ describe("tailordb migration validate", () => {
       },
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -569,7 +562,7 @@ describe("tailordb migration validate", () => {
       },
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -598,12 +591,11 @@ describe("tailordb migration validate", () => {
         },
       });
 
-      const result = await runCommand(validateCommand, [
-        "--config",
-        "custom.config.ts",
-        "--profile",
-        "staging",
-      ]);
+      const result = await runCommand(
+        validateCommand,
+        ["--config", "custom.config.ts", "--profile", "staging"],
+        { deps },
+      );
 
       expect(result.success).toBe(false);
       expect(stderr.output).not.toContain("fell behind");
@@ -625,7 +617,7 @@ describe("tailordb migration validate", () => {
       metadata: { labels: { "sdk-migration": "m0007" } },
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const { suggestion } = result.error as CLIError;
@@ -645,7 +637,7 @@ describe("tailordb migration validate", () => {
       },
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain("fell behind before 'migration rebaseline' ran");
@@ -663,7 +655,7 @@ describe("tailordb migration validate", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain("migration sync");
@@ -676,7 +668,7 @@ describe("tailordb migration validate", () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "diff.json"), "{ not json");
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -690,7 +682,7 @@ describe("tailordb migration validate", () => {
     using _json = jsonMode();
     client.getMetadata.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -704,7 +696,7 @@ describe("tailordb migration validate", () => {
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 1, [], { requiresMigrationScript: true });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -723,7 +715,7 @@ describe("tailordb migration validate", () => {
       });
     }
 
-    const result = await runCommand(validateCommand, ["--config", "custom.config.ts"]);
+    const result = await runCommand(validateCommand, ["--config", "custom.config.ts"], { deps });
 
     expect(result.success).toBe(false);
     const reports = JSON.parse(stdout.output);
@@ -746,7 +738,7 @@ describe("tailordb migration validate", () => {
     using stderr = captureStderr();
     writeDiff(state.migrationsDir, 1, [], { requiresMigrationScript: true });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
@@ -763,7 +755,7 @@ describe("tailordb migration validate", () => {
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 0, [], { requiresMigrationScript: true });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -780,7 +772,7 @@ describe("tailordb migration validate", () => {
       scriptSkipped: { reason: "no data yet", acknowledgedAt: "2026-01-01T00:00:00.000Z" },
     });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -796,7 +788,7 @@ describe("tailordb migration validate", () => {
     });
     writeMigrationFile(1, "migrate.ts", "export async function main() {}");
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -819,7 +811,7 @@ describe("tailordb migration validate", () => {
       writeMigrationFile(migrationNumber, "migrate.ts", "export async function main() {}");
     }
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -842,7 +834,7 @@ describe("tailordb migration validate", () => {
       'import { TODO } from "./db";\nexport async function main() { TODO("fill email"); }',
     );
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -863,7 +855,7 @@ describe("tailordb migration validate", () => {
       `// ${LEGACY_REVIEW_MARKER}\nexport async function main() {}`,
     );
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -876,7 +868,7 @@ describe("tailordb migration validate", () => {
     writeDiff(state.migrationsDir, 1, [], { requiresMigrationScript: true });
     writeMigrationFile(1, "migrate.ts", "export async function main() {}");
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -893,7 +885,7 @@ describe("tailordb migration validate", () => {
       'export const steps = { recompute: { dependsOn: ["backfill"], run: async () => {} } };',
     );
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -911,7 +903,7 @@ describe("tailordb migration validate", () => {
       'export const steps = { backfill: { run: async () => {} }, recompute: { dependsOn: ["backfill"], run: async () => {} } };',
     );
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -927,7 +919,7 @@ describe("tailordb migration validate", () => {
       "export async function main() {}\nexport const steps = { backfill: { run: async () => {} } };",
     );
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     expect(stderr.output).toContain("migrate.ts exports `steps` next to `main`");
@@ -943,7 +935,7 @@ describe("tailordb migration validate", () => {
       "// TODO: Add observability\nexport async function main() {}",
     );
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -957,7 +949,7 @@ describe("tailordb migration validate", () => {
     writeMigrationFile(1, "migrate.ts", "export async function main() {}");
     writeMigrationFile(1, "db.ts", `// ${LEGACY_REVIEW_MARKER}`);
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -971,7 +963,7 @@ describe("tailordb migration validate", () => {
     writeMigrationFile(1, "migrate.ts", "export async function main() {}");
     client.getMetadata.mockRejectedValue(new ConnectError("boom", Code.Internal));
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/boom/);
@@ -990,9 +982,10 @@ describe("tailordb migration validate", () => {
     using stdout = captureStdout();
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 2, []);
-    vi.mocked(loadAccessToken).mockRejectedValue(new Error("Tailor Platform token not found."));
+    tempPlatformConfigDirForTest();
+    vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "not-a-workspace-id");
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Migration validation failed for 1 namespace/);
@@ -1006,18 +999,16 @@ describe("tailordb migration validate", () => {
         error: expect.stringMatching(/Migration file validation failed/),
       },
     });
-    expect(loadAccessToken).not.toHaveBeenCalled();
-    expect(loadWorkspaceId).not.toHaveBeenCalled();
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("reports local schema drift before propagating credential failures", async () => {
     using stdout = captureStdout();
     using _json = jsonMode();
     state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
-    vi.mocked(loadAccessToken).mockRejectedValue(new Error("Tailor Platform token not found."));
+    tempPlatformConfigDirForTest();
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Tailor Platform token not found/);
@@ -1034,9 +1025,9 @@ describe("tailordb migration validate", () => {
   test("prints local findings before propagating credential failures", async () => {
     using stderr = captureStderr();
     state.localTypes = { User: parsedType("User"), Post: parsedType("Post") };
-    vi.mocked(loadAccessToken).mockRejectedValue(new Error("Tailor Platform token not found."));
+    tempPlatformConfigDirForTest();
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain("Migration files:");
@@ -1059,14 +1050,14 @@ describe("tailordb migration validate", () => {
       },
     ];
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/Duplicate TailorDB type name "User"/);
   });
 
   test("rejects an unknown --namespace", async () => {
-    const result = await runCommand(validateCommand, ["--namespace", "nope"]);
+    const result = await runCommand(validateCommand, ["--namespace", "nope"], { deps });
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/not found or does not have migrations configured/);
   });
@@ -1078,7 +1069,7 @@ describe("tailordb migration validate", () => {
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
 
-    const result = await runCommand(validateCommand, ["--strict"]);
+    const result = await runCommand(validateCommand, ["--strict"], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -1093,7 +1084,7 @@ describe("tailordb migration validate", () => {
     using stderr = captureStderr();
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
 
-    const result = await runCommand(validateCommand, ["--strict"]);
+    const result = await runCommand(validateCommand, ["--strict"], { deps });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain("User.email");
@@ -1106,7 +1097,9 @@ describe("tailordb migration validate", () => {
     using stderr = captureStderr();
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
 
-    const result = await runCommand(validateCommand, ["--strict", "--config", "custom.config.ts"]);
+    const result = await runCommand(validateCommand, ["--strict", "--config", "custom.config.ts"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
@@ -1126,7 +1119,9 @@ describe("tailordb migration validate", () => {
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
     vi.spyOn(process, "platform", "get").mockReturnValue("linux");
 
-    const result = await runCommand(validateCommand, ["--strict", "--config", "weird $config.ts"]);
+    const result = await runCommand(validateCommand, ["--strict", "--config", "weird $config.ts"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain("'--config=weird $config.ts' --no-script");
@@ -1136,7 +1131,9 @@ describe("tailordb migration validate", () => {
     using stderr = captureStderr();
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
 
-    const result = await runCommand(validateCommand, ["--strict", "--config=-local.config.ts"]);
+    const result = await runCommand(validateCommand, ["--strict", "--config=-local.config.ts"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain("--config=-local.config.ts --no-script");
@@ -1147,11 +1144,11 @@ describe("tailordb migration validate", () => {
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
     vi.spyOn(process, "platform", "get").mockReturnValue("win32");
 
-    const result = await runCommand(validateCommand, [
-      "--strict",
-      "--config",
-      "%APPDATA%.config.ts",
-    ]);
+    const result = await runCommand(
+      validateCommand,
+      ["--strict", "--config", "%APPDATA%.config.ts"],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     expect(stderr.output).toContain(
@@ -1171,7 +1168,7 @@ describe("tailordb migration validate", () => {
       },
     });
 
-    const result = await runCommand(validateCommand, ["--strict"]);
+    const result = await runCommand(validateCommand, ["--strict"], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -1188,7 +1185,7 @@ describe("tailordb migration validate", () => {
       "export async function main() {}",
     );
 
-    const result = await runCommand(validateCommand, ["--strict"]);
+    const result = await runCommand(validateCommand, ["--strict"], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -1203,7 +1200,7 @@ describe("tailordb migration validate", () => {
       metadata: { labels: { "sdk-migration": "m0001" } },
     });
 
-    const result = await runCommand(validateCommand, ["--strict"]);
+    const result = await runCommand(validateCommand, ["--strict"], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -1216,7 +1213,7 @@ describe("tailordb migration validate", () => {
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
     client.getMetadata.mockRejectedValue(new ConnectError("not found", Code.NotFound));
 
-    const result = await runCommand(validateCommand, ["--strict"]);
+    const result = await runCommand(validateCommand, ["--strict"], { deps });
 
     expect(result.success).toBe(false);
     const [report] = JSON.parse(stdout.output);
@@ -1231,7 +1228,7 @@ describe("tailordb migration validate", () => {
     using _json = jsonMode();
     writeDiff(state.migrationsDir, 1, [], { hasWarnings: true, warnings: [removalWarning] });
 
-    const result = await runCommand(validateCommand, []);
+    const result = await runCommand(validateCommand, [], { deps });
 
     expect(result.success).toBe(true);
     const [report] = JSON.parse(stdout.output);
@@ -1283,7 +1280,7 @@ describe("tailordb migration validate", () => {
       writeStepsMigration();
       recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0002" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       expect(String(result.error)).toMatch(/Migration validation failed for 1 namespace/);
@@ -1306,7 +1303,7 @@ describe("tailordb migration validate", () => {
       writeStepsMigration();
       recordLabels({ "sdk-migration": "m0001", "sdk-migration-in-progress": "m0002" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const [report] = JSON.parse(stdout.output);
@@ -1323,7 +1320,7 @@ describe("tailordb migration validate", () => {
       writeMigrationFile(1, "migrate.ts", "export async function main() {}");
       recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const [report] = JSON.parse(stdout.output);
@@ -1342,7 +1339,7 @@ describe("tailordb migration validate", () => {
       writeStepsMigration();
       recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "not-a-migration" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const [report] = JSON.parse(stdout.output);
@@ -1366,7 +1363,7 @@ describe("tailordb migration validate", () => {
         execution: { id: EXECUTION_ID, status: WorkflowExecution_Status.FAILED, jobExecutions: [] },
       });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const [report] = JSON.parse(stdout.output);
@@ -1402,7 +1399,7 @@ describe("tailordb migration validate", () => {
         writeRebaselineMarker(state.migrationsDir, "htailordb", { replacedLatestMigration: 5 });
         recordLabels({ "sdk-migration": "m0005", "sdk-migration-in-progress": inProgressLabel });
 
-        const result = await runCommand(validateCommand, []);
+        const result = await runCommand(validateCommand, [], { deps });
 
         expect(result.success).toBe(false);
         const [report] = JSON.parse(stdout.output);
@@ -1415,7 +1412,7 @@ describe("tailordb migration validate", () => {
       using _json = jsonMode();
       recordLabels({ "sdk-migration": "m0005", "sdk-migration-in-progress": "m0006" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const [report] = JSON.parse(stdout.output);
@@ -1429,7 +1426,7 @@ describe("tailordb migration validate", () => {
       writeStepsMigration();
       recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       const [report] = JSON.parse(stdout.output);
@@ -1443,7 +1440,7 @@ describe("tailordb migration validate", () => {
       writeStepsMigration();
       recordLabels({ "sdk-migration": "m0001", "sdk-migration-in-progress": "m0001" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       const [report] = JSON.parse(stdout.output);
@@ -1457,7 +1454,7 @@ describe("tailordb migration validate", () => {
       writeStepsMigration();
       recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       expect(stderr.output).toContain("Migration in progress: OK (the next deploy resumes 0001)");
@@ -1469,7 +1466,7 @@ describe("tailordb migration validate", () => {
       writeMigrationFile(1, "migrate.ts", "export async function main() {}");
       recordLabels({ "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       expect(stderr.output).toContain(
@@ -1495,10 +1492,11 @@ describe("tailordb migration validate", () => {
         using stdout = captureStdout();
         using _json = jsonMode();
 
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "tailordb/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "tailordb/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(true);
         const [report] = JSON.parse(stdout.output);
@@ -1514,10 +1512,11 @@ describe("tailordb migration validate", () => {
         using stdout = captureStdout();
         using _json = jsonMode();
 
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "tailordb/recompute",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "tailordb/recompute"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         const [report] = JSON.parse(stdout.output);
@@ -1537,10 +1536,11 @@ describe("tailordb migration validate", () => {
         using _json = jsonMode();
         recordLabels({ "sdk-migration": "m0000" });
 
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "tailordb/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "tailordb/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         const [report] = JSON.parse(stdout.output);
@@ -1560,10 +1560,11 @@ describe("tailordb migration validate", () => {
         using _json = jsonMode();
         recordLabels({ "sdk-migration": "m0001" });
 
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "tailordb/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "tailordb/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         const [report] = JSON.parse(stdout.output);
@@ -1579,10 +1580,11 @@ describe("tailordb migration validate", () => {
         using _json = jsonMode();
         client.getWorkflowExecution.mockRejectedValue(new ConnectError("boom", Code.Internal));
 
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "tailordb/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "tailordb/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         expect(String(result.error)).toMatch(/boom/);
@@ -1604,10 +1606,11 @@ describe("tailordb migration validate", () => {
         using stderr = captureStderr();
         client.getWorkflowExecution.mockRejectedValue(new ConnectError("boom", Code.Internal));
 
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "tailordb/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "tailordb/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         expect(stderr.output).toContain("Remote schema: OK (remote migration: 0000)");
@@ -1615,17 +1618,20 @@ describe("tailordb migration validate", () => {
       });
 
       test("rejects an entry that is not <namespace>/<step>", async () => {
-        const result = await runCommand(validateCommand, ["--migration-skip-steps", "backfill"]);
+        const result = await runCommand(validateCommand, ["--migration-skip-steps", "backfill"], {
+          deps,
+        });
 
         expect(result.success).toBe(false);
         expect((result.error as CLIError).code).toBe("MIGRATION_SKIP_STEPS_FORMAT_INVALID");
       });
 
       test("rejects a namespace the config does not define", async () => {
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "other/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "other/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         expect(result.error).toMatchObject({
@@ -1652,10 +1658,11 @@ describe("tailordb migration validate", () => {
           },
         ];
 
-        const result = await runCommand(validateCommand, [
-          "--migration-skip-steps",
-          "audit/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--migration-skip-steps", "audit/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         expect(result.error).toMatchObject({
@@ -1689,12 +1696,11 @@ describe("tailordb migration validate", () => {
           },
         ];
 
-        const result = await runCommand(validateCommand, [
-          "--namespace",
-          "tailordb",
-          "--migration-skip-steps",
-          "audit/backfill",
-        ]);
+        const result = await runCommand(
+          validateCommand,
+          ["--namespace", "tailordb", "--migration-skip-steps", "audit/backfill"],
+          { deps },
+        );
 
         expect(result.success).toBe(false);
         expect(result.error).toMatchObject({
@@ -1716,7 +1722,7 @@ describe("tailordb migration validate", () => {
       using _json = jsonMode();
       writeMainMigration(1);
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       const [report] = JSON.parse(stdout.output);
@@ -1740,7 +1746,7 @@ describe("tailordb migration validate", () => {
       writeMainMigration(1);
       writeMainMigration(2);
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       expect(stderr.output).toContain("Pending migration scripts: OK (0001, 0002 run as 'admin')");
@@ -1772,7 +1778,7 @@ describe("tailordb migration validate", () => {
       state.authService = row.authService;
       mockConfig({ machineUser: row.machineUser });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       expect(String(result.error)).toMatch(/Migration validation failed for 1 namespace/);
@@ -1801,7 +1807,7 @@ describe("tailordb migration validate", () => {
         new Error('Could not resolve "./missing"'),
       );
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const [report] = JSON.parse(stdout.output);
@@ -1826,7 +1832,7 @@ describe("tailordb migration validate", () => {
         new Error("Build failed:\n\u001b[31m[UNRESOLVED_IMPORT]\u001b[0m Could not resolve"),
       );
 
-      await runCommand(validateCommand, []);
+      await runCommand(validateCommand, [], { deps });
 
       const [report] = JSON.parse(stdout.output);
       expect(report.pendingMigrationScripts.error.message).toBe(
@@ -1841,7 +1847,7 @@ describe("tailordb migration validate", () => {
         new Error("Build failed:\n[UNRESOLVED_IMPORT] Could not resolve"),
       );
 
-      await runCommand(validateCommand, []);
+      await runCommand(validateCommand, [], { deps });
 
       expect(stderr.output).toContain(
         "  Pending migration scripts: Build failed:\n    [UNRESOLVED_IMPORT] Could not resolve",
@@ -1853,7 +1859,7 @@ describe("tailordb migration validate", () => {
       writeMainMigration(1);
       state.authService = undefined;
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const configFile = path.relative(
@@ -1881,7 +1887,7 @@ describe("tailordb migration validate", () => {
         metadata: { labels: { "sdk-migration": "m0000", "sdk-migration-in-progress": "m0001" } },
       });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(true);
       expect(bundleMigrationSteps).toHaveBeenCalledOnce();
@@ -1895,7 +1901,7 @@ describe("tailordb migration validate", () => {
       writeMainMigration(1);
       client.getMetadata.mockResolvedValue({ metadata: { labels: { "sdk-migration": "m0005" } } });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       const [report] = JSON.parse(stdout.output);
       expect(report.remoteSchema.checkpointRepair).toMatchObject({ from: 5, to: 0 });
@@ -1913,7 +1919,7 @@ describe("tailordb migration validate", () => {
       writeMainMigration(1);
       client.getMetadata.mockResolvedValue({ metadata: { labels: { "sdk-migration": "m0005" } } });
 
-      const result = await runCommand(validateCommand, []);
+      const result = await runCommand(validateCommand, [], { deps });
 
       expect(result.success).toBe(false);
       const [report] = JSON.parse(stdout.output);

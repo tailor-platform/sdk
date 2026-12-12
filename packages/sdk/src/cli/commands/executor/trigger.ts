@@ -6,9 +6,10 @@ import { durationArg, parseDuration, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger, styles } from "#/cli/ui/logger";
-import { getExecutorWaitFailure, printDownstreamExecution, watchExecutorJob } from "./jobs";
+import { getExecutorWaitFailure, printDownstreamExecution, watchExecutorJobWith } from "./jobs";
 import { executorTriggerTypeToString } from "./status";
 import type { IncomingWebhookTrigger, ScheduleTriggerInput } from "#/types/executor.generated";
 import type { JsonObject } from "@bufbuild/protobuf";
@@ -115,9 +116,10 @@ export interface TriggerExecutorResult {
 }
 
 async function triggerExecutorByName(
+  deps: CliDeps,
   options: TriggerExecutorByNameOptions,
 ): Promise<TriggerExecutorResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -158,6 +160,19 @@ async function triggerExecutorByName(
 export async function triggerExecutor<E extends ManualTriggerExecutor>(
   options: TriggerExecutorTypedOptions<E>,
 ): Promise<TriggerExecutorResult> {
+  return await triggerExecutorWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link triggerExecutor} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Options for triggering executor
+ * @returns Result containing the job ID if available
+ */
+export async function triggerExecutorWith<E extends ManualTriggerExecutor>(
+  deps: CliDeps,
+  options: TriggerExecutorTypedOptions<E>,
+): Promise<TriggerExecutorResult> {
   const webhookOnlyOptions = [
     options.payload !== undefined && "payload",
     options.headers !== undefined && "headers",
@@ -171,7 +186,7 @@ export async function triggerExecutor<E extends ManualTriggerExecutor>(
     });
   }
 
-  return await triggerExecutorByName({
+  return await triggerExecutorByName(deps, {
     executorName: options.executor.name,
     payload: options.payload,
     headers: options.headers,
@@ -249,8 +264,9 @@ The \`--logs\` option displays logs from the downstream execution when available
   run: async (args) => {
     const jsonOutput = logger.jsonMode;
     await assertWritable({ profile: args.profile });
+    const deps = cliDeps(args);
     // Validate trigger type before processing
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
@@ -288,7 +304,7 @@ The \`--logs\` option displays logs from the downstream execution when available
       });
     }
 
-    const result = await triggerExecutorByName({
+    const result = await triggerExecutorByName(deps, {
       executorName: args.executorName,
       payload: args.data,
       headers: args.header ? groupHeaders(args.header) : undefined,
@@ -309,7 +325,7 @@ The \`--logs\` option displays logs from the downstream execution when available
     );
 
     if (args.wait) {
-      const watchResult = await watchExecutorJob({
+      const watchResult = await watchExecutorJobWith(deps, {
         executor: { name: args.executorName },
         jobId: result.jobId,
         workspaceId: args["workspace-id"],

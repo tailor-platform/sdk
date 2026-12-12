@@ -7,6 +7,7 @@ import { CIPromptError, interactiveTerminal, logger } from "#/cli/ui/logger";
 import { getBannerStatePath, inFailureBackoff, readBannerState, writeBannerState } from "./backoff";
 import { lookupSkipReason } from "./decision";
 import { formatNotificationBanner, type BannerNotification } from "./format";
+import type { CliDeps } from "#/cli/platform/deps";
 /**
  * Post-command notification banner.
  *
@@ -83,8 +84,9 @@ let pending: PendingLookup | undefined;
  * Start the unread-notification lookup for this invocation, if it applies. Never throws and
  * does not block the command: the request runs alongside it until {@link printNotificationBanner}.
  * @param argv - Command-line arguments after the executable and script path
+ * @param deps - Creates the client the lookup sends its request with
  */
-export function startNotificationLookup(argv: readonly string[]): void {
+export function startNotificationLookup(argv: readonly string[], deps: CliDeps): void {
   pending = undefined;
   try {
     if (lookupSkipReason(argv, process.env) !== undefined) return;
@@ -105,7 +107,7 @@ export function startNotificationLookup(argv: readonly string[]): void {
     };
     const timeout = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
     timeout.unref();
-    lookup.promise = runLookup(argv, controller.signal, () => {
+    lookup.promise = runLookup(argv, deps, controller.signal, () => {
       lookup.dispatched = true;
     })
       .then(
@@ -131,6 +133,7 @@ export function startNotificationLookup(argv: readonly string[]): void {
 
 async function runLookup(
   argv: readonly string[],
+  deps: CliDeps,
   signal: AbortSignal,
   onDispatch: () => void,
 ): Promise<LookupResult | undefined> {
@@ -160,11 +163,9 @@ async function runLookup(
     platformConfig = await context.loadPlatformClientConfig({ profile, allowMissingProfile: true });
   }
 
-  const [{ initOperatorClient }, { NotificationSeverity: Severity }] = await Promise.all([
-    import("#/cli/platform/client"),
-    import("@tailor-platform/tailor-proto/notification_resource_pb"),
-  ]);
-  const client = await initOperatorClient(accessToken, platformConfig, { renewToken: false });
+  const { NotificationSeverity: Severity } =
+    await import("@tailor-platform/tailor-proto/notification_resource_pb");
+  const client = await deps.initOperatorClient(accessToken, platformConfig, { renewToken: false });
   onDispatch();
   const response = await client.listMyNotifications(
     { pageSize: PAGE_SIZE, minSeverity: Severity.WARNING, unreadOnly: true },

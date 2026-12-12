@@ -3,11 +3,11 @@ import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testAccessToken } from "#/cli/test-helpers/platform-login";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { resolveDeployWorkspace } from "./workspace";
-import type * as ClientModule from "#/cli/platform/client";
-import type * as ContextModule from "#/cli/platform/context";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type * as CreateWorkspaceModule from "../workspace/create";
 import type { WorkspaceInfo } from "../workspace/transform";
@@ -15,32 +15,12 @@ import type { WorkspaceInfo } from "../workspace/transform";
 const mocks = vi.hoisted(() => ({
   canPrompt: vi.fn(),
   createValidatedWorkspaceWithClient: vi.fn(),
-  getPlatformBaseUrl: vi.fn(),
-  initOperatorClient: vi.fn(),
   listWorkspacesWithClient: vi.fn(),
-  loadAccessToken: vi.fn(),
-  loadPlatformClientConfig: vi.fn(),
-  loadUserWorkspaceDefaults: vi.fn(),
   loadWorkspaceContext: vi.fn(),
   saveWorkspaceContext: vi.fn(),
   select: vi.fn(),
   confirm: vi.fn(),
   text: vi.fn(),
-  tryLoadWorkspaceId: vi.fn(),
-}));
-
-vi.mock("#/cli/platform/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ClientModule>()),
-  getPlatformBaseUrl: mocks.getPlatformBaseUrl,
-  initOperatorClient: mocks.initOperatorClient,
-}));
-
-vi.mock("#/cli/platform/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof ContextModule>()),
-  loadAccessToken: mocks.loadAccessToken,
-  loadPlatformClientConfig: mocks.loadPlatformClientConfig,
-  loadUserWorkspaceDefaults: mocks.loadUserWorkspaceDefaults,
-  tryLoadWorkspaceId: mocks.tryLoadWorkspaceId,
 }));
 
 vi.mock("#/cli/ui/prompt", () => ({
@@ -97,16 +77,14 @@ const contextTargets = (...configPaths: string[]) =>
   configPaths.map((configPath) => ({ configPath, applicationId: `app:${configPath}` }));
 
 describe("resolveDeployWorkspace", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
+    platformLoginForTest();
     mocks.canPrompt.mockReturnValue(false);
-    mocks.getPlatformBaseUrl.mockReturnValue("https://api.tailor.tech");
-    mocks.initOperatorClient.mockResolvedValue(client);
+    deps = fakeCliDeps({ client });
     mocks.listWorkspacesWithClient.mockResolvedValue([]);
-    mocks.loadAccessToken.mockResolvedValue("access-token");
-    mocks.loadPlatformClientConfig.mockResolvedValue(undefined);
-    mocks.loadUserWorkspaceDefaults.mockResolvedValue(undefined);
     mocks.loadWorkspaceContext.mockResolvedValue(undefined);
-    mocks.tryLoadWorkspaceId.mockResolvedValue(undefined);
     client.listAvailableWorkspaceRegions.mockResolvedValue({
       regions: ["us-west", "asia-northeast"],
     });
@@ -123,14 +101,16 @@ describe("resolveDeployWorkspace", () => {
 
   test("creates a workspace in the selected user's default location", async () => {
     const created = workspace("aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa");
-    mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-      organizationId: created.organizationId,
-      folderId: created.folderId,
+    platformLoginForTest({
+      defaults: {
+        organizationId: created.organizationId,
+        folderId: created.folderId,
+      },
     });
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: created.name,
         workspaceRegion: created.region,
@@ -150,9 +130,11 @@ describe("resolveDeployWorkspace", () => {
     "reuses a workspace in the default location with saved context: %s",
     async (saved) => {
       const existing = workspace("aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa");
-      mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-        organizationId: existing.organizationId,
-        folderId: existing.folderId,
+      platformLoginForTest({
+        defaults: {
+          organizationId: existing.organizationId,
+          folderId: existing.folderId,
+        },
       });
       mocks.listWorkspacesWithClient.mockResolvedValue([existing]);
       if (saved)
@@ -163,7 +145,7 @@ describe("resolveDeployWorkspace", () => {
         });
 
       await expect(
-        resolveDeployWorkspace({
+        resolveDeployWorkspace(deps, {
           createWorkspace: true,
           workspaceName: existing.name,
           workspaceRegion: existing.region,
@@ -176,15 +158,17 @@ describe("resolveDeployWorkspace", () => {
 
   test("announces the default location before confirming creation in it", async () => {
     const created = workspace("aaaaaaaa-5555-4555-8555-aaaaaaaaaaaa");
-    mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-      organizationId: created.organizationId,
-      folderId: created.folderId,
+    platformLoginForTest({
+      defaults: {
+        organizationId: created.organizationId,
+        folderId: created.folderId,
+      },
     });
     mocks.canPrompt.mockReturnValue(true);
     mocks.confirm.mockResolvedValue(true);
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
-    await resolveDeployWorkspace({
+    await resolveDeployWorkspace(deps, {
       createWorkspace: true,
       workspaceName: created.name,
       workspaceRegion: created.region,
@@ -197,12 +181,14 @@ describe("resolveDeployWorkspace", () => {
   });
 
   test("does not announce the default location when dry-run cannot create the workspace", async () => {
-    mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-      organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+    platformLoginForTest({
+      defaults: {
+        organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+      },
     });
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "us-west",
@@ -217,14 +203,16 @@ describe("resolveDeployWorkspace", () => {
   test.each([Code.NotFound, Code.PermissionDenied])(
     "points a definitive creation failure (code %s) at the default location",
     async (code) => {
-      mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-        organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+      platformLoginForTest({
+        defaults: {
+          organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+        },
       });
       const error = new ConnectError("rejected", code);
       mocks.createValidatedWorkspaceWithClient.mockRejectedValue(error);
 
       await expect(
-        resolveDeployWorkspace({
+        resolveDeployWorkspace(deps, {
           createWorkspace: true,
           workspaceName: "example-workspace",
           workspaceRegion: "us-west",
@@ -243,11 +231,13 @@ describe("resolveDeployWorkspace", () => {
   );
 
   test("names the default location behind the create command suggested for an empty account", async () => {
-    mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-      organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+    platformLoginForTest({
+      defaults: {
+        organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+      },
     });
 
-    await expect(resolveDeployWorkspace()).rejects.toMatchObject({
+    await expect(resolveDeployWorkspace(deps)).rejects.toMatchObject({
       code: "WORKSPACE_NOT_FOUND",
       suggestion: expect.stringContaining(
         "organization bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb, the default set by `tailor user update`",
@@ -265,20 +255,21 @@ describe("resolveDeployWorkspace", () => {
 
   test("does not mix an explicit organization with a default folder", async () => {
     const created = workspace("aaaaaaaa-4444-4444-8444-aaaaaaaaaaaa");
-    mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-      organizationId: created.organizationId,
-      folderId: created.folderId,
+    platformLoginForTest({
+      defaults: {
+        organizationId: created.organizationId,
+        folderId: created.folderId,
+      },
     });
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
-    await resolveDeployWorkspace({
+    await resolveDeployWorkspace(deps, {
       createWorkspace: true,
       workspaceName: created.name,
       workspaceRegion: created.region,
       organizationId: created.organizationId,
     });
 
-    expect(mocks.loadUserWorkspaceDefaults).not.toHaveBeenCalled();
     expect(mocks.createValidatedWorkspaceWithClient).toHaveBeenCalledWith(
       client,
       expect.objectContaining({ organizationId: created.organizationId, folderId: undefined }),
@@ -286,39 +277,34 @@ describe("resolveDeployWorkspace", () => {
   });
 
   test("does not fill a folder-only request from the default organization", async () => {
-    mocks.loadUserWorkspaceDefaults.mockResolvedValue({
-      organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+    platformLoginForTest({
+      defaults: {
+        organizationId: "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb",
+      },
     });
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "us-west",
         folderId: "cccccccc-1111-4111-8111-cccccccccccc",
       }),
     ).rejects.toMatchObject({ code: "WORKSPACE_CREATE_OPTIONS_INVALID" });
-    expect(mocks.loadUserWorkspaceDefaults).not.toHaveBeenCalled();
     expect(mocks.createValidatedWorkspaceWithClient).not.toHaveBeenCalled();
   });
 
   test("uses an explicitly configured workspace without discovery", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
-    mocks.tryLoadWorkspaceId.mockResolvedValue(id);
 
-    await expect(resolveDeployWorkspace({ workspaceId: id })).resolves.toEqual({
+    await expect(resolveDeployWorkspace(deps, { workspaceId: id })).resolves.toEqual({
       client,
       workspaceId: id,
     });
     expect(mocks.listWorkspacesWithClient).not.toHaveBeenCalled();
     expect(mocks.loadWorkspaceContext).not.toHaveBeenCalled();
-    expect(mocks.loadUserWorkspaceDefaults).not.toHaveBeenCalled();
     expect(client.getWorkspace).toHaveBeenCalledWith({ workspaceId: id });
-    expect(mocks.loadPlatformClientConfig).toHaveBeenCalledWith({
-      profile: undefined,
-      allowMissingProfile: true,
-    });
-    expect(mocks.initOperatorClient).toHaveBeenCalledWith("access-token", undefined, {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(testAccessToken, undefined, {
       createsPlannedResources: true,
     });
     expect(mocks.saveWorkspaceContext).toHaveBeenCalledWith({
@@ -328,12 +314,23 @@ describe("resolveDeployWorkspace", () => {
     });
   });
 
+  test("uses an explicit workspace with an environment token when the profile is missing", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    platformLoginForTest({ envToken: "env-token" });
+
+    await expect(
+      resolveDeployWorkspace(deps, { workspaceId: id, profile: "missing" }),
+    ).resolves.toEqual({ client, workspaceId: id });
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("env-token", undefined, {
+      createsPlannedResources: true,
+    });
+  });
+
   test("does not remember an explicit workspace that cannot be verified", async () => {
     const id = "19191919-1919-4919-8919-191919191919";
-    mocks.tryLoadWorkspaceId.mockResolvedValue(id);
     client.getWorkspace.mockRejectedValue(new Error("workspace not found"));
 
-    await expect(resolveDeployWorkspace({ workspaceId: id })).rejects.toThrow(
+    await expect(resolveDeployWorkspace(deps, { workspaceId: id })).rejects.toThrow(
       "workspace not found",
     );
     expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
@@ -349,11 +346,10 @@ describe("resolveDeployWorkspace", () => {
     "points an explicit workspace ID answered with $response at the workspace list",
     async ({ mock }) => {
       const id = "19191919-1919-4919-8919-191919191919";
-      mocks.tryLoadWorkspaceId.mockResolvedValue(id);
       mock();
 
       await expect(
-        resolveDeployWorkspace({
+        resolveDeployWorkspace(deps, {
           workspaceId: id,
           workspaceCommandArgs: ["--env-file", "/apps/example/.env.staging"],
         }),
@@ -381,7 +377,7 @@ describe("resolveDeployWorkspace", () => {
       workspaceRegion: "us-west",
     });
 
-    await expect(resolveDeployWorkspace()).resolves.toEqual({ client, workspaceId: id });
+    await expect(resolveDeployWorkspace(deps)).resolves.toEqual({ client, workspaceId: id });
     expect(mocks.listWorkspacesWithClient).toHaveBeenCalledOnce();
     expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(
@@ -403,7 +399,7 @@ describe("resolveDeployWorkspace", () => {
       workspace("16161616-1616-4616-8616-161616161616", "second"),
     ]);
 
-    await expect(resolveDeployWorkspace()).rejects.toMatchObject({
+    await expect(resolveDeployWorkspace(deps)).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CONTEXT_STALE",
     });
@@ -419,7 +415,7 @@ describe("resolveDeployWorkspace", () => {
       workspace("18181818-1818-4818-8818-181818181818", "staging"),
     ]);
 
-    await expect(resolveDeployWorkspace()).rejects.toMatchObject({
+    await expect(resolveDeployWorkspace(deps)).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CONTEXT_STALE",
     });
@@ -437,7 +433,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([available]);
     mocks.select.mockResolvedValue(available.id);
 
-    await expect(resolveDeployWorkspace()).resolves.toEqual({
+    await expect(resolveDeployWorkspace(deps)).resolves.toEqual({
       client,
       workspaceId: available.id,
     });
@@ -455,7 +451,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([available]);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "production",
         workspaceRegion: available.region,
@@ -476,7 +472,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         createWorkspace: true,
         workspaceName: created.name,
@@ -495,7 +491,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([available]);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: available.name,
         workspaceRegion: available.region,
@@ -517,7 +513,7 @@ describe("resolveDeployWorkspace", () => {
       workspace("33333333-3333-4333-8333-333333333333", "replacement"),
     ]);
 
-    await expect(resolveDeployWorkspace({ createWorkspace: true })).rejects.toMatchObject({
+    await expect(resolveDeployWorkspace(deps, { createWorkspace: true })).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CONTEXT_STALE",
     });
@@ -532,7 +528,7 @@ describe("resolveDeployWorkspace", () => {
     });
 
     await expect(
-      resolveDeployWorkspace({ createWorkspace: true, workspaceName: "replacement" }),
+      resolveDeployWorkspace(deps, { createWorkspace: true, workspaceName: "replacement" }),
     ).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CREATE_OPTIONS_REQUIRED",
@@ -553,7 +549,7 @@ describe("resolveDeployWorkspace", () => {
     ]);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         createWorkspace: true,
         workspaceName: "new-workspace",
@@ -567,7 +563,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([existing]);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "",
         workspaceRegion: existing.region,
@@ -577,7 +573,7 @@ describe("resolveDeployWorkspace", () => {
   });
 
   test("fails non-interactively with a machine-actionable create command", async () => {
-    const promise = resolveDeployWorkspace({
+    const promise = resolveDeployWorkspace(deps, {
       deployArgs: ["deploy", "--config", "/apps/example/tailor.config.ts", "--no-validate"],
     });
 
@@ -613,7 +609,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "us-west",
@@ -639,7 +635,7 @@ describe("resolveDeployWorkspace", () => {
     const only = workspace("55555555-5555-4555-8555-555555555555");
     mocks.listWorkspacesWithClient.mockResolvedValue([only]);
 
-    await expect(resolveDeployWorkspace()).rejects.toMatchObject({
+    await expect(resolveDeployWorkspace(deps)).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_SELECTION_REQUIRED",
       next: { command: "tailor", args: ["deploy", "--workspace-id", "<workspace-id>"] },
@@ -652,7 +648,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([only]);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         workspaceName: "staging",
         workspaceRegion: "us-west",
       }),
@@ -676,10 +672,9 @@ describe("resolveDeployWorkspace", () => {
 
   test("ignores ambient creation scope when an existing workspace is explicit", async () => {
     const workspaceId = "56565656-5656-4656-8656-565656565656";
-    mocks.tryLoadWorkspaceId.mockResolvedValue(workspaceId);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         workspaceId,
         organizationId: "57575757-5757-4757-8757-575757575757",
         folderId: "58585858-5858-4858-8858-585858585858",
@@ -691,9 +686,8 @@ describe("resolveDeployWorkspace", () => {
 
   test("does not persist an explicit workspace during dry-run", async () => {
     const id = "19191919-1919-4919-8919-191919191919";
-    mocks.tryLoadWorkspaceId.mockResolvedValue(id);
 
-    await expect(resolveDeployWorkspace({ workspaceId: id, dryRun: true })).resolves.toEqual({
+    await expect(resolveDeployWorkspace(deps, { workspaceId: id, dryRun: true })).resolves.toEqual({
       client,
       workspaceId: id,
     });
@@ -706,7 +700,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([only]);
     mocks.select.mockResolvedValue(only.id);
 
-    await resolveDeployWorkspace({
+    await resolveDeployWorkspace(deps, {
       contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
     });
 
@@ -743,7 +737,7 @@ describe("resolveDeployWorkspace", () => {
       })
       .mockResolvedValueOnce(undefined);
 
-    await resolveDeployWorkspace({
+    await resolveDeployWorkspace(deps, {
       contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
     });
 
@@ -764,7 +758,7 @@ describe("resolveDeployWorkspace", () => {
       });
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
       }),
     ).rejects.toMatchObject({
@@ -789,7 +783,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         createWorkspace: true,
         workspaceName: created.name,
@@ -806,7 +800,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([first, second]);
     mocks.select.mockResolvedValue(second.id);
 
-    await expect(resolveDeployWorkspace()).resolves.toEqual({
+    await expect(resolveDeployWorkspace(deps)).resolves.toEqual({
       client,
       workspaceId: second.id,
     });
@@ -850,7 +844,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
     await expect(
-      resolveDeployWorkspace({ organizationId: "33333333-3333-4333-8333-333333333333" }),
+      resolveDeployWorkspace(deps, { organizationId: "33333333-3333-4333-8333-333333333333" }),
     ).resolves.toEqual({
       client,
       workspaceId: created.id,
@@ -873,7 +867,7 @@ describe("resolveDeployWorkspace", () => {
       workspace("99999999-9999-4999-8999-999999999999", "second"),
     ]);
 
-    await expect(resolveDeployWorkspace({ createWorkspace: true })).rejects.toMatchObject({
+    await expect(resolveDeployWorkspace(deps, { createWorkspace: true })).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_SELECTION_REQUIRED",
       next: {
@@ -898,7 +892,10 @@ describe("resolveDeployWorkspace", () => {
     mocks.confirm.mockResolvedValue(true);
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
-    await expect(resolveDeployWorkspace()).resolves.toEqual({ client, workspaceId: created.id });
+    await expect(resolveDeployWorkspace(deps)).resolves.toEqual({
+      client,
+      workspaceId: created.id,
+    });
     expect(mocks.select).toHaveBeenCalledWith({
       message: "Organization",
       choices: [{ name: `Acme (${organizationId})`, value: organizationId }],
@@ -919,7 +916,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.select.mockResolvedValue(existing.organizationId);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: existing.name,
         workspaceRegion: existing.region,
@@ -932,7 +929,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.canPrompt.mockReturnValue(true);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         dryRun: true,
         createWorkspace: true,
         workspaceName: "example-workspace",
@@ -953,7 +950,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.canPrompt.mockReturnValue(true);
     client.listUserOrganizations.mockResolvedValue({ userOrganizations: [] });
 
-    await expect(resolveDeployWorkspace()).rejects.toMatchObject({
+    await expect(resolveDeployWorkspace(deps)).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_ORGANIZATION_REQUIRED",
     });
@@ -969,7 +966,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
     await expect(
-      resolveDeployWorkspace({ organizationId: "33333333-3333-4333-8333-333333333333" }),
+      resolveDeployWorkspace(deps, { organizationId: "33333333-3333-4333-8333-333333333333" }),
     ).resolves.toEqual({
       client,
       workspaceId: created.id,
@@ -1001,7 +998,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.canPrompt.mockReturnValue(true);
 
     await expect(
-      resolveDeployWorkspace({ createWorkspace: true, workspaceName: "" }),
+      resolveDeployWorkspace(deps, { createWorkspace: true, workspaceName: "" }),
     ).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CREATE_OPTIONS_INVALID",
@@ -1015,7 +1012,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.confirm.mockResolvedValue(true);
     mocks.createValidatedWorkspaceWithClient.mockResolvedValue(created);
 
-    await resolveDeployWorkspace({
+    await resolveDeployWorkspace(deps, {
       createWorkspace: true,
       workspaceName: created.name,
       workspaceRegion: created.region,
@@ -1031,7 +1028,7 @@ describe("resolveDeployWorkspace", () => {
 
   test("requires all creation arguments in non-interactive mode", async () => {
     await expect(
-      resolveDeployWorkspace({ createWorkspace: true, workspaceName: "example-workspace" }),
+      resolveDeployWorkspace(deps, { createWorkspace: true, workspaceName: "example-workspace" }),
     ).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CREATE_OPTIONS_REQUIRED",
@@ -1044,7 +1041,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.canPrompt.mockReturnValue(true);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         dryRun: true,
         createWorkspace: true,
@@ -1062,7 +1059,7 @@ describe("resolveDeployWorkspace", () => {
 
   test("rejects invalid creation options before the create RPC", async () => {
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "us-west",
@@ -1077,7 +1074,7 @@ describe("resolveDeployWorkspace", () => {
 
   test("rejects a folder without an organization before the create RPC", async () => {
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "us-west",
@@ -1097,7 +1094,7 @@ describe("resolveDeployWorkspace", () => {
     ]);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "not-a-region",
@@ -1113,7 +1110,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.canPrompt.mockReturnValue(true);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "Invalid_Name",
         workspaceRegion: "not-a-region",
@@ -1128,7 +1125,7 @@ describe("resolveDeployWorkspace", () => {
     client.listAvailableWorkspaceRegions.mockRejectedValue(new Error("region API unavailable"));
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "us-west",
@@ -1145,7 +1142,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.listWorkspacesWithClient.mockResolvedValue([existing]);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: existing.name,
         workspaceRegion: existing.region,
@@ -1177,7 +1174,7 @@ describe("resolveDeployWorkspace", () => {
 
   test("rejects a creation request without an organization before the create RPC", async () => {
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         createWorkspace: true,
         workspaceName: "example-workspace",
         workspaceRegion: "us-west",
@@ -1196,7 +1193,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.saveWorkspaceContext.mockRejectedValue(new Error("read-only filesystem"));
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         createWorkspace: true,
         workspaceName: created.name,
@@ -1216,7 +1213,7 @@ describe("resolveDeployWorkspace", () => {
       .mockRejectedValueOnce(new Error("read-only filesystem"));
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
       }),
     ).rejects.toMatchObject({
@@ -1237,7 +1234,7 @@ describe("resolveDeployWorkspace", () => {
     const envFileArg = `--env-file=${path.resolve(".env")}`;
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
         deployArgs: ["deploy", envFileArg],
       }),
@@ -1249,13 +1246,12 @@ describe("resolveDeployWorkspace", () => {
 
   test("continues an explicit multi-config deployment when context saving is partial", async () => {
     const id = "38383838-3838-4838-8838-383838383838";
-    mocks.tryLoadWorkspaceId.mockResolvedValue(id);
     mocks.saveWorkspaceContext
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("read-only filesystem"));
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         workspaceId: id,
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
       }),
@@ -1271,7 +1267,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.saveWorkspaceContext.mockRejectedValue(new Error("read-only filesystem"));
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/a/tailor.config.ts"),
       }),
     ).resolves.toEqual({ client, workspaceId: available.id });
@@ -1282,7 +1278,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockRejectedValue(new Error("connection reset"));
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         createWorkspace: true,
         workspaceName: "example-workspace",
@@ -1305,7 +1301,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockRejectedValue(error);
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         createWorkspace: true,
         workspaceName: "example-workspace",
@@ -1318,7 +1314,7 @@ describe("resolveDeployWorkspace", () => {
     mocks.createValidatedWorkspaceWithClient.mockRejectedValue(new Error("connection reset"));
 
     await expect(
-      resolveDeployWorkspace({
+      resolveDeployWorkspace(deps, {
         organizationId: "33333333-3333-4333-8333-333333333333",
         createWorkspace: true,
         workspaceName: "example-workspace",

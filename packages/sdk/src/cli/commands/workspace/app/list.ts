@@ -3,6 +3,7 @@ import { orderArg, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/
 import { defineAppCommand } from "#/cli/args/command";
 import { parseOptions } from "#/cli/args/parse-options";
 import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger } from "#/cli/ui/logger";
@@ -19,10 +20,10 @@ const listAppsOptionsSchema = z.object({
 
 export type ListAppsOptions = z.input<typeof listAppsOptionsSchema>;
 
-async function loadOptions(options: ListAppsOptions) {
+async function loadOptions(deps: CliDeps, options: ListAppsOptions) {
   const validated = parseOptions(listAppsOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -41,7 +42,11 @@ async function loadOptions(options: ListAppsOptions) {
  * @returns List of applications
  */
 export async function listApps(options: ListAppsOptions): Promise<AppInfo[]> {
-  const { client, workspaceId, order, limit } = await loadOptions(options);
+  return await listAppsWith(defaultCliDeps, options);
+}
+
+async function listAppsWith(deps: CliDeps, options: ListAppsOptions): Promise<AppInfo[]> {
+  const { client, workspaceId, order, limit } = await loadOptions(deps, options);
 
   const pageDirection = toPageDirection(order);
   const applications = await fetchPaged(
@@ -70,8 +75,9 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listApps({
+      listAppsWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         order: args.order,

@@ -14,6 +14,7 @@ import {
   type FunctionLogEntryInfo,
 } from "#/cli/function/function-execution";
 import { fetchAll, fetchPaged, getOrNull } from "#/cli/platform/client";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
 import { formatKeyValueTable } from "#/cli/ui/format";
@@ -141,8 +142,21 @@ function mergeByStartOrFinishTime(
 export async function listWorkflowExecutions<W extends WorkflowLike>(
   options?: ListWorkflowExecutionsTypedOptions<W>,
 ): Promise<WorkflowExecutionInfo[]> {
+  return await listWorkflowExecutionsWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listWorkflowExecutions} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workflow execution listing options
+ * @returns List of workflow executions
+ */
+export async function listWorkflowExecutionsWith<W extends WorkflowLike>(
+  deps: CliDeps,
+  options?: ListWorkflowExecutionsTypedOptions<W>,
+): Promise<WorkflowExecutionInfo[]> {
   const workflowName = options?.workflow?.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -219,7 +233,20 @@ export async function listWorkflowExecutions<W extends WorkflowLike>(
 export async function getWorkflowExecution(
   options: GetWorkflowExecutionOptions,
 ): Promise<GetWorkflowExecutionResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await getWorkflowExecutionWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getWorkflowExecution} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workflow execution lookup options
+ * @returns Workflow execution with optional logs
+ */
+export async function getWorkflowExecutionWith(
+  deps: CliDeps,
+  options: GetWorkflowExecutionOptions,
+): Promise<GetWorkflowExecutionResult> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });

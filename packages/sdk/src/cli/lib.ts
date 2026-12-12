@@ -454,6 +454,7 @@ export {
 } from "./workflow/script-workflow";
 export {
   platformConfigFromEnv,
+  // eslint-disable-next-line no-restricted-imports -- public API for SDK users, outside the CLI's deps
   initOperatorClient,
   type OperatorClient,
   type OperatorClientOptions,

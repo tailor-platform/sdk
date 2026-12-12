@@ -1,12 +1,13 @@
 import { type Order, toPageDirection } from "#/cli/args/args";
 import { parseOptions } from "#/cli/args/parse-options";
-import { fetchPaged, initOperatorClient, type PlatformClientConfig } from "#/cli/platform/client";
+import { fetchPaged, type PlatformClientConfig } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   loadAccessToken,
   loadPlatformClientConfig,
   readPlatformConfig,
 } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, type LimitedItems } from "#/cli/platform/limit";
 import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -28,10 +29,23 @@ export type WorkspaceInfoWithExpiry = WorkspaceInfo & { expiresAt: ReportedExpir
  * @returns List of workspaces
  */
 export async function listWorkspaces(options?: ListWorkspacesOptions): Promise<WorkspaceInfo[]> {
+  return await listWorkspacesWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listWorkspaces} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Workspace listing options
+ * @returns List of workspaces
+ */
+export async function listWorkspacesWith(
+  deps: CliDeps,
+  options?: ListWorkspacesOptions,
+): Promise<WorkspaceInfo[]> {
   const profile = parseOptions(profileNameSchema.optional(), options?.profile);
   const accessToken = await loadAccessToken({ profile });
   const platformConfig = await loadPlatformClientConfig({ profile });
-  const client = await initOperatorClient(accessToken, platformConfig);
+  const client = await deps.initOperatorClient(accessToken, platformConfig);
   return listWorkspacesWithClient(client, options);
 }
 
@@ -46,7 +60,9 @@ export async function listWorkspacesOfUser(
   platformConfig?: PlatformClientConfig,
 ): Promise<WorkspaceInfo[]> {
   const { accessToken } = await fetchLatestToken(await readPlatformConfig(), user, platformConfig);
-  return listWorkspacesWithClient(await initOperatorClient(accessToken, platformConfig));
+  return listWorkspacesWithClient(
+    await defaultCliDeps.initOperatorClient(accessToken, platformConfig),
+  );
 }
 
 /**
@@ -54,16 +70,18 @@ export async function listWorkspacesOfUser(
  *
  * The expiries are read per workspace, so this stays out of the plain listing
  * path that deploy uses to pick a workspace.
+ * @param deps - Platform access
  * @param options - Workspace listing options
  * @returns Workspaces, each carrying its recorded expiry, and whether more exist beyond the limit
  */
 export async function listWorkspacesWithExpiry(
+  deps: CliDeps,
   options?: ListWorkspacesOptions,
 ): Promise<LimitedItems<WorkspaceInfoWithExpiry>> {
   const profile = parseOptions(profileNameSchema.optional(), options?.profile);
   const accessToken = await loadAccessToken({ profile });
   const platformConfig = await loadPlatformClientConfig({ profile });
-  const client = await initOperatorClient(accessToken, platformConfig);
+  const client = await deps.initOperatorClient(accessToken, platformConfig);
   const listed = await fetchWithinLimit(options?.limit, (limit) =>
     fetchWorkspaces(client, { ...options, limit }),
   );

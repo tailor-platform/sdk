@@ -213,7 +213,7 @@
     "@opentelemetry/sdk-trace": "3.1.2",
     "@opentelemetry/semantic-conventions": "1.45.0",
     "@oxc-project/types": "0.161.0",
-    "@politty/zod": "0.7.9",
+    "@politty/zod": "0.7.10",
     "@secretlint/core": "14.1.0",
     "@standard-schema/spec": "1.1.0",
     "@tailor-platform/function-kysely-tailordb": "0.1.3",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { defineCommand, runMain, type AnyCommand } from "@politty/zod";
+import { runMain, type AnyCommand } from "@politty/zod";
 import { withCompletionCommand } from "@politty/zod/completion";
 import { withSkillCommand } from "@politty/zod/skill";
 import { dirname, resolve } from "pathe";
@@ -13,6 +13,7 @@ import {
   loadEnvFilesFromArgv,
   resolveEarlyFailure,
 } from "./args/args";
+import { defineAppCommand } from "./args/command";
 import { apiCommand } from "./commands/api";
 import { authCommand } from "./commands/auth";
 import { authconnectionCommand } from "./commands/authconnection";
@@ -49,6 +50,7 @@ import { initCrashReporting } from "./crashreport";
 import { serializeError } from "./errors/error-json";
 import { errorSuggestion, isCLIError, locatedMessage } from "./errors/errors";
 import { printNotificationBanner, startNotificationLookup } from "./notification-banner/index";
+import { defaultCliDeps } from "./platform/deps";
 import { dispatchPluginWithInstallHint } from "./plugin/plugin";
 import { readPackageJson } from "./process/package-json";
 import { registerTsHook } from "./process/register-ts-hook";
@@ -82,7 +84,7 @@ function defaultSkillsRunToAdd(command: AnyCommand): AnyCommand {
 const skillsRoot = findSkillsRoot(process.cwd());
 
 const commandWithSkills = withSkillCommand(
-  defineCommand({
+  defineAppCommand({
     name: cliName,
     description:
       packageJson.description || "Tailor CLI for managing Tailor Platform SDK applications",
@@ -157,6 +159,7 @@ export const mainCommand = withCompletionCommand({
 void runMain(mainCommand, {
   ...(packageJson.version !== undefined && { version: packageJson.version }),
   globalArgs: z.strictObject(commonArgs),
+  deps: defaultCliDeps,
   displayErrors: false,
   agentHelp,
   setup: ({ agent }) => {
@@ -165,7 +168,7 @@ void runMain(mainCommand, {
     // Best-effort unread-notification lookup for the post-command banner, started after the
     // env files so it sees their values. It runs alongside the command; cleanup prints it,
     // waiting at most 150 ms for an answer.
-    startNotificationLookup(process.argv.slice(2));
+    startNotificationLookup(process.argv.slice(2), defaultCliDeps);
   },
   // CLI plugin dispatch: an unknown subcommand at any level execs the external
   // `tailor-<path...>-<name>` binary, forwarding args and injecting context.

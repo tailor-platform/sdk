@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { nameArgs } from "#/cli/workflow/args";
-import { getWorkflow } from "#/cli/workflow/get";
+import { getWorkflowWith } from "#/cli/workflow/get";
 
 export const getCommand = defineAppCommand({
   name: "get",
@@ -13,7 +14,7 @@ export const getCommand = defineAppCommand({
     ...nameArgs,
   }),
   run: async (args) => {
-    const workflow = await getWorkflow({
+    const workflow = await getWorkflowWith(cliDeps(args), {
       workflow: { name: args.name },
       workspaceId: args["workspace-id"],
       profile: args.profile,

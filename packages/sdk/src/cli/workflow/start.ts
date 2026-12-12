@@ -7,6 +7,7 @@ import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
 import { type initOperatorClient } from "#/cli/platform/client";
 import { loadMachineUserName } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { resolveMachineUser } from "#/cli/platform/machine-user";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -182,10 +183,12 @@ async function resolveStartInvoker(
  * Start a workflow looked up by name, resolving the machine user from the
  * flag, environment, or profile default. Backs the `workflow start` command;
  * programmatic callers use {@link startWorkflow} with a workflow definition.
+ * @param deps - Platform access
  * @param options - Start options keyed by workflow name
  * @returns Start result with wait helper
  */
 export async function startWorkflowByName(
+  deps: CliDeps,
   options: StartWorkflowByNameOptions,
 ): Promise<StartWorkflowResultWithWait> {
   const machineUser = await loadMachineUserName({
@@ -202,7 +205,7 @@ export async function startWorkflowByName(
     });
   }
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -230,7 +233,20 @@ export async function startWorkflowByName(
 export async function startWorkflow<W extends WorkflowLike>(
   options: StartWorkflowTypedOptions<W>,
 ): Promise<StartWorkflowResultWithWait> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await startWorkflowWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link startWorkflow} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Start options
+ * @returns Start result with wait helper
+ */
+export async function startWorkflowWith<W extends WorkflowLike>(
+  deps: CliDeps,
+  options: StartWorkflowTypedOptions<W>,
+): Promise<StartWorkflowResultWithWait> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
