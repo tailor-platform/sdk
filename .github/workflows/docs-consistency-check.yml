@@ -245,7 +245,8 @@ jobs:
             so the post step can de-duplicate the review.
 
             ## Important Notes
-            - The PR branch is already checked out
+            - The PR branch is already checked out, except `AGENTS.md` and `.claude/`: the action restores those from the base branch, which leaves them modified in the working tree, and keeps the PR's versions under `.claude-pr/` at the same paths. Wherever this prompt names `AGENTS.md`, read and search `.claude-pr/AGENTS.md` instead, and cite it as `AGENTS.md`
+            - Skip `.claude/rules/*.md` and their `.claude-pr/` copies, including rule text that Claude Code adds to your context on its own (the base branch's): `pnpm agent:rules:update` generates them from `.agents/rules/*.md`, and CI's `check:agent-rules` step verifies that they match
             - Do not produce a conversational response; your output is the file
               `${{ env.REVIEW_BODY_FILE }}`
             - Be specific: include file paths and line numbers for every issue
