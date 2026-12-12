@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "@lines-db/studio": "0.16.9",
-    "@politty/zod": "0.7.9",
+    "@politty/zod": "0.7.10",
     "lines-db": "0.19.4",
     "open": "11.0.4",
     "pathe": "2.0.3",
