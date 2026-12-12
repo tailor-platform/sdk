@@ -1,5 +1,13 @@
 # @tailor-platform/sdk-codemod
 
+## 0.17.1
+
+### Patch Changes
+
+- [#3601](https://github.com/tailor-platform/sdk/pull/3601) [`9e82d0b`](https://github.com/tailor-platform/sdk/commit/9e82d0bcd2b7b15d30e9d953c3dbd38c9b18ddc6) Thanks [@dqn](https://github.com/dqn)! - `v3/cli-apply-to-deploy` now reports a test mock or another call that names `@tailor-platform/sdk/cli` in a file whose `apply` it rewrote, such as a mock whose factory is defined in another file, which still defines `apply` after the upgrade. It also counts `ApplyOptions` read as a type, so a namespace import read only as `cli.ApplyOptions` under a shadowing local binding is reported.
+
+- [#3515](https://github.com/tailor-platform/sdk/pull/3515) [`31b058d`](https://github.com/tailor-platform/sdk/commit/31b058d953072595defcda5fe93dba1231e6de76) Thanks [@dqn](https://github.com/dqn)! - Update dependency `@politty/zod` to v0.7.10.
+
 ## 0.17.0
 
 ### Minor Changes
