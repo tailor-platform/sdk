@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { renderWorkflowWait } from "./wait-output";
@@ -33,8 +33,16 @@ const fetchJob: WorkflowJobExecutionInfo = {
   finishedAt: null,
 };
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 0, 1, 22, 5, 9) });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function printed(output: string): string {
-  return stripVTControlCharacters(output).replace(/\d{1,2}:\d{2}:\d{2} /g, "");
+  return stripVTControlCharacters(output).replaceAll(`${new Date().toLocaleTimeString()} `, "");
 }
 
 function emitting(events: WorkflowWaitProgressEvent[], result: WorkflowWaitResult) {
