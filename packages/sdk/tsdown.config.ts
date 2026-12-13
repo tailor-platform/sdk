@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "nod
 import path from "node:path";
 import Sonda from "sonda/rolldown";
 import { defineConfig } from "tsdown";
+import ts from "typescript";
 import { entry } from "./scripts/build-entries.mjs";
 import type { OutputOptions, PreRenderedChunk } from "rolldown";
 
@@ -38,13 +39,26 @@ function renameChunk(template: OutputOptions["entryFileNames"]) {
 
 const externalDeps = ["vite", "vitest", /^@tailor-platform\/sdk$/];
 
+const tsconfig = "./tsconfig.json";
+
+const { config: tsconfigJson, error: tsconfigError } = ts.readConfigFile(
+  path.join(import.meta.dirname, tsconfig),
+  (file) => ts.sys.readFile(file),
+);
+if (tsconfigError) {
+  throw new Error(
+    `${tsconfig}: ${ts.flattenDiagnosticMessageText(tsconfigError.messageText, "\n")}`,
+  );
+}
+const tsconfigInclude = (tsconfigJson as { include: string[] }).include;
+
 const sharedOptions = {
   entry,
   format: "esm",
   target: "node22",
   platform: "node",
   outDir: "dist",
-  tsconfig: "./tsconfig.json",
+  tsconfig,
   minify: false,
   outExtensions: () => ({
     js: ".mjs",
@@ -78,6 +92,8 @@ export default defineConfig([
     dts: {
       dtsOnly: true,
       tsc: { eager: true },
+      // rolldown-plugin-dts builds another whole program for each emitted file that is not a root.
+      tsconfigRaw: { include: [...tsconfigInclude, "../shared/src/**/*.ts"] },
     },
     unbundle: true,
     root: "src",

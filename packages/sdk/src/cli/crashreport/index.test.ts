@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { parseCrashReportConfig } from "./config";
 import { reportCrash } from "./index";
 

@@ -8,7 +8,6 @@ import {
   FunctionExecution_Type,
   type FunctionExecutionSummary,
 } from "@tailor-platform/tailor-proto/function_resource_pb";
-import * as path from "pathe";
 import { z } from "zod";
 import {
   durationArg,
@@ -16,11 +15,9 @@ import {
   parseDuration,
   toPageDirection,
   workspaceArgs,
-} from "#/cli/shared/args";
-import { fetchPaged, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { formatKeyValueTable } from "#/cli/shared/format";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
 import {
   colorizeFunctionExecutionStatus,
   formatFunctionLogLines,
@@ -29,18 +26,26 @@ import {
   isFunctionExecutionTerminalStatus,
   toFunctionLogEntryInfo,
   joinFunctionLogMessages,
-} from "#/cli/shared/function-execution";
+} from "#/cli/function/function-execution";
 import {
-  downloadFunctionScript,
-  scriptNameToRegistryName,
-} from "#/cli/shared/function-script-download";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { protoEnumName } from "#/cli/shared/proto-enum";
-import { formatErrorWithSourcemap } from "#/cli/shared/stack-trace";
-import { formatWaitError, isRetryableWaitError } from "#/cli/shared/wait-error";
-import { isFunctionRunResourceName } from "#/cli/shared/workflow-run-labels";
+  bundleDirFor,
+  formatExecutionError,
+  downloadScriptForMapping,
+  type FunctionExecutionErrorDisplay,
+} from "#/cli/function/logs";
+import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { protoEnumName } from "#/cli/platform/proto-enum";
+import {
+  type DeadlineRead,
+  MAX_DEADLINE_DELAY_MS,
+  readWithinDeadline,
+} from "#/cli/platform/read-within-deadline";
+import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
+import { formatKeyValueTable } from "#/cli/ui/format";
+import { logger, styles } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 
 interface FunctionExecutionListInfo {
@@ -54,12 +59,6 @@ interface FunctionExecutionListInfo {
   errorName: string | null;
   errorMessage: string | null;
   hasPlatformLogs: boolean;
-}
-
-interface FunctionExecutionErrorDisplay {
-  name: string;
-  message: string;
-  stackTrace: string;
 }
 
 interface FunctionExecutionDetailInfo extends FunctionExecutionListInfo {
@@ -128,80 +127,6 @@ function toFunctionExecutionDetailInfo(execution: FunctionExecution): FunctionEx
         }
       : null,
   };
-}
-
-/**
- * Compose a V8-style error string from a FunctionErrorInfo so that it
- * can be parsed by `parseStackTrace`.
- *
- * `Error.prototype.stack` in V8 begins with `Name: message`, but the
- * platform may store only the frame lines; in that case prepend the
- * message line. When `stackTrace` is empty, return only `Name: message`.
- * Like `Error.prototype.toString`, the message line drops an empty name
- * or message, so a nameless error yields just its message.
- * @param error - Function error info from FunctionExecution
- * @returns Error string suitable for parseStackTrace
- */
-export function composeExecutionErrorString(error: FunctionExecutionErrorDisplay): string {
-  const { name, message, stackTrace } = error;
-  const header = name && message ? `${name}: ${message}` : name || message;
-  if (!stackTrace) return header;
-  const firstLine = stackTrace.split("\n", 1)[0] ?? "";
-  if (/^\s+at\s+/.test(firstLine)) {
-    return `${header}\n${stackTrace}`;
-  }
-  return stackTrace;
-}
-
-/**
- * Plain-text fallback used when sourcemap mapping is unavailable.
- * Shows `Name: message` then the raw stack trace lines (dimmed).
- *
- * Uses `composeExecutionErrorString` to produce a canonical
- * `Name: message\n<frames>` string first, so the header is never
- * duplicated when `stackTrace` already begins with `Name: message`.
- * @param error - Function error info from FunctionExecution
- * @returns Formatted fallback string for display
- */
-function formatExecutionErrorFallback(error: FunctionExecutionErrorDisplay): string {
-  const composed = composeExecutionErrorString(error);
-  const [headerLine = "", ...frameLines] = composed.split("\n");
-  return [
-    `  ${styles.error(headerLine)}`,
-    ...frameLines.map((line) => `  ${styles.dim(line)}`),
-  ].join("\n");
-}
-
-/**
- * Folder the `sources` of a script's bundle are relative to. A deployed bundle is relative to
- * rolldown's default output folder, `dist`, which is never created; the bundle `function run
- * --async` registers is relative to the project, as a synchronous run's is.
- * @param scriptName - Script name of the execution
- * @returns Absolute path of the folder
- */
-export function bundleDirFor(scriptName: string): string {
-  return isFunctionRunResourceName(scriptName) ? process.cwd() : path.join(process.cwd(), "dist");
-}
-
-/**
- * Format an execution error for display, applying sourcemap mapping
- * when bundled code is available.
- * @param error - Function error info from FunctionExecution
- * @param bundledCode - Downloaded bundled script content (may be null)
- * @param bundleDir - Folder the sources of the bundle are relative to (default: the `dist` folder of a deployed bundle)
- * @returns Formatted error string for display
- */
-export function formatExecutionError(
-  error: FunctionExecutionErrorDisplay,
-  bundledCode: string | null,
-  bundleDir: string = path.join(process.cwd(), "dist"),
-): string {
-  if (bundledCode && error.stackTrace) {
-    const errorString = composeExecutionErrorString(error);
-    const formatted = formatErrorWithSourcemap(errorString, bundledCode, bundleDir);
-    if (formatted) return formatted;
-  }
-  return formatExecutionErrorFallback(error);
 }
 
 const formatDate = (date: Date | null): string => (date ? date.toISOString() : "N/A");
@@ -321,16 +246,10 @@ async function followFunctionExecution(
   options: FollowFunctionExecutionOptions,
 ): Promise<FollowFunctionExecutionResult> {
   const { interval, timeout, showProgress } = options;
-  const startedAt = Date.now();
+  const deadline = timeout === undefined ? undefined : Date.now() + timeout;
   let printedEntries = 0;
   let lastStatus: FunctionExecution_Status | undefined;
 
-  const remainingMs = (): number | undefined =>
-    timeout === undefined ? undefined : timeout - (Date.now() - startedAt);
-  const timedOut = (): boolean => {
-    const remaining = remainingMs();
-    return remaining !== undefined && remaining <= 0;
-  };
   const timeoutError = (): Error => {
     const lastStatusText =
       lastStatus === undefined ? "unknown" : functionExecutionStatusToString(lastStatus);
@@ -340,28 +259,22 @@ async function followFunctionExecution(
     });
   };
   const sleep = async (): Promise<void> => {
-    const remaining = remainingMs();
-    if (remaining === undefined) {
+    if (deadline === undefined) {
       await setTimeout(interval);
       return;
     }
+    const remaining = deadline - Date.now();
     if (remaining <= 0) throw timeoutError();
     await setTimeout(Math.min(interval, remaining));
   };
 
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
-    const budget = remainingMs();
-    if (budget !== undefined && budget <= 0) throw timeoutError();
-
-    let execution: FunctionExecution;
+    let poll: DeadlineRead<FunctionExecution>;
     try {
-      execution = await fetchFunctionExecution({
-        ...options,
-        signal: budget === undefined ? undefined : AbortSignal.timeout(budget),
-      });
+      poll = await readWithinDeadline(deadline, (signal) =>
+        fetchFunctionExecution({ ...options, signal }),
+      );
     } catch (error) {
-      if (timedOut()) throw timeoutError();
       if (!isRetryableWaitError(error)) {
         throw error;
       }
@@ -371,6 +284,8 @@ async function followFunctionExecution(
       await sleep();
       continue;
     }
+    if (poll.timedOut) throw timeoutError();
+    const execution = poll.value;
 
     if (showProgress) {
       if (lastStatus === undefined) {
@@ -408,80 +323,6 @@ async function followFunctionExecution(
     }
     await sleep();
   }
-}
-
-interface DownloadScriptForMappingOptions {
-  client: OperatorClient;
-  workspaceId: string;
-  /** FunctionExecution.scriptName (not the function registry name) */
-  scriptName: string;
-  /**
-   * FunctionExecution.type. Used as the discriminator for the registry
-   * name translation.
-   */
-  executionType: FunctionExecution_Type;
-  /**
-   * FunctionExecution.contentHash. When non-empty, the registry
-   * download is pinned to this exact bundle so the stack trace maps
-   * against the code that actually ran, regardless of subsequent
-   * redeploys. Empty values cannot be mapped safely.
-   */
-  executionContentHash: string;
-}
-
-/**
- * Download a deployed function script for sourcemap mapping. Logs a
- * debug message on failure but never throws. Error display falls back
- * to a plain-text format when the script cannot be retrieved.
- *
- * When `executionContentHash` is non-empty, the download is pinned to
- * that exact bundle so mapping stays correct across redeploys. When
- * empty, mapping is skipped because the exact bundle cannot be
- * identified.
- *
- * `FunctionExecution.scriptName` does not match the function registry
- * name directly; `scriptNameToRegistryName` translates between the two
- * formats.
- * @param options - Lookup options
- * @param options.client - Operator client instance
- * @param options.workspaceId - Workspace ID
- * @param options.scriptName - Script name (matches FunctionExecution.scriptName)
- * @param options.executionType - Execution type used to discriminate registry name translation
- * @param options.executionContentHash - Content hash of the bundle that ran; pins the download when non-empty
- * @returns Bundled script content, or null when unavailable
- */
-export async function downloadScriptForMapping(
-  options: DownloadScriptForMappingOptions,
-): Promise<string | null> {
-  const { client, workspaceId, scriptName, executionType, executionContentHash } = options;
-  const registryName = scriptNameToRegistryName(scriptName, executionType);
-  if (registryName == null) {
-    logger.debug(
-      `Script "${scriptName}" is not a deployed registry script (e.g. function run or seed); skipping sourcemap mapping.`,
-    );
-    return null;
-  }
-
-  if (executionContentHash === "") {
-    logger.debug(
-      `Function execution "${scriptName}" has no contentHash; skipping sourcemap mapping because the exact bundle cannot be identified.`,
-    );
-    return null;
-  }
-
-  const pinned = await downloadFunctionScript({
-    client,
-    workspaceId,
-    name: registryName,
-    contentHash: executionContentHash,
-  });
-  if (pinned == null) {
-    logger.debug(
-      `Could not download pinned script "${scriptName}" (registry: "${registryName}", contentHash: "${executionContentHash}") for stack trace mapping; showing raw stack trace.`,
-    );
-    return null;
-  }
-  return pinned.code;
 }
 
 export const logsCommand = defineAppCommand({
@@ -549,20 +390,29 @@ Stack traces are mapped only when the execution includes a content hash for the 
         command: "function logs",
       });
     }
+    const timeout = args.timeout === undefined ? undefined : parseDuration(args.timeout);
+    if (args.follow && timeout !== undefined && timeout > MAX_DEADLINE_DELAY_MS) {
+      throw CLIError({
+        code: "FUNCTION_LOGS_OPTIONS_INVALID",
+        message: `--timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
+        suggestion: "Use a shorter --timeout, or omit it to follow without a limit.",
+        command: "function logs",
+      });
+    }
 
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
 
     if (args.executionId) {
-      const jsonOutput = logger.jsonMode || args.json;
+      const jsonOutput = logger.jsonMode;
       const fetchOptions = { client, workspaceId, executionId: args.executionId };
       const { execution, printedEntries, followed } = args.follow
         ? await followFunctionExecution({
             ...fetchOptions,
             interval: parseDuration(args.interval),
-            timeout: args.timeout === undefined ? undefined : parseDuration(args.timeout),
+            timeout,
             showProgress: !jsonOutput,
           })
         : {
@@ -619,7 +469,7 @@ Stack traces are mapped only when the execution includes a content hash for the 
 
       const logs = listed.items.map(toFunctionExecutionListInfo);
 
-      if (logs.length === 0 && !args.json) {
+      if (logs.length === 0 && !logger.jsonMode) {
         logger.info("No function execution logs found.");
         return;
       }

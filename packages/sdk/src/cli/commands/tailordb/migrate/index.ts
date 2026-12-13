@@ -13,8 +13,8 @@
  */
 
 import { defineCommand } from "@politty/zod";
+import { type MigrationSubcommand } from "#/cli/tailordb/migrate/hints";
 import { generateCommand } from "./generate";
-import { type MigrationSubcommand } from "./hints";
 import { rebaselineCommand } from "./rebaseline";
 import { resolveCommand } from "./resolve";
 import { scriptCommand } from "./script";

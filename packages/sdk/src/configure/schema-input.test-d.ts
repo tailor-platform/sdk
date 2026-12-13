@@ -54,6 +54,7 @@ import type {
 } from "#/types/workflow.generated";
 import type { ArrayElement, IsAny, IsEqual, KeysOfUnion, OmitIndexSignature } from "type-fest";
 
+type AnyFunction = ((...args: never) => unknown) | (abstract new (...args: never) => unknown);
 type ObjectMembers<S> = Exclude<
   S,
   string | number | boolean | bigint | symbol | null | undefined | readonly unknown[]
@@ -89,8 +90,7 @@ type ExtraKeyPaths<C, S, Path extends string = "", Depth extends unknown[] = []>
         ? never
         : IsEqual<C, NonNullable<S>> extends true
           ? never
-          : // oxlint-disable-next-line typescript/no-unsafe-function-type
-            C extends Function
+          : C extends AnyFunction
             ? never
             : C extends object
               ? Depth["length"] extends 8

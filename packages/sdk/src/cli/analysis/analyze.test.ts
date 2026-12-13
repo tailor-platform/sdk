@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeAll, describe, expect, test } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { analyzeApplication } from "./analyze";
 import type { AppGraph, Relation } from "./graph";
 

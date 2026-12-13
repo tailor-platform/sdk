@@ -1,20 +1,18 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { aroundAll, describe, expect, test } from "vitest";
 import { startWatchWorker } from "./watch-worker";
 import type { RunEvent, RunInput } from "./run-types";
 
 let dir: string;
 let buildRoot: string;
 
-beforeAll(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-worker-")));
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("studio-worker-");
+  dir = tmp.dir;
   buildRoot = path.join(dir, "build");
-});
-
-afterAll(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
+  await runSuite();
 });
 
 const input: RunInput = {

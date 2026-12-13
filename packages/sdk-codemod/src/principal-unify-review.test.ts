@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, describe, expect, test } from "vitest";
 import { runCodemods } from "./runner";
@@ -10,15 +10,12 @@ const principalUnifyEntry = runnableCodemod("v2/principal-unify");
 describe("principal-unify review findings", () => {
   let tmpDir: string | undefined;
 
-  afterEach(async () => {
-    if (tmpDir) {
-      await fs.promises.rm(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
+  afterEach(() => {
+    tmpDir = undefined;
   });
 
   async function writeProjectFile(relative: string, source: string): Promise<void> {
-    tmpDir ??= await fs.promises.mkdtemp(path.join(os.tmpdir(), "principal-review-test-"));
+    tmpDir ??= tempDirForTest("principal-review-test-");
     const file = path.join(tmpDir, relative);
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
     await fs.promises.writeFile(file, source, "utf-8");

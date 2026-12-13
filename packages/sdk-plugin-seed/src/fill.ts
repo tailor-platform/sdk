@@ -86,7 +86,7 @@ export const seedFillCommand = defineAppCommand({
       }
       filled.push(...result.filled);
     }
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         path: targetPath,
         ...(datasets.names.length > 0 ? { datasets: datasets.names } : {}),

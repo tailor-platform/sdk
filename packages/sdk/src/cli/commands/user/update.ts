@@ -1,16 +1,17 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { recoveryContextArgs, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
+import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
+import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
 import {
   readEnvironmentToken,
   readPlatformConfig,
   resolveSelectedUserEntry,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError, profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
 import { assertDefined } from "#/utils/assert";
 import ml from "#/utils/multiline";
 
@@ -61,7 +62,7 @@ export const updateCommand = defineAppCommand({
     const config = await readPlatformConfig();
     const selected = resolveSelectedUserEntry(config, { profile: args.profile });
     if (!selected) {
-      const profileName = args.profile || process.env.TAILOR_PLATFORM_PROFILE;
+      const profileName = resolveProfileName(args.profile);
       throw profileNotFoundError(assertDefined(profileName, "Only a named profile can be missing"));
     }
     const { profile: profileName, user, userEntry: entry } = selected;

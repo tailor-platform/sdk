@@ -1,12 +1,13 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { orderArg, organizationArgs, paginationArgs, toPageDirection } from "#/cli/shared/args";
-import { fetchPaged, initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
+import { orderArg, organizationArgs, paginationArgs, toPageDirection } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { fetchPaged } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { folderListInfo, type FolderListInfo } from "../transform";
 
@@ -26,12 +27,19 @@ export type ListFoldersOptions = z.input<typeof listFoldersOptionsSchema>;
  * @returns List of folders
  */
 export async function listFolders(options: ListFoldersOptions): Promise<FolderListInfo[]> {
+  return await listFoldersWith(defaultCliDeps, options);
+}
+
+async function listFoldersWith(
+  deps: CliDeps,
+  options: ListFoldersOptions,
+): Promise<FolderListInfo[]> {
   const validated = parseOptions(listFoldersOptionsSchema, options);
 
   const { organizationId, parentFolderId, order, limit } = validated;
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   const pageDirection = toPageDirection(order);
   const folders = await fetchPaged(
@@ -64,8 +72,9 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listFolders({
+      listFoldersWith(deps, {
         organizationId: args["organization-id"],
         parentFolderId: args["parent-folder-id"],
         order: args.order,

@@ -29,7 +29,7 @@ import {
   ValuesNode,
 } from "kysely";
 import { assertDefined } from "#/utils/assert";
-import { assertTailordbAccepts } from "./tailordb-sql";
+import { assertTailordbAccepts, type TailordbSqlCheckOptions } from "./tailordb-sql";
 
 function unwrapValue(node: OperationNode): unknown {
   return ValueNode.is(node) ? node.value : node;
@@ -203,10 +203,13 @@ class MockState {
 }
 
 class MockConnection implements DatabaseConnection {
-  constructor(private readonly state: MockState) {}
+  constructor(
+    private readonly state: MockState,
+    private readonly allowed: TailordbSqlCheckOptions,
+  ) {}
 
   async executeQuery<R>(compiledQuery: CompiledQuery): Promise<QueryResult<R>> {
-    assertTailordbAccepts("createKyselyMock", compiledQuery.sql);
+    assertTailordbAccepts("createKyselyMock", compiledQuery.sql, this.allowed);
     const query = toExecutedQuery(compiledQuery);
     this.state.executed.push(query);
     const { rows, numAffectedRows } = this.state.next(query);
@@ -222,12 +225,15 @@ class MockConnection implements DatabaseConnection {
 }
 
 class MockDriver implements Driver {
-  constructor(private readonly state: MockState) {}
+  constructor(
+    private readonly state: MockState,
+    private readonly allowed: TailordbSqlCheckOptions,
+  ) {}
 
   async init(): Promise<void> {}
 
   async acquireConnection(): Promise<DatabaseConnection> {
-    return new MockConnection(this.state);
+    return new MockConnection(this.state, this.allowed);
   }
 
   // No-ops so begin/commit/rollback never enter `executed` and pollute counts.
@@ -251,12 +257,15 @@ function byKind(state: MockState, kind: OperationNodeKind): ExecutedQuery[] {
  * or `CASE`, throws as it fails on TailorDB, instead of returning staged rows.
  *
  * **Beta:** This API may change in future releases.
+ * @param options - SQL TailorDB rejects to let through
  * @returns A {@link KyselyMock} with the mock `db`, recorded queries, and result staging.
  */
-export function createKyselyMock<DB = Record<string, never>>(): KyselyMock<DB> {
+export function createKyselyMock<DB = Record<string, never>>(
+  options: TailordbSqlCheckOptions = {},
+): KyselyMock<DB> {
   const state = new MockState();
   const dialect: Dialect = {
-    createDriver: () => new MockDriver(state),
+    createDriver: () => new MockDriver(state, options),
     createQueryCompiler: () => new PostgresQueryCompiler(),
     createAdapter: () => new PostgresAdapter(),
     createIntrospector: (db) => new PostgresIntrospector(db),

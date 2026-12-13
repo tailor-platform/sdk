@@ -1,5 +1,5 @@
-import { resolveAuthMember, type AuthMemberKind } from "#/cli/shared/machine-user";
-import type { LoadedConfigFile } from "#/cli/shared/config-loader";
+import { resolveAuthMember, type AuthMemberKind } from "#/cli/platform/machine-user";
+import type { LoadedConfigFile } from "#/cli/config/config-loader";
 
 /** An Auth service with the OAuth2 clients it defines; `undefined` when they are not known. */
 export interface OAuth2ClientAuth {
@@ -41,7 +41,11 @@ export interface ResolveOAuth2ClientParams {
 
 const OAUTH2_CLIENT: AuthMemberKind = {
   noun: "OAuth2 client",
-  codePrefix: "OAUTH2_CLIENT",
+  codes: {
+    invalid: "OAUTH2_CLIENT_INVALID",
+    notFound: "OAUTH2_CLIENT_NOT_FOUND",
+    ambiguous: "OAUTH2_CLIENT_AMBIGUOUS",
+  },
   contextKey: "oauth2Client",
   configField: "auth.oauth2Clients",
 };

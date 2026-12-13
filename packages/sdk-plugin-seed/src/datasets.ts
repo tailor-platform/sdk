@@ -31,8 +31,9 @@ export function assertDatasetSelection(requested: readonly string[], allDatasets
 }
 
 export const noBaseArg = {
-  "no-base": arg(z.boolean().default(false), {
-    description: "Leave out the base seed data, using only the selected datasets",
+  "no-base": arg(z.boolean().optional(), {
+    description:
+      "Leave out the base seed data, using only the selected datasets (default: the seedPlugin options; --no-base=false turns it off)",
   }),
 };
 
@@ -44,6 +45,27 @@ export interface DatasetSelection {
   names: string[];
   /** Absolute dataset directory paths, matching `names` */
   dirs: string[];
+}
+
+export interface UpsertRun {
+  dirs: string[];
+  upsert: boolean;
+}
+
+export function resolveNoBase(
+  flag: boolean | undefined,
+  defaults: SeedContext["defaults"],
+  selection: DatasetSelection,
+  action: "apply" | "validate" | "open",
+): boolean {
+  const noBase = flag ?? defaults?.noBase ?? false;
+  if (noBase && selection.dirs.length === 0) {
+    throw new Error(
+      `--no-base needs at least one --dataset or --all-datasets to ${action}. ` +
+        "The same applies when defaults.noBase enables it; pass --no-base=false to include the base seed data.",
+    );
+  }
+  return noBase;
 }
 
 function assertDatasetName(name: string): void {
@@ -119,12 +141,23 @@ export function selectDatasets(
   allDatasets = false,
 ): DatasetSelection {
   assertDatasetSelection(requested, allDatasets);
+  const dataDir = path.join(context.distPath, "data");
+  const optionNames = Object.keys(context.directoryOptions ?? {});
+  if (requested.length === 0 && !allDatasets && optionNames.length === 0) {
+    return { names: [], dirs: [] };
+  }
+  const directories = listDatasetDirectories(dataDir);
+  const missing = optionNames.find((name) => !directories.includes(name));
+  if (missing) {
+    throw new Error(
+      `directoryOptions in seedPlugin options names "${missing}", ` +
+        `but ${path.join(dataDir, missing)} is not a directory.`,
+    );
+  }
   if (requested.length === 0 && !allDatasets) {
     return { names: [], dirs: [] };
   }
   const combinations = datasetCombinations(context);
-  const dataDir = path.join(context.distPath, "data");
-  const directories = listDatasetDirectories(dataDir);
   if (allDatasets && directories.length === 0) {
     throw new Error(`No dataset directories found in ${dataDir}.`);
   }
@@ -194,4 +227,50 @@ export function datasetDumpDirectory(context: SeedContext, name: string): string
     );
   }
   return path.join(context.distPath, "data", name);
+}
+
+/**
+ * Decide per data directory whether its rows are seeded with `--upsert`. The command-line flag
+ * wins, then the directory's `directoryOptions` entry, then `defaults.upsert`.
+ * @param context - Seed context of the project
+ * @param flag - Value of `--upsert`, or undefined when it was not given
+ * @param selection - Datasets selected for the run
+ * @returns Whether a data directory (the base seed data directory or a selected dataset) upserts
+ */
+export function upsertResolver(
+  context: SeedContext,
+  flag: boolean | undefined,
+  selection: DatasetSelection,
+): (dataDir: string) => boolean {
+  if (flag !== undefined) return () => flag;
+  const nameByDir = new Map(selection.dirs.map((dir, index) => [dir, selection.names[index]]));
+  return (dataDir) => {
+    const name = nameByDir.get(dataDir);
+    const option = name === undefined ? undefined : context.directoryOptions?.[name]?.upsert;
+    return option ?? context.defaults?.upsert ?? false;
+  };
+}
+
+/**
+ * Split data directories, in order, into runs of consecutive directories that share an upsert
+ * setting. Rows apply in directory order, so each run is seeded before the next one starts.
+ * @param dataDirs - Data directories in the order their rows apply
+ * @param upsertIn - Decides whether a data directory upserts
+ * @returns The runs, each with its directories and upsert setting
+ */
+export function groupByUpsert(
+  dataDirs: readonly string[],
+  upsertIn: (dataDir: string) => boolean,
+): UpsertRun[] {
+  const runs: UpsertRun[] = [];
+  for (const dir of dataDirs) {
+    const upsert = upsertIn(dir);
+    const last = runs.at(-1);
+    if (last?.upsert === upsert) {
+      last.dirs.push(dir);
+    } else {
+      runs.push({ dirs: [dir], upsert });
+    }
+  }
+  return runs;
 }

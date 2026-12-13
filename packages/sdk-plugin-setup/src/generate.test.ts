@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as vm from "node:vm";
 import { logger } from "@tailor-platform/sdk/cli";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseYAML } from "confbox";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
@@ -32,7 +33,6 @@ import {
   type RenderTagParams,
 } from "./templates";
 import { autofixLockEntry } from "./test-helpers/autofix";
-import { tempDir } from "./test-helpers/temp-dir";
 
 const NO_MARKER = /__[A-Z_]+__/;
 const BRANCH_TEMPLATE = fs.readFileSync(
@@ -125,14 +125,11 @@ const runsOnPullRequest = (
 };
 
 describe("detectPackageManager", () => {
-  const testDir = path.join(
-    "/tmp",
-    `detect-pm-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  let testDir: string;
   aroundEach(async (runTest) => {
-    fs.mkdirSync(testDir, { recursive: true });
+    using tmp = tempDir("detect-pm-");
+    testDir = tmp.dir;
     await runTest();
-    fs.rmSync(testDir, { recursive: true, force: true });
   });
 
   const writeManifest = (manifest: unknown): void => {
@@ -894,6 +891,9 @@ describe("multi-directory branch workflow", () => {
         ]) as string | undefined;
 
     expect(workingDirOf("tailor-seed-validate-apps-erp-backend")).toBe("apps/erp/backend");
+    expect(steps.find((step) => step.id === "tailor-seed-validate-apps-erp-backend")?.run).toBe(
+      "pnpm exec tailor seed validate --no-base=false --upsert=false",
+    );
     expect(workingDirOf("tailor-migration-drift-check-apps-users-backend")).toBe(
       "apps/users/backend",
     );
@@ -910,15 +910,12 @@ describe("multi-directory branch workflow", () => {
 });
 
 describe("ERD preview steps", () => {
-  const workDir = path.join(
-    "/tmp",
-    `erd-matrix-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  let workDir: string;
 
   aroundEach(async (runTest) => {
-    fs.mkdirSync(workDir, { recursive: true });
+    using tmp = tempDir("erd-matrix-");
+    workDir = tmp.dir;
     await runTest();
-    fs.rmSync(workDir, { recursive: true, force: true });
   });
 
   const writeLockAt = (dir: string, inputs: Record<string, unknown>): void => {
@@ -2071,10 +2068,10 @@ describe("drift check failure policy", () => {
 
 describe("seed validation step", () => {
   test.each([
-    ["pnpm", "pnpm exec tailor seed validate"],
-    ["npm", "npx @tailor-platform/sdk seed validate"],
-    ["yarn", "yarn tailor seed validate"],
-    ["bun", "bun run tailor seed validate"],
+    ["pnpm", "pnpm exec tailor seed validate --no-base=false --upsert=false"],
+    ["npm", "npx @tailor-platform/sdk seed validate --no-base=false --upsert=false"],
+    ["yarn", "yarn tailor seed validate --no-base=false --upsert=false"],
+    ["bun", "bun run tailor seed validate --no-base=false --upsert=false"],
   ] as const)(
     "uses the installed CLI for %s in branch and tag workflows",
     (packageManager, run) => {
@@ -2141,7 +2138,7 @@ describe("seed step", () => {
     expect(validationIndex).toBeLessThan(ids.indexOf("tailor-apply"));
     expect(steps[validationIndex]).toEqual({
       id: "tailor-seed-validate",
-      run: "pnpm exec tailor seed validate --upsert --dataset preview",
+      run: "pnpm exec tailor seed validate --no-base=false --upsert --dataset preview",
       env: { SEED_USER_PASSWORD: "${{ secrets.SEED_USER_PASSWORD }}" },
       "working-directory": "apps/api",
     });
@@ -2184,12 +2181,12 @@ describe("seed step", () => {
           TAILOR_PLATFORM_WORKSPACE_ID: "${{ vars.TAILOR_PLATFORM_WORKSPACE_ID }}",
           SEED_USER_PASSWORD: "${{ secrets.SEED_USER_PASSWORD }}",
         },
-        run: "pnpm exec tailor seed apply --upsert\n",
+        run: "pnpm exec tailor seed apply --upsert --truncate=false --skip-idp=false --no-base=false\n",
       });
       expect(generatedIds).toContain("tailor-deploy/tailor-seed");
       expect(
         stepsOf(content, "tailor-plan").find((step) => step.id === "tailor-seed-validate")?.run,
-      ).toBe("pnpm exec tailor seed validate --upsert");
+      ).toBe("pnpm exec tailor seed validate --no-base=false --upsert");
       expect(content).not.toMatch(NO_MARKER);
     }
   });
@@ -2219,8 +2216,8 @@ describe("seed step", () => {
         SEED_USER_PASSWORD: "${{ secrets.SEED_USER_PASSWORD }}",
       },
       run:
-        "npx @tailor-platform/sdk seed validate\n" +
-        "npx @tailor-platform/sdk seed apply --truncate --yes\n",
+        "npx @tailor-platform/sdk seed validate --upsert=false --no-base=false\n" +
+        "npx @tailor-platform/sdk seed apply --truncate --yes --upsert=false --skip-idp=false --no-base=false\n",
     });
     expect(generatedIds).toContain("tailor-preview-deploy/tailor-seed");
     expect(content).not.toMatch(NO_MARKER);
@@ -2235,11 +2232,11 @@ describe("seed step", () => {
 
     const validate = stepsOf(content, "tailor-plan").find((s) => s.id === "tailor-seed-validate");
     expect(validate?.run).toBe(
-      "pnpm exec tailor seed validate --upsert --dataset preview --dataset local",
+      "pnpm exec tailor seed validate --no-base=false --upsert --dataset preview --dataset local",
     );
     const seed = stepsOf(content, "tailor-deploy").find((s) => s.id === "tailor-seed");
     expect(seed?.run).toBe(
-      "pnpm exec tailor seed apply --upsert --dataset preview --dataset local\n",
+      "pnpm exec tailor seed apply --upsert --truncate=false --skip-idp=false --no-base=false --dataset preview --dataset local\n",
     );
   });
 
@@ -2370,10 +2367,7 @@ describe("decideAction", () => {
 });
 
 describe("setupTarget (integration)", () => {
-  const testDir = path.join(
-    "/tmp",
-    `setup-gh-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  let testDir: string;
 
   const writeConfig = (body: string): void => {
     fs.writeFileSync(path.join(testDir, "tailor.config.ts"), body, "utf-8");
@@ -2406,13 +2400,13 @@ describe("setupTarget (integration)", () => {
   });
 
   aroundEach(async (runTest) => {
-    fs.mkdirSync(testDir, { recursive: true });
+    using tmp = tempDir("setup-gh-");
+    testDir = tmp.dir;
     fs.writeFileSync(path.join(testDir, "pnpm-lock.yaml"), "");
     writeConfig(
       `import { defineConfig } from "@tailor-platform/sdk";\nexport default defineConfig({ name: "cfg-app" });\n`,
     );
     await runTest();
-    fs.rmSync(testDir, { recursive: true, force: true });
   });
 
   test("generates a workflow + lock and derives the name from config", async () => {
@@ -2838,7 +2832,7 @@ export default defineConfig({
   });
 
   describe("--ghes", () => {
-    const wfPath = path.join(testDir, ".github/workflows/tailor-my-app.yml");
+    const wfPath = () => path.join(testDir, ".github/workflows/tailor-my-app.yml");
     const erdOptions = (ghes: boolean) =>
       baseOptions({
         workspaceName: "my-app",
@@ -2850,14 +2844,14 @@ export default defineConfig({
     test("records the choice and uploads ERD viewers with upload-artifact v3", async () => {
       await setupTarget(erdOptions(true));
 
-      expect(fs.readFileSync(wfPath, "utf-8")).toContain(UPLOAD_ARTIFACT_V3);
+      expect(fs.readFileSync(wfPath(), "utf-8")).toContain(UPLOAD_ARTIFACT_V3);
       expect(readLock(testDir)?.targets[0]?.inputs).toMatchObject({ erdPreview: true, ghes: true });
     });
 
     test("is not recorded when off", async () => {
       await setupTarget(erdOptions(false));
 
-      expect(fs.readFileSync(wfPath, "utf-8")).toContain(UPLOAD_ARTIFACT_GITHUB_COM);
+      expect(fs.readFileSync(wfPath(), "utf-8")).toContain(UPLOAD_ARTIFACT_GITHUB_COM);
       expect(readLock(testDir)?.targets[0]?.inputs).not.toHaveProperty("ghes");
     });
 
@@ -2866,19 +2860,19 @@ export default defineConfig({
         setupTarget(baseOptions({ workspaceName: "my-app", ghes: true })),
       ).rejects.toThrow(/--ghes .*--erd-preview/);
 
-      expect(fs.existsSync(wfPath)).toBe(false);
+      expect(fs.existsSync(wfPath())).toBe(false);
       expect(readLock(testDir)).toBeNull();
     });
 
     test("switches an existing workflow to and from GitHub Enterprise Server without --force", async () => {
       await setupTarget(erdOptions(false));
       await setupTarget(erdOptions(true));
-      expect(fs.readFileSync(wfPath, "utf-8")).toContain(UPLOAD_ARTIFACT_V3);
-      expect(fs.readFileSync(wfPath, "utf-8")).not.toContain(UPLOAD_ARTIFACT_GITHUB_COM);
+      expect(fs.readFileSync(wfPath(), "utf-8")).toContain(UPLOAD_ARTIFACT_V3);
+      expect(fs.readFileSync(wfPath(), "utf-8")).not.toContain(UPLOAD_ARTIFACT_GITHUB_COM);
 
       await setupTarget(erdOptions(false));
-      expect(fs.readFileSync(wfPath, "utf-8")).toContain(UPLOAD_ARTIFACT_GITHUB_COM);
-      expect(fs.readFileSync(wfPath, "utf-8")).not.toContain(UPLOAD_ARTIFACT_V3);
+      expect(fs.readFileSync(wfPath(), "utf-8")).toContain(UPLOAD_ARTIFACT_GITHUB_COM);
+      expect(fs.readFileSync(wfPath(), "utf-8")).not.toContain(UPLOAD_ARTIFACT_V3);
       expect(readLock(testDir)?.targets[0]?.inputs).not.toHaveProperty("ghes");
     });
   });
@@ -3175,13 +3169,13 @@ export default defineConfig({
   });
 
   describe("preview: cleanup workflow", () => {
-    const opts = previewOptions({ workspaceName: "my-app" });
+    const opts = () => previewOptions({ workspaceName: "my-app" });
     const cleanupFile = ".github/workflows/tailor-my-app-preview-cleanup.yml";
     const previewFile = ".github/workflows/tailor-my-app-preview.yml";
     const read = (file: string) => fs.readFileSync(path.join(testDir, file), "utf-8");
 
     test("generates it beside the preview workflow and records it in the preview target", async () => {
-      await setupTarget(opts);
+      await setupTarget(opts());
 
       const content = read(cleanupFile);
       const [target] = readLock(testDir)?.targets ?? [];
@@ -3199,7 +3193,7 @@ export default defineConfig({
     });
 
     test("refuses a branch target whose workflow file is that cleanup workflow, even with --force", async () => {
-      await setupTarget(opts);
+      await setupTarget(opts());
       const before = read(cleanupFile);
 
       await expect(
@@ -3213,7 +3207,7 @@ export default defineConfig({
       await setupTarget(baseOptions({ workspaceName: "my-app-preview-cleanup" }));
       const before = read(cleanupFile);
 
-      await expect(setupTarget({ ...opts, force: true })).rejects.toThrow(
+      await expect(setupTarget({ ...opts(), force: true })).rejects.toThrow(
         `A branch target already owns ${cleanupFile}`,
       );
       expect(read(cleanupFile)).toBe(before);
@@ -3275,7 +3269,7 @@ export default defineConfig({
         legacyJobs: { cleanupJob?: string; userJob?: string } = {},
       ): Promise<{ generated: string; legacy: string }> {
         const { cleanupJob = legacyCleanupJob, userJob = "" } = legacyJobs;
-        await setupTarget(opts);
+        await setupTarget(opts());
         const generated = read(previewFile);
         const resultNeeds = "    needs:\n      - tailor-preview-deploy\n";
         expect(generated).toContain(resultNeeds);
@@ -3312,7 +3306,7 @@ export default defineConfig({
       test("moves the cleanup job with your steps and settings into the cleanup workflow", async () => {
         const { generated } = await writeLegacy();
 
-        await setupTarget(opts);
+        await setupTarget(opts());
 
         expect(read(previewFile)).toBe(generated.replace(/^jobs:\n/m, `${userEnv}jobs:\n`));
         const cleanup = parseYAML(read(cleanupFile)) as {
@@ -3373,7 +3367,7 @@ export default defineConfig({
             ),
           );
 
-          await setupTarget(opts);
+          await setupTarget(opts());
 
           const groupOf = (file: string) =>
             String(
@@ -3417,7 +3411,7 @@ export default defineConfig({
         });
         using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-        await setupTarget(opts);
+        await setupTarget(opts());
 
         expect(warn.mock.calls).toEqual(
           ["notify-closed", "archive"].map((jobId) => [
@@ -3440,7 +3434,7 @@ export default defineConfig({
             "  notify:\n    needs: tailor-preview-cleanup\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo done\n\n",
         });
 
-        await expect(setupTarget(opts)).rejects.toThrow(
+        await expect(setupTarget(opts())).rejects.toThrow(
           /Job "notify" needs tailor-preview-cleanup, which the SDK no longer generates/,
         );
         expect(read(previewFile)).toBe(legacy);
@@ -3451,7 +3445,7 @@ export default defineConfig({
         const { legacy } = await writeLegacy();
         fs.writeFileSync(path.join(testDir, cleanupFile), "name: mine\n");
 
-        await expect(setupTarget(opts)).rejects.toThrow(
+        await expect(setupTarget(opts())).rejects.toThrow(
           /tailor-my-app-preview-cleanup\.yml: An unmanaged workflow file already exists/,
         );
         expect(read(previewFile)).toBe(legacy);
@@ -3461,7 +3455,7 @@ export default defineConfig({
       test("stops without writing on a cleanup job that is not a mapping", async () => {
         const { legacy } = await writeLegacy({ cleanupJob: "  tailor-preview-cleanup: oops\n\n" });
 
-        await expect(setupTarget(opts)).rejects.toThrow(
+        await expect(setupTarget(opts())).rejects.toThrow(
           /tailor-my-app-preview\.yml: The job "tailor-preview-cleanup" is not a mapping/,
         );
         expect(read(previewFile)).toBe(legacy);
@@ -3471,7 +3465,7 @@ export default defineConfig({
       test("generates a fresh cleanup workflow when the preview workflow lost the cleanup job", async () => {
         await writeLegacy({ cleanupJob: "" });
 
-        await setupTarget(opts);
+        await setupTarget(opts());
 
         const [target] = readLock(testDir)?.targets ?? [];
         expect(target?.cleanup?.contentHash).toBe(
@@ -3558,18 +3552,19 @@ export default defineConfig({
   );
 
   describe("preview: re-running on a workflow whose concurrency was on the deploy job", () => {
-    const opts = {
-      kind: "preview",
-      workspaceName: "my-app",
-      region: "us-west",
-      dir: ".",
-      force: false,
-      outputDir: testDir,
-      gitRunner: () => "origin/main",
-      loadConfigName: async () => "my-app",
-      loadConfigId: async () => undefined,
-    } as const;
-    const wf = path.join(testDir, ".github/workflows/tailor-my-app-preview.yml");
+    const opts = () =>
+      ({
+        kind: "preview",
+        workspaceName: "my-app",
+        region: "us-west",
+        dir: ".",
+        force: false,
+        outputDir: testDir,
+        gitRunner: () => "origin/main",
+        loadConfigName: async () => "my-app",
+        loadConfigId: async () => undefined,
+      }) as const;
+    const wf = () => path.join(testDir, ".github/workflows/tailor-my-app-preview.yml");
     const topLevelConcurrency = /^concurrency:\n(?: {2}.*\n)+\n/m;
     const jobConcurrency =
       "    concurrency:\n" +
@@ -3585,7 +3580,7 @@ export default defineConfig({
         .replace(topLevelConcurrency, topLevel)
         .replace("    outputs:\n", `${jobConcurrency}    outputs:\n`);
       expect(legacy).toContain(jobConcurrency);
-      fs.writeFileSync(wf, legacy);
+      fs.writeFileSync(wf(), legacy);
       const lock = readLock(testDir);
       const [target] = lock?.targets ?? [];
       if (!lock || !target) throw new Error("expected a lock target");
@@ -3602,23 +3597,23 @@ export default defineConfig({
     };
 
     test("moves it to the top level", async () => {
-      await setupTarget(opts);
-      const generated = fs.readFileSync(wf, "utf-8");
+      await setupTarget(opts());
+      const generated = fs.readFileSync(wf(), "utf-8");
       writeLegacy(generated, "");
 
-      await setupTarget(opts);
+      await setupTarget(opts());
 
-      expect(fs.readFileSync(wf, "utf-8")).toBe(generated);
+      expect(fs.readFileSync(wf(), "utf-8")).toBe(generated);
     });
 
     test("keeps a top-level concurrency the user added", async () => {
-      await setupTarget(opts);
-      const generated = fs.readFileSync(wf, "utf-8");
+      await setupTarget(opts());
+      const generated = fs.readFileSync(wf(), "utf-8");
       writeLegacy(generated, userConcurrency);
 
-      await setupTarget(opts);
+      await setupTarget(opts());
 
-      expect(fs.readFileSync(wf, "utf-8")).toBe(
+      expect(fs.readFileSync(wf(), "utf-8")).toBe(
         generated.replace(topLevelConcurrency, userConcurrency),
       );
     });
@@ -3882,7 +3877,9 @@ export default defineConfig({
         path.join(testDir, ".github/workflows/tailor-my-app.yml"),
         "utf-8",
       );
-      expect(wf).toContain("pnpm exec tailor seed apply --upsert --dataset preview --dataset cogs");
+      expect(wf).toContain(
+        "pnpm exec tailor seed apply --upsert --truncate=false --skip-idp=false --no-base=false --dataset preview --dataset cogs",
+      );
       const target = readLock(testDir)?.targets[0];
       expect(target?.inputs.seed).toEqual({ datasets: ["preview", "cogs"] });
       expect(target?.generatedIds).toContain("tailor-deploy/tailor-seed");
@@ -4033,7 +4030,8 @@ export default defineConfig({
         loadSeedSettings: seedSettings({ datasets: { preview: ["cogs", "missing"] } }),
         dirs: ["cogs"],
         datasets: ["preview"],
-        message: `Dataset "preview" in seedPlugin options lists "missing", but ${path.join(testDir, "seed/data/missing")} is not a directory`,
+        message: (dir: string) =>
+          `Dataset "preview" in seedPlugin options lists "missing", but ${path.join(dir, "seed/data/missing")} is not a directory`,
       },
     ])(
       "rejects $name before writing anything",
@@ -4045,7 +4043,7 @@ export default defineConfig({
           setupTarget(
             baseOptions({ workspaceName: "my-app", seed: { datasets }, loadSeedSettings }),
           ),
-        ).rejects.toThrow(message);
+        ).rejects.toThrow(typeof message === "string" ? message : message(testDir));
 
         expect(fs.existsSync(path.join(testDir, ".github/workflows/tailor-my-app.yml"))).toBe(
           false,

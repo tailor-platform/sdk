@@ -127,7 +127,7 @@ export const erdDiffCommand = defineAppCommand({
       outputJson: args["output-json"],
     });
 
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         namespace: result.namespace,
         outputHtml: result.outputHtml,

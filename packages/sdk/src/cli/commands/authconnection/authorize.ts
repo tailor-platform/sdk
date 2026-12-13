@@ -1,16 +1,17 @@
 import * as crypto from "node:crypto";
 import * as http from "node:http";
-import open from "open";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { z } from "zod";
-import { recoveryContextArgs, workspaceArgs } from "#/cli/shared/args";
-import { sendCallbackFailure, sendCallbackSuccess } from "#/cli/shared/callback-page";
-import { fetchAll } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError, formatCommandHint, toError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError, formatCommandHint, toError } from "#/cli/errors/errors";
+import { sendCallbackFailure, sendCallbackSuccess } from "#/cli/platform/callback-page";
+import { fetchAll } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
 import { connectionNameArgs } from "./args";
 
 const defaultPort = 8080;
@@ -77,7 +78,7 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
         ...recoveryContextArgs({ profile: args.profile, workspaceId: args["workspace-id"] }),
       ],
     });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
@@ -223,7 +224,7 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
         reject(err);
       });
 
-      const announceAuthorizeUrl = async (): Promise<void> => {
+      const announceAuthorizeUrl = (): void => {
         const authorizeUrl = authUrl.toString();
         logger.info(
           args["no-browser"]
@@ -234,17 +235,9 @@ export const authorizeAuthConnectionCommand = defineAppCommand({
           `If this flow doesn't complete, you can authorize via the Console instead:\n` +
             `  ${consoleFallback}`,
         );
-        if (!args["no-browser"]) {
-          try {
-            await open(authorizeUrl);
-          } catch {
-            logger.warn(
-              "Failed to open browser automatically. Please open the URL above manually.",
-            );
-          }
-        }
+        if (!args["no-browser"]) void openBrowser(authorizeUrl, (message) => logger.warn(message));
       };
-      server.listen(args.port, () => void announceAuthorizeUrl());
+      server.listen(args.port, announceAuthorizeUrl);
     });
 
     logger.success(`Auth connection "${args.name}" authorized successfully.`);

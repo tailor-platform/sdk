@@ -1,12 +1,20 @@
 import * as path from "pathe";
-import { authNamespacesDefining } from "#/cli/shared/machine-user";
+import { authNamespacesDefining } from "#/cli/platform/machine-user";
+import { parseStaticWebsiteUrlPlaceholder } from "#/cli/services/static-website-urls";
 import { nodeId, type GraphEdge, type GraphNode, type NodeKind, type Relation } from "./graph";
-import type { Application } from "#/cli/services/application";
+import type { Application, ApplicationSubgraph } from "#/cli/services/application";
 import type { Executor } from "#/types/executor.generated";
 
 type Attrs = NonNullable<GraphNode["attrs"]>;
 
 type NodeOptions = { parent?: string; attrs?: Attrs; file?: string };
+
+const SUBGRAPH_NODE_KINDS = {
+  tailordb: "tailordb",
+  pipeline: "resolverNamespace",
+  idp: "idp",
+  auth: "auth",
+} as const satisfies Record<ApplicationSubgraph["Type"], NodeKind>;
 
 const GQL_OPERATIONS = ["create", "update", "delete", "read"] as const;
 
@@ -45,11 +53,6 @@ function triggerDetail(trigger: Executor["trigger"]): string | undefined {
     case "incomingWebhook":
       return undefined;
   }
-}
-
-function staticWebsiteNameOf(value: string, websiteNames: ReadonlySet<string>): string | undefined {
-  const match = /^(.+?):url(?:\/.*)?$/.exec(value);
-  return match?.[1] !== undefined && websiteNames.has(match[1]) ? match[1] : undefined;
 }
 
 /**
@@ -91,8 +94,10 @@ export function buildConfigGraph(
   }
   const addOrigins = (from: string, values: readonly string[] | undefined) => {
     for (const value of values ?? []) {
-      const name = staticWebsiteNameOf(value, staticWebsiteNames);
-      if (name !== undefined) addEdge(from, nodeId("staticWebsite", name), "origin");
+      const name = parseStaticWebsiteUrlPlaceholder(value)?.siteName;
+      if (name !== undefined && staticWebsiteNames.has(name)) {
+        addEdge(from, nodeId("staticWebsite", name), "origin");
+      }
     }
   };
   addOrigins(appId, application.config.cors);
@@ -133,10 +138,7 @@ export function buildConfigGraph(
     ...application.idpServices.map((idp) => nodeId("idp", idp.name)),
   ]);
   for (const { Type, Name } of application.subgraphs) {
-    const kind = { tailordb: "tailordb", pipeline: "resolverNamespace", idp: "idp", auth: "auth" }[
-      Type
-    ] as NodeKind | undefined;
-    if (kind === undefined) continue;
+    const kind = SUBGRAPH_NODE_KINDS[Type];
     const id = nodeId(kind, Name);
     addEdge(appId, id, "expose");
     if (!localServiceIds.has(id)) {
@@ -163,7 +165,7 @@ export function buildConfigGraph(
     application.tailorDBServices
       .filter((service) => typeName in service.types)
       .map((service) => service.namespace);
-  for (const service of application.tailorDBServices) {
+  for (const [order, service] of application.tailorDBServices.entries()) {
     const types = Object.entries(service.types).map(([typeName, type]) => ({
       typeName,
       gqlOperations: enabledGqlOperations(
@@ -174,6 +176,7 @@ export function buildConfigGraph(
     const id = addNode("tailordb", [service.namespace], {
       attrs: {
         gqlOperations: GQL_OPERATIONS.filter((operation) => accessible.has(operation)).join(","),
+        order,
       },
     });
     for (const { typeName, gqlOperations } of types) {
@@ -237,7 +240,10 @@ export function buildConfigGraph(
   const { workflowService } = application;
   const workflowSources = workflowService?.workflowSources ?? [];
   for (const { workflow, sourceFile } of workflowSources) {
-    addNode("workflow", [workflow.name], { file: sourceFile });
+    addNode("workflow", [workflow.name], {
+      attrs: { mainJob: nodeId("workflowJob", workflow.mainJob.name) },
+      file: sourceFile,
+    });
   }
   const mainJobParents = new Map(
     workflowSources.map(({ workflow }) => [

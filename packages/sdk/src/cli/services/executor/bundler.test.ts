@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { assertDefined } from "#/utils/assert";
 import { bundleExecutors } from "./bundler";
 

@@ -1,15 +1,16 @@
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { type PlatformClientConfig } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
+import { profileNotFoundError } from "#/cli/errors/errors";
+import { type PlatformClientConfig } from "#/cli/platform/client";
 import {
   listUsersOnPlatform,
   platformConfigFromProfile,
   readPlatformConfig,
   resolveUserTokenKey,
-} from "#/cli/shared/context";
-import { profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 
 type PlatformConfig = Awaited<ReturnType<typeof readPlatformConfig>>;
@@ -65,7 +66,7 @@ export const listCommand = defineAppCommand({
   run: async (args) => {
     const config = await readPlatformConfig();
     const jsonOutput = logger.jsonMode;
-    const activeProfile = args.profile || process.env.TAILOR_PLATFORM_PROFILE;
+    const activeProfile = resolveProfileName(args.profile);
     const currentUserKey = activeCurrentUserKey(config, activeProfile);
 
     const users = Object.keys(config.users);
@@ -74,9 +75,7 @@ export const listCommand = defineAppCommand({
         No users found.
         Please login first using 'tailor login' command to register a user.
       `);
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 

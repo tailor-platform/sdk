@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
+import { logger } from "#/cli/ui/logger";
 import { loadFilesWithIgnores as loadFiles } from "#/utils/file-loader";
 import { loadFilesWithIgnores } from "./file-loader";
 

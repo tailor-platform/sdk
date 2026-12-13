@@ -1,32 +1,21 @@
-import * as fs from "node:fs";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { executeScript } from "../shared/script-executor";
-import { mockOperatorClient } from "../shared/test-helpers/operator-client";
-import { silenceLogger } from "../shared/test-helpers/silence-logger";
-import { writeWorkspaceProject } from "../shared/test-helpers/workspace-config";
-import { query } from "./index";
+import { executeScript } from "#/cli/function/script-executor";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { machineUserTokenRoute, platformHttpForTest } from "#/cli/test-helpers/platform-http";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { writeWorkspaceProject } from "#/cli/test-helpers/workspace-config";
+import { queryWith } from "./index";
 
-const client = vi.hoisted(() => ({ current: undefined as unknown }));
-
-vi.mock("../shared/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(async () => "token"),
-  loadWorkspaceId: vi.fn(async () => "workspace-id"),
-}));
-
-vi.mock("../shared/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(async () => client.current),
-  fetchMachineUserToken: vi.fn(async () => ({ access_token: "machine-token" })),
-}));
-
-vi.mock("../bundler/query/query-bundler", () => ({
+vi.mock("./query-bundler", () => ({
   bundleQueryScript: vi.fn(async () => "bundled"),
 }));
 
-vi.mock("../shared/script-executor", () => ({
+vi.mock("#/cli/function/script-executor", () => ({
   executeScript: vi.fn(async () => ({ success: true, result: "[]" })),
 }));
 
@@ -78,21 +67,23 @@ function workspaceClient(tables = DEPLOYED_TABLES) {
 describe("query with a workspace config", () => {
   let dir: string;
   let configPath: string;
+  let deps: FakeCliDeps;
 
   beforeEach(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-query-")));
+    dir = tempDirForTest(".workspace-query-", { parent: import.meta.dirname });
     configPath = writeWorkspaceProject(dir);
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    platformHttpForTest(machineUserTokenRoute("machine-token"));
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
     vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "");
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(dir, ".tailor"));
     silenceLogger("log", "info", "success", "warn", "debug");
-    client.current = workspaceClient();
+    deps = fakeCliDeps({ client: workspaceClient() });
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   interface SqlOptions {
@@ -101,7 +92,7 @@ describe("query with a workspace config", () => {
   }
 
   const sql = (q: string, options: SqlOptions) =>
-    query({ configPath, engine: "sql", query: q, ...options });
+    queryWith(deps, { configPath, engine: "sql", query: q, ...options });
 
   test("infers a namespace no application lists, as the machine user of the Auth service that defines it", async () => {
     await expect(sql('SELECT * FROM "Entry"', { machineUser: "seeder" })).resolves.toMatchObject({
@@ -132,7 +123,9 @@ describe("query with a workspace config", () => {
   });
 
   test("rejects a table that several deployed namespaces have, and runs with --namespace", async () => {
-    client.current = workspaceClient({ ...DEPLOYED_TABLES, "ledger-db": ["Entry", "Order"] });
+    deps.initOperatorClient.mockResolvedValue(
+      workspaceClient({ ...DEPLOYED_TABLES, "ledger-db": ["Entry", "Order"] }),
+    );
 
     await expect(sql('SELECT * FROM "Order"', { machineUser: "seeder" })).rejects.toMatchObject({
       code: "TAILORDB_TABLE_NAMESPACE_AMBIGUOUS",
@@ -155,7 +148,7 @@ describe("query with a workspace config", () => {
     }
 
     const gql = (options: GqlOptions) =>
-      query({ configPath, engine: "gql", query: "{ __typename }", ...options });
+      queryWith(deps, { configPath, engine: "gql", query: "{ __typename }", ...options });
 
     test("needs --app when the workspace has several applications", async () => {
       await expect(gql({ machineUser: "seeder" })).rejects.toMatchObject({
@@ -191,7 +184,7 @@ describe("query with a workspace config", () => {
 
   test("rejects --namespace with the gql engine", async () => {
     await expect(
-      query({
+      queryWith(deps, {
         configPath,
         engine: "gql",
         query: "{ __typename }",
@@ -203,7 +196,13 @@ describe("query with a workspace config", () => {
 
   test("rejects --app with the sql engine", async () => {
     await expect(
-      query({ configPath, engine: "sql", query: "SELECT 1", machineUser: "seeder", app: "shop" }),
+      queryWith(deps, {
+        configPath,
+        engine: "sql",
+        query: "SELECT 1",
+        machineUser: "seeder",
+        app: "shop",
+      }),
     ).rejects.toMatchObject({ code: "OPTIONS_INVALID" });
   });
 });

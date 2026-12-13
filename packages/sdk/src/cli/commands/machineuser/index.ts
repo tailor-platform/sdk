@@ -1,5 +1,6 @@
 import { defineCommand } from "@politty/zod";
 import { listCommand } from "./list";
+import { rotateSecretCommand } from "./rotate-secret";
 import { tokenCommand } from "./token";
 
 export const machineuserCommand = defineCommand({
@@ -8,6 +9,7 @@ export const machineuserCommand = defineCommand({
   subCommands: {
     list: listCommand,
     token: tokenCommand,
+    "rotate-secret": rotateSecretCommand,
   },
   defaultSubCommand: "list",
 });

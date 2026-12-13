@@ -2,10 +2,12 @@ import * as crypto from "node:crypto";
 import * as http from "node:http";
 import { generateCodeVerifier } from "@badgateway/oauth2-client";
 import { arg } from "@politty/zod";
-import open from "open";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { z } from "zod";
-import { recoveryContextArgs } from "#/cli/shared/args";
-import { sendCallbackFailure, sendCallbackSuccess } from "#/cli/shared/callback-page";
+import { recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError, profileNotFoundError, toError } from "#/cli/errors/errors";
+import { sendCallbackFailure, sendCallbackSuccess } from "#/cli/platform/callback-page";
 import {
   closeConnectionPool,
   fetchPlatformMachineUserToken,
@@ -13,8 +15,7 @@ import {
   initOAuth2Client,
   isDefaultPlatform,
   type PlatformClientConfig,
-} from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+} from "#/cli/platform/client";
 import {
   platformConfigFromProfile,
   readPlatformConfig,
@@ -22,12 +23,11 @@ import {
   removeLegacyUserAlias,
   saveUserTokens,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError, profileNotFoundError, toError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { prompt } from "#/cli/shared/prompt";
-import { formatShellCommandLines } from "#/cli/shared/shell-quote";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
+import { formatShellCommandLines } from "#/cli/ui/shell-quote";
 import { assertDefined } from "#/utils/assert";
 
 const redirectPort = 8085;
@@ -228,19 +228,12 @@ const startAuthServer = async (args: ProfileLoginOptions = {}) => {
       reject(error);
     });
 
-    const openBrowser = async (): Promise<void> => {
+    server.listen(redirectPort, () => {
       logger.info(`Opening browser for login:\n\n${authorizeUri}\n`);
-      try {
-        await open(authorizeUri);
-      } catch {
-        logger.warn("Failed to open browser automatically. Please open the URL above manually.");
-      }
-    };
-    server.listen(redirectPort, () => void openBrowser());
+      void openBrowser(authorizeUri, (message) => logger.warn(message));
+    });
   });
 };
-
-const MACHINE_USER_CLIENT_SECRET_ENV = "TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET";
 
 async function loginAsMachineUser(
   args: { clientId: string; clientSecret?: string | undefined } & ProfileLoginOptions,
@@ -249,7 +242,7 @@ async function loginAsMachineUser(
     args.clientSecret ??
     (await prompt.password({
       message: "Client secret",
-      suggestion: `Set ${MACHINE_USER_CLIENT_SECRET_ENV} or pass --client-secret.`,
+      suggestion: "Set TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET or pass --client-secret.",
     }));
   const tokens = await fetchPlatformMachineUserToken(
     args.clientId,
@@ -303,7 +296,7 @@ export const loginCommand = defineAppCommand({
         }),
         "client-secret": arg(z.string().optional(), {
           description: "Client secret",
-          env: MACHINE_USER_CLIENT_SECRET_ENV,
+          env: "TAILOR_PLATFORM_MACHINE_USER_CLIENT_SECRET",
         }),
         profile: arg(z.string().optional(), {
           alias: "p",

@@ -1,12 +1,13 @@
 import * as fs from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import {
   brandedDefault,
   WORKSPACE_DB_SOURCE,
   writeWorkspaceTables,
-} from "#/cli/shared/test-helpers/workspace-config";
+} from "#/cli/test-helpers/workspace-config";
 import { generate } from "./service";
 
 const TABLE = (name: string) =>
@@ -69,7 +70,7 @@ describe("generate with a workspace config", () => {
 
   beforeEach(() => {
     // Inside the package, so the project's `@tailor-platform/sdk` imports resolve to its build.
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".workspace-generate-")));
+    dir = tempDirForTest(".workspace-generate-", { parent: import.meta.dirname });
     configPath = path.join(dir, "tailor.config.ts");
     writeWorkspaceTables(dir, TABLE);
     process.chdir(dir);
@@ -81,7 +82,6 @@ describe("generate with a workspace config", () => {
     process.chdir(originalCwd);
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   function readJson(file: string): unknown {
@@ -124,7 +124,17 @@ describe("generate with a workspace config", () => {
     fs.writeFileSync(path.join(dir, "db", "ledger", "table.ts"), TABLE("Customer"));
     fs.writeFileSync(configPath, workspaceConfig(["corp-auth"]));
 
-    await expect(generate({ configPath })).resolves.toBeUndefined();
+    await expect(generate({ configPath })).resolves.toMatchObject({
+      typeDefinitions: { written: true, path: path.join(dir, "tailor.d.ts") },
+      files: [
+        {
+          plugin: "@tailor-platform/kysely-type",
+          path: path.join(dir, "generated", "db.ts"),
+          written: true,
+        },
+        { plugin: "record", path: path.join(dir, "generated", "ready.json"), written: true },
+      ],
+    });
   });
 
   test("asks for table names unique across the namespaces of one application", async () => {

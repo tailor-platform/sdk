@@ -1,12 +1,12 @@
 import * as path from "pathe";
-import { loadFilesWithIgnores } from "#/cli/services/file-loader";
-import { logger, styles } from "#/cli/shared/logger";
-import { importUserModule } from "#/cli/shared/user-modules";
+import { importUserModule } from "#/cli/config/user-modules";
 import {
   assertUniqueDefinitionNames,
   atUserModule,
   definitionInvalidError,
-} from "#/cli/shared/validation-errors";
+} from "#/cli/errors/validation-errors";
+import { loadFilesWithIgnores } from "#/cli/services/file-loader";
+import { logger, styles } from "#/cli/ui/logger";
 import { ExecutorSchema } from "#/parser/service/executor/index";
 import { isSdkBranded } from "#/utils/brand";
 import { AnyNameExecutorSchema, stripExecutorTriggerArgs } from "./loader";
@@ -16,7 +16,7 @@ import type { Executor } from "#/types/executor.generated";
 /**
  * Information about a plugin-generated executor converted to Executor format
  */
-export interface PluginExecutor {
+interface PluginExecutor {
   /** The executor in standard Executor format */
   executor: Executor;
   /** Plugin ID that generated this executor */

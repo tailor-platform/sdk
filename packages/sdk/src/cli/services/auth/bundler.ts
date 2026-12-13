@@ -1,7 +1,7 @@
 import * as path from "pathe";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
 import { buildFunctionBundle, type FunctionBundleSettings } from "#/cli/services/function-bundle";
-import { logger, styles } from "#/cli/shared/logger";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
+import { logger, styles } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 
 /**

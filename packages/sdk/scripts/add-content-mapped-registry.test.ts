@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { beforeEach, describe, expect, test } from "vitest";
-import { tempDirForTest } from "#/cli/shared/test-helpers/temp-dir";
 import { addContentMappedRegistry } from "./add-content-mapped-registry";
 
 const ENTRY_TYPES = 'export { db } from "./services/tailordb/schema.mjs";\n';

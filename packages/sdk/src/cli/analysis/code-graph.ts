@@ -44,15 +44,21 @@ function assignJobParents(nodes: GraphNode[], edges: readonly GraphEdge[]): Grap
     started.set(edge.from, [...(started.get(edge.from) ?? []), edge.to]);
   }
 
+  const mainJobOf = (workflow: GraphNode) => {
+    const named = workflow.attrs?.mainJob;
+    return typeof named === "string"
+      ? nodes.find((n) => n.id === named)
+      : nodes.find((n) => n.kind === "workflowJob" && n.parent === workflow.id);
+  };
   const mainJobIds = new Set(
-    nodes.filter((n) => n.kind === "workflowJob" && n.parent !== undefined).map((n) => n.id),
+    nodes.filter((n) => n.kind === "workflow").flatMap((n) => mainJobOf(n)?.id ?? []),
   );
   const parentOf = new Map<string, string>();
   const workflows = nodes
     .filter((n) => n.kind === "workflow")
     .toSorted((a, b) => compare(a.name, b.name));
   for (const workflow of workflows) {
-    const mainJob = nodes.find((n) => n.kind === "workflowJob" && n.parent === workflow.id);
+    const mainJob = mainJobOf(workflow);
     if (!mainJob) continue;
     const queue = [mainJob.id];
     const visited = new Set(queue);

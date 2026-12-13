@@ -1,12 +1,13 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { positiveIntArg } from "#/cli/shared/args";
-import { fetchAll, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { listOrganizations } from "./list";
+import { positiveIntArg } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { fetchAll, type OperatorClient } from "#/cli/platform/client";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
+import { listOrganizations, listOrganizationsWith } from "./list";
 import type { UserOrganizationInfo } from "./transform";
 
 interface TreeNode {
@@ -19,16 +20,18 @@ export interface OrganizationTreeOptions {
   depth?: number | undefined;
 }
 
-interface OrganizationTreeJson {
+/** An organization and its folder tree, as {@link organizationTree} returns it. */
+export interface OrganizationTreeInfo {
   organizationId: string;
   organizationName: string;
-  folders: FolderTreeJson[];
+  folders: FolderTreeInfo[];
 }
 
-interface FolderTreeJson {
+/** A folder and its subfolders in an {@link OrganizationTreeInfo}. */
+export interface FolderTreeInfo {
   id: string;
   name: string;
-  children: FolderTreeJson[];
+  children: FolderTreeInfo[];
 }
 
 async function fetchChildFolders(
@@ -68,7 +71,7 @@ async function buildFolderTreeJson(
   parentFolderId: string,
   currentDepth: number,
   maxDepth: number | undefined,
-): Promise<FolderTreeJson[]> {
+): Promise<FolderTreeInfo[]> {
   if (maxDepth !== undefined && currentDepth >= maxDepth) {
     return [];
   }
@@ -83,7 +86,7 @@ async function buildFolderTreeJson(
     return [response.folders, response.nextPageToken];
   });
 
-  const result: FolderTreeJson[] = [];
+  const result: FolderTreeInfo[] = [];
   for (const folder of folders) {
     const children = folder.hasChildren
       ? await buildFolderTreeJson(client, organizationId, folder.id, currentDepth + 1, maxDepth)
@@ -125,9 +128,9 @@ async function buildOrgTree(
  */
 export async function organizationTree(
   options?: OrganizationTreeOptions,
-): Promise<OrganizationTreeJson[]> {
+): Promise<OrganizationTreeInfo[]> {
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await defaultCliDeps.initOperatorClient(accessToken);
 
   let orgs: UserOrganizationInfo[];
   if (options?.organizationId) {
@@ -144,7 +147,7 @@ export async function organizationTree(
 
   const depth = options?.depth;
 
-  const jsonResult: OrganizationTreeJson[] = [];
+  const jsonResult: OrganizationTreeInfo[] = [];
   for (const org of orgs) {
     const folders = await buildFolderTreeJson(
       client,
@@ -178,12 +181,13 @@ export const treeCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken();
-    const client = await initOperatorClient(accessToken);
+    const client = await deps.initOperatorClient(accessToken);
 
     let orgs: UserOrganizationInfo[];
     if (args["organization-id"]) {
-      orgs = (await listOrganizations()).filter(
+      orgs = (await listOrganizationsWith(deps)).filter(
         (o) => o.organizationId === args["organization-id"],
       );
       if (orgs.length === 0) {
@@ -193,11 +197,11 @@ export const treeCommand = defineAppCommand({
         });
       }
     } else {
-      orgs = await listOrganizations();
+      orgs = await listOrganizationsWith(deps);
     }
 
-    if (args.json) {
-      const jsonResult: OrganizationTreeJson[] = [];
+    if (logger.jsonMode) {
+      const jsonResult: OrganizationTreeInfo[] = [];
       for (const org of orgs) {
         const folders = await buildFolderTreeJson(
           client,

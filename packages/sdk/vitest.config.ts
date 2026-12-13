@@ -46,20 +46,28 @@ const sdkSourceAliases = Object.entries(packageJson.exports)
 const e2eHelperTestIncludes = ["e2e/cli.test.ts"];
 
 // Shared with the "integration" project definition below.
-const integrationTestIncludes = [
-  "src/cli/commands/deploy/__test_fixtures__/**/*.test.ts",
-  "src/plugin/compat.test.ts",
-];
+const integrationTestIncludes = ["src/cli/deploy/__test_fixtures__/**/*.test.ts"];
+
+const unmatchedIntegrationIncludes = integrationTestIncludes.filter(
+  (pattern) => globSync(pattern, { cwd: import.meta.dirname }).length === 0,
+);
+if (unmatchedIntegrationIncludes.length > 0) {
+  throw new Error(
+    `integrationTestIncludes matches no file: ${unmatchedIntegrationIncludes.join(", ")}`,
+  );
+}
 
 // Tests whose behavior differs on Windows get their own project ("unit-windows",
 // which the `unit*` glob still picks up on Linux) that the Windows CI job runs
 // via `--project unit-windows` — no separator-sensitive path filter needed.
 // Excluded from the general unit split below so they do not run twice.
 const windowsTestIncludes = [
-  "src/cli/shared/plugin.test.ts",
-  "src/cli/shared/shell-quote.test.ts",
-  "src/cli/shared/test-helpers/temp-cwd.test.ts",
-  "src/cli/shared/test-helpers/temp-dir.test.ts",
+  "src/cli/plugin/plugin.test.ts",
+  "src/cli/ui/shell-quote.test.ts",
+  "src/cli/test-helpers/temp-cwd.test.ts",
+  "scripts/oxlint-import-boundaries.test.ts",
+  "scripts/oxlint-logger-mock-import-original.test.ts",
+  "scripts/oxlint-no-platform-module-mock.test.ts",
 ];
 
 const missingWindowsTests = windowsTestIncludes.filter(
@@ -137,7 +145,7 @@ export default defineConfig({
         test: {
           // The remaining tests share module evaluation across files
           // (isolate:false) to cut module-import time. Safe because no
-          // `vi.mock`/`vi.useFakeTimers` is involved.
+          // per-file `vi.mock`/`vi.useFakeTimers` is involved.
           name: "unit-core",
           isolate: false,
           include: sharedUnitTests,

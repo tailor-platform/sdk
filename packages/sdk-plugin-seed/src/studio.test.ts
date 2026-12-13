@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { EventEmitter } from "node:events";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -12,16 +13,13 @@ vi.mock("open", () => ({ default: vi.fn() }));
 const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn() }));
 const lines = vi.hoisted(() => ({ startStudioServer: vi.fn() }));
 
-const logger = vi.hoisted(() => ({
-  debug: vi.fn(),
-  error: vi.fn(),
-  info: vi.fn(),
-  log: vi.fn(),
-  newline: vi.fn(),
-  out: vi.fn(),
-  success: vi.fn(),
-  warn: vi.fn(),
-}));
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof import("@tailor-platform/sdk/cli")>(
+    "@tailor-platform/sdk/cli",
+  );
+  return mockCliLogger(actual.logger);
+});
 
 vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
@@ -48,7 +46,7 @@ beforeEach(() => {
   stop = new AbortController();
   exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
   vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
-  distPath = mkdtempSync(path.join(tmpdir(), "seed-studio-command-"));
+  distPath = tempDirForTest("seed-studio-command-");
   dataDir = path.join(distPath, "data");
   cogs = path.join(dataDir, "cogs");
   mkdirSync(cogs, { recursive: true });
@@ -80,7 +78,6 @@ beforeEach(() => {
 afterEach(() => {
   exit.mockRestore();
   vi.unstubAllEnvs();
-  rmSync(distPath, { recursive: true, force: true });
 });
 
 function runStudio(args: string[]) {
@@ -176,6 +173,40 @@ describe("seedStudioCommand", () => {
     );
   });
 
+  describe("with defaults.noBase in the seedPlugin options", () => {
+    beforeEach(async () => {
+      sdk.loadSeedContext.mockResolvedValue({
+        ...(await sdk.loadSeedContext()),
+        defaults: { noBase: true },
+      });
+    });
+
+    test("opens only the selected datasets", async () => {
+      const result = await runStudio(["--dataset", "cogs"]);
+
+      expect(result.exitCode).toBe(0);
+      expect(startStudioServer).toHaveBeenCalledWith(
+        expect.objectContaining({ dataDir: cogs, schemaDir: dataDir }),
+      );
+    });
+
+    test("opens the base data too with --no-base=false", async () => {
+      const result = await runStudio(["--dataset", "cogs", "--no-base=false"]);
+
+      expect(result.exitCode).toBe(0);
+      expect(startStudioServer).toHaveBeenCalledWith(
+        expect.objectContaining({ dataDir: [dataDir, cogs] }),
+      );
+    });
+
+    test("rejects a run without a dataset", async () => {
+      const result = await runStudio([]);
+
+      expect(result.exitCode).toBe(1);
+      expect(String(result.error)).toContain("--no-base needs at least one --dataset");
+    });
+  });
+
   test("does not take -p for the port, which the host CLI reads as --profile", async () => {
     const result = await runStudio(["-p", "0"]);
 
@@ -219,7 +250,7 @@ describe("seedStudioCommand", () => {
   });
 
   test("keeps serving and tells the address when the browser cannot be opened", async () => {
-    vi.mocked(open).mockRejectedValue(new Error("no browser"));
+    vi.mocked(open).mockResolvedValue(Object.assign(new EventEmitter(), { exitCode: 1 }) as never);
 
     const result = await runStudio(["--open"]);
 
