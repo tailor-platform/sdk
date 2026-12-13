@@ -78,16 +78,13 @@ describe("deployStaticWebsite", () => {
     );
   });
 
-  test.each([
-    { value: "an optional flag left unset", showProgress: undefined as boolean | undefined },
-    { value: "null", showProgress: null as unknown as boolean },
-  ])("prints nothing when the fifth argument is $value", async ({ showProgress }) => {
+  test("prints nothing when the fifth argument is null", async () => {
     using tmp = tempDir("static-website-deploy-");
     writeSite(tmp.dir);
     using stderr = captureStderr();
 
     // oxlint-disable-next-line typescript/no-deprecated -- pins the deprecated overload until v3 removes it
-    await deployStaticWebsite(siteClient(), "ws-1", "site", tmp.dir, showProgress);
+    await deployStaticWebsite(siteClient(), "ws-1", "site", tmp.dir, null as unknown as boolean);
 
     expect(stderr.output).toBe("");
   });

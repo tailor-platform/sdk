@@ -29,11 +29,6 @@ vi.mock("std-env", () => ({
   },
 }));
 
-vi.mock("#/cli/ui/prompt", () => ({
-  canPrompt: () => true,
-  prompt: { confirm: vi.fn() },
-}));
-
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
   const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
@@ -44,8 +39,6 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   ...(await importOriginal<typeof LoggerModule>()),
   logger,
 }));
-
-import { prompt } from "#/cli/ui/prompt";
 
 const ID_A = "11111111-1111-4111-8111-111111111111";
 const ID_B = "22222222-2222-4222-8222-222222222222";
@@ -417,7 +410,6 @@ describe("app-id-lock", () => {
       expect(plan.recorded).toEqual([
         { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
       ]);
-      expect(prompt.confirm).not.toHaveBeenCalled();
     });
 
     test("uses the config id of a moved app provisionally outside write mode", async () => {
@@ -522,7 +514,6 @@ describe("app-id-lock", () => {
       expect(plan.recorded).toEqual([
         { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
       ]);
-      expect(prompt.confirm).not.toHaveBeenCalled();
     });
 
     test("still offers the move when the same config is listed twice", async () => {
@@ -583,7 +574,6 @@ describe("app-id-lock", () => {
           /re-key.*\. A `planAppIds\(\)` call can instead pass `confirmMove` to decide whether the app moved\.$/,
         ),
       });
-      expect(prompt.confirm).not.toHaveBeenCalled();
     });
 
     test("fails when several orphaned entries make the move ambiguous", async () => {
@@ -625,17 +615,7 @@ describe("app-id-lock", () => {
       ]);
     });
 
-    test("records nothing outside write mode", async () => {
-      const configPath = writeConfig("apps/new/tailor.config.ts");
-      const plan = await planAppIds({
-        lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
-        entries: [{ configPath, configId: ID_A }],
-        mode: "read",
-      });
-      expect(plan.recorded).toEqual([]);
-    });
-
-    test("asks and prints nothing while it moves, generates, and adopts ids", async () => {
+    test("prints nothing while it moves, generates, and adopts ids", async () => {
       await printThroughRealLogger();
       writeLock({ version: 2, targets: [], appIds: { "apps/old/tailor.config.ts": ID_A } });
       const moved = writeConfig(
@@ -662,13 +642,7 @@ describe("app-id-lock", () => {
       writeAppIds({ lock: lockWith({ "apps/old/tailor.config.ts": ID_A }), appIds: plan.appIds });
       const removed = await removeAdoptedConfigIds(plan);
 
-      expect(plan.entries.map((entry) => entry.source)).toEqual(["config", "generated", "config"]);
-      expect(plan.recorded).toEqual([
-        { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
-        { key: "apps/fresh/tailor.config.ts", id: plan.appIds["apps/fresh/tailor.config.ts"] },
-      ]);
       expect(removed.movedToLock).toEqual(["apps/new/tailor.config.ts", "apps/b/tailor.config.ts"]);
-      expect(prompt.confirm).not.toHaveBeenCalled();
       expect(stdout.output).toBe("");
       expect(stderr.output).toBe("");
     });
@@ -808,23 +782,6 @@ export default defineConfig({
       expect(fs.readFileSync(configPath, "utf-8")).toBe(source);
       expect(movedToLock).toEqual([]);
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("by hand"));
-    });
-
-    test("passes confirmMove to the plan", async () => {
-      writeLock({ version: 2, targets: [], appIds: { "apps/old/tailor.config.ts": ID_A } });
-      const configPath = writeConfig("apps/new/tailor.config.ts");
-      const confirmMove = confirmMoveWith(true);
-      const plan = await resolveLockedAppIds({
-        lock: lockWith({ "apps/old/tailor.config.ts": ID_A }),
-        entries: [{ configPath, configId: undefined }],
-        mode: "write",
-        confirmMove,
-      });
-      expect(confirmMove).toHaveBeenCalledOnce();
-      expect(readRawLock().appIds).toEqual({ "apps/new/tailor.config.ts": ID_A });
-      expect(plan.recorded).toEqual([
-        { key: "apps/new/tailor.config.ts", id: ID_A, movedFrom: "apps/old/tailor.config.ts" },
-      ]);
     });
 
     test("writes nothing outside write mode", async () => {

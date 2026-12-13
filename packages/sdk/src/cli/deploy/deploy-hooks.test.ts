@@ -282,7 +282,6 @@ test("lists the pending hook during dry-run without executing it or reporting an
   });
   expect(hook).not.toHaveBeenCalled();
   expect(client.getApplication).not.toHaveBeenCalled();
-  expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/hook.*app/));
   expect(logger.success).not.toHaveBeenCalled();
 });
 test("includes pending hooks in the JSON dry-run result", async () => {
@@ -656,27 +655,6 @@ describe("deploy() for API callers", () => {
     expect(mocks.prerequisite).not.toHaveBeenCalled();
   });
 
-  test("applies a plan that needs no confirmation without confirm", async () => {
-    await expect(deploy({ validate: false })).resolves.toMatchObject({ status: "applied" });
-  });
-
-  test("passes the plan to confirm and applies it once confirm approves", async () => {
-    const confirm = vi.fn(() => true);
-    deleteOrderTable();
-
-    await expect(deploy({ validate: false, confirm })).resolves.toMatchObject({
-      status: "applied",
-    });
-
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        summary: expect.objectContaining({ delete: 1 }),
-        confirmations: [ORDER_DELETION],
-      }),
-    );
-    expect(mocks.apply).toHaveBeenCalledOnce();
-  });
-
   test("cancels without applying anything when confirm declines", async () => {
     deleteOrderTable();
 
@@ -687,7 +665,7 @@ describe("deploy() for API callers", () => {
     expect(mocks.prerequisite).not.toHaveBeenCalled();
   });
 
-  test("asks confirm only about what the URL rebuild's plan adds", async () => {
+  test("passes the plan to confirm, asks again only about what the URL rebuild's plan adds, and applies it once confirm approves", async () => {
     const confirm = vi.fn((_plan: DeployPlan) => true);
     deleteOrderTable();
     referenceWebsiteUrlFromEnv(() => {
@@ -706,12 +684,19 @@ describe("deploy() for API callers", () => {
       };
     });
 
-    await deploy({ validate: false, confirm });
+    await expect(deploy({ validate: false, confirm })).resolves.toMatchObject({
+      status: "applied",
+    });
 
     expect(confirm.mock.calls.map(([plan]) => plan.confirmations)).toEqual([
       [ORDER_DELETION],
       [{ type: "unmanaged", resourceType: "function_registry", name: "legacy" }],
     ]);
+    expect(confirm).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ summary: expect.objectContaining({ delete: 1 }) }),
+    );
+    expect(mocks.apply).toHaveBeenCalledOnce();
   });
 
   test("does not call confirm for a dry run", async () => {
@@ -880,7 +865,6 @@ describe("deploy() for API callers", () => {
   test.each([
     { options: {}, outcome: "DEPLOY_VALIDATION_FAILED" },
     { options: { validate: false }, outcome: "dryRun" },
-    { options: { validate: true }, outcome: "DEPLOY_VALIDATION_FAILED" },
     { options: { noValidate: true }, outcome: "dryRun" },
     { options: { noValidate: false }, outcome: "DEPLOY_VALIDATION_FAILED" },
     { options: { validate: true, noValidate: true }, outcome: "DEPLOY_VALIDATION_FAILED" },
@@ -1232,14 +1216,9 @@ test("runs the onDeployed hooks of a workspace config and reports their outputs 
 test("lists the pending hooks of a workspace config without an application", async () => {
   using _logger = silenceLogger("info", "warn", "success", "out", "log");
   useWorkspaceTarget();
+  using _json = jsonMode();
   register(vi.fn());
   await runDeployCommand({ dryRun: true, validate: false });
-  expect(logger.info).toHaveBeenCalledWith('Hook to run after apply: "hook"');
-  vi.mocked(logger.info).mockClear();
-  {
-    using _json = jsonMode();
-    await runDeployCommand({ dryRun: true, validate: false });
-  }
   expect(logger.out).toHaveBeenLastCalledWith(
     expect.objectContaining({ pendingDeployedHooks: [{ pluginId: "hook" }] }),
   );

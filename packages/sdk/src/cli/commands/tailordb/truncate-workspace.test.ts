@@ -39,24 +39,17 @@ describe("truncate with a workspace config", () => {
     vi.clearAllMocks();
   });
 
-  test("--all truncates every namespace, including one no application lists", async () => {
+  test("--all truncates every namespace, including one no application lists, and says so", async () => {
     const { client, deps } = workspaceClient({});
-
-    await truncateWith(deps, { configPath, all: true });
-
-    expect(
-      client.truncateTailorDBTypes.mock.calls.map(([request]) => request.namespaceName),
-    ).toEqual(["customer-db", "order-db", "ledger-db"]);
-  });
-
-  test("--all through the command says it truncated every namespace", async () => {
-    const { deps } = workspaceClient({});
 
     const result = await runCommand(truncateCommand, ["--all", "--yes", "--config", configPath], {
       deps,
     });
 
     expect(result.success).toBe(true);
+    expect(
+      client.truncateTailorDBTypes.mock.calls.map(([request]) => request.namespaceName),
+    ).toEqual(["customer-db", "order-db", "ledger-db"]);
     expect(vi.mocked(logger.success).mock.calls.map(([line]) => line)).toEqual([
       'Truncated all tables in namespace "customer-db"',
       'Truncated all tables in namespace "order-db"',

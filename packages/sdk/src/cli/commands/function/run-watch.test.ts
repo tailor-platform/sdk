@@ -53,24 +53,6 @@ describe("runFunctionWatch", () => {
     ]);
   });
 
-  test("hands allowSchemaDrift to the target resolution", async () => {
-    using tmp = tempCwd("run-watch-drift-");
-    vi.mocked(resolveFunctionRunTarget).mockClear();
-    vi.mocked(resolveFunctionRunTarget).mockResolvedValue({ workspaceId: "ws-1" } as never);
-    vi.mocked(startFunctionRunWatch).mockResolvedValue(handle());
-
-    await runFunctionWatch({
-      file: `${tmp.dir}/fn.ts`,
-      argFile: `${tmp.dir}/arg.json`,
-      onEvent: () => {},
-      allowSchemaDrift: true,
-    });
-
-    expect(vi.mocked(resolveFunctionRunTarget).mock.calls[0]![1]).toMatchObject({
-      allowSchemaDrift: true,
-    });
-  });
-
   test.each([
     {
       name: "the type definitions the schema snapshot check generated",
@@ -108,24 +90,25 @@ describe("runFunctionWatch", () => {
     expect(stderr.output).toBe("");
   });
 
-  test("hands startPaused to the watch", async () => {
+  test("hands allowSchemaDrift to the target resolution and startPaused to the watch", async () => {
     using tmp = tempCwd("run-watch-paused-");
     const file = `${tmp.dir}/fn.ts`;
+    vi.mocked(resolveFunctionRunTarget).mockClear();
     vi.mocked(resolveFunctionRunTarget).mockResolvedValue({ workspaceId: "ws-1" } as never);
     vi.mocked(startFunctionRunWatch).mockClear();
-    vi.mocked(startFunctionRunWatch).mockResolvedValue({
-      closed: Promise.resolve(),
-      resume: () => {},
-      close: async () => {},
-    });
+    vi.mocked(startFunctionRunWatch).mockResolvedValue(handle());
 
     await runFunctionWatch({
       file,
       argFile: `${tmp.dir}/arg.json`,
       onEvent: () => {},
+      allowSchemaDrift: true,
       startPaused: true,
     });
 
+    expect(vi.mocked(resolveFunctionRunTarget).mock.calls[0]![1]).toMatchObject({
+      allowSchemaDrift: true,
+    });
     expect(vi.mocked(startFunctionRunWatch).mock.calls[0]![0]).toMatchObject({ startPaused: true });
   });
 });

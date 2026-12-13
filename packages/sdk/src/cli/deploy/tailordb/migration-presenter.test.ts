@@ -169,7 +169,7 @@ describe("createMigrationProgressRenderer", () => {
         ...migration,
         reusedEarlierRun: false,
         ...timing,
-        logs: "",
+        logs: " \n",
       },
     );
 
@@ -212,61 +212,30 @@ describe("createMigrationProgressRenderer", () => {
     ]);
   });
 
-  test("leaves out logs that are only whitespace", () => {
-    render(
-      { type: "migrationStarted", ...migration },
-      { type: "migrationRunEnded", ...migration },
-      {
-        type: "migrationSucceeded",
-        ...migration,
-        reusedEarlierRun: false,
-        startObserved: false,
-        waitedMs: 0,
-        ranMs: 0,
-        unobservedMs: 0,
-        logs: " \n",
-      },
-    );
-
-    expect(output.slice(2)).toEqual([
-      ["spinner.succeed", "Migration tailordb/0001 completed successfully"],
-    ]);
-  });
-
   test.each([
     {
-      event: { type: "migrationFailed", startRefused: false },
+      event: { type: "migrationFailed", startRefused: false, logs: "[backfill] boom" },
       outcome: "Migration tailordb/0001 failed",
+      logged: [["error", "Logs:\n[backfill] boom"]],
     },
     {
       event: { type: "migrationFailed", startRefused: true },
       outcome: "Migration tailordb/0001 did not start",
+      logged: [],
     },
     {
       event: { type: "migrationOutcomeUnknown" },
       outcome: "Could not confirm the outcome of migration tailordb/0001",
+      logged: [],
     },
-  ] as const)("reports a $event.type migration as '$outcome'", ({ event, outcome }) => {
+  ] as const)("reports a $event.type migration as '$outcome'", ({ event, outcome, logged }) => {
     render(
       { type: "migrationStarted", ...migration },
       { type: "migrationRunEnded", ...migration },
       { ...event, ...migration },
     );
 
-    expect(output.slice(1)).toEqual([["spinner.stop"], ["spinner.fail", outcome]]);
-  });
-
-  test("prints a failed script's logs after the failure", () => {
-    render(
-      { type: "migrationStarted", ...migration },
-      { type: "migrationRunEnded", ...migration },
-      { type: "migrationFailed", ...migration, startRefused: false, logs: "[backfill] boom" },
-    );
-
-    expect(output.slice(2)).toEqual([
-      ["spinner.fail", "Migration tailordb/0001 failed"],
-      ["error", "Logs:\n[backfill] boom"],
-    ]);
+    expect(output.slice(1)).toEqual([["spinner.stop"], ["spinner.fail", outcome], ...logged]);
   });
 
   describe("what the run is doing in detail", () => {

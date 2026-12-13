@@ -131,16 +131,7 @@ describe("workspace create", () => {
     expect(client.createWorkspace).not.toHaveBeenCalled();
   });
 
-  test("requires an organization for programmatic createWorkspace() before contacting the Platform", async () => {
-    await expect(
-      createWorkspaceWith(deps, { name: "test-ws", region: "us-west" }),
-    ).rejects.toMatchObject({
-      code: "WORKSPACE_ORGANIZATION_REQUIRED",
-    });
-    expect(deps.initOperatorClient).not.toHaveBeenCalled();
-  });
-
-  test("names the organizationId option and its flag when an environment token is set", async () => {
+  test("requires an organization for programmatic createWorkspace(), naming the option and its flag, before contacting the Platform", async () => {
     await expect(
       createWorkspaceWith(deps, { name: "test-ws", region: "us-west" }),
     ).rejects.toMatchObject({
@@ -148,6 +139,7 @@ describe("workspace create", () => {
       suggestion:
         "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID).",
     });
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("validates programmatic options before initializing a client", async () => {

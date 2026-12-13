@@ -143,7 +143,6 @@ describe("deploy workspace resolution", () => {
     ];
     expect(options).toMatchObject({
       deployArgs: undefined,
-      prompts: undefined,
       workspaceCommandArgs: [`--env-file=${path.resolve(".env.base")}`, "--profile=staging"],
     });
   });

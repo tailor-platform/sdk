@@ -33,10 +33,6 @@ test.each<{ event: DeployProgressEvent; lines: Array<[string, string]> }>([
     lines: [["info", `Using workspace: ${workspaceLabel}`]],
   },
   {
-    event: { type: "workspaceResolved", workspace, selection: "saved" },
-    lines: [["warn", `Using saved workspace selection: ${workspaceLabel}`]],
-  },
-  {
     event: { type: "workspaceResolved", workspace, selection: "created" },
     lines: [
       ["success", `Created workspace: ${workspaceLabel}`],

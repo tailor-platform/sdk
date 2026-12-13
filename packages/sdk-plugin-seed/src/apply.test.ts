@@ -183,7 +183,7 @@ describe("seedApplyCommand", () => {
       profile: undefined,
       workspaceId: undefined,
       all: true,
-      onProgress: expect.any(Function),
+      onProgress: sdk.printTruncateProgress,
     });
     expect(logger.out).toHaveBeenCalledWith(
       expect.objectContaining({ success: true, datasets: ["cogs", "local"] }),
@@ -435,7 +435,7 @@ describe("seedApplyCommand", () => {
       configPath: undefined,
       profile: undefined,
       workspaceId: undefined,
-      onProgress: expect.any(Function),
+      onProgress: sdk.printTruncateProgress,
     });
     expect(workflow.runScript).toHaveBeenNthCalledWith(
       1,
@@ -450,17 +450,6 @@ describe("seedApplyCommand", () => {
       expect.objectContaining({ name: "tailor-seed-idp-seed--idp" }),
     );
   });
-
-  test.each([{ args: [] }, { args: ["User"] }])(
-    "prints what truncate reports, as tailordb truncate does (args: $args)",
-    async ({ args }) => {
-      await runApply(["--truncate", "--yes", ...args]);
-
-      expect(sdk.truncate).toHaveBeenCalledWith(
-        expect.objectContaining({ onProgress: sdk.printTruncateProgress }),
-      );
-    },
-  );
 
   test("prints the type definitions loading the seed context generated", async () => {
     sdk.loadSeedContext.mockResolvedValue({
@@ -530,7 +519,7 @@ describe("seedApplyCommand", () => {
       namespace: "tailordb",
       profile: undefined,
       workspaceId: undefined,
-      onProgress: expect.any(Function),
+      onProgress: sdk.printTruncateProgress,
     });
     expect(workflow.runScript).not.toHaveBeenCalled();
   });
@@ -543,7 +532,7 @@ describe("seedApplyCommand", () => {
       profile: undefined,
       tables: ["User"],
       workspaceId: undefined,
-      onProgress: expect.any(Function),
+      onProgress: sdk.printTruncateProgress,
     });
     expect(workflow.runScript).not.toHaveBeenCalled();
   });
@@ -1719,7 +1708,7 @@ describe("seedApplyCommand with a table name several namespaces define", () => {
       workspaceId: undefined,
       namespace: "crm-db",
       tables: ["Customer"],
-      onProgress: expect.any(Function),
+      onProgress: sdk.printTruncateProgress,
     });
   });
 });

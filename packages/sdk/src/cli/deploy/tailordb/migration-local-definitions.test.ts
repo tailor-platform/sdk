@@ -208,6 +208,8 @@ describe("migration flow: local definitions that no pending migration includes",
   test.each(["updates", "unchanged"] as const)(
     "applies the local definition of a table the plan lists under %s once the migrations commit",
     async (bucket) => {
+      using stdout = captureStdoutStream();
+      using stderr = captureStderr();
       const client = createMockClient();
       const planResult = createMockPlanResult({
         local: [userWithNickname, localPost],
@@ -217,7 +219,9 @@ describe("migration flow: local definitions that no pending migration includes",
       planResult.context.pendingMigrations = mockPending([addNickname]);
       const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-      await withDeployProgress(progress, () => applyTailorDB(client, planResult, "create-update"));
+      const report = await withDeployProgress(progress, () =>
+        applyTailorDB(client, planResult, "create-update"),
+      );
 
       const postWrites = writesOf(client, "Post");
       expect(fieldNames(postWrites.at(-1))).toEqual(["body", "title"]);
@@ -236,26 +240,11 @@ describe("migration flow: local definitions that no pending migration includes",
         migrationNumber: 1,
         tableNames: ["Post"],
       });
+      expect(report).toMatchObject({ namespaces: ["test-ns"] });
+      expect(stdout.output).toBe("");
+      expect(stderr.output).toBe("");
     },
   );
-
-  test("applies the local definitions and lifts maintenance mode without printing anything", async () => {
-    using stdout = captureStdoutStream();
-    using stderr = captureStderr();
-    const client = createMockClient();
-    const planResult = createMockPlanResult({
-      local: [userWithNickname, localPost],
-      updates: ["User", "Post"],
-    });
-    planResult.context.pendingMigrations = mockPending([addNickname]);
-
-    const report = await applyTailorDB(client, planResult, "create-update");
-
-    expect(report).toMatchObject({ namespaces: ["test-ns"] });
-    expect(fieldNames(writesOf(client, "Post").at(-1))).toEqual(["body", "title"]);
-    expect(stdout.output).toBe("");
-    expect(stderr.output).toBe("");
-  });
 
   test("applies the local definition unrestricted with maintenance mode off", async () => {
     const client = createMockClient();

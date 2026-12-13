@@ -47,20 +47,19 @@ describe("repeated in-process deploy", () => {
     }
   });
 
-  test("reports the type definitions it generates through onProgress", async () => {
+  test("re-evaluates user modules and re-registers wait points on each run, reporting the type definitions it generates", async () => {
     const events: DeployProgressEvent[] = [];
-
-    await deploy({ configPath, buildOnly: true, onProgress: (event) => events.push(event) });
-
+    await deploy({
+      configPath,
+      buildOnly: true,
+      cache: false,
+      onProgress: (event) => events.push(event),
+    });
     expect(events).toContainEqual({
       type: "typeDefinitionsGenerated",
       configPath: path.resolve(configPath),
       result: expect.objectContaining({ written: expect.any(Boolean) }),
     });
-  }, 60000);
-
-  test("re-evaluates user modules and re-registers wait points on each run", async () => {
-    await deploy({ configPath, buildOnly: true, cache: false });
     expect(counters()).toEqual({ config: 1, workflow: 1 });
     const firstRunWaitPoints = getScopedWaitPoints();
     expect(firstRunWaitPoints.length).toBeGreaterThan(0);

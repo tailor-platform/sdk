@@ -120,7 +120,14 @@ describe("idpclient rotate-secret command", () => {
     expect(client.updateSecretManagerSecret).toHaveBeenLastCalledWith(
       expect.objectContaining({ secretmanagerSecretValue: "newer-secret" }),
     );
-    expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "newer-secret" });
+    expect(JSON.parse(stdout.output)).toEqual({
+      idpNamespace: "idp",
+      name: "web",
+      clientId: "client-id",
+      clientSecret: "newer-secret",
+      vault: "updated",
+      replacedByConcurrentRotation: true,
+    });
   });
 
   test("fails when the secret keeps changing while it is written", async () => {
@@ -211,7 +218,11 @@ describe("idpclient rotate-secret command", () => {
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NAME_MISMATCH" });
+    expect(result.error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_NAME_MISMATCH",
+      suggestion:
+        "Pass idp-idp-web as `vaultName` / `--vault-name`, or update other vaults with tailor secret update.",
+    });
     expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
   });
 
@@ -413,23 +424,6 @@ describe("rotateIdPClientSecret", () => {
     expect(stderr.output).toBe("");
   });
 
-  test("reports a secret another rotation replaced while this one ran", async () => {
-    const client = mockContextClient();
-    client.getIdPClient.mockResolvedValue({
-      client: { clientId: "client-id", clientSecret: "newer-secret" },
-    });
-    using _stderr = captureStderr();
-
-    await expect(rotateIdPClientSecretWith(deps, { name: "idp/web" })).resolves.toEqual({
-      idpNamespace: "idp",
-      name: "web",
-      clientId: "client-id",
-      clientSecret: "newer-secret",
-      vault: "updated",
-      replacedByConcurrentRotation: true,
-    });
-  });
-
   test("names the vaultName option, without a rerun of the CLI, for a vault no built-in IdP reads", async () => {
     const client = mockContextClient();
     client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
@@ -443,17 +437,5 @@ describe("rotateIdPClientSecret", () => {
       suggestion: "Pass idp-idp-web as `vaultName` / `--vault-name` to write the secret to it.",
     });
     expect(error).toHaveProperty("next", undefined);
-  });
-
-  test("names the vaultName option for a vault other than the one tailor deploy creates", async () => {
-    mockContextClient();
-
-    await expect(
-      rotateIdPClientSecretWith(deps, { name: "idp/web", vaultName: "api-keys" }),
-    ).rejects.toMatchObject({
-      code: "IDP_CLIENT_VAULT_NAME_MISMATCH",
-      suggestion:
-        "Pass idp-idp-web as `vaultName` / `--vault-name`, or update other vaults with tailor secret update.",
-    });
   });
 });

@@ -2562,12 +2562,15 @@ describe("setupTarget (integration)", () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const EXISTING_ID = "c98794dd-9bf1-480f-a5c9-bf92b3679d42";
 
-  test("records a generated app id in the lock and leaves the config alone", async () => {
+  test("records a generated app id in the lock, prints it, and leaves the config alone", async () => {
     const before = fs.readFileSync(path.join(testDir, "tailor.config.ts"), "utf-8");
+    using info = vi.spyOn(logger, "info").mockImplementation(() => {});
     await setupTarget(baseOptions({ workspaceName: "my-app" }));
     const lock = readLock(testDir);
+    const id = lock?.appIds?.["tailor.config.ts"];
     expect(lock?.version).toBe(2);
-    expect(lock?.appIds?.["tailor.config.ts"]).toMatch(UUID);
+    expect(id).toMatch(UUID);
+    expect(info.mock.calls).toEqual([[`Generated app id for tailor.config.ts: ${id}`]]);
     expect(fs.readFileSync(path.join(testDir, "tailor.config.ts"), "utf-8")).toBe(before);
   });
 
@@ -2581,7 +2584,7 @@ describe("setupTarget (integration)", () => {
     expect(Object.keys(readLock(testDir)?.appIds ?? {})).toEqual(["apps/api/tailor.config.ts"]);
   });
 
-  test("moves an existing config id into the lock and deletes it from the config", async () => {
+  test("moves an existing config id into the lock, deletes it from the config, and says so", async () => {
     writeConfig(
       `import { defineConfig } from "@tailor-platform/sdk";
 export default defineConfig({
@@ -2591,9 +2594,13 @@ export default defineConfig({
 });
 `,
     );
+    using info = vi.spyOn(logger, "info").mockImplementation(() => {});
     await setupTarget(
       baseOptions({ workspaceName: "my-app", loadConfigId: async () => EXISTING_ID }),
     );
+    expect(info.mock.calls).toEqual([
+      ["Moved the app id of tailor.config.ts from the config into .github/tailor.lock."],
+    ]);
     expect(readLock(testDir)?.appIds).toEqual({ "tailor.config.ts": EXISTING_ID });
     expect(fs.readFileSync(path.join(testDir, "tailor.config.ts"), "utf-8")).toBe(
       `import { defineConfig } from "@tailor-platform/sdk";
@@ -2602,26 +2609,6 @@ export default defineConfig({
 });
 `,
     );
-  });
-
-  test("prints the app id it generates", async () => {
-    using info = vi.spyOn(logger, "info").mockImplementation(() => {});
-    await setupTarget(baseOptions({ workspaceName: "my-app" }));
-    const id = readLock(testDir)?.appIds?.["tailor.config.ts"];
-    expect(info.mock.calls).toEqual([[`Generated app id for tailor.config.ts: ${id}`]]);
-  });
-
-  test("prints that it moved the config's app id into the lock", async () => {
-    writeConfig(
-      `import { defineConfig } from "@tailor-platform/sdk";\nexport default defineConfig({ id: "${EXISTING_ID}", name: "cfg-app" });\n`,
-    );
-    using info = vi.spyOn(logger, "info").mockImplementation(() => {});
-    await setupTarget(
-      baseOptions({ workspaceName: "my-app", loadConfigId: async () => EXISTING_ID }),
-    );
-    expect(info.mock.calls).toEqual([
-      ["Moved the app id of tailor.config.ts from the config into .github/tailor.lock."],
-    ]);
   });
 
   describe("a config whose app directory may have moved", () => {

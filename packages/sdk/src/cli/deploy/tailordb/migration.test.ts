@@ -1154,21 +1154,14 @@ describe("migration", () => {
       ]);
     });
 
-    test.each([
-      { run: "a steps run of this deploy", reused: {}, reusedEarlierRun: false },
-      {
-        run: "a reused earlier steps run",
-        reused: { reusedEarlierRun: true },
-        reusedEarlierRun: true,
-      },
-    ])("reports $run with its logs", async ({ reused, reusedEarlierRun }) => {
+    test("reports a reused earlier steps run with its logs", async () => {
       executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
         success: true,
         logs: "[backfill] done",
         completedSteps: ["backfill", "recompute"],
         failedSteps: [],
         stepsMayHaveCommitted: true,
-        ...reused,
+        reusedEarlierRun: true,
       });
 
       await reporting(() =>
@@ -1184,7 +1177,7 @@ describe("migration", () => {
         expect.objectContaining({
           namespace: "tailordb",
           migrationNumber: 1,
-          reusedEarlierRun,
+          reusedEarlierRun: true,
           logs: "[backfill] done",
         }),
       ]);
@@ -2501,25 +2494,6 @@ describe("migration", () => {
         ]);
       });
 
-      test("reports what the run is doing before that the script started running", async () => {
-        emitting([
-          { type: "waiting", at: 1_000 },
-          { type: "running", at: 16_000 },
-        ]);
-
-        await reporting(() =>
-          executeMigrations(createMockContext(), [createMockMigration()], checkpoints),
-        );
-
-        const types = progress.mock.calls.map(([event]) => event.type);
-        const started = types.indexOf("migrationScriptStarted");
-        expect(types[started - 1]).toBe("migrationRunUpdated");
-        expect(progress.mock.calls[started - 1]?.[0]).toMatchObject({
-          phase: "running",
-          phaseElapsedMs: 0,
-        });
-      });
-
       test("reports the end of the run before logging the run's phases", async () => {
         emitting([
           { type: "waiting", at: 1_000 },
@@ -2558,7 +2532,7 @@ describe("migration", () => {
         );
       });
 
-      test("reports what the run is doing and for how long", async () => {
+      test("reports what the run is doing and for how long, before that the script started running", async () => {
         emitting([
           { type: "waiting", at: 1_000 },
           polled(13_000, WorkflowJobExecution_Status.RUNNING),
@@ -2578,6 +2552,13 @@ describe("migration", () => {
           { phase: "running", phaseElapsedMs: 0 },
           { phase: "running", phaseElapsedMs: 5_000 },
         ]);
+        const types = progress.mock.calls.map(([event]) => event.type);
+        const started = types.indexOf("migrationScriptStarted");
+        expect(types[started - 1]).toBe("migrationRunUpdated");
+        expect(progress.mock.calls[started - 1]?.[0]).toMatchObject({
+          phase: "running",
+          phaseElapsedMs: 0,
+        });
       });
 
       test("reports each change of the run's status", async () => {

@@ -439,6 +439,12 @@ describe("parseDeployConfigPaths", () => {
       configPath: "given/tailor.config.ts",
       expected: ["given/tailor.config.ts"],
     },
+    {
+      name: "takes several config paths as an array, without splitting them",
+      env: { TAILOR_CONFIG_PATH: "env/tailor.config.ts" },
+      configPath: ["buyer/tailor.config.ts", "a,b/tailor.config.ts"],
+      expected: ["buyer/tailor.config.ts", "a,b/tailor.config.ts"],
+    },
   ])("$name", ({ env, configPath, expected }) => {
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     try {
@@ -453,18 +459,6 @@ describe("parseDeployConfigPaths", () => {
       "buyer/tailor.config.ts",
       "supplier/tailor.config.ts",
     ]);
-  });
-
-  test("takes several config paths as an array, without splitting them", () => {
-    vi.stubEnv("TAILOR_CONFIG_PATH", "env/tailor.config.ts");
-    try {
-      expect(parseDeployConfigPaths(["buyer/tailor.config.ts", "a,b/tailor.config.ts"])).toEqual([
-        "buyer/tailor.config.ts",
-        "a,b/tailor.config.ts",
-      ]);
-    } finally {
-      vi.unstubAllEnvs();
-    }
   });
 
   test.each([

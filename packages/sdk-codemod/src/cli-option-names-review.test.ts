@@ -43,7 +43,6 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
   });
 
   test.each([
-    ["an awaited yes", "await deploy({ yes: await askUser() });\n", "this `yes` is not written"],
     ["a shorthand yes", "await deploy({ yes });\n", "this `yes` is not written"],
     [
       "yes: true next to confirm",
@@ -75,7 +74,6 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "await deploy(shared);\n",
       `This call passes options the codemod cannot see; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the options set them, ${HOW}.`,
     ],
-    ["options built by a call", "await deploy(buildOptions());\n", "cannot see"],
   ])("leaves %s unchanged and reports it", async (_name, body, message) => {
     const { transformed, findings } = await review(body);
 

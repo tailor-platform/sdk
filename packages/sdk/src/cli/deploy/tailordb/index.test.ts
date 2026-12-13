@@ -3255,16 +3255,27 @@ describe("applyTailorDB migration label reconciliation", () => {
     );
   });
 
-  test("forces migration label even when remote has no prior label (--no-schema-check)", async () => {
+  test("forces migration label even when remote has no prior label (--no-schema-check), reporting the checkpoint it reconciles from", async () => {
     const { client, setMetadata } = createMigrationClient({});
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-    await applyTailorDB(client, makePlanResult(true), "create-update");
+    await withDeployProgress(progress, () =>
+      applyTailorDB(client, makePlanResult(true), "create-update"),
+    );
 
     expect(setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
         labels: expect.objectContaining({ "sdk-migration": "m0000" }),
       }),
     );
+    expect(progress.mock.calls.map(([event]) => event)).toEqual([
+      {
+        type: "migrationLabelReconciled",
+        namespace: "test-tailordb",
+        migrationNumber: 0,
+        previousMigrationNumber: null,
+      },
+    ]);
   });
 
   test("reconciles the migration label after a transient metadata read failure", async () => {
@@ -3285,24 +3296,6 @@ describe("applyTailorDB migration label reconciliation", () => {
     );
     expect(progress.mock.calls.map(([event]) => event)).toEqual([
       { type: "migrationLabelReconciled", namespace: "test-tailordb", migrationNumber: 0 },
-    ]);
-  });
-
-  test("reports the checkpoint a migration label is reconciled from", async () => {
-    const { client } = createMigrationClient({});
-    const progress = vi.fn<(event: DeployProgressEvent) => void>();
-
-    await withDeployProgress(progress, () =>
-      applyTailorDB(client, makePlanResult(true), "create-update"),
-    );
-
-    expect(progress.mock.calls.map(([event]) => event)).toEqual([
-      {
-        type: "migrationLabelReconciled",
-        namespace: "test-tailordb",
-        migrationNumber: 0,
-        previousMigrationNumber: null,
-      },
     ]);
   });
 
@@ -4825,10 +4818,14 @@ describe("applyTailorDB migration label reconciliation", () => {
       nextPageToken: "",
     });
 
-    await expect(runValidation(client, planResult)).rejects.toThrow(
-      "Remote schema verification failed",
-    );
+    await expect(runValidation(client, planResult)).rejects.toMatchObject({
+      code: "MIGRATION_REMOTE_DRIFT",
+      message: "Remote schema verification failed",
+      suggestion:
+        "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+    });
     expect(stderr.output).toContain("Remote schema drift detected");
+    expect(stderr.output).not.toContain("to skip this check");
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
@@ -5170,27 +5167,6 @@ describe("applyTailorDB migration label reconciliation", () => {
       /`tailor tailordb migration generate --init --namespace test-tailordb --config=\S+tailor\.config\.ts`,/,
     );
     expect(client.setMetadata).not.toHaveBeenCalled();
-  });
-
-  test("names the option that skips the check in the drift error rather than printing it", async () => {
-    using stderr = captureStderr();
-    writeUserSchemaSnapshot(userSnapshotType());
-    const client = schemaVerificationClient(unchangedRemoteSettings());
-    client.getMetadata.mockResolvedValue({ metadata: { labels: { "sdk-migration": "m0000" } } });
-    client.listTailorDBTypes.mockResolvedValue({ tailordbTypes: [], nextPageToken: "" });
-
-    const error = await runValidation(
-      client,
-      planWithDeployDerivedSettings(userSnapshotType()),
-    ).catch((failure: unknown) => failure);
-
-    expect(error).toMatchObject({
-      code: "MIGRATION_REMOTE_DRIFT",
-      suggestion:
-        "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
-    });
-    expect(stderr.output).toContain("Remote schema drift detected");
-    expect(stderr.output).not.toContain("to skip this check");
   });
 
   test("accepts deploy-derived remote settings during schema verification", async () => {

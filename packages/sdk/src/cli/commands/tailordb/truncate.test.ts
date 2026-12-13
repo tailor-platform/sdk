@@ -5,12 +5,7 @@ import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
-import {
-  truncateCommand,
-  truncateWith,
-  type TruncateOptions,
-  type TruncateProgressEvent,
-} from "./truncate";
+import { truncateCommand, truncateWith, type TruncateOptions } from "./truncate";
 import type * as LoggerModule from "#/cli/ui/logger";
 
 const client = mockOperatorClient({
@@ -209,20 +204,6 @@ describe("truncate command", () => {
       expect(prompt.confirm).not.toHaveBeenCalled();
       expect(stdout.output).toBe("");
       expect(stderr.output).toBe("");
-    });
-
-    test("reports each namespace and table it truncates through onProgress", async () => {
-      const events: TruncateProgressEvent[] = [];
-
-      await truncateWith(deps, { all: true, onProgress: (event) => events.push(event) });
-      await truncateWith(deps, { tables: ["User"], onProgress: (event) => events.push(event) });
-
-      expect(events).toEqual([
-        { type: "namespaceTruncated", namespace: "tailordb" },
-        { type: "namespaceTruncated", namespace: "anotherdb" },
-        { type: "allNamespacesTruncated", workspaceConfig: false },
-        { type: "tableTruncated", namespace: "tailordb", name: "User" },
-      ]);
     });
   });
 
