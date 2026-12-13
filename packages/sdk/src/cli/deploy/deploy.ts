@@ -190,7 +190,8 @@ export interface DeployOptions {
   buildOnly?: boolean | undefined;
   /**
    * Called with each step the deploy reports while it runs; see {@link DeployProgressEvent}. When
-   * it throws, the deploy stops calling it, finishes, and then rejects with that error.
+   * it throws, the deploy stops calling it, finishes, and then rejects with that error; a promise it
+   * returns is not awaited.
    */
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
 }
