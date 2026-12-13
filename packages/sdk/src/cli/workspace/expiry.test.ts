@@ -1,5 +1,6 @@
 import * as c from "@toiroakr/chisel/full";
 import { describe, expect, test } from "vitest";
+import { readWorkspaceExpiryExamples } from "#/cli/test-helpers/expiry";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
   decodeExpiresAt,
@@ -9,7 +10,6 @@ import {
   readWorkspaceExpiry,
   workspaceTrn,
 } from "./expiry";
-import { readWorkspaceExpiryExamples } from "./test-helpers/expiry";
 
 const NOW = new Date("2026-09-07T12:00:00Z");
 
