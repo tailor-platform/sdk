@@ -1,13 +1,14 @@
 import { z } from "zod";
-import { recoveryContextArgs, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
+import { recoveryContextArgs, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
+import { CLIError, profileNotFoundError } from "#/cli/errors/errors";
 import {
   hasUserTokenEntry,
   platformConfigFromProfile,
   readPlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError, profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 
 export const currentCommand = defineAppCommand({
   name: "current",
@@ -15,14 +16,13 @@ export const currentCommand = defineAppCommand({
   args: z.strictObject({ profile: workspaceArgs.profile }),
   run: async (args) => {
     const config = await readPlatformConfig();
-    const profile = args.profile || process.env.TAILOR_PLATFORM_PROFILE;
+    const profile = resolveProfileName(args.profile);
     const profileEntry = profile ? config.profiles[profile] : undefined;
     if (profile && !profileEntry) {
       throw profileNotFoundError(profile);
     }
     const platformConfig = profileEntry ? platformConfigFromProfile(profileEntry) : undefined;
     const currentUser = profile ? (profileEntry?.user ?? null) : config.current_user;
-    const jsonOutput = logger.jsonMode;
 
     // Check if current user is set
     if (!currentUser) {
@@ -44,11 +44,6 @@ export const currentCommand = defineAppCommand({
       });
     }
 
-    if (jsonOutput) {
-      logger.out({ user: currentUser });
-      return;
-    }
-
-    logger.out(currentUser);
+    logger.out({ user: currentUser }, { text: (data) => data.user });
   },
 });

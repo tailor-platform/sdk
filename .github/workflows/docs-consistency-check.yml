@@ -13,6 +13,7 @@ on:
       - "packages/create-sdk/src/**"
       - "packages/create-sdk/templates/**"
       - "AGENTS.md"
+      - ".agents/rules/**"
       - "!packages/*/src/**/*.test.ts"
       - "!packages/*/src/**/*.test-d.ts"
       - "!packages/*/src/**/test-helpers/**"
@@ -58,7 +59,7 @@ jobs:
 
       - name: Check docs-implementation consistency
         if: steps.reuse.outputs.reuse == 'false'
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Allow PRs opened by the tailor-bobbin GitHub App to run this check
@@ -79,6 +80,7 @@ jobs:
             - `packages/sdk/docs/services/**/*.md` - Service documentation
             - `packages/sdk/docs/configuration.md` - Configuration reference
             - `AGENTS.md` - Developer guide and code patterns
+            - `.agents/rules/*.md` - Path-scoped developer rules
             - `example/` - Working example code
             - `packages/create-sdk/README.md` and `packages/create-sdk/templates/*/README.md` - create-sdk READMEs; a template's README is copied into each project scaffolded from that template
             - Published JSDoc on **exported** symbols in `packages/sdk/src/**` - shipped to users' IDEs via the package's `.d.ts` files
@@ -86,7 +88,7 @@ jobs:
             ### Audience scope (important)
 
             - `packages/sdk/docs/**` ships inside the published npm package (`@tailor-platform/sdk`), `example/` and the create-sdk READMEs are read by SDK users, and JSDoc on exported symbols reaches users through editor tooltips/autocompletion. Apply **both** the Consistency and Reader-Perspective checks to these.
-            - `AGENTS.md` contains developer/contributor instructions and is **not** user-facing. Apply **only** the Consistency check to it; do **not** raise reader-perspective issues for it.
+            - `AGENTS.md` and `.agents/rules/*.md` contain developer/contributor instructions and are **not** user-facing. Apply **only** the Consistency check to them; do **not** raise reader-perspective issues for them.
             - JSDoc on non-exported / internal symbols is not user-facing — skip it for the reader-perspective check.
 
             ## Investigation Steps
@@ -127,6 +129,10 @@ jobs:
             - Compare each collected README with the files it describes (a template's `package.json` scripts, `tsconfig.json`, `tailor.config.ts`, and sources; `packages/create-sdk/src/**` for the options and behavior that `packages/create-sdk/README.md` describes) and with the `packages/sdk/docs/**` sections it links to or restates. Flag every claim that disagrees with them, including a version bound that differs (for example, "older than 7.1" against "6.0 and earlier")
             - A link to `https://github.com/tailor-platform/sdk/blob/main/<path>` refers to `<path>` in the checkout; read that file instead of fetching the URL
 
+            #### Path-Scoped Rules
+            - For each `.agents/rules/*.md` the PR changes, and each rule whose `.agents/rules.json` entry it changes, verify the commands, scripts, file paths, and behavior it states against the repository, including the files its `paths` newly cover
+            - Apply only the Consistency check: the rules are developer instructions, not user-facing docs
+
             #### Pattern / Example Changes
             - Read relevant files in `example/` directory
             - Verify examples use current API patterns (not deprecated ones)
@@ -135,6 +141,7 @@ jobs:
             #### Reverse Check (docs changed but implementation not updated)
             - If documentation was changed, verify the implementation matches
             - Look for docs describing features that don't exist yet or have been removed
+            - If the PR adds, changes, or removes a statement in `packages/sdk/docs/**` of where TailorDB's SQL differs from PGlite's, as under "Real SQL execution with PGlite" in `packages/sdk/docs/testing.md`, or a caveat there that states only the Platform side of such a difference, as on the pages the `documented()` reasons in `packages/sdk/e2e/sql-parity.test.ts` name, verify that it follows "SQL Parity Suite" in `docs/testing.md`
 
             #### Beta Marks
             - Scope: all of `packages/sdk/docs/**`, including `*.template.md`, not only the Target Documentation list above
@@ -238,12 +245,13 @@ jobs:
             so the post step can de-duplicate the review.
 
             ## Important Notes
-            - The PR branch is already checked out
+            - The PR branch is already checked out, except `AGENTS.md` and `.claude/`: the action restores those from the base branch, which leaves them modified in the working tree, and keeps the PR's versions under `.claude-pr/` at the same paths. Wherever this prompt names `AGENTS.md`, read and search `.claude-pr/AGENTS.md` instead, and cite it as `AGENTS.md`
+            - Skip `.claude/rules/*.md` and their `.claude-pr/` copies, including rule text that Claude Code adds to your context on its own (the base branch's): `pnpm agent:rules:update` generates them from `.agents/rules/*.md`, and CI's `check:agent-rules` step verifies that they match
             - Do not produce a conversational response; your output is the file
               `${{ env.REVIEW_BODY_FILE }}`
             - Be specific: include file paths and line numbers for every issue
             - Only flag real issues, not stylistic differences
-            - Reader-perspective issues apply **only** to user-facing documentation: `packages/sdk/docs/**`, `example/`, the create-sdk READMEs, and published JSDoc on exported symbols in `packages/sdk/src/**`. Do **not** raise reader-perspective issues for `AGENTS.md` (developer-facing) or for non-exported / internal code.
+            - Reader-perspective issues apply **only** to user-facing documentation: `packages/sdk/docs/**`, `example/`, the create-sdk READMEs, and published JSDoc on exported symbols in `packages/sdk/src/**`. Do **not** raise reader-perspective issues for `AGENTS.md` or `.agents/rules/*.md` (developer-facing) or for non-exported / internal code.
             - Do not flag internal mechanics that a user must understand to use the API correctly (see the note in step 4)
             - If unsure whether something is an issue, mention it with a note that it may be intentional
 
@@ -266,7 +274,7 @@ jobs:
 
       - name: Fix Recommended Actions heading with Claude
         if: always() && steps.reuse.outputs.reuse == 'false' && steps.validate-heading.outputs.needs_fix == 'true'
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Allow PRs opened by the tailor-bobbin GitHub App to run this check

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { prompt } from "@tailor-platform/sdk/cli";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { setupAutofix } from "./autofix";
@@ -16,10 +17,7 @@ vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
 }));
 
 describe("setupDelete", () => {
-  const testDir = path.join(
-    "/tmp",
-    `setup-delete-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  let testDir: string;
 
   const branchOpts = (name: string): Parameters<typeof setupTarget>[0] => ({
     kind: "branch",
@@ -47,7 +45,8 @@ describe("setupDelete", () => {
   });
 
   aroundEach(async (runTest) => {
-    fs.mkdirSync(testDir, { recursive: true });
+    using tmp = tempDir("setup-delete-");
+    testDir = tmp.dir;
     fs.writeFileSync(path.join(testDir, "pnpm-lock.yaml"), "");
     fs.writeFileSync(
       path.join(testDir, "tailor.config.ts"),
@@ -55,7 +54,6 @@ describe("setupDelete", () => {
     );
     vi.mocked(prompt.confirm).mockReset();
     await runTest();
-    fs.rmSync(testDir, { recursive: true, force: true });
   });
 
   test("deletes a managed workflow file and its lock entry, skipping the prompt with yes", async () => {

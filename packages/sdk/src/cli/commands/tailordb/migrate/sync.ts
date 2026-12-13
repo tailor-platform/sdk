@@ -1,42 +1,34 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { localTailorDBTriggerNamespace } from "#/cli/commands/deploy/executor";
-import { resourceTrn } from "#/cli/commands/deploy/label";
-import {
-  clearMaintenanceModeRecord,
-  updateMigrationLabel,
-} from "#/cli/commands/deploy/tailordb/migration";
-import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { subscribesToEvents } from "#/cli/shared/publish-events";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { PluginManager } from "#/plugin/manager";
+import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { localTailorDBTriggerNamespace } from "#/cli/deploy/executor";
+import { resourceTrn } from "#/cli/deploy/label";
+import { clearMaintenanceModeRecord, updateMigrationLabel } from "#/cli/deploy/tailordb/migration";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
   getNamespacesWithMigrations,
   selectTargetNamespace,
   type NamespaceWithMigrations,
-} from "./config";
-import { formatMigrationDiff, hasChanges } from "./diff-calculator";
+} from "#/cli/tailordb/migrate/config";
+import { formatMigrationDiff, hasChanges } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   formatMigrationGenerateHint,
   migrationCommandContext,
   migrationContextArgs,
-} from "./hints";
-import { parseMigrationNumberArg } from "./migration-number";
+} from "#/cli/tailordb/migrate/hints";
+import { parseMigrationNumberArg } from "#/cli/tailordb/migrate/migration-number";
 import {
   assertLocalMigrationHistory,
   assertNoMigrationInProgress,
   fetchRemoteMigrationState,
-} from "./remote-state";
+} from "#/cli/tailordb/migrate/remote-state";
 import {
   assertMigrationNumberExists,
   assertValidMigrationFiles,
@@ -44,10 +36,16 @@ import {
   createSnapshotFromLocalTypes,
   formatMigrationNumber,
   reconstructSnapshotFromMigrations,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { subscribesToEvents } from "#/cli/tailordb/publish-events";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
+import { PluginManager } from "#/plugin/manager";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
-import { handleOptionalToRequiredError } from "./types";
-import type { GenerateAllManifestsOptions } from "./snapshot-manifest";
+import type { GenerateAllManifestsOptions } from "#/cli/tailordb/migrate/snapshot-manifest";
 
 interface SyncOptions {
   configPath?: string | undefined;
@@ -197,10 +195,11 @@ type SyncResult = {
  * Intended for recovering from drift introduced by `deploy --no-schema-check`,
  * and for moving a checkpoint that `deploy` refuses as not in the local
  * migration history back to that history on purpose.
+ * @param deps - Platform access
  * @param options - Command options
  * @returns What the sync sent to the remote, and whether it changed anything
  */
-async function sync(options: SyncOptions): Promise<SyncResult> {
+async function sync(deps: CliDeps, options: SyncOptions): Promise<SyncResult> {
   logBetaWarning("tailordb migration");
 
   const targetVersion = parseMigrationNumberArg(options.number);
@@ -226,7 +225,7 @@ async function sync(options: SyncOptions): Promise<SyncResult> {
 
   const manifestOptions = await assertMigrationsReproduceLocalTypes(loaded, target);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
     clientOptions: { createsPlannedResources: true },
@@ -412,7 +411,7 @@ export const syncCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const synced = await sync({
+    const synced = await sync(cliDeps(args), {
       configPath: args.config,
       number: args.number,
       namespace: args.namespace,

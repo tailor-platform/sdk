@@ -205,8 +205,8 @@ describe("kyselyTypePlugin pgliteSchemaPath", () => {
 
 describe("generated DDL on PGlite", () => {
   const pglite = new PGlite();
-  // oxlint-disable-next-line typescript/no-explicit-any -- rows are asserted by shape below
-  const kysely = createKyselyPGlite<any>(pglite);
+  const kysely =
+    createKyselyPGlite<Record<"EveryType" | "Invoice" | "Ticket", Record<string, unknown>>>(pglite);
   const ddl = generateSchemaDDL(
     toDDLTables(parsed({ EveryType: everyType, Invoice: invoice, Ticket: ticket })),
   );

@@ -1,12 +1,17 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { resourceTrn } from "#/cli/commands/deploy/label";
+import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { resourceTrn } from "#/cli/deploy/label";
 import {
   clearMaintenanceModeRecord,
   removeRunResources,
   updateMigrationLabel,
-} from "#/cli/commands/deploy/tailordb/migration";
+} from "#/cli/deploy/tailordb/migration";
 import {
   assertNoActiveMigrationExecution,
   formatMigrationExecutionsHint,
@@ -14,30 +19,22 @@ import {
   retryCommandActiveError,
   settlingResolution,
   type MigrationRunStatus,
-} from "#/cli/commands/deploy/tailordb/migration-workflow";
-import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+} from "#/cli/deploy/tailordb/migration-workflow";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import {
   getNamespacesWithMigrations,
   selectTargetNamespace,
   type NamespaceWithMigrations,
-} from "./config";
+} from "#/cli/tailordb/migrate/config";
 import {
   formatNamespaceMigrationHint,
   migrationCommandContext,
   migrationContextArgs,
   type MigrationCommandContext,
-} from "./hints";
+} from "#/cli/tailordb/migrate/hints";
 import {
   fetchRemoteMigrationState,
   formatMigrationResolveHint,
@@ -46,18 +43,25 @@ import {
   migrationHistoryMismatchError,
   type MigrationResolution,
   type RemoteMigrationState,
-} from "./remote-state";
-import { formatRemoteVerificationResults, verifyRemoteSchema } from "./schema-checks";
+} from "#/cli/tailordb/migrate/remote-state";
+import {
+  formatRemoteVerificationResults,
+  verifyRemoteSchema,
+} from "#/cli/tailordb/migrate/schema-checks";
 import {
   assertMigrationNumberExists,
   assertValidMigrationFiles,
   formatMigrationNumber,
   getLatestMigrationNumber,
   reconstructSnapshotFromMigrations,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { applySnapshotPlan, planSnapshotApply } from "./snapshot-apply";
 import { assertMigrationsReproduceLocalTypes } from "./sync";
-import { handleOptionalToRequiredError } from "./types";
 
 type ResolveMode = MigrationResolution | "maintenance";
 
@@ -363,10 +367,11 @@ async function releaseMaintenanceMode(
  * completing applies the schema of the migration itself. Either way the
  * in-progress record is removed, so deploy and the other migration commands
  * work again.
+ * @param deps - Platform access
  * @param options - Command options
  * @returns What was sent to the remote and where the checkpoint ended up
  */
-async function resolve(options: ResolveOptions): Promise<ResolveResult> {
+async function resolve(deps: CliDeps, options: ResolveOptions): Promise<ResolveResult> {
   logBetaWarning("tailordb migration");
 
   const loaded = await loadConfigFile(options.configPath);
@@ -380,7 +385,7 @@ async function resolve(options: ResolveOptions): Promise<ResolveResult> {
 
   assertValidMigrationFiles(target.migrationsDir, namespace, config.path);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
     clientOptions: { createsPlannedResources: true },
@@ -628,7 +633,7 @@ Both \`--rollback\` and \`--complete\` remove the in-progress record, take the t
       });
     }
     await assertWritable({ profile: args.profile });
-    const resolved = await resolve({
+    const resolved = await resolve(cliDeps(args), {
       configPath: args.config,
       resolution: args.maintenance ? "maintenance" : args.rollback ? "rollback" : "complete",
       namespace: args.namespace,

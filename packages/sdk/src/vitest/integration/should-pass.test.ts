@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { expect, test } from "vitest";
 import { t } from "../../configure/types/type";
 import { serializeDateFields } from "../../runtime/date";
@@ -24,13 +23,13 @@ test("type-only imports from blocked modules are not blocked", async () => {
 test("base platform globals are injected; namespace mocks install on acquire", () => {
   using _db = mockTailordb();
   using _wf = mockWorkflow();
-  const g = globalThis as any;
+  const g = globalThis;
   // Base surface (always present under the tailor-runtime environment).
   expect(g.tailor).toBeDefined();
   expect(g.tailordb).toBeDefined();
   expect(g.tailor.context.getInvoker).toBeTypeOf("function");
-  expect(g.TailorErrors).toBeTypeOf("function");
-  expect(g.TailorDBFileError).toBeTypeOf("function");
+  expect(TailorErrors).toBeTypeOf("function");
+  expect(TailorDBFileError).toBeTypeOf("function");
   // Namespace mocks are installed once the corresponding mock is acquired.
   expect(g.tailordb.Client).toBeTypeOf("function");
   expect(g.tailor.workflow.execJobFunction).toBeTypeOf("function");

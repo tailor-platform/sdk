@@ -1,13 +1,13 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { organizationArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { organizationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { internalError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
 
 // strip unknown keys
@@ -25,10 +25,14 @@ export type CreateFolderOptions = z.input<typeof createFolderOptionsSchema>;
  * @returns Created folder details
  */
 export async function createFolder(options: CreateFolderOptions): Promise<FolderInfo> {
+  return await createFolderWith(defaultCliDeps, options);
+}
+
+async function createFolderWith(deps: CliDeps, options: CreateFolderOptions): Promise<FolderInfo> {
   const validated = parseOptions(createFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.createOrganizationFolder({
     organizationId: validated.organizationId,
@@ -58,13 +62,13 @@ export const createCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable();
-    const folder = await createFolder({
+    const folder = await createFolderWith(cliDeps(args), {
       organizationId: args["organization-id"],
       parentFolderId: args["parent-folder-id"],
       name: args.name,
     });
 
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Folder "${folder.name}" created successfully.`);
     }
 

@@ -1,22 +1,20 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { makeTempDir, tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { aroundAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createSyncedFiles, type FileChange } from "./files";
 
 let base: string;
 let dir: string;
 
-beforeAll(() => {
-  base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-files-")));
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("studio-files-");
+  base = tmp.dir;
+  await runSuite();
 });
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(base, "case-"));
-});
-
-afterAll(() => {
-  fs.rmSync(base, { recursive: true, force: true });
+  dir = makeTempDir("case-", { parent: base });
 });
 
 const collapseSpaces = async (code: string) =>

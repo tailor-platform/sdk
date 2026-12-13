@@ -1,13 +1,13 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { folderArgs, organizationArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { folderArgs, organizationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { internalError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
 
 // strip unknown keys
@@ -25,10 +25,14 @@ export type UpdateFolderOptions = z.input<typeof updateFolderOptionsSchema>;
  * @returns Updated folder details
  */
 export async function updateFolder(options: UpdateFolderOptions): Promise<FolderInfo> {
+  return await updateFolderWith(defaultCliDeps, options);
+}
+
+async function updateFolderWith(deps: CliDeps, options: UpdateFolderOptions): Promise<FolderInfo> {
   const validated = parseOptions(updateFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.updateOrganizationFolder({
     organizationId: validated.organizationId,
@@ -56,13 +60,13 @@ export const updateCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable();
-    const folder = await updateFolder({
+    const folder = await updateFolderWith(cliDeps(args), {
       organizationId: args["organization-id"],
       folderId: args["folder-id"],
       name: args.name,
     });
 
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Folder "${folder.name}" updated successfully.`);
     }
 

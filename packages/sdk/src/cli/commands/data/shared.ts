@@ -1,9 +1,9 @@
 import { arg } from "@politty/zod";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import { z } from "zod";
-import { recoveryContextArgs } from "#/cli/shared/args";
-import { formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+import { recoveryContextArgs } from "#/cli/args/args";
+import { formatCommandHint } from "#/cli/errors/errors";
+import { logger } from "#/cli/ui/logger";
 
 export const cloneWorkspaceArgs = {
   from: arg(z.string(), {

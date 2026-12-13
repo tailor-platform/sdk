@@ -1,11 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { cliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { protoEnumLookup } from "#/cli/platform/proto-enum";
+import { logger } from "#/cli/ui/logger";
 import { statusLabels } from "./status";
 
 export const domainGetCommand = defineAppCommand({
@@ -19,7 +21,7 @@ export const domainGetCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
@@ -38,9 +40,7 @@ export const domainGetCommand = defineAppCommand({
 
       const info = {
         domain: customDomain.domain,
-        // platform may return enum values newer than this SDK
-        // oxlint-disable-next-line typescript/no-unnecessary-condition
-        status: statusLabels[customDomain.status] ?? "unknown",
+        status: protoEnumLookup(statusLabels, customDomain.status, "unknown"),
         trafficCnameTarget: customDomain.trafficCnameTarget,
         certificateCnameTarget: customDomain.certificateCnameTarget,
         errorMessage: customDomain.errorMessage || undefined,

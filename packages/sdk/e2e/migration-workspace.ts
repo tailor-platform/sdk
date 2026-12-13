@@ -1,23 +1,24 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
-import { resourceTrn } from "../src/cli/commands/deploy/label";
-import { migrationWorkflowResourceName } from "../src/cli/commands/deploy/tailordb/migration-workflow";
+import { resourceTrn } from "../src/cli/deploy/label";
+import { migrationWorkflowResourceName } from "../src/cli/deploy/tailordb/migration-workflow";
+import {
+  initOperatorClient,
+  isNotFoundError,
+  type OperatorClient,
+} from "../src/cli/platform/client";
+import { loadAccessToken } from "../src/cli/platform/context";
 import {
   formatMigrationNumber,
   getMigrationFilePath,
   getMigrationFiles,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
-import {
-  MIGRATION_LABEL_KEY,
-  parseMigrationLabelNumber,
-} from "../src/cli/commands/tailordb/migrate/types";
-import { initOperatorClient, isNotFoundError, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
-import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
-import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
+} from "../src/cli/tailordb/migrate/snapshot";
+import { MIGRATION_LABEL_KEY, parseMigrationLabelNumber } from "../src/cli/tailordb/migrate/types";
+import { linkSdk } from "../src/cli/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, type CliResult, cliTestTimeout, runCli, tryCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,

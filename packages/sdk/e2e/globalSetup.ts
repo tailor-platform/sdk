@@ -5,10 +5,11 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { resolveWorkspaceCreationLocation } from "../src/cli/commands/workspace/create";
-import { writeWorkspaceExpiry } from "../src/cli/commands/workspace/expiry";
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
+import { removeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { initOperatorClient, type OperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken } from "../src/cli/platform/context";
+import { resolveWorkspaceCreationLocation } from "../src/cli/workspace/create";
+import { writeWorkspaceExpiry } from "../src/cli/workspace/expiry";
 
 // e2e must authenticate as the machine user from `tailor login --machine-user`,
 // never as the developer's locally configured profile.
@@ -134,9 +135,7 @@ export async function teardown(): Promise<void> {
     for (const file of files) {
       try {
         const tempDir = fs.readFileSync(path.join(TEMPDIR_TRACKING_DIR, file), "utf-8");
-        if (fs.existsSync(tempDir)) {
-          fs.rmSync(tempDir, { recursive: true, force: true });
-        }
+        removeTempDir(tempDir);
       } catch {
         // ignore
       }

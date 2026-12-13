@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import transform from "../codemods/v2/seed-exec-to-cli-plugin/scripts/transform";
@@ -290,7 +290,7 @@ fork("tools/worker.mjs");
   });
 
   test("runs the transform for every supported source and shell extension", async () => {
-    const projectDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "seed-exec-patterns-"));
+    const projectDir = tempDirForTest("seed-exec-patterns-");
     const sourceFiles = [
       "setup.ts",
       "setup.tsx",
@@ -303,77 +303,67 @@ fork("tools/worker.mjs");
     ];
     const shellFiles = ["seed.sh", "seed.bash", "seed.zsh"];
 
-    try {
-      await Promise.all([
-        ...sourceFiles.map((file) =>
-          fs.promises.writeFile(
-            path.join(projectDir, file),
-            'execSync("node seed/exec.mjs --yes");\n',
-            "utf-8",
-          ),
+    await Promise.all([
+      ...sourceFiles.map((file) =>
+        fs.promises.writeFile(
+          path.join(projectDir, file),
+          'execSync("node seed/exec.mjs --yes");\n',
+          "utf-8",
         ),
-        ...shellFiles.map((file) =>
-          fs.promises.writeFile(path.join(projectDir, file), "node seed/exec.mjs --yes\n", "utf-8"),
-        ),
-      ]);
+      ),
+      ...shellFiles.map((file) =>
+        fs.promises.writeFile(path.join(projectDir, file), "node seed/exec.mjs --yes\n", "utf-8"),
+      ),
+    ]);
 
-      const result = await runCodemods([runnableCodemod(CODEMOD_ID)], projectDir, false);
+    const result = await runCodemods([runnableCodemod(CODEMOD_ID)], projectDir, false);
 
-      expect(result.filesModified.map((file) => path.basename(file)).toSorted()).toEqual(
-        [...sourceFiles, ...shellFiles].toSorted(),
-      );
-      await Promise.all(
-        sourceFiles.map(async (file) => {
-          await expect(fs.promises.readFile(path.join(projectDir, file), "utf-8")).resolves.toBe(
-            'execSync("npx @tailor-platform/sdk seed apply --yes");\n',
-          );
-        }),
-      );
-      await Promise.all(
-        shellFiles.map(async (file) => {
-          await expect(fs.promises.readFile(path.join(projectDir, file), "utf-8")).resolves.toBe(
-            "tailor seed apply --yes\n",
-          );
-        }),
-      );
-    } finally {
-      await fs.promises.rm(projectDir, { recursive: true, force: true });
-    }
+    expect(result.filesModified.map((file) => path.basename(file)).toSorted()).toEqual(
+      [...sourceFiles, ...shellFiles].toSorted(),
+    );
+    await Promise.all(
+      sourceFiles.map(async (file) => {
+        await expect(fs.promises.readFile(path.join(projectDir, file), "utf-8")).resolves.toBe(
+          'execSync("npx @tailor-platform/sdk seed apply --yes");\n',
+        );
+      }),
+    );
+    await Promise.all(
+      shellFiles.map(async (file) => {
+        await expect(fs.promises.readFile(path.join(projectDir, file), "utf-8")).resolves.toBe(
+          "tailor seed apply --yes\n",
+        );
+      }),
+    );
   });
 
   test("surfaces shell-variable runner paths without flagging bare exec.mjs text", async () => {
-    const projectDir = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), "seed-exec-variable-paths-"),
-    );
+    const projectDir = tempDirForTest("seed-exec-variable-paths-");
     const suspiciousFiles = ["seed.sh", "ci.yml", "README.md"];
 
-    try {
-      await Promise.all([
-        ...suspiciousFiles.map((file) =>
-          fs.promises.writeFile(
-            path.join(projectDir, file),
-            'node "${SEED_DIST}/exec.mjs" --yes\n',
-            "utf-8",
-          ),
-        ),
+    await Promise.all([
+      ...suspiciousFiles.map((file) =>
         fs.promises.writeFile(
-          path.join(projectDir, "notes.md"),
-          "The generated exec.mjs file\nnode exec.mjs\n",
+          path.join(projectDir, file),
+          'node "${SEED_DIST}/exec.mjs" --yes\n',
           "utf-8",
         ),
-      ]);
+      ),
+      fs.promises.writeFile(
+        path.join(projectDir, "notes.md"),
+        "The generated exec.mjs file\nnode exec.mjs\n",
+        "utf-8",
+      ),
+    ]);
 
-      const result = await runCodemods([runnableCodemod(CODEMOD_ID)], projectDir, false);
+    const result = await runCodemods([runnableCodemod(CODEMOD_ID)], projectDir, false);
 
-      expect(result.filesModified).toEqual([]);
-      expect(result.llmReviews).toMatchObject([
-        {
-          codemodId: "v2/seed-exec-to-cli-plugin",
-          files: suspiciousFiles.toSorted(),
-        },
-      ]);
-    } finally {
-      await fs.promises.rm(projectDir, { recursive: true, force: true });
-    }
+    expect(result.filesModified).toEqual([]);
+    expect(result.llmReviews).toMatchObject([
+      {
+        codemodId: "v2/seed-exec-to-cli-plugin",
+        files: suspiciousFiles.toSorted(),
+      },
+    ]);
   });
 });

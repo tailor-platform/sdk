@@ -1,17 +1,23 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { fetchAll, initOAuth2Client, initOperatorClient } from "#/cli/shared/client";
-import { fetchLatestToken, readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { writeHeldConfigLock } from "#/cli/shared/test-helpers/config-lock";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  type PlatformHttpRequest,
+  type PlatformHttpRoute,
+  platformHttpForTest,
+  platformOAuth2Paths,
+} from "#/cli/test-helpers/platform-http";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { updateCommand } from "./update";
-import type * as ContextModule from "#/cli/shared/context";
 
 function writeProfiles(profiles: Parameters<typeof writePlatformConfig>[0]["profiles"]) {
   writePlatformConfig({
@@ -23,54 +29,64 @@ function writeProfiles(profiles: Parameters<typeof writePlatformConfig>[0]["prof
   });
 }
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-profile-update-${Date.now()}-${Math.random()}`);
+function storedLogin(accessToken: string) {
+  return {
+    storage: "file" as const,
+    access_token: accessToken,
+    token_expires_at: "2099-12-31T00:00:00.000Z",
+  };
+}
 
-vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
-}));
+function expiredLogin(accessToken: string, refreshToken: string) {
+  return {
+    storage: "file" as const,
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    token_expires_at: new Date(Date.now() - 1000).toISOString(),
+  };
+}
 
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
+function refreshRoute(accessToken: string): Record<string, PlatformHttpRoute> {
+  return {
+    [`POST ${platformOAuth2Paths.token}`]: () =>
+      Response.json({
+        token_type: "Bearer",
+        access_token: accessToken,
+        refresh_token: "refreshed-refresh",
+        expires_in: 3600,
+      }),
+  };
+}
 
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOAuth2Client: vi.fn(),
-  initOperatorClient: vi.fn(),
-  fetchAll: vi.fn(),
-}));
+function refreshRequests(requests: PlatformHttpRequest[]) {
+  return requests
+    .filter(({ url }) => url.pathname === platformOAuth2Paths.token)
+    .map(({ url, body }) => ({
+      origin: url.origin,
+      params: Object.fromEntries(new URLSearchParams(body)),
+    }));
+}
 
-// Mock fetchLatestToken without disturbing readPlatformConfig / writePlatformConfig,
-// which the run handler also uses and which we want to round-trip on disk.
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  fetchLatestToken: vi.fn(),
-}));
+function workspacesClient(workspaceId: string) {
+  return mockOperatorClient({
+    listWorkspaces: { workspaces: [{ id: workspaceId }], nextPageToken: "" },
+  });
+}
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 
-aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
-  await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
-});
+let configDir: string;
+let deps: FakeCliDeps;
 
 aroundEach(async (runTest) => {
+  configDir = tempPlatformConfigDirForTest();
+  deps = fakeCliDeps();
   resetKeyringState();
   vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
 
   await runTest();
 
   vi.unstubAllEnvs();
-  // Clean up the on-disk config between tests so prior writes don't leak.
-  const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
-  if (fs.existsSync(configPath)) fs.rmSync(configPath);
 });
 
 describe("profile update --permission", () => {
@@ -84,7 +100,7 @@ describe("profile update --permission", () => {
 
   test("sets readonly: true on disk and skips remote validation when only --permission read is passed", async () => {
     using _logger = silenceLogger("out", "success");
-    await runCommand(updateCommand, ["rw", "--permission", "read"]);
+    await runCommand(updateCommand, ["rw", "--permission", "read"], { deps });
 
     const config = await readPlatformConfig();
     expect(config.profiles.rw?.readonly).toBe(true);
@@ -92,46 +108,42 @@ describe("profile update --permission", () => {
     // Key behavioral guarantee: no token / workspace lookup happens for a
     // pure permission toggle. Otherwise users could not lift readonly when
     // their saved token has expired or the workspace has been removed.
-    expect(vi.mocked(fetchLatestToken)).not.toHaveBeenCalled();
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
-    expect(vi.mocked(fetchAll)).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("clears readonly when --permission write is passed and skips remote validation", async () => {
     using _logger = silenceLogger("out", "success");
-    await runCommand(updateCommand, ["ro", "--permission", "write"]);
+    await runCommand(updateCommand, ["ro", "--permission", "write"], { deps });
 
     const config = await readPlatformConfig();
     // We don't store readonly: false; the field should be absent.
     expect(config.profiles.ro?.readonly).toBeUndefined();
 
-    expect(vi.mocked(fetchLatestToken)).not.toHaveBeenCalled();
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("performs remote validation when --user is also passed (permission does not bypass it)", async () => {
     using _logger = silenceLogger("out", "success");
-    vi.mocked(fetchLatestToken).mockResolvedValue({
-      accessToken: "mock-token",
-      user: "new@example.com",
+    deps.initOperatorClient.mockResolvedValue(workspacesClient(validUUID));
+
+    writePlatformConfig({
+      version: 3,
+      min_sdk_version: "2.0.0",
+      users: {
+        "old@example.com": storedLogin("old-user-token"),
+        "new@example.com": storedLogin("new-user-token"),
+      },
+      profiles: {
+        rw: { user: "old@example.com", workspace_id: validUUID },
+      },
+      current_user: null,
     });
-    vi.mocked(fetchAll).mockResolvedValue([{ id: validUUID }]);
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
 
-    writeProfiles({
-      rw: { user: "old@example.com", workspace_id: validUUID },
+    await runCommand(updateCommand, ["rw", "--user", "new@example.com", "--permission", "read"], {
+      deps,
     });
 
-    await runCommand(updateCommand, ["rw", "--user", "new@example.com", "--permission", "read"]);
-
-    expect(vi.mocked(fetchLatestToken)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(fetchLatestToken)).toHaveBeenCalledWith(
-      expect.anything(),
-      "new@example.com",
-      undefined,
-      "rw",
-    );
-    expect(vi.mocked(initOperatorClient)).toHaveBeenCalledTimes(1);
+    expect(deps.initOperatorClient).toHaveBeenCalledExactlyOnceWith("new-user-token", undefined);
 
     const config = await readPlatformConfig();
     expect(config.profiles.rw?.user).toBe("new@example.com");
@@ -141,31 +153,35 @@ describe("profile update --permission", () => {
   test("persists the resolved subject when only --workspace-id is updated for a legacy email user", async () => {
     using _logger = silenceLogger("out", "success");
     const newUUID = "abcdef12-3456-4abc-8def-abcdef123456";
-    vi.mocked(fetchLatestToken).mockResolvedValue({
-      accessToken: "mock-token",
-      user: "platform-user-sub",
+    const requests = platformHttpForTest({
+      ...refreshRoute("refreshed-access"),
+      "GET /auth/platform/userinfo": () =>
+        Response.json({ sub: "platform-user-sub", email: "legacy@example.com" }),
     });
-    vi.mocked(fetchAll).mockResolvedValue([{ id: newUUID }]);
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
+    deps.initOperatorClient.mockResolvedValue(workspacesClient(newUUID));
 
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
-      users: {},
+      users: { "legacy@example.com": expiredLogin("expired-access", "legacy-refresh") },
       profiles: {
         rw: { user: "legacy@example.com", workspace_id: validUUID },
       },
       current_user: null,
     });
 
-    await runCommand(updateCommand, ["rw", "--workspace-id", newUUID]);
+    await runCommand(updateCommand, ["rw", "--workspace-id", newUUID], { deps });
 
-    expect(vi.mocked(fetchLatestToken)).toHaveBeenCalledWith(
-      expect.anything(),
-      "legacy@example.com",
-      undefined,
-      "rw",
-    );
+    expect(refreshRequests(requests)).toEqual([
+      {
+        origin: "https://api.tailor.tech",
+        params: expect.objectContaining({
+          grant_type: "refresh_token",
+          refresh_token: "legacy-refresh",
+        }),
+      },
+    ]);
+    expect(deps.initOperatorClient).toHaveBeenCalledExactlyOnceWith("refreshed-access", undefined);
 
     const config = await readPlatformConfig();
     expect(config.profiles.rw?.user).toBe("platform-user-sub");
@@ -173,11 +189,8 @@ describe("profile update --permission", () => {
   });
 
   test("keeps the updated profile in authentication failure recovery", async () => {
-    const context = await vi.importActual<typeof ContextModule>("#/cli/shared/context");
-    vi.mocked(fetchLatestToken).mockImplementationOnce(context.fetchLatestToken);
-
     await expect(
-      runCommand(updateCommand, ["rw", "--workspace-id", validUUID]),
+      runCommand(updateCommand, ["rw", "--workspace-id", validUUID], { deps }),
     ).resolves.toMatchObject({
       success: false,
       error: {
@@ -186,40 +199,28 @@ describe("profile update --permission", () => {
         context: { profile: "rw" },
       },
     });
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("keeps the token refreshed while validating the workspace", async () => {
     using _logger = silenceLogger("out", "success");
-    const context = await vi.importActual<typeof ContextModule>("#/cli/shared/context");
-    vi.mocked(fetchLatestToken).mockImplementationOnce(context.fetchLatestToken);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const newUUID = "abcdef12-3456-4abc-8def-abcdef123456";
     const refreshedExpiresAt = Date.now() + 3600 * 1000;
-    vi.mocked(initOAuth2Client).mockReturnValue({
-      refreshToken: vi.fn().mockResolvedValue({
-        accessToken: "refreshed-access",
-        refreshToken: "refreshed-refresh",
-        expiresAt: refreshedExpiresAt,
-      }),
-    } as unknown as ReturnType<typeof initOAuth2Client>);
-    vi.mocked(fetchAll).mockResolvedValue([{ id: newUUID }]);
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
+    platformHttpForTest(refreshRoute("refreshed-access"));
+    deps.initOperatorClient.mockResolvedValue(workspacesClient(newUUID));
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
-      users: {
-        "platform-user-sub": {
-          storage: "file",
-          access_token: "expired-access",
-          refresh_token: "expired-refresh",
-          token_expires_at: new Date(Date.now() - 1000).toISOString(),
-        },
-      },
+      users: { "platform-user-sub": expiredLogin("expired-access", "expired-refresh") },
       profiles: { rw: { user: "platform-user-sub", workspace_id: validUUID } },
       current_user: null,
     });
 
-    await runCommand(updateCommand, ["rw", "--workspace-id", newUUID]);
+    await runCommand(updateCommand, ["rw", "--workspace-id", newUUID], { deps });
 
     const config = await readPlatformConfig();
     expect(config.profiles.rw?.workspace_id).toBe(newUUID);
@@ -229,30 +230,15 @@ describe("profile update --permission", () => {
   });
 
   test("fails when another process removed the profile while the token was refreshed", async () => {
-    const context = await vi.importActual<typeof ContextModule>("#/cli/shared/context");
-    vi.mocked(fetchLatestToken).mockImplementationOnce(context.fetchLatestToken);
-    vi.mocked(initOAuth2Client).mockReturnValue({
-      refreshToken: vi.fn().mockResolvedValue({
-        accessToken: "refreshed-access",
-        refreshToken: "refreshed-refresh",
-        expiresAt: Date.now() + 3600 * 1000,
-      }),
-    } as unknown as ReturnType<typeof initOAuth2Client>);
+    platformHttpForTest(refreshRoute("refreshed-access"));
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
-      users: {
-        "platform-user-sub": {
-          storage: "file",
-          access_token: "expired-access",
-          refresh_token: "expired-refresh",
-          token_expires_at: new Date(Date.now() - 1000).toISOString(),
-        },
-      },
+      users: { "platform-user-sub": expiredLogin("expired-access", "expired-refresh") },
       profiles: { rw: { user: "platform-user-sub", workspace_id: validUUID } },
       current_user: null,
     });
-    const lockPath = path.join(xdgTempDir, "tailor-platform", "config.yaml.lock");
+    const lockPath = path.join(configDir, "config.yaml.lock");
     writeHeldConfigLock(lockPath);
     setTimeout(() => {
       void (async () => {
@@ -263,11 +249,11 @@ describe("profile update --permission", () => {
       })();
     }, 100);
 
-    const result = await runCommand(updateCommand, ["rw", "--workspace-id", validUUID]);
+    const result = await runCommand(updateCommand, ["rw", "--workspace-id", validUUID], { deps });
 
     expect(result).toMatchObject({ success: false, error: { code: "PROFILE_NOT_FOUND" } });
     expect((await readPlatformConfig()).profiles.rw).toBeUndefined();
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 });
 
@@ -281,14 +267,12 @@ describe("profile update --machine-user", () => {
 
   test("sets machine_user on disk and skips remote validation", async () => {
     using _logger = silenceLogger("out", "success");
-    await runCommand(updateCommand, ["myprofile", "--machine-user", "bot"]);
+    await runCommand(updateCommand, ["myprofile", "--machine-user", "bot"], { deps });
 
     const config = await readPlatformConfig();
     expect(config.profiles.myprofile?.machine_user).toBe("bot");
 
-    expect(vi.mocked(fetchLatestToken)).not.toHaveBeenCalled();
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
-    expect(vi.mocked(fetchAll)).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("clears machine_user when empty string is passed", async () => {
@@ -304,22 +288,24 @@ describe("profile update --machine-user", () => {
 });
 
 describe("profile update --platform", () => {
+  function platformLogins() {
+    return {
+      "u@example.com": storedLogin("default-token"),
+      "https://api.dev.tailor.tech|u@example.com": storedLogin("dev-token"),
+    };
+  }
+
   aroundEach(async (runTest) => {
     resetKeyringState();
     vi.stubEnv("TAILOR_PLATFORM_PROFILE", undefined);
     vi.stubEnv("TAILOR_PLATFORM_URL", undefined);
     vi.stubEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID", undefined);
     vi.stubEnv("TAILOR_PLATFORM_CONSOLE_URL", undefined);
-    vi.mocked(fetchLatestToken).mockResolvedValue({
-      accessToken: "mock-token",
-      user: "u@example.com",
-    });
-    vi.mocked(fetchAll).mockResolvedValue([{ id: validUUID }]);
-    vi.mocked(initOperatorClient).mockResolvedValue(mockOperatorClient({ listWorkspaces: {} }));
+    deps.initOperatorClient.mockResolvedValue(workspacesClient(validUUID));
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
-      users: {},
+      users: platformLogins(),
       profiles: {
         myprofile: { user: "u@example.com", workspace_id: validUUID },
       },
@@ -329,38 +315,60 @@ describe("profile update --platform", () => {
     await runTest();
 
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("stores platform settings and validates the workspace against that platform", async () => {
+    const requests = platformHttpForTest({
+      ...refreshRoute("refreshed-dev-token"),
+      "GET /auth/platform/userinfo": () =>
+        Response.json({ sub: "platform-user-sub", email: "u@example.com" }),
+    });
+    writePlatformConfig({
+      version: 3,
+      min_sdk_version: "2.0.0",
+      users: {
+        ...platformLogins(),
+        "https://api.dev.tailor.tech|u@example.com": expiredLogin(
+          "expired-dev-token",
+          "dev-refresh",
+        ),
+      },
+      profiles: {
+        myprofile: { user: "u@example.com", workspace_id: validUUID },
+      },
+      current_user: null,
+    });
     using stdout = captureStdout();
     using _stderr = captureStderr();
     using _json = jsonMode();
 
-    await runCommand(updateCommand, [
-      "myprofile",
-      "--platform-url",
-      "https://api.dev.tailor.tech",
-      "--oauth2-client-id",
-      "dev-client",
-      "--console-url",
-      "https://console.dev.tailor.tech",
-    ]);
+    await runCommand(
+      updateCommand,
+      [
+        "myprofile",
+        "--platform-url",
+        "https://api.dev.tailor.tech",
+        "--oauth2-client-id",
+        "dev-client",
+        "--console-url",
+        "https://console.dev.tailor.tech",
+      ],
+      { deps },
+    );
 
     const expectedPlatformConfig = {
       platformUrl: "https://api.dev.tailor.tech",
       oauth2ClientId: "dev-client",
       consoleUrl: "https://console.dev.tailor.tech",
     };
-    expect(vi.mocked(fetchLatestToken)).toHaveBeenCalledWith(
-      expect.anything(),
-      "u@example.com",
-      expectedPlatformConfig,
-      "myprofile",
-    );
-    expect(vi.mocked(initOperatorClient)).toHaveBeenCalledWith(
-      "mock-token",
+    expect(refreshRequests(requests)).toEqual([
+      {
+        origin: "https://api.dev.tailor.tech",
+        params: expect.objectContaining({ refresh_token: "dev-refresh", client_id: "dev-client" }),
+      },
+    ]);
+    expect(deps.initOperatorClient).toHaveBeenCalledWith(
+      "refreshed-dev-token",
       expectedPlatformConfig,
     );
 
@@ -381,7 +389,7 @@ describe("profile update --platform", () => {
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
-      users: {},
+      users: platformLogins(),
       profiles: {
         myprofile: {
           user: "u@example.com",
@@ -395,15 +403,11 @@ describe("profile update --platform", () => {
     });
     using _logger = silenceLogger("out", "success");
 
-    await runCommand(updateCommand, [
-      "myprofile",
-      "--platform-url",
-      "",
-      "--oauth2-client-id",
-      "",
-      "--console-url",
-      "",
-    ]);
+    await runCommand(
+      updateCommand,
+      ["myprofile", "--platform-url", "", "--oauth2-client-id", "", "--console-url", ""],
+      { deps },
+    );
 
     const config = await readPlatformConfig();
     expect(config.profiles.myprofile?.platform_url).toBeUndefined();
@@ -415,7 +419,7 @@ describe("profile update --platform", () => {
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
-      users: {},
+      users: platformLogins(),
       profiles: {
         myprofile: {
           user: "u@example.com",
@@ -429,30 +433,21 @@ describe("profile update --platform", () => {
     });
     using _logger = silenceLogger("out", "success");
 
-    await runCommand(updateCommand, ["myprofile", "--platform-url", ""]);
+    await runCommand(updateCommand, ["myprofile", "--platform-url", ""], { deps });
 
-    expect(vi.mocked(fetchLatestToken)).toHaveBeenCalledWith(
-      expect.anything(),
-      "u@example.com",
-      {
-        platformUrl: "https://api.dev.tailor.tech",
-        oauth2ClientId: "dev-client",
-        consoleUrl: "https://console.dev.tailor.tech",
-      },
-      "myprofile",
-    );
-    expect(vi.mocked(initOperatorClient)).toHaveBeenCalledWith("mock-token", {
+    expect(deps.initOperatorClient).toHaveBeenCalledWith("dev-token", {
       oauth2ClientId: "dev-client",
       consoleUrl: "https://console.dev.tailor.tech",
     });
   });
 
   test("rejects invalid platform URLs before writing config", async () => {
-    const result = await runCommand(updateCommand, ["myprofile", "--platform-url", "not-a-url"]);
+    const result = await runCommand(updateCommand, ["myprofile", "--platform-url", "not-a-url"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
-    expect(vi.mocked(fetchLatestToken)).not.toHaveBeenCalled();
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
 
     const config = await readPlatformConfig();
     expect(config.profiles.myprofile?.platform_url).toBeUndefined();
@@ -469,14 +464,12 @@ describe("profile update --machine-user-override", () => {
 
   test("persists machine_user_override: deny and skips remote validation", async () => {
     using _logger = silenceLogger("out", "success");
-    await runCommand(updateCommand, ["myprofile", "--machine-user-override", "deny"]);
+    await runCommand(updateCommand, ["myprofile", "--machine-user-override", "deny"], { deps });
 
     const config = await readPlatformConfig();
     expect(config.profiles.myprofile?.machine_user_override).toBe("deny");
 
-    expect(vi.mocked(fetchLatestToken)).not.toHaveBeenCalled();
-    expect(vi.mocked(initOperatorClient)).not.toHaveBeenCalled();
-    expect(vi.mocked(fetchAll)).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 
   test("removes machine_user_override when allow is passed", async () => {

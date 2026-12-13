@@ -1,4 +1,4 @@
-import { CLIError, isCLIError, toError } from "../shared/errors";
+import { CLIError, isCLIError, toError } from "#/cli/errors/errors";
 import type { QueryEngine } from "./types";
 
 function toErrorMessage(error: unknown): string {
@@ -22,6 +22,18 @@ export function sqlParseError(cause: unknown): CLIError {
     suggestion:
       'If your table name is a reserved keyword (e.g. User), wrap it in double quotes: SELECT * FROM "User"',
     cause,
+  });
+}
+
+/**
+ * Build the error for a query that needs an interactive terminal (the REPL or the editor) but runs without one.
+ * @returns CLIError pointing at -q/--query and -f/--file
+ */
+export function queryInputRequiredError(): CLIError {
+  return CLIError({
+    code: "QUERY_INPUT_REQUIRED",
+    message: "Non-interactive terminals are not supported.",
+    suggestion: "Pass -q/--query or -f/--file to run a query.",
   });
 }
 

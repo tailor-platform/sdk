@@ -6,8 +6,8 @@
     "deploy": "tailor deploy",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "lint": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --type-aware .",
-    "lint:fix": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --type-aware --fix .",
+    "lint": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --report-unused-disable-directives-severity=error --type-aware .",
+    "lint:fix": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --report-unused-disable-directives-severity=error --type-aware --fix .",
     "typecheck": "tsrs --runExternalCode --noEmit"
   },
   "devDependencies": {
@@ -15,8 +15,8 @@
     "@tailor-platform/sdk": "workspace:^",
     "@types/node": "26.6.11",
     "cross-env": "10.1.0",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "7.1.0-beta"
   }

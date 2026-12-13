@@ -1,16 +1,14 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { loadAuthStatus, writePlatformConfig } from "#/cli/shared/context";
-import { isCLIError } from "#/cli/shared/errors";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { isCLIError } from "#/cli/errors/errors";
+import { loadAuthStatus, writePlatformConfig } from "#/cli/platform/context";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { statusCommand } from "./status";
-import type * as TokenStoreModule from "#/cli/shared/token-store";
+import type * as TokenStoreModule from "#/cli/platform/token-store";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-auth-status-${Date.now()}-${Math.random()}`);
-
-vi.mock("xdg-basedir", () => ({ xdgConfig: xdgTempDir }));
-vi.mock("#/cli/shared/token-store", async (importOriginal) => {
+vi.mock("#/cli/platform/token-store", async (importOriginal) => {
   const actual = await importOriginal<typeof TokenStoreModule>();
   return { ...actual, isKeyringAvailable: vi.fn().mockResolvedValue(false) };
 });
@@ -51,17 +49,15 @@ function writeConfig(options?: WriteConfigOptions) {
   });
 }
 
+let configDir: string;
+
 beforeEach(() => {
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
+  configDir = tempPlatformConfigDirForTest();
   vi.unstubAllEnvs();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-afterAll(() => {
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
 });
 
 describe("auth status", () => {
@@ -96,7 +92,7 @@ describe("auth status", () => {
   });
 
   test("resolves an environment token when the config cannot be read", async () => {
-    fs.mkdirSync(`${xdgTempDir}/tailor-platform/config.yaml`, { recursive: true });
+    fs.mkdirSync(`${configDir}/config.yaml`, { recursive: true });
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", "environment-secret");
 
     await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({
@@ -105,6 +101,26 @@ describe("auth status", () => {
       tokenStatus: "environment",
     });
   });
+
+  test.each([["environment-secret"], [undefined]])(
+    "reads TAILOR_PLATFORM_WORKSPACE_ID and TAILOR_PLATFORM_PROFILE, counting an empty value as unset (TAILOR_PLATFORM_TOKEN=%s)",
+    async (token) => {
+      writeConfig();
+      if (token) vi.stubEnv("TAILOR_PLATFORM_TOKEN", token);
+      vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "");
+      vi.stubEnv("TAILOR_PLATFORM_PROFILE", "");
+
+      await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({
+        workspaceId,
+      });
+      await expect(loadAuthStatus()).resolves.toMatchObject({ profile: null, workspaceId: null });
+
+      vi.stubEnv("TAILOR_PLATFORM_WORKSPACE_ID", "00000000-0000-4000-8000-000000000001");
+      await expect(loadAuthStatus({ profile: "staging" })).resolves.toMatchObject({
+        workspaceId: "00000000-0000-4000-8000-000000000001",
+      });
+    },
+  );
 
   test("ignores TAILOR_TOKEN", async () => {
     writeConfig();

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 
@@ -31,21 +31,21 @@ function parseErrorEnvelope(stderr: string): unknown {
 }
 
 function throwingConfig(thrown = 'new Error("config is broken")') {
-  const dir = mkdtempSync(path.join(tmpdir(), "seed-throwing-config-"));
-  const configPath = path.join(dir, "tailor.config.ts");
+  const tmp = tempDir("seed-throwing-config-");
+  const configPath = path.join(tmp.dir, "tailor.config.ts");
   writeFileSync(configPath, `throw ${thrown};\n`);
-  return { configPath, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) };
+  return { configPath, [Symbol.dispose]: () => tmp[Symbol.dispose]() };
 }
 
 function typeOnlyImportConfig() {
-  const dir = mkdtempSync(path.join(tmpdir(), "seed-type-only-import-"));
-  const configPath = path.join(dir, "tailor.config.ts");
-  writeFileSync(path.join(dir, "types.ts"), "export type Name = string;\n");
+  const tmp = tempDir("seed-type-only-import-");
+  const configPath = path.join(tmp.dir, "tailor.config.ts");
+  writeFileSync(path.join(tmp.dir, "types.ts"), "export type Name = string;\n");
   writeFileSync(
     configPath,
     'import { Name } from "./types.ts";\nexport default { name: "app" as Name };\n',
   );
-  return { configPath, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) };
+  return { configPath, [Symbol.dispose]: () => tmp[Symbol.dispose]() };
 }
 
 describe("seed CLI JSON errors", () => {

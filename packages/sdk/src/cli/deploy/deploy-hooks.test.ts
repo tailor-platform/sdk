@@ -1,0 +1,1105 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { beforeEach, expect, test, vi } from "vitest";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
+import { defineStaticWebSite } from "#/configure/services/staticwebsite/index";
+import {
+  applicationLabelRejection,
+  labelCountRejection,
+} from "./test-helpers/label-count-rejection";
+import { emptyPlanResults } from "./test-helpers/plan-results";
+import type { Plugin } from "#/plugin/types";
+import type { applyRemainingResources, PlanResults } from "./apply-phases";
+import type { BuiltDeploymentTarget } from "./deployment-target";
+const mocks = vi.hoisted(() => ({
+  target: undefined as unknown as BuiltDeploymentTarget,
+  results: undefined as unknown as PlanResults,
+  apply: vi.fn<typeof applyRemainingResources>(),
+  prerequisite: vi.fn(),
+  fetchMissingDependentApps: vi.fn(),
+  planTailorDB: vi.fn(),
+  dropCrossDeploymentManagedDeletes: vi.fn(),
+  scheduleRenamedAppDeletes: vi.fn(),
+  assertResourcesNotInUse: vi.fn(),
+}));
+vi.mock(import("./deployment-target"), async (original) => ({
+  ...(await original()),
+  loadDeployConfigs: async () => [
+    mocks.target.source.kind === "workspace"
+      ? {
+          kind: "workspace",
+          workspace: mocks.target.source.workspace,
+          plugins: [...mocks.target.plugins],
+        }
+      : {
+          kind: "config",
+          config: mocks.target.config as never,
+          plugins: [...mocks.target.plugins],
+        },
+  ],
+  buildDeploymentTargets: async () => [mocks.target],
+}));
+vi.mock("#/cli/process/package-json", () => ({
+  readPackageJson: async () => ({ version: "1.2.3" }),
+}));
+const client = mockOperatorClient({
+  getApplication: {},
+  getStaticWebsite: {},
+  getAIGateway: {},
+  listAuthOAuth2Clients: {},
+  getMetadata: {},
+  setMetadata: {},
+});
+vi.mock("./workspace", () => ({
+  resolveDeployWorkspace: async () => ({ workspaceId: "ws", client }),
+}));
+vi.mock("./metadata-lookup", () => ({
+  createMetadataLookupClient: async () =>
+    mockOperatorClient({ getMetadata: { metadata: { labels: {} } } }),
+}));
+vi.mock(import("./dependency-records"), async (original) => ({
+  ...(await original()),
+  fetchMissingDependentApps: mocks.fetchMissingDependentApps,
+}));
+vi.mock(import("./apply-phases"), async (original) => ({
+  ...(await original()),
+  preflightAllTailorDB: async () => {},
+  applyPrerequisiteResources: mocks.prerequisite,
+  applyRemainingResources: mocks.apply,
+}));
+vi.mock(import("./managed-resources"), async (original) => {
+  const actual = await original();
+  mocks.dropCrossDeploymentManagedDeletes.mockImplementation(
+    actual.dropCrossDeploymentManagedDeletes,
+  );
+  mocks.scheduleRenamedAppDeletes.mockImplementation(actual.scheduleRenamedAppDeletes);
+  return {
+    ...actual,
+    dropCrossDeploymentManagedDeletes: mocks.dropCrossDeploymentManagedDeletes,
+    scheduleRenamedAppDeletes: mocks.scheduleRenamedAppDeletes,
+  };
+});
+vi.mock(import("./resources-in-use"), async (original) => ({
+  ...(await original()),
+  assertResourcesNotInUse: mocks.assertResourcesNotInUse,
+}));
+vi.mock(import("./function-registry"), async (original) => ({
+  ...(await original()),
+  planFunctionRegistry: async () => mocks.results.functionRegistry,
+}));
+vi.mock(import("./tailordb"), async (original) => ({
+  ...(await original()),
+  planTailorDB: mocks.planTailorDB,
+}));
+vi.mock(import("./staticwebsite"), async (original) => ({
+  ...(await original()),
+  planStaticWebsite: async () => mocks.results.staticWebsite,
+}));
+vi.mock(import("./aigateway"), async (original) => ({
+  ...(await original()),
+  planAIGateway: async () => mocks.results.aiGateway,
+}));
+vi.mock(import("./tailordb-replication"), async (original) => ({
+  ...(await original()),
+  planTailorDBReplication: async () => mocks.results.tailorDBReplication,
+}));
+vi.mock(import("./idp"), async (original) => ({
+  ...(await original()),
+  planIdP: async () => mocks.results.idp,
+}));
+vi.mock(import("./auth"), async (original) => ({
+  ...(await original()),
+  planAuth: async () => mocks.results.auth,
+}));
+vi.mock(import("./resolver"), async (original) => ({
+  ...(await original()),
+  planPipeline: async () => mocks.results.pipeline,
+}));
+vi.mock(import("./application"), async (original) => ({
+  ...(await original()),
+  planApplication: async () => mocks.results.app,
+}));
+vi.mock(import("./executor"), async (original) => ({
+  ...(await original()),
+  planExecutor: async () => mocks.results.executor,
+}));
+vi.mock(import("./workflow"), async (original) => ({
+  ...(await original()),
+  planWorkflow: async () => mocks.results.workflow,
+}));
+vi.mock(import("./workflow-execution-policy"), async (original) => ({
+  ...(await original()),
+  planWorkflowJobFunctionExecutionPolicy: async () => mocks.results.workflowExecutionPolicy,
+}));
+vi.mock(import("./secret-manager"), async (original) => ({
+  ...(await original()),
+  planSecretManager: async () => mocks.results.secretManager,
+}));
+import {
+  deploy,
+  deployFromCLI,
+  deployMigrationTestBaseline,
+  deployMigrationTestTarget,
+} from "./deploy";
+beforeEach(() => {
+  const application = {
+    name: "app",
+    id: undefined,
+    config: {},
+    subgraphs: [],
+    tailorDBServices: [],
+    externalTailorDBNamespaces: [],
+    resolverServices: [],
+    idpServices: [],
+    authServices: [],
+    staticWebsiteServices: [{ name: "web" }],
+    aiGatewayServices: [],
+    dbReplicationDestinations: [],
+    dbReplications: [],
+    secrets: [],
+    env: {},
+  };
+  mocks.target = {
+    source: {
+      kind: "config",
+      config: { path: "/repo/tailor.config.ts", name: "app" },
+      application: { ...application, name: "app" },
+    },
+    config: { path: "/repo/tailor.config.ts", name: "app" },
+    application,
+    envOverrides: { resolver: {}, auth: {} },
+    owner: { kind: "application", name: "app", id: undefined },
+    applications: [{ name: "app", subgraphs: [], authNamespace: undefined, settings: {} }],
+    plugins: [],
+    bundledScripts: {
+      resolvers: new Map(),
+      executors: new Map(),
+      workflowJobs: new Map(),
+      authHooks: new Map(),
+    },
+  } as unknown as BuiltDeploymentTarget;
+  mocks.results = emptyPlanResults();
+  mocks.planTailorDB.mockImplementation(async () => mocks.results.tailorDB);
+  mocks.apply.mockResolvedValue({ maintenance: [], labelRejections: [], droppedOnAppLabels: [] });
+  mocks.prerequisite.mockResolvedValue({ droppedOnAppLabels: [] });
+  mocks.fetchMissingDependentApps.mockResolvedValue([]);
+  client.getApplication
+    .mockReset()
+    .mockResolvedValue({ application: { url: "https://app", domain: "app" } });
+  client.getStaticWebsite.mockResolvedValue({ staticwebsite: { url: "https://web" } });
+  client.getAIGateway.mockResolvedValue({ aigateway: { name: "ai", url: "https://ai" } });
+  client.listAuthOAuth2Clients.mockResolvedValue({
+    oauth2Clients: [{ name: "web", clientId: "public-id" }],
+    nextPageToken: "",
+  });
+  client.getMetadata.mockReset().mockResolvedValue({ metadata: { labels: {} } });
+  client.setMetadata.mockReset().mockResolvedValue({});
+});
+function register(hook: NonNullable<Plugin["onDeployed"]>) {
+  mocks.target.plugins = [{ id: "hook", description: "deploy test", onDeployed: hook }];
+}
+const outputModes = [
+  { mode: "JSON", json: true },
+  { mode: "human", json: false },
+];
+test("runs a hook once after remaining resources are applied even when the plan is empty", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const hook = vi.fn(() => {
+    expect(mocks.apply).toHaveBeenCalledOnce();
+  });
+  register(hook);
+  await deploy({ yes: true, noValidate: true });
+  expect(hook).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      application: expect.objectContaining({
+        url: "https://app",
+        staticWebsites: { web: expect.objectContaining({ name: "web", url: "https://web" }) },
+      }),
+    }),
+  );
+});
+test("lets a hook see the profile the deploy ran with", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const hook = vi.fn();
+  register(hook);
+  await deploy({ yes: true, noValidate: true, profile: "ci" });
+  expect(hook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ profile: "ci" }));
+});
+test("checks resources in use after the plan drops claimed deletes and schedules renamed applications' deletes", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  await deploy({ dryRun: true, noValidate: true });
+  expect(mocks.assertResourcesNotInUse).toHaveBeenCalledExactlyOnceWith({
+    deployments: expect.any(Array),
+    command: "deploy",
+    client: expect.objectContaining({ getApplication: client.getApplication }),
+    workspaceId: "ws",
+  });
+  const [checked] = mocks.assertResourcesNotInUse.mock.invocationCallOrder;
+  const [dropped] = mocks.dropCrossDeploymentManagedDeletes.mock.invocationCallOrder;
+  const [scheduledBefore] = mocks.scheduleRenamedAppDeletes.mock.invocationCallOrder;
+  expect(dropped).toBeLessThan(checked!);
+  expect(scheduledBefore).toBeLessThan(checked!);
+});
+test("lists the pending hook during dry-run without executing it or reporting an apply", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const hook = vi.fn();
+  register(hook);
+  await expect(deploy({ dryRun: true, noValidate: true })).resolves.toMatchObject({
+    status: "dryRun",
+    pendingDeployedHooks: [{ application: "app", pluginId: "hook" }],
+  });
+  expect(hook).not.toHaveBeenCalled();
+  expect(client.getApplication).not.toHaveBeenCalled();
+  expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/hook.*app/));
+  expect(logger.success).not.toHaveBeenCalled();
+});
+test("includes pending hooks in the JSON dry-run result", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  register(vi.fn());
+  await deploy({ dryRun: true, noValidate: true });
+  expect(logger.out).toHaveBeenCalledWith(
+    expect.objectContaining({ pendingDeployedHooks: [{ application: "app", pluginId: "hook" }] }),
+  );
+  expect(client.getApplication).not.toHaveBeenCalled();
+});
+test("omits pendingDeployedHooks from the JSON dry-run result without deploy hooks", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  await deploy({ dryRun: true, noValidate: true });
+  expect(logger.out).toHaveBeenCalledWith(
+    expect.not.objectContaining({ pendingDeployedHooks: expect.anything() }),
+  );
+});
+test("returns the bundles of a build-only run without executing hooks or printing", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  const hook = vi.fn();
+  register(hook);
+  await expect(deploy({ buildOnly: true })).resolves.toEqual({
+    status: "buildOnly",
+    bundledScripts: {
+      resolvers: new Map(),
+      executors: new Map(),
+      workflowJobs: new Map(),
+      authHooks: new Map(),
+    },
+    httpAdapterScripts: new Map(),
+  });
+  expect(hook).not.toHaveBeenCalled();
+  expect(client.getApplication).not.toHaveBeenCalled();
+  expect(logger.out).not.toHaveBeenCalled();
+});
+test.each(
+  outputModes.flatMap(({ mode, json }) => [
+    {
+      mode,
+      json,
+      entry: "baseline",
+      run: () =>
+        deployMigrationTestBaseline(
+          fakeCliDeps(),
+          { yes: true, noValidate: true },
+          new Map(),
+          new Map(),
+        ),
+    },
+    {
+      mode,
+      json,
+      entry: "target",
+      run: () =>
+        deployMigrationTestTarget(fakeCliDeps(), { yes: true, noValidate: true }, new Map()),
+    },
+  ]),
+)(
+  "returns the result of a migration $entry deploy in $mode mode without running hooks, loading the deployed applications, or printing it",
+  async ({ json, run }) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    using _json = jsonMode(json);
+    const hook = vi.fn();
+    register(hook);
+    await expect(run()).resolves.toEqual({
+      summary: expect.any(Object),
+      status: "applied",
+      workspaceId: "ws",
+      changes: [],
+    });
+    expect(hook).not.toHaveBeenCalled();
+    expect(client.getApplication).not.toHaveBeenCalled();
+    expect(logger.out).not.toHaveBeenCalled();
+    expect(logger.success).not.toHaveBeenCalled();
+  },
+);
+test("plans a migration target deploy to run the scripts as the given machine user", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  await deployMigrationTestTarget(
+    fakeCliDeps(),
+    { yes: true, noValidate: true },
+    new Map(),
+    "admin",
+  );
+  expect(mocks.planTailorDB).toHaveBeenCalledWith(
+    expect.objectContaining({ migrationMachineUserOverride: "admin" }),
+  );
+});
+test("adds hook outputs to the JSON deployment result", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  register(() => ({ outputs: { value: 42 } }));
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
+    status: "applied",
+    applications: [expect.objectContaining({ url: "https://app" })],
+    deployedHooks: [{ application: "app", pluginId: "hook", outputs: { value: 42 } }],
+  });
+});
+const MISSING_ORDER_APP = {
+  resource: 'TailorDB table "Order"',
+  resourceType: "tailordb.type",
+  namespace: "db",
+  name: "Order",
+  scope: "resource",
+  appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
+  reason: "publish-events",
+} as const;
+
+const deployedApplication = {
+  name: "app",
+  configPath: "/repo/tailor.config.ts",
+  url: "https://app",
+  domain: "app",
+  aiGateways: [],
+  staticWebsites: { web: { name: "web", url: "https://web" } },
+};
+const hookWithoutOutputs: Plugin = { id: "hook", description: "deploy test", onDeployed: () => {} };
+const pluginWithoutHook: Plugin = { id: "plain", description: "deploy test" };
+test.each([
+  {
+    mode: "JSON",
+    json: true,
+    plugins: "no plugin",
+    registered: [],
+    applications: [deployedApplication],
+    lookups: 1,
+  },
+  {
+    mode: "JSON",
+    json: true,
+    plugins: "a hook returning no outputs",
+    registered: [hookWithoutOutputs],
+    applications: [deployedApplication],
+    lookups: 1,
+  },
+  { mode: "human", json: false, plugins: "no plugin", registered: [], lookups: 0 },
+  {
+    mode: "human",
+    json: false,
+    plugins: "a plugin without a hook",
+    registered: [pluginWithoutHook],
+    lookups: 0,
+  },
+  {
+    mode: "human",
+    json: false,
+    plugins: "a hook returning no outputs",
+    registered: [hookWithoutOutputs],
+    lookups: 1,
+  },
+])(
+  "returns the applied result in $mode mode with $plugins, loading the deployed applications $lookups time(s), without printing it",
+  async ({ json, registered, applications, lookups }) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    using _json = jsonMode(json);
+    mocks.target.plugins = registered;
+    await expect(
+      deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+    ).resolves.toEqual({
+      summary: expect.any(Object),
+      status: "applied",
+      workspaceId: "ws",
+      changes: [],
+      applications,
+    });
+    expect(client.getApplication.mock.calls).toEqual(
+      Array.from({ length: lookups }, () => [{ workspaceId: "ws", applicationName: "app" }]),
+    );
+    expect(client.getStaticWebsite.mock.calls).toEqual(
+      Array.from({ length: lookups }, () => [{ workspaceId: "ws", name: "web" }]),
+    );
+    expect(logger.out).not.toHaveBeenCalled();
+    expect(logger.success).not.toHaveBeenCalled();
+  },
+);
+test("deploy() returns the applied changes and the deployed applications in human mode without a hook", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  mocks.results.staticWebsite.changeSet.creates.push({ name: "web" } as never);
+  await expect(deploy({ yes: true, noValidate: true })).resolves.toEqual({
+    summary: expect.objectContaining({ create: 1 }),
+    status: "applied",
+    workspaceId: "ws",
+    changes: [expect.objectContaining({ action: "create", name: "web" })],
+    applications: [deployedApplication],
+  });
+  expect(logger.success).toHaveBeenCalledExactlyOnceWith("Successfully applied changes.");
+  expect(logger.out).not.toHaveBeenCalled();
+});
+
+function referenceWebsiteUrlFromEnv(onPrerequisite?: () => void) {
+  mocks.target.config = {
+    ...mocks.target.config,
+    staticWebsites: [defineStaticWebSite("web", {})],
+  };
+  mocks.target.application = { ...mocks.target.application, env: { website: "web:url" } };
+  mocks.prerequisite.mockImplementationOnce(async () => {
+    mocks.target = {
+      ...mocks.target,
+      application: { ...mocks.target.application, env: { website: "https://web" } },
+    };
+    onPrerequisite?.();
+    return { droppedOnAppLabels: [] };
+  });
+}
+
+test("runs the original plugin once after the URL rebuild has been applied", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  referenceWebsiteUrlFromEnv();
+  const hook = vi.fn(() => {
+    expect(mocks.apply).toHaveBeenCalledOnce();
+  });
+  register(hook);
+  await deploy({ yes: true, noValidate: true });
+  expect(hook).toHaveBeenCalledOnce();
+});
+
+test("applies a renamed application's cleanup delete from the plan the URL rebuild makes", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+  mocks.results.tailorDB.conflicts.push({
+    resourceType: "tailordb.service",
+    resourceLabel: "TailorDB namespace",
+    resourceName: "db",
+    currentOwner: "old-app",
+  });
+  referenceWebsiteUrlFromEnv(() => {
+    mocks.results = { ...mocks.results, app: emptyPlanResults().app };
+  });
+
+  await deploy({ yes: true, noValidate: true });
+
+  const [, applied] = mocks.apply.mock.calls[0]!;
+  expect(applied[0]!.app.deletes.map((del) => del.name)).toEqual(["old-app"]);
+});
+
+function planPrintedAt(): number | undefined {
+  const { calls, invocationCallOrder } = vi.mocked(logger.log).mock;
+  const index = calls.findIndex(([message]) => String(message).includes("Plan: "));
+  return index === -1 ? undefined : invocationCallOrder[index];
+}
+
+test("prints the plan before asking to confirm a table deletion that is then declined", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+  using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+  mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
+
+  await expect(deploy({ noValidate: true })).rejects.toMatchObject({ code: "DEPLOY_CANCELLED" });
+
+  expect(planPrintedAt()).toBeLessThan(confirm.mock.invocationCallOrder[0]!);
+  expect(mocks.prerequisite).not.toHaveBeenCalled();
+});
+
+test("confirms a deletion against the printed plan before applying what the URL rebuild waits for", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+  using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(true);
+  referenceWebsiteUrlFromEnv();
+  mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
+
+  await deploy({ noValidate: true });
+
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(planPrintedAt()).toBeLessThan(confirm.mock.invocationCallOrder[0]!);
+  expect(confirm.mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.prerequisite.mock.invocationCallOrder[0]!,
+  );
+});
+
+test("asks again only about what the URL rebuild's plan adds, and reports the warnings of both plans", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+  using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(true);
+  mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
+  mocks.fetchMissingDependentApps.mockResolvedValue([MISSING_ORDER_APP]);
+  referenceWebsiteUrlFromEnv(() => {
+    mocks.results = {
+      ...mocks.results,
+      functionRegistry: {
+        ...mocks.results.functionRegistry,
+        unmanaged: [
+          {
+            resourceType: "function_registry",
+            resourceLabel: "Function",
+            resourceName: "legacy",
+          },
+        ],
+      },
+    };
+  });
+
+  const result = await deploy({ noValidate: true });
+
+  expect(confirm.mock.calls.map(([options]) => options.message)).toEqual([
+    "Continue without them?",
+    "Are you sure you want to delete these resources?",
+    'Allow tailor to manage these resources for "app"?',
+  ]);
+  expect(result).toMatchObject({
+    status: "applied",
+    warnings: [
+      { type: "unmanaged", resourceType: "function_registry", name: "legacy" },
+      { type: "missingDependentApp", resourceType: "tailordb.type", name: "Order" },
+    ],
+  });
+  expect(confirm.mock.invocationCallOrder[2]).toBeGreaterThan(
+    mocks.prerequisite.mock.invocationCallOrder[0]!,
+  );
+  expect(mocks.apply).toHaveBeenCalledOnce();
+});
+
+test("does not execute hooks after resource application fails", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const hook = vi.fn();
+  register(hook);
+  mocks.apply.mockRejectedValueOnce(new Error("apply failed"));
+  await expect(deploy({ yes: true, noValidate: true })).rejects.toThrow("apply failed");
+  expect(hook).not.toHaveBeenCalled();
+});
+
+function rejectApplicationLabels() {
+  mocks.apply.mockResolvedValueOnce({
+    maintenance: [],
+    labelRejections: [applicationLabelRejection("app")],
+    droppedOnAppLabels: [],
+  });
+}
+
+test("runs hooks before failing on application labels the platform rejected", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  const hook = vi.fn();
+  register(hook);
+  rejectApplicationLabels();
+  await expect(deploy({ yes: true, noValidate: true })).rejects.toMatchObject({
+    code: "DEPLOY_LABEL_LIMIT_EXCEEDED",
+  });
+  expect(hook).toHaveBeenCalledOnce();
+  expect(logger.success).not.toHaveBeenCalled();
+  expect(workspaceLabelWrites()).toEqual([{ "sdk-version": "v1-2-3" }]);
+});
+
+test("fails a JSON deploy on rejected application labels without loading the result", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  rejectApplicationLabels();
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).rejects.toMatchObject({
+    code: "DEPLOY_LABEL_LIMIT_EXCEEDED",
+  });
+  expect(client.getApplication).not.toHaveBeenCalled();
+});
+
+test("fails a migration target deploy on rejected application labels", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  rejectApplicationLabels();
+  await expect(
+    deployMigrationTestTarget(fakeCliDeps(), { yes: true, noValidate: true }, new Map()),
+  ).rejects.toMatchObject({ code: "DEPLOY_LABEL_LIMIT_EXCEEDED" });
+});
+
+test("reports a failing hook over application labels the platform rejected", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  register(() => {
+    throw new Error("publish failed");
+  });
+  rejectApplicationLabels();
+  await expect(deploy({ yes: true, noValidate: true })).rejects.toMatchObject({
+    code: "DEPLOYED_HOOK_FAILED",
+  });
+});
+
+test("includes how long TailorDB migrations kept tables in maintenance mode in JSON", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  const maintenance = {
+    application: "app",
+    namespaces: ["tailordb"],
+    maintenanceMs: 1_010_000,
+    phases: {
+      restrict: 0,
+      preMigration: 0,
+      jobSetup: 0,
+      waitingToStart: 902_000,
+      running: 101_000,
+      waitingOrRunning: 0,
+      jobCleanup: 0,
+      postMigration: 0,
+      remainingDeploy: 7_000,
+      restore: 0,
+    },
+    migrations: [],
+  };
+  mocks.apply.mockResolvedValueOnce({
+    maintenance: [maintenance],
+    labelRejections: [],
+    droppedOnAppLabels: [],
+  });
+
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
+    status: "applied",
+    tailordbMaintenance: [maintenance],
+  });
+});
+
+test("includes a static website in JSON when the config has no application", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  client.getApplication.mockRejectedValueOnce(
+    new ConnectError("application not found", Code.NotFound),
+  );
+
+  await expect(deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {})).resolves.toEqual({
+    summary: expect.any(Object),
+    status: "applied",
+    workspaceId: "ws",
+    changes: [],
+    applications: [
+      {
+        name: "app",
+        configPath: "/repo/tailor.config.ts",
+        aiGateways: [],
+        staticWebsites: { web: { name: "web", url: "https://web" } },
+      },
+    ],
+  });
+});
+
+test("includes AI Gateway URLs and public OAuth clients in JSON", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  mocks.target.application = {
+    ...mocks.target.application,
+    aiGatewayServices: [{ name: "ai" }],
+    authServices: [
+      {
+        config: { name: "auth" },
+        connections: {},
+      } as BuiltDeploymentTarget["application"]["authServices"][number],
+    ],
+  };
+  mocks.target.applications = [{ name: "app", subgraphs: [], authNamespace: "auth", settings: {} }];
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
+    applications: [
+      expect.objectContaining({
+        aiGateways: [{ name: "ai", url: "https://ai" }],
+        auth: { namespace: "auth", oauth2Clients: [{ name: "web", clientId: "public-id" }] },
+      }),
+    ],
+  });
+});
+
+test.each([
+  {
+    entry: "tailor deploy --json",
+    json: true,
+    run: () => deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  },
+  {
+    entry: "deploy() in human mode",
+    json: false,
+    run: () => deploy({ yes: true, noValidate: true }),
+  },
+])(
+  "reports that resources were applied when loading the result of $entry fails",
+  async ({ json, run }) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    using _json = jsonMode(json);
+    client.getApplication.mockRejectedValueOnce(new Error("application lookup failed"));
+    await expect(run()).rejects.toMatchObject({
+      code: "DEPLOY_RESULT_LOAD_FAILED",
+      details: "application lookup failed",
+      message: expect.stringContaining("resources were applied successfully"),
+      suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
+      context: { workspaceId: "ws" },
+    });
+    expect(mocks.apply).toHaveBeenCalledOnce();
+  },
+);
+
+test.each(outputModes)(
+  "names every hook not run when loading their context fails in $mode mode",
+  async ({ json }) => {
+    using _logger = silenceLogger("info", "warn", "success", "out", "log");
+    using _json = jsonMode(json);
+    const hook = vi.fn();
+    mocks.target.plugins = ["a", "b"].map((id) => ({
+      id,
+      description: "deploy test",
+      onDeployed: hook,
+    }));
+    client.getApplication.mockRejectedValueOnce(new Error("application lookup failed"));
+    await expect(deploy({ yes: true, noValidate: true })).rejects.toMatchObject({
+      code: "DEPLOYED_HOOK_FAILED",
+      message: expect.stringMatching(
+        /loading the deployed information.*application lookup failed$/s,
+      ),
+      details: "Hooks not run: a (app: app), b (app: app)",
+      suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
+    });
+    expect(hook).not.toHaveBeenCalled();
+  },
+);
+
+function stdoutLines(output: string) {
+  return (output.endsWith("\n") ? output.slice(0, -1) : output).split("\n");
+}
+function expectOneJsonObject(output: string) {
+  const lines = stdoutLines(output);
+  expect(lines).toHaveLength(1);
+  const value: unknown = JSON.parse(lines[0] ?? "");
+  expect(value).toEqual(expect.any(Object));
+  expect(Array.isArray(value)).toBe(false);
+  return value;
+}
+test("--json apply prints one JSON object on stdout and resolves to it", async () => {
+  using _stderr = captureStderr();
+  using _json = jsonMode();
+  using stdout = captureStdoutStream();
+  const result = await deploy({ yes: true, noValidate: true });
+  expect(expectOneJsonObject(stdout.output)).toEqual(JSON.parse(JSON.stringify(result)));
+  expect(result).toMatchObject({
+    status: "applied",
+    applications: [expect.objectContaining({ url: "https://app" })],
+  });
+});
+test("--json apply with a hook that logs through the provided logger keeps stdout to one JSON object", async () => {
+  using _stderr = captureStderr();
+  using _json = jsonMode();
+  using stdout = captureStdoutStream();
+  register(({ logger: hookLogger }) => {
+    hookLogger.info("publishing");
+    return { outputs: { published: true } };
+  });
+  await deploy({ yes: true, noValidate: true });
+  expect(expectOneJsonObject(stdout.output)).toMatchObject({
+    deployedHooks: [{ pluginId: "hook", outputs: { published: true } }],
+  });
+});
+test("--json dry-run prints one JSON object on stdout and no plan text, and resolves to it", async () => {
+  using stderr = captureStderr();
+  using _json = jsonMode();
+  using stdout = captureStdoutStream();
+  register(vi.fn());
+  const result = await deploy({ dryRun: true, noValidate: true });
+  expect(result).toMatchObject({ status: "dryRun", summary: expect.any(Object) });
+  expect(expectOneJsonObject(stdout.output)).toEqual(JSON.parse(JSON.stringify(result)));
+  expect(stderr.output).not.toContain("Plan:");
+});
+test("--json dry-run lists a table deletion in confirmations without asking to confirm it", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+  using _json = jsonMode();
+  using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+  mocks.results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
+  await deploy({ dryRun: true, noValidate: true });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(logger.out).toHaveBeenCalledWith(
+    expect.objectContaining({
+      summary: expect.objectContaining({ delete: 1 }),
+      confirmations: [{ type: "delete", resourceType: "tailordb.type", name: "Order" }],
+    }),
+  );
+});
+test("--json dry-run lists a missing dependent application in warnings and confirmations without asking", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
+  using _json = jsonMode();
+  using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+  mocks.fetchMissingDependentApps.mockResolvedValue([MISSING_ORDER_APP]);
+  await deploy({ dryRun: true, noValidate: true });
+  expect(confirm).not.toHaveBeenCalled();
+  const missing = {
+    type: "missingDependentApp",
+    resourceType: "tailordb.type",
+    namespace: "db",
+    name: "Order",
+    appId: "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81",
+    reason: "publish-events",
+  };
+  expect(logger.out).toHaveBeenCalledWith(
+    expect.objectContaining({ warnings: [missing], confirmations: [missing] }),
+  );
+});
+
+function useWorkspaceTarget() {
+  const subgraphs = [{ Type: "tailordb", Name: "main" }];
+  mocks.target = {
+    ...mocks.target,
+    source: { kind: "workspace", workspace: { path: "/repo/tailor.config.ts", apps: {} } },
+    owner: { kind: "workspace" },
+    applications: [
+      { name: "shop", subgraphs, authNamespace: undefined, settings: {} },
+      { name: "admin", subgraphs, authNamespace: undefined, settings: {} },
+    ],
+  } as unknown as BuiltDeploymentTarget;
+}
+
+test("runs the onDeployed hooks of a workspace config and reports their outputs without an application", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  useWorkspaceTarget();
+  register(() => ({ outputs: { published: true } }));
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
+    deployedHooks: [{ pluginId: "hook", outputs: { published: true } }],
+  });
+});
+
+test("lists the pending hooks of a workspace config without an application", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  useWorkspaceTarget();
+  register(vi.fn());
+  await deploy({ dryRun: true, noValidate: true });
+  expect(logger.info).toHaveBeenCalledWith('Hook to run after apply: "hook"');
+  vi.mocked(logger.info).mockClear();
+  {
+    using _json = jsonMode();
+    await deploy({ dryRun: true, noValidate: true });
+  }
+  expect(logger.out).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pendingDeployedHooks: [{ pluginId: "hook" }] }),
+  );
+});
+
+test("deploys a workspace config without looking up applications it depends on", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  useWorkspaceTarget();
+  await deploy({ yes: true, noValidate: true });
+  expect(mocks.apply).toHaveBeenCalledOnce();
+  expect(mocks.fetchMissingDependentApps).not.toHaveBeenCalled();
+});
+
+test("reports every application of a workspace config in JSON", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  useWorkspaceTarget();
+  const result = (await deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {})) as {
+    applications: object[];
+  };
+  expect(result.applications).toEqual([
+    expect.objectContaining({
+      name: "shop",
+      url: "https://app",
+      configPath: "/repo/tailor.config.ts",
+    }),
+    expect.objectContaining({ name: "admin", url: "https://app" }),
+  ]);
+  expect(result.applications).toEqual([
+    expect.not.objectContaining({ id: expect.anything() }),
+    expect.not.objectContaining({ id: expect.anything() }),
+  ]);
+});
+
+test("stops a defineApp() config before checking resources in use when it would take over two configs' resources", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  useWorkspaceTarget();
+  Object.assign(mocks.target.source, {
+    workspace: { path: "/repo/tailor.config.ts", apps: {}, definedBy: "defineApp" },
+  });
+  const takeover = (resourceName: string, currentOwner: string, currentAppId: string) => ({
+    resourceType: "tailordb.service" as const,
+    resourceName,
+    resourceLabel: "TailorDB namespace",
+    action: "delete" as const,
+    currentOwner,
+    currentAppId,
+  });
+  mocks.results.tailorDB.takeovers.push(
+    takeover("shop-db", "shop", "8d6f1e2a-4b3c-4d5e-9f60-7a8b9c0d1e2f"),
+    takeover("admin-db", "admin", "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81"),
+  );
+  await expect(deploy({ dryRun: true, noValidate: true })).rejects.toMatchObject({
+    code: "DEPLOY_OTHER_CONFIG_RESOURCES",
+  });
+  expect(mocks.assertResourcesNotInUse).not.toHaveBeenCalled();
+});
+
+test("stops a defineApp() config that would delete an application another workspace config deployed", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  useWorkspaceTarget();
+  Object.assign(mocks.target, {
+    source: {
+      kind: "workspace",
+      workspace: { path: "/repo/tailor.config.ts", apps: {}, definedBy: "defineApp" },
+    },
+    applications: [mocks.target.applications[0]],
+  });
+  mocks.results.app.deletes.push(
+    ...["shop", "admin"].map((name) => ({
+      name,
+      request: { workspaceId: "ws", applicationName: name },
+    })),
+  );
+  await expect(deploy({ dryRun: true, noValidate: true })).rejects.toMatchObject({
+    code: "DEPLOY_OTHER_CONFIG_RESOURCES",
+    context: expect.objectContaining({ deletedApplications: ["admin"] }),
+  });
+});
+
+test("reports the sdk-on-app labels the Platform had no room for in the JSON result", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  useWorkspaceTarget();
+  mocks.prerequisite.mockResolvedValueOnce({
+    droppedOnAppLabels: [
+      { resourceType: "auth.service", name: "shop-auth", applications: ["ops"] },
+    ],
+  });
+  mocks.apply.mockResolvedValueOnce({
+    maintenance: [],
+    labelRejections: [],
+    droppedOnAppLabels: [
+      { resourceType: "tailordb.service", name: "shared-db", applications: ["ops", "web"] },
+    ],
+  });
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
+    warnings: [
+      {
+        type: "onAppLabelsDropped",
+        resourceType: "auth.service",
+        name: "shop-auth",
+        applications: ["ops"],
+      },
+      {
+        type: "onAppLabelsDropped",
+        resourceType: "tailordb.service",
+        name: "shared-db",
+        applications: ["ops", "web"],
+      },
+    ],
+  });
+});
+
+const workspaceTrn = "trn:v1:workspace:ws";
+function storeWorkspaceLabels(labels: Record<string, string>) {
+  client.getMetadata.mockImplementation(async ({ trn }) => ({
+    metadata: { labels: trn === workspaceTrn ? labels : {} },
+  }));
+}
+function workspaceLabelWrites() {
+  return client.setMetadata.mock.calls
+    .filter(([request]) => request.trn === workspaceTrn)
+    .map(([request]) => request.labels);
+}
+
+test("records the SDK version on the workspace of a static-website-only config, keeping its other labels", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  storeWorkspaceLabels({ "sdk-expires-at": "s-1795597510", "trm-google-token-v1": "token" });
+  await deploy({ yes: true, noValidate: true });
+  expect(workspaceLabelWrites()).toEqual([
+    { "sdk-expires-at": "s-1795597510", "trm-google-token-v1": "token", "sdk-version": "v1-2-3" },
+  ]);
+});
+
+test("does not rewrite a workspace that already records this SDK version", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  storeWorkspaceLabels({ "sdk-version": "v1-2-3" });
+  await deploy({ yes: true, noValidate: true });
+  expect(workspaceLabelWrites()).toEqual([]);
+});
+
+test("does not record the SDK version during a dry run", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  await deploy({ dryRun: true, noValidate: true });
+  expect(workspaceLabelWrites()).toEqual([]);
+});
+
+test("does not record the SDK version when applying resources fails", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  mocks.apply.mockRejectedValueOnce(new Error("apply failed"));
+  await expect(deploy({ yes: true, noValidate: true })).rejects.toThrow("apply failed");
+  expect(workspaceLabelWrites()).toEqual([]);
+});
+
+test("warns that a workspace with no room for more labels does not record the SDK version, and reports it in JSON after the plan's warnings and notes", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  using _json = jsonMode();
+  client.setMetadata.mockRejectedValueOnce(labelCountRejection());
+  mocks.results.secretManager.skippedSecrets.push("vault/api-key");
+  mocks.fetchMissingDependentApps.mockResolvedValue([MISSING_ORDER_APP]);
+  mocks.results.staticWebsite.customDomainNotes.push({
+    kind: "transfer-completed",
+    staticWebsiteName: "web",
+    domain: "www.example.com",
+    message: "transferred",
+  });
+  await expect(
+    deployFromCLI(fakeCliDeps(), { yes: true, noValidate: true }, {}),
+  ).resolves.toMatchObject({
+    status: "applied",
+    warnings: [
+      { type: "skippedSecret", resourceType: "secret.secret", name: "vault/api-key" },
+      { type: "missingDependentApp", resourceType: "tailordb.type", name: "Order" },
+      {
+        type: "workspaceSdkVersionNotRecorded",
+        details: expect.stringContaining("map must be at most 20 entries"),
+      },
+    ],
+    notes: [
+      {
+        type: "transfer-completed",
+        resourceType: "staticwebsite.custom_domain_transfer",
+        name: "www.example.com",
+        message: "transferred",
+      },
+    ],
+  });
+  expect(logger.warn).toHaveBeenCalledWith(
+    'Workspace "ws" has no room for more labels, so the SDK version that deployed it is not recorded on it. Remove labels that tailor does not set from it to make room.',
+  );
+});
+
+test("still succeeds and warns when the Platform fails to record the SDK version on the workspace", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  client.setMetadata.mockRejectedValueOnce(new ConnectError("upstream down", Code.Unavailable));
+  await deploy({ yes: true, noValidate: true });
+  expect(logger.warn).toHaveBeenCalledWith(
+    'Could not record the SDK version on workspace "ws": [unavailable] upstream down. The next deploy tries again.',
+  );
+  expect(logger.success).toHaveBeenCalledWith("Successfully applied changes.");
+});
+
+test("still succeeds and warns when the connection drops while recording the SDK version on the workspace", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  client.setMetadata.mockRejectedValueOnce(
+    Object.assign(new Error("connection reset"), { code: "ECONNRESET" }),
+  );
+  await deploy({ yes: true, noValidate: true });
+  expect(logger.warn).toHaveBeenCalledWith(
+    'Could not record the SDK version on workspace "ws": connection reset. The next deploy tries again.',
+  );
+  expect(logger.success).toHaveBeenCalledWith("Successfully applied changes.");
+});
+
+test("fails the deploy on an error recording the SDK version that did not come from the Platform", async () => {
+  using _logger = silenceLogger("info", "warn", "success", "out", "log");
+  client.setMetadata.mockRejectedValueOnce(new TypeError("broken"));
+  await expect(deploy({ yes: true, noValidate: true })).rejects.toThrow("broken");
+});

@@ -33,7 +33,7 @@ export async function serveJsonRpc(
       const header = buffer.subarray(0, headerEnd).toString("ascii");
       const length = /Content-Length:\s*(\d+)/i.exec(header)?.[1];
       if (length === undefined) {
-        // oxlint-disable-next-line local/no-plain-error -- Protocol framing errors must not load CLI helpers.
+        // oxlint-disable-next-line local/no-plain-error -- internalError() returns this same plain Error, and this module imports nothing from the CLI
         throw new Error(`Malformed JSON-RPC header: ${header}`);
       }
       const bodyStart = headerEnd + HEADER_END.length;
@@ -60,7 +60,7 @@ async function dispatch(
   try {
     return { result: (await handler(message.params)) ?? {} };
   } catch (error) {
-    const { errorSummary } = await import("#/cli/shared/errors");
+    const { errorSummary } = await import("#/cli/errors/errors");
     return { error: { code: -32603, message: errorSummary(error) } };
   }
 }

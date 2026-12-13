@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, expect, test, expectTypeOf } from "vitest";
+import { assertType, describe, expect, test, expectTypeOf } from "vitest";
 import { platformSerialize } from "#/utils/test/platform-serialize";
 import { createWorkflowJob, type WorkflowJob } from "./job";
 import { getRegisteredJob } from "./registry";
@@ -275,45 +274,55 @@ describe("WorkflowJob type constraints", () => {
     });
 
     test("rejects Date in input", () => {
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - Date is not JsonValue-compatible
-        body: (_input: { date: Date }) => ({ result: "ok" }),
-      });
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - Date is not JsonValue-compatible
+          body: (_input: { date: Date }) => ({ result: "ok" }),
+        }),
+      );
     });
 
     test("rejects objects with toJSON in input", () => {
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - objects with methods (function-typed properties) are not JsonValue-compatible
-        body: (_input: { custom: { toJSON: () => string } }) => ({
-          result: "ok",
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - objects with methods (function-typed properties) are not JsonValue-compatible
+          body: (_input: { custom: { toJSON: () => string } }) => ({
+            result: "ok",
+          }),
         }),
-      });
+      );
     });
 
     test("rejects null as top-level input", () => {
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - null is not allowed at top level
-        body: (_input: null) => ({ result: "ok" }),
-      });
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - null is not allowed at top level
+          body: (_input: null) => ({ result: "ok" }),
+        }),
+      );
     });
 
     test("rejects null in top-level union input", () => {
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - null is not allowed at top level (even in union)
-        body: (_input: { id: string } | null) => ({ result: "ok" }),
-      });
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - null is not allowed at top level (even in union)
+          body: (_input: { id: string } | null) => ({ result: "ok" }),
+        }),
+      );
     });
 
     test("rejects undefined in top-level union input", () => {
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - undefined is not allowed at top level (except when I = undefined alone)
-        body: (_input: { id: string } | undefined) => ({ result: "ok" }),
-      });
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - undefined is not allowed at top level (except when I = undefined alone)
+          body: (_input: { id: string } | undefined) => ({ result: "ok" }),
+        }),
+      );
     });
 
     test("allows input = undefined (no-input convention)", () => {
@@ -351,11 +360,13 @@ describe("WorkflowJob type constraints", () => {
     });
 
     test("rejects Date in output", () => {
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - Date is not JsonValue-compatible
-        body: () => ({ timestamp: new Date() }),
-      });
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - Date is not JsonValue-compatible
+          body: () => ({ timestamp: new Date() }),
+        }),
+      );
     });
 
     test("rejects objects with toJSON in output", () => {
@@ -363,19 +374,23 @@ describe("WorkflowJob type constraints", () => {
         value: 42,
         toJSON: () => ({ serialized: 42 }),
       };
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - objects with methods (function-typed properties) are not JsonValue-compatible
-        body: () => customObj,
-      });
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - objects with methods (function-typed properties) are not JsonValue-compatible
+          body: () => customObj,
+        }),
+      );
     });
 
     test("rejects async body returning Date", async () => {
-      createWorkflowJob({
-        name: "test",
-        // @ts-expect-error - Date is not JsonValue-compatible
-        body: async () => ({ timestamp: new Date(), result: "ok" }),
-      });
+      assertType(
+        createWorkflowJob({
+          name: "test",
+          // @ts-expect-error - Date is not JsonValue-compatible
+          body: async () => ({ timestamp: new Date(), result: "ok" }),
+        }),
+      );
     });
 
     test("allows undefined output", () => {

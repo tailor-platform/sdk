@@ -1,26 +1,28 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { runCommand } from "@politty/zod";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { runCliCommand } from "#/cli/shared/test-helpers/run-cli-command";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
+import { logger } from "#/cli/ui/logger";
 import {
   runMigrationTest,
   testCommand,
   type MigrationTestDependencies,
   type PreparedMigrationTest,
 } from "./test";
-import type * as TestRuntime from "./test-runtime";
+import type * as TestRuntime from "#/cli/tailordb/migrate/test-runtime";
 
 const mocks = vi.hoisted(() => ({ dependencies: undefined as unknown }));
 
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: vi.fn() }));
-vi.mock("./test-runtime", async (importOriginal) => ({
+vi.mock("#/cli/tailordb/migrate/test-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof TestRuntime>()),
   createMigrationTestDependencies: () => mocks.dependencies,
 }));
+
+const deps = fakeCliDeps();
 
 const prepared: PreparedMigrationTest = {
   sourceWorkspaceId: "11111111-1111-4111-8111-111111111111",
@@ -163,21 +165,39 @@ describe("tailordb migration test", () => {
     expect(dependencies.createWorkspace).not.toHaveBeenCalled();
   });
 
-  test("passes the clone timeout to the clone step", async () => {
+  test("passes the clone timeout to the clone step, up to the longest a timer can count", async () => {
     const dependencies = createDependencies([]);
 
-    await runMigrationTest({ data: "clone", cloneTimeout: 600_000 }, dependencies);
+    await runMigrationTest({ data: "clone", cloneTimeout: 2_147_483_647 }, dependencies);
 
     expect(dependencies.cloneData).toHaveBeenCalledWith(
-      expect.objectContaining({ cloneTimeout: 600_000 }),
+      expect.objectContaining({ cloneTimeout: 2_147_483_647 }),
     );
+  });
+
+  test("rejects a clone timeout a timer cannot count before creating a workspace", async () => {
+    const events: string[] = [];
+    const dependencies = createDependencies(events);
+
+    await expect(
+      runMigrationTest({ data: "clone", cloneTimeout: 2_147_483_648 }, dependencies),
+    ).rejects.toMatchObject({
+      code: "MIGRATION_TEST_OPTIONS_INVALID",
+      message: "--clone-timeout must not exceed 2147483647 ms (about 24 days).",
+      suggestion: "Use a shorter --clone-timeout.",
+      command: "tailordb migration test",
+    });
+
+    expect(events).toEqual([]);
   });
 
   test("converts --clone-timeout to milliseconds for the clone step", async () => {
     const dependencies = createDependencies([]);
     mocks.dependencies = dependencies;
 
-    const result = await runCommand(testCommand, ["--data", "clone", "--clone-timeout", "10m"]);
+    const result = await runCommand(testCommand, ["--data", "clone", "--clone-timeout", "10m"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(dependencies.cloneData).toHaveBeenCalledWith(
@@ -230,7 +250,7 @@ describe("tailordb migration test", () => {
       const dependencies = createDependencies([]);
       mocks.dependencies = dependencies;
 
-      const result = await runCliCommand(testCommand, ["--env-file", envFile]);
+      const result = await runCliCommand(testCommand, ["--env-file", envFile], { deps });
 
       expect(result.success).toBe(true);
       expect(dependencies.prepare).toHaveBeenCalledWith(expect.objectContaining(row.expected));
@@ -240,7 +260,7 @@ describe("tailordb migration test", () => {
       const dependencies = createDependencies([]);
       mocks.dependencies = dependencies;
 
-      const result = await runCliCommand(testCommand, ["--organization-id", value]);
+      const result = await runCliCommand(testCommand, ["--organization-id", value], { deps });
 
       expect(result.success).toBe(false);
       expect(dependencies.prepare).not.toHaveBeenCalled();

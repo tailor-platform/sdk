@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
 import { createOriginLookup } from "./provenance";
 
 vi.mock("node:fs", async (importOriginal) => {

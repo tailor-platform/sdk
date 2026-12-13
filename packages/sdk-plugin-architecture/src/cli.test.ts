@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { extractEmbeddedGraph } from "./viewer";
@@ -55,17 +55,13 @@ describe("tailor-architecture export", () => {
   test(
     "writes to a file with -o instead of printing",
     () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "architecture-export-"));
-      try {
-        const output = path.join(dir, "graph.json");
-        const result = runCli(["export", "-o", output]);
+      const dir = tempDirForTest("architecture-export-");
+      const output = path.join(dir, "graph.json");
+      const result = runCli(["export", "-o", output]);
 
-        expect(result.status).toBe(0);
-        expect(result.stdout).toBe("");
-        expect(JSON.parse(readFileSync(output, "utf8")).version).toBe(1);
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("");
+      expect(JSON.parse(readFileSync(output, "utf8")).version).toBe(1);
     },
     CLI_TEST_TIMEOUT_MS,
   );
@@ -75,7 +71,7 @@ describe("tailor-architecture serve", () => {
   test(
     "leaves no analysis running when the port is already in use",
     async () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "architecture-serve-"));
+      const dir = tempDirForTest("architecture-serve-");
       const busy = createServer();
       try {
         symlinkSync(exampleRoot, path.join(dir, "project"));
@@ -103,7 +99,6 @@ describe("tailor-architecture serve", () => {
         expect(leftover).toEqual([]);
       } finally {
         await new Promise<void>((resolve) => busy.close(() => resolve()));
-        rmSync(dir, { recursive: true, force: true });
       }
     },
     CLI_TEST_TIMEOUT_MS,

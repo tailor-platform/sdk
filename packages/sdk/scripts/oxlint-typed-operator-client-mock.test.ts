@@ -3,7 +3,7 @@ import { lintWithLocalRule } from "./test-helpers/local-rule";
 
 const fixture = [
   'import { vi } from "vitest";',
-  'import { initOperatorClient, type OperatorClient } from "#/cli/shared/client";',
+  'import { initOperatorClient, type OperatorClient } from "#/cli/platform/client";',
   "export const cast = {} as unknown as OperatorClient;",
   "export const awaited = {} as unknown as Awaited<ReturnType<typeof initOperatorClient>>;",
   "export const unrelated = {} as unknown as string;",
@@ -21,16 +21,16 @@ const fixture = [
 
 const imports = [
   'import { vi } from "vitest";',
-  'import type { OperatorClient as Client } from "#/cli/shared/client";',
-  'import { initOperatorClient as init } from "#/cli/shared/client";',
-  'import * as client from "#/cli/shared/client";',
+  'import type { OperatorClient as Client } from "#/cli/platform/client";',
+  'import { initOperatorClient as init } from "#/cli/platform/client";',
+  'import * as client from "#/cli/platform/client";',
   'import type { Other as OperatorClient } from "./other";',
   "export const aliased = {} as Client;",
   "vi.mocked(init).mockResolvedValue({} as never);",
   "export const qualified = {} as client.OperatorClient;",
   "export const queried = {} as Awaited<ReturnType<typeof client.initOperatorClient>>;",
   "vi.mocked(client.initOperatorClient).mockResolvedValue({} as never);",
-  'export const imported = {} as import("#/cli/shared/client").OperatorClient;',
+  'export const imported = {} as import("#/cli/platform/client").OperatorClient;',
   "export const renamed = {} as OperatorClient;",
   "",
 ].join("\n");
@@ -56,6 +56,18 @@ const methodMocks = [
   "client.getMetadata.mockImplementation(async () => { const read = () => ({}) as never; return read(); });",
   "client.getMetadata.mockRejectedValue(new Error() as never);",
   "service.load.mockResolvedValue({} as never);",
+  "",
+].join("\n");
+
+const injectedDeps = [
+  'import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";',
+  "fakeCliDeps({ client: {} as never });",
+  "deps.initOperatorClient.mockResolvedValue({} as never);",
+  "deps.initOperatorClient.mockReset().mockResolvedValueOnce({} as any);",
+  "fakeCliDeps({ client });",
+  "deps.initOperatorClient.mockResolvedValue(client);",
+  "other({ client: {} as never });",
+  "deps.initOperatorClient.call(undefined, {} as never);",
   "",
 ].join("\n");
 
@@ -103,9 +115,16 @@ describe("local/typed-operator-client-mock", () => {
     );
   });
 
+  test("flags unchecked clients handed out through injected CLI deps", () => {
+    expect(lint("error", injectedDeps)).toEqual(
+      [2, 3, 4].map((line) => ({ rule: "local(typed-operator-client-mock)", line })),
+    );
+  });
+
   test("reports nothing when disabled, so the fixtures themselves are clean", () => {
     expect(lint("off")).toEqual([]);
     expect(lint("off", imports)).toEqual([]);
     expect(lint("off", methodMocks)).toEqual([]);
+    expect(lint("off", injectedDeps)).toEqual([]);
   });
 });

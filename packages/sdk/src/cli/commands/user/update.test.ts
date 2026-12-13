@@ -1,31 +1,14 @@
-import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import * as path from "pathe";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
-import { isCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { isCLIError } from "#/cli/errors/errors";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import { updateCommand } from "./update";
-
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-user-update-${Date.now()}-${Math.random()}`);
-
-vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
 
 const organizationId = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa";
 const folderId = "bbbbbbbb-2222-4bbb-8bbb-bbbbbbbbbbbb";
@@ -67,16 +50,9 @@ function errorCode(result: Awaited<ReturnType<typeof runUpdate>>) {
   return isCLIError(error) ? error.code : String(error);
 }
 
-beforeAll(() => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
-});
-
-afterAll(() => {
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
-});
-
 describe("user update", () => {
   beforeEach(() => {
+    tempPlatformConfigDirForTest();
     resetKeyringState();
     for (const name of [
       "TAILOR_PLATFORM_PROFILE",
@@ -91,8 +67,6 @@ describe("user update", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("stores the default organization and folder on the current user", async () => {

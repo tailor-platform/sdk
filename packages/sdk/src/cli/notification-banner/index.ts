@@ -1,12 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { xdgConfig } from "xdg-basedir";
-import { requestedJsonModeSource } from "#/cli/shared/args";
-import { isCLIError } from "#/cli/shared/errors";
-import { CIPromptError, interactiveTerminal, logger } from "#/cli/shared/logger";
-import { explicitProfileFromArgs } from "#/cli/shared/plugin";
+import { requestedJsonModeSource } from "#/cli/args/args";
+import { readRawEnv, resolveProfileName, type CLIEnvVarName } from "#/cli/args/env-vars";
+import { isCLIError } from "#/cli/errors/errors";
+import { explicitProfileFromArgs } from "#/cli/plugin/plugin";
+import { CIPromptError, interactiveTerminal, logger } from "#/cli/ui/logger";
 import { getBannerStatePath, inFailureBackoff, readBannerState, writeBannerState } from "./backoff";
 import { lookupSkipReason } from "./decision";
 import { formatNotificationBanner, type BannerNotification } from "./format";
+import type { CliDeps } from "#/cli/platform/deps";
 /**
  * Post-command notification banner.
  *
@@ -32,18 +33,20 @@ const PAGE_SIZE = 20;
 /**
  * Environment the lookup depends on. `setup` loads `--env-file` before the lookup starts, so
  * the lookup sees those values; a value that still changed by `cleanup` means the lookup used
- * another login or platform, or the banner was turned off, and its result is dropped. The stored logins always live under `xdgConfig`, so the
- * project config path (`TAILOR_CONFIG_PATH`) is not part of this.
+ * another login or platform, or the banner was turned off, and its result is dropped. The stored
+ * logins live under `XDG_CONFIG_HOME`, so the project config path (`TAILOR_CONFIG_PATH`) is not
+ * part of this.
  */
-const LOOKUP_ENV = [
+const LOOKUP_ENV: readonly CLIEnvVarName[] = [
   "TAILOR_NOTIFICATION_BANNER",
   "TAILOR_PLATFORM_PROFILE",
   "TAILOR_PLATFORM_TOKEN",
   "TAILOR_PLATFORM_URL",
-] as const;
+  "XDG_CONFIG_HOME",
+];
 
 function lookupEnv(): string {
-  return JSON.stringify(LOOKUP_ENV.map((name) => process.env[name] ?? null));
+  return JSON.stringify(LOOKUP_ENV.map((name) => readRawEnv(name) ?? null));
 }
 /** A lookup unanswered after this long while the command runs is aborted and counted as failed. */
 const LOOKUP_TIMEOUT_MS = 3_000;
@@ -77,24 +80,19 @@ interface PendingLookup {
 
 let pending: PendingLookup | undefined;
 
-interface StartOptions {
-  /** XDG config directory for the backoff state; defaults to the current user's. */
-  configDir?: string | undefined;
-}
-
 /**
  * Start the unread-notification lookup for this invocation, if it applies. Never throws and
  * does not block the command: the request runs alongside it until {@link printNotificationBanner}.
  * @param argv - Command-line arguments after the executable and script path
- * @param options - Test hooks
+ * @param deps - Creates the client the lookup sends its request with
  */
-export function startNotificationLookup(argv: readonly string[], options: StartOptions = {}): void {
+export function startNotificationLookup(argv: readonly string[], deps: CliDeps): void {
   pending = undefined;
   try {
     if (lookupSkipReason(argv, process.env) !== undefined) return;
     if (!interactiveTerminal()) return;
     if (requestedJsonModeSource(argv) !== undefined) return;
-    const stateFile = getBannerStatePath("configDir" in options ? options.configDir : xdgConfig);
+    const stateFile = getBannerStatePath();
     if (stateFile && inFailureBackoff(readBannerState(stateFile), Date.now())) return;
 
     const controller = new AbortController();
@@ -109,7 +107,7 @@ export function startNotificationLookup(argv: readonly string[], options: StartO
     };
     const timeout = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
     timeout.unref();
-    lookup.promise = runLookup(argv, controller.signal, () => {
+    lookup.promise = runLookup(argv, deps, controller.signal, () => {
       lookup.dispatched = true;
     })
       .then(
@@ -135,13 +133,14 @@ export function startNotificationLookup(argv: readonly string[], options: StartO
 
 async function runLookup(
   argv: readonly string[],
+  deps: CliDeps,
   signal: AbortSignal,
   onDispatch: () => void,
 ): Promise<LookupResult | undefined> {
   // Let the command's own start-up win the first turn of the event loop.
   await new Promise((resolve) => setImmediate(resolve));
 
-  const context = await import("#/cli/shared/context");
+  const context = await import("#/cli/platform/context");
   const envToken = context.readEnvironmentToken();
   // readPlatformConfig() creates the config file when it is missing; a background lookup
   // must not do that on a machine that has never logged in.
@@ -149,7 +148,7 @@ async function runLookup(
 
   // Same precedence as the command: last occurrence wins, `--profile x` / `--profile=x` / `-p x` / `-p=x`.
   const explicitProfile = explicitProfileFromArgs(argv);
-  const profile = explicitProfile ?? process.env.TAILOR_PLATFORM_PROFILE;
+  const profile = resolveProfileName(explicitProfile);
   let accessToken: string;
   let platformConfig: Awaited<ReturnType<typeof context.loadPlatformClientConfig>>;
   if (envToken === undefined) {
@@ -164,11 +163,9 @@ async function runLookup(
     platformConfig = await context.loadPlatformClientConfig({ profile, allowMissingProfile: true });
   }
 
-  const [{ initOperatorClient }, { NotificationSeverity: Severity }] = await Promise.all([
-    import("#/cli/shared/client"),
-    import("@tailor-platform/tailor-proto/notification_resource_pb"),
-  ]);
-  const client = await initOperatorClient(accessToken, platformConfig, { renewToken: false });
+  const { NotificationSeverity: Severity } =
+    await import("@tailor-platform/tailor-proto/notification_resource_pb");
+  const client = await deps.initOperatorClient(accessToken, platformConfig, { renewToken: false });
   onDispatch();
   const response = await client.listMyNotifications(
     { pageSize: PAGE_SIZE, minSeverity: Severity.WARNING, unreadOnly: true },

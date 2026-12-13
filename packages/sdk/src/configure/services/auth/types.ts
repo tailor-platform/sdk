@@ -125,13 +125,11 @@ export type UserAttributeKey<User extends TailorDBInstance> = {
 }[UserFieldKeys<User>];
 
 export type UserAttributeListKey<User extends TailorDBInstance> = {
-  [K in UserFieldKeys<User>]: K extends "id"
-    ? never
-    : FieldIsOfType<User, K, "uuid"> extends true
-      ? FieldIsArray<User, K> extends true
-        ? never
-        : K
-      : never;
+  [K in UserFieldKeys<User>]: FieldIsOfType<User, K, "uuid"> extends true
+    ? FieldIsArray<User, K> extends true
+      ? K
+      : never
+    : never;
 }[UserFieldKeys<User>];
 
 export type UserAttributes<User extends TailorDBInstance> = {
@@ -141,20 +139,6 @@ export type UserAttributes<User extends TailorDBInstance> = {
 // Helper types for AuthServiceInput
 type DisallowExtraKeys<T, Allowed extends PropertyKey> = T & {
   [K in Exclude<keyof T, Allowed>]: never;
-};
-
-type AttributeListValue<
-  User extends TailorDBInstance,
-  Key extends UserAttributeListKey<User>,
-> = Key extends keyof output<User> ? output<User>[Key] : never;
-
-type AttributeListToTuple<
-  User extends TailorDBInstance,
-  AttributeList extends readonly UserAttributeListKey<User>[],
-> = {
-  [Index in keyof AttributeList]: AttributeList[Index] extends UserAttributeListKey<User>
-    ? AttributeListValue<User, AttributeList[Index]>
-    : never;
 };
 
 type SelectedAttributeKeys<
@@ -183,6 +167,10 @@ type UserProfile<
   type: User;
   usernameField: UsernameFieldKey<User>;
   attributes?: DisallowExtraKeys<Attributes, UserAttributeKey<User>>;
+  /**
+   * UUID array fields whose UUIDs a signed-in user's `attributeList` holds, merged into one list
+   * in no fixed order.
+   */
   attributeList?: AttributeList;
 };
 
@@ -227,13 +215,9 @@ type OptionalIfNoRequiredKeys<Attributes> =
     : { attributes: Attributes };
 
 type MachineUserFromAttributes<Fields extends MachineUserAttributeFields> =
-  (keyof Fields extends never
+  keyof Fields extends never
     ? { attributes?: never }
-    : OptionalIfNoRequiredKeys<
-        DisallowExtraKeys<MachineUserAttributeValues<Fields>, keyof Fields>
-      >) & {
-    attributeList?: string[];
-  };
+    : OptionalIfNoRequiredKeys<DisallowExtraKeys<MachineUserAttributeValues<Fields>, keyof Fields>>;
 
 type MachineUserProfileAttributes<
   User extends TailorDBInstance,
@@ -249,35 +233,34 @@ type MachineUserProfileAttributes<
 type MachineUserFromUserProfile<
   User extends TailorDBInstance,
   Attributes extends UserAttributes<User>,
-  AttributeList extends UserAttributeListKey<User>[],
-> = (SelectedAttributeKeys<User, Attributes> extends never
-  ? { attributes?: never }
-  : OptionalIfNoRequiredKeys<MachineUserProfileAttributes<User, Attributes>>) &
-  ([] extends AttributeList
-    ? { attributeList?: never }
-    : { attributeList: AttributeListToTuple<User, AttributeList> });
+> =
+  SelectedAttributeKeys<User, Attributes> extends never
+    ? { attributes?: never }
+    : OptionalIfNoRequiredKeys<MachineUserProfileAttributes<User, Attributes>>;
+
+type MachineUserAttributesInput<
+  User extends TailorDBInstance,
+  Attributes extends UserAttributes<User>,
+  MachineUserAttributes extends MachineUserAttributeFields | undefined,
+> =
+  IsAny<MachineUserAttributes> extends true
+    ? IsAny<User> extends true
+      ? { attributes?: Record<string, AuthAttributeValue> }
+      : MachineUserFromUserProfile<User, Attributes>
+    : [MachineUserAttributes] extends [MachineUserAttributeFields]
+      ? MachineUserFromAttributes<MachineUserAttributes>
+      : IsAny<User> extends true
+        ? { attributes?: Record<string, AuthAttributeValue> }
+        : MachineUserFromUserProfile<User, Attributes>;
 
 type MachineUser<
   User extends TailorDBInstance,
   Attributes extends UserAttributes<User> = UserAttributes<User>,
-  AttributeList extends UserAttributeListKey<User>[] = [],
   MachineUserAttributes extends MachineUserAttributeFields | undefined = undefined,
-> =
-  IsAny<MachineUserAttributes> extends true
-    ? IsAny<User> extends true
-      ? {
-          attributes?: Record<string, AuthAttributeValue>;
-          attributeList?: string[];
-        }
-      : MachineUserFromUserProfile<User, Attributes, AttributeList>
-    : [MachineUserAttributes] extends [MachineUserAttributeFields]
-      ? MachineUserFromAttributes<MachineUserAttributes>
-      : IsAny<User> extends true
-        ? {
-            attributes?: Record<string, AuthAttributeValue>;
-            attributeList?: string[];
-          }
-        : MachineUserFromUserProfile<User, Attributes, AttributeList>;
+> = MachineUserAttributesInput<User, Attributes, MachineUserAttributes> & {
+  /** UUIDs this machine user's `attributeList` holds. */
+  attributeList?: string[];
+};
 
 /** Upstream OAuth provider that federated a login through the Built-in IdP. */
 export type FederatedIdentityProvider = "google" | "microsoft";
@@ -355,10 +338,7 @@ export type AuthServiceInput<
   hooks?: AuthHooks<MachineUserNames>;
   userProfile?: UserProfile<User, Attributes, AttributeList>;
   machineUserAttributes?: MachineUserAttributes;
-  machineUsers?: Record<
-    MachineUserNames,
-    MachineUser<User, Attributes, AttributeList, MachineUserAttributes>
-  >;
+  machineUsers?: Record<MachineUserNames, MachineUser<User, Attributes, MachineUserAttributes>>;
   oauth2Clients?: Record<string, OAuth2ClientInput>;
   idProvider?: IdProviderInput;
   /** Let an external identity provider provision users into a TailorDB table through SCIM 2.0. */
