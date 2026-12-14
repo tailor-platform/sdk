@@ -223,6 +223,32 @@ function isExported(root: SgNode, variable: SgNode): boolean {
   );
 }
 
+const CARRIER_KINDS: ReadonlySet<string> = new Set([
+  ...EXPRESSION_WRAPPER_KINDS,
+  "object",
+  "pair",
+  "array",
+  "spread_element",
+]);
+
+/**
+ * Whether another module can import the value `reference` names: an `export` names it, or it is
+ * the value, through wrappers, object and array literals, and spreads, of an `export default` or
+ * of an exported variable.
+ */
+function leavesModule(root: SgNode, reference: SgNode): boolean {
+  let current = reference;
+  let parent = current.parent();
+  while (parent && CARRIER_KINDS.has(String(parent.kind()))) {
+    current = parent;
+    parent = current.parent();
+  }
+  if (EXPORT_KINDS.has(String(parent?.kind()))) return true;
+  if (parent?.kind() !== "variable_declarator") return false;
+  const name = parent.field("name");
+  return name?.kind() === "identifier" && isExported(root, name);
+}
+
 /** Whether `object`, through wrappers only, is the value of an `export default`. */
 function isExportedDirectly(object: SgNode): boolean {
   let current = object.parent();
@@ -391,10 +417,9 @@ function reachFindings(root: SgNode, bindings: CliBindings): Finding[] {
     return !FUNCTIONS.has(parent.field("property")?.text() ?? "") || isCallee(parent);
   };
   for (const reference of unfollowedReferences(root, bindings.namespaces, isNamespaceMember)) {
-    const parentKind = String(reference.parent()?.kind());
-    if (parentKind === "member_expression") {
+    if (reference.parent()?.kind() === "member_expression") {
       report(reference, PASSED_ON);
-    } else if (EXPORT_KINDS.has(parentKind)) {
+    } else if (leavesModule(root, reference)) {
       report(reference, RE_EXPORTED);
     } else if (namesFunction) {
       report(reference, namespacePassedOnMessage(reference.text()));
@@ -511,8 +536,10 @@ export default function transform(source: string, filePath = ""): string | null 
  * with a spread or a computed key, an option set next to its replacement or as a method, options
  * a call passes that the transform cannot see, a variable the file also uses in another way, an
  * import of `deploy`, `apply`, or the module whose name the file binds again, a re-export of
- * `deploy`, `apply`, or the module, an `import()` of the module in a file that names `deploy` or
- * `apply`, and a use of `deploy`, `apply`, or a namespace import of the module other than a call.
+ * `deploy`, `apply`, or the module, including a value the file exports that holds the module, an
+ * `import()` of the module in a file that names `deploy` or `apply`, a use of `deploy` or `apply`
+ * other than a call, and, in a file that names either, a use of a namespace import of the module
+ * other than as `<name>.member`.
  * @param source - File contents
  * @param filePath - Path to the file being reviewed
  * @param relativePath - Repository-relative path reported to the user

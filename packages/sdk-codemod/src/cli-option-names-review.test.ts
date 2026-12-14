@@ -371,6 +371,60 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "does not follow calls through a re-export",
     ],
     [
+      "exports a const that holds a namespace import",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport const sdk = cli;\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "exports an object that holds a namespace import as default",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport default { cli };\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "exports a const that holds a namespace import through an assertion",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport const sdk = cli as typeof cli;\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "exports an object that holds a namespace import under another key",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport default { sdk: cli };\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "exports an array that holds a namespace import as default",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport default [cli];\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "spreads a namespace import into an exported object",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport const sdk = { ...cli, extra: 1 };\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "exports deploy destructured from a namespace import",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport const { deploy } = cli;\n',
+      2,
+      "other than as `cli.member`",
+    ],
+    [
+      "exports deploy destructured from import()",
+      'export const { deploy } = await import("@tailor-platform/sdk/cli");\n',
+      1,
+      "through `import()`",
+    ],
+    [
+      "exports by name a const that holds a namespace import",
+      'import * as cli from "@tailor-platform/sdk/cli";\nconst sdk = cli;\nexport { sdk };\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
       "reads deploy from a namespace import without calling it",
       'import * as cli from "@tailor-platform/sdk/cli";\nconst run = cli.deploy;\n',
       2,
@@ -413,6 +467,14 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     [
       "uses another export of a namespace import",
       'import * as cli from "@tailor-platform/sdk/cli";\ncli.logger.info("done");\n',
+    ],
+    [
+      "exports another function destructured from a namespace import",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport const { generate } = cli;\n',
+    ],
+    [
+      "holds a namespace import in a const it does not export",
+      'import * as cli from "@tailor-platform/sdk/cli";\nconst sdk = cli;\n',
     ],
     [
       "binds deploy again and calls it without options",

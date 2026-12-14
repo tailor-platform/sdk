@@ -4,7 +4,12 @@ import type { SgNode } from "@ast-grep/napi";
 export const CLI_MODULE = "@tailor-platform/sdk/cli";
 
 const BLOCK_KINDS: ReadonlySet<string> = new Set(["program", "statement_block"]);
-const NAME_KINDS = ["identifier", "property_identifier", "string_fragment"];
+const NAME_KINDS = [
+  "identifier",
+  "property_identifier",
+  "shorthand_property_identifier_pattern",
+  "string_fragment",
+];
 const DECLARING_PARENT_KINDS: ReadonlySet<string> = new Set([
   "variable_declarator",
   "function_declaration",
