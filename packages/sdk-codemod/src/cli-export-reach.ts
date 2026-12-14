@@ -1,4 +1,4 @@
-import { stringValue } from "./ast-grep-helpers";
+import { callArguments, literalText, stringValue } from "./ast-grep-helpers";
 import type { SgNode } from "@ast-grep/napi";
 
 export const CLI_MODULE = "@tailor-platform/sdk/cli";
@@ -9,6 +9,8 @@ const DECLARING_PARENT_KINDS: ReadonlySet<string> = new Set([
   "variable_declarator",
   "function_declaration",
   "required_parameter",
+  "optional_parameter",
+  "arrow_function",
   "pair_pattern",
 ]);
 
@@ -25,12 +27,6 @@ export function enclosingStatement(node: SgNode): SgNode {
     parent = current.parent();
   }
   return current;
-}
-
-function moduleName(node: SgNode | undefined): string | null {
-  if (node?.kind() === "string") return stringValue(node);
-  if (node?.kind() === "template_string") return node.text().slice(1, -1);
-  return null;
 }
 
 /**
@@ -58,11 +54,7 @@ export function cliReExports(root: SgNode, names: ReadonlySet<string>): SgNode[]
 export function cliDynamicImports(root: SgNode): SgNode[] {
   return root.findAll({ rule: { kind: "call_expression" } }).filter((call) => {
     if (call.children()[0]?.kind() !== "import") return false;
-    const first = call
-      .field("arguments")
-      ?.children()
-      .find((child) => child.isNamed() && child.kind() !== "comment");
-    return moduleName(first) === CLI_MODULE;
+    return literalText(callArguments(call)[0]) === CLI_MODULE;
   });
 }
 
@@ -82,7 +74,11 @@ export function namesAny(root: SgNode, names: ReadonlySet<string>): boolean {
 function declares(reference: SgNode): boolean {
   const parent = reference.parent();
   if (!parent || !DECLARING_PARENT_KINDS.has(String(parent.kind()))) return false;
-  const name = parent.field("name") ?? parent.field("pattern") ?? parent.field("value");
+  const name =
+    parent.field("name") ??
+    parent.field("pattern") ??
+    parent.field("parameter") ??
+    parent.field("value");
   return name?.id() === reference.id();
 }
 

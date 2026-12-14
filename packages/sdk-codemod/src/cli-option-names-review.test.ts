@@ -189,17 +189,6 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     ]);
   });
 
-  test("rewrites options that spread an object the file also reads the type of", async () => {
-    expect(
-      await review(
-        "const base = { dryRun: true };\ntype Base = typeof base;\nawait deploy({ ...base, noValidate: true });\n",
-      ),
-    ).toEqual({
-      transformed: `${IMPORT}const base = { dryRun: true };\ntype Base = typeof base;\nawait deploy({ ...base, validate: false });\n`,
-      findings: [],
-    });
-  });
-
   test.each([
     [
       "an exported const",
@@ -242,21 +231,33 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
 
   test.each([
     [
-      "spreads an object",
+      "that spread an object the file also reads the type of",
+      "const base = { dryRun: true };\ntype Base = typeof base;\nawait deploy({ ...base, noValidate: true });\n",
+      "const base = { dryRun: true };\ntype Base = typeof base;\nawait deploy({ ...base, validate: false });\n",
+    ],
+    [
+      "that an exported function spreads an object into",
       "export async function main() {\n  const base = { dryRun: true };\n  await deploy({ ...base, noValidate: true });\n}\n",
       "export async function main() {\n  const base = { dryRun: true };\n  await deploy({ ...base, validate: false });\n}\n",
     ],
     [
-      "passes a const",
+      "of a const an exported function passes",
       "export default async function () {\n  const options = { noCache: true };\n  await deploy(options);\n}\n",
       "export default async function () {\n  const options = { cache: false };\n  await deploy(options);\n}\n",
     ],
-  ])(
-    "rewrites options an exported function %s from, and reports nothing",
-    async (_name, body, rewritten) => {
-      expect(await review(body)).toEqual({ transformed: `${IMPORT}${rewritten}`, findings: [] });
-    },
-  );
+    [
+      "of a const passed through a non-null assertion",
+      "const options = { noCache: true };\nawait deploy(options!);\n",
+      "const options = { cache: false };\nawait deploy(options!);\n",
+    ],
+    [
+      "of a const passed through an angle-bracket assertion",
+      "const options = { noCache: true };\nawait deploy(<DeployOptions>options);\n",
+      "const options = { cache: false };\nawait deploy(<DeployOptions>options);\n",
+    ],
+  ])("rewrites options %s, and reports nothing", async (_name, body, rewritten) => {
+    expect(await review(body)).toEqual({ transformed: `${IMPORT}${rewritten}`, findings: [] });
+  });
 
   test("rewrites a variable the file reads other options from", async () => {
     const { transformed, findings } = await review(
@@ -412,6 +413,10 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     [
       "uses another export of a namespace import",
       'import * as cli from "@tailor-platform/sdk/cli";\ncli.logger.info("done");\n',
+    ],
+    [
+      "binds deploy again and calls it without options",
+      'import { deploy } from "@tailor-platform/sdk/cli";\nexport function run(deploy: () => void) {\n  deploy();\n}\n',
     ],
   ])("reports nothing for a file that %s", async (_name, source) => {
     expect(await reviewThroughRunner("v3/cli-option-names", source, "scripts/release.ts")).toEqual({

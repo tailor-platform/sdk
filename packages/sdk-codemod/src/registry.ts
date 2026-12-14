@@ -84,12 +84,6 @@ const FUNCTION_SCRIPT_SOURCE_STRING_PATTERN = new RegExp(
   `${tailorCommandPrefix(TAILOR_PACKAGE_RUNNER_TARGET, ["function"], { crossLines: true, valuesMayBeOmitted: true })}script(?![\\w.-])`,
 );
 
-// One call argument, holding at most one level of nested (), [], or {}; strings are masked.
-const CALL_ARGUMENT = String.raw`(?:[^(){}[\],]|\((?:[^()]|\([^()]*\))*\)|\[[^[\]]*\]|\{[^{}]*\})*`;
-const DEPLOY_STATIC_WEBSITE_FIFTH_ARGUMENT_PATTERN = new RegExp(
-  String.raw`\bdeployStaticWebsite\s*\(${CALL_ARGUMENT}(?:,${CALL_ARGUMENT}){3},(?!\s*[){])`,
-);
-
 const V2_NEXT_1 = "2.0.0-next.1";
 const V2_NEXT_2 = "2.0.0-next.2";
 const V2_NEXT_3 = "2.0.0-next.3";
@@ -742,6 +736,7 @@ export const allCodemods: CodemodPackage[] = [
     until: "2.0.0",
     prereleaseUntil: V2_NEXT_5,
     scriptPath: "v2/forward-relation-name/scripts/transform.js",
+    reviewOnly: true,
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     suspiciousPatterns: [
       /\.relation\b(?!\s*\()/,
@@ -2342,11 +2337,9 @@ export const allCodemods: CodemodPackage[] = [
       "The boolean fifth argument of `deployStaticWebsite()` from `@tailor-platform/sdk/cli`, `showProgress`, is removed in v3. Until then, `true` prints the upload progress to stderr. Leaving the argument out printed it too until the release that deprecated `showProgress`, and prints nothing since; pass an options object with `onProgress` as the fifth argument to receive the progress as events.",
     since: "2.0.0",
     until: "3.0.0",
+    scriptPath: "v3/cli-static-website-show-progress/scripts/transform.js",
+    reviewOnly: true,
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
-    suspiciousPatterns: [
-      DEPLOY_STATIC_WEBSITE_FIFTH_ARGUMENT_PATTERN,
-      /\bdeployStaticWebsite\s+as\b/,
-    ],
     examples: [
       {
         before: 'await deployStaticWebsite(client, workspaceId, "web", "./dist", true);',
@@ -2372,6 +2365,11 @@ export const allCodemods: CodemodPackage[] = [
       "",
       "Leave a fifth argument that is already an options object, such as",
       "`{ onProgress }`, unchanged.",
+      "",
+      "A flagged call that spreads its arguments, and a flagged use of",
+      "`deployStaticWebsite` other than a call (a re-export, an export, a variable or",
+      "property holding it, or `.call()`), hide the fifth argument: find the calls that",
+      "pass it, in this file or in the modules that import it, and change them as above.",
     ].join("\n"),
   },
   {

@@ -2,16 +2,18 @@ import * as path from "pathe";
 import {
   arrayElements,
   callArgument,
+  callArguments,
   entryKey,
   findImportStatements,
   importBindings,
+  literalText,
   objectEntries,
   pairValue,
   staticEntries,
 } from "../ast-grep-helpers";
 import { findDefineConfigCalls } from "../define-config";
 import { isTailorConfigPath } from "../plugin-export-bindings";
-import { literalText, type ModuleCache, type Report, type SourceModule } from "./project";
+import type { ModuleCache, Report, SourceModule } from "./project";
 import type { SgNode } from "@ast-grep/napi";
 
 export const SDK_MODULE = "@tailor-platform/sdk";
@@ -229,18 +231,6 @@ export function calleeName(call: SgNode): string | null {
   if (callee?.kind() === "identifier") return callee.text();
   if (callee?.kind() === "member_expression") return callee.children().at(-1)?.text() ?? null;
   return null;
-}
-
-/**
- * The arguments of a call.
- * @param call - The call expression
- * @returns Its argument nodes
- */
-export function callArguments(call: SgNode): SgNode[] {
-  const args = call.children().find((child) => child.kind() === "arguments");
-  return args
-    ? args.children().filter((child) => !["(", ")", ",", "comment"].includes(String(child.kind())))
-    : [];
 }
 
 /** A `defineAuth()` or `defineIdp()` call a node evaluates to, with its module. */

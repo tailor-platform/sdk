@@ -1,8 +1,11 @@
 import {
+  callArguments,
+  EXPRESSION_WRAPPER_KINDS,
   excerptOf,
   findImportStatements,
   followingComma,
   importSource,
+  isCallee,
   isTypeOnlyImport,
   lineOf,
   localDeclarationNames,
@@ -11,6 +14,7 @@ import {
   pairValue,
   parseRoot,
   stringValue,
+  unwrapExpression,
 } from "../../../../src/ast-grep-helpers";
 import {
   CLI_MODULE,
@@ -39,11 +43,6 @@ const REPLACEMENTS: ReadonlyMap<string, string> = new Map([
 const OPTION_NAMES: ReadonlySet<string> = new Set([
   ...REPLACEMENTS.keys(),
   ...REPLACEMENTS.values(),
-]);
-const WRAPPER_KINDS: ReadonlySet<string> = new Set([
-  "parenthesized_expression",
-  "satisfies_expression",
-  "as_expression",
 ]);
 const BARE_OPERAND_KINDS: ReadonlySet<string> = new Set([
   "identifier",
@@ -170,24 +169,11 @@ function isOptionType(type: SgNode | null | undefined, bindings: CliBindings): b
 }
 
 function firstArgument(call: SgNode): SgNode | null {
-  return (
-    call
-      .field("arguments")
-      ?.children()
-      .find((child) => child.isNamed() && child.kind() !== "comment") ?? null
-  );
-}
-
-function unwrap(node: SgNode | null): SgNode | null {
-  let current = node;
-  while (current && WRAPPER_KINDS.has(String(current.kind()))) {
-    current = current.children().find((child) => child.isNamed()) ?? null;
-  }
-  return current;
+  return callArguments(call)[0] ?? null;
 }
 
 function unwrapObject(node: SgNode | null): SgNode | null {
-  const inner = unwrap(node);
+  const inner = unwrapExpression(node);
   return inner?.kind() === "object" ? inner : null;
 }
 
@@ -240,7 +226,9 @@ function isExported(root: SgNode, variable: SgNode): boolean {
 /** Whether `object`, through wrappers only, is the value of an `export default`. */
 function isExportedDirectly(object: SgNode): boolean {
   let current = object.parent();
-  while (current && WRAPPER_KINDS.has(String(current.kind()))) current = current.parent();
+  while (current && EXPRESSION_WRAPPER_KINDS.has(String(current.kind()))) {
+    current = current.parent();
+  }
   return current?.kind() === "export_statement";
 }
 
@@ -249,14 +237,14 @@ function isExportedDirectly(object: SgNode): boolean {
  * static and none an option this codemod renames or writes, and that the file uses only in
  * spreads, as the options of a call it rewrites, in types, and to read or write other keys.
  */
-function isPlainSpread(root: SgNode, spread: SgNode, callArguments: Set<number>): boolean {
+function isPlainSpread(root: SgNode, spread: SgNode, optionArgumentStarts: Set<number>): boolean {
   const argument = spread.children().find((child) => child.isNamed());
   if (argument?.kind() !== "identifier") return false;
   const source = constObject(root, argument.text());
   return (
     source !== null &&
     !isExported(root, source.variable) &&
-    usedOnlyAsOptions(root, source.variable, callArguments, SPREAD_SOURCE_PARENTS) &&
+    usedOnlyAsOptions(root, source.variable, optionArgumentStarts, SPREAD_SOURCE_PARENTS) &&
     objectEntries(source.object).every((entry) => {
       const name = entryName(entry);
       return "name" in name && !OPTION_NAMES.has(name.name);
@@ -274,15 +262,14 @@ const SPREAD_SOURCE_PARENTS: ReadonlySet<string> = new Set([...OPTIONS_PARENTS, 
 function usedOnlyAsOptions(
   root: SgNode,
   variable: SgNode,
-  callArguments: Set<number>,
+  optionArgumentStarts: Set<number>,
   allowedParents = OPTIONS_PARENTS,
 ): boolean {
   const name = variable.text();
   const declaredAt = variable.range().start.index;
   return referencesTo(root, new Set([name])).every((reference) => {
     const start = reference.range().start.index;
-    if (start === declaredAt || callArguments.has(start)) return true;
-    if (reference.kind() !== "identifier") return false;
+    if (start === declaredAt || optionArgumentStarts.has(start)) return true;
     const parent = reference.parent();
     if (parent?.kind() === "member_expression") {
       return !OPTION_NAMES.has(parent.field("property")?.text() ?? "");
@@ -343,11 +330,11 @@ function analyzeObject(
   root: SgNode,
   object: SgNode,
   variable: SgNode | null,
-  callArguments: Set<number>,
+  optionArgumentStarts: Set<number>,
 ): EntryAnalysis {
   const entries = objectEntries(object).map((entry) => ({ entry, name: entryName(entry) }));
   const dynamic = entries.some(
-    ({ entry, name }) => !("name" in name) && !isPlainSpread(root, entry, callArguments),
+    ({ entry, name }) => !("name" in name) && !isPlainSpread(root, entry, optionArgumentStarts),
   );
   if (dynamic) return { edits: [], findings: [{ node: object, message: DYNAMIC_OBJECT }] };
 
@@ -356,14 +343,14 @@ function analyzeObject(
     "name" in name && REPLACEMENTS.has(name.name) ? [{ entry, name: name.name }] : [],
   );
   if (legacy.length === 0) return { edits: [], findings: [] };
-  if (variable && !usedOnlyAsOptions(root, variable, callArguments)) {
+  if (variable && !usedOnlyAsOptions(root, variable, optionArgumentStarts)) {
     return { edits: [], findings: [{ node: object, message: variableMessage(variable.text()) }] };
   }
 
   const analysis: EntryAnalysis = { edits: [], findings: [] };
   for (const { entry, name } of legacy) {
     const replacement = REPLACEMENTS.get(name)!;
-    if (name === "yes" && entry.kind() === "pair" && pairValue(entry)?.kind() === "false") {
+    if (name === "yes" && pairValue(entry)?.kind() === "false") {
       analysis.edits.push(removalEdit(source, object, entry));
       continue;
     }
@@ -376,10 +363,6 @@ function analyzeObject(
     analysis.findings.push(...result.findings);
   }
   return analysis;
-}
-
-function isCallee(node: SgNode): boolean {
-  return node.parent()?.kind() === "call_expression";
 }
 
 /**
@@ -432,7 +415,7 @@ function analyzeFile(source: string, root: SgNode): Analysis {
     sites.set(start, { object, variable: existing?.variable ?? variable });
   };
 
-  const callArguments = new Set<number>();
+  const optionArgumentStarts = new Set<number>();
   for (const call of callsTo(root, (callee) => isTargetCallee(callee, bindings))) {
     const argument = firstArgument(call);
     if (!argument) continue;
@@ -441,11 +424,11 @@ function analyzeFile(source: string, root: SgNode): Analysis {
       addSite(object, null);
       continue;
     }
-    const inner = unwrap(argument);
+    const inner = unwrapExpression(argument);
     if (inner?.kind() === "undefined") continue;
     const named = inner?.kind() === "identifier" ? constObject(root, inner.text()) : null;
     if (named) {
-      callArguments.add(inner!.range().start.index);
+      optionArgumentStarts.add(inner!.range().start.index);
       addSite(named.object, named.variable);
     } else {
       analysis.findings.push({ node: call, message: UNSEEN_OPTIONS });
@@ -476,7 +459,7 @@ function analyzeFile(source: string, root: SgNode): Analysis {
   }
 
   for (const { object, variable } of sites.values()) {
-    const result = analyzeObject(source, root, object, variable, callArguments);
+    const result = analyzeObject(source, root, object, variable, optionArgumentStarts);
     analysis.edits.push(...result.edits);
     analysis.findings.push(...result.findings);
     const exported = variable ? isExported(root, variable) : isExportedDirectly(object);
