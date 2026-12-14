@@ -15,7 +15,7 @@
     "lint:fix": "oxlint --type-aware run.ts run.test.ts calls.ts calls.test.ts --fix"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "oxlint": "1.96.0",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "6.0.3"
