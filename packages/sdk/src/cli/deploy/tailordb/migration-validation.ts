@@ -58,6 +58,7 @@ import type {
   MigrationInProgress,
   PendingMigration,
 } from "#/cli/tailordb/migrate/types";
+import type { JsonValue } from "type-fest";
 
 export type ValidateAndDetectResult = {
   pendingMigrations: PendingMigration[];
@@ -308,6 +309,10 @@ async function validateMigrationsInProgress(
   return result;
 }
 
+function jsonValue(value: object): JsonValue {
+  return JSON.parse(JSON.stringify(value));
+}
+
 /**
  * Refuse to deploy while a namespace's remote migration checkpoint is not in its local migration
  * history. Only `tailordb migration sync` moves such a checkpoint.
@@ -333,7 +338,7 @@ function assertCheckpointsInLocalHistory(
       ...missingCheckpointRecoveryHints(missing, commandContext),
       ...(missing.some((result) => result.rebaselinePending)
         ? [
-            "For a namespace that fell behind before 'migration rebaseline' ran, follow the recovery steps above.",
+            "For a namespace that fell behind before 'migration rebaseline' ran: restore the migrations/ directory from the commit before the rebaseline, deploy with it until the checkpoint reaches the migration that `replacedLatestMigration` names, running the migrate.ts scripts it still needs, then deploy again with the current migration files.",
           ]
         : []),
     ].join("\n"),
@@ -426,6 +431,13 @@ export async function validateAndDetectMigrations(
           code: "MIGRATION_SCHEMA_CHECK_FAILED",
           message: "Schema migration check failed",
           suggestion: `Run ${formatMigrationGenerateHint(config.path)} to create migration files.`,
+          context: {
+            namespaces: migrationResults
+              .filter((result) => result.hasDiff)
+              .map(({ namespace, diff }) =>
+                diff ? { namespace, diff: jsonValue(diff) } : { namespace, snapshotMissing: true },
+              ),
+          },
         });
       }
 
@@ -494,6 +506,16 @@ export async function validateAndDetectMigrations(
             ...unsetCheckpointDriftHints(remoteVerificationResults, commandContext),
             "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
           ].join("\n"),
+          context: {
+            namespaces: remoteVerificationResults
+              .filter((result) => result.hasDrift)
+              .map(({ namespace, remoteMigrationNumber, checkpointUnset, drifts }) => ({
+                namespace,
+                remoteMigrationNumber,
+                ...(checkpointUnset ? { checkpointUnset } : {}),
+                drifts: drifts.map((drift) => ({ ...drift })),
+              })),
+          },
         });
       }
       for (const result of remoteVerificationResults) {

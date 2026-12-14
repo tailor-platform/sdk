@@ -3188,7 +3188,7 @@ describe("applyTailorDB migration label reconciliation", () => {
     await expect(runValidation(client, makePlanResult(true))).rejects.toMatchObject({
       code: "MIGRATION_CHECKPOINT_UNKNOWN",
       suggestion:
-        "For a namespace that fell behind before 'migration rebaseline' ran, follow the recovery steps above.",
+        "For a namespace that fell behind before 'migration rebaseline' ran: restore the migrations/ directory from the commit before the rebaseline, deploy with it until the checkpoint reaches the migration that `replacedLatestMigration` names, running the migrate.ts scripts it still needs, then deploy again with the current migration files.",
       context: {
         namespaces: [
           {
@@ -3221,6 +3221,16 @@ describe("applyTailorDB migration label reconciliation", () => {
       suggestion: expect.stringMatching(
         /^Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create migration files\.$/,
       ),
+      context: {
+        namespaces: [
+          {
+            namespace: "test-tailordb",
+            diff: {
+              changes: [expect.objectContaining({ kind: "table_added", tableName: "User" })],
+            },
+          },
+        ],
+      },
     });
     expect(stderr.output).not.toContain("--no-schema-check");
     const result = await runValidation(client, planResult);
@@ -3229,6 +3239,22 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(result.checkpoints).toEqual(
       new Map([["test-tailordb", { number: 0, historyId: null }]]),
     );
+  });
+
+  test("names a namespace without a migration snapshot in MIGRATION_SCHEMA_CHECK_FAILED", async () => {
+    fs.rmSync(tmpDir, { recursive: true });
+    fs.mkdirSync(tmpDir);
+    const planResult = makePlanResult(false);
+    planResult.context.tailorDBInputs = [
+      { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
+    ];
+    const { client } = createMigrationClient({ "sdk-migration": "m0000" });
+    using _stderr = captureStderr();
+
+    await expect(runValidation(client, planResult)).rejects.toMatchObject({
+      code: "MIGRATION_SCHEMA_CHECK_FAILED",
+      context: { namespaces: [{ namespace: "test-tailordb", snapshotMissing: true }] },
+    });
   });
 
   test("leaves a checkpoint that moves ahead of the local migration history during the deploy", async () => {
@@ -4823,6 +4849,15 @@ describe("applyTailorDB migration label reconciliation", () => {
       message: "Remote schema verification failed",
       suggestion:
         "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+      context: {
+        namespaces: [
+          {
+            namespace: "test-tailordb",
+            remoteMigrationNumber: 5,
+            drifts: [expect.objectContaining({ tableName: "User" })],
+          },
+        ],
+      },
     });
     expect(stderr.output).toContain("Remote schema drift detected");
     expect(stderr.output).not.toContain("to skip this check");

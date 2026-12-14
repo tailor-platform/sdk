@@ -673,7 +673,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_CHECKPOINT_UNKNOWN: {
     description:
-      "the workspace's checkpoint is not in the local migration history: it is past the latest local migration, or it belongs to another migration history. `tailor deploy` checks this while planning, so `--dry-run` reports it too.",
+      "the workspace's checkpoint is not in the local migration history: it is past the latest local migration, or it belongs to another migration history. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace with its `remoteCheckpoint` and `localLatestMigration`, and `replacedLatestMigration` when it fell behind before `tailor tailordb migration rebaseline` ran.",
     beta: true,
   },
   MIGRATION_CHECKPOINT_UNVERIFIED: {
@@ -850,7 +850,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_REMOTE_DRIFT: {
     description:
-      "the workspace's tables differ from the schema that the namespace's migration checkpoint, or the migration it records as in progress, gives them. `tailor deploy` checks this while planning, so `--dry-run` reports it too.",
+      "the workspace's tables differ from the schema that the namespace's migration checkpoint, or the migration it records as in progress, gives them. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace that differs with its `remoteMigrationNumber` and `drifts`, as `tailor tailordb migration validate --json` prints them.",
     beta: true,
   },
   MIGRATION_RENAME_DROP_CONFLICT: {
@@ -954,7 +954,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_SCHEMA_CHECK_FAILED: {
     description:
-      "the local table definitions have changes that no migration file records. `tailor deploy` checks this while planning, so `--dry-run` reports it too.",
+      "the local table definitions have changes that no migration file records. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace with the changes as `diff`, as `tailor tailordb migration validate --json` prints them, or with `snapshotMissing: true` when it has no migration files yet.",
     beta: true,
   },
   MIGRATION_SCRIPT_BUNDLE_FAILED: {
