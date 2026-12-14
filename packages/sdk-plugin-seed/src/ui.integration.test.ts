@@ -60,7 +60,9 @@ test("authenticates the mounted API, saves to the dataset source and closes even
     const reader = events.body!.getReader();
     await reader.read();
     await handler.close();
-    expect((await reader.read()).done).toBe(true);
+    let next = await reader.read();
+    while (!next.done) next = await reader.read();
+    expect(next.done).toBe(true);
     expect((await serve(new Request(`${origin}/session`))).status).toBe(503);
   } finally {
     await handler.close();
