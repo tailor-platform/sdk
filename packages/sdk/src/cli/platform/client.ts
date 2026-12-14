@@ -20,6 +20,7 @@ import { invalidDataError } from "#/cli/errors/validation-errors";
 import { logger } from "#/cli/ui/logger";
 import { createApplyLimiter } from "./apply-concurrency";
 import { userAgent } from "./user-agent";
+import { sleep } from "./wait-error";
 import type { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 
 export const defaultPlatformBaseUrl = "https://api.tailor.tech";
@@ -596,7 +597,7 @@ export function retryInterceptor(
     let priorAttemptMayHaveCommitted = false;
     for (let i = 0; i < MAX_RETRY_ATTEMPTS; i++) {
       if (i > 0) {
-        await waitRetryBackoff(i);
+        await waitRetryBackoff(i, req.signal);
       }
 
       try {
@@ -887,13 +888,14 @@ export const REPEATABLE_METHODS: ReadonlySet<string> = new Set([
 /**
  * Wait for an exponential backoff delay with jitter.
  * @param attempt - Current retry attempt number (1-based)
- * @returns Promise that resolves after the delay
+ * @param signal - Signal that ends the wait
+ * @returns Promise that resolves after the delay; rejects with the signal's reason once it aborts
  */
-function waitRetryBackoff(attempt: number) {
+function waitRetryBackoff(attempt: number, signal?: AbortSignal) {
   const base = RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
   const jitter = 0.1 * (Math.random() * 2 - 1);
   const backoff = base * (1 + jitter);
-  return new Promise((resolve) => setTimeout(resolve, backoff));
+  return sleep(backoff, signal);
 }
 
 // Node/undici error codes for a connection torn down mid-request. Whether the
