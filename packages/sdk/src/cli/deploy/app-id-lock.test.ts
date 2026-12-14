@@ -300,6 +300,7 @@ describe("app-id-lock", () => {
       expect(plan.entries).toEqual([
         { configPath, key: "tailor.config.ts", id: ID_A, source: "lock", removeConfigId: false },
       ]);
+      expect(logger.warn).not.toHaveBeenCalled();
     });
 
     test("schedules removal of a config id that matches its lock entry in write mode", async () => {
@@ -605,7 +606,7 @@ describe("app-id-lock", () => {
       ).rejects.toMatchObject({
         code: "APP_ID_NOT_RECORDED",
         suggestion: expect.stringMatching(
-          /re-key.*\. A `deploy\(\)` call can instead pass `confirmAppIdMove`, and a `planAppIds\(\)` call `confirmMove`, to decide whether the app moved\.$/,
+          /apps\/old\/tailor.config.ts.*re-key.*\. A `deploy\(\)` call can instead pass `confirmAppIdMove`, and a `planAppIds\(\)` call `confirmMove`, to decide whether the app moved\.$/,
         ),
       });
     });

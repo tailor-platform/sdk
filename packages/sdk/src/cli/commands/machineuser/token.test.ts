@@ -69,6 +69,7 @@ describe("getMachineUserToken", () => {
       message: "Machine user is required.",
       suggestion:
         "Provide `name` / the NAME argument, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
+      command: "machineuser token",
     });
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });

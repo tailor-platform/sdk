@@ -1302,15 +1302,17 @@ describe("planExecutor", () => {
         resolverNames: { myResolver: "my-pipeline" },
       });
 
-      const result = await planExecutor({
-        client,
-        workspaceId,
-        application,
-        applications: [deployApplicationOf(application)],
-        owner: applicationOwner(application),
-        forRemoval: false,
-        config: mockConfig,
-      });
+      const { value: result, warnings } = await collectWarnings(() =>
+        planExecutor({
+          client,
+          workspaceId,
+          application,
+          applications: [deployApplicationOf(application)],
+          owner: applicationOwner(application),
+          forRemoval: false,
+          config: mockConfig,
+        }),
+      );
 
       const typedConfig = getEventConfig(result);
       expect(typedConfig.case).toBe("pipeline");
@@ -1318,6 +1320,7 @@ describe("planExecutor", () => {
       expect(typedConfig.value.namespaceName).toBe("my-pipeline");
       expect(typedConfig.value.resolverName).toBe("myResolver");
       expect(typedConfig.value.condition).toBeUndefined();
+      expect(warnings).toEqual([]);
     });
 
     test("resolverExecuted resolves same-run peer resolver namespaces", async () => {

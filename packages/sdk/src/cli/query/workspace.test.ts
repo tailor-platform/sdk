@@ -158,21 +158,28 @@ describe("query with a workspace config", () => {
       });
     });
 
-    test("queries the application --app names, as its Auth service's machine user", async () => {
-      await gql({ machineUser: "admin", app: "partner" });
-      expect(executeScript).toHaveBeenCalledWith(
-        expect.objectContaining({
-          arg: expect.objectContaining({ endpoint: "https://partner.example/query" }),
-          invoker: expect.objectContaining({ namespace: "partner-auth", machineUserName: "admin" }),
-        }),
-      );
-    });
+    test.each(["admin", "partner-auth/admin"])(
+      "queries the application --app names, as its Auth service's machine user %s",
+      async (machineUser) => {
+        await gql({ machineUser, app: "partner" });
+        expect(executeScript).toHaveBeenCalledWith(
+          expect.objectContaining({
+            arg: expect.objectContaining({ endpoint: "https://partner.example/query" }),
+            invoker: expect.objectContaining({
+              namespace: "partner-auth",
+              machineUserName: "admin",
+            }),
+          }),
+        );
+      },
+    );
 
     test("rejects a machine user of another Auth service than the application's", async () => {
       await expect(gql({ machineUser: "corp-auth/seeder", app: "partner" })).rejects.toMatchObject({
         code: "QUERY_MACHINE_USER_AUTH_MISMATCH",
         suggestion:
           'Use a machine user of Auth service "partner-auth", or pass the application that uses "corp-auth" as `app` / `--app`.',
+        context: { machineUser: "corp-auth/seeder", authNamespace: "partner-auth", app: "partner" },
       });
     });
 
@@ -189,6 +196,7 @@ describe("query with a workspace config", () => {
       option: "--namespace",
       engine: "gql",
       options: { query: "{ __typename }", namespace: "order-db" },
+      issuePath: ["namespace"],
       message:
         "`namespace` / `--namespace` applies to the sql engine only; a GraphQL query takes `app` / `--app`.",
     },
@@ -196,12 +204,20 @@ describe("query with a workspace config", () => {
       option: "--app",
       engine: "sql",
       options: { query: "SELECT 1", app: "shop" },
+      issuePath: ["app"],
       message:
         "`app` / `--app` applies to the gql engine only; a SQL query takes `namespace` / `--namespace`.",
     },
-  ] as const)("rejects $option with the $engine engine", async ({ engine, options, message }) => {
-    await expect(
-      queryWith(deps, { configPath, engine, machineUser: "seeder", ...options }),
-    ).rejects.toMatchObject({ code: "OPTIONS_INVALID", message: expect.stringContaining(message) });
-  });
+  ] as const)(
+    "rejects $option with the $engine engine",
+    async ({ engine, options, issuePath, message }) => {
+      await expect(
+        queryWith(deps, { configPath, engine, machineUser: "seeder", ...options }),
+      ).rejects.toMatchObject({
+        code: "OPTIONS_INVALID",
+        message: expect.stringContaining(message),
+        context: { issues: [{ path: issuePath, message }] },
+      });
+    },
+  );
 });

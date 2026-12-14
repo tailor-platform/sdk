@@ -642,37 +642,53 @@ describe("resolveDeployWorkspace", () => {
     expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
   });
 
-  test("rejects workspace creation options without --create-workspace", async () => {
-    const only = workspace("54545454-5454-4454-8454-545454545454", "production");
-    mocks.listWorkspacesWithClient.mockResolvedValue([only]);
-
-    await expect(
-      resolveDeployWorkspace(deps, {
-        workspaceName: "staging",
-        workspaceRegion: "us-west",
-      }),
-    ).rejects.toMatchObject({
-      name: "CLIError",
-      code: "WORKSPACE_CREATE_FLAG_REQUIRED",
+  test.each([
+    {
+      input: { workspaceName: "staging", workspaceRegion: "us-west" },
+      options: ["workspaceName", "workspaceRegion"],
       message:
         "`createWorkspace` / `--create-workspace` is required with `workspaceName` / `--workspace-name` and `workspaceRegion` / `--workspace-region`.",
-      suggestion:
-        "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
-      context: { options: ["workspaceName", "workspaceRegion"] },
-      next: {
-        command: "tailor",
-        args: [
-          "deploy",
-          "--create-workspace",
-          "--workspace-name",
-          "staging",
-          "--workspace-region",
-          "us-west",
-        ],
-      },
-    });
-    expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
-  });
+      args: [
+        "deploy",
+        "--create-workspace",
+        "--workspace-name",
+        "staging",
+        "--workspace-region",
+        "us-west",
+      ],
+    },
+    {
+      input: { workspaceRegion: "us-west" },
+      options: ["workspaceRegion"],
+      message:
+        "`createWorkspace` / `--create-workspace` is required with `workspaceRegion` / `--workspace-region`.",
+      args: [
+        "deploy",
+        "--create-workspace",
+        "--workspace-name",
+        "<name>",
+        "--workspace-region",
+        "us-west",
+      ],
+    },
+  ])(
+    "rejects workspace creation options without --create-workspace: $options",
+    async ({ input, options, message, args }) => {
+      const only = workspace("54545454-5454-4454-8454-545454545454", "production");
+      mocks.listWorkspacesWithClient.mockResolvedValue([only]);
+
+      await expect(resolveDeployWorkspace(deps, input)).rejects.toMatchObject({
+        name: "CLIError",
+        code: "WORKSPACE_CREATE_FLAG_REQUIRED",
+        message,
+        suggestion:
+          "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
+        context: { options },
+        next: { command: "tailor", args },
+      });
+      expect(mocks.saveWorkspaceContext).not.toHaveBeenCalled();
+    },
+  );
 
   test("ignores ambient creation scope when an existing workspace is explicit", async () => {
     const workspaceId = "56565656-5656-4656-8656-565656565656";

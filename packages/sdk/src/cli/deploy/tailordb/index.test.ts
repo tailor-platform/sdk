@@ -1733,12 +1733,14 @@ describe("planTailorDB (service level)", () => {
       test("announces the pending migration at plan time only", async () => {
         const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-        await withDeployProgress(progress, async () => {
-          const result = await planWithScript({
-            config: { name: "auth", machineUsers: { migrator: {} } },
-          });
-          await preflightTailorDB(createMockClient([]), result);
-        });
+        const { warnings } = await collectWarnings(() =>
+          withDeployProgress(progress, async () => {
+            const result = await planWithScript({
+              config: { name: "auth", machineUsers: { migrator: {} } },
+            });
+            await preflightTailorDB(createMockClient([]), result);
+          }),
+        );
 
         expect(progress.mock.calls.map(([event]) => event)).toEqual([
           {
@@ -1746,6 +1748,7 @@ describe("planTailorDB (service level)", () => {
             migrations: [{ namespace: "test-tailordb", migrationNumber: 1, hasScript: true }],
           },
         ]);
+        expect(warnings).toEqual([]);
       });
 
       test("warns at plan time only that the script's steps are ignored", async () => {

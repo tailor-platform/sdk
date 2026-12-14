@@ -872,44 +872,56 @@ describe("planIdP and a _loggedIn permission", () => {
     ...overrides,
   });
 
-  test("warns with the offending operations and how to restrict them, and about rules in object form without permit", async () => {
-    using _logger = silenceLogger("warn");
-    const client = createMockClient({ services: [], clients: defaultIdpClients });
+  test.each([
+    {
+      case: "two _loggedIn-only rules",
+      loggedInRules: { read: loggedInOnly, sendPasswordResetEmail: loggedInOnly },
+      rules: ["read[0]", "sendPasswordResetEmail[0]"],
+    },
+    {
+      case: "one _loggedIn-only rule",
+      loggedInRules: { sendPasswordResetEmail: loggedInOnly },
+      rules: ["sendPasswordResetEmail[0]"],
+    },
+  ])(
+    "warns with the offending operations of $case and how to restrict them, and about rules in object form without permit",
+    async ({ loggedInRules, rules }) => {
+      using _logger = silenceLogger("warn");
+      const client = createMockClient({ services: [], clients: defaultIdpClients });
 
-    const { warnings } = await collectWarnings(() =>
-      planIdP({
-        ...createContext(client),
-        application: createMockApplication({
-          idpServices: [
-            {
-              name: "partner-idp",
-              permission: permissionWith({
-                read: loggedInOnly,
-                update: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]] }],
-                sendPasswordResetEmail: loggedInOnly,
-              }),
-            },
-          ],
+      const { warnings } = await collectWarnings(() =>
+        planIdP({
+          ...createContext(client),
+          application: createMockApplication({
+            idpServices: [
+              {
+                name: "partner-idp",
+                permission: permissionWith({
+                  ...loggedInRules,
+                  update: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]] }],
+                }),
+              },
+            ],
+          }),
         }),
-      }),
-    );
+      );
 
-    expect(warnings).toEqual([
-      {
-        type: "idpPermitOmitted",
-        message:
-          'IdP service "partner-idp" has permission rule(s) update[0] in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.',
-        context: { namespace: "partner-idp", rules: ["update[0]"] },
-      },
-      {
-        type: "idpPermitsAnyLoggedInUser",
-        message:
-          'IdP service "partner-idp" permits every authenticated user in permission rule(s) read[0], sendPasswordResetEmail[0] (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.',
-        context: { namespace: "partner-idp", rules: ["read[0]", "sendPasswordResetEmail[0]"] },
-      },
-    ]);
-    expect(vi.mocked(logger.warn).mock.calls).toEqual(warnings.map(({ message }) => [message]));
-  });
+      expect(warnings).toEqual([
+        {
+          type: "idpPermitOmitted",
+          message:
+            'IdP service "partner-idp" has permission rule(s) update[0] in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.',
+          context: { namespace: "partner-idp", rules: ["update[0]"] },
+        },
+        {
+          type: "idpPermitsAnyLoggedInUser",
+          message: `IdP service "partner-idp" permits every authenticated user in permission rule(s) ${rules.join(", ")} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
+          context: { namespace: "partner-idp", rules },
+        },
+      ]);
+      expect(vi.mocked(logger.warn).mock.calls).toEqual(warnings.map(({ message }) => [message]));
+    },
+  );
 
   test("stays quiet when every operation is restricted to an administrator role", async () => {
     using _logger = silenceLogger("warn");

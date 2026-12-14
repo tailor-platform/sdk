@@ -75,6 +75,16 @@ export default createHttpAdapter({
     expect(request.query).toContain("query U");
     expect(request.query).toContain("user(id: $id)");
     expect(request.variables.id).toBe("user-1");
+
+    const outputRuntime: {
+      transform?: (resp: { data: unknown }) => unknown;
+    } = {};
+    new Function("globalThis", outputCode!).call(outputRuntime, outputRuntime);
+    expect(outputRuntime.transform!({ data: { user: { id: "user-1" } } })).toEqual({
+      statusCode: 200,
+      headers: { "content-type": "application/json" },
+      body: '{"user":{"id":"user-1"}}',
+    });
   });
 
   test("dispatches to the matching method handler at runtime", async () => {
@@ -292,7 +302,7 @@ export default createHttpAdapter({
     });
   });
 
-  test("warns about a bundle larger than recommended", async () => {
+  test("warns about a bundle larger than recommended but not about a smaller one", async () => {
     const sourceFile = writeAdapterFiles({
       "adapter.ts": `
 import { createHttpAdapter } from "@tailor-platform/sdk";
@@ -305,12 +315,25 @@ export default createHttpAdapter({
   input: { get: () => ({ query: filler }) },
 });
 `,
+      "small.ts": `
+import { createHttpAdapter } from "@tailor-platform/sdk";
+
+export default createHttpAdapter({
+  name: "small",
+  pathPattern: "/small",
+  input: { get: () => ({ query: "{ ping }" }) },
+});
+`,
     });
+    const smallSourceFile = path.join(path.dirname(sourceFile), "small.ts");
 
     using _logger = silenceLogger("warn");
     const { value: result, warnings } = await collectWarnings(() =>
       bundleHttpAdapters(
-        [{ name: "big", sourceFile, methods: ["get"], hasOutput: false }],
+        [
+          { name: "big", sourceFile, methods: ["get"], hasOutput: false },
+          { name: "small", sourceFile: smallSourceFile, methods: ["get"], hasOutput: false },
+        ],
         process.cwd(),
       ),
     );

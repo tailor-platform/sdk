@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
+import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { reportWarning } from "#/cli/errors/warnings";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
@@ -269,7 +270,12 @@ describe("idpclient rotate-secret command", () => {
     const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
-    expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "new-secret" });
+    expect(JSON.parse(stdout.output)).toEqual({
+      idpNamespace: "idp",
+      name: "web",
+      clientId: "client-id",
+      clientSecret: "new-secret",
+    });
     expect(result.error).toMatchObject({
       code: "IDP_CLIENT_VAULT_UPDATE_FAILED",
       next: {
@@ -344,15 +350,26 @@ describe("idpclient rotate-secret command", () => {
     );
   });
 
-  test("does not rotate when the entered name does not match", async () => {
+  test("rotates only when the entered name matches", async () => {
     const client = mockContextClient();
     vi.mocked(prompt.text).mockResolvedValue("other");
 
     const result = await runCommand(rotateSecretCommand, ["idp/web"], { deps });
 
+    expect(prompt.text).toHaveBeenCalledWith({
+      message: 'Enter the IdP client name to confirm the secret rotation ("idp/web"):',
+      suggestion: SKIP_CONFIRMATION_SUGGESTION,
+    });
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_SECRET_ROTATION_CANCELLED" });
     expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
+
+    vi.mocked(prompt.text).mockResolvedValue("idp/web");
+
+    const matched = await runCommand(rotateSecretCommand, ["idp/web"], { deps });
+
+    expect(matched.success).toBe(true);
+    expect(client.rotateIdPClientSecret).toHaveBeenCalledTimes(1);
   });
 
   test("points to resync-secret when the rotation outcome is unknown", async () => {

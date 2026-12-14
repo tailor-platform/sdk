@@ -50,6 +50,8 @@ describe("idpclient resync-secret command", () => {
     const result = await runCommand(resyncSecretCommand, ["idp/web"], { deps });
 
     expect(result.success).toBe(true);
+    const request = { workspaceId: testWorkspaceId, namespaceName: "idp", name: "web" };
+    expect(client.getIdPClient.mock.calls).toEqual([[request], [request], [request]]);
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith({
       workspaceId: testWorkspaceId,
       secretmanagerVaultName: "idp-idp-web",
@@ -89,7 +91,10 @@ describe("idpclient resync-secret command", () => {
     const result = await runCommand(resyncSecretCommand, ["idp/web"], { deps });
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NOT_FOUND" });
+    expect(result.error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_NOT_FOUND",
+      context: { idpNamespace: "idp", idpClient: "web" },
+    });
     expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
   });
 });

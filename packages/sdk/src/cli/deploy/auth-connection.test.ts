@@ -420,7 +420,9 @@ describe("applyAuthConnections", () => {
     );
     expect(result.changeSet.updates.map((u) => u.name)).toEqual(["conn"]);
 
-    await applyAuthConnections(client, result, "create-update");
+    const { warnings } = await collectWarnings(() =>
+      applyAuthConnections(client, result, "create-update"),
+    );
 
     expect(client.updateAuthConnection).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -430,6 +432,7 @@ describe("applyAuthConnections", () => {
     expect(client.setMetadata).toHaveBeenCalledTimes(1);
     expect(client.deleteAuthConnection).not.toHaveBeenCalled();
     expect(client.createAuthConnection).not.toHaveBeenCalled();
+    expect(warnings).toEqual([]);
   });
 
   test("does not save state when clientSecret is absent from update mask (CI scenario)", async () => {
