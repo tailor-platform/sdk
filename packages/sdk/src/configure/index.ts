@@ -8,9 +8,8 @@ export type output<T> = TailorOutput<T>;
 
 /** TailorDB field type builders. */
 // Without the annotation, declaration emit inlines the builders' signatures with their `as` check resolved without the user's tailor.d.ts.
-// eslint-disable-next-line import-x/export
 export const t: typeof _t = _t;
-// eslint-disable-next-line @typescript-eslint/no-namespace, import-x/export
+// eslint-disable-next-line @typescript-eslint/no-namespace
 export namespace t {
   export type output<T> = TailorOutput<T>;
   export type infer<T> = TailorOutput<T>;

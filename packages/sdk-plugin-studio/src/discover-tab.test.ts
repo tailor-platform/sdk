@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { discoverTab } from "./discover-tab";
 import { DEFAULT_TABS } from "./serve";
 
@@ -10,11 +10,7 @@ const SPEC = { id: "fake", title: "Fake", packageName: "@scope/sdk-plugin-fake" 
 let project: string;
 
 beforeEach(() => {
-  project = fs.mkdtempSync(path.join(os.tmpdir(), "tailor-studio-"));
-});
-
-afterEach(() => {
-  fs.rmSync(project, { recursive: true, force: true });
+  project = tempDirForTest("tailor-studio-");
 });
 
 function install(packageJson: Record<string, unknown>, files: Record<string, string> = {}) {
@@ -75,9 +71,34 @@ describe("discoverTab", () => {
     await expect(discoverTab(SPEC, project)).rejects.toThrow(/kind "process" is not supported/);
   });
 
-  test("rejects a manifest whose id differs from the tab it is mounted as", async () => {
+  test("reports no-ui-support when the installed version declares other tabs only", async () => {
     install({ tailorUi: { id: "other", title: "Fake", kind: "module", entry: "./dist/ui.js" } });
-    await expect(discoverTab(SPEC, project)).rejects.toThrow(/other/);
+    expect(await discoverTab(SPEC, project)).toEqual({
+      id: "fake",
+      title: "Fake",
+      state: "no-ui-support",
+    });
+  });
+
+  test("mounts the tab with its id from a plugin that declares several", async () => {
+    install(
+      {
+        tailorUi: { id: "other", title: "Other", kind: "module", entry: "./dist/other.js" },
+        tailorUiTabs: [{ id: "fake", title: "Fake", kind: "module", entry: "./dist/ui.js" }],
+      },
+      {
+        "dist/other.js": 'export default () => new Response("other");\n',
+        "dist/ui.js": 'export default () => new Response("fake");\n',
+      },
+    );
+    const tab = await discoverTab(SPEC, project);
+    if (tab.state !== "mounted") throw new Error(`unexpected state ${tab.state}`);
+    const res = await tab.handler(new Request("http://x/"), {
+      basePath: "/plugins/fake/",
+      getSelection: () => ({}),
+      onSelectionChange: () => () => {},
+    });
+    expect(await res.text()).toBe("fake");
   });
 
   test("rejects an entry that does not export a handler function", async () => {
@@ -88,14 +109,19 @@ describe("discoverTab", () => {
     await expect(discoverTab(SPEC, project)).rejects.toThrow(/default export/);
   });
 
-  test("offers the Architecture tab after the ERD tab, installed with its own package", () => {
+  test("offers the Architecture overview first, then its Data flow, then the ERD", () => {
     expect(DEFAULT_TABS).toEqual([
-      { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
       {
         id: "architecture",
         title: "Architecture",
         packageName: "@tailor-platform/sdk-plugin-architecture",
       },
+      {
+        id: "data-flow",
+        title: "Data flow",
+        packageName: "@tailor-platform/sdk-plugin-architecture",
+      },
+      { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
     ]);
   });
 });

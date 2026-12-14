@@ -9,9 +9,9 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, describe, expect, test } from "vitest";
 import { renderedTemplates } from "./template-fingerprint";
-import { tempDir } from "./test-helpers/temp-dir";
 
 function isZizmorAvailable(): boolean {
   const result = spawnSync("zizmor", ["--version"], {

@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
 import { setupAutofix } from "./autofix";
@@ -390,12 +390,12 @@ describe("findAutofixDrift", () => {
 });
 
 describe("resolveWithinRoot", () => {
-  const dir = path.join(os.tmpdir(), `rwr-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  let dir: string;
 
   aroundEach(async (runTest) => {
-    fs.mkdirSync(dir, { recursive: true });
+    using tmp = tempDir("rwr-");
+    dir = tmp.dir;
     await runTest();
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("returns the joined path for a normal relative path", () => {
@@ -411,17 +411,10 @@ describe("resolveWithinRoot", () => {
   });
 
   test("rejects a symlink that escapes the repo root", () => {
-    const outside = path.join(
-      os.tmpdir(),
-      `outside-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
+    const outside = path.join(tempDirForTest("outside-"), "secret");
     fs.writeFileSync(outside, "secret\n");
     fs.symlinkSync(outside, path.join(dir, "link.yml"));
-    try {
-      expect(resolveWithinRoot(dir, "link.yml")).toBeNull();
-    } finally {
-      fs.rmSync(outside, { force: true });
-    }
+    expect(resolveWithinRoot(dir, "link.yml")).toBeNull();
   });
 
   test("allows a symlink that stays within the repo root", () => {
@@ -432,10 +425,7 @@ describe("resolveWithinRoot", () => {
 });
 
 describe("checkGitHub (integration)", () => {
-  const testDir = path.join(
-    os.tmpdir(),
-    `setup-gh-check-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  let testDir: string;
 
   const setupOptions = (overrides: Partial<BranchSetupOptions> = {}): BranchSetupOptions => ({
     kind: "branch",
@@ -451,7 +441,8 @@ describe("checkGitHub (integration)", () => {
   });
 
   aroundEach(async (runTest) => {
-    fs.mkdirSync(testDir, { recursive: true });
+    using tmp = tempDir("setup-gh-check-");
+    testDir = tmp.dir;
     fs.writeFileSync(path.join(testDir, "pnpm-lock.yaml"), "");
     fs.writeFileSync(
       path.join(testDir, "tailor.config.ts"),
@@ -459,7 +450,6 @@ describe("checkGitHub (integration)", () => {
       "utf-8",
     );
     await runTest();
-    fs.rmSync(testDir, { recursive: true, force: true });
   });
 
   const wfPath = (): string => path.join(testDir, ".github/workflows/tailor-my-app.yml");

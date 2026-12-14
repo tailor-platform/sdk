@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { errorToJson, logger } from "@tailor-platform/sdk/cli";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { JsonlReader, unwrap } from "lines-db";
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -15,14 +15,12 @@ import {
   writeSeedData,
 } from "./jsonl";
 
-let tempDir: string | undefined;
-
 function makeDataDir(files: Record<string, string>): string {
-  tempDir = mkdtempSync(path.join(tmpdir(), "seed-jsonl-"));
+  const dir = tempDirForTest("seed-jsonl-");
   for (const [name, content] of Object.entries(files)) {
-    writeFileSync(path.join(tempDir, name), content);
+    writeFileSync(path.join(dir, name), content);
   }
-  return tempDir;
+  return dir;
 }
 
 function makeDataset(baseDir: string, name: string, files: Record<string, string>): string {
@@ -50,10 +48,6 @@ function printed(error: Error): unknown {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  if (tempDir) {
-    rmSync(tempDir, { recursive: true, force: true });
-    tempDir = undefined;
-  }
 });
 
 describe("assertSeedDataDirectory", () => {
@@ -265,6 +259,37 @@ describe("loadSeedData", () => {
 
     expect(error.message).toBe("field `email` is required with --upsert");
     expect(printed(error)).toBe(`Customer.jsonl:2: ${error.message}`);
+  });
+});
+
+describe("loadSeedData with a per-directory requireId", () => {
+  test("requires an id only in the directories the predicate selects", () => {
+    const base = makeDataDir({});
+    const master = makeDataset(base, "master", { "Customer.jsonl": '{"name":"Alice"}\n' });
+    const local = makeDataset(base, "local", { "Customer.jsonl": '{"name":"Bob"}\n' });
+    const requireId = (dir: string) => dir === master;
+
+    expect(() => loadSeedData([master, local], ["Customer"], { requireId })).toThrow(
+      "`id` is required with --upsert.",
+    );
+    expect(loadSeedData([local], ["Customer"], { requireId })).toEqual({
+      Customer: [{ name: "Bob" }],
+    });
+  });
+
+  test("checks required fields only in the directories the predicate selects", () => {
+    const base = makeDataDir({});
+    const master = makeDataset(base, "master", { "Customer.jsonl": '{"id":"1","name":"A"}\n' });
+    const local = makeDataset(base, "local", { "Customer.jsonl": '{"name":"B"}\n' });
+    const options = {
+      requireId: (dir: string) => dir === master,
+      requiredFieldsByType: { Customer: ["email"] },
+    };
+
+    expect(() => loadSeedData([master], ["Customer"], options)).toThrow(
+      "field `email` is required with --upsert",
+    );
+    expect(loadSeedData([local], ["Customer"], options)).toEqual({ Customer: [{ name: "B" }] });
   });
 });
 

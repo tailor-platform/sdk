@@ -1,21 +1,76 @@
 import "@tailor-platform/app-shell/styles";
-import { AppShell, GlobalHeaderLayout, defineModule } from "@tailor-platform/app-shell";
-import { StrictMode, useEffect, useRef, useState } from "react";
+import {
+  AppShell,
+  GlobalHeaderLayout,
+  Menu,
+  defineModule,
+  useAppShellSidebar,
+  useTheme,
+} from "@tailor-platform/app-shell";
+import { studioThemeCss } from "@tailor-platform/shared/studio-theme";
+import { Check, ChevronDown, Menu as MenuIcon, Monitor, Moon, Sun } from "lucide-react";
+import {
+  StrictMode,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { createRoot } from "react-dom/client";
+import { tabIcon } from "./tab-icons";
+import { TailorLogo } from "./tailor-logo";
 import type { ContextInfo, TabInfo } from "../src/shell-handler";
+import "./shell.css";
 
 type PlatformInfo = NonNullable<ContextInfo["platform"]>;
-
-const BAR_COLORS = {
-  selected: { background: "#535ae8", color: "#fff" },
-  unselected: { background: "#475569", color: "#fff" },
-};
 
 const PLATFORM_LABELS: [keyof PlatformInfo, string][] = [
   ["platformUrl", "Platform URL"],
   ["oauth2ClientId", "OAuth2 client ID"],
   ["consoleUrl", "Console URL"],
 ];
+
+function NavigationTrigger() {
+  const { isMobile, toggle } = useAppShellSidebar();
+  if (!isMobile) return <GlobalHeaderLayout.Trigger />;
+  return (
+    <button
+      type="button"
+      className="shell-menu-button"
+      aria-label="Open navigation"
+      onClick={toggle}
+    >
+      <MenuIcon size={20} aria-hidden />
+    </button>
+  );
+}
+
+const THEMES = [
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "dark", label: "Dark", Icon: Moon },
+  { value: "system", label: "System", Icon: Monitor },
+] as const;
+
+function ThemeSwitch() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <div className="studio-segmented shell-theme" role="group" aria-label="Theme">
+      {THEMES.map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={theme === value}
+          aria-label={label}
+          onClick={() => setTheme(value)}
+        >
+          <Icon size={14} aria-hidden />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function platformSummary(platform: PlatformInfo) {
   return PLATFORM_LABELS.flatMap(([key, label]) =>
@@ -25,15 +80,13 @@ function platformSummary(platform: PlatformInfo) {
 
 function PlatformDetails({ platform }: { platform: PlatformInfo }) {
   return (
-    <dl style={{ margin: 0, fontSize: "0.75rem", display: "grid", gap: "0.125rem" }}>
+    <dl className="shell-platform-details">
       {PLATFORM_LABELS.flatMap(([key, label]) =>
         platform[key]
           ? [
               <div key={key}>
-                <dt style={{ display: "inline", fontWeight: 600 }}>{label}: </dt>
-                <dd style={{ display: "inline", margin: 0, wordBreak: "break-all" }}>
-                  {platform[key]}
-                </dd>
+                <dt>{label}: </dt>
+                <dd>{platform[key]}</dd>
               </div>,
             ]
           : [],
@@ -45,9 +98,11 @@ function PlatformDetails({ platform }: { platform: PlatformInfo }) {
 function NewProfileDialog({
   platform,
   onCreated,
+  children,
 }: {
   platform?: PlatformInfo;
   onCreated: (info: ContextInfo) => void;
+  children: (open: () => void) => ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [users, setUsers] = useState<string[]>();
@@ -118,65 +173,38 @@ function NewProfileDialog({
     }
   };
 
-  const field = {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gap: "0.25rem",
-    fontSize: "0.8125rem",
-  } as const;
   const canCreate = name.trim() !== "" && user !== "" && workspaceId !== "" && !busy;
 
   return (
     <>
-      <button
-        type="button"
-        onClick={open}
-        style={{
-          border: "1px solid rgba(255, 255, 255, 0.7)",
-          background: "transparent",
-          color: "inherit",
-          borderRadius: 4,
-          padding: "0.125rem 0.5rem",
-          cursor: "pointer",
-        }}
-      >
-        New profile
-      </button>
-      <dialog
-        ref={ref}
-        aria-labelledby="new-profile-title"
-        style={{
-          position: "fixed",
-          inset: 0,
-          margin: "auto",
-          borderRadius: 8,
-          border: 0,
-          padding: "1.25rem",
-          width: 420,
-          maxWidth: "90vw",
-          height: "fit-content",
-          background: "#fff",
-          color: "#111",
-          boxShadow: "0 10px 40px rgba(0, 0, 0, 0.35)",
-        }}
-      >
+      {children(open)}
+      <dialog ref={ref} aria-labelledby="new-profile-title" className="shell-dialog">
         <form
           method="dialog"
           onSubmit={(event) => {
             event.preventDefault();
             void create();
           }}
-          style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.75rem" }}
+          className="shell-dialog-form"
         >
-          <strong id="new-profile-title">New profile</strong>
+          <h2 id="new-profile-title">New profile</h2>
           {platform ? <PlatformDetails platform={platform} /> : null}
-          <label style={field}>
+          <label className="shell-field">
             Name
-            <input value={name} onChange={(event) => setName(event.target.value)} autoFocus />
+            <input
+              className="studio-input"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              autoFocus
+            />
           </label>
-          <label style={field}>
+          <label className="shell-field">
             User
-            <select value={user} onChange={(event) => chooseUser(event.target.value)}>
+            <select
+              className="studio-input"
+              value={user}
+              onChange={(event) => chooseUser(event.target.value)}
+            >
               <option value="">
                 {users?.length === 0 ? "No logged-in user: run `tailor login`" : "Select a user…"}
               </option>
@@ -187,9 +215,10 @@ function NewProfileDialog({
               ))}
             </select>
           </label>
-          <label style={field}>
+          <label className="shell-field">
             Workspace
             <select
+              className="studio-input"
               value={workspaceId}
               disabled={workspaces === undefined}
               onChange={(event) => setWorkspaceId(event.target.value)}
@@ -204,9 +233,10 @@ function NewProfileDialog({
               ))}
             </select>
           </label>
-          <label style={field}>
+          <label className="shell-field">
             Permission
             <select
+              className="studio-input"
               value={permission}
               onChange={(event) => setPermission(event.target.value as "write" | "read")}
             >
@@ -214,12 +244,16 @@ function NewProfileDialog({
               <option value="read">read (blocks write commands)</option>
             </select>
           </label>
-          {error ? <span style={{ color: "#b91c1c", fontSize: "0.8125rem" }}>{error}</span> : null}
-          <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
-            <button type="button" onClick={() => ref.current?.close()}>
+          {error ? <span className="shell-error">{error}</span> : null}
+          <div className="shell-dialog-actions">
+            <button type="button" className="studio-button" onClick={() => ref.current?.close()}>
               Cancel
             </button>
-            <button type="submit" disabled={!canCreate}>
+            <button
+              type="submit"
+              className="studio-button studio-button--primary"
+              disabled={!canCreate}
+            >
               {busy ? "Creating…" : "Create"}
             </button>
           </div>
@@ -272,71 +306,107 @@ function StudioHeader() {
   };
 
   const selected = info?.selected;
-  const colors =
-    selected?.profile || selected?.workspaceId ? BAR_COLORS.selected : BAR_COLORS.unselected;
   const hasProfile = info?.profiles.some((p) => p.name === selected?.profile) ?? false;
+  const workspaceId = selected?.workspaceId;
 
   return (
-    <header
-      style={{
-        ...colors,
-        display: "flex",
-        alignItems: "center",
-        gap: "0.75rem",
-        padding: "0.375rem 1rem",
-        fontSize: "0.8125rem",
-        flexShrink: 0,
-      }}
-    >
-      <GlobalHeaderLayout.Trigger />
-      <strong>Tailor Studio</strong>
+    <header className="shell-header">
+      <span className="shell-brand">
+        <TailorLogo />
+        <strong className="shell-title">Tailor Studio</strong>
+        <NavigationTrigger />
+      </span>
+      <NewProfileDialog
+        platform={info?.platform}
+        onCreated={(created) => apply(++latest.current, created)}
+      >
+        {(openNewProfile) => (
+          <Menu.Root>
+            <Menu.Trigger className="shell-context" disabled={!info}>
+              <span className="shell-context-dot" data-selected={hasProfile || undefined} />
+              <span className="shell-context-profile">
+                {hasProfile ? selected?.profile : "Select a profile"}
+              </span>
+              {workspaceId ? (
+                <span className="shell-context-workspace studio-mono">
+                  / ws {shortId(workspaceId)}
+                </span>
+              ) : null}
+              <ChevronDown size={14} aria-hidden />
+            </Menu.Trigger>
+            <Menu.Content>
+              <Menu.Group>
+                <Menu.GroupLabel>Profile</Menu.GroupLabel>
+                {info?.profiles.map((p) => (
+                  <Menu.Item key={p.name} onClick={() => void select(p.name)}>
+                    <span className="shell-menu-check">
+                      {p.name === selected?.profile ? <Check size={14} aria-hidden /> : null}
+                    </span>
+                    {p.name}
+                  </Menu.Item>
+                ))}
+                {hasProfile ? (
+                  <Menu.Item onClick={() => void select("")}>
+                    <span className="shell-menu-check" />
+                    Clear selection
+                  </Menu.Item>
+                ) : null}
+              </Menu.Group>
+              <Menu.Separator />
+              <Menu.Item onClick={openNewProfile}>
+                <span className="shell-menu-check" />
+                New profile…
+              </Menu.Item>
+              {workspaceId ? (
+                <>
+                  <Menu.Separator />
+                  <div className="shell-menu-note studio-mono">workspace {workspaceId}</div>
+                </>
+              ) : null}
+            </Menu.Content>
+          </Menu.Root>
+        )}
+      </NewProfileDialog>
       {info?.platform ? (
-        <span
-          title={platformSummary(info.platform)}
-          style={{
-            border: "1px solid rgba(255, 255, 255, 0.7)",
-            borderRadius: 4,
-            padding: "0 0.5rem",
-            cursor: "help",
-          }}
-        >
+        <span className="studio-pill shell-platform" title={platformSummary(info.platform)}>
           platform: {info.platform.platformUrl ?? "custom settings"}
         </span>
       ) : null}
-      <select
-        aria-label="Profile"
-        value={hasProfile ? selected?.profile : ""}
-        disabled={!info}
-        onChange={(event) => void select(event.target.value)}
-        style={{
-          border: 0,
-          background: "#fff",
-          color: "#111",
-          borderRadius: 4,
-          padding: "0.125rem 0.5rem",
-        }}
-      >
-        <option value="">Select a profile…</option>
-        {info?.profiles.map((p) => (
-          <option key={p.name} value={p.name}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-      {info ? (
-        <NewProfileDialog
-          platform={info.platform}
-          onCreated={(created) => apply(++latest.current, created)}
-        />
-      ) : null}
-      {selected?.workspaceId ? (
-        <span style={{ opacity: 0.85 }}>
-          workspace: <code>{selected.workspaceId}</code>
-        </span>
-      ) : null}
-      {error ? <span style={{ marginLeft: "auto" }}>{error}</span> : null}
+      {error ? <span className="shell-error">{error}</span> : null}
+      <span className="studio-spacer" />
+      <ThemeSwitch />
     </header>
   );
+}
+
+function shortId(id: string) {
+  return id.length > 12 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id;
+}
+
+/**
+ * Copy the tab's hash into the address bar whenever the tab changes it, by navigation or through
+ * the History API, so a reload or bookmark opens the tab where it was.
+ * @param event - The iframe's load event
+ */
+function followTabHash(event: SyntheticEvent<HTMLIFrameElement>) {
+  const tabWindow = event.currentTarget.contentWindow;
+  if (!tabWindow) return;
+  const copy = () => {
+    const { hash } = tabWindow.location;
+    if (hash === window.location.hash) return;
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", `${pathname}${search}${hash}`);
+  };
+  copy();
+  tabWindow.addEventListener("hashchange", copy);
+  const { history } = tabWindow;
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = history[method].bind(history);
+    history[method] = (...args: Parameters<History["pushState"]>) => {
+      original(...args);
+      copy();
+    };
+  }
 }
 
 function TabPage({ tab }: { tab: TabInfo }) {
@@ -344,25 +414,32 @@ function TabPage({ tab }: { tab: TabInfo }) {
     return (
       <iframe
         title={tab.title}
-        src={`/plugins/${tab.id}/`}
-        style={{ display: "block", border: 0, width: "100%", height: "100%" }}
+        src={`/plugins/${tab.id}/${window.location.hash}`}
+        className="shell-frame"
+        onLoad={followTabHash}
       />
     );
   }
-  if (tab.state === "not-installed") {
-    return (
-      <div style={{ padding: "1.5rem" }}>
-        <p>{tab.title} is not installed. Install it to show it here:</p>
-        <pre>
-          <code>{tab.installCommand}</code>
-        </pre>
-      </div>
-    );
-  }
   return (
-    <p style={{ padding: "1.5rem" }}>
-      The installed version of {tab.title} does not provide a UI yet. Update it to show it here.
-    </p>
+    <div className="studio-page">
+      <div className="studio-page-header">
+        <h1 className="studio-page-title">{tab.title}</h1>
+      </div>
+      <div className="shell-notice">
+        {tab.state === "not-installed" ? (
+          <>
+            <p>{tab.title} is not installed. Install it to show it here:</p>
+            <pre className="studio-mono">{tab.installCommand}</pre>
+          </>
+        ) : (
+          <p>
+            The installed version of {tab.title} does not provide a UI yet. Update it to show it
+            here.
+          </p>
+        )}
+      </div>
+      <div />
+    </div>
   );
 }
 
@@ -376,7 +453,7 @@ async function main() {
     defineModule({
       path: tab.id,
       component: () => <TabPage tab={tab} />,
-      meta: { title: tab.title },
+      meta: { title: tab.title, icon: tabIcon(tab.id, tab.title) },
       resources: [],
     }),
   );
@@ -384,11 +461,13 @@ async function main() {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <AppShell title="Tailor Studio" modules={modules}>
+        <style>{studioThemeCss}</style>
         <GlobalHeaderLayout
+          sidebarBehaviour="collapse"
           header={<StudioHeader />}
-          sidebar={<GlobalHeaderLayout.DefaultSidebar footer={<div />} />}
+          sidebar={<GlobalHeaderLayout.DefaultSidebar hideSearch footer={<div />} />}
           body={
-            <main style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+            <main className="shell-main">
               <GlobalHeaderLayout.Outlet />
             </main>
           }

@@ -1,37 +1,30 @@
 import { Readable } from "node:stream";
 import { runCommand } from "@politty/zod";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
 import { createSecretCommand } from "./create";
 import { updateSecretCommand } from "./update";
 import { MAX_PIPED_SECRET_KIB, resolveSecretValue } from "./value";
-import type * as LoggerModule from "#/cli/shared/logger";
-
-vi.mock("#/cli/shared/operator-context", () => ({
-  loadOperatorWorkspaceContext: vi.fn(),
-}));
-
-vi.mock("#/cli/shared/readonly-guard", () => ({
-  assertWritable: vi.fn(),
-}));
+import type * as LoggerModule from "#/cli/ui/logger";
 
 vi.mock("./check-vault-managed", () => ({
   checkVaultManaged: vi.fn().mockResolvedValue({ isManaged: false }),
   releaseVaultOwnership: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => {
-  const original = await importOriginal<typeof LoggerModule>();
-  return {
-    ...original,
-    logger: Object.assign(Object.create(original.logger), {
-      registerSecret: vi.fn(),
-      success: vi.fn(),
-    }),
-  };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
+}));
 
 function input(
   chunks: (string | Buffer)[],
@@ -146,8 +139,9 @@ function stubClient() {
     createSecretManagerSecret: {},
     updateSecretManagerSecret: {},
   });
-  vi.mocked(loadOperatorWorkspaceContext).mockResolvedValue({ client, workspaceId: "workspace-1" });
-  return client;
+  platformLoginForTest({ workspaceId: testWorkspaceId });
+  const deps = fakeCliDeps({ client });
+  return { client, deps };
 }
 
 describe.each([
@@ -161,21 +155,18 @@ describe.each([
   });
 
   test("sends the value passed with --value", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
 
-    const result = await runCommand(command, [
-      "--vault-name",
-      "api-keys",
-      "--name",
-      "stripe",
-      "--value",
-      "sk_live_flag",
-    ]);
+    const result = await runCommand(
+      command,
+      ["--vault-name", "api-keys", "--name", "stripe", "--value", "sk_live_flag"],
+      { deps },
+    );
 
     expect(result.success).toBe(true);
     expect(logger.registerSecret).toHaveBeenCalledWith("sk_live_flag");
     expect(client[rpc]).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
       secretmanagerSecretValue: "sk_live_flag",
@@ -183,17 +174,19 @@ describe.each([
   });
 
   test("sends the value piped to standard input when --value is omitted", async () => {
-    const client = stubClient();
+    const { client, deps } = stubClient();
     vi.spyOn(process, "stdin", "get").mockReturnValue(
       input(["sk_live_piped\n"]) as unknown as typeof process.stdin,
     );
 
-    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"]);
+    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"], {
+      deps,
+    });
 
     expect(result.success).toBe(true);
     expect(logger.registerSecret).toHaveBeenCalledWith("sk_live_piped");
     expect(client[rpc]).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       secretmanagerVaultName: "api-keys",
       secretmanagerSecretName: "stripe",
       secretmanagerSecretValue: "sk_live_piped",
@@ -201,15 +194,18 @@ describe.each([
   });
 
   test("rejects a missing value before contacting the platform", async () => {
-    stubClient();
+    tempPlatformConfigDirForTest();
+    const deps = fakeCliDeps({ client: mockOperatorClient({}) });
     vi.spyOn(process, "stdin", "get").mockReturnValue(
       input([], true) as unknown as typeof process.stdin,
     );
 
-    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"]);
+    const result = await runCommand(command, ["--vault-name", "api-keys", "--name", "stripe"], {
+      deps,
+    });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "SECRET_VALUE_REQUIRED" });
-    expect(loadOperatorWorkspaceContext).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 });

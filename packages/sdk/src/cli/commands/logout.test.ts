@@ -1,67 +1,49 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { initOAuth2Client } from "#/cli/shared/client";
+import { aroundEach, describe, expect, test, vi } from "vitest";
 import {
   loadAccessToken,
   readPlatformConfig,
   saveUserTokens,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { writeHeldConfigLock } from "#/cli/shared/test-helpers/config-lock";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { resetKeyringState } from "#/cli/shared/token-store";
+} from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
+import {
+  type PlatformHttpRequest,
+  platformHttpForTest,
+  platformOAuth2Paths,
+} from "#/cli/test-helpers/platform-http";
 import { logoutCommand } from "./logout";
-
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-logout-${Date.now()}-${Math.random()}`);
-
-const revokeMock = vi.hoisted(() => vi.fn());
-const keyringPasswords = vi.hoisted(() => new Map<string, string>());
-
-vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    private key: string;
-    constructor(service: string, account: string) {
-      this.key = `${service}:${account}`;
-    }
-    setPassword(password: string) {
-      keyringPasswords.set(this.key, password);
-    }
-    getPassword(): string | null {
-      return keyringPasswords.get(this.key) ?? null;
-    }
-    deletePassword() {
-      keyringPasswords.delete(this.key);
-    }
-  },
-}));
-
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOAuth2Client: vi.fn(() => ({
-    revoke: revokeMock,
-  })),
-}));
 
 const validUUID = "12345678-1234-4abc-8def-123456789012";
 const futureDate = new Date(Date.now() + 3600 * 1000).toISOString();
 
-aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
-  await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
+let configDir: string;
+let revokeStatus: number;
+let platformRequests: PlatformHttpRequest[];
+
+function revokeRequests() {
+  return platformRequests
+    .filter(({ url }) => url.pathname === platformOAuth2Paths.revoke)
+    .map(({ url, body }) => ({
+      origin: url.origin,
+      params: Object.fromEntries(new URLSearchParams(body)),
+    }));
+}
+
+aroundEach(async (runTest) => {
+  configDir = tempPlatformConfigDirForTest();
+  await runTest();
 });
 
 describe("logout --profile", () => {
   aroundEach(async (runTest) => {
     resetKeyringState();
-    keyringPasswords.clear();
     writePlatformConfig({
       version: 3,
       min_sdk_version: "2.0.0",
@@ -103,30 +85,30 @@ describe("logout --profile", () => {
     );
     config.current_user = "u@example.com";
     writePlatformConfig(config);
+    revokeStatus = 200;
+    platformRequests = platformHttpForTest({
+      [`POST ${platformOAuth2Paths.revoke}`]: () => new Response(null, { status: revokeStatus }),
+    });
 
     await runTest();
 
     vi.unstubAllEnvs();
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("revokes and deletes the token scoped to the selected profile platform", async () => {
     const result = await runCommand(logoutCommand, ["--profile", "dev"]);
 
     expect(result.success).toBe(true);
-    expect(initOAuth2Client).toHaveBeenCalledWith({
-      platformUrl: "https://api.dev.tailor.tech",
-      oauth2ClientId: "dev-client",
-    });
-    expect(revokeMock).toHaveBeenCalledWith(
+    expect(revokeRequests()).toEqual([
       {
-        accessToken: "dev-access-token",
-        refreshToken: "dev-refresh-token",
-        expiresAt: Date.parse(futureDate),
+        origin: "https://api.dev.tailor.tech",
+        params: {
+          token: "dev-refresh-token",
+          token_type_hint: "refresh_token",
+          client_id: "dev-client",
+        },
       },
-      "refresh_token",
-    );
+    ]);
     const config = await readPlatformConfig();
     expect(config.current_user).toBe("u@example.com");
     await expect(loadAccessToken()).resolves.toBe("default-access-token");
@@ -136,7 +118,7 @@ describe("logout --profile", () => {
   });
 
   test("reads the config only after another process releases the config lock", async () => {
-    const lockPath = path.join(xdgTempDir, "tailor-platform", "config.yaml.lock");
+    const lockPath = path.join(configDir, "config.yaml.lock");
     writeHeldConfigLock(lockPath);
     setTimeout(() => {
       void (async () => {
@@ -170,7 +152,7 @@ describe("logout --profile", () => {
   });
 
   test("reports an unrevoked token that was still deleted under JSON output", async () => {
-    revokeMock.mockRejectedValueOnce(new Error("revocation endpoint unavailable"));
+    revokeStatus = 503;
     using _json = jsonMode();
     using stdout = captureStdout();
 
@@ -371,14 +353,15 @@ describe("logout --profile", () => {
     const result = await runCommand(logoutCommand, []);
 
     expect(result.success).toBe(true);
-    expect(revokeMock).toHaveBeenCalledWith(
+    expect(revokeRequests()).toEqual([
       {
-        accessToken: "legacy-access-token",
-        refreshToken: "legacy-refresh-token",
-        expiresAt: Date.parse(futureDate),
+        origin: "https://api.dev.tailor.tech",
+        params: expect.objectContaining({
+          token: "legacy-refresh-token",
+          token_type_hint: "refresh_token",
+        }),
       },
-      "refresh_token",
-    );
+    ]);
     const config = await readPlatformConfig();
     expect(config.current_user).toBeNull();
     expect(config.users["u@example.com"]).toBeUndefined();

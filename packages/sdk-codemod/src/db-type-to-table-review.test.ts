@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import dbTypeToTableTransform from "../codemods/v2/db-type-to-table/scripts/transform";
 import { runCodemods } from "./runner";
 import { runnableCodemod } from "./test-helpers/codemods";
@@ -9,15 +9,6 @@ import { runnableCodemod } from "./test-helpers/codemods";
 const dbTypeToTableEntry = runnableCodemod("v2/db-type-to-table");
 
 describe("db-type-to-table review findings", () => {
-  let tmpDir: string | undefined;
-
-  afterEach(async () => {
-    if (tmpDir) {
-      await fs.promises.rm(tmpDir, { recursive: true, force: true });
-      tmpDir = undefined;
-    }
-  });
-
   test("does not let switch-case local db declarations shadow imported db outside the switch", () => {
     const input = [
       'import { db } from "@tailor-platform/sdk";',
@@ -89,7 +80,7 @@ describe("db-type-to-table review findings", () => {
   });
 
   test("reports destructured db.type builders for LLM review", async () => {
-    tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "db-type-review-test-"));
+    const tmpDir = tempDirForTest("db-type-review-test-");
     await fs.promises.writeFile(
       path.join(tmpDir, "tailordb.ts"),
       [
@@ -124,7 +115,7 @@ describe("db-type-to-table review findings", () => {
   });
 
   test("reports local SDK db aliases for LLM review", async () => {
-    tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "db-type-review-test-"));
+    const tmpDir = tempDirForTest("db-type-review-test-");
     await fs.promises.writeFile(
       path.join(tmpDir, "tailordb.ts"),
       [
@@ -217,7 +208,7 @@ describe("db-type-to-table review findings", () => {
   });
 
   test("reports default parameter SDK db aliases for LLM review", async () => {
-    tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "db-type-review-test-"));
+    const tmpDir = tempDirForTest("db-type-review-test-");
     await fs.promises.writeFile(
       path.join(tmpDir, "tailordb.ts"),
       [

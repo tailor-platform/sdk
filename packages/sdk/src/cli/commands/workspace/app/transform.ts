@@ -3,8 +3,8 @@ import {
   GetApplicationSchemaHealthResponse_ApplicationSchemaHealthStatus,
 } from "@tailor-platform/tailor-proto/application_pb";
 import { ApplicationSchemaUpdateAttemptStatus } from "@tailor-platform/tailor-proto/application_resource_pb";
-import { formatTimestamp } from "#/cli/shared/format";
-import { protoEnumLookup } from "#/cli/shared/proto-enum";
+import { protoEnumLookup } from "#/cli/platform/proto-enum";
+import { formatTimestamp } from "#/cli/ui/format";
 import type { Application } from "@tailor-platform/tailor-proto/application_resource_pb";
 
 export interface AppInfo {

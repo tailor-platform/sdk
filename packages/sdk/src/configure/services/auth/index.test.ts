@@ -1,6 +1,5 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
 import { randomUUID } from "node:crypto";
-import { describe, expect, test, expectTypeOf } from "vitest";
+import { assertType, describe, expect, test, expectTypeOf } from "vitest";
 import { t } from "#/configure/types/type";
 import { db } from "../tailordb/schema";
 import { defineAuth, type IdProviderConfig, type SAML } from "./index";
@@ -9,6 +8,7 @@ import type {
   BeforeLoginHook,
   BeforeLoginHookArgs,
   FederatedIdentity,
+  UserAttributeListKey,
 } from "#/configure/services/auth/types";
 import type { JsonObject } from "type-fest";
 
@@ -18,6 +18,7 @@ const userType = db.table("User", {
   isActive: db.bool(),
   tags: db.string({ array: true }),
   externalId: db.uuid(),
+  roleIds: db.uuid({ array: true }),
 });
 
 type Attributes = {
@@ -27,7 +28,7 @@ type Attributes = {
   externalId: true;
 };
 
-type AttributeList = ["externalId"];
+type AttributeList = ["roleIds"];
 
 const attributeMapConfig: Attributes = {
   role: true,
@@ -36,8 +37,8 @@ const attributeMapConfig: Attributes = {
   externalId: true,
 };
 
-const attributeListConfig: AttributeList = ["externalId"];
-const machineUserAttributeList: [string] = [randomUUID()];
+const attributeListConfig: AttributeList = ["roleIds"];
+const machineUserAttributeList: string[] = [randomUUID()];
 const basicUserProfile = { type: userType, usernameField: "email" } as const;
 
 describe("defineAuth", () => {
@@ -118,14 +119,16 @@ describe("defineAuth", () => {
   });
 
   test("accepts a SAML idProvider without enableSignRequest", () => {
-    defineAuth("saml", {
-      machineUserAttributes: {},
-      idProvider: {
-        name: "okta-saml",
-        kind: "SAML",
-        metadataURL: "https://example.okta.com/app/abc123/sso/saml/metadata",
-      },
-    });
+    assertType(
+      defineAuth("saml", {
+        machineUserAttributes: {},
+        idProvider: {
+          name: "okta-saml",
+          kind: "SAML",
+          metadataURL: "https://example.okta.com/app/abc123/sso/saml/metadata",
+        },
+      }),
+    );
   });
 
   test("exports SAML types whose enableSignRequest reads as boolean", () => {
@@ -136,24 +139,26 @@ describe("defineAuth", () => {
   });
 
   test("rejects invalid machine user attributes when machineUsers-only", () => {
-    defineAuth("machine-only-invalid", {
-      machineUserAttributes: {
-        role: t.enum(["ADMIN", "WORKER"]),
-      },
-      machineUsers: {
-        admin: {
-          attributes: {
-            role: "ADMIN",
+    assertType(
+      defineAuth("machine-only-invalid", {
+        machineUserAttributes: {
+          role: t.enum(["ADMIN", "WORKER"]),
+        },
+        machineUsers: {
+          admin: {
+            attributes: {
+              role: "ADMIN",
+            },
+          },
+          worker: {
+            attributes: {
+              // @ts-expect-error - role only allows "ADMIN" | "WORKER"
+              role: "OWNER",
+            },
           },
         },
-        worker: {
-          attributes: {
-            // @ts-expect-error - role only allows "ADMIN" | "WORKER"
-            role: "OWNER",
-          },
-        },
-      },
-    });
+      }),
+    );
   });
 
   test("mirrors user field optionality in userProfile-derived machine user attributes", () => {
@@ -252,6 +257,51 @@ describe("defineAuth", () => {
     });
 
     expect(authConfig.machineUsers?.worker.attributes).toBeUndefined();
+  });
+
+  describe("userProfile.attributeList", () => {
+    const memberType = db.table("Member", {
+      email: db.string().unique(),
+      orgIds: db.uuid({ array: true }),
+      optionalOrgIds: db.uuid({ array: true, optional: true }),
+      teamId: db.uuid(),
+      tagIds: db.string({ array: true }),
+    });
+
+    test("selects only UUID array fields, optional or not", () => {
+      expectTypeOf<UserAttributeListKey<typeof memberType>>().toEqualTypeOf<
+        "orgIds" | "optionalOrgIds"
+      >();
+
+      const authConfig = defineAuth("member-auth", {
+        userProfile: {
+          type: memberType,
+          usernameField: "email",
+          attributeList: ["orgIds", "optionalOrgIds"],
+        },
+      });
+
+      expect(authConfig.userProfile.attributeList).toEqual(["orgIds", "optionalOrgIds"]);
+    });
+
+    test("rejects a scalar UUID field", () => {
+      const userProfile = {
+        type: memberType,
+        usernameField: "email" as const,
+        attributeList: ["teamId" as const],
+      };
+      // @ts-expect-error - the Platform reads no value from a non-array field
+      assertType(defineAuth("member-auth", { userProfile }));
+    });
+
+    test("lets a machine user list UUIDs when userProfile selects no field", () => {
+      const authConfig = defineAuth("member-auth", {
+        userProfile: { type: memberType, usernameField: "email" },
+        machineUsers: { admin: { attributeList: [randomUUID(), randomUUID()] } },
+      });
+
+      expect(authConfig.machineUsers?.admin.attributeList).toHaveLength(2);
+    });
   });
 
   describe("asExternal", () => {

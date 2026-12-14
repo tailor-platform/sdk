@@ -1,7 +1,4 @@
-import * as fs from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { create } from "@bufbuild/protobuf";
-import { arg } from "@politty/zod";
 import {
   AuthInvokerSchema,
   type AuthInvoker,
@@ -10,29 +7,22 @@ import {
 import { createPrompt } from "@toiroakr/read-multiline";
 import * as path from "pathe";
 import { parse as parseSql, type Statement } from "pgsql-ast-parser";
-import { xdgConfig } from "xdg-basedir";
 import { z } from "zod";
-import { assertDefined } from "#/utils/assert";
-import { bundleQueryScript } from "../bundler/query/query-bundler";
-import { appArg, deploymentArgs, resolveMachineUserInputSource } from "../shared/args";
-import { loadAuthApplication } from "../shared/auth-applications";
-import { fetchMachineUserToken, initOperatorClient } from "../shared/client";
-import { defineAppCommand } from "../shared/command";
-import { configApplications, requireApplication } from "../shared/config-applications";
+import { parseOptions } from "#/cli/args/parse-options";
+import { loadAuthApplication } from "#/cli/config/auth-applications";
+import { configApplications, requireApplication } from "#/cli/config/config-applications";
 import {
   assertDeclaredNamespace,
   configOf,
   declaredNamespaces,
   machineUserAuths,
-} from "../shared/config-file";
+} from "#/cli/config/config-file";
 import {
   loadConfigFile,
   type LoadedConfig,
   type LoadedConfigFile,
   type LoadedWorkspaceConfig,
-} from "../shared/config-loader";
-import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "../shared/context";
-import { getEditorCommand, openInEditor } from "../shared/editor";
+} from "#/cli/config/config-loader";
 import {
   CLIError,
   errorSuggestion,
@@ -40,15 +30,19 @@ import {
   internalError,
   isCLIError,
   locatedMessage,
-} from "../shared/errors";
-import { logger, styles } from "../shared/logger";
-import { parseMachineUserRef, resolveMachineUser } from "../shared/machine-user";
-import { parseBoolean } from "../shared/parse-boolean";
-import { parseOptions } from "../shared/parse-options";
-import { executeScript } from "../shared/script-executor";
-import { resolveUniqueTableNamespaces } from "../shared/tailordb-namespace";
-import { mapQueryExecutionError, sqlParseError } from "./errors";
+} from "#/cli/errors/errors";
+import { executeScript } from "#/cli/function/script-executor";
+import { fetchMachineUserToken } from "#/cli/platform/client";
+import { platformConfigDir } from "#/cli/platform/config-dir";
+import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
+import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
+import { logger, styles } from "#/cli/ui/logger";
+import { assertDefined } from "#/utils/assert";
+import { mapQueryExecutionError, queryInputRequiredError, sqlParseError } from "./errors";
 import { isGraphQLInputComplete } from "./graphql-repl";
+import { bundleQueryScript } from "./query-bundler";
 import { isSqlInputComplete } from "./sql-repl";
 import {
   extractColumnTemplate,
@@ -62,7 +56,7 @@ import type { Application } from "@tailor-platform/tailor-proto/application_reso
 
 export type { QueryEngine } from "./types";
 
-const queryEngineSchema = z.enum(queryEngines);
+export const queryEngineSchema = z.enum(queryEngines);
 const queryBaseFields = {
   workspaceId: z.string().optional(),
   profile: z.string().optional(),
@@ -106,10 +100,10 @@ const queryOptionsSchema = z
   .object({ ...queryBaseFields, query: z.string() })
   .superRefine(checkEngineOptions);
 
-type QueryOptions = z.input<typeof queryOptionsSchema>;
-type QueryBaseOptions = z.input<typeof queryBaseOptionsSchema>;
-type QuerySharedOptions = Omit<QueryOptions, "engine">;
-type Client = Awaited<ReturnType<typeof initOperatorClient>>;
+/** Options for {@link query}. */
+export type QueryOptions = z.input<typeof queryOptionsSchema>;
+export type QueryBaseOptions = z.input<typeof queryBaseOptionsSchema>;
+type Client = Awaited<ReturnType<CliDeps["initOperatorClient"]>>;
 
 type SQLQueryDispatchResult = {
   engine: "sql";
@@ -124,7 +118,8 @@ type GQLQueryDispatchResult = {
   result: unknown;
 };
 
-type QueryDispatchResult = SQLQueryDispatchResult | GQLQueryDispatchResult;
+/** What {@link query} returns: the engine it ran on, the query, and the result. */
+export type QueryDispatchResult = SQLQueryDispatchResult | GQLQueryDispatchResult;
 
 type SQLResultRow = Record<string, unknown>;
 type SQLExecutionResult = {
@@ -132,18 +127,6 @@ type SQLExecutionResult = {
   rowCount: number;
   affectedRows?: number | undefined;
 };
-
-type QueryCommandInput =
-  | {
-      mode: "query";
-      query: string;
-    }
-  | {
-      mode: "repl";
-    }
-  | {
-      mode: "abort";
-    };
 
 type ReplCommand = "quit" | "help" | "clear" | "unknown";
 
@@ -205,7 +188,7 @@ async function getNamespaceFromSqlQuery(
   });
 }
 
-async function loadOptions(options: QueryBaseOptions) {
+async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
   const validated = parseOptions(queryBaseOptionsSchema, options);
 
   const machineUser = await loadMachineUserName({
@@ -225,7 +208,7 @@ async function loadOptions(options: QueryBaseOptions) {
   const accessToken = await loadAccessToken({
     profile: validated.profile,
   });
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
   const workspaceId = await loadWorkspaceId({
     workspaceId: validated.workspaceId,
     profile: validated.profile,
@@ -304,14 +287,6 @@ function queryExecutionFailedError(reason: string | undefined): CLIError {
   return CLIError({
     code: "QUERY_EXECUTION_FAILED",
     message: reason ?? "Query execution failed.",
-  });
-}
-
-function queryInputRequiredError(): CLIError {
-  return CLIError({
-    code: "QUERY_INPUT_REQUIRED",
-    message: "Non-interactive terminals are not supported.",
-    suggestion: "Pass -q/--query or -f/--file to run a query.",
   });
 }
 
@@ -408,102 +383,35 @@ function parseExecutionResult(result: string): unknown {
 }
 
 /**
- * Resolve query input mode from CLI args.
- * @param args - Query input flags
- * @param args.query - Direct query string
- * @param args.file - File path containing query text
- * @param args.edit - Open a query editor instead of REPL
- * @param args.engine - Query engine used to choose temp file extension
- * @returns Normalized input mode
- */
-export async function resolveQueryCommandInput(args: {
-  query?: string | undefined;
-  file?: string | undefined;
-  edit?: boolean | undefined;
-  engine: QueryEngine;
-}): Promise<QueryCommandInput> {
-  if (args.query != null) {
-    return {
-      mode: "query",
-      query: args.query,
-    };
-  }
-
-  if (args.file != null) {
-    return {
-      mode: "query",
-      query: await fs.readFile(args.file, "utf-8"),
-    };
-  }
-
-  if (args.edit) {
-    return await resolveEditedQueryInput(args.engine);
-  }
-
-  return {
-    mode: "repl",
-  };
-}
-
-async function resolveEditedQueryInput(engine: QueryEngine): Promise<QueryCommandInput> {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    throw queryInputRequiredError();
-  }
-
-  const editor = getEditorCommand();
-
-  const tempDir = await fs.mkdtemp(path.join(tmpdir(), "tailor-query-"));
-  const fileExtension = engine === "sql" ? "sql" : "graphql";
-  const filePath = path.join(tempDir, `query.${fileExtension}`);
-  const initialQuery = "";
-
-  try {
-    await fs.writeFile(filePath, initialQuery, "utf-8");
-    try {
-      await openInEditor(filePath, editor);
-    } catch (error) {
-      if (isCLIError(error)) {
-        throw error;
-      }
-      throw CLIError({
-        code: "EDITOR_FAILED",
-        message: `Failed to open query editor "${editor}": ${error instanceof Error ? error.message : String(error)}`,
-        cause: error,
-      });
-    }
-
-    const editedQuery = await fs.readFile(filePath, "utf-8");
-    if (editedQuery.trim().length === 0 || editedQuery === initialQuery) {
-      return {
-        mode: "abort",
-      };
-    }
-
-    return {
-      mode: "query",
-      query: editedQuery,
-    };
-  } finally {
-    await fs.rm(tempDir, { recursive: true, force: true });
-  }
-}
-
-/**
  * Dispatch query execution.
  * @param options - Query command options
  * @returns Dispatch result
  */
 export async function query(options: QueryOptions): Promise<QueryDispatchResult> {
+  return await queryWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link query} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Query command options
+ * @returns Dispatch result
+ */
+export async function queryWith(
+  deps: CliDeps,
+  options: QueryOptions,
+): Promise<QueryDispatchResult> {
   const validated = parseOptions(queryOptionsSchema, options);
 
-  const executor = await prepareQueryExecutor(validated);
+  const executor = await prepareQueryExecutor(deps, validated);
   return await executor(validated.query);
 }
 
 async function prepareQueryExecutor(
+  deps: CliDeps,
   options: QueryBaseOptions,
 ): Promise<(query: string) => Promise<QueryDispatchResult>> {
-  const loadedOptions = await loadOptions(options);
+  const loadedOptions = await loadOptions(deps, options);
   const { client, workspaceId, config, application, machineUserResource, engine, namespaces } =
     loadedOptions;
   const bundledCode = await bundleQueryScript(engine, path.dirname(config.path));
@@ -592,7 +500,8 @@ export function getReplHistoryPath(
   profile: string | undefined,
   workspaceId: string | undefined,
 ): string | undefined {
-  if (!xdgConfig) {
+  const configDir = platformConfigDir();
+  if (!configDir) {
     return undefined;
   }
   const scope = [profile, workspaceId]
@@ -601,7 +510,7 @@ export function getReplHistoryPath(
     .join("-");
   const engineSlug = engine === "sql" ? "sql" : "gql";
   const suffix = scope ? `-${scope}` : "";
-  return path.join(xdgConfig, "tailor-platform", `query-history-${engineSlug}${suffix}.json`);
+  return path.join(configDir, `query-history-${engineSlug}${suffix}.json`);
 }
 
 // TODO: Empty input and REPL commands (e.g. \help, \q) are treated as valid by
@@ -623,17 +532,21 @@ function createReplValidator(engine: QueryEngine): (value: string) => string | u
   };
 }
 
-async function runRepl(
-  options: QueryBaseOptions & {
-    json?: boolean | undefined;
-    newlineOnEnter: boolean;
-  },
-): Promise<void> {
+type ReplOptions = QueryBaseOptions & {
+  newlineOnEnter: boolean;
+};
+
+/**
+ * Run the interactive query REPL until the user quits.
+ * @param deps - Platform access
+ * @param options - Query target and key binding options
+ */
+export async function runRepl(deps: CliDeps, options: ReplOptions): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw queryInputRequiredError();
   }
 
-  const execute = await prepareQueryExecutor(options);
+  const execute = await prepareQueryExecutor(deps, options);
   const historyPath = getReplHistoryPath(options.engine, options.profile, options.workspaceId);
   const validate = createReplValidator(options.engine);
   // Lazy-load the editor module so the `@enlumine/*` highlighters are
@@ -660,8 +573,6 @@ async function runRepl(
   logger.info(`Entering ${options.engine.toUpperCase()} REPL mode.`);
   logger.info("Type \\help for usage, \\q to quit.");
 
-  // loop exits when the user types the quit command
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
     const [value, error] = await prompt(`${options.engine}> `);
 
@@ -699,12 +610,7 @@ async function runRepl(
     }
 
     try {
-      const result = await execute(trimmed);
-      if (result.engine === "sql") {
-        printSqlResult(result, { json: options.json });
-      } else {
-        printGqlResult(result, { json: options.json });
-      }
+      printQueryResult(await execute(trimmed));
     } catch (error) {
       if (isCLIError(error)) {
         logger.log(error.format());
@@ -746,42 +652,6 @@ function printReplHelp(engine: QueryEngine): void {
       ? "Input must end with ';' to submit."
       : "Input must be a complete GraphQL document to submit.",
   );
-}
-
-/**
- * Execute SQL query directly.
- * @param options - Shared query options
- * @returns SQL query result
- */
-async function querySql(options: QuerySharedOptions): Promise<SQLQueryDispatchResult> {
-  const result = await query({
-    ...options,
-    engine: "sql",
-  });
-
-  if (result.engine !== "sql") {
-    throw internalError(`Expected sql engine result but got: ${result.engine}`);
-  }
-
-  return result;
-}
-
-/**
- * Execute GraphQL query directly.
- * @param options - Shared query options
- * @returns GraphQL query result
- */
-async function queryGql(options: QuerySharedOptions): Promise<GQLQueryDispatchResult> {
-  const result = await query({
-    ...options,
-    engine: "gql",
-  });
-
-  if (result.engine !== "gql") {
-    throw internalError(`Expected gql engine result but got: ${result.engine}`);
-  }
-
-  return result;
 }
 
 async function reorderSqlColumns(
@@ -870,122 +740,6 @@ function reorderRowByTemplate(row: SQLResultRow, expectedOrder: string[]): SQLRe
   return ordered;
 }
 
-export const queryCommand = defineAppCommand({
-  name: "query",
-  description: "Run SQL/GraphQL query.",
-  args: z
-    .strictObject({
-      ...deploymentArgs,
-      engine: arg(queryEngineSchema, {
-        description: "Query engine (sql or gql)",
-      }),
-      query: arg(z.string().optional(), {
-        alias: "q",
-        description: "Query string to execute directly; omit to start REPL mode",
-      }),
-      file: arg(z.string().optional(), {
-        alias: "f",
-        description: "Read query string from file; omit to start REPL mode",
-      }),
-      edit: arg(z.boolean().default(false), {
-        description: "Open a temporary file in your editor; omit to start REPL mode",
-      }),
-      "machine-user": arg(z.string().optional(), {
-        alias: "m",
-        description:
-          "Machine user name for query execution, or `<auth>/<name>` to name its Auth service too. Falls back to the active profile's default machine user.",
-        env: "TAILOR_PLATFORM_MACHINE_USER_NAME",
-      }),
-      namespace: arg(z.string().optional(), {
-        alias: "n",
-        description:
-          "TailorDB namespace a SQL query runs in; omit to infer it from the tables the query references",
-      }),
-      ...appArg("required", "Application a GraphQL query runs against"),
-      "newline-on-enter": arg(z.boolean().optional(), {
-        description:
-          "REPL: when true, Enter inserts a newline and Shift+Enter submits. Use --no-newline-on-enter to swap.",
-      }),
-    })
-    .superRefine((args, ctx) => {
-      if (args.query != null && args.file != null) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["file"],
-          message: "Pass either -q/--query or -f/--file, not both.",
-        });
-      }
-
-      if (args.edit && args.query != null) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["edit"],
-          message: "Pass only one of --edit, -q/--query, or -f/--file.",
-        });
-      }
-
-      if (args.edit && args.file != null) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["edit"],
-          message: "Pass only one of --edit, -q/--query, or -f/--file.",
-        });
-      }
-    }),
-  run: async (args) => {
-    const mode = await resolveQueryCommandInput({
-      query: args.query,
-      file: args.file,
-      edit: args.edit,
-      engine: args.engine,
-    });
-
-    const sharedOptions: QueryBaseOptions = {
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-      configPath: args.config,
-      engine: args.engine,
-      machineUser: args["machine-user"],
-      machineUserSource: resolveMachineUserInputSource(args["machine-user"]),
-      namespace: args.namespace,
-      app: args.app,
-    };
-
-    if (mode.mode === "abort") {
-      logger.info("Editor closed without a query. Nothing was executed.");
-      return;
-    }
-
-    if (mode.mode === "repl") {
-      const newlineOnEnter =
-        args["newline-on-enter"] ?? parseBoolean(process.env.TAILOR_QUERY_NEWLINE_ON_ENTER) ?? true;
-      await runRepl({
-        ...sharedOptions,
-        json: args.json,
-        newlineOnEnter,
-      });
-      return;
-    }
-
-    const directQuery = mode.query;
-
-    if (args.engine === "sql") {
-      const result = await querySql({
-        ...sharedOptions,
-        query: directQuery,
-      });
-      printSqlResult(result, { json: args.json });
-      return;
-    }
-
-    const result = await queryGql({
-      ...sharedOptions,
-      query: directQuery,
-    });
-    printGqlResult(result, { json: args.json });
-  },
-});
-
 function isSQLExecutionResult(value: unknown): value is SQLExecutionResult {
   if (!value || typeof value !== "object") {
     return false;
@@ -1004,13 +758,8 @@ function toSqlJsonResult(execResult: SQLExecutionResult) {
   return { results: rows, rowCount, affectedRows };
 }
 
-type PrintResultOptions = { json?: boolean | undefined };
-
-function printSingleSqlResult(
-  execResult: SQLExecutionResult,
-  options: PrintResultOptions = {},
-): void {
-  if (options.json) {
+function printSingleSqlResult(execResult: SQLExecutionResult): void {
+  if (logger.jsonMode) {
     logger.out(toSqlJsonResult(execResult));
     return;
   }
@@ -1058,9 +807,9 @@ function isSQLExecutionResultArray(value: unknown): value is SQLExecutionResult[
   return Array.isArray(value) && value.length > 0 && value.every(isSQLExecutionResult);
 }
 
-function printSqlResult(result: SQLQueryDispatchResult, options: PrintResultOptions = {}): void {
+function printSqlResult(result: SQLQueryDispatchResult): void {
   if (isSQLExecutionResultArray(result.result)) {
-    if (options.json) {
+    if (logger.jsonMode) {
       logger.out(result.result.map(toSqlJsonResult));
       return;
     }
@@ -1068,16 +817,13 @@ function printSqlResult(result: SQLQueryDispatchResult, options: PrintResultOpti
     for (let i = 0; i < result.result.length; i++) {
       if (i > 0) logger.log("");
       logger.info(queries[i] ?? `Statement ${i + 1}`);
-      printSingleSqlResult(
-        assertDefined(result.result[i], `SQL result at index ${i} missing`),
-        options,
-      );
+      printSingleSqlResult(assertDefined(result.result[i], `SQL result at index ${i} missing`));
     }
     return;
   }
 
   if (isSQLExecutionResult(result.result)) {
-    printSingleSqlResult(result.result, options);
+    printSingleSqlResult(result.result);
     return;
   }
 
@@ -1088,13 +834,18 @@ function printSqlResult(result: SQLQueryDispatchResult, options: PrintResultOpti
   });
 }
 
-function printGqlResult(result: GQLQueryDispatchResult, options: PrintResultOptions = {}): void {
-  if (options.json) {
-    logger.out({
-      result: result.result,
-    });
-    return;
-  }
+function printGqlResult(result: GQLQueryDispatchResult): void {
+  logger.out({ result: result.result }, { text: (data) => JSON.stringify(data.result, null, 2) });
+}
 
-  logger.out(JSON.stringify(result.result, null, 2));
+/**
+ * Print a query's result in its engine's format.
+ * @param result - Result of a query
+ */
+export function printQueryResult(result: QueryDispatchResult): void {
+  if (result.engine === "sql") {
+    printSqlResult(result);
+  } else {
+    printGqlResult(result);
+  }
 }

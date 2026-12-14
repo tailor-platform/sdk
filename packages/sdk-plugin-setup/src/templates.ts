@@ -10,11 +10,11 @@ import tagTemplate from "./tag.workflow.yml";
 // The release PR updates RELEASED_TEMPLATE_VERSION and the fingerprint below. When a PR changes
 // the renders, template-fingerprint.test.ts says when to set TEMPLATE_CHANGED_SINCE_RELEASE to
 // true and when to re-record the fingerprint.
-// Released template fingerprint: 0cb45314d8ea4ec5a87242ea222af3d33fd0eb4eaed6e48ee21dcb90702738e4
-const RELEASED_TEMPLATE_VERSION = 36;
-const TEMPLATE_CHANGED_SINCE_RELEASE = true;
-export const ACTIONS_SHA = "d4022ad9ea9d2b50f5c9c74dfa10a021960955f6";
-export const ACTIONS_VERSION = "v2.10.1";
+// Released template fingerprint: 1be6ff46f958c57b8999550a2133b5b02292d57e4114de4622dae80db855b98f
+const RELEASED_TEMPLATE_VERSION = 39;
+const TEMPLATE_CHANGED_SINCE_RELEASE = false;
+export const ACTIONS_SHA = "1be302caca016cdcbbc33beb3cd492300b8116e8";
+export const ACTIONS_VERSION = "v2.11.1";
 
 /** Template schema version, tracked per target in the lock file. */
 export const TEMPLATE_VERSION =
@@ -470,7 +470,7 @@ function perAppSeedValidateSteps(apps: readonly RenderApp[]): string | undefined
     .filter((app) => app.seedValidate)
     .flatMap((app) => [
       `- id: tailor-seed-validate-${appSlug(app.dir)}`,
-      `  run: __TAILOR_CLI__ seed validate`,
+      `  run: __TAILOR_CLI__ seed validate --no-base=false --upsert=false`,
       `  env:`,
       `    SEED_USER_PASSWORD: \${{ github.event_name == 'pull_request' && 'validate-only' || secrets.SEED_USER_PASSWORD }}`,
       ...(app.dir === "." ? [] : [`  working-directory: ${app.dir}`]),
@@ -526,7 +526,7 @@ function applySeed(content: string, seed: RenderSeed | undefined): string {
   const seeded = block(content, "SEED", seed !== undefined);
   return block(seeded, "SEED_PREFLIGHT", seed !== undefined)
     .replaceAll("__SEED_ARGS__", () => args)
-    .replaceAll("__SEED_VALIDATE_ARGS__", () => `${seed ? " --upsert" : ""}${args}`);
+    .replaceAll("__SEED_VALIDATE_ARGS__", () => ` --upsert${seed ? "" : "=false"}${args}`);
 }
 
 function seedIds(job: string, seed: RenderSeed | undefined): string[] {

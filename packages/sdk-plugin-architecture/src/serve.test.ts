@@ -1,9 +1,13 @@
+import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
-import * as os from "node:os";
 import * as path from "node:path";
+import { loadConfig, logger, runCommand } from "@tailor-platform/sdk/cli";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import open from "open";
 import { describe, expect, test, vi } from "vitest";
 import {
+  architectureServeCommand,
   createArchitectureServer,
   createLatestAnalysis,
   keepWatching,
@@ -12,6 +16,12 @@ import {
   watchProject,
 } from "./serve";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
+
+vi.mock("open", () => ({ default: vi.fn() }));
+vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
+  loadConfig: vi.fn(),
+}));
 
 function graphNamed(name: string): AppGraph {
   return { version: 1, app: { name }, nodes: [], edges: [] };
@@ -324,29 +334,25 @@ describe("outsideSourceFiles", () => {
   });
 
   test("resolves against the real directory when the config directory is a symlink", () => {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-sources-")));
-    try {
-      fs.mkdirSync(path.join(root, "real/app"), { recursive: true });
-      fs.mkdirSync(path.join(root, "real/shared"), { recursive: true });
-      fs.symlinkSync(path.join(root, "real/app"), path.join(root, "alias"));
-      const files = outsideSourceFiles(
-        graph({
-          edges: [
-            {
-              from: "a",
-              to: "b",
-              relation: "read",
-              origin: "code",
-              source: { file: "../shared/q.ts" },
-            },
-          ],
-        }),
-        path.join(root, "alias"),
-      );
-      expect(files).toEqual([path.join(root, "real/shared/q.ts")]);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    const root = tempDirForTest("outside-sources-");
+    fs.mkdirSync(path.join(root, "real/app"), { recursive: true });
+    fs.mkdirSync(path.join(root, "real/shared"), { recursive: true });
+    fs.symlinkSync(path.join(root, "real/app"), path.join(root, "alias"));
+    const files = outsideSourceFiles(
+      graph({
+        edges: [
+          {
+            from: "a",
+            to: "b",
+            relation: "read",
+            origin: "code",
+            source: { file: "../shared/q.ts" },
+          },
+        ],
+      }),
+      path.join(root, "alias"),
+    );
+    expect(files).toEqual([path.join(root, "real/shared/q.ts")]);
   });
 
   test("returns nothing when every source is inside the project", () => {
@@ -371,7 +377,7 @@ describe("outsideSourceFiles", () => {
 
 describe("keepWatching", () => {
   test("keeps reporting a watched outside file after it is deleted and recreated", async () => {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "outside-watch-")));
+    const root = tempDirForTest("outside-watch-");
     const projectDir = path.join(root, "app");
     const file = path.join(root, "shared", "q.ts");
     fs.mkdirSync(projectDir);
@@ -394,7 +400,32 @@ describe("keepWatching", () => {
       await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 5000 });
     } finally {
       await watcher.close();
-      fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("architectureServeCommand", () => {
+  test("warns when the browser launcher exits with an error", async () => {
+    const projectDir = tempDirForTest("architecture-serve-");
+    const stop = new AbortController();
+    vi.mocked(loadConfig).mockImplementation(async () => {
+      stop.abort();
+      return { config: { path: path.join(projectDir, "tailor.config.ts") } } as never;
+    });
+    vi.mocked(open).mockResolvedValue(Object.assign(new EventEmitter(), { exitCode: 1 }) as never);
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+    await runCommand(
+      {
+        ...architectureServeCommand,
+        run: (args: never) =>
+          architectureServeCommand.run?.(Object.assign({}, args, { $signal: stop.signal })),
+      } as typeof architectureServeCommand,
+      ["--open"],
+    );
+
+    expect(warn).toHaveBeenCalledWith(
+      "Failed to open browser automatically. Please open the URL above manually.",
+    );
   });
 });

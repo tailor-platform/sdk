@@ -1,11 +1,11 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { positiveIntArg } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { positiveIntArg } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 import { userOrganizationInfo, type UserOrganizationInfo } from "./transform";
 
 export interface ListOrganizationsOptions {
@@ -20,9 +20,22 @@ export interface ListOrganizationsOptions {
 export async function listOrganizations(
   options?: ListOrganizationsOptions,
 ): Promise<UserOrganizationInfo[]> {
+  return await listOrganizationsWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link listOrganizations} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Organization listing options
+ * @returns List of user organizations
+ */
+export async function listOrganizationsWith(
+  deps: CliDeps,
+  options?: ListOrganizationsOptions,
+): Promise<UserOrganizationInfo[]> {
   const limit = options?.limit;
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   const { userOrganizations } = await client.listUserOrganizations({});
   const results = userOrganizations.map(userOrganizationInfo);
@@ -43,7 +56,10 @@ export const listCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const listed = await fetchWithinLimit(args.limit, (limit) => listOrganizations({ limit }));
+    const deps = cliDeps(args);
+    const listed = await fetchWithinLimit(args.limit, (limit) =>
+      listOrganizationsWith(deps, { limit }),
+    );
     logger.out(listed.items);
     await reportTruncation(listed, args.limit);
   },

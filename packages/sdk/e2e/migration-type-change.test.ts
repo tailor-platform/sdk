@@ -9,7 +9,7 @@ import {
   getMigrationFiles,
   loadDiff,
   getMigrationFilePath,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
+} from "../src/cli/tailordb/migrate/snapshot";
 import { CLI_BUDGET_MS, cliTestTimeout } from "./cli";
 import {
   DEPLOY_TEST_TIMEOUT_MS,

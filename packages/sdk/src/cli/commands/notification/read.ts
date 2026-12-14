@@ -1,11 +1,12 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadConsoleBaseUrl } from "#/cli/shared/context";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { logger, styles } from "#/cli/shared/logger";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { loadConsoleBaseUrl } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
+import { humanizeRelativeTime } from "#/cli/ui/format";
+import { logger, styles } from "#/cli/ui/logger";
 import { createNotificationClient } from "./client";
 import { isNotificationNotFound, notificationNotFound } from "./errors";
 import { transformNotificationDetail, type NotificationDetailInfo } from "./transform";
@@ -84,7 +85,7 @@ export const readCommand = defineAppCommand({
     profile: workspaceArgs.profile,
   }),
   run: async (args) => {
-    const client = await createNotificationClient(args.profile);
+    const client = await createNotificationClient(cliDeps(args), args.profile);
 
     // Show and mark what the platform returns; the ids it does not are reported at the end.
     const details: NotificationDetailInfo[] = [];
@@ -107,11 +108,10 @@ export const readCommand = defineAppCommand({
     // still shown, each entry with an accurate markedRead, and the failure is rethrown after.
     const marked = new Set<string>();
     const print = () => {
-      if (logger.jsonMode) {
-        logger.out(shown.map((detail) => ({ ...detail, markedRead: marked.has(detail.id) })));
-      } else {
-        logger.out(shown.map(formatDetail).join("\n"));
-      }
+      logger.out(
+        shown.map((detail) => ({ ...detail, markedRead: marked.has(detail.id) })),
+        { text: () => shown.map(formatDetail).join("\n") },
+      );
     };
     if (!args["no-mark-read"]) {
       const ids = shown.map((detail) => detail.id);

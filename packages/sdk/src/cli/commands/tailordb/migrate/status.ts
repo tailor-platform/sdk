@@ -1,24 +1,29 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { resourceTrn } from "#/cli/commands/deploy/label";
-import { checkpointRepairInProgressConflict } from "#/cli/commands/deploy/tailordb/migration-validation";
-import { deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
+import { deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { resourceTrn } from "#/cli/deploy/label";
+import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migration-validation";
 import {
   CLIError,
   errorSummary,
   formatCommandHint,
   indentContinuation,
   isCLIError,
-} from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { getNamespacesWithMigrations, migrationConfigNotFoundError } from "./config";
-import { migrationCommandContext, type MigrationCommandContext } from "./hints";
+} from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import {
+  getNamespacesWithMigrations,
+  migrationConfigNotFoundError,
+} from "#/cli/tailordb/migrate/config";
+import {
+  migrationCommandContext,
+  type MigrationCommandContext,
+} from "#/cli/tailordb/migrate/hints";
 import {
   deployMaintenanceModeRelease,
   fetchRemoteMigrationState,
@@ -30,12 +35,12 @@ import {
   maintenanceModeReleaseAction,
   type MaintenanceModeRelease,
   type RemoteMigrationState,
-} from "./remote-state";
+} from "#/cli/tailordb/migrate/remote-state";
 import {
   locateRemoteCheckpoint,
   missingCheckpointRecoveryHints,
   type RemoteCheckpointLocation,
-} from "./schema-checks";
+} from "#/cli/tailordb/migrate/schema-checks";
 import {
   assertValidMigrationFiles,
   getMigrationFiles,
@@ -44,15 +49,16 @@ import {
   formatMigrationNumber,
   MIGRATION_FILE_VERSION_UNSUPPORTED,
   type RebaselineMarker,
-} from "./snapshot";
-import type { MigrationCheckpointRepair } from "./types";
+} from "#/cli/tailordb/migrate/snapshot";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
+import type { MigrationCheckpointRepair } from "#/cli/tailordb/migrate/types";
 
 interface StatusOptions {
   configPath?: string | undefined;
   namespace?: string | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
-  json?: boolean | undefined;
 }
 
 interface PendingMigrationStatusInfo {
@@ -135,7 +141,10 @@ function resettingDeployRelease(
   return deployMaintenanceModeRelease(context);
 }
 
-async function collectMigrationStatuses(options: StatusOptions): Promise<MigrationStatusRow[]> {
+async function collectMigrationStatuses(
+  deps: CliDeps,
+  options: StatusOptions,
+): Promise<MigrationStatusRow[]> {
   const config = configOf(await loadConfigFile(options.configPath));
   const configDir = path.dirname(config.path);
 
@@ -202,7 +211,7 @@ async function collectMigrationStatuses(options: StatusOptions): Promise<Migrati
     }));
   }
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -412,13 +421,14 @@ function printMigrationStatuses(rows: MigrationStatusRow[]): void {
 
 /**
  * Show migration status for TailorDB namespaces
+ * @param {CliDeps} deps - Platform access
  * @param {StatusOptions} options - Command options
  */
-async function status(options: StatusOptions): Promise<void> {
+async function status(deps: CliDeps, options: StatusOptions): Promise<void> {
   logBetaWarning("tailordb migration");
 
-  const rows = await collectMigrationStatuses(options);
-  if (options.json) {
+  const rows = await collectMigrationStatuses(deps, options);
+  if (logger.jsonMode) {
     logger.out(rows);
   } else {
     printMigrationStatuses(rows);
@@ -448,12 +458,11 @@ export const statusCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    await status({
+    await status(cliDeps(args), {
       configPath: args.config,
       namespace: args.namespace,
       workspaceId: args["workspace-id"],
       profile: args.profile,
-      json: logger.jsonMode,
     });
   },
 });

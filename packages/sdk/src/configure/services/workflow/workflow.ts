@@ -93,7 +93,6 @@ export function createWorkflow<Job extends WorkflowJob<any, any, any>>(
           // AST as a third argument. Without this, local execution and bundled
           // workflows would hand mocks different call shapes.
           async function start(args: Parameters<Job["start"]>[0], options?: WorkflowStartOptions) {
-            // oxlint-disable-next-line prefer-rest-params
             return arguments.length >= 2
               ? await dispatchStartWorkflow(config.name, args, options)
               : await dispatchStartWorkflow(config.name, args);

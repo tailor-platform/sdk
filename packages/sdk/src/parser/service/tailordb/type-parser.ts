@@ -10,7 +10,6 @@ import {
   applyRelationMetadataToFieldConfig,
   applyNestedRelationMetadata,
 } from "./relation";
-import type { TailorDBField } from "#/configure/services/tailordb/types";
 import type {
   OperatorFieldConfig,
   TypeSourceInfo,
@@ -94,11 +93,7 @@ function parseTailorDBType(
   const fields = createRecord<ParsedField>();
   const forwardRelationships = createRecord<ParsedRelationship>();
 
-  for (const [fieldName, fieldDef] of Object.entries(type.fields) as [
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TailorDBField requires generic type parameters
-    TailorDBField<any, any>,
-  ][]) {
+  for (const [fieldName, fieldDef] of Object.entries(type.fields)) {
     const context = { tableName: type.name, fieldName, rawTypes };
     let fieldConfig = parseFieldConfig(fieldDef, {
       tableName: type.name,

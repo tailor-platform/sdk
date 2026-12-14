@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { describe, expect, test } from "vitest";
 
 const MARK_STEP = "Mark pending template change";
 const CHANGESET_STEP = "Create changeset file";
@@ -54,15 +54,8 @@ function write(root, path, content) {
   writeFileSync(join(root, path), content);
 }
 
-const roots = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 function tempRoot() {
-  const root = mkdtempSync(join(tmpdir(), "securefix-template-"));
-  roots.push(root);
-  return root;
+  return tempDirForTest("securefix-template-");
 }
 
 function templatesSource(flag) {

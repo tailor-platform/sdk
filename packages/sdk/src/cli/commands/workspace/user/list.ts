@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { orderArg, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { parseOptions } from "#/cli/shared/parse-options";
+import { orderArg, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { userInfo, type UserInfo } from "./transform";
 
@@ -19,10 +20,10 @@ const listUsersOptionsSchema = z.object({
 
 export type ListUsersOptions = z.input<typeof listUsersOptionsSchema>;
 
-async function loadOptions(options: ListUsersOptions) {
+async function loadOptions(deps: CliDeps, options: ListUsersOptions) {
   const validated = parseOptions(listUsersOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -41,7 +42,11 @@ async function loadOptions(options: ListUsersOptions) {
  * @returns List of workspace users
  */
 export async function listUsers(options: ListUsersOptions): Promise<UserInfo[]> {
-  const { client, workspaceId, order, limit } = await loadOptions(options);
+  return await listUsersWith(defaultCliDeps, options);
+}
+
+async function listUsersWith(deps: CliDeps, options: ListUsersOptions): Promise<UserInfo[]> {
+  const { client, workspaceId, order, limit } = await loadOptions(deps, options);
 
   const pageDirection = toPageDirection(order);
   const users = await fetchPaged(
@@ -70,8 +75,9 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listUsers({
+      listUsersWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         order: args.order,

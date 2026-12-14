@@ -116,6 +116,7 @@ describe("selectEntities", () => {
       namespace: "main-db",
       entities: [],
       skipIdp: true,
+      skipIdpWasExplicit: true,
     });
     expect(selection.warnings).toEqual([
       expect.stringContaining("--skip-idp is redundant with --namespace"),

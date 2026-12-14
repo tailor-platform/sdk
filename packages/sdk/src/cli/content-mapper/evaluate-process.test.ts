@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { EVALUATE_FLAG, evaluateInFreshProcess } from "./evaluate-process";
 
 const mapperEntry = fileURLToPath(
@@ -11,17 +12,8 @@ const mapperEntry = fileURLToPath(
 const TIMEOUT_MS = 60_000;
 const HANGING_CONFIG = `import "./helper";\nsetInterval(() => {}, 1000);\nawait new Promise(() => {});\n`;
 
-const projects: string[] = [];
-
-afterEach(() => {
-  for (const dir of projects.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-});
-
 function projectWith(config: string, helper: string): { configPath: string; helperPath: string } {
-  const dir = fs.realpathSync(
-    fs.mkdtempSync(path.join(import.meta.dirname, ".sdk-evaluate-process-")),
-  );
-  projects.push(dir);
+  const dir = tempDirForTest(".sdk-evaluate-process-", { parent: import.meta.dirname });
   fs.writeFileSync(path.join(dir, "tsconfig.json"), "{}");
   fs.writeFileSync(path.join(dir, "tailor.config.ts"), config);
   fs.writeFileSync(path.join(dir, "helper.ts"), helper);

@@ -276,9 +276,7 @@ export const IdPSchema = z
       .describe("OAuth2 client names that can use this IdP"),
     lang: IdPLangSchema.optional().describe("UI language for IdP pages"),
     userAuthPolicy: IdPUserAuthPolicySchema.transform((input) =>
-      // transform input may be undefined before schema parse
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
-      IdPUserAuthPolicySchema.parse(input ?? {}),
+      IdPUserAuthPolicySchema.parse(input),
     )
       .optional()
       .describe("User authentication policy configuration"),

@@ -1,5 +1,21 @@
 # @tailor-platform/create-sdk
 
+## 2.56.0
+
+### Patch Changes
+
+- [#3574](https://github.com/tailor-platform/sdk/pull/3574) [`d395a55`](https://github.com/tailor-platform/sdk/commit/d395a55903945d5c6e3563d7ae5e1c29db158f1d) Thanks [@toiroakr](https://github.com/toiroakr)! - Make `lint` in every project template fail on a disable directive that suppresses nothing, such as an `// oxlint-disable-next-line` left behind after the code it covered was fixed. `lint:fix` now removes those unused directives automatically.
+
+## 2.55.0
+
+No changes in this release.
+
+## 2.54.0
+
+### Patch Changes
+
+- [#3459](https://github.com/tailor-platform/sdk/pull/3459) [`15db712`](https://github.com/tailor-platform/sdk/commit/15db712d26d7b4925781ea07f2c51294769826f4) Thanks [@dqn](https://github.com/dqn)! - The Getting Started sections of the `executor`, `generators`, `resolver`, `static-web-site`, `tailordb`, and `workflow` template READMEs now run the deploy script with `pnpm run deploy`. On pnpm 10 and some later releases, or with an option such as `--workspace-id`, `pnpm deploy` runs pnpm's own `deploy` command and fails without deploying; in a project already created from one of these templates, run `pnpm run deploy`.
+
 ## 2.53.0
 
 ### Minor Changes

@@ -7,12 +7,12 @@ paths:
 
 # CLI Logging Guidelines
 
-The CLI module uses a unified logging system. Always use `logger` and `styles` from `src/cli/shared/logger.ts`.
+The CLI module uses a unified logging system. Always use `logger` and `styles` from `src/cli/ui/logger.ts`.
 
 **Imports:**
 
 ```typescript
-import { logger, styles } from "../shared/logger";
+import { logger, styles } from "#/cli/ui/logger";
 ```
 
 In plugin packages (`packages/sdk-plugin-*`), import these helpers from `@tailor-platform/sdk/cli`; anything named below applies there only once that entry point exports it. `packages/shared/src/plugin-error.ts` cannot import the SDK: it takes the plugin's `logger` and the SDK functions it needs as arguments.
@@ -26,6 +26,8 @@ In plugin packages (`packages/sdk-plugin-*`), import these helpers from `@tailor
 - `logger.log(message)` - Raw output without prefix (output to stderr)
 - `logger.debug(message)` - Debug messages in dim color (output to stderr)
 - `logger.out(data)` - Primary output for stdout (string, object, or object[])
+- `logger.out(data, { text: (data) => string })` - Primary output with a human rendering: the data as JSON in JSON mode, the text otherwise
+- `logger.jsonMode` - Whether JSON output is on. Read JSON mode here, not from `args.json`
 - `logger.registerSecret(value)` - Registers a value to be redacted (`<redacted>`) from stderr diagnostic output (`info`/`success`/`warn`/`error`/`log`/`debug` and spinner lines). Does not affect `out()`. Call this as soon as a secret value (token, client secret, etc.) enters the process, not at each call site that later logs it.
 - `plainRedacted(text)` / `renderRedacted(stream, text)` - Strip colors from styled text, or prepare it for a stream, with registered secrets redacted even when inline colors split them. Use these instead of `stripVTControlCharacters` / `renderFor`, which lint rejects in `packages/sdk/src/cli` outside `logger.ts`.
 
@@ -77,6 +79,8 @@ This separation allows piping data to other commands without log messages interf
 
 ## Output Placement: default vs `--verbose` vs `--json`
 
+This section and the spinners in it apply to the command's `run` handler. Code a `lib.ts` export reaches returns its outcome and reports progress through `onProgress` instead, apart from the known exceptions in [Programmatic API](../../docs/programmatic-api.md).
+
 The method you call decides who sees a line. `logger.debug()` is gated on `logger.verbose` (see the
 Verbose Output section of `packages/sdk/docs/cli-reference.md`); everything else is unconditional.
 
@@ -84,8 +88,9 @@ Verbose Output section of `packages/sdk/docs/cli-reference.md`); everything else
 its structured equivalent — the deploy plan text, a formatted error. Aim to keep the two paths
 informationally equal: when you add something to the human path, give it a JSON counterpart rather
 than leaving the machine caller worse off. Some paths do not meet that bar yet (a real deploy's
-`--json` reports only a summary, and `function logs --json` omits the sourcemapped stack), so treat
-it as the target for new work, not as a description of today's output.
+`--json` leaves out the owner conflicts and takeovers it confirmed, and `function logs --json`
+omits the sourcemapped stack), so treat it as the target for new work, not as a description of
+today's output.
 
 Decide the stream first: if the line is the command's primary result, it is `logger.out()` on
 stdout and none of the rows below apply. They cover stderr diagnostics only. "Default" below means
@@ -119,7 +124,9 @@ let one carry information that is not also emitted as a line.
 
 Interactive prompts are not an output level either. `canPrompt()` is false under `--json`, in CI,
 and on non-TTY stdin, so every prompt needs a non-interactive path (an explicit option or `--yes`)
-rather than relying on the prompt being reached.
+rather than relying on the prompt being reached. A function that `lib.ts` exports, and the code it
+calls, asks nothing: the command asks before calling it. The known exceptions in
+[Programmatic API](../../docs/programmatic-api.md) still prompt.
 
 ### Errors under `--json`
 
@@ -135,8 +142,11 @@ override the defaults but are limited to `code`, `suggestion`, `context`, and `c
 `CLIError` instead when a failure needs `details`, `next`, or `command`. Split the failure across
 these fields:
 
-- `code` — a specific, stable identifier for the condition. `CLIError` falls back to `CLI_ERROR`
-  when you omit it, which is only acceptable for a failure no caller would branch on.
+- `code` — a specific, stable identifier for the condition, typed as a key of `cliErrorCodes`
+  (`cli/errors/codes.ts`). A new code gets an entry there with its user-facing description, and
+  `pnpm docs:update` regenerates `docs/cli/error-codes.md` from it. A code that a release reported is
+  not deleted: move it to `removedCliErrorCodes`, which `check:error-codes` enforces against the
+  latest release.
 - `message` — what failed, and nothing else; keep remediation out of it. Multiple independent
   failures may span lines, but do not use it for anything the fields below own.
 - `suggestion` — the remediation, as its own field.
@@ -145,6 +155,8 @@ these fields:
   than parse for it. A suggested `tailor` command, here or in `formatCommandHint()`, takes the
   run's env files, workspace, and profile from `recoveryContextArgs()`;
   `local/no-hand-built-context-args` rejects writing those flags by hand, but not leaving them out.
+  `recoveryContextArgs()` reads `process.argv`, so code a `lib.ts` export reaches leaves it to the
+  command and follows [Programmatic API](../../docs/programmatic-api.md) for `suggestion` and `next`.
 - `command` — the owning command path, serialized as an `error.help` action targeting its `--help`.
 - `context` — the machine-usable facts behind the failure (resource names, per-phase causes),
   never secrets. Values that name a kind or type reuse the stable identifier strings the code
@@ -157,9 +169,9 @@ these fields:
 
 A schema validation failure on user input lists its issues in `message` and carries them as
 `context.issues`: `parseOptions()` does this for options (`OPTIONS_INVALID`), and
-`cli/shared/validation-errors.ts` for a config file (`CONFIG_INVALID`) or an SDK definition
+`cli/errors/validation-errors.ts` for a config file (`CONFIG_INVALID`) or an SDK definition
 (`DEFINITION_INVALID`); build other cases from `flattenZodIssues()` and `formatIssueList()` in
-`cli/shared/zod-issues.ts`. A config rejection that is not a single schema failure, such as a
+`cli/errors/zod-issues.ts`. A config rejection that is not a single schema failure, such as a
 credential in `env`, a missing default export, or the issues collected across `plugins` items, is
 reported the same way through `configIssuesError()`. Data the SDK or the
 Platform produced goes through `invalidDataError()`, an `internalError()`.
@@ -170,7 +182,7 @@ rejects a build with an error of its own, so a `CLIError` raised inside a rolldo
 `createHookFailures()` (`cli/services/hook-failures.ts`) and thrown after the build.
 
 A failure that points at a file carries it as its `location` (`locatedCLIError()` for a `CLIError`
-you raise, which also puts the file in `context.file`; the `cli/shared/validation-errors.ts`
+you raise, which also puts the file in `context.file`; the `cli/errors/validation-errors.ts`
 factories, `atUserModule()`, `withSourceLocation()`), and its `message` leaves the file out: the
 printers put `<file>[:<line>]: ` before the message through `locatedMessage()`.
 

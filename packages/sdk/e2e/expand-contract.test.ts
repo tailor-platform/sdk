@@ -14,7 +14,7 @@ import {
   getMigrationFiles,
   loadDiff,
   reconstructSnapshotFromMigrations,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
+} from "../src/cli/tailordb/migrate/snapshot";
 import { CLI_BUDGET_MS, cliTestTimeout, tryCli } from "./cli";
 import { mergeStepsIntoOne, MigrationWorkspace } from "./migration-workspace";
 

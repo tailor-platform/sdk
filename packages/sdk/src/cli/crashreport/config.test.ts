@@ -30,6 +30,8 @@ describe("parseCrashReportConfig", () => {
     ["OFF", "off", false, false],
     ["on", "on", true, true],
     ["off", "on", false, true],
+    ["false", "true", false, true],
+    ["no", "1", false, true],
   ] as const)(
     "resolves localEnabled/remoteEnabled for LOCAL=%s REMOTE=%s",
     async (local, remote, expectedLocal, expectedRemote) => {

@@ -1,6 +1,6 @@
 import * as c from "@toiroakr/chisel/full";
 import { describe, expect, test } from "vitest";
-import { readWorkspaceExpiry, type WorkspaceExpiryRead } from "./expiry";
+import { readWorkspaceExpiry, type WorkspaceExpiryRead } from "#/cli/workspace/expiry";
 import {
   decideExpiryDeletion,
   decideExpiryDeletionImplementation,

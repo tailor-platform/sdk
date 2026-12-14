@@ -1,6 +1,5 @@
 import { db, type TailorDBField } from "@tailor-platform/sdk";
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, expectTypeOf, test } from "vitest";
+import { assertType, describe, expectTypeOf, test } from "vitest";
 import type { output } from "#/types/helpers";
 
 // Augmenting through the public package specifier (rather than the internal
@@ -68,23 +67,25 @@ describe(".plugin() field injection", () => {
   test("colliding with an existing field name is a type error", () => {
     const table = db.table("Order", { name: db.string(), status: db.string() });
     // @ts-expect-error status conflicts with an existing field
-    table.plugin({ "test/status": { values: ["PENDING", "APPROVED"] } });
+    assertType(table.plugin({ "test/status": { values: ["PENDING", "APPROVED"] } }));
   });
 
   test("colliding field names between two attached plugins is a type error", () => {
     const table = db.table("Order", { name: db.string() });
-    table.plugin({
-      // @ts-expect-error status is also injected by test/status2
-      "test/status": { values: ["PENDING"] },
-      // @ts-expect-error status is also injected by test/status
-      "test/status2": { values: ["A", "B"] },
-    });
+    assertType(
+      table.plugin({
+        // @ts-expect-error status is also injected by test/status2
+        "test/status": { values: ["PENDING"] },
+        // @ts-expect-error status is also injected by test/status
+        "test/status2": { values: ["A", "B"] },
+      }),
+    );
   });
 
   test("an unregistered plugin id is a type error", () => {
     const table = db.table("Order", { name: db.string() });
     // @ts-expect-error "unregistered/plugin" has no PluginConfigs entry
-    table.plugin({ "unregistered/plugin": {} });
+    assertType(table.plugin({ "unregistered/plugin": {} }));
   });
 
   test("an empty config leaves Fields unchanged (UnionToIntersection<never> is unknown, not never)", () => {
@@ -98,28 +99,32 @@ describe(".plugin() field injection", () => {
   test("a malformed PluginFieldExtensions entry (not a field record) is a type error", () => {
     const table = db.table("Order", { name: db.string() });
     // @ts-expect-error "test/bad-shape"'s PluginFieldExtensions entry is `string`, not a field record
-    table.plugin({ "test/bad-shape": {} });
+    assertType(table.plugin({ "test/bad-shape": {} }));
   });
 
   test("an unknown property on a registered plugin's config is a type error", () => {
     const table = db.table("Order", { name: db.string() });
-    table.plugin({
-      "test/status": {
-        values: ["PENDING", "APPROVED"],
-        // @ts-expect-error typo is not part of PluginConfigs["test/status"]
-        typo: true,
-      },
-    });
+    assertType(
+      table.plugin({
+        "test/status": {
+          values: ["PENDING", "APPROVED"],
+          // @ts-expect-error typo is not part of PluginConfigs["test/status"]
+          typo: true,
+        },
+      }),
+    );
   });
 
   test("a config value that is itself a union (e.g. from a ternary) is a type error", () => {
     const table = db.table("Order", { name: db.string() });
-    table.plugin({
-      // @ts-expect-error a union config would otherwise silently collapse status to never
-      "test/status": cond
-        ? ({ values: ["PENDING", "APPROVED"] } as const)
-        : ({ values: ["DRAFT", "PUBLISHED"] } as const),
-    });
+    assertType(
+      table.plugin({
+        // @ts-expect-error a union config would otherwise silently collapse status to never
+        "test/status": cond
+          ? ({ values: ["PENDING", "APPROVED"] } as const)
+          : ({ values: ["DRAFT", "PUBLISHED"] } as const),
+      }),
+    );
   });
 
   test("a union nested inside a single config property still distributes correctly", () => {
@@ -137,12 +142,12 @@ describe(".plugin() field injection", () => {
   test("colliding with a file key declared via .files() is a type error, regardless of call order", () => {
     const filesFirst = db.table("Order", { name: db.string() }).files({ status: "receipt" });
     // @ts-expect-error status collides with the file key declared via .files()
-    filesFirst.plugin({ "test/status": { values: ["PENDING", "APPROVED"] } });
+    assertType(filesFirst.plugin({ "test/status": { values: ["PENDING", "APPROVED"] } }));
 
     const pluginFirst = db
       .table("Order", { name: db.string() })
       .plugin({ "test/status": { values: ["PENDING", "APPROVED"] } });
     // @ts-expect-error status collides with the field the plugin injects
-    pluginFirst.files({ status: "receipt" });
+    assertType(pluginFirst.files({ status: "receipt" }));
   });
 });

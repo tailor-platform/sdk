@@ -16,7 +16,7 @@ repo_root=$(git -C "$script_dir" rev-parse --show-toplevel) || exit 1
 cd "$repo_root/packages/sdk" || exit 1
 
 if [[ -z ${TAILOR_PLATFORM_ORGANIZATION_ID:-} && -z ${TAILOR_PLATFORM_FOLDER_ID:-} ]]; then
-  if ! env -u TAILOR_PLATFORM_PROFILE pnpm exec tsx -e "import { loadUserWorkspaceDefaults } from './src/cli/shared/context'; loadUserWorkspaceDefaults().then((d) => process.exit(d ? 0 : 1))"; then
+  if ! env -u TAILOR_PLATFORM_PROFILE pnpm exec tsx -e "import { loadUserWorkspaceDefaults } from './src/cli/platform/context'; loadUserWorkspaceDefaults().then((d) => process.exit(d ? 0 : 1))"; then
     echo "Set TAILOR_PLATFORM_ORGANIZATION_ID and TAILOR_PLATFORM_FOLDER_ID, or save a default location with \`tailor user update\`. Saved defaults are not used while TAILOR_PLATFORM_TOKEN is set." >&2
     exit 64
   fi

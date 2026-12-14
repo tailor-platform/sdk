@@ -1,10 +1,14 @@
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
+import { walkBindingAware } from "#/cli/bundler/binding-aware-walk";
+import {
+  createTsconfigLookupCache,
+  matchTsconfigPaths,
+  type TsconfigLookupCache,
+} from "#/cli/bundler/tsconfig-paths-plugin";
+import { locatedCLIError } from "#/cli/errors/errors";
 import { literalFilePattern } from "#/cli/services/file-loader";
-import { walkBindingAware } from "#/cli/shared/binding-aware-walk";
-import { locatedCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
 import {
   createModuleBindings,
   normalizeFilePath,
@@ -15,12 +19,8 @@ import {
   type StartContext,
   type StartModuleBindings,
   type StartTarget,
-} from "#/cli/shared/start-context";
-import {
-  createTsconfigLookupCache,
-  matchTsconfigPaths,
-  type TsconfigLookupCache,
-} from "#/cli/shared/tsconfig-paths-plugin";
+} from "#/cli/services/workflow/start-context";
+import { logger } from "#/cli/ui/logger";
 import {
   type Replacement,
   type StartCallInfo,

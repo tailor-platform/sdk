@@ -1,38 +1,16 @@
-import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
-import * as path from "pathe";
-import { aroundAll, aroundEach, describe, expect, test, vi } from "vitest";
-import { writePlatformConfig } from "#/cli/shared/context";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { resetKeyringState } from "#/cli/shared/token-store";
+import { aroundEach, describe, expect, test } from "vitest";
+import { writePlatformConfig } from "#/cli/platform/context";
+import { resetKeyringState } from "#/cli/platform/token-store";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import { listCommand } from "./list";
 import { profileCommand } from ".";
 
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-profile-list-${Date.now()}-${Math.random()}`);
-
-vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
-}));
-
-vi.mock("@napi-rs/keyring", () => ({
-  Entry: class {
-    setPassword() {}
-    getPassword(): string | null {
-      return null;
-    }
-    deletePassword() {}
-  },
-}));
-
-aroundAll(async (runSuite) => {
-  fs.mkdirSync(xdgTempDir, { recursive: true });
-  await runSuite();
-  fs.rmSync(xdgTempDir, { recursive: true, force: true });
-});
-
 describe("profile list", () => {
   aroundEach(async (runTest) => {
+    tempPlatformConfigDirForTest();
     resetKeyringState();
     writePlatformConfig({
       version: 3,
@@ -43,9 +21,6 @@ describe("profile list", () => {
     });
 
     await runTest();
-
-    const configPath = path.join(xdgTempDir, "tailor-platform", "config.yaml");
-    if (fs.existsSync(configPath)) fs.rmSync(configPath);
   });
 
   test("with jsonMode emits an empty JSON array when no profiles exist", async () => {
