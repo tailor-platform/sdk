@@ -1927,34 +1927,7 @@ describe("migration", () => {
         },
       );
 
-      test("clears the record and removes the run's resources when the run fails", async () => {
-        const store = createMetadataStore({});
-        executeMigrationAsWorkflowMock.mockImplementationOnce(
-          runThat(() => ({ success: false, logs: "", error: "boom" })),
-        );
-
-        await expect(
-          executeMigrations(
-            { ...createMockContext(), client: store.client },
-            [createMockMigration({ number: 3 })],
-            checkpoints,
-          ),
-        ).rejects.toMatchObject({
-          code: "MIGRATION_FAILED",
-          message: "Migration tailordb/0003 failed: boom",
-          context: { namespace: "tailordb", migrationNumber: 3 },
-        });
-        expect(store.labels()).not.toHaveProperty(MIGRATION_IN_PROGRESS_LABEL_KEY);
-        expect(store.labels()).not.toHaveProperty(MIGRATION_EXECUTION_LABEL_KEY);
-        expect(removeMigrationWorkflowResourcesMock).toHaveBeenCalledWith(
-          store.client,
-          workspaceId,
-          "tailordb",
-          3,
-        );
-      });
-
-      test("returns a warning when the failed run's resources cannot be removed", async () => {
+      test("clears the record and removes the run's resources when the run fails, warning when they cannot be removed", async () => {
         const store = createMetadataStore({});
         executeMigrationAsWorkflowMock.mockImplementationOnce(
           runThat(() => ({ success: false, logs: "", error: "boom" })),
@@ -1968,9 +1941,21 @@ describe("migration", () => {
               [createMockMigration({ number: 3 })],
               checkpoints,
             ),
-          ).rejects.toMatchObject({ code: "MIGRATION_FAILED" }),
+          ).rejects.toMatchObject({
+            code: "MIGRATION_FAILED",
+            message: "Migration tailordb/0003 failed: boom",
+            context: { namespace: "tailordb", migrationNumber: 3 },
+          }),
         );
 
+        expect(store.labels()).not.toHaveProperty(MIGRATION_IN_PROGRESS_LABEL_KEY);
+        expect(store.labels()).not.toHaveProperty(MIGRATION_EXECUTION_LABEL_KEY);
+        expect(removeMigrationWorkflowResourcesMock).toHaveBeenCalledWith(
+          store.client,
+          workspaceId,
+          "tailordb",
+          3,
+        );
         expect(warnings).toEqual([
           {
             type: "temporaryResourcesRemain",

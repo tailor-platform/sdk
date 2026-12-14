@@ -7,7 +7,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
-import { collectWarnings } from "#/cli/errors/warnings";
+import { type CLIWarning, collectWarnings } from "#/cli/errors/warnings";
 import { logger } from "#/cli/ui/logger";
 import { withDeployProgress } from "../progress";
 import { RESTRICTION_EFFECT, warnTablesLeftRestricted } from "./migration-execution";
@@ -165,6 +165,8 @@ import type {
   TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
 import type { TailorDBPlanResult } from "./plan";
+
+type RestorationErrorJson = { message: string };
 
 const mockConfig = {
   path: "/test/tailor.config.ts",
@@ -1587,84 +1589,66 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       ]);
     });
 
-    test("does not call a table restricted when the prior schema is missing but restoration still lifts it", async () => {
-      const client = createMockClient();
-      const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
-      planResult.context.pendingMigrations = setPendingMigrations([
-        mkAddFieldMigration(1, "GoodsReceipt", "note"),
-      ]);
-      vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
-        new Error("original migration failure"),
-      );
-      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-      vi.spyOn(logger, "log").mockImplementation(() => {});
-
-      let baselineReads = 0;
-      const { warnings } = await collectWarnings(() =>
-        withOverriddenSnapshot(
-          (migrationsDir, maxVersion) =>
-            (maxVersion ?? 0) === 0 && ++baselineReads > 2
-              ? null
-              : snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion),
-          async () => {
-            await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-              "original migration failure",
-            );
-          },
-        ),
-      );
-
-      const lines = warn.mock.calls.map(([line]) => line).join("\n");
-      expect(lines).toContain("Cannot roll back migration");
-      expect(lines).not.toContain("Still restricted");
-      warn.mockRestore();
-      expect(warnings).toContainEqual({
-        type: "migrationRollbackFailed",
-        message:
-          "Cannot roll back migration test-ns/0001: prior snapshot (migration 0000) could not be reconstructed. Leaving schema as-is; manual repair may be required.",
-        context: { namespace: "test-ns", migrationNumber: 1 },
-      });
-    });
-
-    test("returns a warning when the rollback of a failed migration fails as a whole", async () => {
-      const client = createMockClient();
-      const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
-      planResult.context.pendingMigrations = setPendingMigrations([
-        mkAddFieldMigration(1, "GoodsReceipt", "note"),
-      ]);
-      vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
-        new Error("original migration failure"),
-      );
-      vi.spyOn(logger, "warn").mockImplementation(() => {});
-      vi.spyOn(logger, "log").mockImplementation(() => {});
-
-      let baselineReads = 0;
-      const { warnings } = await collectWarnings(() =>
-        withOverriddenSnapshot(
-          (migrationsDir, maxVersion) => {
-            if ((maxVersion ?? 0) === 0 && ++baselineReads > 2) {
-              throw new Error("snapshot corrupted");
-            }
-            return snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion);
-          },
-          async () => {
-            await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-              "original migration failure",
-            );
-          },
-        ),
-      );
-
-      expect(warnings).toContainEqual({
-        type: "migrationRollbackFailed",
-        message: "Failed to roll back migration test-ns/0001: snapshot corrupted",
-        context: {
-          namespace: "test-ns",
-          migrationNumber: 1,
-          error: { code: "UNEXPECTED_ERROR", message: "snapshot corrupted" },
+    test.each([
+      {
+        failure: "is missing",
+        prior: () => null,
+        warning: {
+          type: "migrationRollbackFailed",
+          message:
+            "Cannot roll back migration test-ns/0001: prior snapshot (migration 0000) could not be reconstructed. Leaving schema as-is; manual repair may be required.",
+          context: { namespace: "test-ns", migrationNumber: 1 },
         },
-      });
-    });
+      },
+      {
+        failure: "cannot be read",
+        prior: (): never => {
+          throw new Error("snapshot corrupted");
+        },
+        warning: {
+          type: "migrationRollbackFailed",
+          message: "Failed to roll back migration test-ns/0001: snapshot corrupted",
+          context: {
+            namespace: "test-ns",
+            migrationNumber: 1,
+            error: { code: "UNEXPECTED_ERROR", message: "snapshot corrupted" },
+          },
+        },
+      },
+    ])(
+      "does not call a table restricted when the prior schema $failure but restoration still lifts it",
+      async ({ prior, warning }) => {
+        const client = createMockClient();
+        const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
+        planResult.context.pendingMigrations = setPendingMigrations([
+          mkAddFieldMigration(1, "GoodsReceipt", "note"),
+        ]);
+        vi.mocked(migrationModule.executeMigrations).mockRejectedValue(
+          new Error("original migration failure"),
+        );
+        const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        vi.spyOn(logger, "log").mockImplementation(() => {});
+
+        let baselineReads = 0;
+        const { warnings } = await collectWarnings(() =>
+          withOverriddenSnapshot(
+            (migrationsDir, maxVersion) =>
+              (maxVersion ?? 0) === 0 && ++baselineReads > 2
+                ? prior()
+                : snapshotFixtures.reconstructSnapshotFromMigrations(migrationsDir, maxVersion),
+            async () => {
+              await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+                "original migration failure",
+              );
+            },
+          ),
+        );
+
+        expect(warn.mock.calls.map(([line]) => line).join("\n")).not.toContain("Still restricted");
+        warn.mockRestore();
+        expect(warnings).toContainEqual(warning);
+      },
+    );
 
     test("leaves a table that already refuses writes out of the restricted tables it names", async () => {
       const client = createMockClient();
@@ -1765,86 +1749,78 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       });
     });
 
-    test("keeps an existing table in the manual-repair warning when its rollback write and its restoration both failed", async () => {
-      const client = createMockClient();
-      const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
-      let migrationFailed = false;
-      const original = client.updateTailorDBType.getMockImplementation();
-      client.updateTailorDBType.mockImplementation(async (request, ...rest) => {
-        const type = request.tailordbType;
-        if (migrationFailed && type?.name === "GoodsReceipt") {
-          throw new Error("write refused");
-        }
-        return original ? original(request, ...rest) : {};
-      });
-      planResult.context.pendingMigrations = setPendingMigrations([
-        mkAddFieldMigration(1, "GoodsReceipt", "note"),
-      ]);
-      vi.mocked(migrationModule.executeMigrations).mockImplementation(async () => {
-        migrationFailed = true;
-        throw new Error("original migration failure");
-      });
-      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-      const log = vi.spyOn(logger, "log").mockImplementation(() => {});
+    test.each([
+      {
+        maintenanceMode: "migration",
+        expected: (): CLIWarning[] => [
+          {
+            type: "migrationRollbackIncomplete",
+            message: `Migration test-ns/0001 was not rolled back completely. Still restricted (${RESTRICTION_EFFECT}): namespace 'test-ns': GoodsReceipt.`,
+            suggestion:
+              "Deploy again to run the migration again: a table left with the migration's pre-migration schema does not stop it. If that deploy stops with remote schema drift on these tables, check them in the workspace and delete or repair them by hand.",
+            context: {
+              namespace: "test-ns",
+              migrationNumber: 1,
+              restrictedTables: [{ namespace: "test-ns", tables: ["GoodsReceipt"] }],
+            },
+          },
+        ],
+      },
+      {
+        maintenanceMode: false,
+        expected: (restoration: RestorationErrorJson): CLIWarning[] => [
+          {
+            type: "migrationRestorationFailed",
+            message: `Could not restore every TailorDB table after the migration failed: ${restoration.message}`,
+            context: { error: restoration },
+          },
+          {
+            type: "migrationRollbackIncomplete",
+            message:
+              "Migration test-ns/0001 was not rolled back completely. Tables needing manual repair in namespace 'test-ns': GoodsReceipt.",
+            suggestion:
+              "Deploy again to run the migration again: a table left with the migration's pre-migration schema does not stop it. If that deploy stops with remote schema drift on these tables, check them in the workspace and delete or repair them by hand.",
+            context: { namespace: "test-ns", migrationNumber: 1, tables: ["GoodsReceipt"] },
+          },
+        ],
+      },
+    ] as const)(
+      "keeps an existing table in the manual-repair warning when its rollback write and its restoration both failed (maintenanceMode: $maintenanceMode)",
+      async ({ maintenanceMode, expected }) => {
+        const client = createMockClient();
+        const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
+        planResult.context.config = { ...mockConfig, maintenanceMode };
+        let migrationFailed = false;
+        const original = client.updateTailorDBType.getMockImplementation();
+        client.updateTailorDBType.mockImplementation(async (request, ...rest) => {
+          if (migrationFailed && request.tailordbType?.name === "GoodsReceipt") {
+            throw new Error("write refused");
+          }
+          return original ? original(request, ...rest) : {};
+        });
+        planResult.context.pendingMigrations = setPendingMigrations([
+          mkAddFieldMigration(1, "GoodsReceipt", "note"),
+        ]);
+        vi.mocked(migrationModule.executeMigrations).mockImplementation(async () => {
+          migrationFailed = true;
+          throw new Error("original migration failure");
+        });
+        vi.spyOn(logger, "warn").mockImplementation(() => {});
+        vi.spyOn(logger, "log").mockImplementation(() => {});
 
-      await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-        "original migration failure",
-      );
+        const { value: error, warnings } = await collectWarnings(() =>
+          applyTailorDB(client, planResult, "create-update").catch((thrown: Error) => thrown),
+        );
 
-      expect(warn.mock.calls.map(([line]) => line).join("\n")).toContain(
-        "was not rolled back completely",
-      );
-      expect(log).toHaveBeenCalledWith(
-        expect.stringContaining("Deploy again to run the migration again"),
-      );
-      expect(log).toHaveBeenCalledWith(expect.stringContaining("remote schema drift"));
-      warn.mockRestore();
-      log.mockRestore();
-    });
-
-    test("returns the failed restoration and the table needing manual repair without maintenance mode", async () => {
-      const client = createMockClient();
-      const planResult = withRestorableGoodsReceipt(createUpdatePlanResult());
-      planResult.context.config = { ...mockConfig, maintenanceMode: false };
-      let migrationFailed = false;
-      const original = client.updateTailorDBType.getMockImplementation();
-      client.updateTailorDBType.mockImplementation(async (request, ...rest) => {
-        if (migrationFailed && request.tailordbType?.name === "GoodsReceipt") {
-          throw new Error("write refused");
-        }
-        return original ? original(request, ...rest) : {};
-      });
-      planResult.context.pendingMigrations = setPendingMigrations([
-        mkAddFieldMigration(1, "GoodsReceipt", "note"),
-      ]);
-      vi.mocked(migrationModule.executeMigrations).mockImplementation(async () => {
-        migrationFailed = true;
-        throw new Error("original migration failure");
-      });
-      vi.spyOn(logger, "warn").mockImplementation(() => {});
-      vi.spyOn(logger, "log").mockImplementation(() => {});
-
-      const { value: error, warnings } = await collectWarnings(() =>
-        applyTailorDB(client, planResult, "create-update").catch((thrown: Error) => thrown),
-      );
-
-      const { restoration } = errorToJson(error).error.context as {
-        restoration: { message: string };
-      };
-      expect(warnings).toContainEqual({
-        type: "migrationRestorationFailed",
-        message: `Could not restore every TailorDB table after the migration failed: ${restoration.message}`,
-        context: { error: restoration },
-      });
-      expect(warnings).toContainEqual({
-        type: "migrationRollbackIncomplete",
-        message:
-          "Migration test-ns/0001 was not rolled back completely. Tables needing manual repair in namespace 'test-ns': GoodsReceipt.",
-        suggestion:
-          "Deploy again to run the migration again: a table left with the migration's pre-migration schema does not stop it. If that deploy stops with remote schema drift on these tables, check them in the workspace and delete or repair them by hand.",
-        context: { namespace: "test-ns", migrationNumber: 1, tables: ["GoodsReceipt"] },
-      });
-    });
+        expect(error).toMatchObject({
+          message: expect.stringContaining("original migration failure"),
+        });
+        const { restoration } = errorToJson(error).error.context as {
+          restoration: RestorationErrorJson;
+        };
+        expect(warnings).toEqual(expect.arrayContaining(expected(restoration)));
+      },
+    );
 
     test("keeps an existing table in the manual-repair warning when its rollback write failed and the checkpoint changed so restoration was skipped", async () => {
       const client = createMockClient();

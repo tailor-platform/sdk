@@ -798,25 +798,6 @@ describe("deploy() for API callers", () => {
     context: { namespace: "idp" },
   } as const;
 
-  test.each([
-    { status: "applied", options: {} },
-    { status: "dryRun", options: { dryRun: true } },
-    { status: "buildOnly", options: { buildOnly: true } },
-  ] as const)(
-    "returns a warning the deploy printed in the $status result's warnings",
-    async ({ status, options }) => {
-      using _logger = silenceLogger("warn");
-      mocks.buildDeploymentTargets.mockImplementationOnce(async () => {
-        reportWarning(IDP_WARNING);
-        return [mocks.target];
-      });
-
-      const result = await deploy({ validate: false, ...options });
-
-      expect(result).toMatchObject({ status, warnings: [IDP_WARNING] });
-    },
-  );
-
   test("adds the warnings it reported before failing to the error, migration notices included", async () => {
     using _logger = silenceLogger("warn");
     const failure = new Error("apply failed");
@@ -852,10 +833,12 @@ describe("deploy() for API callers", () => {
     { status: "dryRun", options: { dryRun: true } },
     { status: "buildOnly", options: { buildOnly: true } },
   ] as const)(
-    "returns the type definitions it could not generate in the $status result's warnings",
+    "returns a warning it printed and the type definitions it could not generate in the $status result's warnings",
     async ({ status, options }) => {
+      using _logger = silenceLogger("warn");
       const error = { code: "UNEXPECTED_ERROR", message: "disk full" };
       mocks.buildDeploymentTargets.mockImplementationOnce(async () => {
+        reportWarning(IDP_WARNING);
         reportDeployProgress({
           type: "typeDefinitionsGenerated",
           configPath: "/app/tailor.config.ts",
@@ -869,6 +852,7 @@ describe("deploy() for API callers", () => {
       expect(result).toMatchObject({
         status,
         warnings: [
+          IDP_WARNING,
           {
             type: "typeDefinitionsFailed",
             message: "Could not generate the type definitions of /app/tailor.config.ts: disk full",

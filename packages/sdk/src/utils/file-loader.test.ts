@@ -12,7 +12,7 @@ vi.mock("node:fs", async (importOriginal) => {
   return { ...original, globSync: vi.fn(original.globSync) };
 });
 
-describe("loadFilesWithIgnores", () => {
+describe("loadFilesWithIgnores and loadFilesWithBaseDir", () => {
   function makeDirWithFile(prefix: string, relativeFile: string): string {
     const dir = tempDirForTest(prefix);
     fs.mkdirSync(path.dirname(path.join(dir, relativeFile)), { recursive: true });
@@ -262,8 +262,9 @@ describe("loadFilesWithIgnores", () => {
     }
   });
 
-  test("warns only once when called repeatedly for the same baseDir", () => {
+  test("warns only once when called repeatedly for the same baseDir, while loadFilesWithBaseDir reports the fallback on every load with the directory and the patterns", () => {
     const warnSpy = vi.fn();
+    const report = vi.fn();
     const cwdDir = makeDirWithFile("file-loader-dedupe-cwd-", "src/legacy.ts");
     using tmp = tempDir("file-loader-dedupe-empty-");
     const emptyBaseDir = tmp.dir;
@@ -274,10 +275,23 @@ describe("loadFilesWithIgnores", () => {
       loadFilesWithIgnores({ files: ["./src/**/*.ts"] }, emptyBaseDir, warnSpy);
       loadFilesWithIgnores({ files: ["./src/**/*.ts"] }, emptyBaseDir, warnSpy);
       loadFilesWithIgnores({ files: ["./src/**/*.ts"] }, emptyBaseDir, warnSpy);
+      loadFilesWithBaseDir({ files: ["./src/**/*.ts"] }, emptyBaseDir, report);
+      loadFilesWithBaseDir({ files: ["./src/**/*.ts"] }, emptyBaseDir, report);
       expect(warnSpy).toHaveBeenCalledTimes(1);
     } finally {
       process.chdir(originalCwd);
     }
+
+    const warning = {
+      kind: "cwdFallback",
+      message:
+        `No files matched "./src/**/*.ts" relative to "${emptyBaseDir}"; falling back to ` +
+        `process.cwd(). Update this config's file patterns to be relative to its own directory; ` +
+        `this fallback will be removed in v3.`,
+      baseDir: emptyBaseDir,
+      patterns: ["./src/**/*.ts"],
+    };
+    expect(report.mock.calls).toEqual([[warning], [warning]]);
   });
 
   test.each([true, false])("warns once per destination (shared first: %s)", (sharedFirst) => {
@@ -394,8 +408,8 @@ describe("loadFilesWithIgnores", () => {
     }
   });
 
-  test("does not fall back when a files pattern throws while globbing, even if baseDir has no other matches", () => {
-    const warnSpy = vi.fn();
+  test("does not fall back when a files pattern throws while globbing, even if baseDir has no other matches, and reports the glob failure with the pattern, its directory, and the error", () => {
+    const report = vi.fn();
     using tmp = tempDir("file-loader-throwing-pattern-");
     const baseDir = tmp.dir;
     // cwd has an unrelated file that must NOT leak in via a wrongful fallback.
@@ -417,75 +431,22 @@ describe("loadFilesWithIgnores", () => {
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
     try {
-      const files = loadFilesWithIgnores({ files: ["./src/**/*.ts"] }, baseDir, warnSpy);
-      expect(files).toEqual([]);
-      expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining("falling back"));
+      const loaded = loadFilesWithBaseDir({ files: ["./src/**/*.ts"] }, baseDir, report);
+      expect(loaded).toEqual({ files: [], baseDir });
+      expect(report.mock.calls).toEqual([
+        [
+          {
+            kind: "globFailed",
+            message: 'Failed to glob pattern "./src/**/*.ts": Error: simulated glob failure',
+            pattern: "./src/**/*.ts",
+            baseDir,
+            error: "Error: simulated glob failure",
+          },
+        ],
+      ]);
     } finally {
       process.chdir(originalCwd);
       mockedGlobSync.mockImplementation(originalImplementation);
     }
-  });
-});
-
-describe("loadFilesWithBaseDir", () => {
-  test("reports the fallback on every load, with the directory and the patterns", () => {
-    const report = vi.fn();
-    const cwdDir = tempDirForTest("file-loader-report-cwd-");
-    fs.mkdirSync(path.join(cwdDir, "src"));
-    fs.writeFileSync(path.join(cwdDir, "src", "legacy.ts"), "export const legacy = true;\n");
-    using tmp = tempDir("file-loader-report-empty-");
-    const emptyBaseDir = tmp.dir;
-
-    const originalCwd = process.cwd();
-    process.chdir(cwdDir);
-    try {
-      loadFilesWithBaseDir({ files: ["./src/**/*.ts"] }, emptyBaseDir, report);
-      loadFilesWithBaseDir({ files: ["./src/**/*.ts"] }, emptyBaseDir, report);
-    } finally {
-      process.chdir(originalCwd);
-    }
-
-    const warning = {
-      kind: "cwdFallback",
-      message:
-        `No files matched "./src/**/*.ts" relative to "${emptyBaseDir}"; falling back to ` +
-        `process.cwd(). Update this config's file patterns to be relative to its own directory; ` +
-        `this fallback will be removed in v3.`,
-      baseDir: emptyBaseDir,
-      patterns: ["./src/**/*.ts"],
-    };
-    expect(report.mock.calls).toEqual([[warning], [warning]]);
-  });
-
-  test("reports a glob failure with the pattern, its directory, and the error", () => {
-    const report = vi.fn();
-    const baseDir = tempDirForTest("file-loader-report-glob-");
-    const throwingPattern = path.resolve(baseDir, "./src/**/*.ts");
-    const mockedGlobSync = vi.mocked(fs.globSync);
-    const originalImplementation = mockedGlobSync.getMockImplementation()!;
-    mockedGlobSync.mockImplementation((pattern, options) => {
-      if (pattern === throwingPattern) {
-        throw new Error("simulated glob failure");
-      }
-      return originalImplementation(pattern, options);
-    });
-
-    try {
-      loadFilesWithBaseDir({ files: ["./src/**/*.ts"] }, baseDir, report);
-    } finally {
-      mockedGlobSync.mockImplementation(originalImplementation);
-    }
-
-    expect(report.mock.calls).toEqual([
-      [
-        {
-          kind: "globFailed",
-          message: 'Failed to glob pattern "./src/**/*.ts": Error: simulated glob failure',
-          pattern: "./src/**/*.ts",
-          baseDir,
-          error: "Error: simulated glob failure",
-        },
-      ],
-    ]);
   });
 });

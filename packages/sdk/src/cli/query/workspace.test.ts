@@ -184,37 +184,24 @@ describe("query with a workspace config", () => {
     });
   });
 
-  test("rejects --namespace with the gql engine", async () => {
-    await expect(
-      queryWith(deps, {
-        configPath,
-        engine: "gql",
-        query: "{ __typename }",
-        machineUser: "seeder",
-        namespace: "order-db",
-      }),
-    ).rejects.toMatchObject({
-      code: "OPTIONS_INVALID",
-      message: expect.stringContaining(
+  test.each([
+    {
+      option: "--namespace",
+      engine: "gql",
+      options: { query: "{ __typename }", namespace: "order-db" },
+      message:
         "`namespace` / `--namespace` applies to the sql engine only; a GraphQL query takes `app` / `--app`.",
-      ),
-    });
-  });
-
-  test("rejects --app with the sql engine", async () => {
-    await expect(
-      queryWith(deps, {
-        configPath,
-        engine: "sql",
-        query: "SELECT 1",
-        machineUser: "seeder",
-        app: "shop",
-      }),
-    ).rejects.toMatchObject({
-      code: "OPTIONS_INVALID",
-      message: expect.stringContaining(
+    },
+    {
+      option: "--app",
+      engine: "sql",
+      options: { query: "SELECT 1", app: "shop" },
+      message:
         "`app` / `--app` applies to the gql engine only; a SQL query takes `namespace` / `--namespace`.",
-      ),
-    });
+    },
+  ] as const)("rejects $option with the $engine engine", async ({ engine, options, message }) => {
+    await expect(
+      queryWith(deps, { configPath, engine, machineUser: "seeder", ...options }),
+    ).rejects.toMatchObject({ code: "OPTIONS_INVALID", message: expect.stringContaining(message) });
   });
 });

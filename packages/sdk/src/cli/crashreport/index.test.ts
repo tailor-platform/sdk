@@ -3,7 +3,7 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { parseCrashReportConfig } from "./config";
-import { initCrashReporting, reportCrash, reportHandledCrash } from "./index";
+import { reportCrash } from "./index";
 
 vi.mock("std-env", () => ({
   isCI: false,
@@ -45,11 +45,14 @@ describe("reportCrash", () => {
   });
 
   test("reports a handled error only once the CLI has installed crash reporting", async () => {
-    vi.mocked(parseCrashReportConfig).mockReturnValue({
+    vi.resetModules();
+    const config = await import("./config");
+    vi.mocked(config.parseCrashReportConfig).mockReturnValue({
       localEnabled: true,
       remoteEnabled: false,
       localDir: tmpDir,
     });
+    const { initCrashReporting, reportHandledCrash } = await import("./index");
     using _on = vi.spyOn(process, "on").mockReturnValue(process);
 
     await reportHandledCrash(new Error("from a programmatic call"));

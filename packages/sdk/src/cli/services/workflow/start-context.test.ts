@@ -267,53 +267,49 @@ await step.start();
 });
 
 describe("buildStartContext parse error handling", () => {
-  test("warns instead of silently binding a syntactically invalid workflow file", async () => {
-    using tmp = tempDir("build-start-context-parse-error-");
-    const dir = tmp.dir;
-    const brokenFile = path.join(dir, "broken.ts");
-    const brokenSource = "this is not valid syntax &&&\n";
-    writeFileSync(brokenFile, brokenSource);
+  const brokenSource = "this is not valid syntax &&&\n";
+  const eisdir = "EISDIR: illegal operation on a directory, read";
 
-    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    try {
+  test.each([
+    {
+      case: "a syntactically invalid workflow file",
+      create: (file: string) => {
+        writeFileSync(file, brokenSource);
+      },
+      expected: (file: string) => {
+        const errors = parseStartModule(file, brokenSource).errors ?? [];
+        return { message: `Failed to parse workflow file ${file}: ${errors.join("; ")}`, errors };
+      },
+    },
+    {
+      case: "a matched path it cannot read",
+      create: (file: string) => {
+        mkdirSync(file);
+      },
+      expected: (file: string) => ({
+        message: `Failed to process workflow file ${file}: ${eisdir}`,
+        errors: [eisdir],
+      }),
+    },
+  ])(
+    "warns about $case instead of silently binding it, and goes on without it",
+    async ({ create, expected }) => {
+      using tmp = tempDir("build-start-context-unparsed-");
+      const file = path.join(tmp.dir, "workflow.ts");
+      create(file);
+
+      using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
       const { value: context, warnings } = await collectWarnings(() =>
-        buildStartContext({ files: [brokenFile] }),
+        buildStartContext({ files: [file] }),
       );
 
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(brokenFile), expect.anything());
-      expect(context.modules.has(normalizeFilePath(brokenFile))).toBe(false);
-      const errors = parseStartModule(brokenFile, brokenSource).errors ?? [];
+      const { message, errors } = expected(file);
       expect(errors).not.toEqual([]);
+      expect(context.modules.size).toBe(0);
       expect(warnings).toEqual([
-        {
-          type: "workflowFileNotParsed",
-          message: `Failed to parse workflow file ${brokenFile}: ${errors.join("; ")}`,
-          context: { file: brokenFile, errors },
-        },
+        { type: "workflowFileNotParsed", message, context: { file, errors } },
       ]);
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  test("warns about a matched path it cannot read, and goes on without it", async () => {
-    using tmp = tempDir("build-start-context-unreadable-");
-    const unreadable = path.join(tmp.dir, "dir.ts");
-    mkdirSync(unreadable);
-
-    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const { value: context, warnings } = await collectWarnings(() =>
-      buildStartContext({ files: [unreadable] }),
-    );
-
-    expect(context.modules.size).toBe(0);
-    expect(warnings).toEqual([
-      {
-        type: "workflowFileNotParsed",
-        message: `Failed to process workflow file ${unreadable}: EISDIR: illegal operation on a directory, read`,
-        context: { file: unreadable, errors: ["EISDIR: illegal operation on a directory, read"] },
-      },
-    ]);
-    expect(warnSpy.mock.calls).toEqual([[warnings[0]?.message, { mode: "stream" }]]);
-  });
+      expect(warnSpy.mock.calls).toEqual([[message, { mode: "stream" }]]);
+    },
+  );
 });

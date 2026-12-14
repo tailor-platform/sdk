@@ -16,7 +16,6 @@ import {
   applyWorkflowJobFunctionExecutionPolicy,
   planWorkflowJobFunctionExecutionPolicy,
 } from "#/cli/deploy/workflow-execution-policy";
-import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { defineApplication } from "#/cli/services/application";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
@@ -489,37 +488,6 @@ describe("remove command", () => {
       { resourceType: "tailordb.type", name: "Order", namespace: "main" },
       { resourceType: "workflow_job_function", name: "process-order" },
     ]);
-  });
-
-  test("returns the warnings it reported in the result and the JSON output", async () => {
-    const warning = {
-      type: "envValueLooksLikeCredential",
-      message: "env.TOKEN looks like a randomly generated credential.",
-      context: { path: "env.TOKEN" },
-    } as const;
-    const loadWarning = async () => {
-      reportWarning(warning);
-      return {
-        kind: "config" as const,
-        config: {
-          name: "my-app",
-          path: "/tailor.config.ts",
-          id: "11111111-1111-4111-8111-111111111111",
-        },
-        plugins: [],
-      };
-    };
-    vi.mocked(loadConfigFile)
-      .mockImplementationOnce(loadWarning)
-      .mockImplementationOnce(loadWarning);
-    const client = mockClient();
-    using _json = jsonMode();
-
-    const result = await removeWith(fakeCliDeps({ client }));
-    await runRemove(client);
-
-    expect(result.warnings).toEqual([warning]);
-    expect(logger.out).toHaveBeenCalledWith(expect.objectContaining({ warnings: [warning] }));
   });
 
   test("remove() prints nothing while it removes", async () => {

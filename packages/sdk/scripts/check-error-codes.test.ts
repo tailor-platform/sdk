@@ -40,7 +40,7 @@ describe("latestReleaseTag", () => {
 });
 
 describe("referenceCodes", () => {
-  test("reads the code of every bullet, beta and removed ones included", () => {
+  test("reads the code or warning type of every bullet, beta and removed ones included", () => {
     const page = [
       "# CLI Error Codes",
       "",
@@ -50,25 +50,13 @@ describe("referenceCodes", () => {
       "## Removed Codes",
       "",
       "- `OLD_CODE`: the old failure. Replaced by `A_CODE`.",
-    ].join("\n");
-
-    expect(referenceCodes(page)).toEqual(["A_CODE", "B_CODE", "OLD_CODE"]);
-  });
-
-  test("reads the warning types too", () => {
-    const page = [
-      "- `A_CODE`: something failed.",
-      "",
-      "## Warning Types",
-      "",
-      "- `someWarning`: something went on anyway, as `otherWarning` describes.",
       "",
       "## Removed Warning Types",
       "",
-      "- `oldWarning`: the old warning.",
+      "- `oldWarning`: the old warning, as `otherWarning` describes.",
     ].join("\n");
 
-    expect(referenceCodes(page)).toEqual(["A_CODE", "someWarning", "oldWarning"]);
+    expect(referenceCodes(page)).toEqual(["A_CODE", "B_CODE", "OLD_CODE", "oldWarning"]);
   });
 
   test("reads exactly the registered codes from the generated reference page", () => {

@@ -104,16 +104,10 @@ describe("deployCommand", () => {
       configPath: ["a/tailor.config.ts", "b/tailor.config.ts"],
     },
     {
-      name: "prefers --config over TAILOR_CONFIG_PATH",
+      name: "prefers comma-separated --config paths over TAILOR_CONFIG_PATH",
       env: { TAILOR_CONFIG_PATH: "env/tailor.config.ts" },
-      args: ["--config", "flag/tailor.config.ts"],
-      configPath: ["flag/tailor.config.ts"],
-    },
-    {
-      name: "splits comma-separated config paths of --config",
-      env: {},
-      args: ["--config", "a/tailor.config.ts,b/tailor.config.ts"],
-      configPath: ["a/tailor.config.ts", "b/tailor.config.ts"],
+      args: ["--config", "flag/a/tailor.config.ts,flag/b/tailor.config.ts"],
+      configPath: ["flag/a/tailor.config.ts", "flag/b/tailor.config.ts"],
     },
     {
       name: "leaves the config path to the default lookup when TAILOR_CONFIG_PATH is empty",

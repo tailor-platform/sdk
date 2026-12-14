@@ -1749,18 +1749,27 @@ describe("planTailorDB (service level)", () => {
       });
 
       test("warns at plan time only that the script's steps are ignored", async () => {
-        using stderr = captureStderr();
+        using _stderr = captureStderr();
         fs.appendFileSync(
           path.join(migrationsDir, "0001", "migrate.ts"),
           "export const steps = { backfill: { run: async () => {} } };\n",
         );
 
-        const result = await planWithScript({
-          config: { name: "auth", machineUsers: { migrator: {} } },
+        const { warnings } = await collectWarnings(async () => {
+          const result = await planWithScript({
+            config: { name: "auth", machineUsers: { migrator: {} } },
+          });
+          await preflightTailorDB(createMockClient([]), result);
         });
-        await preflightTailorDB(createMockClient([]), result);
 
-        expect(stderr.output.match(/`steps` is ignored/g)).toHaveLength(1);
+        expect(warnings).toEqual([
+          {
+            type: "migrationStepsIgnored",
+            message:
+              "Migration test-tailordb/0001: migrate.ts exports `steps` next to `main` (or an `export *` that may provide it), so `main` runs and `steps` is ignored. Remove the export you do not use.",
+            context: { namespace: "test-tailordb", migrationNumber: 1 },
+          },
+        ]);
       });
 
       test("stops when another deploy applied the pending migration after planning", async () => {
@@ -3242,22 +3251,6 @@ describe("applyTailorDB migration label reconciliation", () => {
     );
   });
 
-  test("names a namespace without a migration snapshot in MIGRATION_SCHEMA_CHECK_FAILED", async () => {
-    fs.rmSync(tmpDir, { recursive: true });
-    fs.mkdirSync(tmpDir);
-    const planResult = makePlanResult(false);
-    planResult.context.tailorDBInputs = [
-      { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
-    ];
-    const { client } = createMigrationClient({ "sdk-migration": "m0000" });
-    using _stderr = captureStderr();
-
-    await expect(runValidation(client, planResult)).rejects.toMatchObject({
-      code: "MIGRATION_SCHEMA_CHECK_FAILED",
-      context: { namespaces: [{ namespace: "test-tailordb", snapshotMissing: true }] },
-    });
-  });
-
   test("leaves a checkpoint that moves ahead of the local migration history during the deploy", async () => {
     const planResult = makePlanResult(true);
     planResult.context.migrationRecoveryProfile = "staging";
@@ -3871,9 +3864,11 @@ describe("applyTailorDB migration label reconciliation", () => {
       planResult.context.namespacesWithMigrations,
     );
 
-    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-      "Schema migration check failed",
-    );
+    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toMatchObject({
+      code: "MIGRATION_SCHEMA_CHECK_FAILED",
+      message: "Schema migration check failed",
+      context: { namespaces: [{ namespace: "test-tailordb", snapshotMissing: true }] },
+    });
     expect(client.createTailorDBType).not.toHaveBeenCalled();
   });
 
@@ -4289,7 +4284,7 @@ describe("applyTailorDB migration label reconciliation", () => {
   }
 
   test("accepts a table the checkpoint's migration removed while its deletion is recorded as unfinished", async () => {
-    using stderr = captureStderr();
+    using _stderr = captureStderr();
     const userType = userSnapshotType();
     writeUserSchemaSnapshot(userType);
     writeUserRemovalMigration(userType);
@@ -4303,13 +4298,19 @@ describe("applyTailorDB migration label reconciliation", () => {
     });
 
     const result = await runValidation(client, planWithoutTables());
-    logMigrationPlanNotices(result);
+    const { warnings } = await collectWarnings(() => logMigrationPlanNotices(result));
 
     expect(result.unfinishedRemovals).toEqual(
       new Map([["test-tailordb", { migrationNumber: 1, tableNames: ["User"] }]]),
     );
-    expect(stderr.output).toContain("test-tailordb/0001");
-    expect(stderr.output).toContain("User");
+    expect(warnings).toEqual([
+      {
+        type: "migrationTablesLeftToDelete",
+        message:
+          "An earlier deploy committed migration test-tailordb/0001 but did not delete the tables it removed: User. They will be deleted after confirmation.",
+        context: { namespace: "test-tailordb", migrationNumber: 1, tables: ["User"] },
+      },
+    ]);
   });
 
   test.each([

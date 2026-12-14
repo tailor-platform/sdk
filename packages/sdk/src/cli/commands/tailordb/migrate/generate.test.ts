@@ -2026,6 +2026,7 @@ describe("migrateGenerate()", () => {
           kind: "diff",
           diffPath: file(warned, "diff.json"),
           migratePath: null,
+          dataLossWarnings: [expect.objectContaining({ tableName: "Event", fieldName: "name" })],
         }),
         warnings: [expect.objectContaining({ tableName: "Event", fieldName: "name" })],
       },
@@ -2134,54 +2135,7 @@ describe("migrateGenerate()", () => {
     ]);
   });
 
-  test("reports both migrations of a field conversion together", async () => {
-    addNamespace(tmpDir, "tailordb", "User", retyped("User"));
-    const events: MigrateGenerateProgressEvent[] = [];
-
-    await generate({
-      expandContracts: ["User.name"],
-      confirm: () => true,
-      onProgress: (event) => events.push(event),
-    });
-
-    expect(events).toEqual([
-      { type: "namespaceStarted", namespace: "tailordb" },
-      {
-        type: "schemaChangesDetected",
-        namespace: "tailordb",
-        diff: expect.objectContaining({ namespace: "tailordb" }),
-      },
-      {
-        type: "conversionWritten",
-        expand: expect.objectContaining({ kind: "expand", migrationNumber: 1 }),
-        contract: expect.objectContaining({ kind: "contract", migrationNumber: 2 }),
-        fields: ["User.name"],
-        warnings: [],
-      },
-    ]);
-  });
-
-  test("returns the data-loss warnings of each migration it wrote", async () => {
-    addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User"));
-    addNamespace(tmpDir, "analyticsdb", "Event", withoutName("Event"));
-    const events: MigrateGenerateProgressEvent[] = [];
-
-    const result = await generate({
-      confirm: () => true,
-      onProgress: (event) => events.push(event),
-    });
-
-    const written = events.flatMap((event) => (event.type === "migrationWritten" ? [event] : []));
-    expect(written.map(({ warnings }) => warnings.length)).toEqual([0, 1]);
-    expect(
-      result.migrations.map(({ namespace, dataLossWarnings }) => ({ namespace, dataLossWarnings })),
-    ).toEqual([
-      { namespace: "tailordb", dataLossWarnings: undefined },
-      { namespace: "analyticsdb", dataLossWarnings: written[1]?.warnings },
-    ]);
-  });
-
-  test("returns the data-loss warnings of a field conversion on its contract migration", async () => {
+  test("reports both migrations of a field conversion together, with its data-loss warnings on the contract", async () => {
     const migrationsDir = path.join(tmpDir, "tailordb");
     writeInitialSchema(migrationsDir, {
       User: snapshotType("User"),
@@ -2200,15 +2154,27 @@ describe("migrateGenerate()", () => {
       onProgress: (event) => events.push(event),
     });
 
-    const [conversion] = events.flatMap((event) =>
-      event.type === "conversionWritten" ? [event] : [],
-    );
-    expect(conversion?.warnings).toEqual([expect.objectContaining({ tableName: "Event" })]);
+    const warnings = [expect.objectContaining({ tableName: "Event" })];
+    expect(events).toEqual([
+      { type: "namespaceStarted", namespace: "tailordb" },
+      {
+        type: "schemaChangesDetected",
+        namespace: "tailordb",
+        diff: expect.objectContaining({ namespace: "tailordb" }),
+      },
+      {
+        type: "conversionWritten",
+        expand: expect.objectContaining({ kind: "expand", migrationNumber: 1 }),
+        contract: expect.objectContaining({ kind: "contract", migrationNumber: 2 }),
+        fields: ["User.name"],
+        warnings,
+      },
+    ]);
     expect(
       result.migrations.map(({ kind, dataLossWarnings }) => ({ kind, dataLossWarnings })),
     ).toEqual([
       { kind: "expand", dataLossWarnings: undefined },
-      { kind: "contract", dataLossWarnings: conversion?.warnings },
+      { kind: "contract", dataLossWarnings: warnings },
     ]);
   });
 });

@@ -334,36 +334,7 @@ describe("resolveStaticWebsiteUrlsInEnv", () => {
     );
   });
 
-  test("keeps the placeholder and points at the next deploy when the site is created later in this run", async () => {
-    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const client = makeClient(async () => {
-      throw new ConnectError("not found", Code.NotFound);
-    });
-
-    const { value: resolved, warnings } = await collectWarnings(() =>
-      resolveStaticWebsiteUrlsInEnv(
-        client,
-        "ws-1",
-        { SITE_URL: "my-site:url" },
-        { expectedLocalNames: new Set(["my-site"]) },
-      ),
-    );
-
-    expect(resolved).toEqual({ SITE_URL: "my-site:url" });
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-      'env "SITE_URL" keeps the unresolved value "my-site:url" for now because static website "my-site" isn\'t available yet; this deploy rebuilds automatically once it is, to inject the real URL.',
-    );
-    expect(warnings).toEqual([
-      {
-        type: "envStaticWebsiteUrlPending",
-        message:
-          'env "SITE_URL" keeps the unresolved value "my-site:url" for now because static website "my-site" isn\'t available yet; this deploy rebuilds automatically once it is, to inject the real URL.',
-        context: { envKey: "SITE_URL", value: "my-site:url", staticWebsite: "my-site" },
-      },
-    ]);
-  });
-
-  test("returns a warning that resolving the env again repeats once to each call that collects warnings, printing it once", async () => {
+  test("keeps the placeholder and points at the next deploy when the site is created later in this run, printing it once and returning it once to each call that collects warnings", async () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const client = makeClient(async () => {
       throw new ConnectError("not found", Code.NotFound);
@@ -378,19 +349,21 @@ describe("resolveStaticWebsiteUrlsInEnv", () => {
 
     const first = await collectWarnings(async () => {
       await resolveEnv();
-      await resolveEnv();
+      return resolveEnv();
     });
     const second = await collectWarnings(resolveEnv);
 
+    const message =
+      'env "SITE_URL" keeps the unresolved value "my-site:url" for now because static website "my-site" isn\'t available yet; this deploy rebuilds automatically once it is, to inject the real URL.';
     const warning = {
       type: "envStaticWebsiteUrlPending",
-      message:
-        'env "SITE_URL" keeps the unresolved value "my-site:url" for now because static website "my-site" isn\'t available yet; this deploy rebuilds automatically once it is, to inject the real URL.',
+      message,
       context: { envKey: "SITE_URL", value: "my-site:url", staticWebsite: "my-site" },
     };
+    expect(first.value).toEqual({ SITE_URL: "my-site:url" });
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(message);
     expect(first.warnings).toEqual([warning]);
     expect(second.warnings).toEqual([warning]);
-    expect(warnSpy).toHaveBeenCalledOnce();
   });
 
   test("keeps the placeholder when the site exists but has no URL yet, for a name in expectedLocalNames", async () => {

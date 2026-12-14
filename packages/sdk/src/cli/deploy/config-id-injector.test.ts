@@ -245,18 +245,10 @@ describe("warnMissingAppId", () => {
     );
   }
 
-  test("warns when the config resolved without an id", () => {
-    // A config that re-exports defineConfig() from another file gets no id
-    // injected, and used to reach the platform without saying so.
-    const said = warnCalls(undefined).join("\n");
-    expect(said).toContain("without an 'id'");
-    // Name-based ownership covers only the resources carrying no id; the ones
-    // that carry one read as another application's, which is the opposite.
-    expect(said).toContain("another application's");
-    expect(said).toContain("carrying no id");
-  });
+  test("warns when the config resolved without an id", async () => {
+    vi.mocked(logger.warn).mockClear();
+    vi.mocked(logger.log).mockClear();
 
-  test("returns the warning to a call that collects warnings", async () => {
     const { warnings } = await collectWarnings(() =>
       warnMissingAppId(undefined, "/project/tailor.config.ts"),
     );
@@ -275,6 +267,8 @@ describe("warnMissingAppId", () => {
         context: { configPath: "/project/tailor.config.ts" },
       },
     ]);
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([[warnings[0]?.message]]);
+    expect(vi.mocked(logger.log).mock.calls).toEqual([[warnings[0]?.suggestion]]);
   });
 
   test("stays quiet when the config resolved with an id", () => {

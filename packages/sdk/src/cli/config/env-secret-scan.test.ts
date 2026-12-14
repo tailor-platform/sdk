@@ -317,38 +317,25 @@ describe("assertEnvHasNoSecrets", () => {
     expect(getErrorDiagnostics(error).location).toEqual({ file: "/project/tailor.config.ts" });
   });
 
-  test("warns once when the same entries are scanned repeatedly", async () => {
+  test("warns once when the same entries are scanned repeatedly, returning the warning once to each call that collects warnings", async () => {
+    resetPrintedWarnings();
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const input = {
       env: { REPEATED_TOKEN: "Zk3xQ9pLmVn7WcT2bYr5JdHgSaEuIoPq8FvNzXwCkMj4" },
       configPath: "/project/repeated.config.ts",
     };
 
-    await assertEnvHasNoSecrets(input);
-    await assertEnvHasNoSecrets({ ...input });
-
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-  });
-
-  test("returns the warning to each call that collects warnings, printing it once", async () => {
-    resetPrintedWarnings();
-    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const input = {
-      env: { COLLECTED_TOKEN: "Rt8wQ2pLmVn7WcT2bYr5JdHgSaEuIoPq8FvNzXwCkMj4" },
-      configPath: "/project/collected.config.ts",
-    };
-
     const first = await collectWarnings(() => assertEnvHasNoSecrets(input));
     const second = await collectWarnings(async () => {
-      await assertEnvHasNoSecrets(input);
+      await assertEnvHasNoSecrets({ ...input });
       await assertEnvHasNoSecrets(input);
     });
 
     const warning = {
       type: "envValueLooksLikeCredential",
       message:
-        "env.COLLECTED_TOKEN looks like a randomly generated credential. If it is one, move it to Secret Manager; otherwise allow it with allowSecretReason.",
-      context: { path: "env.COLLECTED_TOKEN", configPath: "/project/collected.config.ts" },
+        "env.REPEATED_TOKEN looks like a randomly generated credential. If it is one, move it to Secret Manager; otherwise allow it with allowSecretReason.",
+      context: { path: "env.REPEATED_TOKEN", configPath: "/project/repeated.config.ts" },
     };
     expect(first.warnings).toEqual([warning]);
     expect(second.warnings).toEqual([warning]);

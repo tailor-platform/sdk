@@ -872,7 +872,7 @@ describe("planIdP and a _loggedIn permission", () => {
     ...overrides,
   });
 
-  test("warns with the offending operations and how to restrict them", async () => {
+  test("warns with the offending operations and how to restrict them, and about rules in object form without permit", async () => {
     using _logger = silenceLogger("warn");
     const client = createMockClient({ services: [], clients: defaultIdpClients });
 
@@ -885,41 +885,8 @@ describe("planIdP and a _loggedIn permission", () => {
               name: "partner-idp",
               permission: permissionWith({
                 read: loggedInOnly,
-                sendPasswordResetEmail: loggedInOnly,
-              }),
-            },
-          ],
-        }),
-      }),
-    );
-
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /IdP service "partner-idp" permits every authenticated user .*read\[0\], sendPasswordResetEmail\[0\]/,
-      ),
-    );
-    expect(warnings).toEqual([
-      {
-        type: "idpPermitsAnyLoggedInUser",
-        message:
-          'IdP service "partner-idp" permits every authenticated user in permission rule(s) read[0], sendPasswordResetEmail[0] (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.',
-        context: { namespace: "partner-idp", rules: ["read[0]", "sendPasswordResetEmail[0]"] },
-      },
-    ]);
-  });
-
-  test("warns about rules in object form without permit", async () => {
-    using _logger = silenceLogger("warn");
-    const client = createMockClient({ services: [], clients: defaultIdpClients });
-
-    const { warnings } = await collectWarnings(() =>
-      planIdP({
-        ...createContext(client),
-        application: createMockApplication({
-          idpServices: [
-            {
-              permission: permissionWith({
                 update: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]] }],
+                sendPasswordResetEmail: loggedInOnly,
               }),
             },
           ],
@@ -931,11 +898,17 @@ describe("planIdP and a _loggedIn permission", () => {
       {
         type: "idpPermitOmitted",
         message:
-          'IdP service "idp-a" has permission rule(s) update[0] in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.',
-        context: { namespace: "idp-a", rules: ["update[0]"] },
+          'IdP service "partner-idp" has permission rule(s) update[0] in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.',
+        context: { namespace: "partner-idp", rules: ["update[0]"] },
+      },
+      {
+        type: "idpPermitsAnyLoggedInUser",
+        message:
+          'IdP service "partner-idp" permits every authenticated user in permission rule(s) read[0], sendPasswordResetEmail[0] (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.',
+        context: { namespace: "partner-idp", rules: ["read[0]", "sendPasswordResetEmail[0]"] },
       },
     ]);
-    expect(vi.mocked(logger.warn).mock.calls).toEqual([[warnings[0]?.message]]);
+    expect(vi.mocked(logger.warn).mock.calls).toEqual(warnings.map(({ message }) => [message]));
   });
 
   test("stays quiet when every operation is restricted to an administrator role", async () => {

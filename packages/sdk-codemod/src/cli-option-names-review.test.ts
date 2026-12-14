@@ -22,13 +22,13 @@ const CONFIG_PATH_BUILT =
   "v3 reads a `configPath` string as one path, and this `configPath` builds a string with a comma, so it was left as it is: pass the configs it lists as an array, one path per element.";
 
 describe("deploy() yes / noValidate / noCache migration review", () => {
-  test("rewrites literal options and reports nothing left to review", async () => {
+  test("rewrites literal options and a configPath that lists configs, and reports nothing left to review", async () => {
     const { transformed, findings } = await review(
-      "await deploy({ yes: true, noValidate: true, noCache: skipCache });\n",
+      'await deploy({ configPath: "a/tailor.config.ts, b/tailor.config.ts", yes: true, noValidate: true, noCache: skipCache });\n',
     );
 
     expect(transformed).toBe(
-      `${IMPORT}await deploy({ confirm: () => true, validate: false, cache: !skipCache });\n`,
+      `${IMPORT}await deploy({ configPath: ["a/tailor.config.ts", "b/tailor.config.ts"], confirm: () => true, validate: false, cache: !skipCache });\n`,
     );
     expect(findings).toEqual([]);
   });
@@ -85,7 +85,7 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     [
       "a re-export of deploy",
       'export { deploy as run } from "@tailor-platform/sdk/cli";\n',
-      "does not follow calls through a re-export",
+      `does not follow calls through a re-export; ${REMOVED}: where the modules importing it pass them, ${UNSEEN_HOW}.`,
     ],
     [
       "a re-export of the whole module",
@@ -107,7 +107,11 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "await deploy.call(null, { yes: true });\n",
       "other than by calling it",
     ],
-    ["deploy passed to a function", "wrap(deploy);\n", "other than by calling it"],
+    [
+      "deploy passed to a function",
+      "wrap(deploy);\n",
+      `other than by calling it, so the codemod cannot see the options of the calls it reaches; ${REMOVED}: where they pass them, ${UNSEEN_HOW}.`,
+    ],
     ["deploy in a shorthand property", "register({ deploy });\n", "other than by calling it"],
     ["deploy exported", "export { deploy };\n", "other than by calling it"],
     [
@@ -138,39 +142,6 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       expect.objectContaining({ line: 2, message: expect.stringContaining(message) }),
     ]);
   });
-
-  test.each([
-    ["re-exports deploy", 'export { deploy } from "@tailor-platform/sdk/cli";\n'],
-    [
-      "loads the module with import()",
-      'const { deploy } = await import("@tailor-platform/sdk/cli");\nawait deploy({});\n',
-    ],
-    [
-      "uses deploy other than by calling it",
-      'import { deploy } from "@tailor-platform/sdk/cli";\nwrap(deploy);\n',
-    ],
-    [
-      "passes a namespace import on",
-      'import * as cli from "@tailor-platform/sdk/cli";\nconst { deploy } = cli;\n',
-    ],
-    [
-      "binds deploy again",
-      'import { deploy } from "@tailor-platform/sdk/cli";\nexport function run(deploy: (options: object) => void) {\n  deploy({});\n}\n',
-    ],
-  ])(
-    "tells how to change a configPath that lists configs in the report on a file that %s",
-    async (_name, source) => {
-      const { findings } = await reviewThroughRunner(
-        "v3/cli-option-names",
-        source,
-        "scripts/release.ts",
-      );
-
-      expect(findings).toHaveLength(1);
-      expect(findings[0]?.message).toContain(`; ${REMOVED}: where `);
-      expect(findings[0]?.message).toContain(`, ${UNSEEN_HOW}.`);
-    },
-  );
 
   test.each([
     [
@@ -337,17 +308,6 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     expect(findings).toEqual([]);
   });
 
-  test("rewrites a configPath that lists configs separated by commas, and reports nothing", async () => {
-    expect(
-      await review(
-        'await deploy({ configPath: "a/tailor.config.ts, b/tailor.config.ts", yes: true });\n',
-      ),
-    ).toEqual({
-      transformed: `${IMPORT}await deploy({ configPath: ["a/tailor.config.ts", "b/tailor.config.ts"], confirm: () => true });\n`,
-      findings: [],
-    });
-  });
-
   test.each([
     ["held in a variable", "await deploy({ configPath: paths });\n"],
     ["returned by a call", 'await deploy({ configPath: paths.join(",") });\n'],
@@ -356,10 +316,19 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "in a template literal whose substitution holds the comma",
       'await deploy({ configPath: `${paths.join(",")}` });\n',
     ],
+    [
+      "in a template literal without a comma",
+      "await deploy({ configPath: `${root}/tailor.config.ts` });\n",
+    ],
     ["written as one path", 'await deploy({ configPath: "tailor.config.ts" });\n'],
     [
       "written as an array",
       'await deploy({ configPath: ["a/tailor.config.ts", "b/tailor.config.ts"] });\n',
+    ],
+    ["written as a shorthand property", "await deploy({ configPath });\n"],
+    [
+      "passed to a function other than deploy()",
+      'await build({ configPath: "a/tailor.config.ts,b/tailor.config.ts" });\n',
     ],
   ])("leaves a configPath %s unchanged and reports nothing", async (_name, body) => {
     expect(await review(body)).toEqual({ transformed: null, findings: [] });
@@ -415,9 +384,9 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
 
   test.each([
     [
-      "an object spread into the options",
-      'const base = { configPath: "a.ts,b.ts" };\nawait deploy({ ...base, noValidate: true });\nawait deploy({ ...base });\n',
-      'const base = { configPath: ["a.ts", "b.ts"] };\nawait deploy({ ...base, validate: false });\nawait deploy({ ...base });\n',
+      "an object spread into the options whose other keys the file reads",
+      'const base = { workspaceId: "ws", configPath: "a.ts,b.ts" };\nawait deploy({ ...base, noValidate: true });\nawait deploy({ ...base });\nconsole.log(base.workspaceId);\n',
+      'const base = { workspaceId: "ws", configPath: ["a.ts", "b.ts"] };\nawait deploy({ ...base, validate: false });\nawait deploy({ ...base });\nconsole.log(base.workspaceId);\n',
     ],
     [
       "typed options the file also spreads",
@@ -500,7 +469,9 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     expect(findings).toEqual([
       expect.objectContaining({
         line: 1,
-        message: expect.stringContaining("This file binds `deploy` again"),
+        message: expect.stringContaining(
+          `This file binds \`deploy\` again, so the options of calls through it were left as they are; ${REMOVED}: where a call reaches this import, ${UNSEEN_HOW}.`,
+        ),
       }),
     ]);
   });
@@ -526,7 +497,7 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "loads the module with import()",
       'const { deploy } = await import("@tailor-platform/sdk/cli");\nawait deploy({ yes: true });\n',
       1,
-      "through `import()`",
+      `through \`import()\`, which the codemod does not follow; ${REMOVED}: where the \`deploy()\` or \`apply()\` calls through it pass them, ${UNSEEN_HOW}.`,
     ],
     [
       "loads the module with require()",
@@ -538,7 +509,7 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "destructures deploy from a namespace import",
       'import * as cli from "@tailor-platform/sdk/cli";\nconst { deploy } = cli;\nawait deploy({ yes: true });\n',
       2,
-      "other than as `cli.member`",
+      `other than as \`cli.member\`, so the codemod cannot see the options of the \`deploy()\` or \`apply()\` calls it reaches; ${REMOVED}: where they pass them, ${UNSEEN_HOW}.`,
     ],
     [
       "subscripts a namespace import",

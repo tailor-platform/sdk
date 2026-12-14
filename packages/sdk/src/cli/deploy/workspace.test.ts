@@ -306,32 +306,6 @@ describe("resolveDeployWorkspace", () => {
     });
   });
 
-  test("warns and goes on when the workspace selection cannot be saved", async () => {
-    const id = "11111111-1111-4111-8111-111111111111";
-    mocks.saveWorkspaceContext.mockRejectedValueOnce(new Error("EACCES: permission denied"));
-
-    const { value, warnings } = await collectWarnings(() =>
-      resolveDeployWorkspace(deps, {
-        workspaceId: id,
-        contextTargets: contextTargets("/apps/a/tailor.config.ts"),
-      }),
-    );
-
-    expect(value).toEqual({ client, workspaceId: id });
-    expect(warnings).toEqual([
-      {
-        type: "workspaceSelectionNotSaved",
-        message: `Could not save the project workspace selection (EACCES: permission denied). Pass ${id} as \`workspaceId\` / \`--workspace-id\` on later runs.`,
-        context: {
-          workspaceId: id,
-          configPaths: ["/apps/a/tailor.config.ts"],
-          error: "EACCES: permission denied",
-        },
-      },
-    ]);
-    expect(vi.mocked(logger.warn).mock.calls).toEqual([[warnings[0]?.message]]);
-  });
-
   test("uses an explicit workspace with an environment token when the profile is missing", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
     platformLoginForTest({ envToken: "env-token" });
@@ -1292,19 +1266,32 @@ describe("resolveDeployWorkspace", () => {
     });
   });
 
-  test("continues an explicit multi-config deployment when context saving is partial", async () => {
+  test("warns and goes on with an explicit multi-config deployment when context saving is partial", async () => {
     const id = "38383838-3838-4838-8838-383838383838";
     mocks.saveWorkspaceContext
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("read-only filesystem"));
 
-    await expect(
+    const { value, warnings } = await collectWarnings(() =>
       resolveDeployWorkspace(deps, {
         workspaceId: id,
         contextTargets: contextTargets("/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"),
       }),
-    ).resolves.toEqual({ client, workspaceId: id });
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(id));
+    );
+
+    expect(value).toEqual({ client, workspaceId: id });
+    expect(warnings).toEqual([
+      {
+        type: "workspaceSelectionNotSaved",
+        message: `Could not save the project workspace selection (read-only filesystem). Pass ${id} as \`workspaceId\` / \`--workspace-id\` on later runs.`,
+        context: {
+          workspaceId: id,
+          configPaths: ["/apps/a/tailor.config.ts", "/apps/b/tailor.config.ts"],
+          error: "read-only filesystem",
+        },
+      },
+    ]);
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([[warnings[0]?.message]]);
   });
 
   test("treats duplicate config paths as one context save target", async () => {

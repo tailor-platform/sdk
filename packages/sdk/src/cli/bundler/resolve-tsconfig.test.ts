@@ -41,27 +41,11 @@ describe("resolveTSConfigWithFallback", () => {
     }
   });
 
-  test("warns when falling back to process.cwd(), naming a future removal major", async () => {
+  test("warns once when falling back to process.cwd(), naming a future removal major, and returns the warning once to each call that collects warnings", async () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const baseDir = makeIsolatedBaseDir("resolve-tsconfig-warn");
 
     const cwdDir = makeDirWithTsconfig("resolve-tsconfig-warn-cwd-");
-    const originalCwd = process.cwd();
-    process.chdir(cwdDir);
-    try {
-      await resolveTSConfigWithFallback(baseDir);
-      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(baseDir));
-      await expectRemovalInFutureMajor(warnSpy.mock.calls[0]?.[0] ?? "");
-    } finally {
-      process.chdir(originalCwd);
-    }
-  });
-
-  test("warns only once when called repeatedly for the same baseDir", async () => {
-    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const baseDir = makeIsolatedBaseDir("resolve-tsconfig-dedupe");
-
-    const cwdDir = makeDirWithTsconfig("resolve-tsconfig-dedupe-cwd-");
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
     try {
@@ -70,17 +54,15 @@ describe("resolveTSConfigWithFallback", () => {
         await resolveTSConfigWithFallback(baseDir);
       });
       const second = await collectWarnings(() => resolveTSConfigWithFallback(baseDir));
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      const warning = {
-        type: "tsconfigCwdFallback",
-        message: warnSpy.mock.calls[0]?.[0],
-        context: { baseDir },
-      };
-      expect(warning.message).toBe(
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(baseDir));
+      const message = warnSpy.mock.calls[0]?.[0] ?? "";
+      await expectRemovalInFutureMajor(message);
+      expect(message).toBe(
         `No tsconfig found from "${baseDir}"; falling back to the tsconfig resolved from ` +
           `process.cwd(). Move (or extend) a tsconfig into this directory; this fallback ` +
           `will be removed in v3.`,
       );
+      const warning = { type: "tsconfigCwdFallback", message, context: { baseDir } };
       expect(first.warnings).toEqual([warning]);
       expect(second.warnings).toEqual([warning]);
     } finally {
