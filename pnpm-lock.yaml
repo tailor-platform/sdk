@@ -485,7 +485,7 @@ snapshots:
 				"@electric-sql/pglite": "0.6.2",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
-				"@toiroakr/chisel": "0.4.10",
+				"@toiroakr/chisel": "0.4.35",
 				"@types/mime-types": "3.0.1",
 				"@types/node": "26.6.11",
 				"@types/semver": "7.8.0",
@@ -3812,8 +3812,8 @@ snapshots:
 			"integrity": "sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==",
 		},
 
-		"@toiroakr/chisel@0.4.10": {
-			"integrity": "sha512-+OoPrgQPjNjVSud5UHT6LB8iYw2CNp2TUka5W91eQsoDwXrfZGKUKI3w6vy9MbPm8bFcR1oNgo60F9V8MdBNyg==",
+		"@toiroakr/chisel@0.4.35": {
+			"integrity": "sha512-+iF1I4gL3v4e8dQuRdBlHarHJi9NaQQZC54SFOVb6vvLA9E9quHRBNgos/BRTyMFo2Q9mu1DK9WA9o2J/UYhWQ==",
 			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
 			"hasBin": true,
 			"peerDependencies": {
