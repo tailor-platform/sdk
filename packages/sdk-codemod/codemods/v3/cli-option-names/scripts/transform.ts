@@ -18,6 +18,7 @@ import {
   cliReExports,
   enclosingStatement,
   namesAny,
+  referencesTo,
   unfollowedReferences,
 } from "../../../../src/cli-export-reach";
 import { hasOtherBindingNamed } from "../../../../src/plugin-export-bindings";
@@ -89,12 +90,16 @@ function namespacePassedOnMessage(name: string): string {
   return `This uses the namespace \`${name}\` of ${CLI_MODULE} other than as \`${name}.member\`, so the codemod cannot see the options of the \`deploy()\` or \`apply()\` calls it reaches; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where they pass them, ${HOW}.`;
 }
 
+function exportedMessage(name: string | null): string {
+  return `${name ? `\`${name}\`` : "This object"} is exported, and this codemod rewrote its \`yes\`, \`noValidate\`, or \`noCache\` to \`confirm\`, \`validate\`, or \`cache\`: update the modules that read the old names from it.`;
+}
+
 function shadowedMessage(name: string): string {
   return `This file binds \`${name}\` again, so the options of calls through it were left as they are; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where a call reaches this import, ${HOW}.`;
 }
 
 type Finding = { node: SgNode; message: string };
-type Analysis = { edits: Edit[]; findings: Finding[] };
+type Analysis = { edits: Edit[]; findings: Finding[]; exportedRewrites: Finding[] };
 
 type CliBindings = {
   functions: Set<string>;
@@ -222,24 +227,36 @@ function entryName(entry: SgNode): EntryName {
   return { name: key.kind() === "string" ? stringValue(key)! : key.text() };
 }
 
+const EXPORT_KINDS: ReadonlySet<string> = new Set(["export_specifier", "export_statement"]);
+
+/** Whether another module can import `variable`: an `export` declares or names it. */
+function isExported(root: SgNode, variable: SgNode): boolean {
+  if (variable.parent()?.parent()?.parent()?.kind() === "export_statement") return true;
+  return referencesTo(root, new Set([variable.text()])).some((reference) =>
+    EXPORT_KINDS.has(String(reference.parent()?.kind())),
+  );
+}
+
+/** Whether `object`, through wrappers only, is the value of an `export default`. */
+function isExportedDirectly(object: SgNode): boolean {
+  let current = object.parent();
+  while (current && WRAPPER_KINDS.has(String(current.kind()))) current = current.parent();
+  return current?.kind() === "export_statement";
+}
+
 /**
- * A spread of a `const` object literal whose keys are all static and that neither holds nor
- * has written to it an option this codemod renames or writes.
+ * A spread of a `const` object literal that no other module can import, whose keys are all
+ * static and none an option this codemod renames or writes, and that the file uses only in
+ * spreads, as the options of a call it rewrites, in types, and to read or write other keys.
  */
-function isPlainSpread(root: SgNode, spread: SgNode): boolean {
+function isPlainSpread(root: SgNode, spread: SgNode, callArguments: Set<number>): boolean {
   const argument = spread.children().find((child) => child.isNamed());
   if (argument?.kind() !== "identifier") return false;
   const source = constObject(root, argument.text());
-  const setsOption = root
-    .findAll({ rule: { kind: "member_expression" } })
-    .some(
-      (member) =>
-        member.field("object")?.text() === argument.text() &&
-        OPTION_NAMES.has(member.field("property")?.text() ?? ""),
-    );
   return (
     source !== null &&
-    !setsOption &&
+    !isExported(root, source.variable) &&
+    usedOnlyAsOptions(root, source.variable, callArguments, SPREAD_SOURCE_PARENTS) &&
     objectEntries(source.object).every((entry) => {
       const name = entryName(entry);
       return "name" in name && !OPTION_NAMES.has(name.name);
@@ -247,38 +264,30 @@ function isPlainSpread(root: SgNode, spread: SgNode): boolean {
   );
 }
 
-const ALLOWED_REFERENCE_PARENTS: ReadonlySet<string> = new Set([
-  "export_specifier",
-  "export_statement",
-  "type_query",
-]);
+const OPTIONS_PARENTS: ReadonlySet<string> = new Set([...EXPORT_KINDS, "type_query"]);
+const SPREAD_SOURCE_PARENTS: ReadonlySet<string> = new Set([...OPTIONS_PARENTS, "spread_element"]);
 
-/** Whether the file reads `variable` only as options of a call it rewrites, or for other keys. */
-function usedOnlyAsOptions(root: SgNode, variable: SgNode, callArguments: Set<number>): boolean {
+/**
+ * Whether the file reads `variable` only as options of a call it rewrites, for other keys, or
+ * directly under one of `allowedParents`.
+ */
+function usedOnlyAsOptions(
+  root: SgNode,
+  variable: SgNode,
+  callArguments: Set<number>,
+  allowedParents = OPTIONS_PARENTS,
+): boolean {
   const name = variable.text();
   const declaredAt = variable.range().start.index;
-  if (hasOtherBindingNamed(root, name, declaredAt)) return false;
-  const references = root.findAll({
-    rule: {
-      any: ["identifier", "shorthand_property_identifier"].map((kind) => ({
-        kind,
-        regex: `^${name.replaceAll("$", "\\$")}$`,
-      })),
-    },
-  });
-  return references.every((reference) => {
+  return referencesTo(root, new Set([name])).every((reference) => {
     const start = reference.range().start.index;
     if (start === declaredAt || callArguments.has(start)) return true;
     if (reference.kind() !== "identifier") return false;
     const parent = reference.parent();
-    if (!parent) return false;
-    if (parent.kind() === "member_expression") {
-      return (
-        parent.field("object")?.range().start.index === start &&
-        !OPTION_NAMES.has(parent.field("property")?.text() ?? "")
-      );
+    if (parent?.kind() === "member_expression") {
+      return !OPTION_NAMES.has(parent.field("property")?.text() ?? "");
     }
-    return ALLOWED_REFERENCE_PARENTS.has(String(parent.kind()));
+    return allowedParents.has(String(parent?.kind()));
   });
 }
 
@@ -307,7 +316,9 @@ function removalEdit(source: string, object: SgNode, entry: SgNode): Edit {
   return { startPos: start, endPos: entry.range().end.index, insertedText: "" };
 }
 
-function renameEdits(entry: SgNode, name: string, replacement: string): Analysis {
+type EntryAnalysis = { edits: Edit[]; findings: Finding[] };
+
+function renameEdits(entry: SgNode, name: string, replacement: string): EntryAnalysis {
   if (entry.kind() === "method_definition") {
     return { edits: [], findings: [{ node: entry, message: accessorMessage(name, replacement) }] };
   }
@@ -333,11 +344,10 @@ function analyzeObject(
   object: SgNode,
   variable: SgNode | null,
   callArguments: Set<number>,
-): Analysis {
+): EntryAnalysis {
   const entries = objectEntries(object).map((entry) => ({ entry, name: entryName(entry) }));
   const dynamic = entries.some(
-    ({ entry, name }) =>
-      !("name" in name) && !(entry.kind() === "spread_element" && isPlainSpread(root, entry)),
+    ({ entry, name }) => !("name" in name) && !isPlainSpread(root, entry, callArguments),
   );
   if (dynamic) return { edits: [], findings: [{ node: object, message: DYNAMIC_OBJECT }] };
 
@@ -350,7 +360,7 @@ function analyzeObject(
     return { edits: [], findings: [{ node: object, message: variableMessage(variable.text()) }] };
   }
 
-  const analysis: Analysis = { edits: [], findings: [] };
+  const analysis: EntryAnalysis = { edits: [], findings: [] };
   for (const { entry, name } of legacy) {
     const replacement = REPLACEMENTS.get(name)!;
     if (name === "yes" && entry.kind() === "pair" && pairValue(entry)?.kind() === "false") {
@@ -414,7 +424,7 @@ type OptionSite = { object: SgNode; variable: SgNode | null };
 
 function analyzeFile(source: string, root: SgNode): Analysis {
   const bindings = cliBindings(root);
-  const analysis: Analysis = { edits: [], findings: [] };
+  const analysis: Analysis = { edits: [], findings: [], exportedRewrites: [] };
   const sites = new Map<number, OptionSite>();
   const addSite = (object: SgNode, variable: SgNode | null) => {
     const start = object.range().start.index;
@@ -469,6 +479,13 @@ function analyzeFile(source: string, root: SgNode): Analysis {
     const result = analyzeObject(source, root, object, variable, callArguments);
     analysis.edits.push(...result.edits);
     analysis.findings.push(...result.findings);
+    const exported = variable ? isExported(root, variable) : isExportedDirectly(object);
+    if (result.edits.length > 0 && exported) {
+      analysis.exportedRewrites.push({
+        node: object,
+        message: exportedMessage(variable?.text() ?? null),
+      });
+    }
   }
 
   for (const { name, statement, isNamespace } of bindings.shadowed) {
@@ -525,10 +542,36 @@ export function reviewFindings(
 ): LlmReviewFinding[] {
   const root = parse(source, filePath);
   if (!root) return [];
-  return analyzeFile(source, root).findings.map(({ node, message }) => ({
+  return analyzeFile(source, root).findings.map((finding) =>
+    toReviewFinding(finding, relativePath),
+  );
+}
+
+/**
+ * Report each exported options object the transform rewrites, so the modules that import it and
+ * read `yes`, `noValidate`, or `noCache` from it get updated too.
+ * @param source - File contents before the transform
+ * @param filePath - Path to the file being reviewed
+ * @param relativePath - Repository-relative path reported to the user
+ * @returns Findings for exported objects the transform rewrites
+ */
+export function reviewFindingsBeforeTransform(
+  source: string,
+  filePath: string,
+  relativePath: string,
+): LlmReviewFinding[] {
+  const root = parse(source, filePath);
+  if (!root) return [];
+  return analyzeFile(source, root).exportedRewrites.map((finding) =>
+    toReviewFinding(finding, relativePath),
+  );
+}
+
+function toReviewFinding(finding: Finding, relativePath: string): LlmReviewFinding {
+  return {
     file: relativePath,
-    line: lineOf(node),
-    message,
-    excerpt: excerptOf(node),
-  }));
+    line: lineOf(finding.node),
+    message: finding.message,
+    excerpt: excerptOf(finding.node),
+  };
 }

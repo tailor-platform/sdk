@@ -92,7 +92,7 @@ function declares(reference: SgNode): boolean {
  * @param names - Names to look for
  * @returns Each node that names one, declarations included
  */
-function referencesTo(root: SgNode, names: ReadonlySet<string>): SgNode[] {
+export function referencesTo(root: SgNode, names: ReadonlySet<string>): SgNode[] {
   const pattern = `^(?:${[...names].map((name) => name.replaceAll("$", "\\$")).join("|")})$`;
   return root.findAll({
     rule: {

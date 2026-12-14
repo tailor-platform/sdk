@@ -138,6 +138,126 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     );
   });
 
+  test.each([
+    ["writes an option to through a subscript", 'base["noCache"] = true;\n'],
+    ["passes to Object.assign()", "Object.assign(base, { noCache: true });\n"],
+    ["passes to another function", "configure(base);\n"],
+    ["writes an option to", "base.noCache = true;\n"],
+    ["passes in a shorthand property", "register({ base });\n"],
+  ])(
+    "leaves options that spread an object the file also %s, and reports them",
+    async (_name, use) => {
+      const { transformed, findings } = await review(
+        `const base = { dryRun: true };\n${use}await deploy({ ...base, noValidate: true });\n`,
+      );
+
+      expect(transformed).toBeNull();
+      expect(findings).toEqual([
+        expect.objectContaining({
+          line: 4,
+          message: expect.stringContaining("This options object has a spread or a computed key"),
+        }),
+      ]);
+    },
+  );
+
+  test("leaves options that spread an object setting a deprecated name, and reports them", async () => {
+    const { transformed, findings } = await review(
+      "const base = { noCache: true };\nawait deploy({ ...base, noValidate: true });\n",
+    );
+
+    expect(transformed).toBeNull();
+    expect(findings).toEqual([
+      expect.objectContaining({
+        line: 3,
+        message: expect.stringContaining("This options object has a spread or a computed key"),
+      }),
+    ]);
+  });
+
+  test("leaves options that spread an exported object, and reports them", async () => {
+    const { transformed, findings } = await review(
+      "export const base = { dryRun: true };\nawait deploy({ ...base, noValidate: true });\n",
+    );
+
+    expect(transformed).toBeNull();
+    expect(findings).toEqual([
+      expect.objectContaining({
+        line: 3,
+        message: expect.stringContaining("This options object has a spread or a computed key"),
+      }),
+    ]);
+  });
+
+  test("rewrites options that spread an object the file also reads the type of", async () => {
+    expect(
+      await review(
+        "const base = { dryRun: true };\ntype Base = typeof base;\nawait deploy({ ...base, noValidate: true });\n",
+      ),
+    ).toEqual({
+      transformed: `${IMPORT}const base = { dryRun: true };\ntype Base = typeof base;\nawait deploy({ ...base, validate: false });\n`,
+      findings: [],
+    });
+  });
+
+  test.each([
+    [
+      "an exported const",
+      "export const options: DeployOptions = { noCache: true };\n",
+      "export const options: DeployOptions = { cache: false };\n",
+      "`options`",
+    ],
+    [
+      "a const named in an export list",
+      "const options = { noCache: true };\nawait deploy(options);\nexport { options };\n",
+      "const options = { cache: false };\nawait deploy(options);\nexport { options };\n",
+      "`options`",
+    ],
+    [
+      "a const exported as default",
+      "const options = { noCache: true } satisfies DeployOptions;\nexport default options;\n",
+      "const options = { cache: false } satisfies DeployOptions;\nexport default options;\n",
+      "`options`",
+    ],
+    [
+      "an object exported as default",
+      "export default { noCache: true } satisfies DeployOptions;\n",
+      "export default { cache: false } satisfies DeployOptions;\n",
+      "This object",
+    ],
+  ])(
+    "rewrites %s and reports it for the modules that read it",
+    async (_name, body, rewritten, subject) => {
+      const { transformed, findings } = await review(body);
+
+      expect(transformed).toBe(`${IMPORT}${rewritten}`);
+      expect(findings).toEqual([
+        expect.objectContaining({
+          line: 2,
+          message: expect.stringContaining(`${subject} is exported, and this codemod rewrote`),
+        }),
+      ]);
+    },
+  );
+
+  test.each([
+    [
+      "spreads an object",
+      "export async function main() {\n  const base = { dryRun: true };\n  await deploy({ ...base, noValidate: true });\n}\n",
+      "export async function main() {\n  const base = { dryRun: true };\n  await deploy({ ...base, validate: false });\n}\n",
+    ],
+    [
+      "passes a const",
+      "export default async function () {\n  const options = { noCache: true };\n  await deploy(options);\n}\n",
+      "export default async function () {\n  const options = { cache: false };\n  await deploy(options);\n}\n",
+    ],
+  ])(
+    "rewrites options an exported function %s from, and reports nothing",
+    async (_name, body, rewritten) => {
+      expect(await review(body)).toEqual({ transformed: `${IMPORT}${rewritten}`, findings: [] });
+    },
+  );
+
   test("rewrites a variable the file reads other options from", async () => {
     const { transformed, findings } = await review(
       "const options: DeployOptions = { yes: true, workspaceId };\nawait deploy(options);\nconsole.log(options.workspaceId);\n",
@@ -149,12 +269,14 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     expect(findings).toEqual([]);
   });
 
-  test("reports nothing for options that set none of the deprecated names", async () => {
-    expect(
-      await review(
-        'const base = { workspaceId: "ws" };\nawait deploy({ ...base, dryRun: true });\nawait deploy(base);\n',
-      ),
-    ).toEqual({ transformed: null, findings: [] });
+  test.each([
+    [
+      "options",
+      'const base = { workspaceId: "ws" };\nawait deploy({ ...base, dryRun: true });\nawait deploy(base);\n',
+    ],
+    ["exported options", 'export const defaults: DeployOptions = { workspaceId: "ws" };\n'],
+  ])("reports nothing for %s that set none of the deprecated names", async (_name, body) => {
+    expect(await review(body)).toEqual({ transformed: null, findings: [] });
   });
 
   test("rewrites options typed through a namespace import and passed to its member", async () => {
