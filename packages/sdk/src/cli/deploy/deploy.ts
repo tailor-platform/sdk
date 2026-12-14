@@ -152,6 +152,15 @@ export interface DeployOptions {
    */
   confirm?: ConfirmDeployPlan | undefined;
   /**
+   * Decides whether a config that `.github/tailor.lock` has no app id for is the config of the
+   * lock's one entry whose file no longer exists, moved; return true to keep that entry's app id.
+   * Called only when the deploy would record an id for the config. Without it, such a config stops
+   * the deploy with `APP_ID_NOT_RECORDED`.
+   *
+   * **Beta:** This API may change in future releases.
+   */
+  confirmAppIdMove?: AppIdMoveConfirmation | undefined;
+  /**
    * `yes: true` cannot be combined with `confirm`.
    * @deprecated since NEXT_RELEASE — use `confirm: () => true` instead. codemod: v3/cli-option-names
    */
@@ -201,7 +210,7 @@ export interface DeployOptions {
 /** What a deploy run reads from its options once the deprecated names are mapped to theirs. */
 export type DeployRunOptions = Omit<
   DeployOptions,
-  "confirm" | "yes" | "noValidate" | "noCache" | "onProgress"
+  "confirm" | "confirmAppIdMove" | "yes" | "noValidate" | "noCache" | "onProgress"
 >;
 
 /** What only an adapter gives a deploy: how it reviews the plan, asks, and reports progress. */
@@ -1360,7 +1369,7 @@ export function deploy(options: BuildOnlyDeployOptions): Promise<BuildOnlyDeploy
 export function deploy(options?: DeployOptions): Promise<DeployResult>;
 export async function deploy(options: DeployOptions = {}): Promise<DeployResult> {
   // oxlint-disable typescript/no-deprecated -- the one place that reads the deprecated names
-  const { confirm, yes, noValidate, noCache, onProgress, ...rest } = options;
+  const { confirm, confirmAppIdMove, yes, noValidate, noCache, onProgress, ...rest } = options;
   if (yes && confirm !== undefined) {
     throw CLIError({
       code: "DEPLOY_OPTIONS_CONFLICT",
@@ -1378,7 +1387,7 @@ export async function deploy(options: DeployOptions = {}): Promise<DeployResult>
   return runDeploy(
     defaultCliDeps,
     runOptions,
-    { review: confirmationReview(yes ? () => true : confirm), onProgress },
+    { review: confirmationReview(yes ? () => true : confirm), confirmAppIdMove, onProgress },
     { loadApplications: true },
   );
 }

@@ -597,6 +597,8 @@ test("asks again only about what the URL rebuild's plan adds, and reports the wa
   expect(mocks.apply).toHaveBeenCalledOnce();
 });
 
+const confirmMovedApp = () => true;
+
 test.each([
   {
     entry: "deploy() where the CLI could ask",
@@ -611,25 +613,32 @@ test.each([
     asks: true,
   },
   {
+    entry: "deploy() with confirmAppIdMove",
+    interactive: false,
+    run: () => deploy({ dryRun: true, validate: false, confirmAppIdMove: confirmMovedApp }),
+    asks: confirmMovedApp,
+  },
+  {
     entry: "tailor deploy off a terminal",
     interactive: false,
     run: () => deployFromCLI(fakeCliDeps(), { dryRun: true, validate: false }, {}),
     asks: false,
   },
 ])(
-  "$entry asks about a moved app directory and the workspace: $asks",
+  "$entry asks about a moved app directory and the workspace",
   async ({ interactive, run, asks }) => {
     using _logger = silenceLogger("info", "warn", "success", "out", "log", "newline");
     mocks.canPrompt.mockReturnValue(interactive);
 
     await run();
 
+    const confirmAppIdMove = asks === true ? promptAppIdMove : asks || undefined;
     expect(mocks.loadDeployConfigs).toHaveBeenCalledWith(
-      expect.objectContaining({ confirmAppIdMove: asks ? promptAppIdMove : undefined }),
+      expect.objectContaining({ confirmAppIdMove }),
     );
     expect(mocks.resolveDeployWorkspace).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ prompts: asks ? deployWorkspacePrompts : undefined }),
+      expect.objectContaining({ prompts: asks === true ? deployWorkspacePrompts : undefined }),
     );
   },
 );

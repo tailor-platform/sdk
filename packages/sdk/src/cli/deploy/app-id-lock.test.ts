@@ -571,7 +571,7 @@ describe("app-id-lock", () => {
       ).rejects.toMatchObject({
         code: "APP_ID_NOT_RECORDED",
         suggestion: expect.stringMatching(
-          /re-key.*\. A `planAppIds\(\)` call can instead pass `confirmMove` to decide whether the app moved\.$/,
+          /re-key.*\. A `deploy\(\)` call can instead pass `confirmAppIdMove`, and a `planAppIds\(\)` call `confirmMove`, to decide whether the app moved\.$/,
         ),
       });
     });

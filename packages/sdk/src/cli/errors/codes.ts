@@ -62,7 +62,7 @@ export const cliErrorCodes = {
   },
   APP_ID_NOT_RECORDED: {
     description:
-      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and whether it was could not be asked: several configs or entries are involved, the CLI cannot prompt, the call is `deploy()`, which never asks, or a `planAppIds()` call passed no `confirmMove`. A local `tailor deploy` or `deploy()` without `--dry-run` (`dryRun`), `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
+      "`.github/tailor.lock` records no app id for a config but still records ids for configs that no longer exist, so the config may be one of them moved, and whether it was could not be asked: several configs or entries are involved, the CLI cannot prompt, or a `deploy()` call passed no `confirmAppIdMove` or a `planAppIds()` call no `confirmMove`. A local `tailor deploy` or `deploy()` without `--dry-run` (`dryRun`), `tailor setup ci`, and `tailor setup update` report it when they would assign the config an id.",
     beta: true,
   },
   AUTHORIZATION_CODE_MISSING: {

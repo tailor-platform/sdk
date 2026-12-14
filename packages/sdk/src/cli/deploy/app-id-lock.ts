@@ -450,7 +450,7 @@ async function confirmMove(
       message: `No app id is recorded for ${move.to}.`,
       suggestion:
         `${rekeyInstructions([move.from])} ` +
-        "A `planAppIds()` call can instead pass `confirmMove` to decide whether the app moved.",
+        "A `deploy()` call can instead pass `confirmAppIdMove`, and a `planAppIds()` call `confirmMove`, to decide whether the app moved.",
     });
   }
   return await confirm(move);
