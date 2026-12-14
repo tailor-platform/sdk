@@ -32,18 +32,15 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { beforeAll, describe, test, expect } from "vitest";
-import { resourceTrn } from "../src/cli/commands/deploy/label";
+import { resourceTrn } from "../src/cli/deploy/label";
 import {
   getMigrationFiles,
   reconstructSnapshotFromMigrations,
   loadDiff,
   INITIAL_SCHEMA_NUMBER,
   getMigrationFilePath,
-} from "../src/cli/commands/tailordb/migrate/snapshot";
-import {
-  MIGRATION_LABEL_KEY,
-  parseMigrationLabelNumber,
-} from "../src/cli/commands/tailordb/migrate/types";
+} from "../src/cli/tailordb/migrate/snapshot";
+import { MIGRATION_LABEL_KEY, parseMigrationLabelNumber } from "../src/cli/tailordb/migrate/types";
 import { createTrackedWorkspace, WORKSPACE_CREATION_ALLOWANCE_MS } from "./globalSetup";
 import {
   DEPLOY_TEST_TIMEOUT_MS,

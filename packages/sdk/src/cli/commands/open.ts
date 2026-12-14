@@ -1,11 +1,12 @@
+// oxlint-disable-next-line no-restricted-imports -- Needs to know whether the launch failed, which openBrowser does not return.
 import open from "open";
 import { z } from "zod";
-import { appArg, deploymentArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configApplications, selectApplication } from "#/cli/shared/config-applications";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
+import { appArg, deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configApplications, selectApplication } from "#/cli/config/config-applications";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 
 export const openCommand = defineAppCommand({
   name: "open",

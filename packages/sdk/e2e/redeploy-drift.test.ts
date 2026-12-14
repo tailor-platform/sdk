@@ -1,7 +1,7 @@
 /**
  * E2E check that redeploying an unchanged config plans no changes, for the resources that the
  * Workspace Deploy Test's example/ does not configure: a tenant provider and an Auth connection.
- * src/cli/commands/deploy/drift-check-coverage.test.ts lists which config covers each resource type.
+ * src/cli/deploy/drift-check-coverage.test.ts lists which config covers each resource type.
  */
 
 import * as fs from "node:fs";
@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, describe, expect, test } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
-import { initOperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
-import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
+import { initOperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken } from "../src/cli/platform/context";
+import { linkSdk } from "../src/cli/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,

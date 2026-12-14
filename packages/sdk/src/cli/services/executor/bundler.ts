@@ -1,9 +1,9 @@
+import { withBundleConcurrency } from "#/cli/bundler/bundle-concurrency";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
+import { INVOKER_EXPR } from "#/cli/bundler/runtime-exprs";
 import { loadFilesWithIgnores, type FileLoadConfig } from "#/cli/services/file-loader";
 import { buildFunctionBundle, type FunctionBundleSettings } from "#/cli/services/function-bundle";
-import { withBundleConcurrency } from "#/cli/shared/bundle-concurrency";
-import { logger, styles } from "#/cli/shared/logger";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
-import { INVOKER_EXPR } from "#/cli/shared/runtime-exprs";
+import { logger, styles } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import { loadExecutor } from "./loader";
 

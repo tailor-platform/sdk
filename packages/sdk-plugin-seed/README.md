@@ -136,6 +136,26 @@ seedPlugin({
 
 `--dataset preview` then stands for `--dataset cogs --dataset shipments`. Any other name is a directory under `<distPath>/data/`. A name configured in `datasets` must not also be a directory there. A directory selected more than once is read once, where it is first selected.
 
+### Setting defaults in seedPlugin
+
+Flags such as `--upsert` apply to a whole run. To fix a default once instead of repeating it in every script, set it in `seedPlugin`:
+
+```ts
+seedPlugin({
+  distPath: "./seed",
+  datasets: { preview: ["cogs", "shipments"] },
+  directoryOptions: {
+    master: { upsert: true },
+  },
+  defaults: { skipIdp: true },
+});
+```
+
+- `directoryOptions` is keyed by dataset directory name; a key that is not a directory under `<distPath>/data/` (a typo, or a name from `datasets`) fails the command. Do not configure a gitignored per-developer directory unless every checkout creates it. A directory with `upsert: true` has its rows applied with `--upsert`, and `validate` requires an `id` and the required fields in them. The setting follows the directory, so `--dataset preview` (which stands for `cogs` and `shipments`) uses each of their own options. `validate --all-datasets` then fails on a row without an `id` in `master/` and accepts one in `local/`.
+- `defaults` sets `upsert`, `truncate`, `skipIdp` and `noBase` for every run. `defaults.upsert` also covers the base data and any directory without its own option. `defaults.noBase` applies to `apply`, `validate` and `studio`.
+
+A flag overrides the configuration: `--upsert` upserts every selected directory, and `--upsert=false` (likewise `--truncate=false`, `--skip-idp=false`, `--no-base=false`) turns a configured default off for one run. When the directories of one `apply` differ in `upsert`, it seeds each run of consecutive directories with its own setting, in the order they apply.
+
 ### Truncating and upserting with datasets
 
 `--truncate` empties the same tables with or without datasets: every table, or the namespace or tables named on the command line. `apply --truncate --dataset cogs` therefore leaves the workspace holding exactly the base data and `cogs` — what a disposable preview environment wants. To add a dataset to a workspace that keeps its other data, apply it with `--upsert` and without `--truncate`; the base rows are matched by id and updated in place.

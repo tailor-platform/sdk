@@ -26,8 +26,8 @@
  *   local run is never touched.
  */
 
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
+import { initOperatorClient, type OperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken } from "../src/cli/platform/context";
 import { assertDefined } from "../src/utils/assert";
 import { selectWorkspacesToDelete, type CleanupWorkspace } from "./cleanup-e2e-selection";
 
@@ -40,8 +40,6 @@ async function fetchAllWorkspaces(client: OperatorClient): Promise<CleanupWorksp
   const allWorkspaces: CleanupWorkspace[] = [];
   let pageToken = "";
 
-  // loop exits when the platform stops returning a page token
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
     const response = await client.listWorkspaces({
       pageToken: pageToken || undefined,

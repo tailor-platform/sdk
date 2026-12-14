@@ -1,8 +1,8 @@
 import { originalPositionFor } from "@jridgewell/trace-mapping";
 import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
-import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
-import { safeRealpath } from "#/cli/shared/start-context";
+import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { safeRealpath } from "#/cli/services/workflow/start-context";
 
 export interface Origin {
   /** Absolute real path of the original source file. */

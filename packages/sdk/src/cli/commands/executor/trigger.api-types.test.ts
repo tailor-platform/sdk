@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, test } from "vitest";
+import { assertType, describe, test } from "vitest";
 import { createExecutor } from "#/configure/services/executor/index";
 import { idpUserCreatedTrigger } from "#/configure/services/executor/trigger/event";
 import { scheduleTrigger } from "#/configure/services/executor/trigger/schedule";
@@ -29,27 +28,19 @@ const eventExecutor = createExecutor({
 
 describe("triggerExecutor API types", () => {
   test("allows payload for incomingWebhook executors", () => {
-    const acceptsOptions = (
-      _options: TriggerExecutorTypedOptions<typeof incomingWebhookExecutor>,
-    ): void => {};
-
-    acceptsOptions({
+    assertType<TriggerExecutorTypedOptions<typeof incomingWebhookExecutor>>({
       executor: incomingWebhookExecutor,
       payload: { message: "hello" },
     });
   });
 
   test("allows headers for incomingWebhook executors, as a string or a list of strings", () => {
-    const acceptsOptions = (
-      _options: TriggerExecutorTypedOptions<typeof incomingWebhookExecutor>,
-    ): void => {};
-
-    acceptsOptions({
+    assertType<TriggerExecutorTypedOptions<typeof incomingWebhookExecutor>>({
       executor: incomingWebhookExecutor,
       headers: { "x-request-id": "req-1", accept: ["application/json", "text/html"] },
     });
 
-    acceptsOptions({
+    assertType<TriggerExecutorTypedOptions<typeof incomingWebhookExecutor>>({
       executor: incomingWebhookExecutor,
       // @ts-expect-error - a header value is a string or a list of strings
       headers: { "x-request-id": 1 },
@@ -57,11 +48,7 @@ describe("triggerExecutor API types", () => {
   });
 
   test("disallows headers for schedule executors", () => {
-    const acceptsOptions = (
-      _options: TriggerExecutorTypedOptions<typeof scheduleExecutor>,
-    ): void => {};
-
-    acceptsOptions({
+    assertType<TriggerExecutorTypedOptions<typeof scheduleExecutor>>({
       executor: scheduleExecutor,
       // @ts-expect-error - schedule trigger does not accept headers
       headers: { "x-request-id": "req-1" },
@@ -69,13 +56,11 @@ describe("triggerExecutor API types", () => {
   });
 
   test("disallows payload for schedule executors", () => {
-    const acceptsOptions = (
-      _options: TriggerExecutorTypedOptions<typeof scheduleExecutor>,
-    ): void => {};
+    assertType<TriggerExecutorTypedOptions<typeof scheduleExecutor>>({
+      executor: scheduleExecutor,
+    });
 
-    acceptsOptions({ executor: scheduleExecutor });
-
-    acceptsOptions({
+    assertType<TriggerExecutorTypedOptions<typeof scheduleExecutor>>({
       executor: scheduleExecutor,
       // @ts-expect-error - schedule trigger does not accept payload
       payload: { message: "hello" },
@@ -84,21 +69,19 @@ describe("triggerExecutor API types", () => {
 
   test("rejects event trigger executors", () => {
     // @ts-expect-error - event trigger executors cannot be triggered manually
-    type _InvalidEventTriggerOptions = TriggerExecutorTypedOptions<typeof eventExecutor>;
+    assertType<TriggerExecutorTypedOptions<typeof eventExecutor>>({ executor: eventExecutor });
   });
 
   test("works with default generic when TriggerExecutorTypedOptions generic is omitted", () => {
-    const acceptsDefaultOptions = (_options: TriggerExecutorTypedOptions): void => {};
-
-    acceptsDefaultOptions({
+    assertType<TriggerExecutorTypedOptions>({
       executor: incomingWebhookExecutor,
       payload: { message: "hello" },
     });
 
-    acceptsDefaultOptions({ executor: scheduleExecutor });
+    assertType<TriggerExecutorTypedOptions>({ executor: scheduleExecutor });
 
     // @ts-expect-error - payload is not allowed for schedule trigger
-    acceptsDefaultOptions({
+    assertType<TriggerExecutorTypedOptions>({
       executor: scheduleExecutor,
       payload: { message: "hello" },
     });

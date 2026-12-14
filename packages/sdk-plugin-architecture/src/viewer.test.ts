@@ -1,3 +1,4 @@
+import { followHostThemeScript } from "@tailor-platform/shared/studio-theme";
 import { describe, expect, test } from "vitest";
 import { extractEmbeddedGraph, extractViewerOptions, renderViewerHtml } from "./viewer";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -23,6 +24,18 @@ describe("renderViewerHtml", () => {
     expect(html).toContain(assets.js);
   });
 
+  test("inlines the Studio theme before the viewer stylesheet", () => {
+    const html = renderViewerHtml(undefined, assets);
+    expect(html.indexOf("--studio-sunk")).toBeGreaterThan(-1);
+    expect(html.indexOf("--studio-sunk")).toBeLessThan(html.indexOf(assets.css));
+  });
+
+  test("applies the host theme before the page paints", () => {
+    const html = renderViewerHtml(undefined, assets);
+    expect(html).toContain(followHostThemeScript);
+    expect(html.indexOf(followHostThemeScript)).toBeLessThan(html.indexOf("<body"));
+  });
+
   test("a graph containing </script> does not break out of its element", () => {
     const graph = { version: 1, app: { name: "</script><b>" }, nodes: [], edges: [] } as AppGraph;
     expect(extractEmbeddedGraph(renderViewerHtml(graph, assets))?.app.name).toBe("</script><b>");
@@ -30,7 +43,7 @@ describe("renderViewerHtml", () => {
 
   test("a script that contains </script> does not break out of its element", () => {
     const html = renderViewerHtml(undefined, { ...assets, js: 'const s = "</script>";' });
-    expect(html.match(/<\/script>/g)).toHaveLength(1);
+    expect(html.match(/<\/script>/g)).toHaveLength(2);
   });
 
   test("without a graph the shell asks for graph.json", () => {
@@ -40,7 +53,7 @@ describe("renderViewerHtml", () => {
   test("host settings are embedded with the same escaping as the graph", () => {
     const html = renderViewerHtml(undefined, assets, { erdHref: "/x</script><b>" });
     expect(extractViewerOptions(html)).toEqual({ erdHref: "/x</script><b>" });
-    expect(html.match(/<\/script>/g)).toHaveLength(2);
+    expect(html.match(/<\/script>/g)).toHaveLength(3);
   });
 
   test("without host settings no settings block is embedded", () => {

@@ -51,6 +51,7 @@ tailor.d.ts
 !.claude/skills/docs-check
 !.claude/skills/tailor
 !.claude/skills/e2e-test
+!.claude/skills/studio-feature
 /.agents/skills/e2e-setup/ids.local.env
 AGENTS.local.md
 CLAUDE.local.md

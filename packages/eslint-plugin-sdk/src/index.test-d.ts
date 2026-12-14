@@ -1,7 +1,9 @@
-import { defineConfig } from "eslint/config";
-import plugin, { type TailorSdkPlugin, type TailorSdkRuleName } from "./index.js";
+import { defineConfig as defineEslintConfig } from "eslint/config";
+import { defineConfig as defineOxlintConfig } from "oxlint";
+import plugin, { recommended, type TailorSdkPlugin, type TailorSdkRuleName } from "./index.js";
 
-export const recommendedConfig = defineConfig(plugin.configs.recommended);
+export const recommendedConfig = defineEslintConfig(plugin.configs.recommended);
+export const recommendedOxlintConfig = defineOxlintConfig({ extends: [recommended] });
 export const typedPlugin: TailorSdkPlugin = plugin;
 export const ruleName: TailorSdkRuleName = "no-unconditional-permit";
 

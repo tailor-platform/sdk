@@ -6,8 +6,7 @@ import { buildSeedNamespaceConfigs } from "./seed-type-processor";
 import type { TailorDBType, TypeSourceInfoEntry } from "#/parser/service/tailordb/types";
 import type { TailorDBNamespaceData } from "#/plugin/types";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Accept any db.table() result for testing
-function namespaceData(tables: Record<string, any>): TailorDBNamespaceData {
+function namespaceData(tables: Record<string, unknown>): TailorDBNamespaceData {
   const sourceInfo = new Map<string, TypeSourceInfoEntry>(
     Object.keys(tables).map((name) => [name, { filePath: `/test/${name}.ts`, exportName: name }]),
   );

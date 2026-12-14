@@ -6,30 +6,33 @@ import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import * as path from "pathe";
 import { beforeEach, describe, expect, type Mock, onTestFinished, test, vi } from "vitest";
-import {
-  applyWorkflowJobFunctionExecutionPolicy,
-  planWorkflowJobFunctionExecutionPolicy,
-} from "#/cli/commands/deploy/workflow-execution-policy";
-import { defineApplication } from "#/cli/services/application";
-import { initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { logger } from "#/cli/shared/logger";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-  withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import {
   emptyPlanResults,
   plannedDeleteLists,
   PLANNED_ITEM,
-} from "./deploy/test-helpers/plan-results";
-import { removeCommand } from "./remove";
-import type * as ConfigLoader from "#/cli/shared/config-loader";
-import type { PlanResults } from "./deploy/apply-phases";
+} from "#/cli/deploy/test-helpers/plan-results";
+import {
+  applyWorkflowJobFunctionExecutionPolicy,
+  planWorkflowJobFunctionExecutionPolicy,
+} from "#/cli/deploy/workflow-execution-policy";
+import { type OperatorClient } from "#/cli/platform/client";
+import { defineApplication } from "#/cli/services/application";
+import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import {
+  mockOperatorClient,
+  type OperatorClientMocks,
+  withOperatorClientMocks,
+} from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
+import { prompt } from "#/cli/ui/prompt";
+import { removeCommand, removeWith } from "./remove";
+import type * as ConfigLoader from "#/cli/config/config-loader";
+import type { PlanResults } from "#/cli/deploy/apply-phases";
+import type * as LoggerModule from "#/cli/ui/logger";
 
 const mocks = vi.hoisted(() => ({
   plans: undefined as unknown as PlanResults,
@@ -47,56 +50,56 @@ const mocks = vi.hoisted(() => ({
   applyWorkflow: vi.fn(),
 }));
 
-vi.mock("#/cli/commands/deploy/aigateway", () => ({
+vi.mock("#/cli/deploy/aigateway", () => ({
   planAIGateway: async () => mocks.plans.aiGateway,
   applyAIGateway: mocks.applyAIGateway,
 }));
-vi.mock("#/cli/commands/deploy/tailordb-replication", () => ({
+vi.mock("#/cli/deploy/tailordb-replication", () => ({
   planTailorDBReplication: async () => mocks.plans.tailorDBReplication,
   applyTailorDBReplication: mocks.applyTailorDBReplication,
 }));
-vi.mock("#/cli/commands/deploy/application", () => ({
+vi.mock("#/cli/deploy/application", () => ({
   planApplication: async () => mocks.plans.app,
   applyApplication: mocks.applyApplication,
 }));
-vi.mock("#/cli/commands/deploy/auth", () => ({
+vi.mock("#/cli/deploy/auth", () => ({
   planAuth: async () => mocks.plans.auth,
   applyAuth: mocks.applyAuth,
 }));
-vi.mock("#/cli/commands/deploy/executor", () => ({
+vi.mock("#/cli/deploy/executor", () => ({
   planExecutor: async () => mocks.plans.executor,
   applyExecutor: mocks.applyExecutor,
 }));
-vi.mock("#/cli/commands/deploy/function-registry", () => ({
+vi.mock("#/cli/deploy/function-registry", () => ({
   planFunctionRegistry: async () => mocks.plans.functionRegistry,
   applyFunctionRegistry: mocks.applyFunctionRegistry,
 }));
-vi.mock("#/cli/commands/deploy/idp", () => ({
+vi.mock("#/cli/deploy/idp", () => ({
   planIdP: async () => mocks.plans.idp,
   applyIdP: mocks.applyIdP,
 }));
-vi.mock("#/cli/commands/deploy/resolver", () => ({
+vi.mock("#/cli/deploy/resolver", () => ({
   planPipeline: async () => mocks.plans.pipeline,
   applyPipeline: mocks.applyPipeline,
 }));
-vi.mock("#/cli/commands/deploy/secret-manager", () => ({
+vi.mock("#/cli/deploy/secret-manager", () => ({
   planSecretManager: async () => mocks.plans.secretManager,
   applySecretManager: mocks.applySecretManager,
 }));
-vi.mock("#/cli/commands/deploy/staticwebsite", async (importOriginal) => ({
+vi.mock("#/cli/deploy/staticwebsite", async (importOriginal) => ({
   ...(await importOriginal()),
   planStaticWebsite: async () => mocks.plans.staticWebsite,
   applyStaticWebsite: mocks.applyStaticWebsite,
 }));
-vi.mock("#/cli/commands/deploy/tailordb/index", () => ({
+vi.mock("#/cli/deploy/tailordb/index", () => ({
   planTailorDB: async () => mocks.plans.tailorDB,
   applyTailorDB: mocks.applyTailorDB,
 }));
-vi.mock("#/cli/commands/deploy/workflow", () => ({
+vi.mock("#/cli/deploy/workflow", () => ({
   planWorkflow: async () => mocks.plans.workflow,
   applyWorkflow: mocks.applyWorkflow,
 }));
-vi.mock(import("#/cli/commands/deploy/workflow-execution-policy"), async (original) => {
+vi.mock(import("#/cli/deploy/workflow-execution-policy"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -113,11 +116,7 @@ vi.mock("#/cli/services/application", () => ({
     authServices: [],
   })),
 }));
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-vi.mock("#/cli/shared/config-loader", async (importOriginal) => ({
+vi.mock("#/cli/config/config-loader", async (importOriginal) => ({
   ...(await importOriginal()),
   loadConfigFile: vi.fn(async () => ({
     kind: "config",
@@ -125,22 +124,14 @@ vi.mock("#/cli/shared/config-loader", async (importOriginal) => ({
     plugins: [],
   })),
 }));
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadAccessToken: vi.fn(async () => "token"),
-  loadWorkspaceId: vi.fn(async () => "workspace-id"),
-}));
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    info: vi.fn(),
-    success: vi.fn(),
-    warn: vi.fn(),
-    log: vi.fn(),
-    newline: vi.fn(),
-    out: vi.fn(),
-    jsonMode: false,
-  },
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
   styles: {
     bold: (value: string) => value,
   },
@@ -151,7 +142,6 @@ vi.mock("#/cli/shared/logger", async (importOriginal) => ({
     replace: "±",
   },
 }));
-vi.mock("#/cli/shared/readonly-guard", () => ({ assertWritable: vi.fn() }));
 
 // Removal desires no static website, so it plans no custom domain change.
 const DELETE_LISTS_REMOVAL_NEVER_PLANS = new Set([
@@ -182,12 +172,18 @@ function mockClient<K extends keyof OperatorClient = never>(methods?: OperatorCl
     }),
     methods,
   );
-  vi.mocked(initOperatorClient).mockResolvedValue(client);
   return client;
+}
+
+function runRemove(client: OperatorClient) {
+  return runCommand(removeCommand, ["--yes"], {
+    deps: fakeCliDeps({ client }),
+  });
 }
 
 describe("remove command", () => {
   beforeEach(() => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
     mocks.plans = emptyPlanResults();
     vi.mocked(planWorkflowJobFunctionExecutionPolicy).mockReset();
     vi.mocked(applyWorkflowJobFunctionExecutionPolicy).mockReset();
@@ -203,18 +199,19 @@ describe("remove command", () => {
       deleteWorkflowJobFunctionExecutionPolicy: {},
     });
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining("Workflow execution policies:\n  - premium"),
     );
     expect(client.deleteWorkflowJobFunctionExecutionPolicy).toHaveBeenCalledWith({
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       executionPolicyName: "premium",
     });
     expect(logger.success).toHaveBeenNthCalledWith(
       1,
       "Removing all resources (--yes flag specified)...",
+      { mode: "plain" },
     );
     expect(logger.success).toHaveBeenNthCalledWith(
       2,
@@ -222,8 +219,27 @@ describe("remove command", () => {
     );
   });
 
+  test("deletes nothing when the confirmation is declined", async () => {
+    const client = mockClient();
+    mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
+    using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+    const result = await runCommand(removeCommand, [], { deps: fakeCliDeps({ client }) });
+
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({
+      message: "Are you sure you want to remove all resources?",
+      default: false,
+    });
+    expect(result.error).toMatchObject({
+      code: "REMOVE_CANCELLED",
+      message: "Remove cancelled. No resources were deleted.",
+      suggestion: "Run the command again and confirm, or pass --yes to skip the confirmation.",
+    });
+    expect(Object.values(APPLY_BY_PLAN).flatMap((apply) => apply.mock.calls)).toEqual([]);
+  });
+
   test("deletes each plan kind, one at a time, after the kinds whose resources can use it", async () => {
-    mockClient({
+    const client = mockClient({
       listWorkflowJobFunctionExecutionPolicies: {
         policies: [{ name: "premium" }],
         nextPageToken: "",
@@ -245,7 +261,7 @@ describe("remove command", () => {
       for (const apply of Object.values(APPLY_BY_PLAN)) apply.mockReset();
     });
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     const applied = Object.entries(APPLY_BY_PLAN).flatMap(([kind, { mock }]) =>
       mock.calls.map((args, index) => ({
@@ -277,7 +293,7 @@ describe("remove command", () => {
   });
 
   test("prints the removal under JSON output", async () => {
-    mockClient({
+    const client = mockClient({
       listWorkflowJobFunctionExecutionPolicies: {
         policies: [{ name: "premium" }],
         nextPageToken: "",
@@ -287,27 +303,29 @@ describe("remove command", () => {
     });
     using _json = jsonMode();
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     expect(logger.out).toHaveBeenCalledWith({
       changed: true,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       application: "my-app",
       complete: true,
+      removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
     });
   });
 
   test("reports no change under JSON output when nothing is left to remove", async () => {
-    mockClient();
+    const client = mockClient();
     using _json = jsonMode();
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     expect(logger.out).toHaveBeenCalledWith({
       changed: false,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       application: "my-app",
       complete: true,
+      removed: [],
     });
   });
 
@@ -322,12 +340,10 @@ describe("remove command", () => {
       (path) => !DELETE_LISTS_REMOVAL_NEVER_PLANS.has(path),
     ),
   )("lists and applies a planned delete from %s when it is the only one", async (path) => {
-    vi.mocked(initOperatorClient).mockResolvedValue(
-      mockOperatorClient({
-        deleteWorkflowJobFunctionExecutionPolicy: {},
-        listOTLPExporters: { otlpExporters: [], nextPageToken: "" },
-      }),
-    );
+    const client = mockOperatorClient({
+      deleteWorkflowJobFunctionExecutionPolicy: {},
+      listOTLPExporters: { otlpExporters: [], nextPageToken: "" },
+    });
     vi.mocked(planWorkflowJobFunctionExecutionPolicy).mockImplementation(
       async () => mocks.plans.workflowExecutionPolicy,
     );
@@ -335,15 +351,20 @@ describe("remove command", () => {
     const kind = path.split(".")[0] as keyof PlanResults;
     using _json = jsonMode();
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     expect(logger.log).toHaveBeenCalledWith(expect.stringContaining(`- ${PLANNED_ITEM.name}`));
     expect(APPLY_BY_PLAN[kind].mock.calls.flat()).toContain(mocks.plans[kind]);
-    expect(logger.out).toHaveBeenCalledWith(expect.objectContaining({ changed: true }));
+    expect(logger.out).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changed: true,
+        removed: [expect.objectContaining({ name: PLANNED_ITEM.name })],
+      }),
+    );
   });
 
   test("stops before listing or deleting anything when another application uses a service it deletes", async () => {
-    mockClient();
+    const client = mockClient();
     mocks.plans.app.deletes.push({ ...PLANNED_ITEM, name: "my-app" });
     mocks.plans.app.existingApplications = [
       {
@@ -369,7 +390,7 @@ describe("remove command", () => {
     });
     mocks.plans.idp.changeSet.service.deletes.push({ ...PLANNED_ITEM, name: "my-idp" });
 
-    const result = await runCommand(removeCommand, ["--yes"]);
+    const result = await runRemove(client);
 
     expect(result.error).toMatchObject({
       code: "SERVICE_IN_USE",
@@ -385,7 +406,7 @@ describe("remove command", () => {
   });
 
   test("stops before listing or deleting anything when another application's executor subscribes to a workflow it deletes", async () => {
-    mockClient();
+    const client = mockClient();
     mocks.plans.workflow.changeSet.deletes.push({
       name: "order-flow",
       workspaceId: "ws",
@@ -407,7 +428,7 @@ describe("remove command", () => {
       },
     };
 
-    const result = await runCommand(removeCommand, ["--yes"]);
+    const result = await runRemove(client);
 
     expect(result.error).toMatchObject({
       code: "SERVICE_IN_USE",
@@ -418,18 +439,28 @@ describe("remove command", () => {
     expect(Object.values(APPLY_BY_PLAN).flatMap((apply) => apply.mock.calls)).toEqual([]);
   });
 
-  test("lists workflow job functions under their own heading", async () => {
-    mockClient();
+  test("lists workflow job functions under their own heading, and returns the removed resources in listing order", async () => {
+    const client = mockClient();
     mocks.plans.workflow.jobFunctionDeletes.push({
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       jobFunctionName: "process-order",
     });
+    mocks.plans.tailorDB.changeSet.type.deletes.push({
+      name: "Order",
+      request: { namespaceName: "main" },
+    });
+    mocks.plans.functionRegistry.changeSet.deletes.push({ ...PLANNED_ITEM, name: "order-script" });
 
-    await runCommand(removeCommand, ["--yes"]);
+    const result = await removeWith(fakeCliDeps({ client }));
 
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining("Workflow job functions:\n  - process-order"),
     );
+    expect(result.removed).toEqual([
+      { resourceType: "function_registry", name: "order-script" },
+      { resourceType: "tailordb.type", name: "Order", namespace: "main" },
+      { resourceType: "workflow_job_function", name: "process-order" },
+    ]);
   });
 
   test("removes by the app id recorded in the governing lock", async () => {
@@ -448,9 +479,9 @@ describe("remove command", () => {
       config: { name: "my-app", path: configPath },
       plugins: [],
     });
-    mockClient();
+    const client = mockClient();
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     expect(defineApplication).toHaveBeenCalledWith({
       config: expect.objectContaining({ id: lockedId }),
@@ -460,10 +491,10 @@ describe("remove command", () => {
   test("does not claim success when same-name resources were left behind", async () => {
     // A resource tagged with this application's name that it does not own by id
     // is skipped. Reporting success would say the workspace is clean when it is not.
-    mockClient({ getMetadata: { metadata: { labels: {} } } });
+    const client = mockClient({ getMetadata: { metadata: { labels: {} } } });
     mocks.plans.executor.resourceOwners.add("my-app");
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     expect(logger.success).not.toHaveBeenCalledWith(
       'Successfully removed all resources managed by "my-app".',
@@ -480,17 +511,40 @@ describe("remove command", () => {
   });
 
   test("reports an incomplete removal under JSON output when resources were left behind", async () => {
-    mockClient({ getMetadata: { metadata: { labels: {} } } });
+    const client = mockClient({ getMetadata: { metadata: { labels: {} } } });
     mocks.plans.executor.resourceOwners.add("my-app");
     using _json = jsonMode();
 
-    await runCommand(removeCommand, ["--yes"]);
+    await runRemove(client);
 
     expect(logger.out).toHaveBeenCalledWith({
       changed: false,
-      workspaceId: "workspace-id",
+      workspaceId: testWorkspaceId,
       application: "my-app",
       complete: false,
+      removed: [],
+    });
+  });
+
+  test("returns a removal that left same-name resources behind as changed but incomplete", async () => {
+    const client = mockClient({
+      listWorkflowJobFunctionExecutionPolicies: {
+        policies: [{ name: "premium" }],
+        nextPageToken: "",
+      },
+      getMetadata: { metadata: { labels: { "sdk-name": "my-app" } } },
+      deleteWorkflowJobFunctionExecutionPolicy: {},
+    });
+    mocks.plans.executor.resourceOwners.add("my-app");
+
+    const result = await removeWith(fakeCliDeps({ client }));
+
+    expect(result).toEqual({
+      changed: true,
+      workspaceId: testWorkspaceId,
+      application: "my-app",
+      complete: false,
+      removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
     });
   });
 
@@ -505,23 +559,19 @@ describe("remove command", () => {
         `{ db: { "main-db": { files: [] } }, apps: { shop: { db: ["main-db"] } } }`,
       ),
     );
-    const actual = await vi.importActual<typeof ConfigLoader>("#/cli/shared/config-loader");
+    const actual = await vi.importActual<typeof ConfigLoader>("#/cli/config/config-loader");
     vi.mocked(loadConfigFile).mockImplementationOnce(actual.loadConfigFile);
-    vi.mocked(initOperatorClient).mockClear();
+    const deps = fakeCliDeps();
 
     const workspaceId = "33333333-3333-4333-8333-333333333333";
     using _argv = tailorArgv(["remove", "-e", ".env"]);
     const envFileArg = `--env-file=${path.resolve(".env")}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-    const result = await runCommand(removeCommand, [
-      "--config",
-      configPath,
-      "--workspace-id",
-      workspaceId,
-      "--profile",
-      "dev",
-      "--yes",
-    ]);
+    const result = await runCommand(
+      removeCommand,
+      ["--config", configPath, "--workspace-id", workspaceId, "--profile", "dev", "--yes"],
+      { deps },
+    );
 
     expect(result.error).toMatchObject({
       code: "CONFIG_KIND_UNSUPPORTED",
@@ -532,7 +582,7 @@ describe("remove command", () => {
         ),
       ),
     });
-    expect(initOperatorClient).not.toHaveBeenCalled();
+    expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect(defineApplication).not.toHaveBeenCalled();
   });
 });

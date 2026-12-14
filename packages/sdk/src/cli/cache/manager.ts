@@ -1,8 +1,8 @@
 import { findUpSync } from "find-up-simple";
 import * as path from "pathe";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { logger } from "#/cli/shared/logger";
-import { readPackageJson } from "#/cli/shared/package-json";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import { readPackageJson } from "#/cli/process/package-json";
+import { logger } from "#/cli/ui/logger";
 import { createBundleCache, type BundleCache } from "./bundle-cache";
 import { hashFile } from "./hasher";
 import { createCacheStore } from "./store";

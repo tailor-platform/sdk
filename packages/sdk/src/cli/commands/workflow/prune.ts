@@ -1,11 +1,12 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { pruneHint, reclaimWorkflowRuns } from "#/cli/shared/workflow-run";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { cliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
+import { pruneHint, reclaimWorkflowRuns } from "#/cli/workflow/workflow-run";
 
 export const pruneCommand = defineAppCommand({
   name: "prune",
@@ -30,7 +31,7 @@ A resource whose name starts with \`tmp-run-\` or \`tmp-fn-\` but that carries n
   ],
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });

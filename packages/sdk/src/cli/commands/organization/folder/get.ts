@@ -1,12 +1,11 @@
 import { z } from "zod";
-import { folderArgs, organizationArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
+import { folderArgs, organizationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { CLIError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
 import { folderInfo, type FolderInfo } from "../transform";
 
 // strip unknown keys
@@ -23,10 +22,14 @@ export type GetFolderOptions = z.input<typeof getFolderOptionsSchema>;
  * @returns Folder details
  */
 export async function getFolder(options: GetFolderOptions): Promise<FolderInfo> {
+  return await getFolderWith(defaultCliDeps, options);
+}
+
+async function getFolderWith(deps: CliDeps, options: GetFolderOptions): Promise<FolderInfo> {
   const validated = parseOptions(getFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.getOrganizationFolder({
     organizationId: validated.organizationId,
@@ -51,19 +54,11 @@ export const getCommand = defineAppCommand({
     ...folderArgs,
   }),
   run: async (args) => {
-    const folder = await getFolder({
+    const folder = await getFolderWith(cliDeps(args), {
       organizationId: args["organization-id"],
       folderId: args["folder-id"],
     });
 
-    const formattedFolder = args.json
-      ? folder
-      : {
-          ...folder,
-          createdAt: humanizeRelativeTime(folder.createdAt),
-          updatedAt: humanizeRelativeTime(folder.updatedAt),
-        };
-
-    logger.out(formattedFolder);
+    logger.out(folder);
   },
 });

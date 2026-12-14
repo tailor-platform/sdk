@@ -4,10 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundAll, describe, expect, onTestFinished, test } from "vitest";
-import {
-  invalidYAMLPlatformConfig,
-  storedTokenMarker,
-} from "./shared/test-helpers/platform-config";
+import { invalidYAMLPlatformConfig, storedTokenMarker } from "./test-helpers/platform-config";
 
 const cliEntry = fileURLToPath(new URL("../../bin/tailor.mjs", import.meta.url));
 const builtEntry = fileURLToPath(new URL("../../dist/cli/main.mjs", import.meta.url));

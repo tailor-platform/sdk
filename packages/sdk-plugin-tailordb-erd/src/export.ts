@@ -194,7 +194,7 @@ export const erdExportCommand = defineAppCommand({
     });
 
     logger.newline();
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out(
         results.map((result) => ({
           namespace: result.namespace,

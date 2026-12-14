@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { onTestFinished } from "vitest";
+import { onTestFinished, vi } from "vitest";
 
 export type TempDirOptions = {
   /**
@@ -80,4 +80,13 @@ export function tempDirForTest(prefix: string, options?: TempDirOptions): string
     tmp[Symbol.dispose]();
   });
   return tmp.dir;
+}
+
+/**
+ * Points `os.tmpdir()` at an existing directory on every platform through
+ * `vi.stubEnv`, which the caller undoes with `vi.unstubAllEnvs()`.
+ * @param dir - Existing directory for `os.tmpdir()` to return
+ */
+export function stubOsTempDir(dir: string): void {
+  for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, dir);
 }

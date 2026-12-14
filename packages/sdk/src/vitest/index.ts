@@ -95,6 +95,7 @@ export {
 export { runWorkflowLocally, type RunWorkflowLocallyOptions } from "./workflow-local";
 export { applyDateRepresentation } from "./date-representation";
 export { createKyselyMock, type KyselyMock, type ExecutedQuery } from "./mock-kysely";
+export type { TailordbSqlCheckOptions, TailordbSqlConstruct } from "./tailordb-sql";
 export {
   createKyselyPGlite,
   prepareFixtures,
@@ -104,6 +105,7 @@ export {
   type Unmigrated,
 } from "./pglite-kysely";
 export type { PGliteField } from "./pglite-temporal";
+export { stubVectorSimilarity } from "./pglite-vector-similarity";
 export {
   MigrationStepError,
   runMigrationSteps,

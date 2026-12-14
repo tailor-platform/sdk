@@ -3,6 +3,7 @@
 // packages/sdk/.oxlintrc.json `jsPlugins`.
 
 import path from "node:path";
+import { importBoundaries } from "./import-boundaries.js";
 
 function jsdocBlockBefore(sourceCode, node) {
   const comments = sourceCode.getCommentsBefore(node);
@@ -145,9 +146,44 @@ function resolveVariable(context, node, name) {
   return undefined;
 }
 
+// The path a `#/` or relative import specifier names, without its extension:
+// `src/...` for `#/`, absolute for a relative one, undefined for a package.
+function importedPath(context, spec) {
+  let resolved;
+  if (spec.startsWith("#/")) resolved = `src/${spec.slice(2)}`;
+  else if (spec.startsWith(".")) resolved = path.resolve(path.dirname(context.filename), spec);
+  else return undefined;
+  return resolved.replaceAll("\\", "/").replace(/\.[cm]?[jt]s$/, "");
+}
+
+function importsModule(context, spec, module) {
+  const imported = importedPath(context, spec);
+  return imported !== undefined && (imported === module || imported.endsWith(`/${module}`));
+}
+
+function isViCall(node, names) {
+  const callee = node?.type === "CallExpression" ? node.callee : undefined;
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "vi" &&
+    names.includes(callee.property.name)
+  );
+}
+
+// The string a `vi.mock` target names, given as a literal or as `import("...")`.
+function specifier(node) {
+  const literal = node?.type === "ImportExpression" ? node.source : node;
+  return literal?.type === "Literal" && typeof literal.value === "string"
+    ? literal.value
+    : undefined;
+}
+
 export default {
   meta: { name: "local" },
   rules: {
+    "import-boundaries": importBoundaries,
     // CLI modules must fail through CLIError({ code, ... }) so `--json`
     // output carries a stable code, or through internalError() for SDK
     // invariant violations. A bare `new Error()` surfaces as UNEXPECTED_ERROR.
@@ -198,9 +234,9 @@ export default {
         },
         messages: {
           throwingParse:
-            "Use safeParse() and throw CLIError({ code, ... }) for user input (see cli/shared/validation-errors.ts), or internalError() for SDK or Platform data; a ZodError is reported as UNEXPECTED_ERROR under --json.",
+            "Use safeParse() and throw CLIError({ code, ... }) for user input (see cli/errors/validation-errors.ts), or internalError() for SDK or Platform data; a ZodError is reported as UNEXPECTED_ERROR under --json.",
           rethrow:
-            "Wrap the issues in CLIError({ code, ... }) (see cli/shared/validation-errors.ts) or internalError() instead of rethrowing the ZodError.",
+            "Wrap the issues in CLIError({ code, ... }) (see cli/errors/validation-errors.ts) or internalError() instead of rethrowing the ZodError.",
         },
         schema: [],
       },
@@ -508,17 +544,25 @@ export default {
           ) {
             mocked = mocked.callee.object;
           }
-          const viMocked =
-            mocked?.type === "CallExpression" &&
-            mocked.callee.type === "MemberExpression" &&
-            mocked.callee.object.name === "vi" &&
-            mocked.callee.property.name === "mocked";
+          const viMocked = isViCall(mocked, ["mocked"]);
           return { target: viMocked ? mocked.arguments[0] : mocked, viMocked };
         }
         function isMockedClientFactory(callee) {
           if (callee?.type !== "MemberExpression") return false;
           const { target, viMocked } = mockedTarget(callee.object);
-          return viMocked && clientFactories.has(exportedName(target));
+          const injected =
+            target?.type === "MemberExpression" && /^mock[A-Z]/.test(calledMember(callee));
+          return (viMocked || injected) && clientFactories.has(exportedName(target));
+        }
+        function isFakeDepsClient(property) {
+          const call = property.parent?.parent;
+          return (
+            !property.computed &&
+            property.key.name === "client" &&
+            call?.type === "CallExpression" &&
+            call.arguments[0] === property.parent &&
+            exportedName(call.callee) === "fakeCliDeps"
+          );
         }
         function isClientMethod(node) {
           const { target } = mockedTarget(node);
@@ -601,6 +645,9 @@ export default {
           },
           Property(node) {
             if (isMethodMocks(node.parent)) checkResponse(node.value);
+            else if (isFakeDepsClient(node) && isUncheckedCast(node.value)) {
+              context.report({ node: node.value, messageId: "cast" });
+            }
           },
           ArrowFunctionExpression: checkImplementation,
           FunctionExpression: checkImplementation,
@@ -615,52 +662,143 @@ export default {
         type: "problem",
         docs: {
           description:
-            "Require logger mock factories in tests to take importOriginal, so the mock keeps the logger module's other exports.",
+            "Require logger mock factories in tests to take importOriginal, so the mock keeps the logger module's other exports, and to take a mocked logger from mockCliLogger, so it keeps the logger's other members.",
         },
         messages: {
           factory:
             "Take importOriginal in the logger mock factory and spread its result; a factory without it drops the logger module's other exports, which modules this test imports indirectly may read.",
+          handBuilt:
+            "Build the mocked logger with mockCliLogger from @tailor-platform/shared/test-helpers/cli-logger in vi.hoisted; a hand-built logger lacks every member it does not list, such as jsonMode and verbose, which the code under test may read.",
         },
         schema: [],
       },
       create(context) {
-        const loggerModule = "src/cli/shared/logger";
-        function specifier(node) {
-          const literal = node?.type === "ImportExpression" ? node.source : node;
-          return literal?.type === "Literal" && typeof literal.value === "string"
-            ? literal.value
-            : undefined;
+        const loggerModule = "src/cli/ui/logger";
+        const pluginLoggerModule = "@tailor-platform/sdk/cli";
+        const helper = "mockCliLogger";
+        const functionTypes = new Set([
+          "ArrowFunctionExpression",
+          "FunctionExpression",
+          "FunctionDeclaration",
+        ]);
+        function unwrap(node) {
+          let current = node;
+          while (
+            current?.type === "TSAsExpression" ||
+            current?.type === "TSSatisfiesExpression" ||
+            current?.type === "TSNonNullExpression" ||
+            current?.type === "TSTypeAssertion" ||
+            current?.type === "ParenthesizedExpression" ||
+            current?.type === "AwaitExpression"
+          ) {
+            current = current.type === "AwaitExpression" ? current.argument : current.expression;
+          }
+          return current;
         }
-        function isLoggerModule(spec) {
-          let resolved;
-          if (spec.startsWith("#/")) resolved = `src/${spec.slice(2)}`;
-          else if (spec.startsWith("."))
-            resolved = path.resolve(path.dirname(context.filename), spec);
-          else return false;
-          const normalized = resolved.replaceAll("\\", "/").replace(/\.[cm]?[jt]s$/, "");
-          return normalized === loggerModule || normalized.endsWith(`/${loggerModule}`);
+        function isHelperCall(node) {
+          return (
+            node?.type === "CallExpression" &&
+            node.callee.type === "Identifier" &&
+            node.callee.name === helper
+          );
+        }
+        function containsHelperCall(node) {
+          if (node === null || typeof node !== "object") return false;
+          if (Array.isArray(node)) return node.some(containsHelperCall);
+          if (isHelperCall(node)) return true;
+          return Object.entries(node).some(
+            ([key, child]) => key !== "parent" && containsHelperCall(child),
+          );
+        }
+        function ownReturns(node, found) {
+          if (node === null || typeof node !== "object") return found;
+          if (Array.isArray(node)) {
+            for (const child of node) ownReturns(child, found);
+            return found;
+          }
+          if (functionTypes.has(node.type)) return found;
+          if (node.type === "ReturnStatement") found.push(node.argument);
+          for (const [key, child] of Object.entries(node)) {
+            if (key !== "parent") ownReturns(child, found);
+          }
+          return found;
+        }
+        function loggerProperties(factory) {
+          const returned =
+            factory.body.type === "BlockStatement"
+              ? ownReturns(factory.body.body, [])
+              : [factory.body];
+          return returned
+            .map(unwrap)
+            .filter((node) => node?.type === "ObjectExpression")
+            .flatMap((object) => object.properties)
+            .filter(
+              (property) => property.type === "Property" && memberKeyName(property) === "logger",
+            );
+        }
+        function isHelperLogger(value) {
+          const node = unwrap(value);
+          if (isHelperCall(node)) return true;
+          if (node?.type !== "Identifier") return false;
+          const declarator = resolveVariable(context, node, node.name)?.defs[0]?.node;
+          if (declarator?.type !== "VariableDeclarator") return false;
+          const init = unwrap(declarator.init);
+          return isViCall(init, ["hoisted"]) && containsHelperCall(init.arguments[0]);
         }
         return {
           CallExpression(node) {
-            const { callee } = node;
+            if (!isViCall(node, ["mock", "doMock"])) return;
+            const [target, factory] = node.arguments;
+            const spec = specifier(target);
+            if (spec === undefined) return;
+            const sdkLogger = importsModule(context, spec, loggerModule);
+            if (!sdkLogger && spec !== pluginLoggerModule) return;
             if (
-              callee.type !== "MemberExpression" ||
-              callee.computed ||
-              callee.object.type !== "Identifier" ||
-              callee.object.name !== "vi" ||
-              (callee.property.name !== "mock" && callee.property.name !== "doMock")
+              factory?.type !== "ArrowFunctionExpression" &&
+              factory?.type !== "FunctionExpression"
             ) {
               return;
             }
-            const [target, factory] = node.arguments;
-            const spec = specifier(target);
-            if (spec === undefined || !isLoggerModule(spec)) return;
-            if (
-              (factory?.type === "ArrowFunctionExpression" ||
-                factory?.type === "FunctionExpression") &&
-              factory.params.length === 0
-            ) {
+            if (sdkLogger && factory.params.length === 0) {
               context.report({ node: factory, messageId: "factory" });
+            }
+            for (const property of loggerProperties(factory)) {
+              if (!isHelperLogger(property.value)) {
+                context.report({ node: property, messageId: "handBuilt" });
+              }
+            }
+          },
+        };
+      },
+    },
+
+    "no-platform-module-mock": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Reject module mocks of the CLI's Platform access modules in tests, which pass a fake client through CLI deps and seed the login instead.",
+        },
+        messages: {
+          mock: "Pass a fake client with fakeCliDeps and seed the login with platformLoginForTest instead of mocking a Platform access module, as docs/testing.md describes.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const platformModules = [
+          "src/cli/platform/client",
+          "src/cli/platform/context",
+          "src/cli/platform/operator-context",
+          "src/cli/platform/deps",
+          "src/cli/args/readonly-guard",
+        ];
+        return {
+          CallExpression(node) {
+            if (!isViCall(node, ["mock", "doMock"])) return;
+            const spec = specifier(node.arguments[0]);
+            if (spec === undefined) return;
+            if (platformModules.some((module) => importsModule(context, spec, module))) {
+              context.report({ node: node.arguments[0], messageId: "mock" });
             }
           },
         };
@@ -676,7 +814,7 @@ export default {
         },
         messages: {
           handBuilt:
-            "Append the run's env files, workspace, and profile with recoveryContextArgs() from #/cli/shared/args, so a suggested command keeps all of them.",
+            "Append the run's env files, workspace, and profile with recoveryContextArgs() from #/cli/args/args, so a suggested command keeps all of them.",
         },
         schema: [],
       },
@@ -739,6 +877,147 @@ export default {
           CallExpression(node) {
             if (mkdtempNames.has(calleeName(node.callee))) {
               context.report({ node, messageId: "mkdtemp" });
+            }
+          },
+        };
+      },
+    },
+
+    "no-direct-tailor-env": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban reading, writing, deleting, or destructuring a TAILOR_* variable on process.env outside the CLI environment variable registry. An env object reached under another name, and `in` or `Object.hasOwn` checks, are left to review.",
+        },
+        messages: {
+          direct:
+            "Read CLI environment variables through the accessors in #/cli/args/env-vars (readStringEnv, readBooleanEnv, ...), and register a new variable in cliEnvVars there.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const isTailorName = (name) => typeof name === "string" && name.startsWith("TAILOR_");
+        const wrappers = new Set([
+          "ChainExpression",
+          "TSAsExpression",
+          "TSNonNullExpression",
+          "TSSatisfiesExpression",
+        ]);
+        function unwrap(node) {
+          let target = node;
+          while (wrappers.has(target.type)) target = target.expression;
+          return target;
+        }
+        function keyName(key, computed) {
+          if (!computed && key.type === "Identifier") return key.name;
+          if (key.type === "Literal") return key.value;
+          if (key.type === "TemplateLiteral" && key.expressions.length === 0) {
+            return key.quasis[0].value.cooked;
+          }
+        }
+        function isProcess(node) {
+          const target = unwrap(node);
+          if (target.type === "Identifier") return target.name === "process";
+          if (target.type !== "MemberExpression") return false;
+          return (
+            unwrap(target.object).name === "globalThis" &&
+            keyName(target.property, target.computed) === "process"
+          );
+        }
+        function isProcessEnv(node) {
+          const target = unwrap(node);
+          return (
+            target.type === "MemberExpression" &&
+            keyName(target.property, target.computed) === "env" &&
+            isProcess(target.object)
+          );
+        }
+        function sourceKind(node) {
+          if (!node) return undefined;
+          if (isProcessEnv(node)) return "env";
+          if (isProcess(node)) return "process";
+        }
+        function checkPattern(pattern, kind) {
+          const target = pattern.type === "AssignmentPattern" ? pattern.left : pattern;
+          if (target.type !== "ObjectPattern") return;
+          for (const property of target.properties) {
+            if (property.type !== "Property") continue;
+            const name = keyName(property.key, property.computed);
+            if (kind === "env" && isTailorName(name)) {
+              context.report({ node: property, messageId: "direct" });
+            } else if (kind === "process" && name === "env") {
+              checkPattern(property.value, "env");
+            }
+          }
+        }
+        function checkDestructuring(pattern, source) {
+          checkPattern(pattern, sourceKind(source));
+        }
+        return {
+          MemberExpression(node) {
+            if (isProcessEnv(node.object) && isTailorName(keyName(node.property, node.computed))) {
+              context.report({ node, messageId: "direct" });
+            }
+          },
+          VariableDeclarator(node) {
+            checkDestructuring(node.id, node.init);
+          },
+          AssignmentExpression(node) {
+            checkDestructuring(node.left, node.right);
+          },
+          AssignmentPattern(node) {
+            checkDestructuring(node.left, node.right);
+          },
+        };
+      },
+    },
+
+    "no-computed-abort-timeout": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ban AbortSignal.timeout with a delay that is not a constant in CLI modules, so a read bounded by a deadline goes through readWithinDeadline(). connect's timeoutMs call option, an AbortController aborted by setTimeout, and AbortSignal reached under another name are left to review.",
+        },
+        messages: {
+          computed:
+            "Bound a read by a deadline with readWithinDeadline() from #/cli/platform/read-within-deadline, which tells the deadline's abort apart from the read's own failures. Call AbortSignal.timeout directly only with a numeric literal or a const holding one.",
+        },
+        schema: [],
+      },
+      create(context) {
+        function unwrap(node) {
+          let target = node;
+          while (target?.type === "TSAsExpression") target = target.expression;
+          return target;
+        }
+        function propertyName(member) {
+          return member.computed ? member.property.value : member.property.name;
+        }
+        function isAbortSignal(node) {
+          const target = unwrap(node);
+          if (target.type === "Identifier") return target.name === "AbortSignal";
+          if (target.type !== "MemberExpression") return false;
+          return (
+            unwrap(target.object).name === "globalThis" && propertyName(target) === "AbortSignal"
+          );
+        }
+        function isLiteral(node) {
+          return node?.type === "Literal";
+        }
+        function isConstant(node) {
+          if (isLiteral(node)) return true;
+          if (node?.type !== "Identifier") return false;
+          const definition = resolveVariable(context, node, node.name)?.defs[0];
+          return definition?.parent?.kind === "const" && isLiteral(definition.node.init);
+        }
+        return {
+          CallExpression(node) {
+            const callee = unwrap(node.callee);
+            if (callee.type !== "MemberExpression" || propertyName(callee) !== "timeout") return;
+            if (isAbortSignal(callee.object) && !isConstant(node.arguments[0])) {
+              context.report({ node, messageId: "computed" });
             }
           },
         };

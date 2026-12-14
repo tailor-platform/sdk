@@ -9,6 +9,7 @@ export interface SelectEntitiesOptions {
   entities: string[];
   /** Whether to exclude the IdP `_User` entity. */
   skipIdp: boolean;
+  skipIdpWasExplicit?: boolean | undefined;
 }
 
 export interface EntitySelection {
@@ -38,7 +39,7 @@ export function seedableEntities(tables: string[], hasIdpUser: boolean): string[
  * @returns The resolved selection and any warnings
  */
 export function selectEntities(options: SelectEntitiesOptions): EntitySelection {
-  const { namespaceTables, hasIdpUser, namespace, entities, skipIdp } = options;
+  const { namespaceTables, hasIdpUser, namespace, entities, skipIdp, skipIdpWasExplicit } = options;
   const tables = Object.values(namespaceTables).flat();
   const allEntities = seedableEntities(tables, hasIdpUser);
   const warnings: string[] = [];
@@ -47,7 +48,7 @@ export function selectEntities(options: SelectEntitiesOptions): EntitySelection 
     throw new Error("Options --namespace and entity names are mutually exclusive.");
   }
 
-  if (skipIdp && namespace) {
+  if (skipIdp && skipIdpWasExplicit && namespace) {
     warnings.push(
       "--skip-idp is redundant with --namespace (namespace filtering already excludes _User).",
     );

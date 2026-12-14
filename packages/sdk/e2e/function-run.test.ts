@@ -29,12 +29,12 @@ import {
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { describe, test, expect, aroundAll } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
-import { bundleForRun, type ResolvedMachineUser } from "../src/cli/commands/function/bundle";
-import { detectFunctionType } from "../src/cli/commands/function/detect";
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
-import { executeScript, type ScriptExecutionResult } from "../src/cli/shared/script-executor";
-import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
+import { bundleForRun, type ResolvedMachineUser } from "../src/cli/function/bundle";
+import { detectFunctionType } from "../src/cli/function/detect";
+import { executeScript, type ScriptExecutionResult } from "../src/cli/function/script-executor";
+import { initOperatorClient, type OperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken } from "../src/cli/platform/context";
+import { linkSdk } from "../src/cli/test-helpers/consumer-project";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   WORKSPACE_CREATION_ALLOWANCE_MS,

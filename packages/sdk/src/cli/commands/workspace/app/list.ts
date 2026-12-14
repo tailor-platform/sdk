@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { orderArg, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { parseOptions } from "#/cli/shared/parse-options";
+import { orderArg, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { appInfo, type AppInfo } from "./transform";
 
@@ -20,10 +20,10 @@ const listAppsOptionsSchema = z.object({
 
 export type ListAppsOptions = z.input<typeof listAppsOptionsSchema>;
 
-async function loadOptions(options: ListAppsOptions) {
+async function loadOptions(deps: CliDeps, options: ListAppsOptions) {
   const validated = parseOptions(listAppsOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -42,7 +42,11 @@ async function loadOptions(options: ListAppsOptions) {
  * @returns List of applications
  */
 export async function listApps(options: ListAppsOptions): Promise<AppInfo[]> {
-  const { client, workspaceId, order, limit } = await loadOptions(options);
+  return await listAppsWith(defaultCliDeps, options);
+}
+
+async function listAppsWith(deps: CliDeps, options: ListAppsOptions): Promise<AppInfo[]> {
+  const { client, workspaceId, order, limit } = await loadOptions(deps, options);
 
   const pageDirection = toPageDirection(order);
   const applications = await fetchPaged(
@@ -71,25 +75,16 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listApps({
+      listAppsWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         order: args.order,
         limit,
       }),
     );
-    const apps = listed.items;
-
-    const formattedApps = jsonOutput
-      ? apps
-      : apps.map(({ updatedAt: _, createdAt, ...rest }) => ({
-          ...rest,
-          createdAt: humanizeRelativeTime(createdAt),
-        }));
-
-    logger.out(formattedApps);
+    logger.out(listed.items, { display: { updatedAt: null } });
     await reportTruncation(listed, args.limit);
   },
 });

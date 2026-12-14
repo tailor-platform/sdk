@@ -17,6 +17,7 @@ import validWorkflowExports from "./rules/valid-workflow-exports.js";
 import validWorkflowJobDefinition from "./rules/valid-workflow-job-definition.js";
 import validWorkflowRetryPolicy from "./rules/valid-workflow-retry-policy.js";
 import type { ESLint, Linter, Rule } from "eslint";
+import type { OxlintConfig } from "oxlint";
 
 function defineRules<const Rules extends Record<string, Rule.RuleModule>>(
   rules: Rules,
@@ -72,14 +73,22 @@ const plugin: TailorSdkPlugin = {
   configs,
 };
 
+const recommendedRules = Object.fromEntries(
+  Object.keys(rules).map((name) => [`tailor-sdk/${name}`, "warn"]),
+) as Record<`tailor-sdk/${TailorSdkRuleName}`, "warn">;
+
 configs.recommended = {
   name: "tailor-sdk/recommended",
   plugins: {
     "tailor-sdk": plugin,
   },
-  rules: Object.fromEntries(
-    Object.keys(rules).map((name) => [`tailor-sdk/${name}`, "warn"]),
-  ) as RecommendedRules,
+  rules: recommendedRules,
 };
+
+export const recommended = {
+  plugins: [],
+  jsPlugins: [{ name: "tailor-sdk", specifier: plugin.meta.name }],
+  rules: recommendedRules,
+} satisfies OxlintConfig;
 
 export default plugin;

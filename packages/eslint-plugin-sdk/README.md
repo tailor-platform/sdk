@@ -13,7 +13,19 @@ pnpm add --save-dev @tailor-platform/eslint-plugin-sdk oxlint
 
 ## Oxlint
 
-Add the plugin and its rules to `.oxlintrc.json`:
+With Node.js 22.18 or later, extend the recommended config in `oxlint.config.ts`:
+
+```ts
+import { recommended } from "@tailor-platform/eslint-plugin-sdk";
+import { defineConfig } from "oxlint";
+
+export default defineConfig({ extends: [recommended] });
+```
+
+The config registers the `tailor-sdk` plugin and enables its rules as warnings.
+You can override individual rules in your own config.
+
+If you use `.oxlintrc.json`, add the plugin and its rules to that file:
 
 ```json
 {
@@ -720,34 +732,26 @@ value for it, suppress the report with
 
 ### `no-unsupported-tailordb-sql` (warning)
 
-TailorDB accepts [a subset of SQL](https://docs.tailor.tech/guides/function/accessing-tailordb#syntax).
-A Kysely query outside it passes type checking and fails when it runs. The rule reports:
+TailorDB accepts [a subset of SQL](https://github.com/tailor-platform/sdk/blob/main/packages/sdk/docs/services/tailordb/sql.md#accepted-sql).
+A Kysely query outside it passes type checking and fails when it runs. The rule reports the constructs
+that [TailorDB SQL](https://github.com/tailor-platform/sdk/blob/main/packages/sdk/docs/services/tailordb/sql.md#rejected-sql)
+lists as rejected, with the Kysely calls that write each one and what to write instead. The page also
+ships in `@tailor-platform/sdk` as `docs/services/tailordb/sql.md`.
 
-- `SELECT DISTINCT`: `.distinct()` and `.distinctOn()`. `COUNT(DISTINCT ...)` is accepted.
-- `ON CONFLICT` on several columns: `oc.columns()` with more than one column
-- `WITH`: `.with()` and `.withRecursive()`
-- `UNION`: `.union()` and `.unionAll()`
-- Subqueries: a query built inside another query's call, or passed to one as a `const`
-- `NULLS FIRST` and `NULLS LAST`: `.nullsFirst()` and `.nullsLast()` in `.orderBy()`
-- Functions other than `count`, `sum`, `avg`, `min`, `max`, and `vector_similarity`: `fn("lower", ...)`
-  and `fn.coalesce(...)`
-- `vector_similarity` anywhere but `ORDER BY vector_similarity(column, value)`: in `.select()`, with
-  a column (a string or `ref()`) as its second argument, or spelled in upper case
-- `CASE`: `eb.case()`
-- `USING`: `.using()` on a `deleteFrom()` query, and `JOIN ... USING (...)` in raw SQL
-- A parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`:
-  `eb(eb.val(x), "is", null)`, `eb.parens(eb.val(x), "is", null)`, and `eb.between(eb.val(x), ...)`.
-  TailorDB cannot tell the parameter's type there.
-- In raw SQL only: a parenthesized `LIMIT` or `OFFSET`, and `AS` and a name followed by `(`, such as the
-  column alias list in `AS "u" (a)`
-
-It also looks for these in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
+It also looks for them in the text of `` sql`...` `` templates whose `sql` is imported from `kysely`
 or `@tailor-platform/sdk/kysely`, and reports the first one it finds. A value interpolated into the
-template counts as a parameter unless it is a `ref()`, `table()`, or `lit()` call, a `sql.id()`,
-`sql.raw()`, or `sql.join()` call, another `` sql`...` `` template, or a `const` holding one.
+template counts as a parameter unless it is one of these: a `ref()`, `table()`, or `lit()` call; a
+`sql.id()`, `sql.raw()`, or `sql.join()` call; an `eb.fn.count()`, `countAll()`, `sum()`, `avg()`,
+`min()`, `max()`, or `coalesce()` call, with or without `.distinct()`; an `eb.fn()` call with a
+string name; an `eb()` or `eb.parens()` call with `+`, `-`, `*`, or `/`; another tagged template; a
+`const` holding one of these; or a conditional between two `lit()` calls or between two of the
+others. Such an `eb.fn` call or `eb()` call is checked where it sits as a builder call, not as part of
+the template's text, so `` sql`${eb.fn.sum("qty")} / ${eb.fn.count("qty")}` `` in `.select()` and
+`` sql`sum(${eb("qty", "*", 2)}) > 1` `` in `.having()` are not reported.
 
 From `@tailor-platform/sdk` 2.54.0, the TailorDB mocks in `@tailor-platform/sdk/vitest` throw on the same
-constructs when a test runs the query, including a query built where this rule cannot follow it.
+constructs (on `FROM` in an `UPDATE` from 2.56.0) when a test runs the query, including a query built
+where this rule cannot follow it.
 
 Incorrect:
 
@@ -791,12 +795,40 @@ await db
   .execute();
 await db
   .selectFrom("Item")
+  .select((eb) => eb("stock", "+", 1).as("next"))
+  .execute();
+await db
+  .selectFrom("Item")
+  .select((eb) => ["note", eb.fn.countAll().as("count")])
+  .groupBy("note")
+  .orderBy((eb) => eb.fn.countAll(), "desc")
+  .execute();
+await db
+  .insertInto("Item")
+  .values(item)
+  .onConflict((oc) => oc.doNothing())
+  .execute();
+await db
+  .selectFrom("Item")
   .select((eb) => eb.case().when("stock", "=", 0).then("out").else("in").end().as("status"))
   .execute();
 await db
   .selectFrom("Item")
   .select("id")
   .where((eb) => eb.or([eb(eb.val(note), "is", null), eb("note", "=", eb.val(note))]))
+  .execute();
+await db
+  .selectFrom("Item")
+  .select("id")
+  .where((eb) => eb(eb.refTuple("title", "id"), ">", eb.tuple(title, id)))
+  .orderBy("title")
+  .orderBy("id")
+  .execute();
+await db
+  .updateTable("Item")
+  .from("Archive")
+  .set((eb) => ({ note: eb.ref("Archive.note") }))
+  .whereRef("Archive.id", "=", "Item.id")
   .execute();
 ```
 
@@ -833,14 +865,40 @@ await db
   .execute();
 await db
   .selectFrom("Item")
+  .select((eb) => eb("stock", "+", eb.lit(1)).as("next"))
+  .execute();
+await db
+  .selectFrom("Item")
+  .select((eb) => ["note", eb.fn.countAll().as("count")])
+  .groupBy("note")
+  .orderBy("count", "desc")
+  .execute();
+await db
+  .selectFrom("Item")
   .select("id")
   .$if(note !== null, (qb) => qb.where("note", "=", note))
   .execute();
+await db
+  .selectFrom("Item")
+  .select("id")
+  .where((eb) =>
+    eb.or([eb("title", ">", title), eb.and([eb("title", "=", title), eb("id", ">", id)])]),
+  )
+  .orderBy("title")
+  .orderBy("id")
+  .execute();
+const rows = await db
+  .selectFrom("Item")
+  .innerJoin("Archive", "Archive.id", "Item.id")
+  .select(["Item.id", "Item.title", "Archive.note"])
+  .execute();
+await db
+  .insertInto("Item")
+  .values(rows)
+  .onConflict((oc) => oc.column("id").doUpdateSet((eb) => ({ note: eb.ref("excluded.note") })))
+  .execute();
 ```
 
-To combine rows as `UNION` or `WITH` would, run each query on its own and merge the results in the
-function. Compute what a `CASE` would return in the function as well.
-
 Other syntax that TailorDB does not accept is not reported, and neither is `.distinct()`,
-`.union()`, or `.using()` called on a callback's parameter, such as inside `.$if()`. Turn the rule
-off in an override for files whose Kysely queries run against another database.
+`.union()`, `.using()`, or `.from()` called on a callback's parameter, such as inside `.$if()`. Turn
+the rule off in an override for files whose Kysely queries run against another database.

@@ -1,3 +1,4 @@
+// eslint-disable-next-line local/import-boundaries -- builds plugin-generated tables with db.table()
 import { db, type TailorAnyDBType } from "#/configure/services/tailordb/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import {
@@ -9,7 +10,7 @@ import { assertDefined } from "#/utils/assert";
 import type {
   TailorTypePermission,
   TailorTypeGqlPermission,
-} from "#/configure/services/tailordb/permission";
+} from "#/configure/services/tailordb/permission.types";
 import type {
   TailorAnyDBField,
   TypeHook,

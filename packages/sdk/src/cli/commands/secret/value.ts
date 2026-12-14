@@ -1,4 +1,4 @@
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 
 /** Largest secret value accepted from standard input, in KiB. */
 export const MAX_PIPED_SECRET_KIB = 128;
