@@ -12,7 +12,7 @@ A command has two parts:
 - The **CLI adapter** is the command's `run` handler. It parses flags into options, asks at the terminal, renders output for people or `--json`, and chooses the exit code.
 - The **core** is the function the adapter calls and `lib.ts` exports. It takes typed options, does the work, returns the result, and throws a `CLIError`.
 
-The adapter asks before it calls the core. Calling a core function that changes something is the approval. When the question depends on what the core computes, such as a deploy plan that deletes resources, the core takes a callback the adapter supplies to ask it; without the callback, the call is the approval. Until v3, `deploy()` and `migrateGenerate()` throw a `CLIError` that names the callback instead: a v2 call that relied on them asking would otherwise apply what they asked about.
+The adapter asks before it calls the core. Calling a core function that changes something is the approval. When the question depends on what the core computes, such as a deploy plan that deletes resources, the core takes a callback the adapter supplies to ask it; without the callback, the call is the approval. Until v3, `deploy()` and `migrateGenerate()` throw a `CLIError` that names the callback instead: a v2 call that relied on them asking would otherwise apply what they asked about. The core takes a callback rather than splitting into a plan call and an apply call because one run can ask more than once: `deploy()` asks again after it has applied the static websites that a config's `env` refers to and planned the rebuilt functions, and a split would have to stop in the middle of applying to return that second plan.
 
 ## Checklist
 
