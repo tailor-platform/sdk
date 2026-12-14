@@ -1,7 +1,4 @@
-import {
-  WorkflowExecution_Status,
-  WorkflowJobExecution_Status,
-} from "@tailor-platform/tailor-proto/workflow_resource_pb";
+import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { protoEnumLookup } from "#/cli/platform/proto-enum";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
@@ -17,7 +14,7 @@ export interface WorkflowExecutionStatusClassification {
 const WORKFLOW_EXECUTION_STATUS_CLASS = {
   [WorkflowExecution_Status.UNSPECIFIED]: "transient",
   [WorkflowExecution_Status.PENDING]: "transient",
-  [WorkflowExecution_Status.PENDING_RESUME]: "suspended",
+  [WorkflowExecution_Status.PENDING_RESUME]: "transient",
   [WorkflowExecution_Status.RUNNING]: "transient",
   [WorkflowExecution_Status.SUCCESS]: "success",
   [WorkflowExecution_Status.FAILED]: "failure",
@@ -30,34 +27,6 @@ const WORKFLOW_EXECUTION_STATUS_CLASS = {
 function classifyStatus(status: WorkflowExecution_Status): WorkflowExecutionStatusClass {
   // A status newer than the stubs is treated as transient, so waiting continues until the timeout.
   return protoEnumLookup(WORKFLOW_EXECUTION_STATUS_CLASS, status, "transient");
-}
-
-const WORKFLOW_JOB_EXECUTION_SUSPENDED = {
-  [WorkflowJobExecution_Status.UNSPECIFIED]: false,
-  [WorkflowJobExecution_Status.RUNNING]: false,
-  [WorkflowJobExecution_Status.SUSPEND]: true,
-  [WorkflowJobExecution_Status.SUCCESS]: false,
-  [WorkflowJobExecution_Status.FAILED]: false,
-  [WorkflowJobExecution_Status.WAITING]: true,
-  [WorkflowJobExecution_Status.CANCELED]: false,
-} satisfies Record<WorkflowJobExecution_Status, boolean>;
-
-/**
- * Check if workflow job execution status is suspended or waiting.
- * @param status - Workflow job execution status enum value
- * @returns True if status represents a wait point
- */
-function isWorkflowJobExecutionSuspendedStatus(status: WorkflowJobExecution_Status): boolean {
-  return protoEnumLookup(WORKFLOW_JOB_EXECUTION_SUSPENDED, status, false);
-}
-
-/**
- * Check if workflow execution status is suspended or waiting.
- * @param status - Workflow execution status enum value
- * @returns True if status represents a suspended execution
- */
-export function isWorkflowExecutionSuspendedStatus(status: WorkflowExecution_Status): boolean {
-  return classifyStatus(status) === "suspended";
 }
 
 /**
@@ -77,14 +46,7 @@ export function isWorkflowExecutionFailureStatus(status: WorkflowExecution_Statu
 export function classifyWorkflowExecutionStatus(
   execution: WorkflowExecution,
 ): WorkflowExecutionStatusClassification {
-  const statusClass = classifyStatus(execution.status);
-  if (statusClass !== "transient") {
-    return { statusClass, status: execution.status };
-  }
-  if (execution.jobExecutions.some((job) => isWorkflowJobExecutionSuspendedStatus(job.status))) {
-    return { statusClass: "suspended", status: execution.status };
-  }
-  return { statusClass: "transient", status: execution.status };
+  return { statusClass: classifyStatus(execution.status), status: execution.status };
 }
 
 /**

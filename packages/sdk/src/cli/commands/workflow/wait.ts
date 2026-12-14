@@ -101,7 +101,7 @@ export const waitCommand = defineAppCommand({
     },
     {
       cmd: "execution-id --until terminal",
-      desc: "Wait for success, failure, or suspension",
+      desc: "Wait for success, failure, or a wait point",
     },
   ],
   args: z.strictObject({

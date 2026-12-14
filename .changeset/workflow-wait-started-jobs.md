@@ -1,0 +1,5 @@
+---
+"@tailor-platform/sdk": patch
+---
+
+Fix workflow waits ending before the workflow finished. `tailor workflow start --wait`, `tailor workflow resume --wait`, `tailor workflow wait`, `tailor workflow executions <execution-id> --wait`, and, for workflow targets, `tailor executor trigger --wait` and `tailor executor jobs <executor> <job-id> --wait` reported completion with exit code 0 while a job waited for a job it started with `.start()`, or while the execution was about to continue (`PENDING_RESUME`), such as right after `workflow resume` or after a wait point was resolved. With the default `--until terminal`, they now wait until the workflow succeeds, fails, is canceled, or stops at a wait point (`WAITING`). With `--until suspended`, they wait for a wait point instead of stopping while a started job runs, and fail with `WORKFLOW_EXECUTION_NOT_SUSPENDED` when the workflow succeeds without reaching one. The waits that `startWorkflow()`, `resumeWorkflow()`, `getWorkflowExecution()`, `waitWorkflowExecution()`, and `watchExecutorJob()` from `@tailor-platform/sdk/cli` run behave the same way.
