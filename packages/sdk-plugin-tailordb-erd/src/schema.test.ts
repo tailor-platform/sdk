@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, test, expect, aroundEach, vi } from "vitest";
 import { buildTailorDbErdSchema, writeTailorDbErdSchemaToFile } from "./schema";
@@ -289,9 +289,8 @@ describe("writeTailorDbErdSchemaToFile", () => {
   let tempDir: string;
 
   aroundEach(async (runTest) => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tailordb-erd-schema-"));
+    tempDir = tempDirForTest("tailordb-erd-schema-");
     await runTest();
-    fs.rmSync(tempDir, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
 

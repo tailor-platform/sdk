@@ -1,8 +1,9 @@
 /**
  * Tests for the aggregate `@tailor-platform/sdk/runtime` entry point.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import ts from "typescript";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import * as aigatewayModule from "#/runtime/aigateway";
@@ -20,39 +21,36 @@ import type { IdpClientInstance } from "#/runtime/idp";
 const packageRoot = path.resolve(import.meta.dirname, "../..");
 
 function declarationEmitDiagnostics(source: string): string {
-  const tmpDir = mkdtempSync(path.join(packageRoot, ".tmp-runtime-declaration-"));
-  try {
-    const tsconfigPath = path.join(tmpDir, "tsconfig.json");
-    writeFileSync(path.join(tmpDir, "index.ts"), source, "utf8");
-    writeFileSync(
-      tsconfigPath,
-      JSON.stringify({
-        extends: "../tsconfig.json",
-        compilerOptions: {
-          declaration: true,
-          emitDeclarationOnly: true,
-          noEmit: false,
-          incremental: false,
-          outDir: "dist",
-        },
-        include: ["index.ts"],
-      }),
-      "utf8",
-    );
+  using tmp = tempDir(".tmp-runtime-declaration-", { parent: packageRoot });
+  const tmpDir = tmp.dir;
+  const tsconfigPath = path.join(tmpDir, "tsconfig.json");
+  writeFileSync(path.join(tmpDir, "index.ts"), source, "utf8");
+  writeFileSync(
+    tsconfigPath,
+    JSON.stringify({
+      extends: "../tsconfig.json",
+      compilerOptions: {
+        declaration: true,
+        emitDeclarationOnly: true,
+        noEmit: false,
+        incremental: false,
+        outDir: "dist",
+      },
+      include: ["index.ts"],
+    }),
+    "utf8",
+  );
 
-    const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
-    if (configFile.error) {
-      return ts.formatDiagnosticsWithColorAndContext([configFile.error], diagnosticHost(tmpDir));
-    }
-
-    const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
-    const program = ts.createProgram(config.fileNames, config.options);
-    const emit = program.emit();
-    const diagnostics = [...ts.getPreEmitDiagnostics(program), ...emit.diagnostics];
-    return ts.formatDiagnosticsWithColorAndContext(diagnostics, diagnosticHost(tmpDir));
-  } finally {
-    rmSync(tmpDir, { force: true, recursive: true });
+  const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+  if (configFile.error) {
+    return ts.formatDiagnosticsWithColorAndContext([configFile.error], diagnosticHost(tmpDir));
   }
+
+  const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, tmpDir);
+  const program = ts.createProgram(config.fileNames, config.options);
+  const emit = program.emit();
+  const diagnostics = [...ts.getPreEmitDiagnostics(program), ...emit.diagnostics];
+  return ts.formatDiagnosticsWithColorAndContext(diagnostics, diagnosticHost(tmpDir));
 }
 
 function diagnosticHost(cwd: string): ts.FormatDiagnosticsHost {

@@ -1,16 +1,16 @@
 import { isEqual } from "es-toolkit/predicate";
 import { vi } from "vitest";
-import { assertTailordbAccepts } from "../tailordb-sql";
-import { tailordbRoot, withDispose } from "./shared";
+import { assertTailordbAccepts, type TailordbSqlCheckOptions } from "../tailordb-sql";
+import { type MockTailordbClient, tailordbRoot, withDispose } from "./shared";
 
 type QueryResolver = (query: string, params: unknown[]) => unknown[] | undefined;
 
 /**
- * Controls how unmatched TailorDB queries are handled.
+ * Controls how unmatched TailorDB queries are handled, and which SQL TailorDB rejects to let through.
  *
  * **Beta:** This API may change in future releases.
  */
-export interface MockTailordbOptions {
+export interface MockTailordbOptions extends TailordbSqlCheckOptions {
   /** Return an empty result or throw when no configured query behavior matches. */
   onUnhandled?: "fallback" | "error";
 }
@@ -109,7 +109,7 @@ class MockQueryResult {
  * `vi.fn()` sees it. Restored on dispose.
  *
  * **Beta:** This API may change in future releases.
- * @param options - Query fallback behavior
+ * @param options - Query fallback behavior and SQL to let through
  * @returns Disposable TailorDB mock control object
  * @example
  * ```typescript
@@ -174,7 +174,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
 
   const queryObject = vi.fn(defaultQuery);
   const checkedQueryObject = async (...args: Parameters<typeof defaultQuery>) => {
-    assertTailordbAccepts("mockTailordb", args[0]);
+    assertTailordbAccepts("mockTailordb", args[0], options);
     return queryObject(...args);
   };
   const defaultConnect = async (): Promise<void> => {};
@@ -193,11 +193,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
    * @param config - Client configuration
    * @param config.namespace - TailorDB namespace to connect to
    */
-  const defaultClient = function (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    this: any,
-    config?: { namespace?: string },
-  ) {
+  const defaultClient = function (this: MockTailordbClient, config?: { namespace?: string }) {
     const record: CreatedClient = { namespace: config?.namespace, ended: false };
     createdClients.push(record);
     this.connect = connect;
@@ -300,9 +296,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
     get executedQueries(): ExecutedQuery[] {
       return queryObject.mock.calls.map(([query, params]) => ({
         query: query,
-        // vitest records an omitted argument as undefined
-        // oxlint-disable-next-line typescript/no-unnecessary-condition
-        params: (params as unknown[]) ?? [],
+        params: params ?? [],
       }));
     },
 

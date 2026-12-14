@@ -1,6 +1,6 @@
-import { logger } from "#/cli/shared/logger";
-import { readPackageJson } from "#/cli/shared/package-json";
-import { userAgentFromVersion } from "#/cli/shared/user-agent";
+import { userAgentFromVersion } from "#/cli/platform/user-agent";
+import { readPackageJson } from "#/cli/process/package-json";
+import { logger } from "#/cli/ui/logger";
 import { parseCrashReportConfig } from "./config";
 import { buildCrashReport, type ErrorType } from "./report";
 import { sendCrashReport } from "./sender";

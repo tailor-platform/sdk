@@ -306,8 +306,8 @@ describe("buildTypeScripts", () => {
     const expr = typeValidate?.create?.expr ?? "";
     expect(expr).toContain("});");
 
-    const _newRecord = { items: [{ qty: 1 }] }; // eslint-disable-line
-    const fn = () => {}; // eslint-disable-line
+    const _newRecord = { items: [{ qty: 1 }] };
+    const fn = () => {};
     expect(() =>
       new Function("_newRecord", "_oldRecord", "fn", `return ${expr}`)(_newRecord, null, fn),
     ).not.toThrow();
@@ -346,7 +346,6 @@ describe("buildTypeScripts", () => {
 
     const expr = buildTypeScripts(fields).typeValidate?.create?.expr ?? "";
 
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const run = (record: unknown) => new Function("_newRecord", `return ${expr}`)(record);
     expect(run({ address: null })).toEqual({});
     expect(run({ address: { city: "" } })).toEqual({ "address.city": "required" });
@@ -415,8 +414,8 @@ describe("buildTypeScripts", () => {
     const expr = typeHook?.create?.expr ?? "";
 
     // Evaluate the generated expression with a mock _input
-    const _input = { name: "  hello  " }; // eslint-disable-line
-    const _oldRecord = null; // eslint-disable-line
+    const _input = { name: "  hello  " };
+    const _oldRecord = null;
     const result = new Function("_input", "_oldRecord", `return ${expr}`)(_input, _oldRecord);
     // Field-level hook trims name
     expect(result.name).toBe("hello");
@@ -446,9 +445,8 @@ describe("buildTypeScripts", () => {
 
     // UPDATE: input has no name, oldRecord has name
     const updateExpr = typeHook?.update?.expr ?? "";
-    const _input = { items: [{ productName: "Item", qty: 3, unitPrice: 5.0 }] }; // eslint-disable-line
+    const _input = { items: [{ productName: "Item", qty: 3, unitPrice: 5.0 }] };
     const _oldRecord = {
-      // eslint-disable-line
       id: "abc",
       name: "Stable",
       label: "Stable Bundle",
@@ -627,7 +625,6 @@ describe("fields a record has no value for", () => {
     oldRecord: unknown = null,
   ): Record<string, string> => {
     const expr = buildTableScripts(type).typeValidate?.create?.expr ?? "";
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
     return new Function("_newRecord", "_oldRecord", "user", `return ${expr}`)(
       newRecord,
       oldRecord,
@@ -742,7 +739,6 @@ describe("fields a record has no value for", () => {
       .hooks({ update: ({ oldRecord }) => ({ title: oldRecord.note === null ? "none" : "some" }) });
 
     const { typeHook } = buildTableScripts(type);
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const updated = new Function(
       "_input",
       "_oldRecord",

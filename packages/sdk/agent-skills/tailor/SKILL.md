@@ -37,16 +37,18 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `ai.md`: Make choice, boolean, and ordered score decisions from application state through AI Gateway with the System One client from @tailor-platform/sdk/ai.
 - `cli-reference.md`: Reference for the tailor CLI, including usage, global options, JSON output, workspace selection, and an index of every command.
 - `cli/application.md`: Create, generate, deploy, inspect, and remove the application defined in tailor.config.ts, and call Tailor Platform APIs directly with tailor api.
-- `cli/auth.md`: Manage Auth service resources from the tailor CLI: authorize and revoke auth connections, get machine user tokens, and inspect OAuth2 clients.
+- `cli/auth.md`: Manage Auth service resources from the tailor CLI: authorize and revoke auth connections, get machine user tokens and rotate their secrets, inspect OAuth2 clients, and rotate IdP client secrets.
 - `cli/completion.md`: Generate shell completion scripts for the tailor CLI in bash, zsh, and fish.
 - `cli/crashreport.md`: List local crash report files and submit crash reports to help improve the Tailor Platform SDK.
 - `cli/data.md`: Clone application data from one workspace to another and inspect asynchronous data operations with the tailor CLI.
+- `cli/error-codes.md`: Look up what each error code that the tailor CLI reports in `error.code` means.
 - `cli/executor.md`: List and inspect executors, view executor jobs, and trigger executors manually with the tailor CLI.
 - `cli/function.md`: Inspect function registries, view function execution logs, and run one-off functions on the Tailor Platform without deploying.
 - `cli/notification.md`: List, read and dismiss the platform notifications sent to you from the tailor CLI.
 - `cli/organization.md`: View and update organizations, and manage and display organization folder hierarchies with the tailor CLI.
 - `cli/plugin.md`: Discover and list tailor CLI plugins, the external tailor-<name> executables found on your PATH or in node_modules/.bin.
 - `cli/query.md`: Run ad-hoc SQL or GraphQL queries from the tailor CLI, or explore data interactively in the query REPL.
+- `cli/sandbox.md`: List, inspect and destroy sandboxes from the tailor CLI.
 - `cli/secret.md`: Create and manage Secret Manager vaults and secrets from the tailor CLI.
 - `cli/skills.md`: Install, sync, list, and remove Tailor SDK agent skills for AI coding assistants, and point AGENTS.md and CLAUDE.md at the SDK docs.
 - `cli/staticwebsite.md`: Deploy static website files and manage static websites with the tailor CLI.
@@ -79,6 +81,7 @@ Read the pages whose descriptions match the task before writing code. Paths are 
 - `services/tailordb/migration-testing.md`: Test TailorDB schema migrations before deploying them, on a disposable workspace with seed or cloned data, or locally with unit tests and PGlite.
 - `services/tailordb/migration.md`: Generate TailorDB schema migrations, write their data migration scripts, settle migrations left in progress, and look up which schema changes are supported.
 - `services/tailordb/replication.md`: Replicate TailorDB tables into a BigQuery dataset you own with a namespace's replications config, .replication() on tables, pluginTables for tables that plugins generate, and defineTailorDBReplicationDestination().
+- `services/tailordb/sql.md`: Look up which SQL TailorDB accepts from functions and migration scripts, what to write instead of the SQL it rejects, and how transactions lock rows and pick an isolation level.
 - `services/workflow.md`: Orchestrate multi-step jobs with durable workflows, including job dependencies, wait points, retry and concurrency policies, and starting workflows from resolvers.
 - `testing.md`: Test SDK applications with Vitest: unit-test resolvers, workflow jobs, and executors with platform API mocks, and run end-to-end tests against a deployed workspace.
 - `workspace.md`: Declare the services of a whole workspace and the applications that expose them in one tailor.config.ts with defineWorkspace(), or a single application with defineApp(), and deploy, query, and move projects to it.

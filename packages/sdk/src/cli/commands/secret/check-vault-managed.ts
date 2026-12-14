@@ -6,9 +6,9 @@ import {
   sdkNameLabelKey,
   sdkVersionLabelKey,
   writeMetadataLabels,
-} from "#/cli/commands/deploy/label";
-import { logger } from "#/cli/shared/logger";
-import type { OperatorClient } from "#/cli/shared/client";
+} from "#/cli/deploy/label";
+import { logger } from "#/cli/ui/logger";
+import type { OperatorClient } from "#/cli/platform/client";
 
 type CheckVaultManagedParams = {
   client: OperatorClient;

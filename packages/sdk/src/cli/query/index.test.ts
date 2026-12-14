@@ -1,78 +1,50 @@
+import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { createPrompt } from "@toiroakr/read-multiline";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { omitUndefined } from "#/utils/omit-undefined";
-import { withErrorDiagnostics } from "../shared/error-diagnostics";
-import { CLIError } from "../shared/errors";
-import { logger } from "../shared/logger";
-import { captureStderr } from "../shared/test-helpers/capture-output";
-import { jsonMode } from "../shared/test-helpers/json-mode";
-import { mockOperatorClient } from "../shared/test-helpers/operator-client";
-import { runCliCommand } from "../shared/test-helpers/run-cli-command";
-import { stripAnsi } from "../shared/test-helpers/strip-ansi";
+import { queryCommand } from "#/cli/commands/query";
+import { withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tempPlatformConfigDirForTest } from "#/cli/test-helpers/platform-config-dir";
 import {
-  getReplHistoryPath,
-  query,
-  queryCommand,
-  type QueryEngine,
-  resolveQueryCommandInput,
-  resolveReplCommand,
-} from "./index";
-
-const xdgTempDir = vi.hoisted(() => `/tmp/tailor-xdg-${Date.now()}-${Math.random()}`);
-
-vi.mock("xdg-basedir", () => ({
-  xdgConfig: xdgTempDir,
-}));
-
-vi.mock("node:fs/promises", () => ({
-  readFile: vi.fn(),
-  mkdtemp: vi.fn(),
-  writeFile: vi.fn(),
-  rm: vi.fn(),
-}));
+  machineUserTokenRoute,
+  platformHttpForTest,
+  type PlatformHttpRequest,
+} from "#/cli/test-helpers/platform-http";
+import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { runCliCommand } from "#/cli/test-helpers/run-cli-command";
+import { ttyStreams } from "#/cli/test-helpers/tty-streams";
+import { logger } from "#/cli/ui/logger";
+import { omitUndefined } from "#/utils/omit-undefined";
+import { getReplHistoryPath, type QueryEngine, queryWith, resolveReplCommand } from "./index";
 
 vi.mock("@toiroakr/read-multiline", async (importOriginal) => ({
   ...(await importOriginal()),
   createPrompt: vi.fn(),
 }));
 
-vi.mock("../shared/editor", () => ({
-  getConfiguredEditorCommand: vi.fn(),
-  getEditorCommand: vi.fn(),
-  openInEditor: vi.fn(),
-}));
-
 const mockClient = mockOperatorClient({ getApplication: {}, getAuthMachineUser: {} });
 
-vi.mock("../shared/context", () => ({
-  loadAccessToken: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-  loadMachineUserName: vi.fn(),
-}));
-
-vi.mock("../shared/client", () => ({
-  initOperatorClient: vi.fn(),
-  fetchMachineUserToken: vi.fn(),
-}));
-
-vi.mock("../shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("../bundler/query/query-bundler", () => ({
+vi.mock("./query-bundler", () => ({
   bundleQueryScript: vi.fn(),
 }));
 
-vi.mock("../shared/script-executor", () => ({
+vi.mock("#/cli/function/script-executor", () => ({
   executeScript: vi.fn(),
 }));
 
-vi.mock("../shared/config", () => ({
+vi.mock("#/cli/config/config", () => ({
   extractAllNamespaces: vi.fn(),
 }));
 
-vi.mock("../shared/tailordb-namespace", () => ({
+vi.mock("#/cli/tailordb/tailordb-namespace", () => ({
   resolveUniqueTableNamespaces: vi.fn(),
 }));
 
@@ -85,42 +57,34 @@ vi.mock("./type-field-order", () => ({
   loadTypeFieldOrder: vi.fn(),
 }));
 
+function usesProfileDefaultMachineUser(machineUser: string) {
+  platformLoginForTest({ profiles: { dev: { workspaceId: testWorkspaceId, machineUser } } });
+  vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
+}
+
 function sqlRowKeys(result: unknown): string[] {
   return Object.keys((result as { rows: Record<string, unknown>[] }).rows[0]!);
 }
 
 describe("query", () => {
-  aroundEach(async (runTest) => {
-    Object.defineProperty(process.stdin, "isTTY", {
-      configurable: true,
-      value: true,
-    });
-    Object.defineProperty(process.stdout, "isTTY", {
-      configurable: true,
-      value: true,
-    });
+  let deps: FakeCliDeps;
+  let httpRequests: PlatformHttpRequest[];
 
-    const { readFile } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("../shared/editor");
-    const { loadAccessToken, loadWorkspaceId, loadMachineUserName } =
-      await import("../shared/context");
-    const { initOperatorClient, fetchMachineUserToken } = await import("../shared/client");
-    const { loadConfigFile } = await import("../shared/config-loader");
-    const { extractAllNamespaces } = await import("../shared/config");
-    const { bundleQueryScript } = await import("../bundler/query/query-bundler");
-    const { executeScript } = await import("../shared/script-executor");
-    const { resolveUniqueTableNamespaces } = await import("../shared/tailordb-namespace");
+  aroundEach(async (runTest) => {
+    platformLoginForTest({ workspaceId: testWorkspaceId });
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", "bot");
+    httpRequests = platformHttpForTest(machineUserTokenRoute("mu-token"));
+    using _tty = ttyStreams({ stdin: true, stdout: true });
+    const { loadConfigFile } = await import("#/cli/config/config-loader");
+    const { extractAllNamespaces } = await import("#/cli/config/config");
+    const { bundleQueryScript } = await import("./query-bundler");
+    const { executeScript } = await import("#/cli/function/script-executor");
+    const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
     const { extractTableNamesFromSql, extractColumnTemplate } =
       await import("./sql-type-extractor");
     const { loadTypeFieldOrder } = await import("./type-field-order");
 
-    vi.mocked(readFile).mockResolvedValue('select * from "User";');
-    vi.mocked(getEditorCommand).mockReturnValue("vim");
-    vi.mocked(openInEditor).mockResolvedValue(true);
-    vi.mocked(loadAccessToken).mockResolvedValue("access-token");
-    vi.mocked(loadWorkspaceId).mockResolvedValue("workspace-1");
-    vi.mocked(loadMachineUserName).mockImplementation(async (opts) => opts?.machineUser ?? "bot");
-    vi.mocked(initOperatorClient).mockResolvedValue(mockClient);
+    deps = fakeCliDeps({ client: mockClient });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {
@@ -136,9 +100,6 @@ describe("query", () => {
       logs: "",
       result: '{"rows":[{"id":"1"}],"rowCount":1}',
     });
-    vi.mocked(fetchMachineUserToken).mockResolvedValue({
-      access_token: "mu-token",
-    } as never);
     vi.mocked(resolveUniqueTableNamespaces).mockResolvedValue(new Map([["User", "tailordb"]]));
     vi.mocked(extractTableNamesFromSql).mockReturnValue(["User"]);
     vi.mocked(extractColumnTemplate).mockReturnValue(null);
@@ -162,12 +123,12 @@ describe("query", () => {
   });
 
   test("executes SQL query with bundled script and inferred namespace", async () => {
-    const { executeScript } = await import("../shared/script-executor");
-    const { bundleQueryScript } = await import("../bundler/query/query-bundler");
-    const { resolveUniqueTableNamespaces } = await import("../shared/tailordb-namespace");
+    const { executeScript } = await import("#/cli/function/script-executor");
+    const { bundleQueryScript } = await import("./query-bundler");
+    const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -178,7 +139,7 @@ describe("query", () => {
     expect(resolveUniqueTableNamespaces).not.toHaveBeenCalled();
     expect(executeScript).toHaveBeenCalledWith(
       expect.objectContaining({
-        workspaceId: "workspace-1",
+        workspaceId: testWorkspaceId,
         name: "query-sql-tailordb.js",
         code: "export async function main() {}\n",
       }),
@@ -196,15 +157,15 @@ describe("query", () => {
   });
 
   test("resolves namespace from SQL type names when multiple namespaces exist", async () => {
-    const { extractAllNamespaces } = await import("../shared/config");
-    const { resolveUniqueTableNamespaces } = await import("../shared/tailordb-namespace");
-    const { executeScript } = await import("../shared/script-executor");
+    const { extractAllNamespaces } = await import("#/cli/config/config");
+    const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
+    const { executeScript } = await import("#/cli/function/script-executor");
 
     vi.mocked(extractAllNamespaces).mockReturnValue(["crm", "sales"]);
     vi.mocked(resolveUniqueTableNamespaces).mockResolvedValue(new Map([["User", "sales"]]));
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -212,7 +173,7 @@ describe("query", () => {
     });
 
     expect(resolveUniqueTableNamespaces).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
+      workspaceId: testWorkspaceId,
       namespaces: ["crm", "sales"],
       tableNames: ["User"],
       client: mockClient,
@@ -226,8 +187,8 @@ describe("query", () => {
 
   test("rejects blank SQL query string with parse error", async () => {
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -244,8 +205,8 @@ describe("query", () => {
 
   test("passes a local SQL parse error through although it quotes a mapped server message", async () => {
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -258,15 +219,15 @@ describe("query", () => {
   });
 
   test("throws helpful error when SQL namespace cannot be inferred", async () => {
-    const { extractAllNamespaces } = await import("../shared/config");
+    const { extractAllNamespaces } = await import("#/cli/config/config");
     const { extractTableNamesFromSql } = await import("./sql-type-extractor");
 
     vi.mocked(extractAllNamespaces).mockReturnValue(["crm", "sales"]);
     vi.mocked(extractTableNamesFromSql).mockReturnValue([]);
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -282,12 +243,12 @@ describe("query", () => {
   });
 
   test("rejects a SQL query when the config defines no namespace", async () => {
-    const { extractAllNamespaces } = await import("../shared/config");
+    const { extractAllNamespaces } = await import("#/cli/config/config");
     vi.mocked(extractAllNamespaces).mockReturnValue([]);
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -300,16 +261,16 @@ describe("query", () => {
   });
 
   test("rejects a SQL query whose tables are in no namespace", async () => {
-    const { extractAllNamespaces } = await import("../shared/config");
-    const { resolveUniqueTableNamespaces } = await import("../shared/tailordb-namespace");
+    const { extractAllNamespaces } = await import("#/cli/config/config");
+    const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
     const { extractTableNamesFromSql } = await import("./sql-type-extractor");
     vi.mocked(extractAllNamespaces).mockReturnValue(["crm", "sales"]);
     vi.mocked(extractTableNamesFromSql).mockReturnValue(["User", "Ghost"]);
     vi.mocked(resolveUniqueTableNamespaces).mockResolvedValue(new Map([["User", "sales"]]));
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -325,8 +286,8 @@ describe("query", () => {
   });
 
   test("rejects a SQL query whose tables span namespaces", async () => {
-    const { extractAllNamespaces } = await import("../shared/config");
-    const { resolveUniqueTableNamespaces } = await import("../shared/tailordb-namespace");
+    const { extractAllNamespaces } = await import("#/cli/config/config");
+    const { resolveUniqueTableNamespaces } = await import("#/cli/tailordb/tailordb-namespace");
     const { extractTableNamesFromSql } = await import("./sql-type-extractor");
     vi.mocked(extractAllNamespaces).mockReturnValue(["crm", "sales"]);
     vi.mocked(extractTableNamesFromSql).mockReturnValue(["User", "Order"]);
@@ -338,8 +299,8 @@ describe("query", () => {
     );
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -357,7 +318,7 @@ describe("query", () => {
     ["sql", 'select * from "User";'],
     ["gql", "{ viewer { id } }"],
   ])("codes an unmapped %s execution failure and keeps its message", async (engine, text) => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
     vi.mocked(executeScript).mockResolvedValue({
       success: false,
       logs: "",
@@ -366,8 +327,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine,
         machineUser: "bot",
@@ -380,7 +341,7 @@ describe("query", () => {
   });
 
   test("maps SQL parser errors to CLIError with suggestion", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
 
     vi.mocked(executeScript).mockResolvedValue({
       success: false,
@@ -390,8 +351,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -406,7 +367,7 @@ describe("query", () => {
   });
 
   test("reports a SQL schema loading failure", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
     vi.mocked(executeScript).mockResolvedValue({
       success: false,
       logs: "",
@@ -415,8 +376,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         machineUser: "bot",
@@ -431,7 +392,7 @@ describe("query", () => {
   });
 
   test("splits multiple SQL statements and passes queries array to executeScript", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
 
     vi.mocked(executeScript).mockResolvedValue({
       success: true,
@@ -439,8 +400,8 @@ describe("query", () => {
       result: '[{"rows":[{"n":1}],"rowCount":1},{"rows":[{"n":2}],"rowCount":1}]',
     });
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -455,10 +416,10 @@ describe("query", () => {
   });
 
   test("does not split semicolons inside string literals", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -471,8 +432,7 @@ describe("query", () => {
   });
 
   test("executes GraphQL query via machine user token flow", async () => {
-    const { executeScript } = await import("../shared/script-executor");
-    const { fetchMachineUserToken } = await import("../shared/client");
+    const { executeScript } = await import("#/cli/function/script-executor");
 
     vi.mocked(executeScript).mockResolvedValue({
       success: true,
@@ -480,19 +440,29 @@ describe("query", () => {
       result: "raw graphql result",
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "gql",
       machineUser: "bot",
       query: "{ viewer { id } }",
     });
 
-    expect(fetchMachineUserToken).toHaveBeenCalledWith(
-      "https://app.example.com",
-      "client-id",
-      "client-secret",
-    );
+    expect(
+      httpRequests.map(({ url, body }) => ({
+        url: url.href,
+        form: Object.fromEntries(new URLSearchParams(body)),
+      })),
+    ).toEqual([
+      {
+        url: "https://app.example.com/oauth2/token",
+        form: {
+          grant_type: "client_credentials",
+          client_id: "client-id",
+          client_secret: "client-secret",
+        },
+      },
+    ]);
     expect(executeScript).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "query-gql.js",
@@ -519,8 +489,8 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "gql",
         machineUser: "bot",
@@ -536,8 +506,8 @@ describe("query", () => {
     mockClient.getAuthMachineUser.mockResolvedValue(omitUndefined({ machineUser: undefined }));
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "gql",
         machineUser: "missing-user",
@@ -550,7 +520,7 @@ describe("query", () => {
   });
 
   test("reorders SQL result columns by type field definition order when wildcard is used", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
     const { extractColumnTemplate } = await import("./sql-type-extractor");
     const { loadTypeFieldOrder } = await import("./type-field-order");
 
@@ -576,8 +546,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -596,7 +566,7 @@ describe("query", () => {
   });
 
   test("preserves SQL declaration order for explicit columns around wildcard expansion", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
     const { extractColumnTemplate } = await import("./sql-type-extractor");
     const { loadTypeFieldOrder } = await import("./type-field-order");
 
@@ -628,8 +598,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -651,7 +621,7 @@ describe("query", () => {
   });
 
   test("does not reorder columns when explicit column list is used", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
     const { extractColumnTemplate } = await import("./sql-type-extractor");
 
     vi.mocked(extractColumnTemplate).mockReturnValue(null);
@@ -664,8 +634,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -676,7 +646,7 @@ describe("query", () => {
   });
 
   test("matches columns case-insensitively for unquoted SQL aliases", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
     const { extractColumnTemplate } = await import("./sql-type-extractor");
     const { loadTypeFieldOrder } = await import("./type-field-order");
 
@@ -704,8 +674,8 @@ describe("query", () => {
       }),
     });
 
-    const result = await query({
-      workspaceId: "workspace-1",
+    const result = await queryWith(deps, {
+      workspaceId: testWorkspaceId,
       configPath: "tailor.config.ts",
       engine: "sql",
       machineUser: "bot",
@@ -717,11 +687,11 @@ describe("query", () => {
   });
 
   test("uses machine user resolved from profile default when machineUser option is absent", async () => {
-    const { loadMachineUserName } = await import("../shared/context");
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
+    usesProfileDefaultMachineUser("profile-bot");
 
-    await query({
-      workspaceId: "workspace-1",
+    await queryWith(deps, {
+      workspaceId: testWorkspaceId,
+      profile: "dev",
       configPath: "tailor.config.ts",
       engine: "sql",
       query: 'select * from "User";',
@@ -733,9 +703,8 @@ describe("query", () => {
   });
 
   test("execution error names the resolved machine user when machineUser option is absent", async () => {
-    const { loadMachineUserName } = await import("../shared/context");
-    const { executeScript } = await import("../shared/script-executor");
-    vi.mocked(loadMachineUserName).mockResolvedValue("profile-bot");
+    const { executeScript } = await import("#/cli/function/script-executor");
+    usesProfileDefaultMachineUser("profile-bot");
     mockClient.getAuthMachineUser.mockResolvedValue({
       machineUser: {
         name: "profile-bot",
@@ -751,8 +720,9 @@ describe("query", () => {
     });
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
+        profile: "dev",
         configPath: "tailor.config.ts",
         engine: "sql",
         query: 'select * from "User";',
@@ -764,12 +734,11 @@ describe("query", () => {
   });
 
   test("throws 'Machine user is required' error when no machine user source resolves", async () => {
-    const { loadMachineUserName } = await import("../shared/context");
-    vi.mocked(loadMachineUserName).mockResolvedValue(undefined);
+    vi.stubEnv("TAILOR_PLATFORM_MACHINE_USER_NAME", undefined);
 
     await expect(
-      query({
-        workspaceId: "workspace-1",
+      queryWith(deps, {
+        workspaceId: testWorkspaceId,
         configPath: "tailor.config.ts",
         engine: "sql",
         query: 'select * from "User";',
@@ -782,23 +751,26 @@ describe("query", () => {
     });
   });
 
-  describe("SQL result output", () => {
-    async function runSqlCommand(sql: string, scriptResult: string, ...extraArgs: string[]) {
-      const { executeScript } = await import("../shared/script-executor");
-      vi.mocked(executeScript).mockResolvedValue({ success: true, logs: "", result: scriptResult });
-      using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
-      using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
-      const result = await runCliCommand(queryCommand, [
-        "--engine",
-        "sql",
-        "-q",
-        sql,
-        ...extraArgs,
-      ]);
-      expect(result.success).toBe(true);
-      return { out: outSpy.mock.calls, info: infoSpy.mock.calls };
-    }
+  async function runQueryCommand(
+    engine: QueryEngine,
+    queryText: string,
+    scriptResult: string,
+    ...extraArgs: string[]
+  ) {
+    const { executeScript } = await import("#/cli/function/script-executor");
+    vi.mocked(executeScript).mockResolvedValue({ success: true, logs: "", result: scriptResult });
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const result = await runCliCommand(
+      queryCommand,
+      ["--engine", engine, "-q", queryText, ...extraArgs],
+      { deps },
+    );
+    expect(result.success).toBe(true);
+    return { out: outSpy.mock.calls, info: infoSpy.mock.calls };
+  }
 
+  describe("SQL result output", () => {
     test.each([
       [
         "affected rows of a write",
@@ -823,7 +795,7 @@ describe("query", () => {
       ],
     ])("prints %s as JSON", async (_label, sql, scriptResult, expected) => {
       using _json = jsonMode();
-      const { out } = await runSqlCommand(sql, scriptResult, "--json");
+      const { out } = await runQueryCommand("sql", sql, scriptResult, "--json");
 
       expect(out).toEqual([[expected]]);
     });
@@ -834,13 +806,14 @@ describe("query", () => {
       ["0 rows affected.", 'DELETE FROM "User";', '{"rows":[],"rowCount":0,"affectedRows":0}'],
       ["No rows returned.", 'SELECT * FROM "User";', '{"rows":[],"rowCount":0}'],
     ])("prints %s for a statement that returns no rows", async (expected, sql, scriptResult) => {
-      const { info } = await runSqlCommand(sql, scriptResult);
+      const { info } = await runQueryCommand("sql", sql, scriptResult);
 
       expect(info).toEqual([[expected]]);
     });
 
     test("prints the rows to stdout and the row count to stderr", async () => {
-      const result = await runSqlCommand(
+      const result = await runQueryCommand(
+        "sql",
         'SELECT * FROM "User";',
         '{"rows":[{"id":"1"},{"id":"2"}],"rowCount":2}',
       );
@@ -852,8 +825,46 @@ describe("query", () => {
     });
   });
 
+  describe("GraphQL result output", () => {
+    const gqlQuery = "{ viewer { id } }";
+    const gqlResult = '{"viewer":{"id":"1"}}';
+
+    test("prints the result as JSON", async () => {
+      using _json = jsonMode();
+
+      const { out } = await runQueryCommand("gql", gqlQuery, gqlResult, "--json");
+
+      expect(out).toEqual([[{ result: { viewer: { id: "1" } } }, { text: expect.any(Function) }]]);
+    });
+
+    test("prints the result as indented JSON text", async () => {
+      const { executeScript } = await import("#/cli/function/script-executor");
+      vi.mocked(executeScript).mockResolvedValue({ success: true, logs: "", result: gqlResult });
+      using stdout = captureStdoutStream();
+      using _info = vi.spyOn(logger, "info").mockImplementation(() => {});
+
+      await runCliCommand(queryCommand, ["--engine", "gql", "-q", gqlQuery], { deps });
+
+      expect(stdout.output).toBe('{\n  "viewer": {\n    "id": "1"\n  }\n}\n');
+    });
+  });
+
+  test("prints a REPL query's result as JSON under --json", async () => {
+    const prompt = vi
+      .fn()
+      .mockResolvedValueOnce(['select * from "User";', undefined])
+      .mockResolvedValueOnce(["\\q", undefined]);
+    vi.mocked(createPrompt).mockReturnValueOnce(prompt as never);
+    using _json = jsonMode();
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+
+    await runCliCommand(queryCommand, ["--engine", "sql", "--json"], { deps });
+
+    expect(outSpy.mock.calls).toEqual([[{ results: [{ id: "1" }], rowCount: 1 }]]);
+  });
+
   test("prints the suggestion of a failure in the REPL, when it has one", async () => {
-    const { executeScript } = await import("../shared/script-executor");
+    const { executeScript } = await import("#/cli/function/script-executor");
     vi.mocked(executeScript)
       .mockRejectedValueOnce(new ConnectError("no route", Code.Unavailable))
       .mockRejectedValueOnce(new Error("no suggestion"))
@@ -871,9 +882,9 @@ describe("query", () => {
     vi.mocked(createPrompt).mockReturnValueOnce(prompt as never);
     using stderr = captureStderr();
 
-    await runCliCommand(queryCommand, ["--engine", "sql"]);
+    await runCliCommand(queryCommand, ["--engine", "sql"], { deps });
 
-    const output = stripAnsi(stderr.output);
+    const output = stripVTControlCharacters(stderr.output);
     expect(output).toMatch(/\[unavailable\] no route\n {2}Suggestion: Check network connectivity/);
     expect(output).toContain("no suggestion");
     expect(output).toMatch(
@@ -883,179 +894,25 @@ describe("query", () => {
   });
 });
 
-describe("resolveQueryCommandInput", () => {
-  test("accepts direct query mode", async () => {
-    await expect(resolveQueryCommandInput({ query: "select 1;", engine: "sql" })).resolves.toEqual({
-      mode: "query",
-      query: "select 1;",
-    });
-  });
+describe("REPL mode", () => {
+  test.each([
+    ["stdin", { stdin: false, stdout: true }],
+    ["stdout", { stdin: true, stdout: false }],
+  ])("is rejected when %s is not a terminal", async (_label, terminals) => {
+    using _tty = ttyStreams(terminals);
 
-  test("reads query text from file", async () => {
-    const { readFile } = await import("node:fs/promises");
-
-    await expect(resolveQueryCommandInput({ file: "query.sql", engine: "sql" })).resolves.toEqual({
-      mode: "query",
-      query: 'select * from "User";',
-    });
-    expect(readFile).toHaveBeenCalledWith("query.sql", "utf-8");
-  });
-
-  test("allows both fields at input-resolution layer", async () => {
-    await expect(
-      resolveQueryCommandInput({ query: "select 1;", file: "query.sql", engine: "sql" }),
-    ).resolves.toEqual({
-      mode: "query",
-      query: "select 1;",
-    });
-  });
-
-  test("defaults to repl mode when query is omitted", async () => {
-    await expect(resolveQueryCommandInput({ engine: "sql" })).resolves.toEqual({
-      mode: "repl",
-    });
-  });
-
-  test("reads edited query from a temporary file", async () => {
-    const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
-    const { openInEditor } = await import("../shared/editor");
-
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
-    vi.mocked(readFile).mockResolvedValueOnce("select 1;");
-
-    await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).resolves.toEqual({
-      mode: "query",
-      query: "select 1;",
+    const result = await runCliCommand(queryCommand, ["--engine", "sql"], {
+      deps: fakeCliDeps(),
     });
 
-    expect(writeFile).toHaveBeenCalledWith("/tmp/tailor-query-123/query.sql", "", "utf-8");
-    expect(openInEditor).toHaveBeenCalledWith("/tmp/tailor-query-123/query.sql", "vim");
-    expect(rm).toHaveBeenCalledWith("/tmp/tailor-query-123", {
-      recursive: true,
-      force: true,
-    });
-  });
-
-  test("aborts edited query when the editor output is empty", async () => {
-    const { mkdtemp, readFile } = await import("node:fs/promises");
-
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
-    vi.mocked(readFile).mockResolvedValueOnce("   ");
-
-    await expect(resolveQueryCommandInput({ edit: true, engine: "gql" })).resolves.toEqual({
-      mode: "abort",
-    });
-  });
-
-  test("uses fallback editor when no editor environment variable is configured", async () => {
-    const { mkdtemp, readFile } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("../shared/editor");
-
-    vi.mocked(getEditorCommand).mockReturnValue("editor");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
-    vi.mocked(readFile).mockResolvedValueOnce("select 1;");
-
-    await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).resolves.toEqual({
-      mode: "query",
-      query: "select 1;",
-    });
-    expect(openInEditor).toHaveBeenCalledWith("/tmp/tailor-query-123/query.sql", "editor");
-  });
-
-  test("uses graphql extension for GraphQL editor mode", async () => {
-    const { mkdtemp, readFile, writeFile } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("../shared/editor");
-
-    vi.mocked(getEditorCommand).mockReturnValue("vim");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
-    vi.mocked(readFile).mockResolvedValueOnce("query { viewer { id } }");
-
-    await expect(resolveQueryCommandInput({ edit: true, engine: "gql" })).resolves.toEqual({
-      mode: "query",
-      query: "query { viewer { id } }",
-    });
-
-    expect(writeFile).toHaveBeenCalledWith("/tmp/tailor-query-123/query.graphql", "", "utf-8");
-    expect(openInEditor).toHaveBeenCalledWith("/tmp/tailor-query-123/query.graphql", "vim");
-  });
-
-  test("surfaces a helpful error when the editor command fails", async () => {
-    const { mkdtemp } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("../shared/editor");
-
-    vi.mocked(getEditorCommand).mockReturnValue("vim");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
-    const cause = new Error("spawn editor ENOENT");
-    vi.mocked(openInEditor).mockRejectedValue(cause);
-
-    await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).rejects.toMatchObject({
-      code: "EDITOR_FAILED",
-      message: 'Failed to open query editor "vim": spawn editor ENOENT',
-      cause,
-    });
-  });
-
-  test("rethrows a coded editor failure unchanged", async () => {
-    const { mkdtemp } = await import("node:fs/promises");
-    const { getEditorCommand, openInEditor } = await import("../shared/editor");
-
-    vi.mocked(getEditorCommand).mockReturnValue("vim");
-    vi.mocked(mkdtemp).mockResolvedValue("/tmp/tailor-query-123");
-    const failure = CLIError({
-      code: "EDITOR_FAILED",
-      message: 'Editor "vim" exited with code 1.',
-      context: { editor: "vim", exitCode: 1 },
-    });
-    vi.mocked(openInEditor).mockRejectedValue(failure);
-
-    await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).rejects.toBe(failure);
-  });
-
-  test("rejects edit mode in non-interactive terminals", async () => {
-    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", {
-      configurable: true,
-      value: false,
-    });
-
-    try {
-      await expect(resolveQueryCommandInput({ edit: true, engine: "sql" })).rejects.toMatchObject({
+    expect(result).toMatchObject({
+      success: false,
+      error: {
         code: "QUERY_INPUT_REQUIRED",
         message: "Non-interactive terminals are not supported.",
         suggestion: "Pass -q/--query or -f/--file to run a query.",
-      });
-    } finally {
-      if (stdinDescriptor) {
-        Object.defineProperty(process.stdin, "isTTY", stdinDescriptor);
-      }
-    }
-  });
-});
-
-describe("REPL mode", () => {
-  test("is rejected in non-interactive terminals", async () => {
-    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", {
-      configurable: true,
-      value: false,
+      },
     });
-
-    try {
-      const result = await runCliCommand(queryCommand, ["--engine", "sql"]);
-
-      expect(result).toMatchObject({
-        success: false,
-        error: {
-          code: "QUERY_INPUT_REQUIRED",
-          message: "Non-interactive terminals are not supported.",
-          suggestion: "Pass -q/--query or -f/--file to run a query.",
-        },
-      });
-    } finally {
-      if (stdinDescriptor) {
-        Object.defineProperty(process.stdin, "isTTY", stdinDescriptor);
-      }
-    }
   });
 });
 
@@ -1075,57 +932,6 @@ describe("resolveReplCommand", () => {
 
   test("returns null for non-command input", () => {
     expect(resolveReplCommand("select 1;")).toBeNull();
-  });
-});
-
-describe("queryCommand args", () => {
-  test.each([
-    [
-      "query and file",
-      { query: "select 1;", file: "query.sql" },
-      "Pass either -q/--query or -f/--file, not both.",
-    ],
-    [
-      "edit and query",
-      { edit: true, query: "select 1;" },
-      "Pass only one of --edit, -q/--query, or -f/--file.",
-    ],
-    [
-      "edit and file",
-      { edit: true, file: "query.sql" },
-      "Pass only one of --edit, -q/--query, or -f/--file.",
-    ],
-  ])("rejects when %s are both passed", (_label, extraArgs, expectedMessage) => {
-    const result = queryCommand.args.safeParse({
-      engine: "sql",
-      "machine-user": "bot",
-      ...extraArgs,
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) {
-      throw new Error("expected args parsing to fail");
-    }
-    expect(result.error.issues[0]?.message).toBe(expectedMessage);
-  });
-
-  test("newline-on-enter is optional and passes boolean through", () => {
-    const omitted = queryCommand.args.safeParse({
-      engine: "sql",
-      "machine-user": "bot",
-    });
-    expect(omitted.success).toBe(true);
-    if (!omitted.success) throw new Error("expected args parsing to succeed");
-    expect(omitted.data["newline-on-enter"]).toBeUndefined();
-
-    const disabled = queryCommand.args.safeParse({
-      engine: "sql",
-      "machine-user": "bot",
-      "newline-on-enter": false,
-    });
-    expect(disabled.success).toBe(true);
-    if (!disabled.success) throw new Error("expected args parsing to succeed");
-    expect(disabled.data["newline-on-enter"]).toBe(false);
   });
 });
 
@@ -1169,8 +975,7 @@ describe("getReplHistoryPath", () => {
       "query-history-sql-team_dev_prod-ws_1..2.json",
     ],
   ])("resolves the path when %s (%s)", (_desc, engine, profile, workspaceId, expectedFile) => {
-    expect(getReplHistoryPath(engine, profile, workspaceId)).toBe(
-      `${xdgTempDir}/tailor-platform/${expectedFile}`,
-    );
+    const configDir = tempPlatformConfigDirForTest();
+    expect(getReplHistoryPath(engine, profile, workspaceId)).toBe(`${configDir}/${expectedFile}`);
   });
 });

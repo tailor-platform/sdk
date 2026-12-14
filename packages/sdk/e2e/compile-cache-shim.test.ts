@@ -23,8 +23,8 @@ import * as fs from "node:fs";
 import * as nodeModule from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, test, expect } from "vitest";
-import { tempDir } from "../src/cli/shared/test-helpers/temp-dir";
 import { runProcess } from "./cli";
 
 const __filename = fileURLToPath(import.meta.url);

@@ -126,7 +126,6 @@ function createCacheStore(config: CacheConfig): CacheStore {
 
   function deleteEntry(key: string): void {
     const manifest = ensureManifestLoaded();
-    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- Cache entry removal by dynamic key
     delete manifest.entries[key];
   }
 

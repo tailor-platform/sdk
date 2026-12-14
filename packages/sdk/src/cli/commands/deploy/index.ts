@@ -1,16 +1,17 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { deployFromCLI } from "#/cli/commands/deploy/deploy";
-import { parseMigrationSkipSteps } from "#/cli/commands/deploy/tailordb/migration-skip-steps";
 import {
   confirmationArgs,
   locationIds,
   multiConfigArg,
   readDeployConfigPathEnv,
   workspaceArgs,
-} from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { deployFromCLI, printDeployResult } from "#/cli/deploy/deploy";
+import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
+import { cliDeps } from "#/cli/platform/deps";
 
 export const deployCommand = defineAppCommand({
   name: "deploy",
@@ -63,7 +64,8 @@ export const deployCommand = defineAppCommand({
     await assertWritable({ profile: args.profile });
     const { initTelemetry } = await import("#/cli/telemetry/index");
     await initTelemetry();
-    await deployFromCLI(
+    const result = await deployFromCLI(
+      cliDeps(args),
       {
         workspaceId: args["workspace-id"],
         profile: args.profile,
@@ -80,7 +82,8 @@ export const deployCommand = defineAppCommand({
         noCache: args["no-cache"],
         cleanCache: args["clean-cache"],
       },
-      { verbose: args.verbose, json: args.json },
+      { verbose: args.verbose },
     );
+    printDeployResult(result);
   },
 });

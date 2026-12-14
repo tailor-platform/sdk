@@ -8,6 +8,7 @@ on:
       - package.json
       - pnpm-lock.yaml
       - .github/workflows/pkg-pr-new.yml
+      - .github/actions/install-deps/**
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -69,21 +70,22 @@ jobs:
           echo "seed plugin preview: $SEED_PLUGIN_URL"
           echo "ESLint plugin preview: $ESLINT_PLUGIN_SDK_URL"
 
-      # `prepare-templates.js` rewrites template manifests but leaves the
-      # lockfile untouched; pnpm 11's default `verifyDepsBeforeRun: install`
-      # would then auto-install the pkg.pr.new tarball (not published yet) before
-      # the build and hang the job. The build itself only needs create-sdk's own deps.
-      - name: Build create-sdk with pkg.pr.new dependencies
+      - name: Point create-sdk templates at pkg.pr.new dependencies
         env:
           TAILOR_TEMPLATE_SDK_VERSION: ${{ steps.urls.outputs.sdk_url }}
           TAILOR_TEMPLATE_SEED_PLUGIN_VERSION: ${{ steps.urls.outputs.seed_plugin_url }}
           TAILOR_TEMPLATE_ESLINT_PLUGIN_VERSION: ${{ steps.urls.outputs.eslint_plugin_sdk_url }}
-        run: |
-          node packages/create-sdk/scripts/prepare-templates.js
-          pnpm --config.verify-deps-before-run=false --filter @tailor-platform/create-sdk build
+        run: node packages/create-sdk/scripts/prepare-templates.js
 
+      # `prepare-templates.js` rewrites template manifests but leaves the
+      # lockfile untouched; pnpm 11's default `verifyDepsBeforeRun: install`
+      # would then auto-install the pkg.pr.new tarballs (not published yet)
+      # and hang the job. Packing skips the lifecycle scripts, which would
+      # rebuild what install-deps built.
       - name: Publish to pkg.pr.new
-        run: pnpm --config.verify-deps-before-run=false exec pkg-pr-new publish --pnpm --no-compact --commentWithSha --packageManager=pnpm "packages/sdk" "packages/eslint-plugin-sdk" "packages/create-sdk" "packages/sdk-plugin-seed" "packages/sdk-plugin-setup" "packages/sdk-plugin-tailordb-erd" "packages/sdk-plugin-architecture" "packages/sdk-plugin-frontend" "packages/sdk-plugin-function-ui" "packages/sdk-plugin-studio" # zizmor: ignore[use-trusted-publishing]
+        env:
+          PNPM_CONFIG_IGNORE_SCRIPTS: "true"
+        run: pnpm --config.verify-deps-before-run=false exec pkg-pr-new publish --pnpm --no-compact --commentWithSha --packageManager=pnpm "packages/sdk" "packages/eslint-plugin-sdk" "packages/create-sdk" "packages/sdk-plugin-*" # zizmor: ignore[use-trusted-publishing]
 
   init-smoke:
     needs: [publish]

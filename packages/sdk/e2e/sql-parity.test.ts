@@ -2,7 +2,7 @@
  * E2E coverage for how far the PGlite test setup matches TailorDB's SQL.
  *
  * The same cases run on a deployed namespace and on PGlite loaded with the
- * kysely-type plugin's `pgliteSchemaPath` script, through both
+ * kysely-type plugin's `pgliteSchemaPath` script and `stubVectorSimilarity`, through both
  * `mockTailordbWithPGlite` and `createKyselyPGlite`. A case TailorDB accepts
  * must read the same types and values on PGlite, and one it rejects must be
  * rejected by the mocks' SQL check, apart from the known gaps listed below.
@@ -19,6 +19,7 @@ import { importTypeScriptFile } from "../src/cli/commands/tailordb/migrate/test-
 import { Decimal } from "../src/runtime";
 import { mockTailordbWithPGlite } from "../src/vitest/mocks/tailordb-pglite";
 import { createKyselyPGlite } from "../src/vitest/pglite-kysely";
+import { stubVectorSimilarity } from "../src/vitest/pglite-vector-similarity";
 import { CLI_BUDGET_MS, cliTestTimeout, runCli } from "./cli";
 import {
   CASES,
@@ -37,27 +38,48 @@ const CASES_PATH = path.join(
   "cases.ts",
 );
 
-const DECIMAL_AVG_SCALE = "TailorDB rounds a decimal AVG to the column's scale";
-const DECIMAL_RESULT_SCALE =
-  "TailorDB returns decimal SUM, MIN, MAX, and arithmetic results with six decimal places";
-const DECIMAL_LITERAL = "TailorDB reads a decimal literal in the select list as a float";
-const MOCKS_ACCEPT = "the TailorDB test mocks accept SQL that TailorDB rejects";
+function documented(gap: string, docs = "packages/sdk/docs/testing.md"): string {
+  return `${gap}, which ${docs} documents`;
+}
+
+const DECIMAL_AVG_SCALE = documented("TailorDB rounds a decimal AVG to the column's scale");
+const DECIMAL_RESULT_SCALE = documented(
+  "TailorDB rounds decimal SUM, MIN, MAX, and arithmetic results to six decimal places",
+);
+const DECIMAL_EXPONENT = documented("TailorDB reads a decimal below 0.000001 in exponent notation");
+const DECIMAL_ZERO = documented("TailorDB reads a decimal zero as 0");
+const DECIMAL_LITERAL = documented(
+  "TailorDB reads a decimal literal in the select list as a float",
+  "packages/sdk/docs/testing.md and packages/sdk/docs/configuration.md",
+);
 
 const KNOWN_GAPS: Partial<Record<CaseName, string>> = {
+  rateRows: DECIMAL_EXPONENT,
+  zeroPrice: DECIMAL_ZERO,
   avgPrice: DECIMAL_AVG_SCALE,
   avgPriceDecimal: DECIMAL_AVG_SCALE,
   sumPrice: DECIMAL_RESULT_SCALE,
   minMaxPrice: DECIMAL_RESULT_SCALE,
+  minMaxRate: DECIMAL_RESULT_SCALE,
   priceTimesTwo: DECIMAL_RESULT_SCALE,
+  priceDividedByThree: DECIMAL_RESULT_SCALE,
   qtyTimesDecimalLiteral: DECIMAL_LITERAL,
   avgQtyTimesDecimalLiteral: DECIMAL_LITERAL,
-  vectorOrderBy: "PGlite has no vector_similarity function",
-  castOperator: MOCKS_ACCEPT,
-  selectListParameter: MOCKS_ACCEPT,
-  orderByAggregate: MOCKS_ACCEPT,
-  doNothingWithoutTarget: MOCKS_ACCEPT,
-  aggregateArithmetic: MOCKS_ACCEPT,
-  isDistinctFrom: MOCKS_ACCEPT,
+  priceTimesDecimalLiteral: DECIMAL_LITERAL,
+  vectorNonVectorField: documented(
+    "the TailorDB test mocks do not know which fields are vector fields",
+    "packages/sdk/docs/testing.md and packages/sdk/docs/services/tailordb/sql.md",
+  ),
+  vectorGrouped: documented(
+    "the TailorDB test mocks accept ORDER BY vector_similarity in a grouped query",
+    "packages/sdk/docs/testing.md and packages/sdk/docs/services/tailordb/sql.md",
+  ),
+  vectorParameterColumn:
+    "the TailorDB test mocks accept a vector_similarity whose column is not a name",
+  returningLiteral: documented(
+    "TailorDB returns NULL for an expression in RETURNING",
+    "packages/sdk/docs/testing.md and packages/sdk/docs/services/tailordb/sql.md",
+  ),
 };
 
 const LOCAL_PATHS = ["mockTailordbWithPGlite", "createKyselyPGlite"] as const;
@@ -90,6 +112,7 @@ describe("E2E: SQL parity between PGlite and TailorDB", { concurrent: false }, (
     const pglite = new PGlite();
     try {
       await pglite.exec(schema);
+      await stubVectorSimilarity(pglite);
       return await run(pglite);
     } finally {
       await pglite.close();

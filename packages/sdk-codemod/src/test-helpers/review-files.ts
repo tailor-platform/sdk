@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { allCodemods } from "../registry";
 import { runCodemods } from "../runner";
@@ -20,14 +20,10 @@ export async function reportedFiles(
   const codemod = allCodemods.find((entry) => entry.id === id);
   if (!codemod) throw new Error(`${id} is not registered`);
 
-  const projectDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "review-files-"));
-  try {
-    const file = path.join(projectDir, relativePath);
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    await fs.promises.writeFile(file, source, "utf-8");
-    const result = await runCodemods([{ codemod }], projectDir, true);
-    return result.llmReviews.flatMap((review) => review.files);
-  } finally {
-    await fs.promises.rm(projectDir, { recursive: true, force: true });
-  }
+  using tmp = tempDir("review-files-");
+  const file = path.join(tmp.dir, relativePath);
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  await fs.promises.writeFile(file, source, "utf-8");
+  const result = await runCodemods([{ codemod }], tmp.dir, true);
+  return result.llmReviews.flatMap((review) => review.files);
 }

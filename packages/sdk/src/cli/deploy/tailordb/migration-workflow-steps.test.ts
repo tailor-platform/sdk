@@ -1,0 +1,1294 @@
+import * as vm from "node:vm";
+import { Code, ConnectError } from "@connectrpc/connect";
+import {
+  WorkflowExecution_Status,
+  WorkflowJobExecution_Status,
+} from "@tailor-platform/tailor-proto/workflow_resource_pb";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { omitUndefined } from "#/utils/omit-undefined";
+import { writeMetadataLabelsDirect } from "../label";
+import {
+  assertNoActiveMigrationExecution,
+  assertSkippableSteps,
+  executeMigrationStepsAsWorkflow,
+  MIGRATION_SCRIPT_STARTED_LOG,
+  migrationPlanFingerprint,
+  removeMigrationWorkflowResources,
+  type MigrationRunEvent,
+  type MigrationStepsWorkflowOptions,
+} from "./migration-workflow";
+import type { OperatorClient } from "#/cli/platform/client";
+import type * as LoggerModule from "#/cli/ui/logger";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { AuthInvoker } from "@tailor-platform/tailor-proto/auth_resource_pb";
+import type {
+  WorkflowExecutionSchema,
+  WorkflowJobExecutionSchema,
+} from "@tailor-platform/tailor-proto/workflow_resource_pb";
+
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
+  styles: { bold: (s: string) => s },
+}));
+
+vi.mock("../label", async (importOriginal) => ({
+  ...(await importOriginal()),
+  writeMetadataLabelsDirect: vi.fn(),
+}));
+
+const NAME = "tailordb-migration--tailordb--0003";
+const RUNNER = `${NAME}--step`;
+const ORDER = ["backfillUser", "backfillInvoice", "recomputeTotals"];
+const invoker = { namespace: "auth", machineUserName: "migrator" } as AuthInvoker;
+
+interface JobSpec {
+  callIndex?: number;
+  name?: string;
+  status: WorkflowJobExecution_Status;
+  logs?: string[];
+  error?: string;
+  result?: string;
+}
+
+interface ExecutionSpec {
+  id: string;
+  status: WorkflowExecution_Status;
+  jobs?: JobSpec[] | undefined;
+}
+
+interface StepsClientOptions {
+  /** Temporary workflow left by an earlier run, with the plan it was created for. */
+  existingWorkflow?: { id: string; plan?: string };
+  /** Executions the platform lists for the temporary workflow name, newest first. */
+  listed?: ExecutionSpec[];
+  /** Status sequence and jobs of the execution this run starts or resumes. */
+  run?: { statuses: WorkflowExecution_Status[]; jobs?: JobSpec[] };
+  pollFailure?: Error;
+  /** Makes starting the run fail, after the platform created its execution or before. */
+  startFailure?: { error: Error; afterCreating: boolean };
+}
+
+function runnerJob(callIndex: number, status: WorkflowJobExecution_Status, logs: string[] = []) {
+  return {
+    callIndex,
+    name: RUNNER,
+    status,
+    logs,
+    result: JSON.stringify({ step: ORDER[callIndex] }),
+  };
+}
+
+function createStepsClient(options: StepsClientOptions = {}) {
+  const calls: string[] = [];
+  const executions = new Map<string, ExecutionSpec>(
+    (options.listed ?? []).map((execution) => [execution.id, execution]),
+  );
+  let polls = 0;
+  let activeRunId: string | undefined;
+
+  const toExecution = (
+    spec: ExecutionSpec,
+    status: WorkflowExecution_Status,
+  ): MessageInitShape<typeof WorkflowExecutionSchema> => ({
+    id: spec.id,
+    status,
+    jobExecutions: (spec.jobs ?? []).map(
+      (job, index): MessageInitShape<typeof WorkflowJobExecutionSchema> => ({
+        executionId: `${spec.id}-fn-${index}`,
+        status: job.status,
+        position:
+          job.callIndex === undefined ? { depth: 0 } : { callIndex: job.callIndex, depth: 1 },
+        kind: { case: "jobFunction", value: { name: job.name ?? NAME } },
+      }),
+    ),
+  });
+
+  const functionExecutions = new Map<string, JobSpec>();
+  const remember = (spec: ExecutionSpec) =>
+    (spec.jobs ?? []).forEach((job, index) =>
+      functionExecutions.set(`${spec.id}-fn-${index}`, job),
+    );
+  for (const spec of executions.values()) remember(spec);
+
+  const startRun = (id: string) => {
+    activeRunId = id;
+    const spec = { id, status: WorkflowExecution_Status.RUNNING, jobs: options.run?.jobs };
+    executions.set(id, spec);
+    remember(spec);
+  };
+
+  const client = mockOperatorClient({
+    getWorkflowByName: async () => {
+      calls.push("getWorkflowByName");
+      if (!options.existingWorkflow) throw new ConnectError("not found", Code.NotFound);
+      return { workflow: { id: options.existingWorkflow.id } };
+    },
+    getMetadata: async (request) => {
+      calls.push(`getMetadata ${request.trn}`);
+      const plan = options.existingWorkflow?.plan;
+      const labels: Record<string, string> = plan ? { "sdk-migration-plan": plan } : {};
+      return { metadata: { labels } };
+    },
+    listWorkflowExecutions: async () => {
+      calls.push("listWorkflowExecutions");
+      if (!options.existingWorkflow) throw new ConnectError("not found", Code.NotFound);
+      return {
+        executions: (options.listed ?? []).map((spec) => toExecution(spec, spec.status)),
+        nextPageToken: "",
+      };
+    },
+    createFunctionRegistry: async () => {
+      calls.push("createFunctionRegistry");
+      return {};
+    },
+    updateFunctionRegistry: async () => {
+      calls.push("updateFunctionRegistry");
+      return {};
+    },
+    createWorkflowJobFunction: async (request) => {
+      calls.push(`createWorkflowJobFunction ${request.jobFunctionName}`);
+      return { jobFunction: { version: request.jobFunctionName === RUNNER ? 2n : 1n } };
+    },
+    createWorkflow: async () => {
+      calls.push("createWorkflow");
+      return { workflow: { id: "wf-new" } };
+    },
+    startWorkflow: async () => {
+      calls.push("startWorkflow");
+      const failure = options.startFailure;
+      if (failure && !failure.afterCreating) throw failure.error;
+      startRun("exec-new");
+      if (failure) throw failure.error;
+      return { executionId: "exec-new" };
+    },
+    resumeWorkflowExecution: async (request) => {
+      const executionId = request.executionId ?? "";
+      calls.push(`resumeWorkflowExecution ${executionId}`);
+      startRun(executionId);
+      return { executionId };
+    },
+    getWorkflowExecution: async (request) => {
+      const executionId = request.executionId ?? "";
+      calls.push(`getWorkflowExecution ${executionId}`);
+      const spec = executions.get(executionId);
+      if (!spec) throw new ConnectError("not found", Code.NotFound);
+      if (executionId !== activeRunId) return { execution: toExecution(spec, spec.status) };
+      if (options.pollFailure) throw options.pollFailure;
+      const statuses = options.run?.statuses ?? [WorkflowExecution_Status.SUCCESS];
+      const status = statuses[Math.min(polls, statuses.length - 1)]!;
+      polls++;
+      return { execution: toExecution(spec, status) };
+    },
+    getFunctionExecution: async (request) => {
+      const job = functionExecutions.get(request.executionId ?? "");
+      return {
+        execution: {
+          logEntries: (job?.logs ?? []).map((message) => ({ message })),
+          error: job?.error ? { message: job.error } : undefined,
+          result: job?.result ?? "",
+        },
+      };
+    },
+    deleteWorkflow: async () => {
+      calls.push("deleteWorkflow");
+      return {};
+    },
+    deleteWorkflowJobFunction: async (request) => {
+      calls.push(`deleteWorkflowJobFunction ${request.jobFunctionName}`);
+      return {};
+    },
+    deleteFunctionRegistry: async () => {
+      calls.push("deleteFunctionRegistry");
+      return {};
+    },
+  });
+
+  return { client, calls };
+}
+
+function run(
+  client: OperatorClient,
+  overrides: Partial<MigrationStepsWorkflowOptions> = {},
+): ReturnType<typeof executeMigrationStepsAsWorkflow> {
+  return executeMigrationStepsAsWorkflow({
+    client,
+    workspaceId: "ws-1",
+    code: "// bundled steps",
+    namespace: "tailordb",
+    migrationNumber: 3,
+    invoker,
+    owner: { kind: "application", name: "my-app", id: "app-1" },
+    maintenanceMode: true,
+    pollIntervalMs: 0,
+    order: ORDER,
+    onBeforeStart: vi.fn(async () => {}),
+    onExecutionStarted: vi.fn(async () => {}),
+    notify: (level, message) => logger[level](message),
+    ...overrides,
+  });
+}
+
+function recordRunEvents() {
+  const events: string[] = [];
+  const onRunEvent = (event: MigrationRunEvent) => {
+    if (event.type === "finished") events.push(`finished:${event.scriptStarted}`);
+    else if (event.type !== "polled") events.push(event.type);
+  };
+  return { events, onRunEvent };
+}
+
+const ALL_STEPS_SUCCEEDED = [
+  { status: WorkflowJobExecution_Status.SUCCESS },
+  runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+  runnerJob(1, WorkflowJobExecution_Status.SUCCESS),
+  runnerJob(2, WorkflowJobExecution_Status.SUCCESS),
+];
+
+describe("executeMigrationStepsAsWorkflow", () => {
+  beforeEach(() => {
+    vi.mocked(logger.warn).mockClear();
+    vi.mocked(logger.info).mockClear();
+    vi.mocked(writeMetadataLabelsDirect).mockClear();
+  });
+
+  test("starts an orchestrator and a step runner, and keeps them after success", async () => {
+    const onExecutionStarted = vi.fn(async () => {});
+    const { client, calls } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+
+    const result = await run(client, { onExecutionStarted });
+
+    expect(result).toMatchObject({
+      success: true,
+      executionId: "exec-new",
+      completedSteps: ORDER,
+      failedSteps: [],
+      stepsMayHaveCommitted: true,
+    });
+    expect(result.reusedEarlierRun).toBeUndefined();
+    expect(client.createWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflowName: NAME,
+        mainJobFunctionName: NAME,
+        jobFunctions: { [NAME]: 1n, [RUNNER]: 2n },
+      }),
+    );
+    expect(client.createWorkflowJobFunction).toHaveBeenCalledWith(
+      expect.objectContaining({ jobFunctionName: RUNNER, scriptRef: NAME }),
+    );
+    expect(onExecutionStarted).toHaveBeenCalledWith("exec-new");
+    expect(calls.indexOf("startWorkflow")).toBeGreaterThan(calls.indexOf("createWorkflow"));
+    expect(calls.filter((call) => call.startsWith("delete")).length).toBeLessThanOrEqual(4);
+    expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
+  });
+
+  test("labels the workflow with the plan it runs", async () => {
+    const { client } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+
+    await run(client);
+
+    const workflowLabel = vi
+      .mocked(writeMetadataLabelsDirect)
+      .mock.calls.map(([, write]) => write)
+      .find((write) => write.trn === `trn:v1:workspace:ws-1:workflow:${NAME}`);
+    expect(workflowLabel?.labels?.["sdk-migration-plan"]).toBe(migrationPlanFingerprint(ORDER));
+  });
+
+  test("reports which steps committed when a later step fails, and keeps the run", async () => {
+    const { client, calls } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.FAILED],
+        jobs: [
+          { status: WorkflowJobExecution_Status.FAILED },
+          runnerJob(0, WorkflowJobExecution_Status.SUCCESS, ["backfilled 10 users"]),
+          {
+            ...runnerJob(1, WorkflowJobExecution_Status.FAILED),
+            error: "column total does not exist",
+          },
+        ],
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({
+      success: false,
+      completedSteps: ["backfillUser"],
+      failedSteps: ["backfillInvoice"],
+      stepsMayHaveCommitted: true,
+      error: "column total does not exist",
+    });
+    expect(result.logs).toContain("[backfillUser] backfilled 10 users");
+    expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
+  });
+
+  test("reports a canceled run as canceled, with the steps that committed before it", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.CANCELED],
+        jobs: [
+          { status: WorkflowJobExecution_Status.CANCELED },
+          runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+          runnerJob(1, WorkflowJobExecution_Status.CANCELED),
+        ],
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({
+      success: false,
+      canceled: true,
+      completedSteps: ["backfillUser"],
+      failedSteps: ["backfillInvoice"],
+      error: "Migration workflow execution was canceled.",
+    });
+  });
+
+  test("reports the failed step's error rather than another step's result", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.FAILED],
+        jobs: [
+          { status: WorkflowJobExecution_Status.FAILED },
+          {
+            ...runnerJob(1, WorkflowJobExecution_Status.FAILED),
+            error: "column total does not exist",
+          },
+          {
+            ...runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+            result: '{"step":"backfillUser"}',
+          },
+        ],
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({ success: false, error: "column total does not exist" });
+  });
+
+  test("tears the run down when it fails before any step started", async () => {
+    const { client, calls } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.FAILED],
+        jobs: [{ status: WorkflowJobExecution_Status.FAILED, error: "bad bundle" }],
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({
+      success: false,
+      stepsMayHaveCommitted: false,
+      completedSteps: [],
+    });
+    expect(calls.slice(calls.indexOf("startWorkflow"))).toEqual(
+      expect.arrayContaining([
+        "deleteWorkflow",
+        `deleteWorkflowJobFunction ${NAME}`,
+        `deleteWorkflowJobFunction ${RUNNER}`,
+        "deleteFunctionRegistry",
+      ]),
+    );
+  });
+
+  test.each([
+    { name: "Unavailable", error: new ConnectError("lost", Code.Unavailable) },
+    { name: "DeadlineExceeded", error: new ConnectError("lost", Code.DeadlineExceeded) },
+    { name: "Internal", error: new ConnectError("lost", Code.Internal) },
+    { name: "FailedPrecondition", error: new ConnectError("lost", Code.FailedPrecondition) },
+    { name: "a dropped connection", error: new TypeError("fetch failed") },
+  ])(
+    "keeps the run when starting it fails with $name after the execution was created",
+    async ({ error }) => {
+      const onExecutionStarted = vi.fn(async () => {});
+      const { client, calls } = createStepsClient({
+        startFailure: { error, afterCreating: true },
+      });
+
+      await expect(run(client, { onExecutionStarted })).rejects.toMatchObject({
+        code: "MIGRATION_START_UNCONFIRMED",
+        message: expect.stringContaining("tailordb/0003"),
+        cause: error,
+      });
+      expect(
+        calls.slice(calls.indexOf("startWorkflow")).filter((call) => call.startsWith("delete")),
+      ).toEqual([]);
+      expect(onExecutionStarted).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(
+    [Code.InvalidArgument, Code.NotFound, Code.PermissionDenied, Code.Unauthenticated].map(
+      (code) => ({ code, codeName: Code[code] }),
+    ),
+  )("tears the run down when the platform refuses to start it with $codeName", async ({ code }) => {
+    const error = new ConnectError("refused", code);
+    const { client, calls } = createStepsClient({
+      startFailure: { error, afterCreating: false },
+    });
+
+    await expect(run(client)).rejects.toBe(error);
+    expect(calls.slice(calls.indexOf("startWorkflow"))).toEqual(
+      expect.arrayContaining([
+        "deleteWorkflow",
+        `deleteWorkflowJobFunction ${NAME}`,
+        `deleteWorkflowJobFunction ${RUNNER}`,
+        "deleteFunctionRegistry",
+      ]),
+    );
+  });
+
+  test("treats a run whose first step failed as nothing committed", async () => {
+    const { client, calls } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.FAILED],
+        jobs: [
+          { status: WorkflowJobExecution_Status.FAILED },
+          { ...runnerJob(0, WorkflowJobExecution_Status.FAILED), error: "first step broke" },
+        ],
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({
+      success: false,
+      stepsMayHaveCommitted: false,
+      completedSteps: [],
+      failedSteps: ["backfillUser"],
+      error: "first step broke",
+    });
+    expect(calls.slice(calls.indexOf("startWorkflow"))).toContain("deleteWorkflow");
+  });
+
+  test("treats a lost connection to the run as possibly committed", async () => {
+    const { client, calls } = createStepsClient({ pollFailure: new Error("network down") });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({
+      success: false,
+      stepsMayHaveCommitted: true,
+      executionId: "exec-new",
+    });
+    expect(result.error).toContain("network down");
+    expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
+  });
+
+  test("keeps waiting while the run reports no status yet", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.UNSPECIFIED, WorkflowExecution_Status.SUCCESS],
+        jobs: ALL_STEPS_SUCCEEDED,
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({ success: true, completedSteps: ORDER });
+  });
+
+  test("keeps waiting while the run reports a status this SDK does not know", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [99 as WorkflowExecution_Status, WorkflowExecution_Status.SUCCESS],
+        jobs: ALL_STEPS_SUCCEEDED,
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({ success: true, completedSteps: ORDER });
+  });
+
+  test("reports progress on every poll that finds the run active", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [
+          WorkflowExecution_Status.RUNNING,
+          WorkflowExecution_Status.RUNNING,
+          WorkflowExecution_Status.SUCCESS,
+        ],
+        jobs: [
+          { status: WorkflowJobExecution_Status.SUCCESS },
+          runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+        ],
+      },
+    });
+    client.getWorkflowExecution.mockRejectedValueOnce(
+      new ConnectError("unavailable", Code.Unavailable),
+    );
+    const onProgress = vi.fn();
+
+    await run(client, { onProgress });
+
+    expect(onProgress.mock.calls).toEqual([
+      [1, ORDER.length],
+      [1, ORDER.length],
+    ]);
+  });
+
+  test("counts only a running step, not the orchestrator, as running the script", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.RUNNING, WorkflowExecution_Status.SUCCESS],
+        jobs: [
+          { status: WorkflowJobExecution_Status.RUNNING, logs: [MIGRATION_SCRIPT_STARTED_LOG] },
+        ],
+      },
+    });
+    const { events, onRunEvent } = recordRunEvents();
+
+    await run(client, { onRunEvent });
+
+    expect(events).toEqual(["waiting", "finished:false"]);
+  });
+
+  test("reports a step job that logged its start as running the script", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.RUNNING, WorkflowExecution_Status.SUCCESS],
+        jobs: [
+          { status: WorkflowJobExecution_Status.SUSPEND, logs: [MIGRATION_SCRIPT_STARTED_LOG] },
+          runnerJob(0, WorkflowJobExecution_Status.RUNNING, [
+            MIGRATION_SCRIPT_STARTED_LOG,
+            "backfilled 10 users",
+          ]),
+        ],
+      },
+    });
+    const { events, onRunEvent } = recordRunEvents();
+
+    const result = await run(client, { onRunEvent });
+
+    expect(events).toEqual(["waiting", "running", "finished:true"]);
+    expect(result.logs).toBe("[backfillUser] backfilled 10 users");
+  });
+
+  test("reports a poll of the run that failed as unknown", async () => {
+    const { client } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.RUNNING, WorkflowExecution_Status.SUCCESS],
+        jobs: [runnerJob(0, WorkflowJobExecution_Status.RUNNING, [MIGRATION_SCRIPT_STARTED_LOG])],
+      },
+    });
+    client.getWorkflowExecution.mockRejectedValueOnce(
+      new ConnectError("unavailable", Code.Unavailable),
+    );
+    const { events, onRunEvent } = recordRunEvents();
+
+    await run(client, { onRunEvent });
+
+    expect(events).toEqual(["waiting", "unknown", "running", "finished:true"]);
+  });
+
+  test("treats a run that disappears while polling as possibly committed", async () => {
+    const { client } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+    client.getWorkflowExecution.mockResolvedValueOnce(omitUndefined({ execution: undefined }));
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({ success: false, stepsMayHaveCommitted: true });
+    expect(result.error).toContain("Migration workflow execution 'exec-new' not found.");
+  });
+
+  test("treats a step that succeeded without a recorded position as possibly committed", async () => {
+    const { client, calls } = createStepsClient({
+      run: {
+        statuses: [WorkflowExecution_Status.FAILED],
+        jobs: [
+          { status: WorkflowJobExecution_Status.FAILED },
+          { name: RUNNER, status: WorkflowJobExecution_Status.SUCCESS },
+          { ...runnerJob(1, WorkflowJobExecution_Status.FAILED), error: "boom" },
+        ],
+      },
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({ success: false, stepsMayHaveCommitted: true });
+    expect(calls.slice(calls.indexOf("startWorkflow"))).not.toContain("deleteWorkflow");
+  });
+
+  test("refuses to reclaim leftovers while one of their executions is still active", async () => {
+    const onBeforeStart = vi.fn(async () => {});
+    const { client } = createStepsClient({
+      existingWorkflow: { id: "wf-old" },
+      listed: [{ id: "exec-old", status: WorkflowExecution_Status.RUNNING }],
+    });
+
+    await expect(run(client, { onBeforeStart })).rejects.toMatchObject({
+      code: "MIGRATION_EXECUTION_ACTIVE",
+      message: "Migration tailordb/0003 has an execution that is still running (exec-old).",
+      suggestion:
+        "Wait for it to finish, or check that no other deploy is running against this workspace, then deploy again.",
+      context: { executionId: "exec-old" },
+    });
+    expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(onBeforeStart).not.toHaveBeenCalled();
+  });
+
+  test("fails with the listing's own error when the leftovers' executions cannot be listed", async () => {
+    const onBeforeStart = vi.fn(async () => {});
+    const { client } = createStepsClient({ existingWorkflow: { id: "wf-old" } });
+    const lost = new ConnectError("lost", Code.Unavailable);
+    client.listWorkflowExecutions.mockRejectedValueOnce(lost);
+
+    await expect(run(client, { onBeforeStart })).rejects.toBe(lost);
+    expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(onBeforeStart).not.toHaveBeenCalled();
+  });
+
+  test("calls onBeforeStart once no other execution is active and before starting a run", async () => {
+    const { client, calls } = createStepsClient({
+      run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+    });
+    const onBeforeStart = vi.fn(async () => {
+      calls.push("onBeforeStart");
+    });
+
+    await run(client, { onBeforeStart });
+
+    expect(onBeforeStart).toHaveBeenCalledOnce();
+    expect(calls.indexOf("onBeforeStart")).toBeGreaterThan(calls.indexOf("listWorkflowExecutions"));
+    expect(calls.indexOf("onBeforeStart")).toBeLessThan(calls.indexOf("startWorkflow"));
+  });
+
+  describe("when the migration is already in progress", () => {
+    const failedRun: ExecutionSpec = {
+      id: "exec-old",
+      status: WorkflowExecution_Status.FAILED,
+      jobs: [
+        { status: WorkflowJobExecution_Status.FAILED },
+        runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+        runnerJob(1, WorkflowJobExecution_Status.FAILED),
+      ],
+    };
+
+    test("resumes the failed run with the updated script when the plan is unchanged", async () => {
+      const { client, calls } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [failedRun],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+
+      const result = await run(client, { inProgress: { executionId: "exec-old" } });
+
+      expect(result).toMatchObject({ success: true, executionId: "exec-old" });
+      expect(result.reusedEarlierRun).toBeUndefined();
+      expect(calls).toContain("updateFunctionRegistry");
+      expect(calls.indexOf("updateFunctionRegistry")).toBeLessThan(
+        calls.indexOf("resumeWorkflowExecution exec-old"),
+      );
+      expect(client.createWorkflow).not.toHaveBeenCalled();
+      expect(client.startWorkflow).not.toHaveBeenCalled();
+      expect(client.deleteWorkflow).not.toHaveBeenCalled();
+    });
+
+    test("uploads the resumed script behind the log line that marks its start", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [failedRun],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+
+      await run(client, { inProgress: { executionId: "exec-old" } });
+
+      const [stream] = client.updateFunctionRegistry.mock.calls[0]!;
+      const chunks: Uint8Array[] = [];
+      for await (const message of stream) {
+        if (message.payload?.case === "chunk") chunks.push(message.payload.value);
+      }
+      const content = Buffer.concat(chunks).toString("utf-8");
+      const logged: string[] = [];
+      vm.runInNewContext(content, { console: { log: (message: string) => logged.push(message) } });
+      expect(content.endsWith("\n// bundled steps")).toBe(true);
+      expect(logged).toEqual([MIGRATION_SCRIPT_STARTED_LOG]);
+    });
+
+    test("finds the run by name when its execution id was never recorded", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [failedRun],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+
+      await run(client, { inProgress: {} });
+
+      expect(client.resumeWorkflowExecution).toHaveBeenCalledWith({
+        workspaceId: "ws-1",
+        executionId: "exec-old",
+      });
+    });
+
+    test("runs every step again when the planned steps changed", async () => {
+      const { client, calls } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+        listed: [failedRun],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+
+      const result = await run(client, { inProgress: { executionId: "exec-old" } });
+
+      expect(result.success).toBe(true);
+      expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("every step runs again"));
+      expect(calls.indexOf("deleteWorkflow")).toBeLessThan(calls.indexOf("startWorkflow"));
+    });
+
+    test("runs every step again when the earlier run is gone", async () => {
+      const { client } = createStepsClient({
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+
+      const result = await run(client, { inProgress: { executionId: "exec-gone" } });
+
+      expect(result.success).toBe(true);
+      expect(client.startWorkflow).toHaveBeenCalledOnce();
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("every step runs again"));
+    });
+
+    test("reports through notify and calls onBeforeStart before running every step again", async () => {
+      const { client, calls } = createStepsClient({
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+      const notify = vi.fn();
+      const onBeforeStart = vi.fn(async () => {
+        calls.push("onBeforeStart");
+      });
+
+      await run(client, { inProgress: { executionId: "exec-gone" }, notify, onBeforeStart });
+
+      expect(notify).toHaveBeenCalledWith(
+        "warn",
+        expect.stringContaining("every step runs again"),
+        expect.any(String),
+      );
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(onBeforeStart).toHaveBeenCalledOnce();
+      expect(calls.indexOf("onBeforeStart")).toBeLessThan(calls.indexOf("startWorkflow"));
+    });
+
+    test("does not run the steps again when the earlier run already succeeded", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [
+          { id: "exec-old", status: WorkflowExecution_Status.SUCCESS, jobs: ALL_STEPS_SUCCEEDED },
+        ],
+      });
+
+      const result = await run(client, { inProgress: { executionId: "exec-old" } });
+
+      expect(result).toMatchObject({
+        success: true,
+        completedSteps: ORDER,
+        reusedEarlierRun: true,
+      });
+      expect(client.startWorkflow).not.toHaveBeenCalled();
+      expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
+    });
+
+    test("runs every step again when the steps changed after the earlier run succeeded", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+        listed: [
+          { id: "exec-old", status: WorkflowExecution_Status.SUCCESS, jobs: ALL_STEPS_SUCCEEDED },
+        ],
+        run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+      });
+
+      const result = await run(client, { inProgress: { executionId: "exec-old" } });
+
+      expect(result).toMatchObject({ success: true, executionId: "exec-new" });
+      expect(client.startWorkflow).toHaveBeenCalledOnce();
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("every step runs again"));
+    });
+
+    test("waits for an earlier run that is still active instead of starting another", async () => {
+      const { client } = createStepsClient({
+        existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+        listed: [{ id: "exec-old", status: WorkflowExecution_Status.RUNNING }],
+      });
+      client.getWorkflowExecution.mockImplementationOnce(async () => ({
+        execution: { id: "exec-old", status: WorkflowExecution_Status.RUNNING, jobExecutions: [] },
+      }));
+      client.getWorkflowExecution.mockImplementationOnce(async () => ({
+        execution: { id: "exec-old", status: WorkflowExecution_Status.RUNNING, jobExecutions: [] },
+      }));
+      client.getWorkflowExecution.mockImplementationOnce(async () => ({
+        execution: {
+          id: "exec-old",
+          status: WorkflowExecution_Status.SUCCESS,
+          jobExecutions: [],
+        },
+      }));
+
+      const result = await run(client, { inProgress: { executionId: "exec-old" } });
+
+      expect(result.success).toBe(true);
+      expect(result.reusedEarlierRun).toBeUndefined();
+      expect(client.startWorkflow).not.toHaveBeenCalled();
+      expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["succeeds", WorkflowExecution_Status.SUCCESS],
+      ["fails", WorkflowExecution_Status.FAILED],
+    ])(
+      "runs every step again when the steps changed and an earlier active run %s",
+      async (_label, finalStatus) => {
+        const { client } = createStepsClient({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+          listed: [{ id: "exec-old", status: finalStatus }],
+          run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+        });
+        client.getWorkflowExecution.mockImplementationOnce(async () => ({
+          execution: {
+            id: "exec-old",
+            status: WorkflowExecution_Status.RUNNING,
+            jobExecutions: [],
+          },
+        }));
+        client.getWorkflowExecution.mockImplementationOnce(async () => ({
+          execution: { id: "exec-old", status: finalStatus, jobExecutions: [] },
+        }));
+
+        const result = await run(client, { inProgress: { executionId: "exec-old" } });
+
+        expect(result).toMatchObject({ success: true, executionId: "exec-new" });
+        expect(client.startWorkflow).toHaveBeenCalledOnce();
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("every step runs again"));
+      },
+    );
+
+    describe("when every step has to run again", () => {
+      const succeededThenFailed = (status: WorkflowExecution_Status): ExecutionSpec => ({
+        id: "exec-old",
+        status,
+        jobs: [
+          { status: WorkflowJobExecution_Status.FAILED },
+          runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+          runnerJob(1, WorkflowJobExecution_Status.SUCCESS),
+          runnerJob(2, WorkflowJobExecution_Status.FAILED),
+        ],
+      });
+      const runKeeping = (
+        clientOptions: Parameters<typeof createStepsClient>[0],
+        overrides: Partial<MigrationStepsWorkflowOptions> = {},
+      ) => {
+        const notify = vi.fn();
+        const created = createStepsClient({
+          run: { statuses: [WorkflowExecution_Status.SUCCESS], jobs: ALL_STEPS_SUCCEEDED },
+          ...clientOptions,
+        });
+        return {
+          notify,
+          ...created,
+          result: () =>
+            run(created.client, {
+              inProgress: { executionId: "exec-old" },
+              notify,
+              ...overrides,
+            }),
+        };
+      };
+
+      test("names the steps that already succeeded when the planned steps changed", async () => {
+        const { notify, result } = runKeeping({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+          listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
+        });
+
+        await result();
+
+        expect(notify).toHaveBeenCalledWith(
+          "warn",
+          expect.stringMatching(/steps changed.*backfillUser, backfillInvoice/),
+          expect.stringContaining(
+            "--migration-skip-steps tailordb/backfillUser,tailordb/backfillInvoice",
+          ),
+        );
+      });
+
+      test("explains that the earlier run was canceled and still lists the succeeded steps", async () => {
+        const { notify, result } = runKeeping({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+          listed: [succeededThenFailed(WorkflowExecution_Status.CANCELED)],
+        });
+
+        await result();
+
+        expect(notify).toHaveBeenCalledWith(
+          "warn",
+          expect.stringMatching(/canceled.*backfillUser, backfillInvoice/),
+          expect.stringContaining(
+            "To skip succeeded steps when a deploy runs every step of a migration in progress again, pass --migration-skip-steps",
+          ),
+        );
+      });
+
+      test("builds the suggested option only from steps that still exist, while listing every succeeded step", async () => {
+        const { notify, result } = runKeeping(
+          {
+            existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+            listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
+          },
+          { order: ["backfillUser", "renamedTotals"] },
+        );
+
+        await result();
+
+        const [, message, suggestion] = notify.mock.calls[0]!;
+        expect(message).toContain("backfillUser, backfillInvoice");
+        expect(suggestion).toContain("--migration-skip-steps tailordb/backfillUser.");
+        expect(suggestion).not.toContain("backfillInvoice");
+      });
+
+      test("does not offer skipping when none of the succeeded steps still exist", async () => {
+        const { notify, result } = runKeeping(
+          {
+            existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(ORDER) },
+            listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
+          },
+          { order: ["renamedUser", "renamedTotals"] },
+        );
+
+        await result();
+
+        const [, message, suggestion] = notify.mock.calls[0]!;
+        expect(message).toContain("backfillUser, backfillInvoice");
+        expect(suggestion).not.toContain("--migration-skip-steps");
+        expect(suggestion).toContain("safe to run twice");
+      });
+
+      test("does not offer skipping when the earlier run can no longer be read", async () => {
+        const { notify, result } = runKeeping({});
+
+        await result();
+
+        const [, message, suggestion] = notify.mock.calls[0]!;
+        expect(message).toContain("no longer available");
+        expect(suggestion).not.toContain("--migration-skip-steps");
+        expect(suggestion).toContain("safe to run twice");
+      });
+
+      test("does not list or offer skipping when no step had succeeded", async () => {
+        const { notify, result } = runKeeping({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+          listed: [
+            {
+              id: "exec-old",
+              status: WorkflowExecution_Status.FAILED,
+              jobs: [{ status: WorkflowJobExecution_Status.FAILED }],
+            },
+          ],
+        });
+
+        await result();
+
+        const [, message, suggestion] = notify.mock.calls[0]!;
+        expect(message).not.toContain("already succeeded");
+        expect(suggestion).not.toContain("--migration-skip-steps");
+      });
+
+      test("does not tell the user to interrupt a deploy whose run starts without waiting", async () => {
+        const { notify, result } = runKeeping({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+          listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
+        });
+
+        await result();
+
+        const [, , suggestion] = notify.mock.calls[0]!;
+        expect(suggestion).not.toContain("interrupt");
+        expect(suggestion).toContain("starts the run without waiting");
+      });
+
+      test("says when the results of some succeeded steps could not be read, so the list may be incomplete", async () => {
+        const { notify, client, result } = runKeeping({
+          existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+          listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
+        });
+        client.getFunctionExecution.mockRejectedValue(new ConnectError("lost", Code.Internal));
+
+        await result();
+
+        const [, message] = notify.mock.calls[0]!;
+        expect(message).toContain("could not be read");
+      });
+
+      test("names the succeeded steps that still run again when only some of them are skipped", async () => {
+        const { notify, result } = runKeeping(
+          {
+            existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+            listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
+          },
+          { skipSteps: ["backfillUser"] },
+        );
+
+        await result();
+
+        const [, message, suggestion] = notify.mock.calls[0]!;
+        expect(message).toContain("skipping backfillUser");
+        expect(message).toContain("backfillInvoice already succeeded but runs again");
+        expect(suggestion).toContain(
+          "To skip backfillInvoice as well when a deploy runs every step again, pass --migration-skip-steps tailordb/backfillUser,tailordb/backfillInvoice.",
+        );
+      });
+
+      test.each([
+        {
+          reason: "even though the plan changed",
+          plan: ["backfillUser"],
+          status: WorkflowExecution_Status.FAILED,
+        },
+        {
+          reason: "after the earlier run was canceled",
+          plan: ORDER,
+          status: WorkflowExecution_Status.CANCELED,
+        },
+      ])("starts a new run that skips the requested steps $reason", async ({ plan, status }) => {
+        const { client, result } = runKeeping(
+          {
+            existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(plan) },
+            listed: [succeededThenFailed(status)],
+          },
+          { skipSteps: ["backfillUser"] },
+        );
+
+        await expect(result()).resolves.toMatchObject({ success: true, executionId: "exec-new" });
+        expect(client.resumeWorkflowExecution).not.toHaveBeenCalled();
+        expect(client.startWorkflow).toHaveBeenCalledOnce();
+      });
+
+      test("reports the skipped steps instead of claiming that every step runs again", async () => {
+        const { notify, result } = runKeeping(
+          {
+            existingWorkflow: { id: "wf-old", plan: migrationPlanFingerprint(["backfillUser"]) },
+            listed: [succeededThenFailed(WorkflowExecution_Status.FAILED)],
+          },
+          { skipSteps: ["backfillUser"] },
+        );
+
+        await result();
+
+        const [level, message] = notify.mock.calls[0]!;
+        expect(level).toBe("warn");
+        expect(message).not.toContain("every step runs again");
+        expect(message).toContain("skipping backfillUser");
+      });
+    });
+  });
+});
+
+describe("assertSkippableSteps", () => {
+  const succeededRun: ExecutionSpec = {
+    id: "exec-old",
+    status: WorkflowExecution_Status.FAILED,
+    jobs: [
+      { status: WorkflowJobExecution_Status.FAILED },
+      runnerJob(0, WorkflowJobExecution_Status.SUCCESS),
+      runnerJob(1, WorkflowJobExecution_Status.FAILED),
+    ],
+  };
+  const check = (requested: string[], clientOptions: Parameters<typeof createStepsClient>[0]) =>
+    assertSkippableSteps({
+      client: createStepsClient(clientOptions).client,
+      workspaceId: "ws-1",
+      namespace: "tailordb",
+      migrationNumber: 3,
+      order: ORDER,
+      inProgress: { executionId: "exec-old" },
+      requested,
+    });
+
+  test("accepts steps that succeeded in the earlier run", async () => {
+    await expect(
+      check(["backfillUser"], { existingWorkflow: { id: "wf-old" }, listed: [succeededRun] }),
+    ).resolves.toBeUndefined();
+  });
+
+  test("rejects a step that did not succeed, naming the ones that did", async () => {
+    await expect(
+      check(["backfillInvoice"], { existingWorkflow: { id: "wf-old" }, listed: [succeededRun] }),
+    ).rejects.toMatchObject({
+      code: "MIGRATION_SKIP_STEPS_INVALID",
+      context: {
+        namespace: "tailordb",
+        migrationNumber: 3,
+        requested: ["backfillInvoice"],
+        invalid: [{ step: "backfillInvoice", reason: "not_succeeded" }],
+        succeededSteps: ["backfillUser"],
+      },
+    });
+  });
+
+  test("suggests only succeeded steps that the migration still defines", async () => {
+    const error = await assertSkippableSteps({
+      client: createStepsClient({
+        existingWorkflow: { id: "wf-old" },
+        listed: [succeededRun],
+      }).client,
+      workspaceId: "ws-1",
+      namespace: "tailordb",
+      migrationNumber: 3,
+      order: ["renamedUser", "backfillInvoice", "recomputeTotals"],
+      inProgress: { executionId: "exec-old" },
+      requested: ["backfillInvoice"],
+    }).catch((thrown: Error) => thrown);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_SKIP_STEPS_INVALID",
+      suggestion: expect.stringContaining(
+        "None of the steps that succeeded in the earlier run is still a step",
+      ),
+      context: { succeededSteps: ["backfillUser"] },
+    });
+  });
+
+  test("does not call a step unsuccessful when the earlier run's step results could not be read", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: { id: "wf-old" },
+      listed: [succeededRun],
+    });
+    client.getFunctionExecution.mockRejectedValue(new ConnectError("lost", Code.Internal));
+
+    const error = await assertSkippableSteps({
+      client,
+      workspaceId: "ws-1",
+      namespace: "tailordb",
+      migrationNumber: 3,
+      order: ORDER,
+      inProgress: { executionId: "exec-old" },
+      requested: ["backfillUser"],
+    }).catch((thrown: Error) => thrown);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_SKIP_STEPS_UNVERIFIED",
+      context: { invalid: [{ step: "backfillUser", reason: "unverified" }] },
+    });
+    expect((error as { suggestion?: string }).suggestion).not.toContain(
+      "Remove --migration-skip-steps",
+    );
+  });
+
+  test("rejects a step that the migration does not define", async () => {
+    await expect(
+      check(["renamedAway"], { existingWorkflow: { id: "wf-old" }, listed: [succeededRun] }),
+    ).rejects.toMatchObject({
+      code: "MIGRATION_SKIP_STEPS_INVALID",
+      context: { invalid: [{ step: "renamedAway", reason: "unknown_step" }] },
+    });
+  });
+
+  test("rejects every request when the earlier run cannot be read", async () => {
+    await expect(check(["backfillUser"], {})).rejects.toMatchObject({
+      code: "MIGRATION_SKIP_STEPS_INVALID",
+      context: { invalid: [{ step: "backfillUser", reason: "no_earlier_run" }] },
+    });
+  });
+
+  test("rejects when the migration has no earlier run at all", async () => {
+    await expect(
+      assertSkippableSteps({
+        client: createStepsClient().client,
+        workspaceId: "ws-1",
+        namespace: "tailordb",
+        migrationNumber: 3,
+        order: ORDER,
+        inProgress: undefined,
+        requested: ["backfillUser"],
+      }),
+    ).rejects.toMatchObject({ code: "MIGRATION_SKIP_STEPS_INVALID" });
+  });
+});
+
+describe("removeMigrationWorkflowResources", () => {
+  test("removes the workflow, both job functions, and the function", async () => {
+    const { client, calls } = createStepsClient({ existingWorkflow: { id: "wf-old" } });
+
+    await removeMigrationWorkflowResources(client, "ws-1", "tailordb", 3);
+
+    expect(calls).toEqual([
+      "getWorkflowByName",
+      "deleteWorkflow",
+      `deleteWorkflowJobFunction ${NAME}`,
+      `deleteWorkflowJobFunction ${RUNNER}`,
+      "deleteFunctionRegistry",
+    ]);
+  });
+
+  test("names the job function it could not remove", async () => {
+    const { client } = createStepsClient({ existingWorkflow: { id: "wf-old" } });
+    client.deleteWorkflowJobFunction.mockImplementation(async (request) => {
+      if (request.jobFunctionName === RUNNER) {
+        throw new ConnectError("denied", Code.PermissionDenied);
+      }
+      return {};
+    });
+
+    await removeMigrationWorkflowResources(client, "ws-1", "tailordb", 3);
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(`'${RUNNER}'`));
+  });
+});
+
+describe("assertNoActiveMigrationExecution", () => {
+  test("passes when the temporary workflow no longer exists", async () => {
+    const { client } = createStepsClient();
+
+    await expect(
+      assertNoActiveMigrationExecution(client, "ws-1", "tailordb", 3),
+    ).resolves.toBeUndefined();
+  });
+
+  test("refuses while an execution of the migration is still running", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: { id: "wf-old" },
+      listed: [
+        { id: "exec-done", status: WorkflowExecution_Status.SUCCESS },
+        { id: "exec-live", status: WorkflowExecution_Status.RUNNING },
+      ],
+    });
+
+    await expect(
+      assertNoActiveMigrationExecution(client, "ws-1", "tailordb", 3),
+    ).rejects.toMatchObject({
+      code: "MIGRATION_EXECUTION_ACTIVE",
+      message: "Migration tailordb/0003 has an execution that is still running (exec-live).",
+      suggestion: "Wait for it to finish, then run the command again.",
+      context: { executionId: "exec-live" },
+    });
+  });
+
+  test("passes when every execution of the migration has finished", async () => {
+    const { client } = createStepsClient({
+      existingWorkflow: { id: "wf-old" },
+      listed: [
+        { id: "exec-failed", status: WorkflowExecution_Status.FAILED },
+        { id: "exec-done", status: WorkflowExecution_Status.SUCCESS },
+      ],
+    });
+
+    await expect(
+      assertNoActiveMigrationExecution(client, "ws-1", "tailordb", 3),
+    ).resolves.toBeUndefined();
+  });
+});

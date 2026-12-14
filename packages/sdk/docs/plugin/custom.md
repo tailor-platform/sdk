@@ -533,7 +533,7 @@ The seed schema files `tailor generate` writes for tables with plugins attached 
 A plugin that adds soft delete functionality via `onTableLoaded`:
 
 ```typescript
-// plugins/soft-delete/plugin.ts
+// plugins/soft-delete/index.ts
 import { db } from "@tailor-platform/sdk";
 import type { Plugin, PluginTableProcessContext, TablePluginOutput } from "@tailor-platform/sdk";
 
@@ -548,6 +548,13 @@ interface SoftDeletePluginConfig {
   requireTableConfig?: boolean;
 }
 
+// Let .plugin() check the config a table passes to this plugin
+declare module "@tailor-platform/sdk" {
+  interface PluginConfigs<Fields extends string> {
+    "@example/soft-delete": SoftDeleteTableConfig;
+  }
+}
+
 function processSoftDelete(
   context: PluginTableProcessContext<SoftDeleteTableConfig, SoftDeletePluginConfig>,
 ): TablePluginOutput {
@@ -560,7 +567,7 @@ function processSoftDelete(
       originalId: db.uuid().description("ID of the deleted record"),
       originalData: db.string().description("JSON snapshot of deleted record"),
       deletedAt: db.datetime().description("When the record was deleted"),
-      deletedBy: db.uuid().description("User who deleted the record"),
+      deletedBy: db.uuid({ optional: true }).description("User who deleted the record"),
       ...(tableConfig.archiveReason && {
         reason: db.string({ optional: true }).description("Reason for deletion"),
       }),
@@ -590,7 +597,7 @@ function processSoftDelete(
   };
 }
 
-function createSoftDeletePlugin(
+export function softDeletePlugin(
   pluginConfig?: SoftDeletePluginConfig,
 ): Plugin<SoftDeleteTableConfig, SoftDeletePluginConfig> {
   return {
@@ -603,17 +610,18 @@ function createSoftDeletePlugin(
   };
 }
 
-export default createSoftDeletePlugin();
+export default softDeletePlugin();
 ```
 
 #### Executor with Context
 
 ```typescript
 // plugins/soft-delete/executors/on-delete.ts
-import { createExecutor, recordDeletedTrigger } from "@tailor-platform/sdk";
-import { withPluginContext } from "@tailor-platform/sdk/plugin";
-import { getDB } from "generated/tailordb";
-import type { TailorAnyDBType } from "@tailor-platform/sdk";
+import { createExecutor, recordDeletedTrigger, type TailorAnyDBType } from "@tailor-platform/sdk";
+import { createGetDB } from "@tailor-platform/sdk/kysely";
+import { withPluginContext, type PluginDBSchema } from "@tailor-platform/sdk/plugin";
+
+const getDB = createGetDB<Record<string, PluginDBSchema>>();
 
 interface SoftDeleteContext {
   sourceTable: TailorAnyDBType;
@@ -631,14 +639,14 @@ export default withPluginContext((ctx: SoftDeleteContext) => {
     operation: {
       kind: "function",
       body: async ({ oldRecord, actor }) => {
-        const db = getDB(namespace as "tailordb");
+        const db = getDB(namespace);
         await db
           .insertInto(archiveTable.name)
           .values({
             originalId: oldRecord.id,
             originalData: JSON.stringify(oldRecord),
             deletedAt: new Date(),
-            deletedBy: actor?.id ?? "system",
+            deletedBy: actor?.id ?? null,
           })
           .execute();
       },
@@ -652,7 +660,7 @@ export default withPluginContext((ctx: SoftDeleteContext) => {
 ```typescript
 // tailor.config.ts
 import { definePlugins } from "@tailor-platform/sdk";
-import softDeletePlugin from "./plugins/soft-delete";
+import { softDeletePlugin } from "./plugins/soft-delete";
 
 export const plugins = definePlugins(
   softDeletePlugin({
@@ -662,6 +670,8 @@ export const plugins = definePlugins(
 );
 
 // tailordb/customer.ts
+import { db } from "@tailor-platform/sdk";
+
 export const customer = db
   .table("Customer", {
     name: db.string(),

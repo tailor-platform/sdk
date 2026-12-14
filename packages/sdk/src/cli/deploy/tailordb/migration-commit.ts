@@ -1,0 +1,210 @@
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError, toError } from "#/cli/errors/errors";
+import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
+import {
+  getTablesDeletedAfterCheckpoint,
+  includeTablesDeletedAfterCheckpoint,
+} from "#/cli/tailordb/migrate/pre-migration-schema";
+import {
+  COMPLETED_STEPS_ON_RESUME,
+  describeMigrationCheckpoint,
+  fetchRemoteMigrationState,
+} from "#/cli/tailordb/migrate/remote-state";
+import {
+  formatMigrationNumber,
+  isMigrationRestricted,
+  type SchemaSnapshot,
+} from "#/cli/tailordb/migrate/snapshot";
+import { logger } from "#/cli/ui/logger";
+import { resourceTrn } from "../label";
+import { removeRunResources, updateMigrationLabel } from "./migration";
+import { resolveMigrationSnapshotSettings } from "./migration-execution";
+import {
+  type MigrationFlow,
+  type MigrationAttempt,
+  type RestorationState,
+  type MigrationRunLog,
+  deployCommandContext,
+} from "./migration-flow";
+import { deleteRemovedTables, clearCleanupRecord } from "./table-deletions";
+
+export async function commitMigration(
+  flow: MigrationFlow,
+  attempt: MigrationAttempt,
+  restoration: RestorationState,
+  runLog: MigrationRunLog,
+): Promise<void> {
+  const { client, changeSet, migrationContext, phaseSettings } = flow;
+  const { migration, resumesPrePhase, runsSteps, runsMain } = attempt;
+  const previousRestorationSnapshot = restoration.snapshots.get(migration.namespace);
+  const previousRestorationSettings = restoration.settings.get(migration.namespace);
+  const postMigrationSnapshot = flow.tracking.migrationSnapshots.load(migration);
+  restoration.snapshots.set(migration.namespace, postMigrationSnapshot);
+  const expectedHistoryId = flow.validation.migrationHistoryIds[migration.namespace] ?? null;
+  const recordsMaintenanceMode = phaseSettings.restricted;
+  const deletedTables = getTablesDeletedAfterCheckpoint(migration.diff);
+  const recordsCleanup = deletedTables.size > 0;
+  const capturedSettingsAreEarlierRestrictions = resumesPrePhase;
+  const settleRestorationSettings = () => {
+    const input = migrationContext.tailorDBInputs.find(
+      (entry) => entry.namespace === migration.namespace,
+    );
+    if (!input) return;
+    const committedSettings = resolveMigrationSnapshotSettings(
+      postMigrationSnapshot,
+      input,
+      migrationContext.executorUsedTables,
+    );
+    for (const [tableName, settings] of previousRestorationSettings ?? []) {
+      if (previousRestorationSnapshot?.tables[tableName]) continue;
+      const restrictedByEarlierDeploy =
+        (capturedSettingsAreEarlierRestrictions || isMigrationRestricted(settings)) &&
+        postMigrationSnapshot.tables[tableName] !== undefined;
+      if (!restrictedByEarlierDeploy) committedSettings.set(tableName, settings);
+    }
+    restoration.settings.set(migration.namespace, committedSettings);
+  };
+  if (capturedSettingsAreEarlierRestrictions) settleRestorationSettings();
+
+  try {
+    await updateMigrationLabel(
+      client,
+      migrationContext.workspaceId,
+      migration.namespace,
+      migration.number,
+      expectedHistoryId ?? undefined,
+      recordsMaintenanceMode,
+      recordsCleanup,
+    );
+  } catch (error) {
+    await confirmCheckpointAfterUpdateFailure(
+      flow,
+      attempt,
+      error,
+      restoration,
+      postMigrationSnapshot,
+    );
+  }
+
+  restoration.checkpoints.set(migration.namespace, {
+    number: migration.number,
+    historyId: expectedHistoryId,
+  });
+  if (recordsMaintenanceMode) runLog.recordedNamespaces.add(migration.namespace);
+  if (runsSteps || runsMain) {
+    await removeRunResources(
+      client,
+      migrationContext.workspaceId,
+      migration.namespace,
+      migration.number,
+    );
+  }
+
+  if (!capturedSettingsAreEarlierRestrictions) settleRestorationSettings();
+
+  try {
+    await deleteRemovedTables(
+      flow.tracking,
+      client,
+      changeSet,
+      migrationContext.workspaceId,
+      migration.namespace,
+      deletedTables,
+    );
+  } catch (error) {
+    const syncHint = formatNamespaceMigrationHint({
+      ...deployCommandContext(migrationContext),
+      subcommand: ["sync", formatMigrationNumber(migration.number)],
+      namespace: migration.namespace,
+    });
+    logger.warn(
+      `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} was committed, but post-checkpoint cleanup failed.` +
+        (phaseSettings.restricted ? " The leftover resources remain locked." : ""),
+    );
+    const failure = toError(error);
+    throw withErrorDiagnostics(failure, {
+      suggestion: [
+        `Deploy again to delete the leftover tables, or run ${syncHint}.`,
+        getErrorDiagnostics(failure).suggestion,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
+  }
+  if (recordsCleanup)
+    await clearCleanupRecord(client, migrationContext.workspaceId, migration.namespace);
+}
+
+/**
+ * Read a migration's checkpoint back after its update failed, and return only when the
+ * remote checkpoint shows the update was committed.
+ * @param flow - Migration flow
+ * @param attempt - Attempt whose checkpoint update failed
+ * @param updateError - Error the checkpoint update failed with
+ * @param restoration - What the tables return to, updated in place
+ * @param postMigrationSnapshot - Schema state the migration produced
+ */
+async function confirmCheckpointAfterUpdateFailure(
+  flow: MigrationFlow,
+  attempt: MigrationAttempt,
+  updateError: unknown,
+  restoration: RestorationState,
+  postMigrationSnapshot: SchemaSnapshot,
+): Promise<void> {
+  const { migration } = attempt;
+  const expectedHistoryId = flow.validation.migrationHistoryIds[migration.namespace] ?? null;
+  let remoteState: Awaited<ReturnType<typeof fetchRemoteMigrationState>>;
+  try {
+    remoteState = await fetchRemoteMigrationState(
+      flow.client,
+      resourceTrn(flow.migrationContext.workspaceId, "tailordb", migration.namespace),
+    );
+  } catch (readbackError) {
+    logger.warn(
+      `Could not verify migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} after its update failed: ` +
+        (readbackError instanceof Error ? readbackError.message : String(readbackError)),
+    );
+    logger.log(
+      "Leaving the post-migration schema unchanged to avoid rolling back a committed checkpoint.",
+    );
+    throw updateError;
+  }
+
+  const remoteMigrationNumber = remoteState.number ?? undefined;
+  const differentHistoryAtCheckpoint =
+    remoteState.historyIdInvalid || remoteState.historyId !== expectedHistoryId;
+  const concurrentCheckpoint = differentHistoryAtCheckpoint
+    ? `${describeMigrationCheckpoint(remoteState.number)} in a different migration history`
+    : remoteMigrationNumber !== undefined && remoteMigrationNumber > migration.number
+      ? formatMigrationNumber(remoteMigrationNumber)
+      : undefined;
+  if (concurrentCheckpoint !== undefined) {
+    restoration.snapshots.delete(migration.namespace);
+    throw CLIError({
+      code: "MIGRATION_CHECKPOINT_CONFLICT",
+      message:
+        `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} advanced concurrently to ${concurrentCheckpoint}. ` +
+        "Leaving the post-migration schema unchanged and aborting this deployment.",
+      cause: updateError,
+    });
+  }
+
+  if (remoteMigrationNumber !== migration.number) {
+    restoration.snapshots.set(
+      migration.namespace,
+      includeTablesDeletedAfterCheckpoint(postMigrationSnapshot, migration.diff),
+    );
+    const resumable =
+      remoteState.inProgress?.kind === "steps" &&
+      remoteState.inProgress.number === migration.number &&
+      (remoteMigrationNumber ?? 0) === migration.number - 1;
+    logger.warn(
+      `Migration checkpoint ${migration.namespace}/${formatMigrationNumber(migration.number)} could not be confirmed after its update failed; remote remains at ${describeMigrationCheckpoint(remoteMigrationNumber)}. ` +
+        "Leaving the post-migration schema unchanged to avoid rolling back a concurrent deployment. " +
+        (resumable
+          ? `Deploy again to resume the migration; ${COMPLETED_STEPS_ON_RESUME}.`
+          : "Repair the checkpoint before retrying."),
+    );
+    throw updateError;
+  }
+}

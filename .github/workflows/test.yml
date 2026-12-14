@@ -46,6 +46,7 @@ jobs:
               - pnpm-lock.yaml
             changes:
               - *metrics
+              - .agents/rules.json
               - .github/actions/**
               - .github/scripts/neutralize-mentions.mjs
               - .github/workflows/changeset-check.yml
@@ -94,9 +95,6 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      - name: Build packages
-        run: pnpm -r --filter '!@tailor-platform/sdk' run build
-
       - name: Run SDK tests
         working-directory: packages/sdk
         run: |
@@ -143,14 +141,15 @@ jobs:
       - name: Install deps
         uses: $/.github/actions/install-deps
 
-      - name: Build packages
-        run: pnpm -r --filter '!@tailor-platform/sdk' run build
-        shell: bash
-
       # The Windows-specific branches of these tests only run here; the main
       # unit suite runs on Linux.
       - name: Run Windows unit tests
         run: pnpm --filter @tailor-platform/sdk exec vitest run --project unit-windows
+        shell: bash
+
+      - name: Run Windows temp-dir helper tests
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @tailor-platform/shared exec vitest run src/test-helpers/temp-dir.test.ts
         shell: bash
 
   test-summary:

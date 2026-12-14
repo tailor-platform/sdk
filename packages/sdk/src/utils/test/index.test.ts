@@ -415,7 +415,7 @@ describe("createStandardSchema", () => {
     expect(schema["~standard"].validate({ start: 1, end: 10 })).toHaveProperty("value");
   });
 
-  test("passes a table-level validate null for fields the row has no value for, and the row's id", () => {
+  test("passes a table-level validate null for fields the row has no value for, the row's id, and scalar array elements as given", () => {
     const type = db
       .table("Note", {
         title: db.string(),
@@ -423,6 +423,7 @@ describe("createStandardSchema", () => {
         toString: db.string({ optional: true }),
         address: db.object({ toString: db.string({ optional: true }) }),
         lines: db.object({ text: db.string({ optional: true }) }, { array: true }),
+        tags: db.string({ array: true }),
       })
       .validate(({ newRecord }, issues) => {
         const seen = [
@@ -430,9 +431,9 @@ describe("createStandardSchema", () => {
           newRecord.toString,
           newRecord.address.toString,
           newRecord.lines[0]?.text,
-          newRecord.lines[1],
         ];
         if (seen.some((value) => value !== null)) issues("memo", "not null");
+        if (newRecord.tags[0] !== "a") issues("tags", "element changed");
         if (typeof newRecord.id !== "string") issues("title", "no id");
       });
     const schema = createStandardSchema(
@@ -444,13 +445,43 @@ describe("createStandardSchema", () => {
     const result = schema["~standard"].validate({
       title: "a",
       address: {},
-      lines: [{}, null],
+      lines: [{}],
+      tags: ["a"],
     });
 
-    // The table validator reports nothing, so the field schema's rejection of the null element is the only issue.
-    expect(result).toMatchObject({
-      issues: [{ message: "Expected an object: received null", path: ["lines", "[1]"] }],
+    expect(result).toHaveProperty("value");
+  });
+
+  describe("a row that fails a field check", () => {
+    const item = db.table("Item", { title: db.string() }).validate(({ newRecord }, issues) => {
+      if (newRecord.title.length < 2) issues("title", "Too short");
     });
+    const customer = db
+      .table("Customer", { country: db.string(), postalCode: db.string() })
+      .validate(({ newRecord }, issues) => {
+        if (newRecord.country === "JP" && !newRecord.postalCode) {
+          issues("postalCode", "Postal code is required for Japan");
+        }
+      });
+
+    test.each([
+      { table: item, row: {}, field: "title", tableValidate: "throws on it" },
+      { table: item, row: { title: null }, field: "title", tableValidate: "throws on it" },
+      { table: customer, row: { country: "JP" }, field: "postalCode", tableValidate: "reports it" },
+    ])(
+      "reports the required $field of $row instead of running the table-level validate, which $tableValidate",
+      ({ table, row, field }) => {
+        const schema = createStandardSchema(
+          createSeedSchemaType(table, { optionalFields: ["id"], omitFields: [] }),
+          createTailorDBHook(table),
+          table,
+        );
+
+        expect(schema["~standard"].validate(row)).toEqual({
+          issues: [{ message: "Required field is missing", path: [field] }],
+        });
+      },
+    );
   });
 
   test("leaves a table-level validate out of it when the table is not given", () => {

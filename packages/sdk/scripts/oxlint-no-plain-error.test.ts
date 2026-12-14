@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { lintWithLocalRule } from "./test-helpers/local-rule";
 
 const fixture = [
-  'import { CLIError, internalError } from "#/cli/shared/errors";',
+  'import { CLIError, internalError } from "#/cli/errors/errors";',
   "export function userFailure(): never {",
   '  throw CLIError({ code: "EXAMPLE_FAILURE", message: "example" });',
   "}",

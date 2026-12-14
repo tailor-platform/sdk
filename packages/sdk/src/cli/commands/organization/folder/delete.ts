@@ -1,15 +1,16 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { confirmationArgs, folderArgs, organizationArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { confirmationArgs, folderArgs, organizationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
+import type { OperatorClient } from "#/cli/platform/client";
 
 // strip unknown keys
 const deleteFolderOptionsSchema = z.object({
@@ -19,21 +20,49 @@ const deleteFolderOptionsSchema = z.object({
 
 export type DeleteFolderOptions = z.input<typeof deleteFolderOptionsSchema>;
 
+/** The folder {@link deleteFolder} deleted. */
+export type DeleteFolderResult = {
+  changed: true;
+  organizationId: string;
+  folderId: string;
+};
+
+async function deleteLoadedFolder(
+  client: OperatorClient,
+  folder: Pick<DeleteFolderResult, "organizationId" | "folderId">,
+): Promise<DeleteFolderResult> {
+  await client.deleteOrganizationFolder({
+    organizationId: folder.organizationId,
+    folderId: folder.folderId,
+  });
+  return { changed: true, organizationId: folder.organizationId, folderId: folder.folderId };
+}
+
 /**
  * Delete a folder from an organization.
  * @param options - Folder deletion options
- * @returns Promise that resolves when deletion completes
+ * @returns The deleted folder
  */
-export async function deleteFolder(options: DeleteFolderOptions): Promise<void> {
+export async function deleteFolder(options: DeleteFolderOptions): Promise<DeleteFolderResult> {
+  return deleteFolderWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link deleteFolder} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Folder deletion options
+ * @returns The deleted folder
+ */
+export async function deleteFolderWith(
+  deps: CliDeps,
+  options: DeleteFolderOptions,
+): Promise<DeleteFolderResult> {
   const validated = parseOptions(deleteFolderOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
-  await client.deleteOrganizationFolder({
-    organizationId: validated.organizationId,
-    folderId: validated.folderId,
-  });
+  return deleteLoadedFolder(client, validated);
 }
 
 export const deleteCommand = defineAppCommand({
@@ -46,8 +75,9 @@ export const deleteCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable();
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken();
-    const client = await initOperatorClient(accessToken);
+    const client = await deps.initOperatorClient(accessToken);
 
     // Check if folder exists and get its name
     let response: Awaited<ReturnType<typeof client.getOrganizationFolder>>;
@@ -87,17 +117,12 @@ export const deleteCommand = defineAppCommand({
       }
     }
 
-    await client.deleteOrganizationFolder({
+    const result = await deleteLoadedFolder(client, {
       organizationId: args["organization-id"],
       folderId: args["folder-id"],
     });
 
     logger.success(`Folder "${folderName}" deleted successfully.`);
-    printMutationResult({
-      changed: true,
-      organizationId: args["organization-id"],
-      folderId: args["folder-id"],
-      name: folderName,
-    });
+    printMutationResult({ ...result, name: folderName });
   },
 });

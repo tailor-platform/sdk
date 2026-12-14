@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import {
@@ -14,7 +15,6 @@ import {
   resolvePendingTemplateVersion,
   templateVersionDrift,
 } from "./template-version";
-import { tempDir } from "./test-helpers/temp-dir";
 
 const result = (content: string, generatedIds: string[] = ["tailor-plan"]) => ({
   name: "branch",

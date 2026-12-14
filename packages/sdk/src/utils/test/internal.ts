@@ -14,13 +14,12 @@ import type { TailorDBTypeRaw as TailorDBTypeSchemaOutput } from "#/types/tailor
  * @param type - The db.table() result to convert
  * @returns Parsed TailorDB table schema output
  */
-export function toSchemaOutput(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Accept any db.table() result for testing
-  type: any,
-): TailorDBTypeSchemaOutput {
+export function toSchemaOutput(type: unknown): TailorDBTypeSchemaOutput {
   const parsed = TailorDBTypeSchema.safeParse(stripTailorDBTypeBuilderHelpers(type));
   if (!parsed.success) {
-    throw new Error(`Failed to parse table ${type.name}: ${parsed.error.message}`);
+    const name =
+      typeof type === "object" && type !== null && "name" in type ? type.name : undefined;
+    throw new Error(`Failed to parse table ${name}: ${parsed.error.message}`);
   }
   return parsed.data;
 }
@@ -32,8 +31,7 @@ export function toSchemaOutput(
  * @returns Record of parsed TailorDB table schema outputs
  */
 export function toSchemaOutputs(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Accept any db.table() result for testing
-  types: Record<string, any>,
+  types: Record<string, unknown>,
 ): Record<string, TailorDBTypeSchemaOutput> {
   const result = Object.create(null) as Record<string, TailorDBTypeSchemaOutput>;
   for (const [name, type] of Object.entries(types)) {
@@ -47,13 +45,11 @@ export function toSchemaOutputs(
  * @param type - The db.table() result to compile
  * @returns The table's hook and validate scripts
  */
-export function buildTableScripts(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Accept any db.table() result for testing
-  type: any,
-): TypeScripts {
-  const parsed = parseTypes({ [type.name]: toSchemaOutput(type) }, "ns")[type.name];
+export function buildTableScripts(type: unknown): TypeScripts {
+  const schemaOutput = toSchemaOutput(type);
+  const parsed = parseTypes({ [schemaOutput.name]: schemaOutput }, "ns")[schemaOutput.name];
   if (!parsed) {
-    throw new Error(`Failed to parse table ${type.name}`);
+    throw new Error(`Failed to parse table ${schemaOutput.name}`);
   }
   const fields = Object.fromEntries(
     Object.entries(parsed.fields).map(([name, field]) => [name, field.config]),

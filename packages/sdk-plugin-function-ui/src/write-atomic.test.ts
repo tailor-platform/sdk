@@ -1,17 +1,15 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
+import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { aroundAll, describe, expect, test } from "vitest";
 import { writeAtomic } from "./write-atomic";
 
 let dir: string;
 
-beforeAll(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "write-atomic-"));
-});
-
-afterAll(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
+aroundAll(async (runSuite) => {
+  using tmp = tempDir("write-atomic-");
+  dir = tmp.dir;
+  await runSuite();
 });
 
 describe("writeAtomic", () => {

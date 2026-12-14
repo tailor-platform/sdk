@@ -22,12 +22,17 @@ const DEFAULT_PORT = 7777;
 const PROFILE_REFRESH_MS = 5000;
 
 export const DEFAULT_TABS: readonly TabSpec[] = [
-  { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
   {
     id: "architecture",
     title: "Architecture",
     packageName: "@tailor-platform/sdk-plugin-architecture",
   },
+  {
+    id: "data-flow",
+    title: "Data flow",
+    packageName: "@tailor-platform/sdk-plugin-architecture",
+  },
+  { id: "tailordb-erd", title: "ERD", packageName: "@tailor-platform/sdk-plugin-tailordb-erd" },
 ];
 
 const clientDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "client");
@@ -89,7 +94,7 @@ export const uiCommand = defineAppCommand({
         watch: args["function-watch"],
         getSelection: () => workspace.selection(),
         onSelectionChange: (listener) => workspace.subscribe(listener),
-        noWorkspaceReason: "Select a workspace in the bar at the top of the page.",
+        noWorkspaceReason: "Select a profile in the header at the top of the page.",
       });
       const tabs = [
         ...(await Promise.all(DEFAULT_TABS.map((spec) => discoverTab(spec, projectDir)))),
@@ -102,6 +107,7 @@ export const uiCommand = defineAppCommand({
       ];
       server = await startServer({
         port: args.port,
+        warn: (message) => logger.warn(message),
         createHandler: (port) =>
           createShellHandler({
             tabs,

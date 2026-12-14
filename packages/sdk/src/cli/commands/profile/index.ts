@@ -4,8 +4,6 @@ import { deleteCommand } from "./delete";
 import { listCommand } from "./list";
 import { updateCommand } from "./update";
 
-export type { ProfileInfo } from "./types";
-
 export const profileCommand = defineCommand({
   name: "profile",
   description: "Manage workspace profiles (user + workspace combinations).",

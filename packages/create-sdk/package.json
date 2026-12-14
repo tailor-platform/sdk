@@ -1,6 +1,6 @@
 {
   "name": "@tailor-platform/create-sdk",
-  "version": "2.53.0",
+  "version": "2.56.0",
   "description": "A CLI tool to quickly create a new Tailor Platform SDK project",
   "license": "MIT",
   "repository": {
@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",
-    "@politty/zod": "0.7.8",
+    "@politty/zod": "0.7.10",
     "execa": "10.2.1",
     "picocolors": "1.1.1",
     "pkg-types": "2.4.0",
@@ -39,8 +39,8 @@
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.11",
     "eslint-plugin-zod": "5.4.0",
-    "oxlint": "1.95.0",
-    "tsdown": "0.23.7",
+    "oxlint": "1.96.0",
+    "tsdown": "0.23.8",
     "tsrs": "0.25.0-ts7.1.0-beta",
     "typescript": "6.0.3",
     "vitest": "5.1.2"

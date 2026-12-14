@@ -1,19 +1,16 @@
 import * as fs from "node:fs";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import {
-  collectFunctionEntries,
-  planFunctionRegistry,
-} from "#/cli/commands/deploy/function-registry";
-import { applicationOwner } from "#/cli/commands/deploy/label";
-import { planPipeline } from "#/cli/commands/deploy/resolver";
 import { createGenerationManager } from "#/cli/commands/generate/service";
-import { logger } from "#/cli/shared/logger";
-import { importBundleMain } from "#/cli/shared/test-helpers/consumer-project";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
-import { loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
-import { beginUserModuleRun } from "#/cli/shared/user-modules";
+import { beginUserModuleRun } from "#/cli/config/user-modules";
+import { collectFunctionEntries, planFunctionRegistry } from "#/cli/deploy/function-registry";
+import { applicationOwner } from "#/cli/deploy/label";
+import { planPipeline } from "#/cli/deploy/resolver";
+import { importBundleMain } from "#/cli/test-helpers/consumer-project";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { loadedWorkspace } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { defineConfig } from "#/configure/config/index";
 import { defineApp, defineWorkspace } from "#/configure/config/workspace";
 import { t } from "#/configure/types/type";
@@ -31,7 +28,7 @@ describe("plugin-generated resolvers", () => {
   let externalOutputDir: string;
 
   aroundEach(async (runTest) => {
-    baseDir = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, ".plugin-resolvers-")));
+    baseDir = tempDirForTest(".plugin-resolvers-", { parent: import.meta.dirname });
     using tmp = tempDir("plugin-resolvers-");
     externalOutputDir = tmp.dir;
     vi.stubEnv("TAILOR_BUILD_OUTPUT_DIR", path.join(baseDir, ".tailor"));
@@ -40,7 +37,6 @@ describe("plugin-generated resolvers", () => {
       await runTest();
     } finally {
       vi.unstubAllEnvs();
-      fs.rmSync(baseDir, { recursive: true, force: true });
     }
   });
 

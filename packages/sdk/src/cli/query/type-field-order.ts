@@ -3,7 +3,7 @@ import * as path from "pathe";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
 import { stripTailorDBTypeBuilderHelpers } from "#/parser/service/tailordb/builder-helpers";
 import { TailorDBTypeSchema } from "#/parser/service/tailordb/index";
-import type { LoadedConfig, LoadedWorkspaceConfig } from "#/cli/shared/config-loader";
+import type { LoadedConfig, LoadedWorkspaceConfig } from "#/cli/config/config-loader";
 
 type TypeFieldOrderMap = Map<string, string[]>;
 

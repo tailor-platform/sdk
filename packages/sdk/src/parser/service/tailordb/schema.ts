@@ -252,33 +252,30 @@ const TailorDBTypeNameSchema = requestStringSchema(TailorDBTypeProtoSchema.field
 export const TailorDBTypeSchema = z.strictObject({
   name: TailorDBTypeNameSchema,
   fields: z.record(z.string(), TailorDBFieldSchema),
-  // oxlint-disable-next-line zod/prefer-strict-object, tailor-zod/require-object-policy-comment -- Keep z.object().strict() so zinfer preserves the RawPermissions alias in generated types.
-  metadata: z
-    .object({
-      name: TailorDBTypeNameSchema,
-      description: z.string().optional(),
-      settings: TailorDBTypeSettingsSchema.optional(),
-      permissions: RawPermissionsSchema,
-      files: z.record(z.string(), z.string()),
-      indexes: z
-        .record(
-          z.string(),
-          z.strictObject({
-            fields: z.array(z.string()),
-            unique: z.boolean().optional(),
-          }),
-        )
-        .optional(),
-      typeHook: z
-        .strictObject({
-          create: functionSchema.optional(),
-          update: functionSchema.optional(),
-        })
-        .optional(),
-      typeValidate: functionSchema.optional(),
-      replication: z.array(TailorDBTypeReplicationSchema).optional(),
-    })
-    .strict(),
+  metadata: z.strictObject({
+    name: TailorDBTypeNameSchema,
+    description: z.string().optional(),
+    settings: TailorDBTypeSettingsSchema.optional(),
+    permissions: RawPermissionsSchema,
+    files: z.record(z.string(), z.string()),
+    indexes: z
+      .record(
+        z.string(),
+        z.strictObject({
+          fields: z.array(z.string()),
+          unique: z.boolean().optional(),
+        }),
+      )
+      .optional(),
+    typeHook: z
+      .strictObject({
+        create: functionSchema.optional(),
+        update: functionSchema.optional(),
+      })
+      .optional(),
+    typeValidate: functionSchema.optional(),
+    replication: z.array(TailorDBTypeReplicationSchema).optional(),
+  }),
 });
 
 const TailorDBMigrationConfigSchema = z.strictObject({

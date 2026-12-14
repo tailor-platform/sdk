@@ -15,8 +15,6 @@
  * const out = conv.convert(sjisBuffer);
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 /** Instance methods exposed by `tailor.iconv.Iconv`. */
 export interface IconvInstance {
   convert(input: string | Uint8Array | ArrayBuffer): string | Uint8Array;

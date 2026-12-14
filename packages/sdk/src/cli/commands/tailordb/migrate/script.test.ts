@@ -1,21 +1,11 @@
 import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { canPrompt } from "#/cli/shared/prompt";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { tempDir } from "#/cli/shared/test-helpers/temp-dir";
-import { SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
-import {
-  addMigrationScriptFiles,
-  clearMigrationScriptSkipped,
-  isPgliteAvailable,
-  markMigrationScriptSkipped,
-  scriptCommand,
-} from "./script";
-import { analyzeMigrationScript } from "./script-form";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { SCHEMA_SNAPSHOT_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
+import { analyzeMigrationScript } from "#/cli/tailordb/migrate/script-form";
 import {
   formatMigrationNumber,
   loadDiff,
@@ -25,30 +15,32 @@ import {
   MIGRATE_FILE_NAME,
   MIGRATE_PGLITE_TEST_FILE_NAME,
   MIGRATE_TEST_FILE_NAME,
-} from "./snapshot";
-import { createMockMigrationDiff } from "./test-helpers/migration-diff";
-import { snapshotType, writeInitialSchema } from "./test-helpers/schema-fixtures";
-import type { MigrationDiff } from "./diff-calculator";
+} from "#/cli/tailordb/migrate/snapshot";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import {
+  snapshotType,
+  writeInitialSchema,
+} from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { canPrompt } from "#/cli/ui/prompt";
+import {
+  addMigrationScriptFiles,
+  clearMigrationScriptSkipped,
+  isPgliteAvailable,
+  markMigrationScriptSkipped,
+  scriptCommand,
+} from "./script";
+import type { MigrationDiff } from "#/cli/tailordb/migrate/diff-calculator";
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/prompt", async (importOriginal) => ({
+vi.mock("#/cli/ui/prompt", async (importOriginal) => ({
   ...(await importOriginal()),
   canPrompt: vi.fn(() => false),
 }));
-
-const TEST_MIGRATIONS_BASE = path.join(__dirname, "__test_migrations_script__");
-
-function makeTestDir(prefix: string): string {
-  const dir = path.join(
-    TEST_MIGRATIONS_BASE,
-    `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  );
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
 
 function writeDiffFile(baseDir: string, migrationNumber: number, diff: MigrationDiff): string {
   const migDir = path.join(baseDir, formatMigrationNumber(migrationNumber));
@@ -82,19 +74,11 @@ function writeInexpressibleInitialSchema(baseDir: string): void {
   });
 }
 
-afterAll(() => {
-  try {
-    fs.rmSync(TEST_MIGRATIONS_BASE, { recursive: true, force: true });
-  } catch {
-    // best-effort cleanup
-  }
-});
-
 describe("addMigrationScriptFiles", () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = makeTestDir("add");
+    testDir = tempDirForTest(".migrate-script-add-", { parent: import.meta.dirname });
   });
 
   function setupMigration(diffOverrides: Partial<MigrationDiff> = {}): void {
@@ -735,7 +719,7 @@ describe("markMigrationScriptSkipped", () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = makeTestDir("test");
+    testDir = tempDirForTest(".migrate-script-test-", { parent: import.meta.dirname });
   });
 
   test("writes scriptSkipped with reason and timestamp into diff.json", () => {
@@ -876,7 +860,7 @@ describe("script command with an existing migrate.ts", () => {
 
   beforeEach(() => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    testDir = makeTestDir("command");
+    testDir = tempDirForTest(".migrate-script-command-", { parent: import.meta.dirname });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {
@@ -995,7 +979,7 @@ describe("script command results", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     vi.stubEnv("EDITOR", "");
     vi.stubEnv("VISUAL", "");
-    testDir = makeTestDir("json");
+    testDir = tempDirForTest(".migrate-script-json-", { parent: import.meta.dirname });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: {

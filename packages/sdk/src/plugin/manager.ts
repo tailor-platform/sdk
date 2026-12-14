@@ -1,3 +1,4 @@
+// eslint-disable-next-line local/import-boundaries -- builds plugin-generated tables with db.table()
 import { db, type TailorAnyDBType } from "#/configure/services/tailordb/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import {
@@ -9,7 +10,7 @@ import { assertDefined } from "#/utils/assert";
 import type {
   TailorTypePermission,
   TailorTypeGqlPermission,
-} from "#/configure/services/tailordb/permission";
+} from "#/configure/services/tailordb/permission.types";
 import type {
   TailorAnyDBField,
   TypeHook,
@@ -725,13 +726,11 @@ function copyMetadataToExtendedTable(
   }
 
   // Copy plugins (but don't re-process them)
-  if (original.plugins.length > 0) {
-    for (const plugin of original.plugins) {
-      // Use type assertion as plugin ID is dynamic at runtime
-      result = result.plugin({
-        [plugin.pluginId]: plugin.config,
-      });
-    }
+  for (const plugin of original.plugins) {
+    // Use type assertion as plugin ID is dynamic at runtime
+    result = result.plugin({
+      [plugin.pluginId]: plugin.config,
+    });
   }
 
   return result;

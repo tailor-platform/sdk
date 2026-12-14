@@ -1,12 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { type initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { type initOperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { type ExecutorInfo, toExecutorInfo } from "./transform";
 
 type ExecutorLike = {
@@ -56,8 +57,15 @@ async function resolveExecutor(
 export async function getExecutor<E extends ExecutorLike>(
   options: GetExecutorTypedOptions<E>,
 ): Promise<ExecutorInfo> {
+  return await getExecutorWith(defaultCliDeps, options);
+}
+
+async function getExecutorWith<E extends ExecutorLike>(
+  deps: CliDeps,
+  options: GetExecutorTypedOptions<E>,
+): Promise<ExecutorInfo> {
   const name = options.executor.name;
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -85,7 +93,7 @@ export const getCommand = defineAppCommand({
     ...nameArgs,
   }),
   run: async (args) => {
-    const executor = await getExecutor({
+    const executor = await getExecutorWith(cliDeps(args), {
       executor: { name: args.name },
       workspaceId: args["workspace-id"],
       profile: args.profile,

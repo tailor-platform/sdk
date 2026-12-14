@@ -1,17 +1,13 @@
 import * as fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { generateSchemaDDL } from "#/utils/tailordb-ddl";
-import { createKyselyPGlite } from "#/vitest/pglite-kysely";
-import { writeDbTypesFile } from "./db-types-generator";
-import { SCHEMA_SNAPSHOT_VERSION, type MigrationDiff } from "./diff-calculator";
 import {
-  buildPreMigrationTables,
-  generateMigrationPgliteSchema,
-  writePgliteSchemaFile,
-} from "./pglite-schema-generator";
-import { buildPreMigrationSnapshot } from "./pre-migration-schema";
+  SCHEMA_SNAPSHOT_VERSION,
+  type MigrationDiff,
+} from "#/cli/tailordb/migrate/diff-calculator";
+import { buildPreMigrationSnapshot } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
   DB_PGLITE_SCHEMA_FILE_NAME,
   formatMigrationNumber,
@@ -19,12 +15,17 @@ import {
   type SnapshotFieldConfig,
   type SnapshotIndexConfig,
   type TailorDBSnapshotType,
-} from "./snapshot";
-import { createMockMigrationDiff } from "./test-helpers/migration-diff";
-import { snapshotField } from "./test-helpers/schema-fixtures";
-
-const TEST_BASE = path.join(__dirname, "__test_pglite_schema__");
-afterAll(() => fs.rmSync(TEST_BASE, { recursive: true, force: true }));
+} from "#/cli/tailordb/migrate/snapshot";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { snapshotField } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { generateSchemaDDL } from "#/utils/tailordb-ddl";
+import { createKyselyPGlite } from "#/vitest/pglite-kysely";
+import { writeDbTypesFile } from "./db-types-generator";
+import {
+  buildPreMigrationTables,
+  generateMigrationPgliteSchema,
+  writePgliteSchemaFile,
+} from "./pglite-schema-generator";
 
 function table(
   name: string,
@@ -617,9 +618,8 @@ describe("generateMigrationPgliteSchema", () => {
 });
 
 describe("writePgliteSchemaFile", () => {
-  const dir = path.join(TEST_BASE, `write-${process.pid}`);
-
   test("writes db.pglite.ts into the migration directory", async () => {
+    const dir = tempDirForTest(".pglite-schema-write-", { parent: import.meta.dirname });
     fs.mkdirSync(path.join(dir, formatMigrationNumber(1)), { recursive: true });
     const filePath = await writePgliteSchemaFile(snapshot(user), diff([]), dir, 1);
     expect(filePath).toBe(path.join(dir, formatMigrationNumber(1), DB_PGLITE_SCHEMA_FILE_NAME));
@@ -628,7 +628,6 @@ describe("writePgliteSchemaFile", () => {
 });
 
 describe("agreement with db.ts", { timeout: 30_000 }, () => {
-  const dir = path.join(TEST_BASE, `parity-${process.pid}`);
   const order = table("Order", {
     total: snapshotField("integer", { required: true }),
     memo: snapshotField("string"),
@@ -680,6 +679,7 @@ describe("agreement with db.ts", { timeout: 30_000 }, () => {
   const previous = snapshot(user, session);
 
   async function declaredTables(): Promise<Record<string, [column: string, type: string][]>> {
+    const dir = tempDirForTest(".pglite-schema-parity-", { parent: import.meta.dirname });
     fs.mkdirSync(path.join(dir, formatMigrationNumber(1)), { recursive: true });
     const dbTypes = fs.readFileSync(await writeDbTypesFile(previous, dir, 1, migration), "utf-8");
     return Object.fromEntries(
@@ -756,8 +756,16 @@ describe("agreement with db.ts", { timeout: 30_000 }, () => {
 
 describe("generated DDL on PGlite", { timeout: 30_000 }, () => {
   const pglite = new PGlite();
-  // oxlint-disable-next-line typescript/no-explicit-any -- rows are asserted by shape below
-  const db = createKyselyPGlite<any>(pglite);
+  const db = createKyselyPGlite<{
+    User: {
+      name: string;
+      email: string | null;
+      nickname: string;
+      status: string;
+      score: number;
+      handle: string | null;
+    };
+  }>(pglite);
   const migration = diff([
     {
       kind: "field_modified",
