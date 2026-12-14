@@ -2,51 +2,52 @@ import * as fs from "node:fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
+import { loadConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import {
   assertPendingMigrationsRunnable,
   isScriptBundleFailure,
   pendingMigrationsAfter,
   type MigrationMachineUsers,
-} from "#/cli/commands/deploy/tailordb/migration";
+} from "#/cli/deploy/tailordb/migration";
 import {
   noStepsToSkipError,
   parseMigrationSkipSteps,
   selectSkipStepsOfNamespaces,
-} from "#/cli/commands/deploy/tailordb/migration-skip-steps";
+} from "#/cli/deploy/tailordb/migration-skip-steps";
 import {
   checkMigrationInProgress,
   checkpointRepairInProgressConflict,
   type MigrationInProgressOutcome,
-} from "#/cli/commands/deploy/tailordb/migration-validation";
+} from "#/cli/deploy/tailordb/migration-validation";
+import { serializeError, type errorToJson } from "#/cli/errors/error-json";
+import { CLIError, errorSummary, isCLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
-import { deploymentArgs } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf, defineConfigFileServices } from "#/cli/shared/config-file";
-import { loadConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/shared/config-loader";
-import { serializeError, type errorToJson } from "#/cli/shared/error-json";
-import { CLIError, errorSummary, isCLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { assertDefined } from "#/utils/assert";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
   type NamespaceWithMigrations,
-} from "./config";
+} from "#/cli/tailordb/migrate/config";
 import {
   formatDiffSummary,
   formatMigrationDiff,
   type MigrationDiff,
   type WarningChangeInfo,
-} from "./diff-calculator";
+} from "#/cli/tailordb/migrate/diff-calculator";
 import {
   formatMigrationGenerateHint,
   formatMigrationScriptHint,
   migrationCommandContext,
   type MigrationCommandContext,
-} from "./hints";
-import { isStaleMigrationInProgress, type RemoteMigrationState } from "./remote-state";
+} from "#/cli/tailordb/migrate/hints";
+import {
+  isStaleMigrationInProgress,
+  type RemoteMigrationState,
+} from "#/cli/tailordb/migrate/remote-state";
 import {
   checkMigrationDiffs,
   logRebaselinePendingGuidance,
@@ -56,13 +57,13 @@ import {
   unsetCheckpointDriftHints,
   verifyRemoteSchema,
   type MigrationCheckResult,
-} from "./schema-checks";
+} from "#/cli/tailordb/migrate/schema-checks";
 import {
   analyzeMigrationScript,
   countUnresolvedTodosInFile,
   ignoredStepsWarning,
   UNRESOLVED_TODO_SUGGESTION,
-} from "./script-form";
+} from "#/cli/tailordb/migrate/script-form";
 import {
   assertValidMigrationFiles,
   formatMigrationNumber,
@@ -71,9 +72,12 @@ import {
   getMigrationFiles,
   loadDiff,
   reconstructSnapshotFromMigrations,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger, styles } from "#/cli/ui/logger";
+import { assertDefined } from "#/utils/assert";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { ConfigServices, ServiceSettings } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type {
   MigrationInProgress,
   PendingMigration,
@@ -81,14 +85,13 @@ import type {
   RemoteSchemaVerificationResult,
   RemoteSchemaVerificationSkipReason,
   SchemaDrift,
-} from "./types";
+} from "#/cli/tailordb/migrate/types";
 
 interface ValidateOptions {
   configPath?: string | undefined;
   namespace?: string | undefined;
   workspaceId?: string | undefined;
   profile?: string | undefined;
-  json?: boolean | undefined;
   strict?: boolean | undefined;
   /** Steps a deploy would be asked to skip, keyed by namespace */
   migrationSkipSteps?: ReadonlyMap<string, readonly string[]> | undefined;
@@ -634,10 +637,12 @@ function buildValidationReports(
 
 /**
  * Run all migration validation checks and collect per-namespace reports
+ * @param {CliDeps} deps - Platform access
  * @param {ValidateOptions} options - Command options
  * @returns {Promise<CollectedValidationReports>} Validation reports and any remote error
  */
 async function collectValidationReports(
+  deps: CliDeps,
   options: ValidateOptions,
 ): Promise<CollectedValidationReports> {
   const loaded = await loadConfigFile(options.configPath);
@@ -730,7 +735,7 @@ async function collectValidationReports(
   let client: OperatorClient;
   const remoteStates = new Map<string, RemoteMigrationState>();
   try {
-    const context = await loadOperatorWorkspaceContext({
+    const context = await loadOperatorWorkspaceContext(deps, {
       profile: options.profile,
       workspaceId: options.workspaceId,
     });
@@ -974,12 +979,13 @@ function printResolutionHints(
 
 /**
  * Validate migration files and schema state without deploying
+ * @param {CliDeps} deps - Platform access
  * @param {ValidateOptions} options - Command options
  */
-async function validate(options: ValidateOptions): Promise<void> {
+async function validate(deps: CliDeps, options: ValidateOptions): Promise<void> {
   logBetaWarning("tailordb migration");
 
-  const collected = await collectValidationReports(options);
+  const collected = await collectValidationReports(deps, options);
   const { reports } = collected;
   const invalidCount = reports.filter((r) => !r.valid).length;
   const commandContext = migrationCommandContext({
@@ -988,7 +994,7 @@ async function validate(options: ValidateOptions): Promise<void> {
     profile: options.profile,
   });
 
-  if (options.json) {
+  if (logger.jsonMode) {
     logger.out(reports);
   } else {
     printValidationReports(reports);
@@ -1043,12 +1049,11 @@ export const validateCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    await validate({
+    await validate(cliDeps(args), {
       configPath: args.config,
       namespace: args.namespace,
       workspaceId: args["workspace-id"],
       profile: args.profile,
-      json: logger.jsonMode,
       strict: args.strict,
       migrationSkipSteps: parseMigrationSkipSteps(args["migration-skip-steps"]),
     });

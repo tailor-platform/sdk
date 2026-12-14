@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
+import { withBundleConcurrency } from "#/cli/bundler/bundle-concurrency";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
+import { INVOKER_EXPR } from "#/cli/bundler/runtime-exprs";
+import { CLIError, internalError, isCLIError, locatedCLIError } from "#/cli/errors/errors";
 import { buildFunctionBundle, type FunctionBundleSettings } from "#/cli/services/function-bundle";
-import { withBundleConcurrency } from "#/cli/shared/bundle-concurrency";
-import { CLIError, internalError, isCLIError, locatedCLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
-import { INVOKER_EXPR } from "#/cli/shared/runtime-exprs";
-import { SOURCE_FILE_PATTERN, safeRealpath } from "#/cli/shared/start-context";
+import { SOURCE_FILE_PATTERN, safeRealpath } from "#/cli/services/workflow/start-context";
+import { logger, styles } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import { getModuleExportName, type ASTNode } from "./ast-utils";
 import { walkAst } from "./ast-walk";
@@ -15,7 +15,7 @@ import { findAllJobs } from "./job-detector";
 import { transformWorkflowSource } from "./source-transformer";
 import { createStartTransformPlugin, detectResolvedStartCalls } from "./start-transformer";
 import type { HookFailures } from "#/cli/services/hook-failures";
-import type { StartContext } from "#/cli/shared/start-context";
+import type { StartContext } from "#/cli/services/workflow/start-context";
 import type * as rolldown from "rolldown";
 
 interface JobInfo {

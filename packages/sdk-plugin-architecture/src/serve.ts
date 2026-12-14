@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import * as http from "node:http";
 import { arg, configArg, defineAppCommand, loadConfig, logger } from "@tailor-platform/sdk/cli";
+import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
 import { watch, type FSWatcher } from "chokidar";
-import open from "open";
 import * as path from "pathe";
 import { z } from "zod";
 import { analyzeInChildProcess } from "./fresh-analysis";
-import { createArchitectureUiHandler } from "./ui";
+import { createArchitectureUiHandler } from "./ui-handler";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
 
 const LOCAL_HOST = "127.0.0.1";
@@ -309,20 +309,14 @@ export const architectureServeCommand = defineAppCommand({
     keepWatching(watcher, outsideFiles);
 
     logger.newline();
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({ url });
     } else {
       logger.success("Architecture server started.");
       logger.out(url);
     }
 
-    if (args.open) {
-      try {
-        await open(url);
-      } catch {
-        logger.warn("Failed to open browser automatically. Please open the URL above manually.");
-      }
-    }
+    if (args.open) await openBrowser(url, (message) => logger.warn(message));
 
     await stopRequested;
     try {

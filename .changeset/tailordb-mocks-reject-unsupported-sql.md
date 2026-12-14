@@ -1,5 +1,0 @@
----
-"@tailor-platform/sdk": minor
----
-
-**Breaking change (beta)**: `mockTailordb`, `mockTailordbWithPGlite`, `createKyselyMock`, and `createKyselyPGlite` now throw on a `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `WITH` statement that uses SQL TailorDB rejects, such as `SELECT DISTINCT`, `CASE`, a subquery, or a function other than `count`, `sum`, `avg`, `min`, `max`, and `vector_similarity`, so a test of code that sends such a query fails as the query would at runtime. The constructs are those the `no-unsupported-tailordb-sql` rule of `@tailor-platform/eslint-plugin-sdk` reports. A test that runs such SQL itself to stage or check rows now fails too: run it on the PGlite instance itself, compiling a Kysely query first (`const { sql, parameters } = query.compile(); await pglite.query(sql, [...parameters]);`). Kysely's `db.introspection.getTables()` and `getMetadata()` through `createKyselyPGlite` fail as well; read `information_schema.columns` on the PGlite instance instead. A `mockTailordb` client's `queryObject` now checks the query and then calls the shared `queryObject` mock, so assert on that shared mock (`db.queryObject`), not on the client's method.

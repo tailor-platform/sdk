@@ -15,8 +15,9 @@ afterEach(async () => {
 async function start(
   createHandler: (port: number) => (request: Request) => Promise<Response> | Response,
   port = 0,
+  warn = vi.fn(),
 ) {
-  const server = await startServer({ createHandler, port });
+  const server = await startServer({ createHandler, port, warn });
   running.push(server);
   return server;
 }
@@ -30,21 +31,47 @@ function occupy(port = 0): Promise<number> {
   });
 }
 
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as net.AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
 describe("startServer", () => {
-  test("hands the handler the port it actually listens on", async () => {
+  test("hands the handler the port it actually listens on, without a warning for port 0", async () => {
     let seen = 0;
-    const server = await start((port) => {
-      seen = port;
-      return () => new Response("ok");
-    });
+    const warn = vi.fn();
+    const server = await start(
+      (port) => {
+        seen = port;
+        return () => new Response("ok");
+      },
+      0,
+      warn,
+    );
     expect(seen).toBe(server.port);
     expect(server.url).toBe(`http://127.0.0.1:${server.port}/`);
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  test("moves to the next port when the preferred one is in use", async () => {
+  test("moves to the next port when the preferred one is in use, and warns with both ports", async () => {
     const busy = await occupy();
-    const server = await start(() => () => new Response("ok"), busy);
+    const warn = vi.fn();
+    const server = await start(() => () => new Response("ok"), busy, warn);
     expect(server.port).toBeGreaterThan(busy);
+    expect(warn.mock.calls).toEqual([
+      [`Port ${busy} is already in use; listening on ${server.port} instead.`],
+    ]);
+  });
+
+  test("does not warn when it listens on the preferred port", async () => {
+    const preferred = await freePort();
+    const warn = vi.fn();
+    const server = await start(() => () => new Response("ok"), preferred, warn);
+    expect(server.port).toBe(preferred);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   test("passes method, path, headers and body to the handler and returns its response", async () => {

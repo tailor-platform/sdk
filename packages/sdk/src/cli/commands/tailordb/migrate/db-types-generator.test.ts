@@ -4,17 +4,20 @@ import { PGlite } from "@electric-sql/pglite";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test } from "vitest";
-import { createKyselyPGlite } from "#/vitest/pglite-kysely";
-import { writeDbTypesFile } from "./db-types-generator";
-import { SCHEMA_SNAPSHOT_VERSION, type MigrationDiff } from "./diff-calculator";
-import { writePgliteSchemaFile } from "./pglite-schema-generator";
+import {
+  SCHEMA_SNAPSHOT_VERSION,
+  type MigrationDiff,
+} from "#/cli/tailordb/migrate/diff-calculator";
 import {
   formatMigrationNumber,
   getMigrationDirPath,
   type SchemaSnapshot,
   type SnapshotFieldConfig,
-} from "./snapshot";
-import { createMockMigrationDiff } from "./test-helpers/migration-diff";
+} from "#/cli/tailordb/migrate/snapshot";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { createKyselyPGlite } from "#/vitest/pglite-kysely";
+import { writeDbTypesFile } from "./db-types-generator";
+import { writePgliteSchemaFile } from "./pglite-schema-generator";
 import { getTypeScriptDiagnostics } from "./test-helpers/typescript-diagnostics";
 import { importTypeScriptFile } from "./test-helpers/typescript-module";
 

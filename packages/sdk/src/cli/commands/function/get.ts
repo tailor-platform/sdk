@@ -1,13 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { parseOptions } from "#/cli/shared/parse-options";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { CLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { functionRegistryInfo, type FunctionRegistryInfo } from "./transform";
 
 // strip unknown keys
@@ -19,10 +19,10 @@ const getFunctionRegistryOptionsSchema = z.object({
 
 export type GetFunctionRegistryOptions = z.input<typeof getFunctionRegistryOptionsSchema>;
 
-async function loadOptions(options: GetFunctionRegistryOptions) {
+async function loadOptions(deps: CliDeps, options: GetFunctionRegistryOptions) {
   const validated = parseOptions(getFunctionRegistryOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -42,7 +42,20 @@ async function loadOptions(options: GetFunctionRegistryOptions) {
 export async function getFunctionRegistry(
   options: GetFunctionRegistryOptions,
 ): Promise<FunctionRegistryInfo> {
-  const { client, workspaceId, name } = await loadOptions(options);
+  return await getFunctionRegistryWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getFunctionRegistry} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Function registry get options
+ * @returns Function registry info
+ */
+export async function getFunctionRegistryWith(
+  deps: CliDeps,
+  options: GetFunctionRegistryOptions,
+): Promise<FunctionRegistryInfo> {
+  const { client, workspaceId, name } = await loadOptions(deps, options);
 
   const notFoundErrorMessage = `Function registry "${name}" not found.`;
   try {
@@ -75,20 +88,12 @@ export const getCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const fn = await getFunctionRegistry({
+    const fn = await getFunctionRegistryWith(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       name: args.name,
     });
 
-    const formatted = args.json
-      ? fn
-      : {
-          ...fn,
-          createdAt: humanizeRelativeTime(fn.createdAt),
-          updatedAt: humanizeRelativeTime(fn.updatedAt),
-        };
-
-    logger.out(formatted);
+    logger.out(fn);
   },
 });

@@ -1,7 +1,7 @@
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { defineAppCommand } from "#/cli/shared/command";
+import { defineAppCommand } from "#/cli/args/command";
 
 export const upgradeCommand = defineAppCommand({
   name: "upgrade",

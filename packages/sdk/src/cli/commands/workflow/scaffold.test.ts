@@ -2,10 +2,10 @@ import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
+import { logger } from "#/cli/ui/logger";
 import { scaffoldCommand } from "./scaffold";
 
 describe("workflow scaffold", () => {

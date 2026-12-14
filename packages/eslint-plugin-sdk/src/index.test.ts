@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
@@ -97,67 +97,81 @@ describe("plugin", () => {
     });
   });
 
-  test("runs the built plugin through an Oxlint jsPlugins config", () => {
-    const dir = tempDirForTest("tailor-sdk-lint-");
-    writeFileSync(
-      join(dir, "adapter.ts"),
-      'import { createHttpAdapter } from "@tailor-platform/sdk";\nexport default createHttpAdapter({ pathPattern: "/api/users/*" });',
-    );
-    mkdirSync(join(dir, "lib"));
-    writeFileSync(join(dir, "lib", "helper.ts"), NODE_FS_HELPER);
-    writeFileSync(join(dir, "seed.ts"), NODE_FS_HELPER);
-    writeFileSync(
-      join(dir, ".oxlintrc.json"),
-      JSON.stringify({
-        jsPlugins: [
-          { name: "tailor-sdk", specifier: new URL("../dist/index.js", import.meta.url).href },
-        ],
-        rules: plugin.configs.recommended.rules,
-        overrides: [
-          {
-            files: ["lib/**"],
-            rules: { "tailor-sdk/no-node-builtin-imports": ["warn", { check: "all-files" }] },
-          },
-        ],
-      }),
-    );
+  test.each([".oxlintrc.json", "oxlint.config.ts"])(
+    "runs the built plugin through %s",
+    (config) => {
+      const dir = tempDirForTest("tailor-sdk-lint-");
+      writeFileSync(
+        join(dir, "adapter.ts"),
+        'import { createHttpAdapter } from "@tailor-platform/sdk";\nexport default createHttpAdapter({ pathPattern: "/api/users/*" });',
+      );
+      mkdirSync(join(dir, "lib"));
+      writeFileSync(join(dir, "lib", "helper.ts"), NODE_FS_HELPER);
+      writeFileSync(join(dir, "seed.ts"), NODE_FS_HELPER);
+      const modulesDir = join(dir, "node_modules", "@tailor-platform");
+      mkdirSync(modulesDir, { recursive: true });
+      symlinkSync(resolve(packageDir, ".."), join(modulesDir, "eslint-plugin-sdk"), "junction");
+      symlinkSync(
+        fileURLToPath(new URL(".", import.meta.resolve("oxlint/package.json"))),
+        join(dir, "node_modules", "oxlint"),
+        "junction",
+      );
 
-    const result = spawnSync(
-      process.execPath,
-      [
-        oxlintBinScript,
-        "--config",
-        ".oxlintrc.json",
-        "--format=json",
-        "adapter.ts",
-        "lib/helper.ts",
-        "seed.ts",
-      ],
-      { cwd: dir, encoding: "utf8" },
-    );
+      const overrides = [
+        {
+          files: ["lib/**"],
+          rules: { "tailor-sdk/no-node-builtin-imports": ["warn", { check: "all-files" }] },
+        },
+      ];
+      const configSource =
+        config === ".oxlintrc.json"
+          ? JSON.stringify({
+              jsPlugins: [{ name: "tailor-sdk", specifier: "@tailor-platform/eslint-plugin-sdk" }],
+              rules: plugin.configs.recommended.rules,
+              overrides,
+            })
+          : `import { recommended } from "@tailor-platform/eslint-plugin-sdk";
+import { defineConfig } from "oxlint";
+export default defineConfig({ extends: [recommended], overrides: ${JSON.stringify(overrides)} });`;
+      writeFileSync(join(dir, config), configSource);
 
-    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" });
-    const { diagnostics } = JSON.parse(result.stdout) as {
-      diagnostics: { code: string; filename: string; severity: string }[];
-    };
-    expect(
-      diagnostics
-        .filter(({ code }) => code.startsWith("tailor-sdk("))
-        .map(({ code, filename, severity }) => ({ code, filename, severity }))
-        .toSorted((a, b) => a.filename.localeCompare(b.filename)),
-    ).toEqual([
-      {
-        code: "tailor-sdk(no-api-prefix-in-path-pattern)",
-        filename: "adapter.ts",
-        severity: "warning",
-      },
-      {
-        code: "tailor-sdk(no-node-builtin-imports)",
-        filename: "lib/helper.ts",
-        severity: "warning",
-      },
-    ]);
-  });
+      const result = spawnSync(
+        process.execPath,
+        [
+          oxlintBinScript,
+          "--config",
+          config,
+          "--format=json",
+          "adapter.ts",
+          "lib/helper.ts",
+          "seed.ts",
+        ],
+        { cwd: dir, encoding: "utf8" },
+      );
+
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" });
+      const { diagnostics } = JSON.parse(result.stdout) as {
+        diagnostics: { code: string; filename: string; severity: string }[];
+      };
+      expect(
+        diagnostics
+          .filter(({ code }) => code.startsWith("tailor-sdk("))
+          .map(({ code, filename, severity }) => ({ code, filename, severity }))
+          .toSorted((a, b) => a.filename.localeCompare(b.filename)),
+      ).toEqual([
+        {
+          code: "tailor-sdk(no-api-prefix-in-path-pattern)",
+          filename: "adapter.ts",
+          severity: "warning",
+        },
+        {
+          code: "tailor-sdk(no-node-builtin-imports)",
+          filename: "lib/helper.ts",
+          severity: "warning",
+        },
+      ]);
+    },
+  );
 
   test("keeps scaffolded Oxlint configs aligned with required rules", () => {
     const templatesDir = resolve(packageDir, "../../create-sdk/templates");

@@ -4,10 +4,14 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import ts from "typescript";
 import { describe, expect, test, aroundEach } from "vitest";
-import { runMigrationSteps } from "#/vitest/migration-steps";
-import { createKyselyPGlite } from "#/vitest/pglite-kysely";
-import { DECIMAL_MIGRATION_FILE_VERSION, SCHEMA_SNAPSHOT_VERSION } from "./diff-calculator";
-import { analyzeMigrationScriptSource, countUnresolvedTodos } from "./script-form";
+import {
+  DECIMAL_MIGRATION_FILE_VERSION,
+  SCHEMA_SNAPSHOT_VERSION,
+} from "#/cli/tailordb/migrate/diff-calculator";
+import {
+  analyzeMigrationScriptSource,
+  countUnresolvedTodos,
+} from "#/cli/tailordb/migrate/script-form";
 import {
   SCHEMA_FILE_NAME,
   DIFF_FILE_NAME,
@@ -20,7 +24,10 @@ import {
   getMigrationDirPath,
   normalizeSchemaSnapshot,
   type SchemaSnapshot,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { createMockMigrationDiff } from "#/cli/tailordb/migrate/test-helpers/migration-diff";
+import { runMigrationSteps } from "#/vitest/migration-steps";
+import { createKyselyPGlite } from "#/vitest/pglite-kysely";
 import {
   generateSchemaFile,
   generateDataOnlyMigrationFiles,
@@ -29,12 +36,14 @@ import {
   generateMigrationScript,
   generateMigrationTestScript,
 } from "./template-generator";
-import { createMockMigrationDiff } from "./test-helpers/migration-diff";
 import { getTypeScriptDiagnostics } from "./test-helpers/typescript-diagnostics";
 import { importTypeScriptFile } from "./test-helpers/typescript-module";
-import type { DiffChange, FieldRenamedChange } from "./diff-calculator";
-import type { ExpandContractPlan } from "./expand-contract";
-import type { SnapshotFieldConfig, SnapshotIndexConfig } from "./snapshot-types";
+import type { DiffChange, FieldRenamedChange } from "#/cli/tailordb/migrate/diff-calculator";
+import type { ExpandContractPlan } from "#/cli/tailordb/migrate/expand-contract";
+import type {
+  SnapshotFieldConfig,
+  SnapshotIndexConfig,
+} from "#/cli/tailordb/migrate/snapshot-types";
 
 type FieldRename = Omit<FieldRenamedChange, "kind">;
 

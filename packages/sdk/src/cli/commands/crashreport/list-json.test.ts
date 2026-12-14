@@ -4,8 +4,8 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { parseCrashReportConfig } from "#/cli/crashreport/config";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { listCommand } from "./list";
 import { crashReportCommand } from ".";
 
@@ -51,13 +51,31 @@ describe("crashreport list --json", () => {
   });
 
   test.each([
-    ["emits an empty JSON array when the crash report directory is unavailable", listCommand],
-    ["honors logger jsonMode when parent command delegates without json args", crashReportCommand],
-  ] as const)("%s", async (_label, command) => {
+    [
+      "emits an empty JSON array when the crash report directory is unavailable",
+      listCommand,
+      (): string => "",
+    ],
+    [
+      "honors logger jsonMode when parent command delegates without json args",
+      crashReportCommand,
+      (): string => "",
+    ],
+    [
+      "emits an empty JSON array when the crash report directory does not exist",
+      listCommand,
+      (): string => path.join(tmpDir, "missing"),
+    ],
+    [
+      "emits an empty JSON array when the crash report directory holds no reports",
+      listCommand,
+      (): string => tmpDir,
+    ],
+  ] as const)("%s", async (_label, command, localDir) => {
     vi.mocked(parseCrashReportConfig).mockReturnValue({
       localEnabled: false,
       remoteEnabled: false,
-      localDir: "",
+      localDir: localDir(),
     });
 
     using stdout = captureStdout();

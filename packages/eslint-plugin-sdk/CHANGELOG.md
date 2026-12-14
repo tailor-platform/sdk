@@ -1,5 +1,25 @@
 # @tailor-platform/eslint-plugin-sdk
 
+## 0.7.1
+
+### Patch Changes
+
+- [#3571](https://github.com/tailor-platform/sdk/pull/3571) [`770f02c`](https://github.com/tailor-platform/sdk/commit/770f02c4949311425a758163a27333e9dbaf0324) Thanks [@dqn](https://github.com/dqn)! - `no-unsupported-tailordb-sql` now reports `UPDATE ... FROM`, which TailorDB rejects: `.from()` on an `updateTable()` query, and `UPDATE ... FROM` in raw SQL. An existing setup may report more.
+
+- [#3577](https://github.com/tailor-platform/sdk/pull/3577) [`293c681`](https://github.com/tailor-platform/sdk/commit/293c681ab96fe026be219b6f037c57335efa8924) Thanks [@dqn](https://github.com/dqn)! - The bundled docs gain a TailorDB SQL page (`docs/services/tailordb/sql.md`): the SQL TailorDB accepts from functions and migration scripts, the rejected constructs that the lint rule and the TailorDB test mocks catch with what to write instead, and row locks and the default `read committed` isolation level. The TailorDB docs also state that a `.permission()` rule covers whole records, so a field only some callers may read goes in a separate table. The `no-unsupported-tailordb-sql` README links to the page instead of listing the constructs.
+
+## 0.7.0
+
+### Minor Changes
+
+- [#3550](https://github.com/tailor-platform/sdk/pull/3550) [`cdcc277`](https://github.com/tailor-platform/sdk/commit/cdcc2776d2b6f7495e562fe9ab81c1cd676786cf) Thanks [@toiroakr](https://github.com/toiroakr)! - Extend the SDK's recommended lint rules directly in `oxlint.config.ts` using the exported `recommended` config.
+
+## 0.6.1
+
+### Patch Changes
+
+- [#3454](https://github.com/tailor-platform/sdk/pull/3454) [`83d3df1`](https://github.com/tailor-platform/sdk/commit/83d3df107821c1b55418a62047ecf5f9a21acc1b) Thanks [@dqn](https://github.com/dqn)! - `no-unsupported-tailordb-sql` now also reports `CASE`; `USING`; `vector_similarity` anywhere but `ORDER BY vector_similarity(column, value)`; a parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`; `ON CONFLICT` without a target column; a parameter in the select list, in `RETURNING`, or in an aggregate's argument; an aggregate as part of a select-list expression; an `ORDER BY` item other than a column, a select-list alias, or `vector_similarity(column, value)`; `IS` other than `IS NULL` or `IS NOT NULL`; `.over()`; a row value such as `(a, b)` from `eb.refTuple()` or `eb.tuple()`, or written in raw SQL beside a comparison operator, or before `IN` or `NOT IN`; and, in raw SQL, a parenthesized `LIMIT` or `OFFSET`, `AS` and a name followed by `(`, and a `::` cast. An existing setup may report more. It no longer reports `RETURNING (expr)` in raw SQL as a function.
+
 ## 0.6.0
 
 ### Minor Changes

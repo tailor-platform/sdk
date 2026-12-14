@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { resolveResolverDefaultPermissionForFile } from "./default-permission";
 import type { ResolverServiceConfig, ResolverServiceInput } from "#/configure/config/types";
 

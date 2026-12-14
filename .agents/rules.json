@@ -1,6 +1,16 @@
 {
   "rules": [
     {
+      "name": "actions-lock",
+      "paths": [".github/workflows/**", ".github/actions/**"],
+      "file": ".agents/rules/actions-lock.md"
+    },
+    {
+      "name": "agent-instructions",
+      "paths": ["AGENTS.md", ".agents/**", ".claude/**"],
+      "file": ".agents/rules/agent-instructions.md"
+    },
+    {
       "name": "changeset",
       "paths": [".changeset/**"],
       "file": ".agents/rules/changeset.md"
@@ -22,22 +32,22 @@
     {
       "name": "deploy-managed-resources",
       "paths": [
-        "packages/sdk/src/cli/commands/deploy/apply-phases.ts",
-        "packages/sdk/src/cli/commands/deploy/apply-phases.test.ts",
-        "packages/sdk/src/cli/commands/deploy/managed-resource-type.ts",
-        "packages/sdk/src/cli/commands/deploy/test-helpers/plan-results.ts",
+        "packages/sdk/src/cli/deploy/apply-phases.ts",
+        "packages/sdk/src/cli/deploy/apply-phases.test.ts",
+        "packages/sdk/src/cli/deploy/managed-resource-type.ts",
+        "packages/sdk/src/cli/deploy/test-helpers/plan-results.ts",
         "packages/sdk/src/cli/commands/remove.ts",
         "packages/sdk/src/cli/commands/remove.test.ts",
-        "packages/sdk/src/cli/commands/deploy/deploy.ts",
-        "packages/sdk/src/cli/commands/deploy/deploy.test.ts",
-        "packages/sdk/src/cli/commands/deploy/plan-report.ts",
-        "packages/sdk/src/cli/commands/deploy/validate-plan.ts",
-        "packages/sdk/src/cli/commands/deploy/validate-plan.test.ts",
-        "packages/sdk/src/cli/commands/deploy/managed-resources.ts",
-        "packages/sdk/src/cli/commands/deploy/managed-resources.test.ts",
-        "packages/sdk/src/cli/commands/deploy/resources-in-use.ts",
-        "packages/sdk/src/cli/commands/deploy/label-refresh.test.ts",
-        "packages/sdk/src/cli/commands/deploy/drift-check-coverage.test.ts"
+        "packages/sdk/src/cli/deploy/deploy.ts",
+        "packages/sdk/src/cli/deploy/deploy.test.ts",
+        "packages/sdk/src/cli/deploy/plan-report.ts",
+        "packages/sdk/src/cli/deploy/validate-plan.ts",
+        "packages/sdk/src/cli/deploy/validate-plan.test.ts",
+        "packages/sdk/src/cli/deploy/managed-resources.ts",
+        "packages/sdk/src/cli/deploy/managed-resources.test.ts",
+        "packages/sdk/src/cli/deploy/resources-in-use.ts",
+        "packages/sdk/src/cli/deploy/label-refresh.test.ts",
+        "packages/sdk/src/cli/deploy/drift-check-coverage.test.ts"
       ],
       "file": ".agents/rules/deploy-managed-resources.md"
     },
@@ -76,6 +86,26 @@
       "file": ".agents/rules/model-based-tests.md"
     },
     {
+      "name": "oxlint",
+      "paths": [
+        "**/*.test.ts",
+        "**/*.test-d.ts",
+        "**/*.test.js",
+        "packages/**/test-helpers/**/*.ts",
+        "packages/**/test-helpers.ts",
+        "packages/*/vitest.*.ts",
+        "packages/sdk/e2e/**/*.ts",
+        "**/.oxlintrc.json",
+        "oxlint*.json"
+      ],
+      "file": ".agents/rules/oxlint.md"
+    },
+    {
+      "name": "programmatic-api",
+      "paths": ["packages/sdk/src/cli/lib.ts"],
+      "file": ".agents/rules/programmatic-api.md"
+    },
+    {
       "name": "schema-types",
       "paths": [
         "packages/sdk/src/types/**/*.ts",
@@ -101,8 +131,19 @@
       "file": ".agents/rules/sdk-internals.md"
     },
     {
+      "name": "sql-parity",
+      "paths": [
+        "packages/sdk/docs/configuration.md",
+        "packages/sdk/docs/services/tailordb/sql.md",
+        "packages/sdk/docs/testing.md",
+        "packages/sdk/e2e/sql-parity.test.ts",
+        "packages/sdk/e2e/fixtures/sql-parity/**"
+      ],
+      "file": ".agents/rules/sql-parity.md"
+    },
+    {
       "name": "tailordb-migration-deploy",
-      "paths": ["packages/sdk/src/cli/commands/deploy/tailordb/**"],
+      "paths": ["packages/sdk/src/cli/deploy/tailordb/**"],
       "file": ".agents/rules/tailordb-migration-deploy.md"
     }
   ]

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { followHostThemeScript, studioThemeCss } from "@tailor-platform/shared/studio-theme";
 import * as path from "pathe";
 import { GRAPH_ELEMENT_ID, OPTIONS_ELEMENT_ID } from "../viewer/embedded-ids";
 import type { AppGraph } from "@tailor-platform/sdk/cli";
@@ -13,7 +14,11 @@ function blockPattern(id: string): RegExp {
 
 /** Settings the host passes to the viewer. */
 export interface ViewerOptions {
-  /** URL of the ERD viewer that a TailorDB type links to; without it, types have no ERD link. */
+  /** Show the data flow of one table at a time instead of the overview. */
+  view?: "dataFlow";
+  /** URL of the Data flow tab that overview cards link to; without it, cards are not links. */
+  dataFlowHref?: string;
+  /** URL of the ERD tab that a table links to; without it, tables have no ERD link. */
   erdHref?: string;
 }
 
@@ -69,7 +74,11 @@ export function renderViewerHtml(
   const safeJs = assets.js.replace(/<\/script/gi, "<\\/script");
 
   return assets.html
-    .replace(STYLES_LINK, () => `<style>\n${assets.css}\n</style>`)
+    .replace(
+      STYLES_LINK,
+      () =>
+        `<style>\n${studioThemeCss}\n${assets.css}\n</style>\n    <script>${followHostThemeScript}</script>`,
+    )
     .replace(VIEWER_SCRIPT, () => `${blocks}<script type="module">\n${safeJs}\n</script>`);
 }
 

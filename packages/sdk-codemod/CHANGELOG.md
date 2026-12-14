@@ -1,5 +1,31 @@
 # @tailor-platform/sdk-codemod
 
+## 0.17.0
+
+### Minor Changes
+
+- [#3582](https://github.com/tailor-platform/sdk/pull/3582) [`63f124a`](https://github.com/tailor-platform/sdk/commit/63f124ac65ec4227770a8216a357c16f7db79513) Thanks [@dqn](https://github.com/dqn)! - Add the `v3/cli-apply-to-deploy` codemod. In files that import from `@tailor-platform/sdk/cli`, it imports `deploy` and `DeployOptions` in place of the deprecated `apply` and `ApplyOptions` and renames their uses, re-exports them under the names the file re-exported, and rewrites `apply` and `ApplyOptions` read through a namespace import. It reports an import of `apply` or `ApplyOptions` in a file that already binds `deploy` or `DeployOptions` or binds the old name again, a dynamic or type `import()` of the module in a file that names them, a shadowed namespace import or one used other than as a member access, an `export *` of the module, and any other call that names the module, such as a test mock or `vi.importActual()`, in a file that names `apply` or `ApplyOptions`.
+
+### Patch Changes
+
+- [#3562](https://github.com/tailor-platform/sdk/pull/3562) [`65d3b55`](https://github.com/tailor-platform/sdk/commit/65d3b558fc3202d39153556351a904d6d910bfb4) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.7
+
+## 0.16.5
+
+### Patch Changes
+
+- [#3499](https://github.com/tailor-platform/sdk/pull/3499) [`7afa876`](https://github.com/tailor-platform/sdk/commit/7afa876723066b2430c002bc9fa4b65795b73fd5) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.6
+
+## 0.16.4
+
+### Patch Changes
+
+- [#3484](https://github.com/tailor-platform/sdk/pull/3484) [`f850ced`](https://github.com/tailor-platform/sdk/commit/f850ced2ee0b92b76ff5bc7ec9449c70670ea1aa) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency get-tsconfig to v4.14.4
+
+- [#3489](https://github.com/tailor-platform/sdk/pull/3489) [`8ef505c`](https://github.com/tailor-platform/sdk/commit/8ef505c6aefd29c4c60342f2b1f5cce912c838e9) Thanks [@renovate](https://github.com/apps/renovate)! - fix(deps): update dependency @​politty/zod to v0.7.9
+
+- [#3460](https://github.com/tailor-platform/sdk/pull/3460) [`230e062`](https://github.com/tailor-platform/sdk/commit/230e0629eaf3ea97782de0fb9323ba790ebcde9b) Thanks [@dqn](https://github.com/dqn)! - The note on migrating the `@tailor-platform/sdk/test` global mocks, which `tailor upgrade` prints, now says `WORKFLOW_TEST_ENV_KEY` and `unauthenticatedTailorUser` are removed instead of listing `unauthenticatedTailorUser` as unchanged.
+
 ## 0.16.3
 
 ### Patch Changes

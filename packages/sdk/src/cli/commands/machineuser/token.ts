@@ -4,18 +4,19 @@ import {
   deploymentArgs,
   resolveMachineUserInputSource,
   type MachineUserInputSource,
-} from "#/cli/shared/args";
-import { loadAuthApplication } from "#/cli/shared/auth-applications";
-import { fetchMachineUserToken, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configApplications } from "#/cli/shared/config-applications";
-import { machineUserAuths } from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { loadMachineUserName } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { resolveMachineUser } from "#/cli/shared/machine-user";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { loadAuthApplication } from "#/cli/config/auth-applications";
+import { configApplications } from "#/cli/config/config-applications";
+import { machineUserAuths } from "#/cli/config/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { fetchMachineUserToken, type OperatorClient } from "#/cli/platform/client";
+import { loadMachineUserName } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { resolveMachineUser } from "#/cli/platform/machine-user";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import type { AuthInvokerObject } from "#/types/auth.generated";
 import type { Application } from "@tailor-platform/tailor-proto/application_resource_pb";
 
@@ -87,6 +88,7 @@ async function resolveTokenTarget(params: ResolveTokenTargetParams): Promise<Tok
 }
 
 async function getMachineUserTokenInternal(
+  deps: CliDeps,
   options: GetMachineUserTokenInternalOptions,
 ): Promise<MachineUserTokenInfo> {
   // Load and validate options
@@ -105,7 +107,7 @@ async function getMachineUserTokenInternal(
     });
   }
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -154,7 +156,20 @@ async function getMachineUserTokenInternal(
 export async function getMachineUserToken(
   options: GetMachineUserTokenOptions,
 ): Promise<MachineUserTokenInfo> {
-  return await getMachineUserTokenInternal(options);
+  return await getMachineUserTokenWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link getMachineUserToken} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Token retrieval options
+ * @returns Machine user token info
+ */
+export async function getMachineUserTokenWith(
+  deps: CliDeps,
+  options: GetMachineUserTokenOptions,
+): Promise<MachineUserTokenInfo> {
+  return await getMachineUserTokenInternal(deps, options);
 }
 
 export const tokenCommand = defineAppCommand({
@@ -170,7 +185,7 @@ export const tokenCommand = defineAppCommand({
   }),
   run: async (args) => {
     // Execute machineuser token logic
-    const token = await getMachineUserTokenInternal({
+    const token = await getMachineUserTokenInternal(cliDeps(args), {
       name: args.name,
       nameSource: resolveMachineUserInputSource(args.name, process.argv.slice(2), {
         valueIsExplicit: args.name !== undefined,

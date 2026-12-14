@@ -1,6 +1,6 @@
 import * as c from "@toiroakr/chisel";
-import { internalError } from "#/cli/shared/errors";
-import type { WorkspaceExpiryRead } from "./expiry";
+import { internalError } from "#/cli/errors/errors";
+import type { WorkspaceExpiryRead } from "#/cli/workspace/expiry";
 
 const ExpiryRead = c.variants("state", {
   readFailed: c.describe(c.object({}), "the workspace's labels could not be read"),

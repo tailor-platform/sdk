@@ -1,13 +1,14 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
-import { type Order, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { type Order, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { vaultArgs } from "./args";
 import type { SecretManagerSecret } from "@tailor-platform/tailor-proto/secret_manager_resource_pb";
@@ -36,11 +37,12 @@ function secretInfo(secret: SecretManagerSecret): SecretInfo {
 
 /**
  * List secrets in a Secret Manager vault.
+ * @param deps - Platform access
  * @param options - Secret listing options
  * @returns List of secrets
  */
-async function secretList(options: SecretListOptions): Promise<SecretInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+async function secretList(deps: CliDeps, options: SecretListOptions): Promise<SecretInfo[]> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -74,9 +76,10 @@ export const listSecretCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
+    const deps = cliDeps(args);
     try {
       const listed = await fetchWithinLimit(args.limit, (limit) =>
-        secretList({
+        secretList(deps, {
           workspaceId: args["workspace-id"],
           profile: args.profile,
           vaultName: args["vault-name"],

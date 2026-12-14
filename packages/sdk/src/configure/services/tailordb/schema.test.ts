@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, expectTypeOf, expect, test } from "vitest";
+import { assertType, describe, expectTypeOf, expect, test } from "vitest";
 import { t } from "#/configure/types/index";
 import { db, type TailorAnyDBField, type TailorAnyDBType, type TailorDBType } from "./schema";
 import type { FieldOptions, FieldValidateInput } from "#/configure/types/field.types";
@@ -44,9 +43,9 @@ describe("TailorDBField enum field tests", () => {
 
   test("setting enum without values causes type error", () => {
     // @ts-expect-error AllowedValues requires at least one value
-    db.enum([]);
+    assertType(db.enum([]));
     // @ts-expect-error AllowedValues requires at least one value
-    db.enum([], { optional: true });
+    assertType(db.enum([], { optional: true }));
   });
 
   test("optional enum() works correctly", () => {
@@ -156,21 +155,23 @@ describe("TailorDBField RelationConfig option field tests", () => {
   });
 
   test("specifying non-existent field name for toward.key causes type error", () => {
-    // @ts-ignore 'nonExisting' does not exist on type 'Customer'
-    // NOTE: This is required for tsc/tsgo compatibility.
-    // tsc and tsgo (TypeScript v7) report the same type error on different nodes.
-    // Because tsgo does not report an error on this specific line,
-    // using @ts-expect-error would fail under tsgo.
-    // Therefore, @ts-ignore is used to suppress the error in both cases.
-    db.uuid().relation({
-      type: "oneToOne",
-      toward: {
-        // @ts-ignore Suppress tsgo error for tsc/tsgo compatibility.
-        // tsgo (TypeScript v7) reports an error here, while tsc reports it elsewhere.
-        table: Customer,
-        key: "nonExisting",
-      },
-    });
+    assertType(
+      // @ts-ignore 'nonExisting' does not exist on type 'Customer'
+      // NOTE: This is required for tsc/tsgo compatibility.
+      // tsc and tsgo (TypeScript v7) report the same type error on different nodes.
+      // Because tsgo does not report an error on this specific line,
+      // using @ts-expect-error would fail under tsgo.
+      // Therefore, @ts-ignore is used to suppress the error in both cases.
+      db.uuid().relation({
+        type: "oneToOne",
+        toward: {
+          // @ts-ignore Suppress tsgo error for tsc/tsgo compatibility.
+          // tsgo (TypeScript v7) reports an error here, while tsc reports it elsewhere.
+          table: Customer,
+          key: "nonExisting",
+        },
+      }),
+    );
   });
 
   test("behavior when only backward is explicitly specified", () => {
@@ -613,11 +614,14 @@ describe("TailorDBField hooks modifier tests", () => {
   });
 
   test("create hook allows nullable return when default is set", () => {
-    db.string()
-      .default("fallback")
-      .hooks({
-        create: ({ input }) => input?.trim(),
-      });
+    assertType(
+      db
+        .string()
+        .default("fallback")
+        .hooks({
+          create: ({ input }) => input?.trim(),
+        }),
+    );
   });
 });
 
@@ -1006,10 +1010,12 @@ describe("TailorDBType hooks modifier tests", () => {
   });
 
   test("type hook return type excludes id", () => {
-    db.table("Test", { name: db.string() }).hooks({
-      // @ts-expect-error id cannot be returned from a table-level hook
-      create: () => ({ id: "00000000-0000-0000-0000-000000000001" }),
-    });
+    assertType(
+      db.table("Test", { name: db.string() }).hooks({
+        // @ts-expect-error id cannot be returned from a table-level hook
+        create: () => ({ id: "00000000-0000-0000-0000-000000000001" }),
+      }),
+    );
   });
 
   test("type create hook input: required fields are present, id and optional fields may be absent", () => {
@@ -1091,56 +1097,68 @@ describe("TailorDBType type-level validate (function form) tests", () => {
   });
 
   test("issues function only accepts valid field paths", () => {
-    db.table("Test", {
-      name: db.string(),
-      email: db.string(),
-    }).validate(({ newRecord: _newRecord }, issues) => {
-      issues("name", "ok");
-      issues("email", "ok");
-      // @ts-expect-error TS2345 — "nonexistent" is not a valid field path
-      issues("nonexistent", "bad");
-    });
+    assertType(
+      db
+        .table("Test", {
+          name: db.string(),
+          email: db.string(),
+        })
+        .validate(({ newRecord: _newRecord }, issues) => {
+          issues("name", "ok");
+          issues("email", "ok");
+          // @ts-expect-error TS2345 — "nonexistent" is not a valid field path
+          issues("nonexistent", "bad");
+        }),
+    );
   });
 
   test("issues function accepts dotted paths for nested fields", () => {
-    db.table("Test", {
-      profile: db.object({
-        displayName: db.string(),
-        email: db.string(),
-      }),
-    }).validate((_args, issues) => {
-      issues("profile", "ok");
-      issues("profile.displayName", "ok");
-      issues("profile.email", "ok");
-      // @ts-expect-error TS2345 — "profile.nonexistent" is not a valid nested path
-      issues("profile.nonexistent", "bad");
-    });
+    assertType(
+      db
+        .table("Test", {
+          profile: db.object({
+            displayName: db.string(),
+            email: db.string(),
+          }),
+        })
+        .validate((_args, issues) => {
+          issues("profile", "ok");
+          issues("profile.displayName", "ok");
+          issues("profile.email", "ok");
+          // @ts-expect-error TS2345 — "profile.nonexistent" is not a valid nested path
+          issues("profile.nonexistent", "bad");
+        }),
+    );
   });
 
   test("issues function accepts indexed paths for nested array fields", () => {
-    db.table("Test", {
-      items: db.object(
-        {
-          name: db.string(),
-          qty: db.int(),
-        },
-        { array: true },
-      ),
-    }).validate(({ newRecord }, issues) => {
-      issues("items", "ok");
-      newRecord.items.forEach((item, i) => {
-        if (!item.name) {
-          issues(`items[${i}].name`, "required");
-        }
-        if (item.qty < 0) {
-          issues(`items[${i}].qty`, "must be positive");
-        }
-      });
-      // @ts-expect-error TS2345 — "items.name" (without index) is not valid for array fields
-      issues("items.name", "bad");
-      // @ts-expect-error TS2345 — "items.length" should not be a valid path
-      issues("items.length", "bad");
-    });
+    assertType(
+      db
+        .table("Test", {
+          items: db.object(
+            {
+              name: db.string(),
+              qty: db.int(),
+            },
+            { array: true },
+          ),
+        })
+        .validate(({ newRecord }, issues) => {
+          issues("items", "ok");
+          newRecord.items.forEach((item, i) => {
+            if (!item.name) {
+              issues(`items[${i}].name`, "required");
+            }
+            if (item.qty < 0) {
+              issues(`items[${i}].qty`, "must be positive");
+            }
+          });
+          // @ts-expect-error TS2345 — "items.name" (without index) is not valid for array fields
+          issues("items.name", "bad");
+          // @ts-expect-error TS2345 — "items.length" should not be a valid path
+          issues("items.length", "bad");
+        }),
+    );
   });
 
   test("table type built inside a generic factory stays assignable when threaded through another generic factory's explicitly-parameterized signature", () => {
@@ -1171,7 +1189,7 @@ describe("TailorDBType type-level validate (function form) tests", () => {
       return params;
     }
 
-    defineProductModule({ item: itemModule.item });
+    assertType(defineProductModule({ item: itemModule.item }));
   });
 
   test("table-level validate function stores in metadata", () => {
@@ -1232,45 +1250,55 @@ describe("db.object tests", () => {
   });
 
   test("nesting db.object causes type error", () => {
-    db.object({
-      name: db.string(),
-      // @ts-expect-error Nested db.object() is not allowed
-      profile: db.object({
-        bio: db.string(),
+    assertType(
+      db.object({
+        name: db.string(),
+        // @ts-expect-error Nested db.object() is not allowed
+        profile: db.object({
+          bio: db.string(),
+        }),
       }),
-    });
+    );
   });
 
   test("hooks on inner fields of db.object causes type error", () => {
-    db.object({
-      name: db.string(),
-      // @ts-expect-error hooks on nested inner fields are not allowed
-      stamped: db.string().hooks({
-        create: ({ input }) => input ?? "default",
+    assertType(
+      db.object({
+        name: db.string(),
+        // @ts-expect-error hooks on nested inner fields are not allowed
+        stamped: db.string().hooks({
+          create: ({ input }) => input ?? "default",
+        }),
       }),
-    });
+    );
   });
 
   test("default on inner fields of db.object causes type error", () => {
-    db.object({
-      // @ts-expect-error default on nested inner fields are not allowed
-      name: db.string().default("unnamed"),
-      status: db.string(),
-    });
+    assertType(
+      db.object({
+        // @ts-expect-error default on nested inner fields are not allowed
+        name: db.string().default("unnamed"),
+        status: db.string(),
+      }),
+    );
   });
 
   test("serial on inner fields of db.object causes type error", () => {
-    db.object({
-      name: db.string(),
-      // @ts-expect-error serial on nested inner fields is not allowed
-      number: db.int().serial({ start: 1 }),
-    });
+    assertType(
+      db.object({
+        name: db.string(),
+        // @ts-expect-error serial on nested inner fields is not allowed
+        number: db.int().serial({ start: 1 }),
+      }),
+    );
   });
 
   test("validate on inner fields of db.object is allowed", () => {
-    db.object({
-      status: db.string().validate(({ value }) => (value.length > 0 ? undefined : "required")),
-    });
+    assertType(
+      db.object({
+        status: db.string().validate(({ value }) => (value.length > 0 ? undefined : "required")),
+      }),
+    );
   });
 
   test("correctly infers object type with multiple modifiers", () => {

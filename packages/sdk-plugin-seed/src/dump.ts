@@ -238,7 +238,7 @@ export const seedDumpCommand = defineAppCommand({
     }
 
     if (!selection.hasEntitiesToProcess) {
-      if (args.json) {
+      if (logger.jsonMode) {
         logger.out({ success: true, dumped: {} });
       }
       logger.success("No dump targets found.");
@@ -358,7 +358,7 @@ export const seedDumpCommand = defineAppCommand({
     }
 
     logger.newline();
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         success: true,
         path: dataDir,

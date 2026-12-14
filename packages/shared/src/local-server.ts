@@ -10,6 +10,7 @@ type FetchHandler = (request: Request) => Response | Promise<Response>;
 export interface StartServerOptions {
   createHandler: (port: number) => FetchHandler;
   port: number;
+  warn: (message: string) => void;
 }
 
 export interface RunningServer {
@@ -66,7 +67,8 @@ async function respond(handler: FetchHandler, req: http.IncomingMessage, res: ht
 
 /**
  * Listen on 127.0.0.1, moving to the next port while the preferred one is in use.
- * @param options - Preferred port and the handler factory (it needs the final port)
+ * @param options - Preferred port, the handler factory (it needs the final port), and `warn`, which
+ * is told when the server listens on a port other than a nonzero preferred one
  * @returns The running server
  */
 export async function startServer(options: StartServerOptions): Promise<RunningServer> {
@@ -80,6 +82,8 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       throw error;
     }
     const actual = (server.address() as AddressInfo).port;
+    if (port !== options.port)
+      options.warn(`Port ${options.port} is already in use; listening on ${actual} instead.`);
     const handler = options.createHandler(actual);
     server.on("request", (req, res) => void respond(handler, req, res));
     return {

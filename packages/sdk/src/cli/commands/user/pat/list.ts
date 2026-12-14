@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { humanizeRelativeTime } from "#/cli/shared/format";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { humanizeRelativeTime } from "#/cli/ui/format";
+import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { transformPersonalAccessToken, type PersonalAccessTokenInfo } from "./transform";
@@ -15,8 +16,7 @@ export const listCommand = defineAppCommand({
   description: "List all personal access tokens.",
   args: z.strictObject({ ...paginationArgs(), profile: workspaceArgs.profile }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
-    const client = await createPatOperatorClient(args.profile);
+    const client = await createPatOperatorClient(cliDeps(args), args.profile);
 
     const pageDirection = toPageDirection(args.order);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
@@ -41,9 +41,6 @@ export const listCommand = defineAppCommand({
         No personal access tokens found.
         Please create a token using 'tailor user pat create' command.
       `);
-      if (!jsonOutput) {
-        return;
-      }
     }
 
     const patInfos: PersonalAccessTokenInfo[] = pats.map(transformPersonalAccessToken);

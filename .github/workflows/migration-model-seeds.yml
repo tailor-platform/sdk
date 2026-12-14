@@ -18,7 +18,7 @@ jobs:
       contents: read
     env:
       MODEL_SEED: ${{ github.run_id }}
-      MODEL_TEST: src/cli/commands/deploy/tailordb/migration-model.test.ts
+      MODEL_TEST: src/cli/deploy/tailordb/migration-model.test.ts
 
     steps:
       - name: Checkout

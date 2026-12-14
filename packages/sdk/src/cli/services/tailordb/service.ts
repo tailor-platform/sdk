@@ -1,15 +1,15 @@
 import * as path from "pathe";
-import { loadFilesWithIgnores } from "#/cli/services/file-loader";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
-import { importUserModule } from "#/cli/shared/user-modules";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
+import { importUserModule } from "#/cli/config/user-modules";
+import { CLIError } from "#/cli/errors/errors";
 import {
   assertUniqueDefinitionNames,
   atUserModule,
   definitionInvalidError,
-} from "#/cli/shared/validation-errors";
-import { flattenZodIssues, formatIssueList } from "#/cli/shared/zod-issues";
+} from "#/cli/errors/validation-errors";
+import { flattenZodIssues, formatIssueList } from "#/cli/errors/zod-issues";
+import { loadFilesWithIgnores } from "#/cli/services/file-loader";
+import { logger, styles } from "#/cli/ui/logger";
 import {
   pickTailorDBTypeSchemaKeys,
   stripTailorDBTypeBuilderHelpers,
