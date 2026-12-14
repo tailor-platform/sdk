@@ -52,6 +52,20 @@ body,
   font-family: var(--studio-font-sans);
   font-size: 14px;
 }
+/* Studio's type labels carry no data-studio-part hook yet, so they are matched by the 10px class. */
+.lines-db-studio [data-studio-part="row-count"],
+.lines-db-studio [data-studio-part="data-grid"] .text-\[10px\],
+.lines-db-studio [data-studio-part="row-form"] .text-\[10px\] {
+  font-size: 12px;
+}
+.lines-db-studio span.text-\[10px\].uppercase {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  line-height: 18px;
+  text-transform: none;
+}
 .seed-studio {
   display: grid;
   grid-template-columns: clamp(8rem, 22vw, 15rem) minmax(0, 1fr);
