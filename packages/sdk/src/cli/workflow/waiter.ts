@@ -4,6 +4,7 @@ import { type initOperatorClient } from "#/cli/platform/client";
 import { type CliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { pollOnce, sleep } from "#/cli/platform/wait-error";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import {
   classifyWorkflowExecutionStatus,
   hasReachedWorkflowWaitTarget,
@@ -51,7 +52,7 @@ export interface WaitWorkflowExecutionOptions {
   trackJobs?: boolean | undefined;
   /** Stops waiting when it aborts; the call then rejects with its reason. The execution keeps running. */
   signal?: AbortSignal | undefined;
-  /** Called with each change the wait observes; see {@link WorkflowWaitProgressEvent}. An error it throws ends the wait, which rejects with it; a promise it returns is not awaited. */
+  /** Called with each change the wait observes; see {@link WorkflowWaitProgressEvent}. An error it throws, or a rejection of a promise it returns, is logged as a warning, once per call, and does not end the wait; the promise is not awaited. */
   onProgress?: ((event: WorkflowWaitProgressEvent) => void) | undefined;
 }
 
@@ -131,7 +132,8 @@ function createWorkflowWaitResult(options: CreateWorkflowWaitResultOptions): Wor
 export async function waitForWorkflowExecution(
   options: WorkflowWaitOptions,
 ): Promise<WorkflowWaitResult> {
-  const { signal, onProgress } = options;
+  const { signal } = options;
+  const onProgress = guardProgressListener(options.onProgress);
   const interval = options.interval ?? DEFAULT_WORKFLOW_WAIT_INTERVAL_MS;
   const until = options.until ?? "terminal";
   const startedAt = Date.now();
@@ -168,7 +170,7 @@ export async function waitForWorkflowExecution(
     );
     if ("failure" in polled) {
       lastError = polled.failure;
-      onProgress?.({ type: "pollFailed", error: lastError });
+      onProgress({ type: "pollFailed", error: lastError });
     } else {
       const { execution } = polled.response;
       if (!execution) {
@@ -185,7 +187,7 @@ export async function waitForWorkflowExecution(
       const info = toWorkflowExecutionInfo(execution);
 
       if (execution.status !== lastStatus) {
-        onProgress?.({ type: "statusChanged", status: info.status });
+        onProgress({ type: "statusChanged", status: info.status });
         lastStatus = execution.status;
       }
 
@@ -193,7 +195,7 @@ export async function waitForWorkflowExecution(
         const activeJobs = getActiveJobs(execution);
         const activeJobIds = activeJobs.map((job) => job.id).join(",");
         if (activeJobIds && activeJobIds !== lastActiveJobIds) {
-          onProgress?.({
+          onProgress({
             type: "activeJobsChanged",
             status: info.status,
             jobs: activeJobs.map(toWorkflowJobExecutionInfo),
@@ -202,7 +204,7 @@ export async function waitForWorkflowExecution(
         }
       }
 
-      onProgress?.({ type: "polled" });
+      onProgress({ type: "polled" });
 
       if (
         hasReachedWorkflowWaitTarget(classification, until) ||

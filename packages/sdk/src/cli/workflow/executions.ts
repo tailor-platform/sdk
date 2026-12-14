@@ -91,7 +91,7 @@ export type WorkflowExecutionWaitOptions = Pick<
 
 export interface GetWorkflowExecutionResult {
   execution: WorkflowExecutionDetailInfo;
-  /** Waits for the execution, printing nothing, and reads it again with the same `logs`. */
+  /** Waits for the execution, printing no progress, and reads it again with the same `logs`. */
   wait: (options?: WorkflowExecutionWaitOptions) => Promise<WorkflowExecutionWaitInfo>;
 }
 

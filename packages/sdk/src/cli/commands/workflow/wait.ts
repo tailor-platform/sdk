@@ -28,7 +28,7 @@ export interface WorkflowWaitOutput extends WorkflowWaitResult {
 }
 
 /**
- * Wait for an existing workflow execution by ID. It prints nothing unless the deprecated
+ * Wait for an existing workflow execution by ID. It prints no progress unless the deprecated
  * `showProgress` asks: pass `onProgress` to follow the wait. Aborting `signal` stops waiting; it does
  * not cancel the execution.
  * @param options - Workflow wait options

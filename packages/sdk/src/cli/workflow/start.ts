@@ -89,7 +89,7 @@ export interface WaitOptions {
   until?: WorkflowWaitUntil | undefined;
   /** Stops waiting when it aborts; the call then rejects with its reason. The execution keeps running. */
   signal?: AbortSignal | undefined;
-  /** Called with each change the wait observes; see {@link WorkflowWaitProgressEvent}. An error it throws ends the wait, which rejects with it; a promise it returns is not awaited. */
+  /** Called with each change the wait observes; see {@link WorkflowWaitProgressEvent}. An error it throws, or a rejection of a promise it returns, is logged as a warning, once per call, and does not end the wait; the promise is not awaited. */
   onProgress?: ((event: WorkflowWaitProgressEvent) => void) | undefined;
 }
 

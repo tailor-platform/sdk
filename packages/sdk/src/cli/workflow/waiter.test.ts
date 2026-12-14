@@ -4,8 +4,9 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecution,
@@ -206,10 +207,24 @@ describe("waitForWorkflowExecution", () => {
       expected: {
         failures: ["[unavailable] temporarily unavailable"],
         outcome: { status: "SUCCESS", attempts: 2, lastError: null },
+        warnings: [],
       },
     },
-    { thrower: "onProgress", failsPoll: false, expected: { failures: [], outcome: unavailable } },
+    {
+      thrower: "onProgress",
+      failsPoll: false,
+      expected: {
+        failures: [],
+        outcome: { status: "SUCCESS", attempts: 1, lastError: null },
+        warnings: [
+          expect.stringMatching(
+            /^A progress listener failed: \[unavailable\] temporarily unavailable/,
+          ),
+        ],
+      },
+    },
   ])("retries a retryable error only when $thrower throws it", async ({ failsPoll, expected }) => {
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const client = mockOperatorClient({
       getWorkflowExecution: { execution: workflowExecution(WorkflowExecution_Status.SUCCESS) },
     });
@@ -233,6 +248,7 @@ describe("waitForWorkflowExecution", () => {
     expect({
       failures: progress.ofType("pollFailed").map((event) => event.error),
       outcome,
+      warnings: warn.mock.calls.map(([message]) => message),
     }).toEqual(expected);
   });
 

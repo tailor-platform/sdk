@@ -63,7 +63,7 @@ tailor executor jobs daily-workflow "$job_id" \
 **Programmatic API**
 
 Import your executor definition and pass it to the typed API. `watchExecutorJob`
-prints nothing: pass `onProgress` to follow the watch, and `signal` to stop
+prints no progress: pass `onProgress` to follow the watch, and `signal` to stop
 watching. `result.warnings` lists the downstream executions and logs it could not
 read.
 

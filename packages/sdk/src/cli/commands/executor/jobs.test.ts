@@ -686,67 +686,44 @@ describe("watchExecutorJob", () => {
     });
   });
 
-  test.each([
-    {
-      name: "a render error on the downstream workflow's events",
-      target: ExecutorTargetType.WORKFLOW,
-      reference: "workflow-execution-1",
-      failure: new Error("renderer failed"),
-      throwsOn: (event: ExecutorJobWatchProgressEvent) => event.type === "workflow",
-    },
-    {
-      name: "a request failure on the downstream workflow's status change",
-      target: ExecutorTargetType.WORKFLOW,
-      reference: "workflow-execution-1",
-      failure: new ConnectError("callback failed", Code.Unavailable),
-      throwsOn: (event: ExecutorJobWatchProgressEvent) =>
-        event.type === "workflow" && event.event.type === "statusChanged",
-    },
-    {
-      name: "a request failure on the job's poll",
-      target: ExecutorTargetType.WORKFLOW,
-      reference: "workflow-execution-1",
-      failure: new ConnectError("callback failed", Code.Unavailable),
-      throwsOn: (event: ExecutorJobWatchProgressEvent) =>
-        event.type === "polled" && event.target === "job",
-    },
-    {
-      name: "a request failure on the downstream function's poll",
-      target: ExecutorTargetType.FUNCTION,
-      reference: "function-execution-1",
-      failure: new ConnectError("callback failed", Code.Unavailable),
-      throwsOn: (event: ExecutorJobWatchProgressEvent) =>
-        event.type === "polled" && event.target === "function",
-    },
-  ])(
-    "lets an error thrown by onProgress through instead of a retry or a tracking warning: $name",
-    async ({ target, reference, failure, throwsOn }) => {
-      const { deps: downstreamDeps } = mockClient(target, {
-        listExecutorJobAttempts: attemptsReferencing(reference),
-        getWorkflowExecution: {
-          execution: {
-            id: "workflow-execution-1",
-            workflowName: "daily-workflow",
-            status: WorkflowExecution_Status.SUCCESS,
-            jobExecutions: [],
-          },
+  test("logs an error that onProgress throws as a warning, without a retry, and finishes the watch", async () => {
+    using stderr = captureStderr();
+    using _json = jsonMode(false);
+    const { deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
+      listExecutorJobAttempts: attemptsReferencing("workflow-execution-1"),
+      getWorkflowExecution: {
+        execution: {
+          id: "workflow-execution-1",
+          workflowName: "daily-workflow",
+          status: WorkflowExecution_Status.SUCCESS,
+          jobExecutions: [],
         },
-        getFunctionExecution: { execution: { status: FunctionExecution_Status.SUCCESS } },
-      });
+      },
+    });
 
-      await expect(
-        watchExecutorJobWith(downstreamDeps, {
-          executor: { name: "my-executor" },
-          jobId: "job-1",
-          interval: 1,
-          timeout: 100,
-          onProgress: (event) => {
-            if (throwsOn(event)) throw failure;
-          },
-        }),
-      ).rejects.toBe(failure);
-    },
-  );
+    const result = await watchExecutorJobWith(workflowDeps, {
+      executor: { name: "my-executor" },
+      jobId: "job-1",
+      interval: 1,
+      timeout: 100,
+      onProgress: (event) => {
+        if (event.type === "polled" && event.target === "job") {
+          throw new ConnectError("callback failed", Code.Unavailable);
+        }
+      },
+    });
+
+    expect(result).toMatchObject({
+      attempts: 2,
+      lastError: null,
+      job: { status: "SUCCESS" },
+      workflowStatus: "SUCCESS",
+    });
+    expect(result).not.toHaveProperty("warnings");
+    expect(stripVTControlCharacters(stderr.output)).toContain(
+      "A progress listener failed: [unavailable] callback failed",
+    );
+  });
 });
 
 describe("downstream logs", () => {

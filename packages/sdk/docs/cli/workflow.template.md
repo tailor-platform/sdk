@@ -76,7 +76,7 @@ tailor workflow wait "$execution_id" \
 **Programmatic API**
 
 Use `waitWorkflowExecution` when a script already has an execution ID and needs
-to wait for it the way the CLI does. It prints nothing: pass `onProgress` to
+to wait for it the way the CLI does. It prints no progress: pass `onProgress` to
 follow the wait, and `signal` to stop waiting.
 
 ```ts

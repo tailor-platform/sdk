@@ -34,6 +34,7 @@ import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { formatWaitError, pollOnce, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { getWorkflowExecutionWith } from "#/cli/workflow/executions";
 import { waitForExecution } from "#/cli/workflow/start";
 import {
@@ -97,7 +98,7 @@ export type WatchExecutorJobTypedOptions<E extends ExecutorLike = ExecutorLike> 
   showProgress?: boolean | undefined;
   /** Stops watching when it aborts; the call then rejects with its reason. The job and its downstream execution keep running. */
   signal?: AbortSignal | undefined;
-  /** Called with each change the watch observes; see {@link ExecutorJobWatchProgressEvent}. An error it throws ends the watch, which rejects with it; a promise it returns is not awaited. */
+  /** Called with each change the watch observes; see {@link ExecutorJobWatchProgressEvent}. An error it throws, or a rejection of a promise it returns, is logged as a warning, once per call, and does not end the watch; the promise is not awaited. */
   onProgress?: ((event: ExecutorJobWatchProgressEvent) => void) | undefined;
 };
 
@@ -291,9 +292,9 @@ async function getExecutorJobWith<E extends ExecutorLike>(
 }
 
 /**
- * Watch an executor job until completion, including downstream executions. It prints nothing unless
- * the deprecated `showProgress` asks: pass `onProgress` to follow the watch. Aborting `signal` stops
- * watching; it cancels neither the job nor its downstream execution.
+ * Watch an executor job until completion, including downstream executions. It prints no progress
+ * unless the deprecated `showProgress` asks: pass `onProgress` to follow the watch. Aborting
+ * `signal` stops watching; it cancels neither the job nor its downstream execution.
  * @param options - Options for watching executor job
  * @returns Result including job details and downstream execution info
  */
@@ -324,18 +325,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
 ): Promise<WatchExecutorJobResult> {
   const { signal } = options;
   signal?.throwIfAborted();
-  const report = options.onProgress;
-  let callbackError: unknown;
-  const onProgress =
-    report &&
-    ((event: ExecutorJobWatchProgressEvent): void => {
-      try {
-        report(event);
-      } catch (error) {
-        callbackError = error;
-        throw error;
-      }
-    });
+  const onProgress = guardProgressListener(options.onProgress);
   const executorName = options.executor.name;
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
@@ -391,7 +381,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
 
   const trackingWarning = (what: string, error: unknown): string => {
     signal?.throwIfAborted();
-    if (error === callbackError || !isPlatformFailure(error)) throw error;
+    if (!isPlatformFailure(error)) throw error;
     return `Could not track ${what}: ${formatWaitError(error)}`;
   };
 
@@ -432,7 +422,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
     );
     if ("failure" in polled) {
       lastError = polled.failure;
-      onProgress?.({ type: "pollFailed", target: "job", error: lastError });
+      onProgress({ type: "pollFailed", target: "job", error: lastError });
     } else {
       job = polled.response.job;
       if (!job) {
@@ -442,7 +432,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
         });
       }
       lastError = null;
-      onProgress?.({ type: "polled", target: "job" });
+      onProgress({ type: "polled", target: "job" });
 
       if (classifyExecutorJobStatus(job.status) !== "transient") {
         break;
@@ -461,7 +451,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
   }
 
   const jobInfo = toExecutorJobInfo(job);
-  onProgress?.({ type: "jobCompleted", job: jobInfo });
+  onProgress({ type: "jobCompleted", job: jobInfo });
 
   // Get attempts to find operationReference
   const attemptRecords = await fetchAll(async (pageToken, maxPageSize) => {
@@ -508,7 +498,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
             );
           }
 
-          onProgress?.({
+          onProgress({
             type: "downstreamStarted",
             target: "workflow",
             executionId: operationReference,
@@ -522,7 +512,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
             trackJobs: true,
             signal,
             onProgress: (event) =>
-              onProgress?.({ type: "workflow", executionId: operationReference, event }),
+              onProgress({ type: "workflow", executionId: operationReference, event }),
           });
           attempts += executionResult.attempts;
           lastError = executionResult.lastError;
@@ -583,7 +573,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
       case ExecutorTargetType.FUNCTION:
       case ExecutorTargetType.JOB_FUNCTION:
         {
-          onProgress?.({
+          onProgress({
             type: "downstreamStarted",
             target: "function",
             executionId: operationReference,
@@ -617,7 +607,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
               );
               if ("failure" in polled) {
                 lastError = polled.failure;
-                onProgress?.({ type: "pollFailed", target: "function", error: lastError });
+                onProgress({ type: "pollFailed", target: "function", error: lastError });
               } else {
                 const { execution } = polled.response;
                 if (!execution) {
@@ -629,7 +619,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
 
                 lastError = null;
                 functionStatus = functionExecutionStatusToString(execution.status);
-                onProgress?.({ type: "polled", target: "function" });
+                onProgress({ type: "polled", target: "function" });
 
                 if (isFunctionExecutionTerminalStatus(execution.status)) {
                   const functionLogs = options.logs
