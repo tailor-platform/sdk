@@ -58,6 +58,7 @@ import {
   renameSpecApplies,
   typeDropSpecApplies,
   typeRenameSpecApplies,
+  RENAMES_OPTION,
   type FieldDropSpec,
   type FieldExpandContractSpec,
   type FieldRenameSpec,
@@ -235,7 +236,6 @@ interface GenerateHooks {
   formatInitHint?: ((target: InitHintTarget) => string) | undefined;
 }
 
-const RENAMES_OPTION = "`renames` / `--rename`";
 const DROPS_OPTION = "`drops` / `--drop`";
 const EXPAND_CONTRACTS_OPTION = "`expandContracts` / `--expand-contract`";
 const INIT_OPTION = "`init` / `--init`";

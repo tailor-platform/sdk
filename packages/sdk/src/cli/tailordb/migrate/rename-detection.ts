@@ -28,6 +28,9 @@ import type {
   TableRemovedChange,
 } from "./diff-calculator";
 
+/** How a `migrateGenerate()` call and `tailor tailordb migration generate` take a rename. */
+export const RENAMES_OPTION = "`renames` / `--rename`";
+
 /**
  * A confirmed field rename to record in the migration diff.
  */

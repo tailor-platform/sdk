@@ -65,7 +65,11 @@ describe("getMachineUserToken", () => {
   });
 
   test("throws when no machine user source is available", async () => {
-    await expect(getMachineUserTokenWith(deps, {})).rejects.toThrow("Machine user is required");
+    await expect(getMachineUserTokenWith(deps, {})).rejects.toMatchObject({
+      message: "Machine user is required.",
+      suggestion:
+        "Provide `name` / the NAME argument, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
+    });
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
   });
 

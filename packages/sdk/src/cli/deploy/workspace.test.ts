@@ -524,7 +524,10 @@ describe("resolveDeployWorkspace", () => {
     ).rejects.toMatchObject({
       name: "CLIError",
       code: "WORKSPACE_CREATE_OPTIONS_REQUIRED",
-      context: { missingOptions: ["--workspace-region"] },
+      message:
+        "Creating a workspace without prompting needs `workspaceName` / `--workspace-name` and `workspaceRegion` / `--workspace-region`.",
+      suggestion: "Pass `workspaceRegion` / `--workspace-region`.",
+      context: { missingOptions: ["workspaceRegion"] },
     });
   });
 
@@ -654,7 +657,7 @@ describe("resolveDeployWorkspace", () => {
         "`createWorkspace` / `--create-workspace` is required with `workspaceName` / `--workspace-name` and `workspaceRegion` / `--workspace-region`.",
       suggestion:
         "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
-      context: { options: ["--workspace-name", "--workspace-region"] },
+      context: { options: ["workspaceName", "workspaceRegion"] },
       next: {
         command: "tailor",
         args: [
@@ -1032,10 +1035,10 @@ describe("resolveDeployWorkspace", () => {
   });
 
   test.each([
-    { options: { workspaceName: "example-workspace" }, missingOptions: ["--workspace-region"] },
+    { options: { workspaceName: "example-workspace" }, missingOptions: ["workspaceRegion"] },
     {
       options: { organizationId: "33333333-3333-4333-8333-333333333333" },
-      missingOptions: ["--workspace-name", "--workspace-region"],
+      missingOptions: ["workspaceName", "workspaceRegion"],
     },
   ])(
     "requires all creation arguments in non-interactive mode: $missingOptions",

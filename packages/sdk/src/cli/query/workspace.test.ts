@@ -153,7 +153,7 @@ describe("query with a workspace config", () => {
     test("needs --app when the workspace has several applications", async () => {
       await expect(gql({ machineUser: "seeder" })).rejects.toMatchObject({
         code: "CONFIG_APP_REQUIRED",
-        suggestion: "Choose the application with --app.",
+        suggestion: "Choose the application with `app` / `--app`.",
         context: { applications: ["shop", "backoffice", "partner"] },
       });
     });
@@ -171,6 +171,8 @@ describe("query with a workspace config", () => {
     test("rejects a machine user of another Auth service than the application's", async () => {
       await expect(gql({ machineUser: "corp-auth/seeder", app: "partner" })).rejects.toMatchObject({
         code: "QUERY_MACHINE_USER_AUTH_MISMATCH",
+        suggestion:
+          'Use a machine user of Auth service "partner-auth", or pass the application that uses "corp-auth" as `app` / `--app`.',
       });
     });
 
@@ -191,7 +193,12 @@ describe("query with a workspace config", () => {
         machineUser: "seeder",
         namespace: "order-db",
       }),
-    ).rejects.toMatchObject({ code: "OPTIONS_INVALID" });
+    ).rejects.toMatchObject({
+      code: "OPTIONS_INVALID",
+      message: expect.stringContaining(
+        "`namespace` / `--namespace` applies to the sql engine only; a GraphQL query takes `app` / `--app`.",
+      ),
+    });
   });
 
   test("rejects --app with the sql engine", async () => {
@@ -203,6 +210,11 @@ describe("query with a workspace config", () => {
         machineUser: "seeder",
         app: "shop",
       }),
-    ).rejects.toMatchObject({ code: "OPTIONS_INVALID" });
+    ).rejects.toMatchObject({
+      code: "OPTIONS_INVALID",
+      message: expect.stringContaining(
+        "`app` / `--app` applies to the gql engine only; a SQL query takes `namespace` / `--namespace`.",
+      ),
+    });
   });
 });

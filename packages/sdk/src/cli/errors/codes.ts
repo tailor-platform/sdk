@@ -1936,7 +1936,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CREATE_FLAG_REQUIRED: {
     description:
-      "`tailor deploy` was given `--workspace-name` or `--workspace-region` without `--create-workspace`. `error.context.options` lists the options given.",
+      "`tailor deploy` was given `--workspace-name` or `--workspace-region` without `--create-workspace`. `error.context.options` lists the options given, such as `workspaceName`.",
   },
   WORKSPACE_CREATE_OPTIONS_INVALID: {
     description:
@@ -1944,7 +1944,7 @@ export const cliErrorCodes = {
   },
   WORKSPACE_CREATE_OPTIONS_REQUIRED: {
     description:
-      "`tailor deploy --create-workspace` has to create a workspace in a run that cannot prompt (`deploy()` never does), but `--workspace-name` or `--workspace-region` is missing. `error.context.missingOptions` lists the missing options.",
+      "`tailor deploy --create-workspace` has to create a workspace in a run that cannot prompt (`deploy()` never does), but `--workspace-name` or `--workspace-region` is missing. `error.context.missingOptions` lists the missing options, such as `workspaceRegion`.",
   },
   WORKSPACE_CREATION_CANCELLED: {
     description:

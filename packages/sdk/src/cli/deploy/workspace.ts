@@ -360,6 +360,17 @@ async function resolveCreationOrganization(
   return { ...options, organizationId: await promptOrganization(client, prompts) };
 }
 
+const WORKSPACE_CREATE_OPTIONS = [
+  ["workspaceName", "--workspace-name"],
+  ["workspaceRegion", "--workspace-region"],
+] as const;
+
+function formatCreateOptions(
+  options: ReadonlyArray<(typeof WORKSPACE_CREATE_OPTIONS)[number]>,
+): string {
+  return options.map(([option, flag]) => `\`${option}\` / \`${flag}\``).join(" and ");
+}
+
 async function createWorkspace(
   client: OperatorClient,
   platformUrl: string,
@@ -376,17 +387,16 @@ async function createWorkspace(
     name ??= await prompts.workspaceName();
     region ??= await prompts.workspaceRegion(availableRegions);
   } else {
-    const missingOptions = [
-      ...(name === undefined ? ["--workspace-name"] : []),
-      ...(region === undefined ? ["--workspace-region"] : []),
-    ];
-    if (missingOptions.length > 0) {
+    const missing = WORKSPACE_CREATE_OPTIONS.filter(
+      ([option]) => (option === "workspaceName" ? name : region) === undefined,
+    );
+    if (missing.length > 0) {
       throw CLIError({
         code: "WORKSPACE_CREATE_OPTIONS_REQUIRED",
-        message: "Workspace creation requires a name and region in non-interactive mode.",
-        suggestion: "Provide every workspace creation option and rerun deploy.",
+        message: `Creating a workspace without prompting needs ${formatCreateOptions(WORKSPACE_CREATE_OPTIONS)}.`,
+        suggestion: `Pass ${formatCreateOptions(missing)}.`,
         ...deployRerun(options, createDeployArgs(options, name ?? "<name>", region ?? "<region>")),
-        context: { missingOptions },
+        context: { missingOptions: missing.map(([option]) => option) },
       });
     }
   }
@@ -511,17 +521,13 @@ export async function resolveDeployWorkspace(
   input: ResolveDeployWorkspaceOptions = {},
 ): Promise<ResolvedDeployWorkspace> {
   let options: DeployWorkspaceOptions = input;
-  const createOptions = (
-    [
-      ["workspaceName", "--workspace-name"],
-      ["workspaceRegion", "--workspace-region"],
-    ] as const
-  ).filter(([option]) => options[option] !== undefined);
+  const createOptions = WORKSPACE_CREATE_OPTIONS.filter(
+    ([option]) => options[option] !== undefined,
+  );
   if (!options.createWorkspace && createOptions.length > 0) {
-    const given = createOptions.map(([option, flag]) => `\`${option}\` / \`${flag}\``);
     throw CLIError({
       code: "WORKSPACE_CREATE_FLAG_REQUIRED",
-      message: `\`createWorkspace\` / \`--create-workspace\` is required with ${given.join(" and ")}.`,
+      message: `\`createWorkspace\` / \`--create-workspace\` is required with ${formatCreateOptions(createOptions)}.`,
       suggestion:
         "Add `createWorkspace` / `--create-workspace` or remove the workspace creation options.",
       ...deployRerun(
@@ -532,7 +538,7 @@ export async function resolveDeployWorkspace(
           options.workspaceRegion ?? "<region>",
         ),
       ),
-      context: { options: createOptions.map(([, flag]) => flag) },
+      context: { options: createOptions.map(([option]) => option) },
     });
   }
   if (options.createWorkspace && options.workspaceName !== undefined) {

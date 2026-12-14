@@ -102,7 +102,7 @@ async function getMachineUserTokenInternal(
       code: "MACHINE_USER_REQUIRED",
       message: "Machine user is required.",
       suggestion:
-        "Provide the NAME positional argument, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
+        "Provide `name` / the NAME argument, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
       command: "machineuser token",
     });
   }

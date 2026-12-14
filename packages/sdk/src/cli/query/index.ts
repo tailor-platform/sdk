@@ -81,14 +81,16 @@ function checkEngineOptions(options: EngineOptions, ctx: z.RefinementCtx): void 
     ctx.addIssue({
       code: "custom",
       path: ["app"],
-      message: "--app applies to --engine gql only; a SQL query takes --namespace.",
+      message:
+        "`app` / `--app` applies to the gql engine only; a SQL query takes `namespace` / `--namespace`.",
     });
   }
   if (options.engine === "gql" && options.namespace !== undefined) {
     ctx.addIssue({
       code: "custom",
       path: ["namespace"],
-      message: "--namespace applies to --engine sql only; a GraphQL query takes --app.",
+      message:
+        "`namespace` / `--namespace` applies to the sql engine only; a GraphQL query takes `app` / `--app`.",
     });
   }
 }
@@ -153,7 +155,7 @@ async function getNamespaceFromSqlQuery(
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: `Could not infer namespace from query. Detected namespaces: ${namespaces.join(", ")}.`,
       suggestion:
-        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass --namespace.",
+        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass `namespace` / `--namespace`.",
       context: { namespaces },
     });
   }
@@ -170,7 +172,7 @@ async function getNamespaceFromSqlQuery(
     throw CLIError({
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: `Could not find namespace for tables in query: ${notFoundTables.join(", ")}.`,
-      suggestion: `Check the table names against the types deployed in namespaces: ${namespaces.join(", ")}, or pass --namespace.`,
+      suggestion: `Check the table names against the types deployed in namespaces: ${namespaces.join(", ")}, or pass \`namespace\` / \`--namespace\`.`,
       context: { tables: notFoundTables, namespaces },
     });
   }
@@ -201,7 +203,7 @@ async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
       code: "MACHINE_USER_REQUIRED",
       message: "Machine user is required.",
       suggestion:
-        "Specify --machine-user, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
+        "Specify `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
     });
   }
 
@@ -225,7 +227,7 @@ async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
           name: requireApplication({
             config: configApplications(loaded),
             name: validated.app,
-            option: "--app",
+            option: "`app` / `--app`",
           }).name,
         })
       : undefined;
@@ -272,7 +274,7 @@ function resolveQueryInvoker(params: ResolveQueryInvokerParams): AuthInvokerObje
     throw CLIError({
       code: "QUERY_MACHINE_USER_AUTH_MISMATCH",
       message: `Machine user "${machineUser}" belongs to Auth service "${requested}", but application ${application.name} uses "${application.authNamespace}".`,
-      suggestion: `Use a machine user of Auth service "${application.authNamespace}", or pass the application that uses "${requested}" to --app.`,
+      suggestion: `Use a machine user of Auth service "${application.authNamespace}", or pass the application that uses "${requested}" as \`app\` / \`--app\`.`,
       context: { machineUser, authNamespace: application.authNamespace, app: application.name },
     });
   }
