@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createStudioClient } from "@lines-db/studio/client";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
@@ -99,6 +99,18 @@ test("lists base data, dataset directories and configured combinations", async (
   ]);
   expect(session.baseUrl).toBe("/plugins/seed/data/base/");
   expect((await client.rows("Item")).rows.map((row) => row.id)).toEqual(["base"]);
+});
+
+test("lists a symlinked dataset directory and skips a dangling link", async () => {
+  symlinkSync(path.join(data, "sample"), path.join(data, "linked"));
+  symlinkSync(path.join(root, "missing"), path.join(data, "dangling"));
+  const { session } = await clientFor();
+  expect(session.choices.map((choice) => choice.id)).toEqual([
+    "base",
+    "dataset-combined",
+    "dataset-linked",
+    "dataset-sample",
+  ]);
 });
 
 test("validates edits before saving and writes changes to each row's source file", async () => {

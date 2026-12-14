@@ -1,9 +1,8 @@
-import { readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createStudioHandler } from "@lines-db/studio";
 import { loadSeedContext } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
-import { selectDatasets } from "./datasets";
+import { listDatasetDirectories, selectDatasets } from "./datasets";
 import { assertSeedDataDirectory } from "./jsonl";
 import { serveSeedAsset } from "./ui-assets";
 import type { StudioHandler, StudioHandlerOptions } from "@lines-db/studio";
@@ -45,11 +44,8 @@ export function createSeedUiHandler(options: SeedUiOptions) {
   async function choices(context: SeedContext): Promise<SeedChoice[]> {
     const dataDir = path.join(context.distPath, "data");
     assertSeedDataDirectory(dataDir, { suggestGenerate: true });
-    const entries = await readdir(dataDir, { withFileTypes: true });
     const names = new Set([
-      ...entries
-        .filter((entry) => entry.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(entry.name))
-        .map((entry) => entry.name),
+      ...listDatasetDirectories(dataDir),
       ...Object.keys(context.datasets ?? {}),
     ]);
     return [
