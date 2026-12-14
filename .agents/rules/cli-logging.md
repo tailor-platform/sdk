@@ -117,9 +117,10 @@ let one carry information that is not also emitted as a line.
 
 Interactive prompts are not an output level either. `canPrompt()` is false under `--json`, in CI,
 and on non-TTY stdin, so every prompt needs a non-interactive path (an explicit option or `--yes`)
-rather than relying on the prompt being reached. A function that `lib.ts` exports, and the code it
-calls, asks nothing: the command asks before calling it, or passes a callback when the question
-depends on what the function computes (see [Programmatic API](../../docs/programmatic-api.md)).
+rather than relying on the prompt being reached. A programmatic API function that `lib.ts` exports,
+and the code it calls, asks nothing: the command asks before calling it, or passes a callback when
+the question depends on what the function computes (see
+[Programmatic API](../../docs/programmatic-api.md)).
 
 ### Errors under `--json`
 

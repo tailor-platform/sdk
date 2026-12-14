@@ -129,12 +129,18 @@ If resources were applied but loading the JSON result fails, the command reports
 
 `deploy()` from `@tailor-platform/sdk/cli` returns the object that `--json` prints: the apply
 result, including `applications` with or without JSON output, or the dry-run plan with
-`status: "dryRun"`. A build-only run returns `status: "buildOnly"` with the function bundles.
-It prints neither its plan nor its progress, only warnings and errors and what plugins'
-`onDeployed` hooks log; pass `onProgress` to follow its steps. When the plan needs a confirmation
-(see Confirmation below), `deploy()` calls `confirm` with the plan and applies it only if
-`confirm` returns true. Without `confirm`, it stops with `DEPLOY_CONFIRMATION_REQUIRED` before
-applying the changes that need confirmation, and lists them in `context.confirmations`.
+`status: "dryRun"`. A build-only run returns `status: "buildOnly"` with the function bundles, and
+in `warnings` a `typeDefinitionsFailed` entry for each config whose type definitions it could not
+generate.
+It prints neither its plan nor its progress, though diagnostics such as warnings, errors, and what
+plugins' `onDeployed` hooks log still reach stderr; pass `onProgress` to follow its steps. When
+the plan needs a confirmation (see Confirmation below), `deploy()` calls `confirm` with the plan
+and applies it only if `confirm` returns true. Without `confirm` or the deprecated `yes: true`, it
+stops with `DEPLOY_CONFIRMATION_REQUIRED` before applying the changes that need confirmation, and
+lists them in `context.confirmations`. It never asks which workspace to deploy to, whether to
+create one, or whether an app directory moved: where `tailor deploy` would ask at a terminal, it
+stops with the error `tailor deploy` gives outside one, such as `WORKSPACE_SELECTION_REQUIRED`
+(pass `workspaceId`) or `APP_ID_NOT_RECORDED`.
 
 **Build Only:**
 

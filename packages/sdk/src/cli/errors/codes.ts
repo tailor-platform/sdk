@@ -249,7 +249,7 @@ export const cliErrorCodes = {
   },
   DEPLOY_CONFIRMATION_REQUIRED: {
     description:
-      "the plan of `deploy()` needs a confirmation (the entries of its `confirmations`) and the call passed no `confirm` callback. `error.context.confirmations` lists them. Nothing they cover was applied, but when `env` references the URL of a static website the deploy creates, its secret manager, static website, AI gateway, IdP, and auth resources may already have been applied.",
+      "the plan of `deploy()` needs a confirmation (the entries of its `confirmations`) and the call passed neither a `confirm` callback nor the deprecated `yes: true`. `error.context.confirmations` lists them. Nothing they cover was applied, but when `env` references the URL of a static website the deploy creates, its secret manager, static website, AI gateway, IdP, and auth resources may already have been applied.",
   },
   DEPLOY_DUPLICATE_RESOURCE_NAME: {
     description:
@@ -761,7 +761,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_GENERATE_OPTIONS_CONFLICT: {
     description:
-      "the options of `tailor tailordb migration generate` conflict: `--rename`, `--drop`, or `--expand-contract` with `--init` or `--data-only`, `--init` with `--data-only`, `--namespace` without `--data-only` or `--init`, or `--init --namespace` for a namespace whose migrations directory contains that of another namespace.",
+      "the options of `tailor tailordb migration generate` or `migrateGenerate()` conflict: `--rename`, `--drop`, or `--expand-contract` (`renames`, `drops`, or `expandContracts`) with `--init` or `--data-only` (`init` or `dataOnly`), `--init` with `--data-only`, `--namespace` (`namespace`) without `--data-only` or `--init`, or `--init --namespace` for a namespace whose migrations directory contains that of another namespace.",
     beta: true,
   },
   MIGRATION_HISTORY_INVALID: {
@@ -810,7 +810,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_NAMESPACE_REQUIRED: {
     description:
-      "the config has more than one TailorDB namespace with migrations configured, and a command that works on one namespace was not given `--namespace`: `tailor tailordb migration script`, `sync`, `resolve`, `rebaseline`, or `generate --data-only`. `error.context.namespaces` lists the namespaces.",
+      "the config has more than one TailorDB namespace with migrations configured, and a command that works on one namespace was not given `--namespace`: `tailor tailordb migration script`, `sync`, `resolve`, `rebaseline`, or `generate --data-only` (or `migrateGenerate()` with `dataOnly` and no `namespace`). `error.context.namespaces` lists the namespaces.",
     beta: true,
   },
   MIGRATION_NOT_FOUND: {
@@ -865,7 +865,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_RENAME_INVALID: {
     description:
-      "a rename that `tailor tailordb migration generate` would record, from `--rename` or a confirmation at its prompt, is not valid: a field, table, or nested member appears in more than one rename, the old name is not removed or the new name not added between the previous and the current schema, or the two are not rename-compatible.",
+      "a rename that `tailor tailordb migration generate` or `migrateGenerate()` would record, from `--rename` (`renames`) or a confirmation at the command's prompt, is not valid: a field, table, or nested member appears in more than one rename, the old name is not removed or the new name not added between the previous and the current schema, or the two are not rename-compatible.",
     beta: true,
   },
   MIGRATION_RENAME_UNRESOLVED: {
