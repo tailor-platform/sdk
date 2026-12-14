@@ -3,7 +3,7 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { parseCrashReportConfig } from "./config";
-import { reportCrash } from "./index";
+import { initCrashReporting, reportCrash, reportHandledCrash } from "./index";
 
 vi.mock("std-env", () => ({
   isCI: false,
@@ -42,6 +42,24 @@ describe("reportCrash", () => {
 
     const content = fs.readFileSync(path.join(tmpDir, files[0]!), "utf-8");
     expect(content).toContain("unexpected boom");
+  });
+
+  test("reports a handled error only once the CLI has installed crash reporting", async () => {
+    vi.mocked(parseCrashReportConfig).mockReturnValue({
+      localEnabled: true,
+      remoteEnabled: false,
+      localDir: tmpDir,
+    });
+    using _on = vi.spyOn(process, "on").mockReturnValue(process);
+
+    await reportHandledCrash(new Error("from a programmatic call"));
+    expect(fs.readdirSync(tmpDir)).toEqual([]);
+
+    initCrashReporting();
+    await reportHandledCrash(new Error("from the CLI"));
+    const files = fs.readdirSync(tmpDir);
+    expect(files).toHaveLength(1);
+    expect(fs.readFileSync(path.join(tmpDir, files[0]!), "utf-8")).toContain("from the CLI");
   });
 
   test("does not write when disabled", async () => {

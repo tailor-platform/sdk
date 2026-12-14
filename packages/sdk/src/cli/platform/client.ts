@@ -615,8 +615,8 @@ export function retryInterceptor(
           }
           // The top-level handler skips ConnectError, so report it before it surfaces.
           if (!req.contextValues.get(alreadyExistsExpected)) {
-            const { reportCrash } = await import("#/cli/crashreport/index");
-            await reportCrash(error, "handledError");
+            const { reportHandledCrash } = await import("#/cli/crashreport/index");
+            await reportHandledCrash(error);
           }
         }
         const unsentRequest = isUnsentRequest(error);

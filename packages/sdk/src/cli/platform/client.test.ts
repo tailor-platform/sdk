@@ -11,7 +11,7 @@ import {
 } from "@connectrpc/connect";
 import { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 import { aroundEach, describe, test, expect, vi } from "vitest";
-import { reportCrash } from "#/cli/crashreport/index";
+import { reportHandledCrash } from "#/cli/crashreport/index";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
@@ -54,7 +54,7 @@ vi.mock("@connectrpc/connect-node", () => ({
 }));
 
 vi.mock("#/cli/crashreport/index", () => ({
-  reportCrash: vi.fn(),
+  reportHandledCrash: vi.fn(),
 }));
 
 describe("client environment configuration", () => {
@@ -788,7 +788,7 @@ describe("requests through the operator client", () => {
         }),
       ).rejects.toMatchObject({ code: Code.AlreadyExists });
       expect(server).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(reportCrash)).toHaveBeenCalledTimes(reports);
+      expect(vi.mocked(reportHandledCrash)).toHaveBeenCalledTimes(reports);
     },
   );
 });
@@ -1045,7 +1045,7 @@ describe("retryInterceptor", () => {
   // it flaky under load; runAllTimersAsync below drives the awaited setTimeout.
   aroundEach(async (runTest) => {
     vi.useFakeTimers();
-    vi.mocked(reportCrash).mockClear();
+    vi.mocked(reportHandledCrash).mockClear();
     await runTest();
     vi.useRealTimers();
   });
@@ -1409,7 +1409,7 @@ describe("retryInterceptor", () => {
       settle(retryInterceptor()(next)(makeUnaryReq(OperatorService.method.createTailorDBType))),
     ).rejects.toThrow("duplicated key not allowed");
     expect(next).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
   });
 
   test("does not treat AlreadyExists as success for non-Create methods", async () => {
@@ -1448,7 +1448,7 @@ describe("retryInterceptor", () => {
     );
 
     await expect(settle(plannedRetry(next)(req))).rejects.toThrow("secret already exists");
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(1);
   });
 
@@ -1466,7 +1466,7 @@ describe("retryInterceptor", () => {
       await expect(
         settle(plannedRetry(next)(makeUnaryReq(OperatorService.method.createTailorDBType))),
       ).rejects.toThrow("duplicated key not allowed");
-      expect(vi.mocked(reportCrash)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(reportHandledCrash)).toHaveBeenCalledTimes(1);
       expect(next).toHaveBeenCalledTimes(2);
     },
   );
@@ -1483,7 +1483,7 @@ describe("retryInterceptor", () => {
     );
 
     expect(res.stream).toBe(false);
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(3);
   });
 
@@ -1498,7 +1498,7 @@ describe("retryInterceptor", () => {
     );
 
     expect(res.stream).toBe(false);
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
   });
 
   test("does not retry streaming requests", async () => {
