@@ -117,8 +117,9 @@ describe("waitWorkflowExecution", () => {
     },
   );
 
-  test("reports its progress and stops when the signal aborts", async () => {
+  test("reports its progress, and stops before loading the workspace when the signal has aborted", async () => {
     const events: string[] = [];
+    const unreachable = fakeCliDeps();
 
     await waitWorkflowExecutionWith(deps, {
       executionId: "execution-1",
@@ -128,10 +129,11 @@ describe("waitWorkflowExecution", () => {
 
     expect(events).toEqual(["statusChanged", "polled"]);
     await expect(
-      waitWorkflowExecutionWith(deps, {
+      waitWorkflowExecutionWith(unreachable, {
         executionId: "execution-1",
         signal: AbortSignal.abort("stopped"),
       }),
     ).rejects.toBe("stopped");
+    expect(unreachable.initOperatorClient).not.toHaveBeenCalled();
   });
 });

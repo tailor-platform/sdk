@@ -253,6 +253,7 @@ export async function waitForWorkflowExecutionById(
   deps: CliDeps,
   options: WaitWorkflowExecutionOptions,
 ): Promise<WorkflowWaitResult> {
+  options.signal?.throwIfAborted();
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
