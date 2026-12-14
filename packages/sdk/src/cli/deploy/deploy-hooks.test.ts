@@ -829,14 +829,15 @@ describe("deploy() for API callers", () => {
   });
 
   test.each([
-    { status: "applied", options: {} },
-    { status: "dryRun", options: { dryRun: true } },
-    { status: "buildOnly", options: { buildOnly: true } },
+    { status: "applied", options: {}, plans: true },
+    { status: "dryRun", options: { dryRun: true }, plans: true },
+    { status: "buildOnly", options: { buildOnly: true }, plans: false },
   ] as const)(
-    "returns a warning it printed and the type definitions it could not generate in the $status result's warnings",
-    async ({ status, options }) => {
+    "returns a warning it printed and the type definitions it could not generate after the plan's warnings in the $status result's warnings",
+    async ({ status, options, plans }) => {
       using _logger = silenceLogger("warn");
       const error = { code: "UNEXPECTED_ERROR", message: "disk full" };
+      mocks.results.secretManager.skippedSecrets.push("vault/api-key");
       mocks.buildDeploymentTargets.mockImplementationOnce(async () => {
         reportWarning(IDP_WARNING);
         reportDeployProgress({
@@ -852,6 +853,9 @@ describe("deploy() for API callers", () => {
       expect(result).toMatchObject({
         status,
         warnings: [
+          ...(plans
+            ? [{ type: "skippedSecret", resourceType: "secret.secret", name: "vault/api-key" }]
+            : []),
           IDP_WARNING,
           {
             type: "typeDefinitionsFailed",

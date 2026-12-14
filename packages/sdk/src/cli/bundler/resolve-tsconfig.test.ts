@@ -70,18 +70,21 @@ describe("resolveTSConfigWithFallback", () => {
     }
   });
 
-  test("returns undefined without warning when no tsconfig exists anywhere", async () => {
-    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const baseDir = makeIsolatedBaseDir("resolve-tsconfig-none");
+  test.each(["baseDir", "another directory"])(
+    "returns undefined without warning when no tsconfig exists anywhere, run from %s",
+    async (cwd) => {
+      using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const baseDir = makeIsolatedBaseDir("resolve-tsconfig-none");
 
-    const originalCwd = process.cwd();
-    process.chdir(baseDir);
-    try {
-      const tsconfig = await resolveTSConfigWithFallback(baseDir);
-      expect(tsconfig).toBeUndefined();
-      expect(warnSpy).not.toHaveBeenCalled();
-    } finally {
-      process.chdir(originalCwd);
-    }
-  });
+      const originalCwd = process.cwd();
+      process.chdir(cwd === "baseDir" ? baseDir : makeIsolatedBaseDir("resolve-tsconfig-none-cwd"));
+      try {
+        const tsconfig = await resolveTSConfigWithFallback(baseDir);
+        expect(tsconfig).toBeUndefined();
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        process.chdir(originalCwd);
+      }
+    },
+  );
 });

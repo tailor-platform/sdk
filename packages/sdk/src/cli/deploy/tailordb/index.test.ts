@@ -3213,18 +3213,38 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(stderr.output).toContain("already be at migration 0005");
   });
 
-  test("stops with MIGRATION_SCHEMA_CHECK_FAILED suggesting only migration generate, and --no-schema-check skips only the schema checks for a checkpoint in the local migration history", async () => {
+  test("stops with MIGRATION_SCHEMA_CHECK_FAILED naming only the namespaces with changes and suggesting only migration generate, and --no-schema-check skips only the schema checks for a checkpoint in the local migration history", async () => {
     const planResult = makePlanResult(true);
     planResult.context.tailorDBInputs = [
       { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
     ];
     const { client } = createMigrationClient({ "sdk-migration": "m0000" });
     using stderr = captureStderr();
+    fs.mkdirSync(path.join(tmpDir, "unchanged-db", "0000"), { recursive: true });
+    fs.copyFileSync(
+      path.join(tmpDir, "0000", "schema.json"),
+      path.join(tmpDir, "unchanged-db", "0000", "schema.json"),
+    );
+    const { config, tailorDBInputs } = planResult.context;
 
     await expect(
       runValidation(client, {
         ...planResult,
-        context: { ...planResult.context, noSchemaCheck: false },
+        context: {
+          ...planResult.context,
+          noSchemaCheck: false,
+          config: {
+            ...config,
+            db: {
+              ...config.db,
+              "unchanged-db": { files: [], migration: { directory: "./unchanged-db" } },
+            },
+          },
+          tailorDBInputs: [
+            ...tailorDBInputs,
+            { namespace: "unchanged-db", config: { files: [] }, types: {} },
+          ],
+        },
       }),
     ).rejects.toMatchObject({
       code: "MIGRATION_SCHEMA_CHECK_FAILED",
