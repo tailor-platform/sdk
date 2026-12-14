@@ -559,7 +559,7 @@ export type GenerateUserTypesResult =
  * Writes nothing when `tsconfig.json` enables the content mapper for this config
  * (unless `TAILOR_DTS_PATH` is set), since TypeScript then reads the definitions
  * from the config itself; it only warns when an old file remains.
- * A failure is logged and returned rather than thrown.
+ * A failure is returned rather than thrown.
  * @param options - Generation options
  * @returns Whether the definitions were written
  */
