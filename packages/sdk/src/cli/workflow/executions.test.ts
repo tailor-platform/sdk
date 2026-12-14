@@ -291,12 +291,18 @@ describe("getWorkflowExecution", () => {
     });
     client.getWorkflowExecution
       .mockResolvedValueOnce(succeeded)
-      .mockImplementationOnce(async () => {
+      .mockImplementationOnce(async (_request, options) => {
         controller.abort("stopped");
+        if (options?.signal?.aborted) {
+          throw new ConnectError("the operation was aborted", Code.Canceled);
+        }
         return succeeded;
       });
 
     await expect(wait({ signal: controller.signal })).rejects.toBe("stopped");
+    expect(client.getWorkflowExecution).toHaveBeenLastCalledWith(expect.anything(), {
+      signal: controller.signal,
+    });
   });
 });
 

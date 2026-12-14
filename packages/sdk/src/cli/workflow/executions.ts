@@ -17,6 +17,7 @@ import { fetchAll, fetchPaged, getOrNull } from "#/cli/platform/client";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { parseProtoEnumName, protoEnumNames } from "#/cli/platform/proto-enum";
+import { sendUntilAborted } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { styles, logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -56,6 +57,10 @@ export interface GetWorkflowExecutionOptions {
   timeout?: number | undefined;
   until?: WorkflowWaitUntil | undefined;
   logs?: boolean | undefined;
+}
+
+interface GetWorkflowExecutionWithOptions extends GetWorkflowExecutionOptions {
+  signal?: AbortSignal | undefined;
 }
 
 export interface WorkflowExecutionDetailInfo extends WorkflowExecutionInfo {
@@ -257,7 +262,7 @@ export async function getWorkflowExecution(
  */
 export async function getWorkflowExecutionWith(
   deps: CliDeps,
-  options: GetWorkflowExecutionOptions,
+  options: GetWorkflowExecutionWithOptions,
 ): Promise<GetWorkflowExecutionResult> {
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
@@ -267,12 +272,13 @@ export async function getWorkflowExecutionWith(
   async function fetchFunctionExecution(
     functionExecutionId: string,
     warnings: string[],
+    signal: AbortSignal | undefined,
   ): Promise<FunctionExecution | undefined> {
     try {
-      const { execution } = await client.getFunctionExecution({
-        workspaceId,
-        executionId: functionExecutionId,
-      });
+      const request = { workspaceId, executionId: functionExecutionId };
+      const { execution } = await (signal
+        ? client.getFunctionExecution(request, { signal })
+        : client.getFunctionExecution(request));
       return execution;
     } catch (error) {
       if (!(error instanceof ConnectError && error.code === Code.NotFound)) {
@@ -287,11 +293,16 @@ export async function getWorkflowExecutionWith(
   async function fetchExecutionWithLogs(
     executionId: string,
     includeLogs: boolean,
+    signal: AbortSignal | undefined,
   ): Promise<WorkflowExecutionDetailInfo> {
-    const { execution } = await client.getWorkflowExecution({
-      workspaceId,
-      executionId,
-    });
+    const request = { workspaceId, executionId };
+    const { execution } = await sendUntilAborted(
+      () =>
+        signal
+          ? client.getWorkflowExecution(request, { signal })
+          : client.getWorkflowExecution(request),
+      signal,
+    );
 
     if (!execution) {
       throw CLIError({
@@ -308,7 +319,11 @@ export async function getWorkflowExecutionWith(
         execution.jobExecutions.map(async (job) => {
           const jobInfo = toWorkflowJobExecutionInfo(job);
           if (job.executionId) {
-            const functionExecution = await fetchFunctionExecution(job.executionId, warnings);
+            const functionExecution = await fetchFunctionExecution(
+              job.executionId,
+              warnings,
+              signal,
+            );
             if (functionExecution) {
               return {
                 ...jobInfo,
@@ -340,7 +355,11 @@ export async function getWorkflowExecutionWith(
       signal: waitOptions?.signal,
       onProgress: waitOptions?.onProgress,
     });
-    const execution = await fetchExecutionWithLogs(options.executionId, options.logs ?? false);
+    const execution = await fetchExecutionWithLogs(
+      options.executionId,
+      options.logs ?? false,
+      waitOptions?.signal,
+    );
     waitOptions?.signal?.throwIfAborted();
     return {
       ...execution,
@@ -352,7 +371,11 @@ export async function getWorkflowExecutionWith(
     };
   }
 
-  const execution = await fetchExecutionWithLogs(options.executionId, options.logs ?? false);
+  const execution = await fetchExecutionWithLogs(
+    options.executionId,
+    options.logs ?? false,
+    options.signal,
+  );
 
   return {
     execution,

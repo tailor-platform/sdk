@@ -31,7 +31,7 @@ import { fetchAll, fetchPaged, isRequestFailure } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
-import { formatWaitError, pollOnce, sleep } from "#/cli/platform/wait-error";
+import { formatWaitError, pollOnce, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import { formatKeyValueTable } from "#/cli/ui/format";
 import { logger, styles } from "#/cli/ui/logger";
 import { getWorkflowExecutionWith } from "#/cli/workflow/executions";
@@ -393,10 +393,14 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
   };
 
   // Get executor details to determine target type
-  const { executor } = await client.getExecutorExecutor({
-    workspaceId,
-    name: executorName,
-  });
+  const executorRequest = { workspaceId, name: executorName };
+  const { executor } = await sendUntilAborted(
+    () =>
+      signal
+        ? client.getExecutorExecutor(executorRequest, { signal })
+        : client.getExecutorExecutor(executorRequest),
+    signal,
+  );
 
   if (!executor) {
     throw CLIError({
@@ -458,13 +462,20 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
 
   // Get attempts to find operationReference
   const attemptRecords = await fetchAll(async (pageToken, maxPageSize) => {
-    const { attempts: jobAttempts, nextPageToken } = await client.listExecutorJobAttempts({
+    const request = {
       workspaceId,
       jobId: options.jobId,
       pageToken,
       pageSize: maxPageSize,
       pageDirection: PageDirection.DESC,
-    });
+    };
+    const { attempts: jobAttempts, nextPageToken } = await sendUntilAborted(
+      () =>
+        signal
+          ? client.listExecutorJobAttempts(request, { signal })
+          : client.listExecutorJobAttempts(request),
+      signal,
+    );
     return [jobAttempts, nextPageToken];
   });
 
@@ -523,6 +534,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
                 workspaceId: options.workspaceId,
                 profile: options.profile,
                 logs: true,
+                signal,
               });
               warnings.push(...(execWithLogs.warnings ?? []));
               if (execWithLogs.jobDetails) {

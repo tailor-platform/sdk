@@ -26,6 +26,24 @@ export function isRetryableWaitError(error: unknown): boolean {
 }
 
 /**
+ * Send a request that the signal stops.
+ * @param request - Sends the request
+ * @param signal - Signal that stops the request
+ * @returns The response; rejects with the signal's reason once it aborts, else with the request's failure
+ */
+export async function sendUntilAborted<Response>(
+  request: () => Promise<Response>,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  try {
+    return await request();
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  }
+}
+
+/**
  * Send one poll request, turning a failure the next poll may not meet into its message.
  * @param request - Sends the request
  * @param signal - Signal that stops the wait
@@ -36,9 +54,8 @@ export async function pollOnce<Response>(
   signal: AbortSignal | undefined,
 ): Promise<{ response: Response } | { failure: string }> {
   try {
-    return { response: await request() };
+    return { response: await sendUntilAborted(request, signal) };
   } catch (error) {
-    signal?.throwIfAborted();
     if (!isRetryableWaitError(error)) throw error;
     return { failure: formatWaitError(error) };
   }

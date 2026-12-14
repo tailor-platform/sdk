@@ -493,22 +493,46 @@ describe("watchExecutorJob", () => {
   });
 
   test.each([
-    { target: ExecutorTargetType.WORKFLOW, reference: "workflow-execution-1" },
-    { target: ExecutorTargetType.FUNCTION, reference: "function-execution-1" },
-  ])(
-    "rejects with the reason of a signal that aborts the downstream wait of $reference",
-    async ({ target, reference }) => {
+    { what: "the executor loads", target: ExecutorTargetType.WEBHOOK, rpc: "getExecutorExecutor" },
+    {
+      what: "the job's attempts load",
+      target: ExecutorTargetType.WEBHOOK,
+      rpc: "listExecutorJobAttempts",
+    },
+    {
+      what: "the downstream workflow is polled",
+      target: ExecutorTargetType.WORKFLOW,
+      rpc: "getWorkflowExecution",
+    },
+    {
+      what: "the downstream function is polled",
+      target: ExecutorTargetType.FUNCTION,
+      rpc: "getFunctionExecution",
+    },
+  ] as const)(
+    "rejects with the reason of a signal that aborts while $what",
+    async ({ target, rpc }) => {
       const controller = new AbortController();
-      const abortedRequest = (signal: AbortSignal | undefined) => {
+      const reference =
+        target === ExecutorTargetType.FUNCTION ? "function-execution-1" : "workflow-execution-1";
+      const abortedRequest = (called: typeof rpc, signal: AbortSignal | undefined) => {
+        if (called !== rpc) return Promise.resolve();
         controller.abort("stopped");
         return signal?.aborted
           ? Promise.reject(new ConnectError("the operation was aborted", Code.Canceled))
           : Promise.resolve();
       };
-      const { deps: downstreamDeps } = mockClient(target, {
-        listExecutorJobAttempts: attemptsReferencing(reference),
+      const { client: abortingClient, deps: abortingDeps } = mockClient(target, {
+        getExecutorExecutor: async (_request, options) => {
+          await abortedRequest("getExecutorExecutor", options?.signal);
+          return { executor: { targetType: target } };
+        },
+        listExecutorJobAttempts: async (_request, options) => {
+          await abortedRequest("listExecutorJobAttempts", options?.signal);
+          return attemptsReferencing(reference);
+        },
         getWorkflowExecution: async (_request, options) => {
-          await abortedRequest(options?.signal);
+          await abortedRequest("getWorkflowExecution", options?.signal);
           return {
             execution: {
               id: "workflow-execution-1",
@@ -519,13 +543,13 @@ describe("watchExecutorJob", () => {
           };
         },
         getFunctionExecution: async (_request, options) => {
-          await abortedRequest(options?.signal);
+          await abortedRequest("getFunctionExecution", options?.signal);
           return { execution: { status: FunctionExecution_Status.SUCCESS } };
         },
       });
 
       await expect(
-        watchExecutorJobWith(downstreamDeps, {
+        watchExecutorJobWith(abortingDeps, {
           executor: { name: "my-executor" },
           jobId: "job-1",
           interval: 1,
@@ -533,6 +557,9 @@ describe("watchExecutorJob", () => {
           signal: controller.signal,
         }),
       ).rejects.toBe("stopped");
+      expect(abortingClient[rpc]).toHaveBeenCalledWith(expect.anything(), {
+        signal: controller.signal,
+      });
     },
   );
 
@@ -601,19 +628,24 @@ describe("watchExecutorJob", () => {
         id: "workflow-execution-1",
         workflowName: "daily-workflow",
         status: WorkflowExecution_Status.SUCCESS,
-        jobExecutions: [],
+        jobExecutions: [
+          {
+            id: "job-execution-1",
+            kind: { case: "jobFunction" as const, value: { name: "fetch" } },
+            status: WorkflowJobExecution_Status.SUCCESS,
+            executionId: "function-execution-1",
+          },
+        ],
       },
     };
     const { client: workflowClient, deps: workflowDeps } = mockClient(ExecutorTargetType.WORKFLOW, {
       listExecutorJobAttempts: attemptsReferencing("workflow-execution-1"),
       getWorkflowExecution: succeeded,
-    });
-    workflowClient.getWorkflowExecution
-      .mockResolvedValueOnce(succeeded)
-      .mockImplementationOnce(async () => {
+      getFunctionExecution: async () => {
         controller.abort("stopped");
-        return succeeded;
-      });
+        return { execution: { status: FunctionExecution_Status.SUCCESS } };
+      },
+    });
 
     await expect(
       watchExecutorJobWith(workflowDeps, {
@@ -625,6 +657,12 @@ describe("watchExecutorJob", () => {
         signal: controller.signal,
       }),
     ).rejects.toBe("stopped");
+    expect(workflowClient.getWorkflowExecution).toHaveBeenLastCalledWith(expect.anything(), {
+      signal: controller.signal,
+    });
+    expect(workflowClient.getFunctionExecution).toHaveBeenCalledWith(expect.anything(), {
+      signal: controller.signal,
+    });
   });
 
   test.each([

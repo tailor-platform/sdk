@@ -10,7 +10,7 @@ import {
   isFunctionExecutionTerminalStatus,
   joinFunctionLogMessages,
 } from "#/cli/function/function-execution";
-import { sleep } from "#/cli/platform/wait-error";
+import { sendUntilAborted, sleep } from "#/cli/platform/wait-error";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
@@ -120,14 +120,13 @@ export async function waitForExecution(
   while (true) {
     signal?.throwIfAborted();
     const request = { workspaceId, executionId };
-    const { execution } = await (
-      signal
-        ? client.getFunctionExecution(request, { signal })
-        : client.getFunctionExecution(request)
-    ).catch((error: unknown) => {
-      signal?.throwIfAborted();
-      throw error;
-    });
+    const { execution } = await sendUntilAborted(
+      () =>
+        signal
+          ? client.getFunctionExecution(request, { signal })
+          : client.getFunctionExecution(request),
+      signal,
+    );
 
     if (!execution) {
       throw CLIError({
@@ -185,12 +184,10 @@ export async function executeScriptReportingStart<T extends Jsonifiable = Jsonif
     arg: JSON.stringify(arg === undefined ? {} : arg),
     invoker,
   };
-  const response = await (
-    signal ? client.execScript(request, { signal }) : client.execScript(request)
-  ).catch((error: unknown) => {
-    signal?.throwIfAborted();
-    throw error;
-  });
+  const response = await sendUntilAborted(
+    () => (signal ? client.execScript(request, { signal }) : client.execScript(request)),
+    signal,
+  );
   const executionId = response.executionId;
   onStart?.(executionId);
 
