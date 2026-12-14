@@ -232,12 +232,12 @@ const CARRIER_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether another module can import the value `reference` names: an `export` names it, or it is
- * the value, through wrappers, object and array literals, and spreads, of an `export default` or
- * of an exported variable.
+ * Whether another module can import the value of `node`: an `export` names it, or it is the
+ * value, through wrappers, object and array literals, and spreads, of an `export default` or of
+ * an exported variable.
  */
-function leavesModule(root: SgNode, reference: SgNode): boolean {
-  let current = reference;
+function leavesModule(root: SgNode, node: SgNode): boolean {
+  let current = node;
   let parent = current.parent();
   while (parent && CARRIER_KINDS.has(String(parent.kind()))) {
     current = parent;
@@ -247,15 +247,6 @@ function leavesModule(root: SgNode, reference: SgNode): boolean {
   if (parent?.kind() !== "variable_declarator") return false;
   const name = parent.field("name");
   return name?.kind() === "identifier" && isExported(root, name);
-}
-
-/** Whether `object`, through wrappers only, is the value of an `export default`. */
-function isExportedDirectly(object: SgNode): boolean {
-  let current = object.parent();
-  while (current && EXPRESSION_WRAPPER_KINDS.has(String(current.kind()))) {
-    current = current.parent();
-  }
-  return current?.kind() === "export_statement";
 }
 
 /**
@@ -487,7 +478,7 @@ function analyzeFile(source: string, root: SgNode): Analysis {
     const result = analyzeObject(source, root, object, variable, optionArgumentStarts);
     analysis.edits.push(...result.edits);
     analysis.findings.push(...result.findings);
-    const exported = variable ? isExported(root, variable) : isExportedDirectly(object);
+    const exported = variable ? isExported(root, variable) : leavesModule(root, object);
     if (result.edits.length > 0 && exported) {
       analysis.exportedRewrites.push({
         node: object,

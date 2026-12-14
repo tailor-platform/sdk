@@ -214,6 +214,12 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "export default { cache: false } satisfies DeployOptions;\n",
       "This object",
     ],
+    [
+      "an object an exported const holds",
+      "const settings = { release: { noCache: true } satisfies DeployOptions };\nexport { settings };\n",
+      "const settings = { release: { cache: false } satisfies DeployOptions };\nexport { settings };\n",
+      "This object",
+    ],
   ])(
     "rewrites %s and reports it for the modules that read it",
     async (_name, body, rewritten, subject) => {
