@@ -209,6 +209,7 @@ export async function waitForWorkflowExecution(
         classification.statusClass === "failure" ||
         (until === "suspended" && classification.statusClass === "success")
       ) {
+        signal?.throwIfAborted();
         return createWorkflowWaitResult({
           executionId: options.executionId,
           execution,
@@ -224,6 +225,7 @@ export async function waitForWorkflowExecution(
     const nextRemainingMs =
       options.timeout === undefined ? undefined : options.timeout - nextElapsedMs;
     if (nextRemainingMs !== undefined && nextRemainingMs <= 0) {
+      signal?.throwIfAborted();
       return createWorkflowWaitResult({
         executionId: options.executionId,
         execution: lastExecution,

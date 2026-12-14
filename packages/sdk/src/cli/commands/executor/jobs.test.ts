@@ -563,6 +563,27 @@ describe("watchExecutorJob", () => {
     },
   );
 
+  test("rejects with the reason of a signal that aborts on the downstream function's final poll", async () => {
+    const controller = new AbortController();
+    const { deps: functionDeps } = mockClient(ExecutorTargetType.FUNCTION, {
+      listExecutorJobAttempts: attemptsReferencing("function-execution-1"),
+      getFunctionExecution: { execution: { status: FunctionExecution_Status.SUCCESS } },
+    });
+
+    await expect(
+      watchExecutorJobWith(functionDeps, {
+        executor: { name: "my-executor" },
+        jobId: "job-1",
+        interval: 1,
+        timeout: 100,
+        signal: controller.signal,
+        onProgress: (event) => {
+          if (event.type === "polled" && event.target === "function") controller.abort("stopped");
+        },
+      }),
+    ).rejects.toBe("stopped");
+  });
+
   test("reports a downstream function execution the Platform does not return as a tracking warning", async () => {
     const { deps: functionDeps } = mockClient(ExecutorTargetType.FUNCTION, {
       listExecutorJobAttempts: attemptsReferencing("function-execution-1"),

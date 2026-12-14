@@ -365,14 +365,17 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
   const withWaitMetadata = (
     result: WatchExecutorJobResultBase,
     timedOut: boolean,
-  ): WatchExecutorJobResult => ({
-    ...result,
-    elapsedMs: Date.now() - startedAt,
-    attempts,
-    timedOut,
-    lastError,
-    ...(warnings.length > 0 ? { warnings } : {}),
-  });
+  ): WatchExecutorJobResult => {
+    signal?.throwIfAborted();
+    return {
+      ...result,
+      elapsedMs: Date.now() - startedAt,
+      attempts,
+      timedOut,
+      lastError,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  };
 
   const timeoutResult = (
     targetType: string,
@@ -552,7 +555,6 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
               if (!isPlatformFailure(error)) throw error;
               warnings.push(`Could not fetch workflow execution logs: ${formatWaitError(error)}`);
             }
-            signal?.throwIfAborted();
           }
 
           return withWaitMetadata(

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   WorkflowExecution_Status,
@@ -267,22 +268,51 @@ describe("waitForWorkflowExecution", () => {
   });
 
   test.each([
-    { when: "during the pause", abortsOnPoll: false },
-    { when: "before the pause starts", abortsOnPoll: true },
+    {
+      when: "during the pause between polls",
+      abortsOnPoll: false,
+      status: WorkflowExecution_Status.RUNNING,
+      timeout: undefined,
+      pollMs: 5,
+    },
+    {
+      when: "on a poll, before the pause starts",
+      abortsOnPoll: true,
+      status: WorkflowExecution_Status.RUNNING,
+      timeout: undefined,
+      pollMs: 5,
+    },
+    {
+      when: "on the poll that reaches the target",
+      abortsOnPoll: true,
+      status: WorkflowExecution_Status.SUCCESS,
+      timeout: undefined,
+      pollMs: 5,
+    },
+    {
+      when: "on the poll after which the timeout passes",
+      abortsOnPoll: true,
+      status: WorkflowExecution_Status.RUNNING,
+      timeout: 100,
+      pollMs: 200,
+    },
   ])(
-    "stops waiting between polls when the signal aborts $when",
+    "rejects with the signal's reason when it aborts $when",
     { timeout: 2000 },
-    async ({ abortsOnPoll }) => {
+    async ({ abortsOnPoll, status, timeout, pollMs }) => {
       const controller = new AbortController();
       const client = mockOperatorClient({
-        getWorkflowExecution: { execution: workflowExecution(WorkflowExecution_Status.RUNNING) },
+        getWorkflowExecution: async () => {
+          await delay(pollMs);
+          return { execution: workflowExecution(status) };
+        },
       });
       if (!abortsOnPoll) setTimeout(() => controller.abort("stopped"), 20);
 
       await expect(
         wait(client, {
           interval: 60_000,
-          timeout: undefined,
+          timeout,
           signal: controller.signal,
           onProgress: (event) => {
             if (abortsOnPoll && event.type === "polled") controller.abort("stopped");
