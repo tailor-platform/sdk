@@ -21,7 +21,7 @@ tailor studio
 tailor studio --port 8080 --open
 ```
 
-The server listens on `127.0.0.1` only. It is meant for a machine you use alone: any other user or process on the same machine can reach the port, and what a tab does runs with your stored login. The checks on each request keep other web pages in your browser out; they do not authenticate a client on the same machine. Each tab comes from a plugin, such as the TailorDB ERD viewer from `@tailor-platform/sdk-plugin-tailordb-erd` or the Architecture and Data flow tabs from `@tailor-platform/sdk-plugin-architecture`; a tab whose plugin is not installed shows how to install it. The tabs are listed in the order Architecture, Data flow, ERD, Function run.
+The server listens on `127.0.0.1` only. It is meant for a machine you use alone: any other user or process on the same machine can reach the port, and what a tab does runs with your stored login. The checks on each request keep other web pages in your browser out; they do not authenticate a client on the same machine. Each tab comes from a plugin, such as the TailorDB ERD viewer from `@tailor-platform/sdk-plugin-tailordb-erd`, the Architecture and Data flow tabs from `@tailor-platform/sdk-plugin-architecture`, or the Seed tab from `@tailor-platform/sdk-plugin-seed`; a tab whose plugin is not installed shows how to install it. The tabs are listed in the order Architecture, Data flow, ERD, Seed, Function run.
 
 ## Profile
 
