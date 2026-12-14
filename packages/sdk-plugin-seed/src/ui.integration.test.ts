@@ -21,13 +21,19 @@ test("authenticates the mounted API, saves to the dataset source and closes even
     namespaces: [{ namespace: "test", types: ["Item"] }],
     idpUser: null,
   });
-  const handler = createSeedUiHandler({ clientDir: distPath });
+  const handler = createSeedUiHandler({
+    clientDir: distPath,
+    loadContext: () => loadSeedContext(),
+  });
   const origin = "http://localhost";
+  const serve = (request: Request) => handler(request, { basePath: "/" });
   try {
-    const session = await (await handler(new Request(`${origin}/session?dataset=demo`))).json();
-    const root = `${origin}/${session.baseUrl}`;
+    const session = await (
+      await serve(new Request(`${origin}/session?dataset=dataset-demo`))
+    ).json();
+    const root = new URL(session.baseUrl, origin).href;
     const api = (name: string, init?: RequestInit) =>
-      handler(
+      serve(
         new Request(`${root}${name}`, {
           ...init,
           headers: {
@@ -37,7 +43,7 @@ test("authenticates the mounted API, saves to the dataset source and closes even
           },
         }),
       );
-    expect((await handler(new Request(`${root}api/tables`))).status).toBe(401);
+    expect((await serve(new Request(`${root}api/tables`))).status).toBe(401);
     const tables = await (await api("api/tables")).json();
     expect(tables.tables).toEqual([expect.objectContaining({ name: "Item", rowCount: 2 })]);
     const write = await api("api/tables/Item/rows/2", {
@@ -55,7 +61,7 @@ test("authenticates the mounted API, saves to the dataset source and closes even
     await reader.read();
     await handler.close();
     expect((await reader.read()).done).toBe(true);
-    expect((await handler(new Request(`${origin}/session`))).status).toBe(503);
+    expect((await serve(new Request(`${origin}/session`))).status).toBe(503);
   } finally {
     await handler.close();
   }
