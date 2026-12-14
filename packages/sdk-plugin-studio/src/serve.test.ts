@@ -108,6 +108,30 @@ describe("uiCommand", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  test("closes the remaining plugins and the function run when one plugin fails to close", async () => {
+    const closeSecond = vi.fn();
+    vi.mocked(discoverTab)
+      .mockResolvedValueOnce({
+        id: "seed",
+        title: "Seed",
+        state: "mounted",
+        handler: Object.assign(() => new Response(), {
+          close: () => Promise.reject(new Error("watcher stuck")),
+        }),
+      })
+      .mockResolvedValueOnce({
+        id: "erd",
+        title: "ERD",
+        state: "mounted",
+        handler: Object.assign(() => new Response(), { close: closeSecond }),
+      });
+    vi.mocked(startServer).mockRejectedValue(new Error("listen EACCES"));
+
+    await runCommand(uiCommand, ["--port", "0"], { globalArgs });
+
+    expect([closeSecond.mock.calls.length, close.mock.calls.length]).toEqual([1, 1]);
+  });
+
   test("passes --function-file as it was given, for the function run to take from where the command was run", async () => {
     vi.mocked(startServer).mockRejectedValue(new Error("stop here"));
 

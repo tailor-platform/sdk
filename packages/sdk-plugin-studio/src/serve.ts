@@ -132,11 +132,20 @@ export const uiCommand = defineAppCommand({
       await stopRequested;
     } finally {
       stopWatchingProfiles();
-      await server?.close();
+      const closeAll = async (name: string, close: () => unknown) => {
+        try {
+          await close();
+        } catch (error) {
+          logger.error(
+            `Failed to close ${name}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      };
+      await closeAll("the server", () => server?.close());
       for (const tab of tabs) {
-        if (tab.state === "mounted") await tab.handler.close?.();
+        if (tab.state === "mounted") await closeAll(`"${tab.id}"`, () => tab.handler.close?.());
       }
-      await functionRun?.close();
+      await closeAll("the function run", () => functionRun?.close());
     }
   },
 });
