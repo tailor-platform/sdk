@@ -5,13 +5,23 @@ import { isCLIError } from "./errors";
 import type { CLIWarningType } from "./warning-types";
 import type { Jsonifiable } from "type-fest";
 
+/** The types whose warnings carry their facts as fields of their own, which a deploy result lists. */
+type FieldWarningType =
+  | "missingDependentApp"
+  | "onAppLabelsDropped"
+  | "skippedSecret"
+  | "unmanaged"
+  | "workspaceSdkVersionNotRecorded";
+
+type MessageWarningType = Exclude<CLIWarningType, FieldWarningType>;
+
 /**
  * Something a call went on despite, which the caller may want to act on.
  *
  * `type` names what happened; the warning type reference in the CLI docs lists every type.
  */
-export type CLIWarning = {
-  type: CLIWarningType;
+export type CLIWarning<T extends MessageWarningType = MessageWarningType> = {
+  type: T;
   /** What happened. */
   message: string;
   /** What to do about it, when there is something to do. */
@@ -137,5 +147,17 @@ function plainWarning(warning: CLIWarning): CLIWarning {
     ...warning,
     message: plainRedacted(warning.message),
     ...(warning.suggestion ? { suggestion: plainRedacted(warning.suggestion) } : {}),
+    ...(warning.context ? { context: redactedStrings(warning.context) } : {}),
   };
+}
+
+function redactedStrings<T>(value: T): T {
+  if (typeof value === "string") return plainRedacted(value) as T;
+  if (Array.isArray(value)) return value.map(redactedStrings) as T;
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, redactedStrings(entry)]),
+    ) as T;
+  }
+  return value;
 }

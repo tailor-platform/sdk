@@ -515,50 +515,52 @@ describe("planTailorDBReplication", () => {
 });
 
 describe("applyTailorDBReplication", () => {
-  test("prints the service account to grant when a created destination cannot write yet", async () => {
-    const pending = existingWarehouse({
-      status: { state: DestinationState.PENDING_PERMISSION, message: "missing dataEditor" },
-    });
-    const client = createClient(
-      {},
-      {
-        createTailorDBReplicationDestination: { destination: pending },
-        getTailorDBReplicationDestination: { destination: pending },
-      },
-    );
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const log = vi.spyOn(logger, "log").mockImplementation(() => {});
-    const plan = await planTailorDBReplication(contextOf(client), noTailorDBDeletes);
-
-    const { warnings } = await collectWarnings(() =>
-      applyTailorDBReplication(client, plan, "prepare"),
-    );
-
-    expect(client.createTailorDBReplicationDestination).toHaveBeenCalledOnce();
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'Replication destination "warehouse" cannot write to acme-analytics.tailor yet. missing dataEditor',
-      ),
-    );
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("repl-abc@pool.iam.gserviceaccount.com"),
-    );
-    expect(warnings).toEqual([
-      {
-        type: "replicationDestinationNotWritable",
-        message:
-          'Replication destination "warehouse" cannot write to acme-analytics.tailor yet. missing dataEditor',
-        suggestion:
-          "  Grant repl-abc@pool.iam.gserviceaccount.com the BigQuery Data Editor role on dataset acme-analytics.tailor and the BigQuery Job User role on its project; the next deploy checks the grant again.",
-        context: {
-          name: "warehouse",
-          dataset: "acme-analytics.tailor",
-          serviceAccountEmail: "repl-abc@pool.iam.gserviceaccount.com",
-          reason: "missing dataEditor",
+  test.each([
+    { statusMessage: "missing dataEditor", reason: "missing dataEditor" },
+    { statusMessage: "", reason: undefined },
+  ])(
+    "prints the service account to grant when a created destination cannot write yet: %j",
+    async ({ statusMessage, reason }) => {
+      const pending = existingWarehouse({
+        status: { state: DestinationState.PENDING_PERMISSION, message: statusMessage },
+      });
+      const client = createClient(
+        {},
+        {
+          createTailorDBReplicationDestination: { destination: pending },
+          getTailorDBReplicationDestination: { destination: pending },
         },
-      },
-    ]);
-  });
+      );
+      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const log = vi.spyOn(logger, "log").mockImplementation(() => {});
+      const plan = await planTailorDBReplication(contextOf(client), noTailorDBDeletes);
+
+      const { warnings } = await collectWarnings(() =>
+        applyTailorDBReplication(client, plan, "prepare"),
+      );
+
+      expect(client.createTailorDBReplicationDestination).toHaveBeenCalledOnce();
+      const message = `Replication destination "warehouse" cannot write to acme-analytics.tailor yet.${reason ? ` ${reason}` : ""}`;
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(message));
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("repl-abc@pool.iam.gserviceaccount.com"),
+      );
+      expect(warnings).toEqual([
+        {
+          type: "replicationDestinationNotWritable",
+          message,
+          suggestion:
+            "Grant repl-abc@pool.iam.gserviceaccount.com the BigQuery Data Editor role on dataset acme-analytics.tailor and the BigQuery Job User role on its project; the next deploy checks the grant again.",
+          context: {
+            name: "warehouse",
+            dataset: "acme-analytics.tailor",
+            serviceAccountEmail: "repl-abc@pool.iam.gserviceaccount.com",
+            reason,
+          },
+        },
+      ]);
+    },
+  );
 
   test("prepares in an order the platform accepts", async () => {
     const calls: string[] = [];

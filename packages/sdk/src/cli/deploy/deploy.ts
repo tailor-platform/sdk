@@ -868,14 +868,12 @@ type LabelWriteWarning =
   | WorkspaceSdkVersionNotRecorded;
 
 /** A warning a TailorDB migration's run raised while the deploy applied it. */
-type MigrationNoticeWarning = CLIWarning & {
-  type: "migrationNotice";
+type MigrationNoticeWarning = CLIWarning<"migrationNotice"> & {
   context: { namespace: string; migrationNumber: number };
 };
 
 /** Type definitions the deploy could not generate for a config; the deploy goes on without them. */
-type TypeDefinitionsFailedWarning = CLIWarning & {
-  type: "typeDefinitionsFailed";
+type TypeDefinitionsFailedWarning = CLIWarning<"typeDefinitionsFailed"> & {
   context: {
     /** The config whose type definitions were not written. */
     configPath: string;
@@ -895,7 +893,10 @@ interface RunReports {
 }
 
 /** A warning a deploy reports besides the plan's, in the order the deploy reported them. */
-export type DeployRunWarning = CLIWarning | MigrationNoticeWarning | TypeDefinitionsFailedWarning;
+export type DeployRunWarning =
+  | CLIWarning<Exclude<CLIWarning["type"], "migrationNotice" | "typeDefinitionsFailed">>
+  | MigrationNoticeWarning
+  | TypeDefinitionsFailedWarning;
 
 /** What an applied deploy reports; `tailor deploy --json` prints it as is. */
 export interface AppliedDeployResult {
@@ -1026,7 +1027,7 @@ export async function runDeploy(
       deployInternal(deps, options, adapter, internalContext, reports),
     ),
   );
-  return withRunWarnings(result, warnings);
+  return withRunWarnings(result, warnings as DeployRunWarning[]);
 }
 
 function withRunWarnings(result: DeployResult, warnings: DeployRunWarning[]): DeployResult {
@@ -1037,7 +1038,7 @@ function withRunWarnings(result: DeployResult, warnings: DeployRunWarning[]): De
     case "applied":
       return { ...result, warnings: [...(result.warnings ?? []), ...warnings] };
     case "buildOnly":
-      return { ...result, warnings: [...(result.warnings ?? []), ...warnings] };
+      return { ...result, warnings };
   }
 }
 
@@ -1259,11 +1260,7 @@ async function deployInternal(
     });
 
     if (dryRun) {
-      return {
-        status: "dryRun",
-        ...reviewedPlan,
-        warnings: reviewedPlan.warnings,
-      };
+      return { status: "dryRun", ...reviewedPlan };
     }
     // Only the first review asks about missing dependent apps; the URL rebuild's plan omits them.
     const missingDependentAppWarnings = reviewedPlan.warnings.filter(

@@ -125,6 +125,11 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       CONFIG_PATH_BUILT,
     ],
     [
+      "a configPath concatenation with a comma only in its left operand",
+      'await deploy({ configPath: "a/tailor.config.ts," + second });\n',
+      CONFIG_PATH_BUILT,
+    ],
+    [
       "a configPath concatenation with a template literal holding a comma",
       "await deploy({ configPath: root + `/a/tailor.config.ts,${root}/b/tailor.config.ts` });\n",
       CONFIG_PATH_BUILT,

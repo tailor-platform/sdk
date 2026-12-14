@@ -63,8 +63,8 @@ result, including `applications` with or without JSON output, or the dry-run pla
 `status: "dryRun"`. A build-only run returns `status: "buildOnly"` with the function bundles. Each
 of them lists in `warnings` what the deploy warned about, such as a config whose type definitions it
 could not generate (`typeDefinitionsFailed`), with each `type` described in
-[Warning Types](error-codes.md#warning-types); a deploy that fails carries them in
-`error.context.warnings`.
+[Warning Types](error-codes.md#warning-types); a deploy that fails carries them in the
+`context.warnings` of the JSON error that `errorToJson(error)` returns.
 It prints neither its plan nor its progress, though diagnostics such as warnings, errors, and what
 plugins' `onDeployed` hooks log still reach stderr; pass `onProgress` to follow its steps. When
 the plan needs a confirmation (see Confirmation below), `deploy()` calls `confirm` with the plan

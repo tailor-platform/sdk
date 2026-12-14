@@ -21,6 +21,10 @@ export const cliWarningTypes = {
     description:
       "a config has no app id, so resources an earlier deploy tagged with one read as another application's. `context.configPath` names the config, and `context.lockKey` its entry in `.github/tailor.lock` when the project has one.",
   },
+  applicationNotShown: {
+    description:
+      "`tailor show` left out an application of the config that is not deployed yet or that the current credentials cannot read. `context.application` names the application.",
+  },
   authConnectionUnauthorized: {
     description:
       "an auth connection that `tailor deploy` updated needs authorizing again. `context.name` names the connection.",
@@ -55,7 +59,7 @@ export const cliWarningTypes = {
   },
   envValueLooksLikeCredential: {
     description:
-      "an `env` value of the config looks like a randomly generated credential. `context.path` names the entry.",
+      "an `env` value of the config looks like a randomly generated credential. `context.path` names the entry, and `context.configPath` the config.",
   },
   executorTriggerNamespaceAmbiguous: {
     description:
@@ -63,7 +67,7 @@ export const cliWarningTypes = {
   },
   filePatternGlobFailed: {
     description:
-      "a `files` pattern could not be matched against the file system. `context.pattern` names the pattern, `context.baseDir` the directory, and `context.error` holds the failure.",
+      "a `files` pattern could not be matched against the file system. `context.pattern` names the pattern, `context.baseDir` the directory, and `context.error` holds the failure's message.",
   },
   filePatternsCwdFallback: {
     description:
@@ -100,7 +104,7 @@ export const cliWarningTypes = {
   },
   migrationCheckpointUnconfirmed: {
     description:
-      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, and `context.error` holds the read failure.",
+      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, and `context.error` holds the read failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationCleanupFailed: {
@@ -110,7 +114,7 @@ export const cliWarningTypes = {
   },
   migrationInProgressRecordNotCleared: {
     description:
-      "the record that a TailorDB migration is in progress could not be cleared after its rollback. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure.",
+      "the record that a TailorDB migration is in progress could not be cleared after its rollback. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationNotice: {
@@ -125,12 +129,12 @@ export const cliWarningTypes = {
   },
   migrationRecordNotRemoved: {
     description:
-      "a record that a TailorDB migration left in the namespace's metadata could not be removed, and a later deploy removes it. `context.namespace` names the namespace, `context.record` the record (`pendingDeletion` or `maintenanceMode`), and `context.error` holds the failure.",
+      "a record that a TailorDB migration left in the namespace's metadata could not be removed, and a later deploy removes it. `context.namespace` names the namespace, `context.record` the record (`pendingDeletion` or `maintenanceMode`), and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationRestorationFailed: {
     description:
-      "TailorDB table settings could not be restored, or maintenance mode could not be lifted, after the migrations. `context.restrictedTables` lists the tables still restricted, `context.application` and `context.configPath` name the config for a lift, and `context.error` holds the failure.",
+      "TailorDB table settings could not be restored, or maintenance mode could not be lifted, after the migrations. `context.restrictedTables` lists the tables still restricted, `context.application` and `context.configPath` name the config for a lift, and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationRestorationSkipped: {
@@ -140,7 +144,7 @@ export const cliWarningTypes = {
   },
   migrationRollbackFailed: {
     description:
-      "rolling back a failed TailorDB migration, or one of its tables or GraphQL permissions, failed. `context.namespace` and `context.migrationNumber` name the migration, `context.table` or `context.permission` what failed, and `context.error` holds the failure.",
+      "rolling back a failed TailorDB migration, or one of its tables or GraphQL permissions, failed. `context.namespace` and `context.migrationNumber` name the migration, `context.table` or `context.permission` what failed, and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationRollbackIncomplete: {
@@ -171,6 +175,10 @@ export const cliWarningTypes = {
     description:
       "a `.start()` call inside the arguments of another `.start()` call was left as written. `context.file` names the file, and `context.call` and `context.parentCall` the calls.",
   },
+  oauth2ClientsNotListed: {
+    description:
+      "the current credentials cannot list the OAuth2 clients of an Auth service, so `tailor show` gives `oauth2Clients: null`. `context.namespace` names the service.",
+  },
   onAppLabelsDropped: {
     description:
       "`tailor deploy` could not label a resource for the applications that use it, because the resource has no room for more labels. The warning has `resourceType`, `name`, and `applications` instead of a `message`.",
@@ -178,7 +186,7 @@ export const cliWarningTypes = {
   },
   preMigrationSchemaNotRestored: {
     description:
-      "after a TailorDB migration phase failed, the schema from before the migration could not be written back. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure.",
+      "after a TailorDB migration phase failed, the schema from before the migration could not be written back. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   replicationDestinationNotWritable: {
@@ -187,7 +195,7 @@ export const cliWarningTypes = {
   },
   requestNotValidated: {
     description:
-      "`tailor deploy` could not check a request before sending it, and sent it anyway. `context.application`, `context.resourceType`, `context.name`, and `context.action` name the change, and `context.error` holds the failure.",
+      "`tailor deploy` could not check a request before sending it, and sent it anyway. `context.application`, `context.resourceType`, `context.name`, and `context.action` name the change, and `context.error` holds the failure's message.",
   },
   reservedVaultNamePrefix: {
     description:
@@ -207,7 +215,7 @@ export const cliWarningTypes = {
   },
   staticWebsiteLookupFailed: {
     description:
-      "looking up the static website a `name:url` placeholder names failed, so the value was dropped. `context.staticWebsite` names the site, `context.value` the placeholder, and `context.error` holds the failure.",
+      "looking up the static website a `name:url` placeholder names failed, so the value was dropped. `context.staticWebsite` names the site, `context.value` the placeholder, and `context.error` holds the failure's message.",
   },
   staticWebsiteNotFound: {
     description:
@@ -223,7 +231,7 @@ export const cliWarningTypes = {
   },
   temporaryResourcesRemain: {
     description:
-      "the temporary resources of a migration script, seed script, or workflow run could not be removed and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error` holds the failure.",
+      "the temporary resources of a migration script, seed script, or workflow run could not be removed and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error` holds the failure in the form `--json` prints an error.",
   },
   tsconfigCwdFallback: {
     description:
@@ -231,7 +239,7 @@ export const cliWarningTypes = {
   },
   typeDefinitionsFailed: {
     description:
-      "`tailor deploy` could not generate the type definitions of a config and went on without them. `context.configPath` names the config and `context.error` holds the failure.",
+      "`tailor deploy` could not generate the type definitions of a config and went on without them. `context.configPath` names the config and `context.error` holds the failure in the form `--json` prints an error.",
   },
   unmanaged: {
     description:
@@ -243,7 +251,7 @@ export const cliWarningTypes = {
   },
   workspaceFolderNameUnresolved: {
     description:
-      "a workspace's folder name could not be looked up, so the result leaves it out. `context.organizationId` and `context.folderId` name the folder and `context.error` holds the failure.",
+      "a workspace's folder name could not be looked up, so the result leaves it out. `context.organizationId` and `context.folderId` name the folder and `context.error` holds the failure's message.",
   },
   workspaceSdkVersionNotRecorded: {
     description:
@@ -251,7 +259,7 @@ export const cliWarningTypes = {
   },
   workspaceSelectionNotSaved: {
     description:
-      "`tailor deploy` could not save the workspace it used for the project, so later runs need `workspaceId` / `--workspace-id`. `context.workspaceId` names the workspace, `context.configPaths` the configs, and `context.error` holds the failure.",
+      "`tailor deploy` could not save the workspace it used for the project, so later runs need `workspaceId` / `--workspace-id`. `context.workspaceId` names the workspace, `context.configPaths` the configs, and `context.error` holds the failure's message.",
   },
 } as const satisfies Record<string, CLIWarningTypeEntry>;
 

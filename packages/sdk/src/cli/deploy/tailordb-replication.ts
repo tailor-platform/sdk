@@ -712,7 +712,7 @@ function reportDestination(destination: ProtoDestination | undefined): void {
   reportWarning({
     type: "replicationDestinationNotWritable",
     message: `Replication destination "${destination.name}" cannot write to ${dataset} yet.${reason}`,
-    suggestion: `  ${grantInstructions(email, dataset)}`,
+    suggestion: grantInstructions(email, dataset),
     context: {
       name: destination.name,
       dataset,

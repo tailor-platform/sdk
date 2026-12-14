@@ -4877,20 +4877,22 @@ describe("applyTailorDB migration label reconciliation", () => {
       nextPageToken: "",
     });
 
-    await expect(runValidation(client, planResult)).rejects.toMatchObject({
+    const error = await runValidation(client, planResult).catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
       code: "MIGRATION_REMOTE_DRIFT",
       message: "Remote schema verification failed",
       suggestion:
         "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
-      context: {
-        namespaces: [
-          {
-            namespace: "test-tailordb",
-            remoteMigrationNumber: 5,
-            drifts: [expect.objectContaining({ tableName: "User" })],
-          },
-        ],
-      },
+    });
+    expect((error as CLIError).context).toStrictEqual({
+      namespaces: [
+        {
+          namespace: "test-tailordb",
+          remoteMigrationNumber: 5,
+          drifts: [expect.objectContaining({ tableName: "User" })],
+        },
+      ],
     });
     expect(stderr.output).toContain("Remote schema drift detected");
     expect(stderr.output).not.toContain("to skip this check");
@@ -5210,23 +5212,58 @@ describe("applyTailorDB migration label reconciliation", () => {
     );
   });
 
-  test("refuses the first apply when the existing tables differ from 0000", async () => {
+  test("refuses the first apply when the existing tables differ from 0000, naming only the namespaces that differ", async () => {
     using _stderr = captureStderr();
     const userType: TailorDBSnapshotType = {
       ...userSnapshotType(),
       fields: { ...userSnapshotType().fields, name: { type: "string", required: true } },
     };
     writeUserSchemaSnapshot(userType);
+    fs.mkdirSync(path.join(tmpDir, "matching-db", "0000"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, "matching-db", "0000", "schema.json"),
+      JSON.stringify({
+        version: 1,
+        namespace: "matching-db",
+        createdAt: new Date().toISOString(),
+        types: { User: userSnapshotType() },
+      }),
+    );
     const client = schemaVerificationClient(unchangedRemoteSettings());
     client.getMetadata.mockResolvedValue({ metadata: { labels: {} } });
 
     const planResult = planWithDeployDerivedSettings(userType);
     planResult.context.migrationRecoveryProfile = "staging";
+    const { config, tailorDBInputs } = planResult.context;
+    planResult.context.config = {
+      ...config,
+      db: {
+        ...config.db,
+        "matching-db": { files: [], migration: { directory: "./matching-db" } },
+      },
+    };
+    planResult.context.tailorDBInputs = [
+      ...tailorDBInputs,
+      {
+        namespace: "matching-db",
+        config: { files: [], gqlOperations: { create: false } },
+        types: { User: userSnapshotType() },
+      },
+    ];
 
     const error = await runValidation(client, planResult).catch((failure: unknown) => failure);
 
     expect(error).toMatchObject({
       code: "MIGRATION_REMOTE_DRIFT",
+      context: {
+        namespaces: [
+          {
+            namespace: "test-tailordb",
+            checkpointUnset: true,
+            drifts: [expect.objectContaining({ tableName: "User" })],
+          },
+        ],
+      },
       suggestion: expect.stringMatching(
         /`tailor tailordb migration sync 0000 --namespace test-tailordb --config=\S+tailor\.config\.ts --workspace-id=test-workspace --profile=staging`/,
       ),

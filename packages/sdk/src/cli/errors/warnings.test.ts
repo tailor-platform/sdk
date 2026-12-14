@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { logger } from "#/cli/ui/logger";
+import { withErrorDiagnostics } from "./error-diagnostics";
 import { errorToJson } from "./error-json";
 import { CLIError } from "./errors";
 import { collectWarnings, recordWarning, reportWarning, resetPrintedWarnings } from "./warnings";
@@ -109,35 +110,62 @@ describe("collectWarnings", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  test("leaves out the colors of a styled message", async () => {
+  test("leaves out the colors and the registered secrets of a warning, its context included", async () => {
     vi.spyOn(logger, "warn").mockImplementation(() => {});
+    logger.registerSecret("sk-warning-secret");
 
     const { warnings } = await collectWarnings(() => {
-      reportWarning({ type: "idpPermissionMissing", message: "\u001b[1mbold\u001b[22m text" });
+      reportWarning({
+        type: "workspaceSelectionNotSaved",
+        message: "\u001b[1mbold\u001b[22m text",
+        context: {
+          error: "token sk-warning-secret rejected",
+          configPaths: ["sk-warning-secret.config.ts"],
+        },
+      });
     });
 
-    expect(warnings[0]?.message).toBe("bold text");
+    expect(warnings).toEqual([
+      {
+        type: "workspaceSelectionNotSaved",
+        message: "bold text",
+        context: { error: "token <redacted> rejected", configPaths: ["<redacted>.config.ts"] },
+      },
+    ]);
   });
 
-  test("adds the warnings to a thrown error's context and keeps the context it had", async () => {
-    vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const failure = CLIError({
-      code: "MIGRATION_REMOTE_DRIFT",
-      message: "drift",
-      context: { namespace: "main" },
-    });
+  const warned = [{ type: "idpPermissionMissing", message: "before the failure" }];
+  test.each([
+    {
+      thrown: "a CLIError",
+      failure: CLIError({
+        code: "MIGRATION_REMOTE_DRIFT",
+        message: "drift",
+        context: { namespace: "main" },
+      }),
+      context: { namespace: "main", warnings: warned },
+    },
+    {
+      thrown: "an error with diagnostics",
+      failure: withErrorDiagnostics(new Error("drift"), { context: { namespace: "main" } }),
+      context: { namespace: "main", warnings: warned },
+    },
+    { thrown: "a value that is not an error", failure: "drift", context: undefined },
+  ])(
+    "adds the warnings to the context of $thrown and keeps the context it had",
+    async ({ failure, context }) => {
+      vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-    const rejection = await collectWarnings(() => {
-      reportWarning({ type: "idpPermissionMissing", message: "before the failure" });
-      throw failure;
-    }).catch((error: unknown) => error);
+      const rejection = await collectWarnings(() => {
+        reportWarning({ type: "idpPermissionMissing", message: "before the failure" });
+        // oxlint-disable-next-line typescript/only-throw-error -- a row throws a value that is not an error
+        throw failure;
+      }).catch((error: unknown) => error);
 
-    expect(rejection).toBe(failure);
-    expect(errorToJson(rejection).error.context).toEqual({
-      namespace: "main",
-      warnings: [{ type: "idpPermissionMissing", message: "before the failure" }],
-    });
-  });
+      expect(rejection).toBe(failure);
+      expect(errorToJson(rejection).error.context).toEqual(context);
+    },
+  );
 
   test("records a warning that another channel prints without printing it", async () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
