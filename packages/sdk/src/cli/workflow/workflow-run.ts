@@ -290,6 +290,7 @@ export async function awaitWorkflowRun(
       pollInterval,
       subject: "Script",
       deadline,
+      signal: undefined,
       options: {
         onActive: (active) => {
           jobExecutionId = liveMainJobExecutionId(active);
@@ -324,6 +325,7 @@ export async function awaitWorkflowRun(
         started.jobNames[name] ??
         (name.startsWith(jobPrefix) ? name.slice(jobPrefix.length) : name),
       deadline: Date.now() + (params.outcomeTimeoutMs ?? OUTCOME_READ_TIMEOUT_MS),
+      signal: undefined,
     });
   } catch (error) {
     return {

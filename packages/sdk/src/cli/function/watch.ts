@@ -69,6 +69,8 @@ export interface FunctionRunWatchOptions {
   startPaused?: boolean | undefined;
   /** Stop on SIGINT, SIGTERM, and SIGHUP by removing the temporary argument file and exiting; true when undefined */
   handleSignals?: boolean | undefined;
+  /** Closes the watch when it aborts; aborted before the watch is ready, the call rejects with its reason */
+  signal: AbortSignal | undefined;
 }
 
 /** **Beta:** This API may change in future releases. */
@@ -77,7 +79,10 @@ export interface FunctionRunWatch {
   readonly closed: Promise<void>;
   /** Start reacting to file changes after `startPaused`; changes made while paused run once now */
   resume(): void;
-  /** Stop watching and remove the temporary argument file */
+  /**
+   * Stop watching, stop waiting for the run in flight, which then reports nothing, and remove the
+   * temporary argument file. An execution the Platform already accepted keeps running.
+   */
   close(): Promise<void>;
   /** What generating the user type definitions did while the scaffolded script's schema snapshot was checked */
   typeDefinitions?: GenerateUserTypesResult;
@@ -223,6 +228,8 @@ export async function startFunctionRunWatch(
 
   let preparationFailed = false;
   let startedJobsWarned = false;
+  let closing = false;
+  const runs = new AbortController();
   const { onEvent } = options;
   const runOnce = async () => {
     preparationFailed = true;
@@ -234,6 +241,7 @@ export async function startFunctionRunWatch(
         target,
         progress: (message) => logger.debug(message),
       });
+      if (runs.signal.aborted) return;
       preparationFailed = false;
       if (!startedJobsWarned) startedJobsWarned = warnStartedJobsSkipped(target, prepared);
       updateWatched(prepared.sourceFiles);
@@ -246,7 +254,9 @@ export async function startFunctionRunWatch(
           executionId = id;
           if (!onEvent) printStarted(prepared, id);
         },
+        signal: runs.signal,
       });
+      if (closing) return;
       if (onEvent)
         onEvent({
           type: "finished",
@@ -254,6 +264,7 @@ export async function startFunctionRunWatch(
         });
       else printFinished(prepared, result, executionId);
     } catch (error) {
+      if (closing) return;
       if (onEvent)
         onEvent({ type: "failed", error: errorToJson(error, { includeStack: logger.verbose }) });
       else printFailure(error);
@@ -262,7 +273,6 @@ export async function startFunctionRunWatch(
 
   let running = false;
   let pending = false;
-  let closing = false;
   const cycle = async (): Promise<void> => {
     if (running) {
       if (!pending) onEvent?.({ type: "queued" });
@@ -306,6 +316,24 @@ export async function startFunctionRunWatch(
     });
   }
   watcher.on("error", printFailure);
+
+  let resolveClosed: () => void = () => {};
+  const closed = new Promise<void>((resolve) => {
+    resolveClosed = resolve;
+  });
+  const onAbort = () => void close();
+  const close = async () => {
+    if (closing) return await closed;
+    closing = true;
+    runs.abort();
+    options.signal?.removeEventListener("abort", onAbort);
+    clearTimeout(debounceTimer);
+    if (handleSignals) for (const signal of STOP_SIGNALS) process.off(signal, onStopSignal);
+    await watcher.close();
+    removeTempArgFile();
+    resolveClosed();
+  };
+
   await new Promise<void>((resolve) => watcher.once("ready", () => resolve()));
 
   const runOnStart = options.runOnStart ?? true;
@@ -321,6 +349,11 @@ export async function startFunctionRunWatch(
       preparationFailed = true;
     }
   }
+  if (options.signal?.aborted) {
+    await close();
+    options.signal.throwIfAborted();
+  }
+  options.signal?.addEventListener("abort", onAbort);
   if (onEvent) {
     onEvent({ type: "ready", argFile });
   } else {
@@ -337,10 +370,6 @@ export async function startFunctionRunWatch(
     schedule();
   }
 
-  let resolveClosed: () => void = () => {};
-  const closed = new Promise<void>((resolve) => {
-    resolveClosed = resolve;
-  });
   return {
     closed,
     resume() {
@@ -348,14 +377,6 @@ export async function startFunctionRunWatch(
       paused = false;
       if (takeHeldChange()) schedule();
     },
-    async close() {
-      if (closing) return;
-      closing = true;
-      clearTimeout(debounceTimer);
-      if (handleSignals) for (const signal of STOP_SIGNALS) process.off(signal, onStopSignal);
-      await watcher.close();
-      removeTempArgFile();
-      resolveClosed();
-    },
+    close,
   };
 }

@@ -356,7 +356,7 @@ A code that a release reported stays listed: when a later release stops reportin
 - `SCRIPT_SCHEMA_DRIFT`: the tables and fields recorded in the `db.snapshot.json` next to the script that `tailor function run` runs no longer match the deployed schema, or the local table definitions when the config owns the namespace.
 - `SCRIPT_SCHEMA_NOT_FOUND`: the TailorDB namespace that `tailor function scaffold` generates script-scoped types for has no tables: none deployed in the workspace with `--remote`, none defined locally otherwise.
 - `SCRIPT_SNAPSHOT_INVALID`: the `db.snapshot.json` next to the script that `tailor function run` runs is not valid JSON or does not have the expected structure.
-- `SCRIPT_WORKFLOW_EXECUTION_ACTIVE`: a temporary workflow that `tailor seed apply` runs its seed data through still has a running execution from an earlier run, such as one that was interrupted. `error.context.workflowName` and `error.context.executionId` name it.
+- `SCRIPT_WORKFLOW_EXECUTION_ACTIVE`: a temporary workflow that `tailor seed apply` or `withScriptWorkflow()` runs a script through still has a running execution from an earlier run, such as one that was interrupted or stopped through `signal`, or whose execution could not be followed to its end. `error.context.workflowName` and `error.context.executionId` name it.
 - `SECRET_CREATION_CANCELLED`: the confirmation that `tailor secret create` asks for before writing to a vault that a config manages was declined.
 - `SECRET_DELETION_CANCELLED`: the name entered at the `tailor secret delete` confirmation did not match the secret's name.
 - `SECRET_EXISTS`: the Platform reports that the vault already has a secret with the name given to `tailor secret create`.

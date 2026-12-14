@@ -25,7 +25,7 @@ import { CLIError, internalError } from "#/cli/errors/errors";
 import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { fetchPaged, getOrNull, isNotFoundError } from "#/cli/platform/client";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
-import { isRetryableWaitError } from "#/cli/platform/wait-error";
+import { pollOnce, sleep } from "#/cli/platform/wait-error";
 import { isWorkflowExecutionFailureStatus } from "#/cli/workflow/status";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -427,6 +427,11 @@ export interface PollUntilTerminalParams {
   subject: string;
   /** Epoch milliseconds after which polling stops with {@link POLL_DEADLINE_EXCEEDED} */
   deadline?: number | undefined;
+  /**
+   * Stops polling when it aborts, rejecting with its reason. A request bounded by `deadline` is
+   * sent with the deadline's signal alone.
+   */
+  signal: AbortSignal | undefined;
   options?: PollExecutionOptions | undefined;
 }
 
@@ -446,6 +451,7 @@ export async function pollUntilTerminal(
     pollInterval,
     subject,
     deadline,
+    signal,
     options = {},
   } = params;
   const deadlineExceeded = () =>
@@ -457,25 +463,27 @@ export async function pollUntilTerminal(
     if (deadline !== undefined && Date.now() >= deadline) throw deadlineExceeded();
     const wait =
       deadline === undefined ? pollInterval : Math.min(pollInterval, deadline - Date.now());
-    await new Promise((resolve) => setTimeout(resolve, wait));
+    await sleep(wait, signal);
   };
   while (true) {
-    let execution: WorkflowExecution | undefined;
-    try {
-      const request = { workspaceId, executionId };
-      const lookup = await readWithinDeadline(deadline, (signal) =>
-        signal
-          ? client.getWorkflowExecution(request, { signal })
-          : client.getWorkflowExecution(request),
-      );
+    signal?.throwIfAborted();
+    const request = { workspaceId, executionId };
+    const polled = await pollOnce(async () => {
+      const lookup = await readWithinDeadline(deadline, (deadlineSignal) => {
+        const requestSignal = deadlineSignal ?? signal;
+        return requestSignal
+          ? client.getWorkflowExecution(request, { signal: requestSignal })
+          : client.getWorkflowExecution(request);
+      });
       if (lookup.timedOut) throw deadlineExceeded();
-      ({ execution } = lookup.value);
-    } catch (error) {
-      if (!isRetryableWaitError(error)) throw error;
+      return lookup.value;
+    }, signal);
+    if ("failure" in polled) {
       options.onPollFailed?.();
       await sleepUntilNextPoll();
       continue;
     }
+    const { execution } = polled.response;
     if (!execution) {
       throw CLIError({
         code: "WORKFLOW_EXECUTION_NOT_FOUND",
