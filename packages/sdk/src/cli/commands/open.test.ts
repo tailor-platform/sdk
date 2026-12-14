@@ -4,29 +4,23 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import open from "open";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadConsoleBaseUrl, loadWorkspaceId } from "#/cli/shared/context";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { brandedDefault } from "#/cli/shared/test-helpers/workspace-config";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
+import { brandedDefault } from "#/cli/test-helpers/workspace-config";
 import { openCommand } from "./open";
-import type * as ConfigLoader from "#/cli/shared/config-loader";
+import type * as ConfigLoader from "#/cli/config/config-loader";
 import type { ChildProcess } from "node:child_process";
 
 vi.mock("open", () => ({
   default: vi.fn(),
 }));
 
-vi.mock(import("#/cli/shared/config-loader"), async (importOriginal) => {
+vi.mock(import("#/cli/config/config-loader"), async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, loadConfigFile: vi.fn(actual.loadConfigFile) };
 });
-
-vi.mock("#/cli/shared/context", async (importOriginal) => ({
-  ...(await importOriginal()),
-  loadConsoleBaseUrl: vi.fn(),
-  loadWorkspaceId: vi.fn(),
-}));
 
 async function writeWorkspaceConfig(apps: string): Promise<string> {
   const dir = tempDirForTest("tailor-open-");
@@ -35,15 +29,14 @@ async function writeWorkspaceConfig(apps: string): Promise<string> {
     configPath,
     brandedDefault("workspace-config", `{ db: { "main-db": { files: [] } }, apps: ${apps} }`),
   );
-  const actual = await vi.importActual<typeof ConfigLoader>("#/cli/shared/config-loader");
+  const actual = await vi.importActual<typeof ConfigLoader>("#/cli/config/config-loader");
   vi.mocked(loadConfigFile).mockImplementation(actual.loadConfigFile);
   return configPath;
 }
 
 describe("open --json", () => {
   aroundEach(async (runTest) => {
-    vi.mocked(loadWorkspaceId).mockResolvedValue("12345678-1234-4abc-8def-123456789012");
-    vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.tailor.tech");
+    platformLoginForTest({ workspaceId: "12345678-1234-4abc-8def-123456789012" });
     vi.mocked(loadConfigFile).mockResolvedValue({
       kind: "config",
       config: { name: "my-app" },
@@ -80,7 +73,14 @@ describe("open --json", () => {
   });
 
   test("uses the console URL resolved from the selected profile", async () => {
-    vi.mocked(loadConsoleBaseUrl).mockResolvedValue("https://console.dev.tailor.tech");
+    platformLoginForTest({
+      profiles: {
+        dev: {
+          workspaceId: "12345678-1234-4abc-8def-123456789012",
+          consoleUrl: "https://console.dev.tailor.tech",
+        },
+      },
+    });
 
     using stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -95,23 +95,24 @@ describe("open --json", () => {
       applicationName: "my-app",
       opened: true,
     });
-    expect(loadConsoleBaseUrl).toHaveBeenCalledWith({ profile: "dev" });
   });
 
   test("allows a missing profile when the workspace ID is overridden", async () => {
-    using _stdout = captureStdout();
+    using stdout = captureStdout();
     using _stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    using _json = jsonMode();
 
-    await runCommand(openCommand, [
+    const result = await runCommand(openCommand, [
       "--profile",
       "missing",
       "--workspace-id",
       "12345678-1234-4abc-8def-123456789012",
     ]);
 
-    expect(loadConsoleBaseUrl).toHaveBeenCalledWith({
-      profile: "missing",
-      allowMissingProfile: true,
+    expect(result.success).toBe(true);
+    expect(JSON.parse(stdout.output)).toMatchObject({
+      consoleUrl:
+        "https://console.tailor.tech/workspaces/12345678-1234-4abc-8def-123456789012/services/applications/my-app",
     });
   });
 

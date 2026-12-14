@@ -1,23 +1,18 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { waitForCloneApplicationData } from "#/cli/commands/tailordb/migrate/test-runtime";
-import {
-  configArg,
-  confirmationArgs,
-  formatConfigArg,
-  recoveryContextArgs,
-} from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configApplications, requireApplication } from "#/cli/shared/config-applications";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadAccessToken } from "#/cli/shared/context";
-import { CLIError, formatCommandHint, internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { configArg, confirmationArgs, formatConfigArg, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { configApplications, requireApplication } from "#/cli/config/config-applications";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError, formatCommandHint, internalError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
+import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
   cloneWorkspaceArgs,
@@ -100,7 +95,7 @@ async function cloneTarget(params: CloneTargetParams): Promise<CloneTarget> {
   };
 }
 
-async function $clone(options: CloneOptions & { yes?: boolean }) {
+async function $clone(deps: CliDeps, options: CloneOptions & { yes?: boolean }) {
   const configArg = formatConfigArg(options.config);
   const configArgs = configArg ? [configArg] : [];
   if (options.sourceWorkspaceId === options.targetWorkspaceId) {
@@ -111,7 +106,7 @@ async function $clone(options: CloneOptions & { yes?: boolean }) {
     });
   }
 
-  const client = await initOperatorClient(await loadAccessToken({ profile: options.profile }));
+  const client = await deps.initOperatorClient(await loadAccessToken({ profile: options.profile }));
   try {
     await client.getApplication({
       workspaceId: options.targetWorkspaceId,
@@ -221,7 +216,7 @@ async function $clone(options: CloneOptions & { yes?: boolean }) {
       targetWorkspaceId: ref.targetWorkspaceId,
       operationId,
       timeout: Infinity,
-      errorCodePrefix: "DATA_CLONE",
+      failedCode: "DATA_CLONE_FAILED",
       onStatus: reportStatus,
     }),
   );
@@ -274,7 +269,7 @@ With --json, the result carries \`status\`: \`completed\` once the clone has fin
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { operationId, status } = await $clone({
+    const { operationId, status } = await $clone(cliDeps(args), {
       ...(await cloneTarget({ name: args.name, configPath: args.config })),
       sourceWorkspaceId: args.from,
       targetWorkspaceId: args.to,

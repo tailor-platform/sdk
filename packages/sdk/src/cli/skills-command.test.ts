@@ -13,11 +13,11 @@ import { upsertAgentsMdBlock } from "@tailor-platform/shared/agents-md";
 import { dirname, join } from "pathe";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { commonArgs } from "./args/args";
 import { mainCommand } from "./main";
-import { commonArgs } from "./shared/args";
-import { logger } from "./shared/logger";
-import { captureStderr } from "./shared/test-helpers/capture-output";
-import { tempCwd } from "./shared/test-helpers/temp-cwd";
+import { captureStderr } from "./test-helpers/capture-output";
+import { tempCwd } from "./test-helpers/temp-cwd";
+import { logger } from "./ui/logger";
 import type { AnyCommand, RunResult, SubCommandValue } from "@politty/zod";
 
 vi.mock("@politty/zod", async () => {

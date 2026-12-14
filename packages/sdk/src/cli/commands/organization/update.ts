@@ -1,13 +1,13 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { organizationArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { organizationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { internalError } from "#/cli/errors/errors";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
 import { organizationInfo, type OrganizationInfo } from "./transform";
 
 // strip unknown keys
@@ -26,10 +26,17 @@ export type UpdateOrganizationOptions = z.input<typeof updateOrganizationOptions
 export async function updateOrganization(
   options: UpdateOrganizationOptions,
 ): Promise<OrganizationInfo> {
+  return await updateOrganizationWith(defaultCliDeps, options);
+}
+
+async function updateOrganizationWith(
+  deps: CliDeps,
+  options: UpdateOrganizationOptions,
+): Promise<OrganizationInfo> {
   const validated = parseOptions(updateOrganizationOptionsSchema, options);
 
   const accessToken = await loadAccessToken();
-  const client = await initOperatorClient(accessToken);
+  const client = await deps.initOperatorClient(accessToken);
 
   const response = await client.updateOrganization({
     organizationId: validated.organizationId,
@@ -55,12 +62,12 @@ export const updateCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable();
-    const organization = await updateOrganization({
+    const organization = await updateOrganizationWith(cliDeps(args), {
       organizationId: args["organization-id"],
       name: args.name,
     });
 
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Organization "${organization.name}" updated successfully.`);
     }
 

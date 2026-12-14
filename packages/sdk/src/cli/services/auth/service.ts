@@ -1,6 +1,6 @@
+import { configIssuesError } from "#/cli/errors/validation-errors";
+import { type FlatIssue } from "#/cli/errors/zod-issues";
 import { type TailorDBService, tailorDBNamespacesDefining } from "#/cli/services/tailordb/service";
-import { configIssuesError } from "#/cli/shared/validation-errors";
-import { type FlatIssue } from "#/cli/shared/zod-issues";
 import { type AuthConfigSchema } from "#/parser/service/auth/index";
 import { assertDefined } from "#/utils/assert";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";

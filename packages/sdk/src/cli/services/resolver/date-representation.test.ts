@@ -1,5 +1,5 @@
 import { aroundEach, describe, expect, test } from "vitest";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { injectMocks } from "#/vitest/mock";
 import { bundleRunnableResolver, resolverBundleModes } from "./test-helpers/resolver-bundle";
 

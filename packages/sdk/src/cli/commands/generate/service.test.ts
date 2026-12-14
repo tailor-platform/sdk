@@ -3,18 +3,18 @@ import * as os from "node:os";
 import { Code, ConnectError } from "@connectrpc/connect";
 import * as path from "pathe";
 import { describe, expect, test, beforeEach, afterEach, vi, afterAll } from "vitest";
+import { errorToJson, serializeError } from "#/cli/errors/error-json";
+import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { defineApplication, defineWorkspaceServices } from "#/cli/services/application";
-import { errorToJson, serializeError } from "#/cli/shared/error-json";
-import { CLIError, isCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadedWorkspace } from "#/cli/shared/test-helpers/workspace-config";
+import { loadedWorkspace } from "#/cli/test-helpers/workspace-config";
 import { defineWorkspace } from "#/configure/config/workspace";
 import { defineAuth } from "#/configure/services/auth/index";
 import { PluginManager } from "#/plugin/manager";
 import { createGenerationManager } from "./service";
+import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
 import type { Plugin } from "#/plugin/types";
 
@@ -30,27 +30,16 @@ vi.mock("node:fs", () => {
   };
 });
 
-vi.mock("#/cli/shared/logger", async (importOriginal) => {
-  const actual = await importOriginal<{
-    logger?: Record<string, unknown>;
-    styles?: Record<string, unknown>;
-    symbols?: Record<string, unknown>;
-  }>();
-  return {
-    ...actual,
-    logger: {
-      ...actual.logger,
-      log: vi.fn(),
-      debug: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-      info: vi.fn(),
-      success: vi.fn(),
-      newline: vi.fn(),
-      out: vi.fn(),
-    },
-  };
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
 });
+
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
+}));
 
 function loadedTailorDBService(namespace: string, tableNames: string[]): TailorDBService {
   const types = Object.fromEntries(
@@ -191,6 +180,47 @@ describe("GenerationManager", () => {
       );
     });
 
+    test("returns the files of each phase in plugin order, whichever plugin finishes first", async () => {
+      const config = { ...mockConfig, db: {}, resolver: {} };
+      const fileOf = (name: string) => ({ path: path.join(tempDir, name), content: name });
+      const manager = createGenerationManager({
+        configServices: defineApplication({ config }),
+        config,
+        pluginManager: new PluginManager([
+          {
+            id: "slow-plugin",
+            description: "Finishes after its sibling has written its files",
+            onTailorDBReady: async () => {
+              await vi.waitFor(() => {
+                expect(fs.writeFile).toHaveBeenCalledWith(
+                  path.join(tempDir, "fast.txt"),
+                  "fast.txt",
+                  expect.any(Function),
+                );
+              });
+              return { files: [fileOf("slow-1.txt"), fileOf("slow-2.txt")] };
+            },
+          },
+          {
+            id: "fast-plugin",
+            description: "Finishes first, and writes again once resolvers are ready",
+            onTailorDBReady: async () => ({
+              files: [fileOf("fast.txt"), { ...fileOf("kept.txt"), skipIfExists: true }],
+            }),
+            onResolverReady: async () => ({ files: [fileOf("resolvers.txt")] }),
+          },
+        ]),
+      });
+
+      await expect(manager.generate()).resolves.toEqual([
+        { plugin: "slow-plugin", path: path.join(tempDir, "slow-1.txt"), written: true },
+        { plugin: "slow-plugin", path: path.join(tempDir, "slow-2.txt"), written: true },
+        { plugin: "fast-plugin", path: path.join(tempDir, "fast.txt"), written: true },
+        { plugin: "fast-plugin", path: path.join(tempDir, "kept.txt"), written: false },
+        { plugin: "fast-plugin", path: path.join(tempDir, "resolvers.txt"), written: true },
+      ]);
+    });
+
     test("reports a failed plugin while another plugin is still pending", async () => {
       const siblingStarted = Promise.withResolvers<void>();
       const finishSibling = Promise.withResolvers<void>();
@@ -237,7 +267,7 @@ describe("GenerationManager", () => {
       async (hookName) => {
         const config = { ...mockConfig, db: {}, resolver: {} };
         const firstError = CLIError({
-          code: "PLUGIN_INPUT_MISSING",
+          code: "CONFIG_INVALID",
           message: "Missing first-plugin input",
           suggestion: "Create the input file.",
           next: { command: "tailor", args: ["generate"] },

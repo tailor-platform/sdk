@@ -24,7 +24,7 @@ import {
   serializeTemporalParams,
   type PGliteField,
 } from "./pglite-temporal";
-import { assertTailordbAccepts } from "./tailordb-sql";
+import { assertTailordbAccepts, type TailordbSqlCheckOptions } from "./tailordb-sql";
 import type { DecimalClass } from "#/kysely/decimal-client";
 
 /**
@@ -63,15 +63,22 @@ class PGliteConnection implements DatabaseConnection {
   readonly #client: PGliteClient;
   readonly #temporal: boolean;
   readonly #decimal: DecimalClass | undefined;
+  readonly #allowed: TailordbSqlCheckOptions;
 
-  constructor(client: PGliteClient, temporal: boolean, decimal: DecimalClass | undefined) {
+  constructor(
+    client: PGliteClient,
+    temporal: boolean,
+    decimal: DecimalClass | undefined,
+    allowed: TailordbSqlCheckOptions,
+  ) {
     this.#client = client;
     this.#temporal = temporal;
     this.#decimal = decimal;
+    this.#allowed = allowed;
   }
 
   async executeQuery<R>(compiledQuery: CompiledQuery): Promise<QueryResult<R>> {
-    assertTailordbAccepts("createKyselyPGlite", compiledQuery.sql);
+    assertTailordbAccepts("createKyselyPGlite", compiledQuery.sql, this.#allowed);
     const result = await this.#client.query(
       compiledQuery.sql,
       serializeDecimalQueryParams(serializeTemporalParams(compiledQuery.parameters), this.#decimal),
@@ -92,17 +99,24 @@ class PGliteDriver implements Driver {
   readonly #client: PGliteClient;
   readonly #temporal: boolean;
   readonly #decimal: DecimalClass | undefined;
+  readonly #allowed: TailordbSqlCheckOptions;
 
-  constructor(client: PGliteClient, temporal: boolean, decimal: DecimalClass | undefined) {
+  constructor(
+    client: PGliteClient,
+    temporal: boolean,
+    decimal: DecimalClass | undefined,
+    allowed: TailordbSqlCheckOptions,
+  ) {
     this.#client = client;
     this.#temporal = temporal;
     this.#decimal = decimal;
+    this.#allowed = allowed;
   }
 
   async init(): Promise<void> {}
 
   async acquireConnection(): Promise<DatabaseConnection> {
-    return new PGliteConnection(this.#client, this.#temporal, this.#decimal);
+    return new PGliteConnection(this.#client, this.#temporal, this.#decimal, this.#allowed);
   }
 
   async beginTransaction(
@@ -168,7 +182,7 @@ export type Unmigrated<DB> = {
  *
  * **Beta:** This API may change in future releases.
  */
-export interface CreateKyselyPGliteOptions {
+export interface CreateKyselyPGliteOptions extends TailordbSqlCheckOptions {
   /**
    * Read date/datetime/time columns back as `Temporal.PlainDate`/`Temporal.Instant`/
    * `Temporal.PlainTime`, as a migration whose `db.ts` uses Temporal column types sees
@@ -206,7 +220,7 @@ export interface CreateKyselyPGliteOptions {
  * transaction (`trx`): a query on the returned instance there waits on itself
  * and never finishes.
  * @param client - A `PGlite` instance from `@electric-sql/pglite`
- * @param options - Adapter options
+ * @param options - Adapter options, and SQL TailorDB rejects to let through
  * @returns A Kysely instance that executes queries on the client and closes it on `destroy()`
  * @example
  * ```typescript
@@ -229,7 +243,7 @@ export function createKyselyPGlite<DB = Record<string, never>>(
   const { decimal } = options;
   const dialect: Dialect = {
     createAdapter: () => new PGliteAdapter(),
-    createDriver: () => new PGliteDriver(client, temporal, decimal),
+    createDriver: () => new PGliteDriver(client, temporal, decimal, options),
     createIntrospector: (db) => new PostgresIntrospector(db),
     createQueryCompiler: () => new PostgresQueryCompiler(),
   };

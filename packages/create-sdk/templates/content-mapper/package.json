@@ -6,8 +6,8 @@
     "deploy": "tailor deploy",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "lint": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --type-aware .",
-    "lint:fix": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --type-aware --fix .",
+    "lint": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --report-unused-disable-directives-severity=error --type-aware .",
+    "lint:fix": "cross-env TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --report-unused-disable-directives-severity=error --type-aware --fix .",
     "typecheck": "tsrs --runExternalCode --noEmit"
   },
   "devDependencies": {

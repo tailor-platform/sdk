@@ -7,7 +7,7 @@ const writeProtocol = process.stdout.write.bind(process.stdout);
 process.stdout.write = process.stderr.write.bind(process.stderr);
 
 async function registerProjectModuleHooks(): Promise<void> {
-  const { registerTsHook } = await import("#/cli/shared/register-ts-hook");
+  const { registerTsHook } = await import("#/cli/process/register-ts-hook");
   await registerTsHook(new URL("../ts-hook.mjs", import.meta.url));
   (await import("./loaded-files")).observeLoadedFiles();
 }

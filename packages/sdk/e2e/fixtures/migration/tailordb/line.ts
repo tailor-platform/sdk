@@ -9,6 +9,7 @@ export const line = db
     qty: db.int(),
     ratio: db.float(),
     price: db.decimal({ scale: 2 }),
+    rate: db.decimal({ scale: 10 }),
     grp: db.string(),
     body: db.string().vector(),
   })

@@ -28,6 +28,10 @@ export interface MockSecretmanagerOptions {
 // via setup.ts — remain visible) while still isolating per-test overrides.
 const SECRET_STORE = Symbol("tailorSecretStore");
 
+interface SecretStoreHolder {
+  store: Record<string, Record<string, string>>;
+}
+
 /**
  * Acquire a disposable mock for `tailor.secretmanager`. The secret store is
  * inherited (cloned) from the currently-installed mock on acquisition and
@@ -55,12 +59,12 @@ const SECRET_STORE = Symbol("tailorSecretStore");
 export function mockSecretmanager(options: MockSecretmanagerOptions = {}) {
   const root = tailorRoot();
   const prev = root.secretmanager;
+  const prevHolder =
+    typeof prev === "object" && prev !== null && SECRET_STORE in prev
+      ? (prev[SECRET_STORE] as SecretStoreHolder)
+      : undefined;
 
-  const holder: { store: Record<string, Record<string, string>> } = {
-    // prior mock state may be absent
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    store: structuredClone((prev?.[SECRET_STORE]?.store as typeof holder.store) ?? {}),
-  };
+  const holder: SecretStoreHolder = { store: structuredClone(prevHolder?.store ?? {}) };
   for (const [vault, secrets] of Object.entries(options.secrets ?? {})) {
     holder.store[vault] = { ...holder.store[vault], ...secrets };
   }

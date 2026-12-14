@@ -13,46 +13,46 @@ import * as fsPromises from "node:fs/promises";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { configArg } from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { effectiveDateDefault } from "#/cli/shared/date-default";
-import { getConfiguredEditorCommand, openInConfiguredEditor } from "#/cli/shared/editor";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { canPrompt } from "#/cli/shared/prompt";
-import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
-import { assertDefined } from "#/utils/assert";
+import { configArg } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   getNamespacesWithMigrations,
   migrationConfigNotFoundError,
   type NamespaceWithMigrations,
-} from "./config";
-import { parseMigrationNumberArg } from "./migration-number";
-import {
-  generateMigrationPgliteSchema,
-  tryWritePgliteSchemaFile,
-  writeMigrationTypeFiles,
-} from "./pglite-schema-generator";
-import { analyzeMigrationScript } from "./script-form";
+} from "#/cli/tailordb/migrate/config";
+import { parseMigrationNumberArg } from "#/cli/tailordb/migrate/migration-number";
+import { analyzeMigrationScript } from "#/cli/tailordb/migrate/script-form";
 import {
   formatMigrationNumber,
   getMigrationFilePath,
   loadDiff,
   reconstructSnapshotFromMigrations,
   INITIAL_SCHEMA_NUMBER,
-} from "./snapshot";
+} from "#/cli/tailordb/migrate/snapshot";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { getConfiguredEditorCommand, openInConfiguredEditor } from "#/cli/ui/editor";
+import { logger, styles } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { canPrompt } from "#/cli/ui/prompt";
+import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
+import { assertDefined } from "#/utils/assert";
+import {
+  generateMigrationPgliteSchema,
+  tryWritePgliteSchemaFile,
+  writeMigrationTypeFiles,
+} from "./pglite-schema-generator";
 import {
   generateMigrationPgliteTestScript,
   generateMigrationScript,
   generateMigrationTestScript,
 } from "./template-generator";
+import type { ScriptSkippedInfo } from "#/cli/tailordb/migrate/diff-calculator";
 import type { EffectiveDateDefault } from "#/runtime/types";
 import type { ColumnTypeOptions } from "#/utils/field-column-type";
-import type { ScriptSkippedInfo } from "./diff-calculator";
 
 interface ScriptOptions {
   configPath?: string | undefined;

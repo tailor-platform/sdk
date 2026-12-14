@@ -5,8 +5,8 @@ import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { sendCrashReport } from "#/cli/crashreport/sender";
 import { formatCrashReport } from "#/cli/crashreport/writer";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { parseCrashLogFile, sendCommand } from "./send";
 import type { CrashReport } from "#/cli/crashreport/report";
 

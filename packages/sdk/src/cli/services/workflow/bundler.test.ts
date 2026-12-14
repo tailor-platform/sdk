@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { errorToJson } from "#/cli/shared/error-json";
-import { errorSummary } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { extractInlineSourcemap } from "#/cli/shared/stack-trace";
-import { buildStartContext, normalizeFilePath } from "#/cli/shared/start-context";
-import { originalPositionAt } from "#/cli/shared/test-helpers/sourcemap";
+import { errorToJson } from "#/cli/errors/error-json";
+import { errorSummary } from "#/cli/errors/errors";
+import { extractInlineSourcemap } from "#/cli/function/stack-trace";
+import { buildStartContext, normalizeFilePath } from "#/cli/services/workflow/start-context";
+import { originalPositionAt } from "#/cli/test-helpers/sourcemap";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import {
   bundleWorkflowJobs,

@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { z } from "zod";
+import { type Order, paginationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
 import { parseCrashReportConfig } from "#/cli/crashreport/config";
 import { CRASH_LOG_EXTENSION } from "#/cli/crashreport/writer";
-import { type Order, paginationArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 
 interface OrderAndLimitCrashReportsOptions {
   order?: Order | undefined;
@@ -40,9 +40,7 @@ export const listCommand = defineAppCommand({
     const jsonOutput = logger.jsonMode;
     if (!config.localDir) {
       logger.info("Crash report directory not available.");
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 
@@ -51,9 +49,7 @@ export const listCommand = defineAppCommand({
       entries = fs.readdirSync(config.localDir);
     } catch {
       logger.info("No crash reports found.");
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 
@@ -64,9 +60,7 @@ export const listCommand = defineAppCommand({
 
     if (files.length === 0) {
       logger.info("No crash reports found.");
-      if (jsonOutput) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
 

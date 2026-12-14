@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { bundleResolver } from "./test-helpers/resolver-bundle";
 import type { TreeshakeOptions } from "#/configure/config/types";
 

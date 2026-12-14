@@ -1,8 +1,8 @@
 import { vi } from "vitest";
 import { toQueryFields } from "../pglite-decimal";
 import { deserializeTemporalRows, serializeTemporalParams } from "../pglite-temporal";
-import { assertTailordbAccepts } from "../tailordb-sql";
-import { tailordbRoot, withDispose } from "./shared";
+import { assertTailordbAccepts, type TailordbSqlCheckOptions } from "../tailordb-sql";
+import { type MockTailordbClient, tailordbRoot, withDispose } from "./shared";
 import type { PGliteClient, PGliteQueryResult } from "../pglite-kysely";
 
 /**
@@ -24,7 +24,7 @@ export interface ExecutedPGliteQuery {
  *
  * **Beta:** This API may change in future releases.
  */
-export interface MockTailordbPGliteOptions {
+export interface MockTailordbPGliteOptions extends TailordbSqlCheckOptions {
   /**
    * PGlite instance per `getDB` namespace. A `getDB` call for a namespace
    * missing here throws instead of falling back to another instance. Pass the
@@ -102,7 +102,7 @@ function toQueryObjectResult(result: PGliteQueryResult, temporal: boolean) {
  * it to finish. Do not run such tests with `test.concurrent`, and do not
  * query the same instance through a second `getDB` from inside a transaction
  * — that waits on itself.
- * @param options - PGlite instance registration per namespace
+ * @param options - PGlite instance registration per namespace, and SQL to let through
  * @returns Disposable TailorDB mock control object
  * @example
  * ```typescript
@@ -145,8 +145,7 @@ export function mockTailordbWithPGlite(options: MockTailordbPGliteOptions) {
    * @param config.temporal - When `true`, top-level date, datetime, and time columns come back as `Temporal` values
    */
   const defaultClient = function (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    this: any,
+    this: MockTailordbClient,
     config?: { namespace?: string; temporal?: boolean },
   ) {
     const namespace = config?.namespace;
@@ -190,7 +189,7 @@ export function mockTailordbWithPGlite(options: MockTailordbPGliteOptions) {
 
     const queryObject = async (query: string, params?: unknown[]) => {
       if (record.ended) throwEnded();
-      assertTailordbAccepts("mockTailordbWithPGlite", query);
+      assertTailordbAccepts("mockTailordbWithPGlite", query, options);
       if (BEGIN_PATTERN.test(query)) {
         if (lock.holds(self)) {
           throw new Error(

@@ -72,14 +72,6 @@ export function validateRelationConfig(
   fieldType: string,
   context: RelationProcessingContext,
 ): void {
-  // raw user config may omit the field
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (!rawRelation.type) {
-    throw new Error(
-      `${fieldRef(context)} has a relation but is missing the required 'type' property. ` +
-        `Valid values: ${relationTypes.join(", ")}.`,
-    );
-  }
   if (!(rawRelation.type in relationKindByType)) {
     throw new Error(
       `${fieldRef(context)} has invalid relation type '${rawRelation.type}'. ` +

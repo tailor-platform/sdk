@@ -1,7 +1,7 @@
 import * as path from "pathe";
+import { locatedCLIError } from "#/cli/errors/errors";
+import { configInvalidError } from "#/cli/errors/validation-errors";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
-import { locatedCLIError } from "#/cli/shared/errors";
-import { configInvalidError } from "#/cli/shared/validation-errors";
 import { ResolverPermissionSchema } from "#/parser/service/resolver/index";
 import { checkDefaultPermissionInputs } from "#/parser/service/resolver/permission-operands";
 import type { ResolverServiceConfig, ResolverServiceInput } from "#/configure/config/types";

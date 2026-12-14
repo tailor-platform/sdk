@@ -394,6 +394,7 @@ The `env` values are injected at bundle time (the same mechanism as resolvers/ex
 **Rules**
 
 - Always use the `trx` argument for database access. Anything that bypasses `trx` is not part of the transaction and will not roll back on failure.
+- Write only the SQL TailorDB accepts, which [TailorDB SQL](./sql.md) lists; a query outside it type-checks and fails during the deploy.
 - Do not import resolvers, executors, or other SDK runtime services. The migration script runs as a standalone bundle on the platform with only Kysely access; SDK service helpers are not available.
 - Standard Node-compatible packages are bundled. Keep dependencies minimal — every import is shipped to the platform.
 - `console.log` / `console.error` output is captured and surfaced under `Logs:` in the apply output. Use it sparingly for progress markers on long-running migrations.

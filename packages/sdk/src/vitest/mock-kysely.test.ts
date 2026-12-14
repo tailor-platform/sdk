@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { describe, expect, test } from "vitest";
 import { createKyselyMock } from "./mock-kysely";
 
@@ -145,9 +146,32 @@ describe("createKyselyMock", () => {
     const mock = createKyselyMock<Database>();
 
     await expect(mock.db.selectFrom("User").select("email").distinct().execute()).rejects.toThrow(
-      "createKyselyMock: TailorDB does not accept `SELECT DISTINCT`, so this query fails at runtime.",
+      'createKyselyMock: TailorDB does not accept `SELECT DISTINCT`, so this query fails at runtime. If TailorDB has since started accepting it, pass `allow: ["distinct"]` to createKyselyMock.',
+    );
+    await expect(
+      mock.db
+        .selectFrom("User")
+        .select((eb) => eb.fn<string>("LOWER", ["email"]).as("e"))
+        .execute(),
+    ).rejects.toThrow(
+      'createKyselyMock: TailorDB does not accept the `lower` function, so this query fails at runtime. If TailorDB has since started accepting it, pass `allowFunctions: ["lower"]` to createKyselyMock.',
+    );
+    await expect(sql`select "lower"("email") as "e" from "User"`.execute(mock.db)).rejects.toThrow(
+      /^createKyselyMock: TailorDB does not accept a quoted name followed by `\(`, so this query fails at runtime\.\n/,
     );
     expect(mock.executedQueries).toEqual([]);
+  });
+
+  test("records a query whose constructs and functions are allowed", async () => {
+    const mock = createKyselyMock<Database>({ allow: ["distinct"], allowFunctions: ["lower"] });
+
+    await mock.db
+      .selectFrom("User")
+      .select((eb) => eb.fn<string>("lower", ["email"]).as("e"))
+      .distinct()
+      .execute();
+
+    expect(mock.executedQueries[0]?.sql).toBe('select distinct lower("email") as "e" from "User"');
   });
 
   test("supports complex queries as a real Kysely instance", async () => {

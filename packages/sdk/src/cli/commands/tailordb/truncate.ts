@@ -1,17 +1,18 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { confirmationArgs, deploymentArgs } from "#/cli/shared/args";
-import { type initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { ownedNamespaces } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { resolveUniqueTableNamespaces } from "#/cli/shared/tailordb-namespace";
+import { confirmationArgs, deploymentArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { ownedNamespaces } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { type initOperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
+import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 
 export interface TruncateOptions {
@@ -33,12 +34,15 @@ interface TruncateSingleTypeOptions {
   tableName: string;
 }
 
-type TruncatedTable = {
+/** A table that {@link truncate} truncated by name. */
+export type TruncatedTable = {
   namespace: string;
   name: string;
 };
 
-type TruncateResult = {
+/** What {@link truncate} truncated. */
+export type TruncateResult = {
+  /** False when nothing was truncated, because the config has no namespace to truncate */
   changed: boolean;
   workspaceId: string;
   /** Namespaces whose tables were all truncated */
@@ -76,15 +80,31 @@ async function truncateNamespace(
 /**
  * Truncate TailorDB data based on the given options.
  * @param options - Truncate options (all, namespace, or tables)
- * @returns Promise that resolves when truncation completes
+ * @returns The namespaces and tables truncated
  */
-export async function truncate(options?: TruncateOptions): Promise<void> {
-  await $truncate({ ...options, yes: true });
+export async function truncate(options?: TruncateOptions): Promise<TruncateResult> {
+  return truncateWith(defaultCliDeps, options);
 }
 
-async function $truncate(options: InternalTruncateOptions = {}): Promise<TruncateResult> {
+/**
+ * {@link truncate} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Truncate options (all, namespace, or tables)
+ * @returns The namespaces and tables truncated
+ */
+export async function truncateWith(
+  deps: CliDeps,
+  options?: TruncateOptions,
+): Promise<TruncateResult> {
+  return $truncate(deps, { ...options, yes: true });
+}
+
+async function $truncate(
+  deps: CliDeps,
+  options: InternalTruncateOptions = {},
+): Promise<TruncateResult> {
   // Load and validate options
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -263,7 +283,7 @@ export const truncateCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable({ profile: args.profile });
     const tables = args.tables && args.tables.length > 0 ? args.tables : undefined;
-    const truncated = await $truncate({
+    const truncated = await $truncate(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       configPath: args.config,

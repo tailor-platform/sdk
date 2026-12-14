@@ -1,28 +1,29 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { createApplyLimiter } from "#/cli/shared/apply-concurrency";
-import { confirmationArgs } from "#/cli/shared/args";
-import { fetchPaged, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError, errorSummary, indentContinuation, internalError } from "#/cli/shared/errors";
-import { formatTimestamp } from "#/cli/shared/format";
-import { logger } from "#/cli/shared/logger";
-import { profileNameSchema } from "#/cli/shared/profile-name";
-import { prompt } from "#/cli/shared/prompt";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import ml from "#/utils/multiline";
-import { ageArg, parseAge } from "./age";
-import { fetchWorkspaceExpiry, type WorkspaceExpiryRead } from "./expiry";
-import { decidePruneVerdict } from "./expiry-deletion";
-import { removeProfilesForWorkspaces } from "./profile-cleanup";
+import { confirmationArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError, errorSummary, indentContinuation, internalError } from "#/cli/errors/errors";
+import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
+import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
+import { formatTimestamp } from "#/cli/ui/format";
+import { logger } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
+import { ageArg, parseAge } from "#/cli/workspace/age";
+import { fetchWorkspaceExpiry, type WorkspaceExpiryRead } from "#/cli/workspace/expiry";
+import { profileNameSchema } from "#/cli/workspace/profile-name";
 import {
   workspaceDisplayName,
   workspaceInfosWithFolderNames,
   workspaceNameTransformer,
   type WorkspaceInfo,
-} from "./transform";
+} from "#/cli/workspace/transform";
+import ml from "#/utils/multiline";
+import { decidePruneVerdict } from "./expiry-deletion";
+import { removeProfilesForWorkspaces } from "./profile-cleanup";
 import type { Workspace } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
 // "" (an unset CI secret) is kept distinct from an omitted option so the run can refuse it
@@ -413,9 +414,10 @@ export const pruneCommand = defineAppCommand({
         `No location was specified. Every workspace visible to this login is a candidate for the name and age filters. ${UNSCOPED_SWEEP_SUGGESTION}`,
       );
     }
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken({ profile: args.profile });
     const platformConfig = await loadPlatformClientConfig({ profile: args.profile });
-    const client = await initOperatorClient(accessToken, platformConfig);
+    const client = await deps.initOperatorClient(accessToken, platformConfig);
 
     const now = new Date();
     const selection = selectPruneCandidates(await fetchAllWorkspaces(client), criteria, now);

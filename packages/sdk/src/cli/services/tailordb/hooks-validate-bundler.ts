@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { parseSync } from "oxc-parser";
 import { resolve } from "pathe";
 import * as rolldown from "rolldown";
-import { createBundleLog } from "#/cli/shared/bundle-log";
-import { CLIError } from "#/cli/shared/errors";
-import { findUndefinedReferences, TS_TYPE_FIELDS } from "#/cli/shared/free-variables";
-import { createPlatformBundleDefinePlugin } from "#/cli/shared/platform-bundle-plugin";
-import { createTsconfigPathsPlugin } from "#/cli/shared/tsconfig-paths-plugin";
-import { createVirtualEntry } from "#/cli/shared/virtual-entry";
+import { createBundleLog } from "#/cli/bundler/bundle-log";
+import { findUndefinedReferences, TS_TYPE_FIELDS } from "#/cli/bundler/free-variables";
+import { createPlatformBundleDefinePlugin } from "#/cli/bundler/platform-bundle-plugin";
+import { createTsconfigPathsPlugin } from "#/cli/bundler/tsconfig-paths-plugin";
+import { createVirtualEntry } from "#/cli/bundler/virtual-entry";
+import { CLIError } from "#/cli/errors/errors";
 import { stringifyFunction } from "#/parser/service/tailordb/field";
 import { buildHookCallArgs } from "#/parser/service/tailordb/hook-args-object";
 import {
