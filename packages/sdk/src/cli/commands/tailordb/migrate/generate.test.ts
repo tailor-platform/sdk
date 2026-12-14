@@ -2030,6 +2030,24 @@ describe("migrateGenerate()", () => {
     ]);
   });
 
+  test("writes every namespace's migration when onProgress throws, and warns about it", async () => {
+    const first = addNamespace(tmpDir, "tailordb", "User", withoutName("User"));
+    const second = addNamespace(tmpDir, "analyticsdb", "Event", withoutName("Event"));
+    using stderr = captureStderr();
+
+    await generate({
+      confirm: () => true,
+      onProgress: () => {
+        throw new Error("listener failed");
+      },
+    });
+
+    for (const entry of [first, second]) {
+      expect(fs.existsSync(path.join(entry.migrationsDir, "0001", "diff.json"))).toBe(true);
+    }
+    expect(stderr.output).toContain("A progress listener failed: listener failed");
+  });
+
   test.each([
     {
       name: "no namespace has migrations",

@@ -12,6 +12,7 @@ import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
 import { logger } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 
@@ -33,7 +34,11 @@ export interface TruncateOptions {
   all?: boolean | undefined;
   namespace?: string | undefined;
   tables?: string[] | undefined;
-  /** Receives each namespace and table as it is truncated */
+  /**
+   * Receives each namespace and table as it is truncated. A promise it returns is not awaited. An
+   * error it throws, or a rejection of that promise, is logged as a warning, once per call, and does
+   * not change what the call does or returns.
+   */
   onProgress?: ((event: TruncateProgressEvent) => void) | undefined;
 }
 
@@ -120,6 +125,7 @@ async function $truncate(
   options: TruncateOptions = {},
   hooks: TruncateHooks = {},
 ): Promise<TruncateResult> {
+  const onProgress = guardProgressListener(options.onProgress);
   // Load and validate options
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
@@ -166,9 +172,9 @@ async function $truncate(
 
     for (const namespace of namespaces) {
       await truncateNamespace(workspaceId, namespace, client);
-      options.onProgress?.({ type: "namespaceTruncated", namespace });
+      onProgress({ type: "namespaceTruncated", namespace });
     }
-    options.onProgress?.({ type: "allNamespacesTruncated", workspaceConfig: isWorkspace });
+    onProgress({ type: "allNamespacesTruncated", workspaceConfig: isWorkspace });
     return { changed: true, workspaceId, namespaces, tables: [] };
   }
 
@@ -196,7 +202,7 @@ async function $truncate(
     await hooks.confirm?.({ kind: "namespace", namespace });
 
     await truncateNamespace(workspaceId, namespace, client);
-    options.onProgress?.({ type: "namespaceTruncated", namespace });
+    onProgress({ type: "namespaceTruncated", namespace });
     return { changed: true, workspaceId, namespaces: [namespace], tables: [] };
   }
 
@@ -239,7 +245,7 @@ async function $truncate(
         },
         client,
       );
-      options.onProgress?.({ type: "tableTruncated", namespace: tableNamespace, name: tableName });
+      onProgress({ type: "tableTruncated", namespace: tableNamespace, name: tableName });
       truncatedTables.push({ namespace: tableNamespace, name: tableName });
     }
   }

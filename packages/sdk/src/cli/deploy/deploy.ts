@@ -16,6 +16,7 @@ import {
 } from "#/cli/services/tailordb/type-name-validation";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { reclaimFinishedWorkflowRuns } from "#/cli/workflow/workflow-run";
 import { listEnvOverrides } from "#/parser/app-config/config-export";
 import { beginWaitPointScope } from "#/utils/wait-point-registry";
@@ -190,9 +191,9 @@ export interface DeployOptions {
   // NOTE(remiposo): This could potentially be exposed as a CLI option.
   buildOnly?: boolean | undefined;
   /**
-   * Called with each step the deploy reports while it runs; see {@link DeployProgressEvent}. When
-   * it throws, the deploy stops calling it, finishes, and then rejects with that error; a promise it
-   * returns is not awaited.
+   * Called with each step the deploy reports while it runs; see {@link DeployProgressEvent}. A
+   * promise it returns is not awaited. An error it throws, or a rejection of that promise, is logged
+   * as a warning, once per call, and does not change what the deploy does or returns.
    */
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
 }
@@ -977,7 +978,7 @@ export async function runDeploy(
   internalContext?: DeployInternalContext,
 ): Promise<DeployResult> {
   const reports: RunReports = { typeDefinitions: [], migration: [], appIdChanges: [] };
-  let listenerFailure: { error: unknown } | undefined;
+  const onProgress = guardProgressListener(adapter.onProgress);
   const listener = (event: DeployProgressEvent) => {
     if (event.type === "migrationNotice" && event.level === "warn") {
       const { level: _level, ...warning } = event;
@@ -1002,18 +1003,11 @@ export async function runDeploy(
         error: result.error,
       });
     }
-    if (listenerFailure) return;
-    try {
-      adapter.onProgress?.(event);
-    } catch (error) {
-      listenerFailure = { error };
-    }
+    onProgress(event);
   };
-  const result = await withDeployProgress(listener, () =>
+  return withDeployProgress(listener, () =>
     deployInternal(deps, options, adapter, internalContext, reports),
   );
-  if (listenerFailure) throw listenerFailure.error;
-  return result;
 }
 
 async function deployInternal(

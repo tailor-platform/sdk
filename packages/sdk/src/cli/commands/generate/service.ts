@@ -28,6 +28,7 @@ import { createExecutorService } from "#/cli/services/executor/service";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger, plainRedacted, styles } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
 import type { TypeSourceInfo, TailorDBType } from "#/parser/service/tailordb/types";
@@ -487,14 +488,14 @@ export async function generate(options?: GenerateOptions): Promise<GenerateResul
     });
     const pluginManager = loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
 
-    const onProgress = options?.onProgress;
+    const onProgress = guardProgressListener(options?.onProgress);
 
     if (loaded.kind === "workspace") {
       const { workspace } = loaded;
       const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
         generateWorkspaceUserTypes({ workspace }),
       );
-      onProgress?.({ type: "typeDefinitionsGenerated", typeDefinitions });
+      onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
       const configServices = defineWorkspaceServices({ workspace, pluginManager });
       const files = await createGenerationManager({
         configServices,
@@ -509,7 +510,7 @@ export async function generate(options?: GenerateOptions): Promise<GenerateResul
     const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
       generateUserTypes({ config, configPath: config.path }),
     );
-    onProgress?.({ type: "typeDefinitionsGenerated", typeDefinitions });
+    onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
 
     // Create a lightweight application (tables not yet loaded)
     const application = defineApplication({ config, pluginManager });

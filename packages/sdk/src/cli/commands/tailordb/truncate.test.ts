@@ -249,6 +249,18 @@ describe("truncate command", () => {
       });
     });
 
+    test("truncates every namespace when onProgress throws, and warns about it", async () => {
+      await truncateWith(deps, {
+        all: true,
+        onProgress: () => {
+          throw new Error("listener failed");
+        },
+      });
+
+      expect(client.truncateTailorDBTypes).toHaveBeenCalledTimes(2);
+      expect(logger.warn).toHaveBeenCalledWith("A progress listener failed: listener failed");
+    });
+
     test("excludes external namespaces", async () => {
       const { loadConfigFile } = await import("#/cli/config/config-loader");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({

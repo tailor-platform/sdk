@@ -136,6 +136,22 @@ describe("generate with a workspace config", () => {
     expect(events).toHaveLength(4);
   });
 
+  test("writes every plugin's files when onProgress throws, and warns about it", async () => {
+    fs.writeFileSync(configPath, workspaceConfig(["corp-auth"]));
+    vi.restoreAllMocks();
+    using stderr = captureStderr();
+
+    await generate({
+      configPath,
+      onProgress: () => {
+        throw new Error("listener failed");
+      },
+    });
+
+    expect(fs.existsSync(path.join(dir, "generated", "ready.json"))).toBe(true);
+    expect(stderr.output).toContain("A progress listener failed: listener failed");
+  });
+
   test("tailor generate prints the type definitions, the target, and each plugin's files", async () => {
     fs.writeFileSync(configPath, workspaceConfig(["corp-auth"]));
     vi.restoreAllMocks();

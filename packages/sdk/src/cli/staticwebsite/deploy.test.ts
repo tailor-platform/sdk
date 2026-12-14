@@ -65,6 +65,21 @@ describe("deployStaticWebsite", () => {
     expect(events.slice(4)).toEqual([{ type: "uploadFinished", total: 3, skipped: 1 }]);
   });
 
+  test("publishes the site when onProgress throws, and warns about it", async () => {
+    using tmp = tempDir("static-website-deploy-");
+    writeSite(tmp.dir);
+    using stderr = captureStderr();
+
+    const result = await deployStaticWebsite(siteClient(), "ws-1", "site", tmp.dir, {
+      onProgress: () => {
+        throw new Error("listener failed");
+      },
+    });
+
+    expect(result.url).toBe("https://site.example");
+    expect(stderr.output).toContain("A progress listener failed: listener failed");
+  });
+
   test("still prints the upload progress when told to with true", async () => {
     using tmp = tempDir("static-website-deploy-");
     writeSite(tmp.dir);

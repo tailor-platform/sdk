@@ -7,6 +7,7 @@ import { CLIError, internalError } from "#/cli/errors/errors";
 import { type OperatorClient } from "#/cli/platform/client";
 import { logger } from "#/cli/ui/logger";
 import { createProgress, withTimeout } from "#/cli/ui/progress";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { UploadFileRequestSchema } from "@tailor-platform/tailor-proto/staticwebsite_pb";
 
@@ -59,7 +60,11 @@ export function renderUploadProgress(): (event: StaticWebsiteDeployProgressEvent
 
 /** Options for {@link deployStaticWebsite}. */
 export interface DeployStaticWebsiteOptions {
-  /** Receives the upload's progress */
+  /**
+   * Receives the upload's progress. A promise it returns is not awaited. An error it throws, or a
+   * rejection of that promise, is logged as a warning, once per call, and does not change what the
+   * call does or returns.
+   */
   onProgress?: ((event: StaticWebsiteDeployProgressEvent) => void) | undefined;
 }
 
@@ -103,12 +108,13 @@ export async function deployStaticWebsite(
   distDir: string,
   options?: DeployStaticWebsiteOptions | boolean | null,
 ): Promise<DeployResult> {
-  const onProgress =
+  const onProgress = guardProgressListener(
     options === true
       ? renderUploadProgress()
       : typeof options === "object" && options !== null
         ? options.onProgress
-        : undefined;
+        : undefined,
+  );
   const { deploymentId } = await client.createDeployment({
     workspaceId,
     name,

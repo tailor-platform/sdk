@@ -87,6 +87,7 @@ import { logBetaWarning } from "#/cli/ui/beta";
 import { getConfiguredEditorCommand, openInConfiguredEditor } from "#/cli/ui/editor";
 import { logger, styles } from "#/cli/ui/logger";
 import { printMutationResult } from "#/cli/ui/mutation-result";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { assertDefined } from "#/utils/assert";
@@ -130,7 +131,11 @@ export interface GenerateOptions {
    * `MIGRATION_GENERATE_CONFIRMATION_REQUIRED` before writing anything.
    */
   confirm?: ((request: MigrateGenerateConfirmation) => boolean | Promise<boolean>) | undefined;
-  /** Receives each {@link MigrateGenerateProgressEvent} while the call runs. */
+  /**
+   * Receives each {@link MigrateGenerateProgressEvent} while the call runs. A promise it returns is
+   * not awaited. An error it throws, or a rejection of that promise, is logged as a warning, once per
+   * call, and does not change what the call does or returns.
+   */
   onProgress?: ((event: MigrateGenerateProgressEvent) => void) | undefined;
 }
 
@@ -449,14 +454,18 @@ export async function generate(options: GenerateOptions): Promise<GenerateResult
 
 /**
  * Generate migration files for TailorDB schema changes
- * @param {GenerateOptions} options - Generation options
+ * @param {GenerateOptions} callerOptions - Generation options
  * @param {GenerateHooks} hooks - Questions and wording the CLI supplies
  * @returns {Promise<GenerateResult>} The migrations written, the directories cleared, and the namespaces skipped
  */
 async function generateMigrations(
-  options: GenerateOptions,
+  callerOptions: GenerateOptions,
   hooks: GenerateHooks,
 ): Promise<GenerateResult> {
+  const options: GenerateOptions = {
+    ...callerOptions,
+    onProgress: guardProgressListener(callerOptions.onProgress),
+  };
   // Load configuration
   const loaded = await loadConfigFile(options.configPath);
   const { plugins } = loaded;

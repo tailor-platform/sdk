@@ -2,7 +2,7 @@
 "@tailor-platform/sdk": minor
 ---
 
-**Breaking change**: more functions exported from `@tailor-platform/sdk/cli` no longer print or ask anything; read their results or pass `onProgress` instead. The `tailor` commands print the same lines as before.
+**Breaking change**: more functions exported from `@tailor-platform/sdk/cli` no longer print or ask anything; read their results or pass `onProgress` instead. The `tailor` commands print the same lines as before. An error that an `onProgress` listener throws, or a rejection of a promise it returns, is logged as a warning and does not change what the function does or returns.
 
 - `remove()` no longer prints the resources it removes: read `removed`.
 - `truncate()` no longer prints a line per namespace or table: pass `onProgress`, with events typed `TruncateProgressEvent`. `TRUNCATE_TARGET_REQUIRED` and `TRUNCATE_OPTIONS_CONFLICT` name the options beside the flags, such as `all` / `--all`.

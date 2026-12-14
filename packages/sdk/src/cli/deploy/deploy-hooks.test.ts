@@ -841,24 +841,23 @@ describe("deploy() for API callers", () => {
     expect(result).toMatchObject({ status: "applied", appIdChanges: changes });
   });
 
-  test("finishes the deploy when onProgress throws, then rejects with its error", async () => {
-    const steps: string[] = [];
+  test("finishes the deploy when onProgress throws, and warns about it", async () => {
+    using stderr = captureStderr();
     mocks.apply.mockImplementationOnce(async () => {
       reportDeployProgress({ type: "migrationStarted", namespace: "main-db", migrationNumber: 2 });
-      steps.push("after the first event");
       reportDeployProgress({ type: "migrationRunEnded", namespace: "main-db", migrationNumber: 2 });
-      steps.push("after the second event");
       return { maintenance: [], labelRejections: [], droppedOnAppLabels: [] };
     });
-    const listenerError = new Error("listener failed");
     const onProgress = vi.fn((_event: DeployProgressEvent) => {
-      throw listenerError;
+      throw new Error("listener failed");
     });
 
-    await expect(deploy({ validate: false, onProgress })).rejects.toBe(listenerError);
+    await expect(deploy({ validate: false, onProgress })).resolves.toMatchObject({
+      status: "applied",
+    });
 
-    expect(steps).toEqual(["after the first event", "after the second event"]);
-    expect(onProgress).toHaveBeenCalledOnce();
+    expect(onProgress).toHaveBeenCalledTimes(2);
+    expect(stderr.output).toContain("A progress listener failed: listener failed");
   });
 
   test("reports the URL rebuild through onProgress", async () => {

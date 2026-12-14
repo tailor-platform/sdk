@@ -23,6 +23,10 @@ export type GenerateProgressEvent =
 
 export type GenerateOptions = {
   configPath?: string | undefined;
-  /** Receives what the generation does while it runs */
+  /**
+   * Receives what the generation does while it runs. A promise it returns is not awaited. An error
+   * it throws, or a rejection of that promise, is logged as a warning, once per call, and does not
+   * change what the call does or returns.
+   */
   onProgress?: ((event: GenerateProgressEvent) => void) | undefined;
 };
