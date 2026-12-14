@@ -151,6 +151,7 @@ export interface DeployOptions {
    */
   confirm?: ConfirmDeployPlan | undefined;
   /**
+   * `yes: true` cannot be combined with `confirm`.
    * @deprecated since NEXT_RELEASE — use `confirm: () => true` instead. codemod: v3/cli-option-names
    */
   yes?: boolean | undefined;
@@ -1366,6 +1367,14 @@ export function deploy(options?: DeployOptions): Promise<DeployResult>;
 export async function deploy(options: DeployOptions = {}): Promise<DeployResult> {
   // oxlint-disable typescript/no-deprecated -- the one place that reads the deprecated names
   const { confirm, yes, noValidate, noCache, onProgress, ...rest } = options;
+  if (yes && confirm !== undefined) {
+    throw CLIError({
+      code: "DEPLOY_OPTIONS_CONFLICT",
+      message: "`yes: true` approves every confirmation, so it cannot be combined with `confirm`.",
+      suggestion:
+        "Pass `confirm` alone; `confirm: () => true` approves every confirmation as `yes: true` did.",
+    });
+  }
   const runOptions: DeployRunOptions = {
     ...rest,
     validate: options.validate ?? (noValidate === undefined ? undefined : !noValidate),

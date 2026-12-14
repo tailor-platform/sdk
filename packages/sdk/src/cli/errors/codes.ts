@@ -271,6 +271,10 @@ export const cliErrorCodes = {
     description:
       "code that runs on the Platform, such as a resolver or an auth hook, uses `@tailor-platform/sdk/cli`, which works only where the CLI runs. Commands that bundle functions report it, such as `tailor deploy` and `tailor function run`. `error.context.files` lists the files that import it.",
   },
+  DEPLOY_OPTIONS_CONFLICT: {
+    description:
+      "`deploy()` from `@tailor-platform/sdk/cli` was given the deprecated `yes: true` together with `confirm`.",
+  },
   DEPLOY_OTHER_CONFIG_RESOURCES: {
     description:
       "`tailor deploy` of a `defineApp()` config would take over resources that another config deployed, or delete applications it does not deploy, which another `defineApp()` or `defineWorkspace()` config may own. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.takenOverApplications` and `error.context.deletedApplications` list them.",

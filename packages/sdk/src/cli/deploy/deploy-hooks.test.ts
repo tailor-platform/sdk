@@ -655,15 +655,20 @@ describe("deploy() for API callers", () => {
     expect(mocks.prerequisite).not.toHaveBeenCalled();
   });
 
-  test("cancels without applying anything when confirm declines", async () => {
-    deleteOrderTable();
+  test.each([{}, { yes: false }])(
+    "cancels without applying anything when confirm declines, given $0",
+    async (options) => {
+      deleteOrderTable();
 
-    await expect(deploy({ validate: false, confirm: async () => false })).rejects.toMatchObject({
-      code: "DEPLOY_CANCELLED",
-      suggestion: "Approve the plan in `confirm` to apply it.",
-    });
-    expect(mocks.prerequisite).not.toHaveBeenCalled();
-  });
+      await expect(
+        deploy({ validate: false, confirm: async () => false, ...options }),
+      ).rejects.toMatchObject({
+        code: "DEPLOY_CANCELLED",
+        suggestion: "Approve the plan in `confirm` to apply it.",
+      });
+      expect(mocks.prerequisite).not.toHaveBeenCalled();
+    },
+  );
 
   test("passes the plan to confirm, asks again only about what the URL rebuild's plan adds, and applies it once confirm approves", async () => {
     const confirm = vi.fn((_plan: DeployPlan) => true);
@@ -717,6 +722,20 @@ describe("deploy() for API callers", () => {
     await expect(deploy({ validate: false, yes: true })).resolves.toMatchObject({
       status: "applied",
     });
+  });
+
+  test("stops before loading anything when the deprecated yes: true comes with confirm", async () => {
+    const confirm = vi.fn(() => false);
+    deleteOrderTable();
+
+    // oxlint-disable-next-line typescript/no-deprecated -- the deprecated option keeps working until v3
+    await expect(deploy({ validate: false, yes: true, confirm })).rejects.toMatchObject({
+      code: "DEPLOY_OPTIONS_CONFLICT",
+      suggestion:
+        "Pass `confirm` alone; `confirm: () => true` approves every confirmation as `yes: true` did.",
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mocks.loadDeployConfigs).not.toHaveBeenCalled();
   });
 
   test("prints nothing while it plans, confirms, rebuilds, and applies", async () => {
