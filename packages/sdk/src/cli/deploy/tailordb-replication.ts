@@ -13,8 +13,9 @@ import {
   TailorDBReplicationDestination_State as DestinationState,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
-import { logger, styles } from "#/cli/ui/logger";
+import { styles } from "#/cli/ui/logger";
 import {
   bigQueryDatasetKey,
   replicationTableKey,
@@ -706,11 +707,19 @@ function reportDestination(destination: ProtoDestination | undefined): void {
     reportDeployProgress({ type: "replicationDestinationReady", name: destination.name, dataset });
     return;
   }
-  const reason = destination.status?.message ? ` ${destination.status.message}` : "";
-  logger.warn(
-    `Replication destination "${destination.name}" cannot write to ${dataset} yet.${reason}`,
-  );
-  logger.log(`  ${grantInstructions(email, dataset)}`);
+  const statusMessage = destination.status?.message;
+  const reason = statusMessage ? ` ${statusMessage}` : "";
+  reportWarning({
+    type: "replicationDestinationNotWritable",
+    message: `Replication destination "${destination.name}" cannot write to ${dataset} yet.${reason}`,
+    suggestion: `  ${grantInstructions(email, dataset)}`,
+    context: {
+      name: destination.name,
+      dataset,
+      serviceAccountEmail: email || undefined,
+      reason: statusMessage || undefined,
+    },
+  });
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   WORKSPACE_DB_SOURCE,
   writeWorkspaceTables,
 } from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import { generate } from "./service";
 import { generateCommand } from "./index";
 import type { GenerateProgressEvent } from "./options";
@@ -174,6 +175,33 @@ describe("generate with a workspace config", () => {
       "record | generation complete",
     ]);
     expect(lines.slice(6)).toEqual([""]);
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    fs.writeFileSync(
+      path.join(dir, "db", "ledger", "table.ts"),
+      `import { db, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
+export const table = db
+  .table("Entry", { email: db.string() })
+  .permission(unsafeAllowAllTypePermission)
+  .gqlPermission([{ conditions: [[{ user: "role" }, "=", "ADMIN"]], actions: "all" }]);
+`,
+    );
+    fs.writeFileSync(configPath, workspaceConfig(["corp-auth"]));
+    const warning = {
+      type: "tailordbPermitOmitted",
+      message:
+        'TailorDB table "Entry" has permission rule(s) gql[0] in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.',
+      context: { namespace: "ledger-db", table: "Entry", rules: ["gql[0]"] },
+    };
+    using _json = jsonMode();
+    using out = vi.spyOn(logger, "out").mockImplementation(() => {});
+
+    const result = await generate({ configPath });
+    await runCommand(generateCommand, ["--config", configPath]);
+
+    expect(result.warnings).toEqual([warning]);
+    expect(out).toHaveBeenCalledWith(expect.objectContaining({ warnings: [warning] }));
   });
 
   test("accepts a table name that namespaces of different applications share", async () => {

@@ -442,6 +442,34 @@ describe("truncate command", () => {
       });
     });
 
+    test("returns the warnings it reported in the result and the JSON output", async () => {
+      const { loadConfigFile } = await import("#/cli/config/config-loader");
+      const { reportWarning } = await import("#/cli/errors/warnings");
+      const warning = {
+        type: "envValueLooksLikeCredential",
+        message: "env.TOKEN looks like a randomly generated credential.",
+        context: { path: "env.TOKEN" },
+      } as const;
+      const loadWarning = async () => {
+        reportWarning(warning);
+        return {
+          kind: "config",
+          plugins: [],
+          config: { db: { tailordb: { files: ["./tailordb/*.ts"] } } },
+        } as unknown as Awaited<ReturnType<typeof loadConfigFile>>;
+      };
+      vi.mocked(loadConfigFile)
+        .mockImplementationOnce(loadWarning)
+        .mockImplementationOnce(loadWarning);
+      using _json = jsonMode();
+
+      const result = await truncateWith(deps, { all: true });
+      await runCommand(truncateCommand, ["--all", "--yes"], { deps });
+
+      expect(result.warnings).toEqual([warning]);
+      expect(logger.out).toHaveBeenCalledWith(expect.objectContaining({ warnings: [warning] }));
+    });
+
     test("reports no change when no owned namespace exists", async () => {
       const { loadConfigFile } = await import("#/cli/config/config-loader");
       vi.mocked(loadConfigFile).mockResolvedValueOnce({

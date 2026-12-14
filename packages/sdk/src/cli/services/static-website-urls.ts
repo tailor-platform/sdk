@@ -1,6 +1,6 @@
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { isNotFoundError, type OperatorClient } from "#/cli/platform/client";
-import { logger } from "#/cli/ui/logger";
 
 /**
  * Options for `resolveStaticWebsiteUrls`.
@@ -135,18 +135,34 @@ export async function resolveStaticWebsiteUrls(
               suggestion: "Re-run the deploy once the static website's URL is available.",
             });
           }
-          logger.warn(`Static website "${siteName}" has no URL assigned yet. ${fallbackNote}`);
+          reportUrlWarning({
+            type: "staticWebsiteUrlNotAssigned",
+            message: `Static website "${siteName}" has no URL assigned yet. ${fallbackNote}`,
+            context: { staticWebsite: siteName, value: url },
+          });
           return unresolved(url);
         } catch (error) {
-          if (isNotFoundError(error)) {
+          const notFound = isNotFoundError(error);
+          if (notFound) {
             if (expectedLocalNames?.has(siteName)) {
               return [url];
             }
           } else if (failOnUnexpectedError) {
             throw error;
           }
-          logger.warn(
-            `Static website "${siteName}" not found for ${context} configuration. ${fallbackNote}`,
+          const message = `Static website "${siteName}" not found for ${context} configuration. ${fallbackNote}`;
+          const site = { staticWebsite: siteName, value: url };
+          reportUrlWarning(
+            notFound
+              ? { type: "staticWebsiteNotFound", message, context: site }
+              : {
+                  type: "staticWebsiteLookupFailed",
+                  message,
+                  context: {
+                    ...site,
+                    error: error instanceof Error ? error.message : String(error),
+                  },
+                },
           );
           return unresolved(url);
         }
@@ -249,18 +265,48 @@ function warnUnresolvedEnvPlaceholders(
   expectedLocalNames: ReadonlySet<string> | undefined,
 ): void {
   for (const [key, value] of Object.entries(env)) {
+    if (typeof value !== "string") continue;
     const siteName = parseStaticWebsiteUrlPlaceholder(value)?.siteName;
     if (siteName === undefined) continue;
+    const context = { envKey: key, value, staticWebsite: siteName };
     if (expectedLocalNames?.has(siteName)) {
-      logger.warn(
-        `${envLabel(key)} keeps the unresolved value "${value}" for now because static website "${siteName}" ` +
+      reportUrlWarning({
+        type: "envStaticWebsiteUrlPending",
+        message:
+          `${envLabel(key)} keeps the unresolved value "${value}" for now because static website "${siteName}" ` +
           `isn't available yet; this deploy rebuilds automatically once it is, to inject the real URL.`,
-      );
+        context,
+      });
       continue;
     }
-    logger.warn(
-      `${envLabel(key)} keeps the unresolved value "${value}". ` +
+    reportUrlWarning({
+      type: "envStaticWebsiteUrlUnresolved",
+      message:
+        `${envLabel(key)} keeps the unresolved value "${value}". ` +
         `The literal pattern is passed to your code at runtime.`,
-    );
+      context,
+    });
   }
+}
+
+/** A warning about a `name:url[/path]` placeholder left unresolved. */
+interface StaticWebsiteUrlWarning extends CLIWarning {
+  context: {
+    staticWebsite: string;
+    /** The placeholder as the config declares it. */
+    value: string;
+    envKey?: string;
+    error?: string;
+  };
+}
+
+/**
+ * Report a warning about a placeholder once for each value, since a deploy resolves the same
+ * values again when it rebuilds for static website URLs and when it applies.
+ * @param warning - The warning
+ */
+function reportUrlWarning(warning: StaticWebsiteUrlWarning): void {
+  reportWarning(warning, {
+    onceKey: `${warning.type}:${warning.message}\0${warning.context.value}`,
+  });
 }

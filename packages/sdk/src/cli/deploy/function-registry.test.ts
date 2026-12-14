@@ -1,6 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
 import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
+import { isCLIError } from "#/cli/errors/errors";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
@@ -911,17 +912,20 @@ describe("collectFunctionEntries", () => {
     expect(entries[0]!.description).toBe(`Auth hook: ${authName}/before-login`);
   });
 
-  test("skips entries with missing bundled code and warns", () => {
-    using _warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const scripts = createBundledScripts(); // empty maps
-
+  test("throws an internal error for a resolver without bundled code", () => {
     const app = createMockApplication({
       resolverServices: [{ namespace: "ns", resolvers: { missing: { name: "missing" } } }],
     });
 
-    const entries = collectFunctionEntries(app, [], scripts);
+    let thrown: unknown;
+    try {
+      collectFunctionEntries(app, [], createBundledScripts());
+    } catch (error) {
+      thrown = error;
+    }
 
-    expect(entries).toHaveLength(0);
+    expect(thrown).toEqual(new Error("Bundled code not found for resolver: ns/missing"));
+    expect(isCLIError(thrown)).toBe(false);
   });
 
   test("returns empty array when application has no services", () => {

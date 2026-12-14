@@ -37,6 +37,7 @@ import { planTailorDB } from "#/cli/deploy/tailordb/index";
 import { planWorkflow } from "#/cli/deploy/workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "#/cli/deploy/workflow-execution-policy";
 import { formatCommandHint } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { tryLoadWorkspaceId } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
@@ -69,6 +70,8 @@ export type RemoveResult = {
   complete: boolean;
   /** The resources the removal deleted, in the order `tailor remove` lists them */
   removed: RemovedResource[];
+  /** What the removal warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 };
 
 /** A resource that `remove()` deleted */
@@ -84,7 +87,7 @@ export type RemovedResource = {
 async function resolveRemoveConfigId(config: LoadedConfig): Promise<LoadedConfig> {
   const lock = findAppIdLock(config.path);
   if (lock === null) {
-    warnMissingAppId(config.id);
+    warnMissingAppId(config.id, config.path);
     return config;
   }
   const plan = await resolveLockedAppIds({
@@ -272,8 +275,26 @@ export async function remove(options?: RemoveOptions): Promise<RemoveResult> {
  * @returns Whether anything was removed, and whether the removal is complete
  */
 export async function removeWith(deps: CliDeps, options?: RemoveOptions): Promise<RemoveResult> {
-  const { client, workspaceId, application, config } = await loadOptions(deps, options);
-  return execRemove(client, workspaceId, application, config);
+  return runRemove(deps, options);
+}
+
+/** What only the `tailor remove` command adds to a removal: its output and its confirmation. */
+interface RemoveAdapter {
+  /** Called with the application once its options are loaded, before it plans. */
+  onLoaded?: ((application: Application) => void) | undefined;
+  confirm?: ((removal: PlannedRemoval) => Promise<void>) | undefined;
+}
+
+async function runRemove(
+  deps: CliDeps,
+  options: RemoveOptions | undefined,
+  adapter: RemoveAdapter = {},
+): Promise<RemoveResult> {
+  return withCollectedWarnings(async () => {
+    const { client, workspaceId, application, config } = await loadOptions(deps, options);
+    adapter.onLoaded?.(application);
+    return execRemove(client, workspaceId, application, config, adapter.confirm);
+  });
 }
 
 export const removeCommand = defineAppCommand({
@@ -285,35 +306,36 @@ export const removeCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const { client, workspaceId, application, config } = await loadOptions(cliDeps(args), {
-      workspaceId: args["workspace-id"],
-      profile: args.profile,
-      configPath: args.config,
-    });
-
-    logger.info(`Planning removal of resources managed by "${application.name}"...`);
-    logger.newline();
-
-    const removal = await execRemove(client, workspaceId, application, config, async (planned) => {
-      if (planned.lines.length > 0) logger.log(planned.lines.join("\n"));
-      await confirmOrCancel(args.yes ? "yes" : "prompt", {
-        question: "Are you sure you want to remove all resources?",
-        proceeding: "Removing all resources",
-        cancelled: {
-          code: "REMOVE_CANCELLED",
-          message: "Remove cancelled. No resources were deleted.",
+    const removal = await runRemove(
+      cliDeps(args),
+      { workspaceId: args["workspace-id"], profile: args.profile, configPath: args.config },
+      {
+        onLoaded: (application) => {
+          logger.info(`Planning removal of resources managed by "${application.name}"...`);
+          logger.newline();
         },
-      });
-    });
+        confirm: async (planned) => {
+          if (planned.lines.length > 0) logger.log(planned.lines.join("\n"));
+          await confirmOrCancel(args.yes ? "yes" : "prompt", {
+            question: "Are you sure you want to remove all resources?",
+            proceeding: "Removing all resources",
+            cancelled: {
+              code: "REMOVE_CANCELLED",
+              message: "Remove cancelled. No resources were deleted.",
+            },
+          });
+        },
+      },
+    );
 
     printMutationResult(removal);
     if (!removal.complete) {
       logger.warn(ml`
-        Resources tagged with "${application.name}" were left in place: they carry an application id this config does not match.
+        Resources tagged with "${removal.application}" were left in place: they carry an application id this config does not match.
         Record that id for this config (in .github/tailor.lock, or the config's 'id'), or run deploy to take them over first, then remove again.
       `);
       return;
     }
-    logger.success(`Successfully removed all resources managed by "${application.name}".`);
+    logger.success(`Successfully removed all resources managed by "${removal.application}".`);
   },
 });

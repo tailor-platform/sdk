@@ -7,6 +7,7 @@ import {
   atUserModule,
   definitionInvalidError,
 } from "#/cli/errors/validation-errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { flattenZodIssues, formatIssueList } from "#/cli/errors/zod-issues";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
 import { logger, styles } from "#/cli/ui/logger";
@@ -196,9 +197,11 @@ export function createTailorDBService(params: CreateTailorDBServiceParams): Tail
       for (const [tableName, type] of Object.entries(fileTypes)) {
         const locations = findOmittedPermitRules(type.metadata.permissions);
         if (locations.length > 0) {
-          logger.warn(
-            `TailorDB table "${tableName}" has permission rule(s) ${locations.join(", ")} in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.`,
-          );
+          reportWarning({
+            type: "tailordbPermitOmitted",
+            message: `TailorDB table "${tableName}" has permission rule(s) ${locations.join(", ")} in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.`,
+            context: { namespace, table: tableName, rules: locations },
+          });
         }
       }
     }

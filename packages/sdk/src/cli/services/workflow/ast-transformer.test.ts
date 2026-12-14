@@ -2,8 +2,10 @@ import * as fs from "node:fs";
 import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
+import * as rolldown from "rolldown";
 import { describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { collectWarnings } from "#/cli/errors/warnings";
 import {
   buildStartContext,
   normalizeFilePath,
@@ -1962,6 +1964,45 @@ describe("AST Transformer - hasStartCall", () => {
 describe("AST Transformer - createStartTransformPlugin", () => {
   test("returns a plugin even when the start context has no workflow bindings", () => {
     expect(createStartTransformPlugin({ modules: new Map() }, createHookFailures())).toBeDefined();
+  });
+
+  test("returns a nested start call it cannot convert as a warning of the call that bundles", async () => {
+    const dir = tempDirForTest("start-transform-plugin-nested-");
+    const file = path.join(dir, "job.ts");
+    fs.writeFileSync(
+      file,
+      `export const run = () => myWorkflow.start(fetchCustomer.start({ customerId: "123" }));\n`,
+    );
+    const localBindings = new Map<string, StartTarget>([
+      ["myWorkflow", { kind: "workflow", name: "my-workflow" }],
+      ["fetchCustomer", { kind: "job", name: "fetch-customer" }],
+    ]);
+    const context: StartContext = {
+      modules: new Map([
+        [normalizeFilePath(file), { sourceFile: file, localBindings, exports: new Map() }],
+      ]),
+    };
+    const hookFailures = createHookFailures();
+    using _warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+    const { warnings } = await collectWarnings(() =>
+      hookFailures.run(() =>
+        rolldown.build({
+          input: file,
+          write: false,
+          plugins: [createStartTransformPlugin(context, hookFailures)],
+        }),
+      ),
+    );
+
+    expect(warnings).toEqual([
+      {
+        type: "nestedStartCall",
+        message:
+          'Nested start call "fetchCustomer.start(...)" inside "myWorkflow.start(...)" cannot be converted. Move it to a separate statement and pass the result instead.',
+        context: { file, call: "fetchCustomer", parentCall: "myWorkflow" },
+      },
+    ]);
   });
 
   test("returns undefined when no start context is provided", () => {

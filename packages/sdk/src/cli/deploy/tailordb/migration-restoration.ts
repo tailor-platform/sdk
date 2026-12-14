@@ -1,4 +1,6 @@
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
@@ -72,8 +74,12 @@ export async function verifyRestorationCheckpoints(
     );
     if (!error) continue;
     if (failure) {
-      logger.warn(error.message);
-      if (error.suggestion) logger.log(error.suggestion);
+      reportWarning({
+        type: "migrationRestorationSkipped",
+        message: error.message,
+        suggestion: error.suggestion,
+        context: { code: error.code, ...error.context },
+      });
       logger.log("The original migration error is reported below.");
       restorationFailures[`restorationSkipped:${namespaceName}`] = error;
     } else {
@@ -249,7 +255,11 @@ export function keepPartialMigrationsRestricted(
       restrictionHistoryOf(flow, runLog, namespaceName),
     );
     warnTablesLeftRestricted(
-      `Migration ${namespaceName}/${formatMigrationNumber(migration.number)} is partially applied.`,
+      {
+        type: "migrationPartiallyApplied",
+        message: `Migration ${namespaceName}/${formatMigrationNumber(migration.number)} is partially applied.`,
+        context: { namespace: namespaceName, migrationNumber: migration.number },
+      },
       [{ namespace: namespaceName, tables }],
     );
   }
@@ -307,7 +317,10 @@ export async function restoreAfterMigrations(
     const unrestored = readUnrestoredTables(restorationError);
     if (flow.phaseSettings.restricted) {
       warnTablesLeftRestricted(
-        "Could not restore every TailorDB table after the migration failed.",
+        {
+          type: "migrationRestorationFailed",
+          message: "Could not restore every TailorDB table after the migration failed.",
+        },
         unrestored,
         {
           namesUnknown: unrestored.every((entry) => entry.tables.length === 0),
@@ -315,9 +328,11 @@ export async function restoreAfterMigrations(
         },
       );
     } else {
-      logger.warn(
-        `Could not restore every TailorDB table after the migration failed: ${toError(restorationError).message}`,
-      );
+      reportWarning({
+        type: "migrationRestorationFailed",
+        message: `Could not restore every TailorDB table after the migration failed: ${toError(restorationError).message}`,
+        context: { error: errorToJson(restorationError).error },
+      });
     }
     logger.log("The original migration error is reported below.");
     if (restorationError instanceof Error) {
@@ -341,13 +356,27 @@ export async function releaseHeldMaintenanceMode(
     "Leaving its table settings unchanged.",
   );
   for (const namespaceName of unowned.keys()) restoration.snapshots.delete(namespaceName);
-  const [ownershipError, ...otherErrors] = unowned.values();
-  for (const error of otherErrors) logger.warn(error.message);
+  const [ownershipError] = unowned.values();
+  for (const [namespaceName, error] of [...unowned].slice(1)) {
+    reportWarning({
+      type: "migrationRestorationSkipped",
+      message: error.message,
+      context: {
+        code: error.code,
+        namespace: namespaceName,
+        expectedCheckpoint: restoration.checkpoints.get(namespaceName)?.number,
+      },
+    });
+  }
   try {
     await restoreTables(flow, restoration, runLog, releaseClient);
   } catch (restorationError) {
     if (!ownershipError) throw restorationError;
-    logger.warn(`Could not restore every TailorDB table: ${toError(restorationError).message}`);
+    reportWarning({
+      type: "migrationRestorationFailed",
+      message: `Could not restore every TailorDB table: ${toError(restorationError).message}`,
+      context: { error: errorToJson(restorationError).error },
+    });
   }
   if (ownershipError) throw ownershipError;
   return finishMaintenance(flow);
@@ -435,10 +464,16 @@ export async function clearRecordAfterRelease(
   try {
     await clearMaintenanceModeRecord(client, workspaceId, namespaceName);
   } catch (error) {
-    logger.warn(
-      `Namespace '${namespaceName}' left maintenance mode, but its record could not be removed: ${toError(error).message}`,
-    );
-    logger.log("A later deploy removes it.");
+    reportWarning({
+      type: "migrationRecordNotRemoved",
+      message: `Namespace '${namespaceName}' left maintenance mode, but its record could not be removed: ${toError(error).message}`,
+      suggestion: "A later deploy removes it.",
+      context: {
+        namespace: namespaceName,
+        record: "maintenanceMode",
+        error: errorToJson(error).error,
+      },
+    });
   }
 }
 
@@ -460,25 +495,33 @@ export function warnIncompleteRollbacks(
     );
     // Restoration writes table definitions but not GraphQL permissions, so a failed
     // permission undo stays unreverted even for a table restoration lifted.
+    const warningContext = { namespace: migration.namespace, migrationNumber: migration.number };
     if (permissions.length > 0) {
-      logger.warn(
-        `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely. GraphQL permissions needing manual repair in namespace '${migration.namespace}': ${permissions.join(", ")}.`,
-      );
-      logger.log(
-        "Check the GraphQL permission of these tables in the workspace and set it back by hand.",
-      );
+      reportWarning({
+        type: "migrationRollbackIncomplete",
+        message: `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely. GraphQL permissions needing manual repair in namespace '${migration.namespace}': ${permissions.join(", ")}.`,
+        suggestion:
+          "Check the GraphQL permission of these tables in the workspace and set it back by hand.",
+        context: { ...warningContext, permissions },
+      });
     }
     const remaining = tables.filter((tableName) => !lifted.has(tableName));
     if (remaining.length === 0) continue;
     if (!flow.phaseSettings.restricted) {
-      logger.warn(
-        `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely. Tables needing manual repair in namespace '${migration.namespace}': ${remaining.join(", ")}.`,
-      );
-      logger.log(ROLLBACK_LEFTOVER_RECOVERY);
+      reportWarning({
+        type: "migrationRollbackIncomplete",
+        message: `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely. Tables needing manual repair in namespace '${migration.namespace}': ${remaining.join(", ")}.`,
+        suggestion: ROLLBACK_LEFTOVER_RECOVERY,
+        context: { ...warningContext, tables: remaining },
+      });
       continue;
     }
     warnTablesLeftRestricted(
-      `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely.`,
+      {
+        type: "migrationRollbackIncomplete",
+        message: `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} was not rolled back completely.`,
+        context: warningContext,
+      },
       [{ namespace: migration.namespace, tables: remaining }],
       { recovery: ROLLBACK_LEFTOVER_RECOVERY },
     );

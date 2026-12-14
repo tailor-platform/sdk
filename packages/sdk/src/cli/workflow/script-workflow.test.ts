@@ -12,6 +12,7 @@ import {
   sdkNameLabelKey,
   writeMetadataLabelsDirect,
 } from "#/cli/deploy/label";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import {
@@ -325,10 +326,29 @@ describe("withScriptWorkflow", () => {
     const { client } = createMockClient();
     client.deleteWorkflow.mockRejectedValue(new ConnectError("Build failed.", Code.Unavailable));
 
-    await withScriptWorkflow({ ...baseOptions, client }, (run) => run({}));
+    const { warnings } = await collectWarnings(() =>
+      withScriptWorkflow({ ...baseOptions, client }, (run) => run({})),
+    );
 
     expect(vi.mocked(logger.warn).mock.calls.map(([message]) => message)).toEqual([
       "Could not remove the temporary script workflow 'tailordb-seed--tailordb'. It is removed by the next run. Reason: [unavailable] Build failed.",
+    ]);
+    expect(warnings).toEqual([
+      {
+        type: "temporaryResourcesRemain",
+        message:
+          "Could not remove the temporary script workflow 'tailordb-seed--tailordb'. It is removed by the next run. Reason: [unavailable] Build failed.",
+        context: {
+          subject: "script",
+          resources: [{ kind: "workflow", name: "tailordb-seed--tailordb" }],
+          error: {
+            code: "RPC_UNAVAILABLE",
+            message: "[unavailable] Build failed.",
+            suggestion:
+              "Check network connectivity and platform availability. A write may already have completed; inspect the current resource state before retrying.",
+          },
+        },
+      },
     ]);
   });
 

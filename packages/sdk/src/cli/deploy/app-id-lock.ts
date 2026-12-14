@@ -3,7 +3,7 @@ import * as path from "pathe";
 import { isCI } from "std-env";
 import { readBooleanEnv } from "#/cli/args/env-vars";
 import { CLIError } from "#/cli/errors/errors";
-import { logger } from "#/cli/ui/logger";
+import { reportWarning } from "#/cli/errors/warnings";
 import { assertDefined } from "#/utils/assert";
 import { removeConfigId, uuidRegex } from "./config-id-injector";
 
@@ -396,28 +396,38 @@ function configIdInvalid(configPath: string): CLIError {
   });
 }
 
-function warnConfigStillCarriesId(key: string): void {
-  logger.warn(
-    `${key} still carries an 'id' that is also recorded in ${TAILOR_LOCK_FILENAME}. ` +
+function warnConfigStillCarriesId(key: string, configPath: string): void {
+  reportWarning({
+    type: "configIdAlsoInLock",
+    message:
+      `${key} still carries an 'id' that is also recorded in ${TAILOR_LOCK_FILENAME}. ` +
       "Remove it from the config, or run 'tailor deploy' locally to move it; " +
       "the lock is where the id lives now.",
-  );
+    context: { lockKey: key, configPath },
+  });
 }
 
-function warnUnrecordedConfigId(key: string): void {
-  logger.warn(
-    `The app id of ${key} is read from the config and not yet recorded in ${TAILOR_LOCK_FILENAME}. ` +
+function warnUnrecordedConfigId(key: string, configPath: string): void {
+  reportWarning({
+    type: "configIdNotInLock",
+    message:
+      `The app id of ${key} is read from the config and not yet recorded in ${TAILOR_LOCK_FILENAME}. ` +
       `Run 'tailor deploy' locally and commit ${TAILOR_LOCK_FILENAME}.`,
-  );
+    context: { lockKey: key, configPath },
+  });
 }
 
-function warnMissingLockedAppId(key: string): void {
-  logger.warn(`No app id is recorded for ${key} in ${TAILOR_LOCK_FILENAME}.`);
-  logger.log(
-    "  Resources tagged with an id from an earlier deploy read as another application's:\n" +
-      "  deploy asks before taking them over, and remove leaves them in place. Only resources\n" +
-      "  carrying no id are matched by application name. 'tailor deploy' records an id for you.",
-  );
+function warnMissingLockedAppId(key: string, configPath: string): void {
+  reportWarning({
+    type: "appIdMissing",
+    message: `No app id is recorded for ${key} in ${TAILOR_LOCK_FILENAME}.`,
+    suggestion:
+      "Resources tagged with an id from an earlier deploy read as another " +
+      "application's: deploy asks before taking them over, and remove leaves them in " +
+      "place. Only resources carrying no id are matched by application name. 'tailor " +
+      "deploy' records an id for you.",
+    context: { lockKey: key, configPath },
+  });
 }
 
 function rekeyInstructions(orphans: readonly string[]): string {
@@ -489,7 +499,7 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
         throw recordedIdConflict(key, recorded, configId);
       }
       const removeConfigId = configId !== undefined && mode === "write";
-      if (configId !== undefined && !removeConfigId) warnConfigStillCarriesId(key);
+      if (configId !== undefined && !removeConfigId) warnConfigStillCarriesId(key, configPath);
       planned[index] = { configPath, key, id: recorded, source: "lock", removeConfigId };
       return;
     }
@@ -512,7 +522,7 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
         appIds[key] = configId;
         changed = true;
       } else {
-        warnUnrecordedConfigId(key);
+        warnUnrecordedConfigId(key, configPath);
       }
       planned[index] = { configPath, key, id: configId, source: "config", removeConfigId };
       return;
@@ -529,7 +539,7 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
   if (unresolved.length === 0) return finish();
   if (mode === "read") {
     for (const { index, configPath, key } of unresolved) {
-      warnMissingLockedAppId(key);
+      warnMissingLockedAppId(key, configPath);
       planned[index] = { configPath, key, id: undefined, source: "none", removeConfigId: false };
     }
     return finish();
@@ -649,11 +659,14 @@ export async function removeAdoptedConfigIds(
     if (await removeConfigId(entry.configPath, entry.id)) {
       movedToLock.push(entry.key);
     } else {
-      logger.warn(
-        `The app id of ${entry.key} is recorded in ${TAILOR_LOCK_FILENAME}. Remove the 'id' from ` +
+      reportWarning({
+        type: "configIdNotRemoved",
+        message:
+          `The app id of ${entry.key} is recorded in ${TAILOR_LOCK_FILENAME}. Remove the 'id' from ` +
           "the object passed to defineConfig() by hand; the SDK could not edit " +
           `${entry.configPath} to do it.`,
-      );
+        context: { lockKey: entry.key, configPath: entry.configPath },
+      });
     }
   }
   return { configEdited: movedToLock.length > 0, movedToLock };

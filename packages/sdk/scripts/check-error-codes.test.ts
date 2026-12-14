@@ -5,6 +5,7 @@ import { stubOsTempDir, tempDirForTest } from "@tailor-platform/shared/test-help
 import * as path from "pathe";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cliErrorCodes, removedCliErrorCodes } from "../src/cli/errors/codes";
+import { cliWarningTypes, removedCliWarningTypes } from "../src/cli/errors/warning-types";
 import {
   checkReleasedCodes,
   latestReleaseTag,
@@ -54,6 +55,22 @@ describe("referenceCodes", () => {
     expect(referenceCodes(page)).toEqual(["A_CODE", "B_CODE", "OLD_CODE"]);
   });
 
+  test("reads the warning types too", () => {
+    const page = [
+      "- `A_CODE`: something failed.",
+      "",
+      "## Warning Types",
+      "",
+      "- `someWarning`: something went on anyway, as `otherWarning` describes.",
+      "",
+      "## Removed Warning Types",
+      "",
+      "- `oldWarning`: the old warning.",
+    ].join("\n");
+
+    expect(referenceCodes(page)).toEqual(["A_CODE", "someWarning", "oldWarning"]);
+  });
+
   test("reads exactly the registered codes from the generated reference page", () => {
     const page = readFileSync(
       path.join(import.meta.dirname, "../docs/cli/error-codes.md"),
@@ -62,7 +79,12 @@ describe("referenceCodes", () => {
 
     expect(page).toContain(REFERENCE_MARKER);
     expect(referenceCodes(page).toSorted()).toEqual(
-      [...Object.keys(cliErrorCodes), ...Object.keys(removedCliErrorCodes)].toSorted(),
+      [
+        ...Object.keys(cliErrorCodes),
+        ...Object.keys(removedCliErrorCodes),
+        ...Object.keys(cliWarningTypes),
+        ...Object.keys(removedCliWarningTypes),
+      ].toSorted(),
     );
   });
 });
@@ -202,7 +224,9 @@ describe("checkReleasedCodes", () => {
     expect(result.passed).toBe(false);
     expect(result.report).toContain("@tailor-platform/sdk@1.0.0 reported these CLI error codes");
     expect(result.report).toContain("  B_CODE\n");
-    expect(result.report).toContain("Record each in removedCliErrorCodes");
+    expect(result.report).toContain(
+      "Record each in removedCliErrorCodes (src/cli/errors/codes.ts), or a warning type in removedCliWarningTypes (src/cli/errors/warning-types.ts)",
+    );
     expect(result.report).toContain("merge main or push again");
     expect(result.report).not.toContain("A_CODE");
   });

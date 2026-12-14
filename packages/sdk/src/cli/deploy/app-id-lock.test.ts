@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import {
   appIdLockKey,
@@ -315,13 +316,22 @@ describe("app-id-lock", () => {
 
     test("only warns about a matching config id outside write mode", async () => {
       const configPath = writeConfig("tailor.config.ts");
-      const plan = await planAppIds({
-        lock: lockWith({ "tailor.config.ts": ID_A }),
-        entries: [{ configPath, configId: ID_A }],
-        mode: "read",
-      });
+      const { value: plan, warnings } = await collectWarnings(() =>
+        planAppIds({
+          lock: lockWith({ "tailor.config.ts": ID_A }),
+          entries: [{ configPath, configId: ID_A }],
+          mode: "read",
+        }),
+      );
       expect(plan.entries[0]).toMatchObject({ id: ID_A, removeConfigId: false });
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("still carries an 'id'"));
+      expect(warnings).toEqual([
+        {
+          type: "configIdAlsoInLock",
+          message: `tailor.config.ts still carries an 'id' that is also recorded in ${TAILOR_LOCK_FILENAME}. Remove it from the config, or run 'tailor deploy' locally to move it; the lock is where the id lives now.`,
+          context: { lockKey: "tailor.config.ts", configPath },
+        },
+      ]);
     });
 
     test("stops when the config id disagrees with the lock entry", async () => {
@@ -352,11 +362,13 @@ describe("app-id-lock", () => {
       "uses an unrecorded config id provisionally in %s mode",
       async (mode) => {
         const configPath = writeConfig("tailor.config.ts");
-        const plan = await planAppIds({
-          lock: lockWith({}),
-          entries: [{ configPath, configId: ID_A }],
-          mode,
-        });
+        const { value: plan, warnings } = await collectWarnings(() =>
+          planAppIds({
+            lock: lockWith({}),
+            entries: [{ configPath, configId: ID_A }],
+            mode,
+          }),
+        );
         expect(plan.changed).toBe(false);
         expect(plan.appIds).toEqual({});
         expect(plan.entries[0]).toMatchObject({
@@ -365,6 +377,13 @@ describe("app-id-lock", () => {
           removeConfigId: false,
         });
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("not yet recorded"));
+        expect(warnings).toEqual([
+          {
+            type: "configIdNotInLock",
+            message: `The app id of tailor.config.ts is read from the config and not yet recorded in ${TAILOR_LOCK_FILENAME}. Run 'tailor deploy' locally and commit ${TAILOR_LOCK_FILENAME}.`,
+            context: { lockKey: "tailor.config.ts", configPath },
+          },
+        ]);
       },
     );
 
@@ -469,14 +488,29 @@ describe("app-id-lock", () => {
 
     test("leaves the id undefined with a warning in read mode", async () => {
       const configPath = writeConfig("tailor.config.ts");
-      const plan = await planAppIds({
-        lock: lockWith({}),
-        entries: [{ configPath, configId: undefined }],
-        mode: "read",
-      });
+      const { value: plan, warnings } = await collectWarnings(() =>
+        planAppIds({
+          lock: lockWith({}),
+          entries: [{ configPath, configId: undefined }],
+          mode: "read",
+        }),
+      );
       expect(plan.changed).toBe(false);
       expect(plan.entries[0]).toMatchObject({ id: undefined, source: "none" });
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("No app id is recorded"));
+      expect(warnings).toEqual([
+        {
+          type: "appIdMissing",
+          message: `No app id is recorded for tailor.config.ts in ${TAILOR_LOCK_FILENAME}.`,
+          suggestion:
+            "Resources tagged with an id from an earlier deploy read as another " +
+            "application's: deploy asks before taking them over, and remove leaves them in " +
+            "place. Only resources carrying no id are matched by application name. 'tailor " +
+            "deploy' records an id for you.",
+          context: { lockKey: "tailor.config.ts", configPath },
+        },
+      ]);
+      expect(vi.mocked(logger.log).mock.calls).toEqual([[warnings[0]?.suggestion]]);
     });
 
     test("fails in require mode with re-keying guidance for orphaned entries", async () => {
@@ -774,14 +808,26 @@ export default defineConfig({
       writeLock({ version: 2, targets: [] });
       const source = `export { default } from "./base.config";\n`;
       const configPath = writeConfig("tailor.config.ts", source);
-      const { movedToLock } = await resolveLockedAppIds({
-        lock: lockWith({}),
-        entries: [{ configPath, configId: ID_A }],
-        mode: "write",
-      });
+      const {
+        value: { movedToLock },
+        warnings,
+      } = await collectWarnings(() =>
+        resolveLockedAppIds({
+          lock: lockWith({}),
+          entries: [{ configPath, configId: ID_A }],
+          mode: "write",
+        }),
+      );
       expect(fs.readFileSync(configPath, "utf-8")).toBe(source);
       expect(movedToLock).toEqual([]);
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("by hand"));
+      expect(warnings).toEqual([
+        {
+          type: "configIdNotRemoved",
+          message: `The app id of tailor.config.ts is recorded in ${TAILOR_LOCK_FILENAME}. Remove the 'id' from the object passed to defineConfig() by hand; the SDK could not edit ${configPath} to do it.`,
+          context: { lockKey: "tailor.config.ts", configPath },
+        },
+      ]);
     });
 
     test("writes nothing outside write mode", async () => {

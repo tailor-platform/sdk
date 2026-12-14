@@ -1,9 +1,10 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import pLimit from "p-limit";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { formatTimestamp } from "#/cli/ui/format";
-import { logger, type FieldTransformer } from "#/cli/ui/logger";
 import type { OperatorClient } from "#/cli/platform/client";
+import type { FieldTransformer } from "#/cli/ui/logger";
 import type { Workspace } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
 export interface WorkspaceInfo {
@@ -70,7 +71,15 @@ export async function resolveWorkspaceFolderName(
     ) {
       return undefined;
     }
-    logger.warn(`Failed to resolve workspace folder name: ${error}`);
+    reportWarning({
+      type: "workspaceFolderNameUnresolved",
+      message: `Failed to resolve workspace folder name: ${error}`,
+      context: {
+        organizationId: workspace.organizationId,
+        folderId: workspace.folderId,
+        error: String(error),
+      },
+    });
     return undefined;
   }
 }

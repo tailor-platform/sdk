@@ -9,6 +9,7 @@ import * as path from "pathe";
 import { describe, expect, test, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
+import { collectWarnings } from "#/cli/errors/warnings";
 import {
   SCHEMA_SNAPSHOT_VERSION,
   type MigrationDiff,
@@ -1951,6 +1952,39 @@ describe("migration", () => {
           "tailordb",
           3,
         );
+      });
+
+      test("returns a warning when the failed run's resources cannot be removed", async () => {
+        const store = createMetadataStore({});
+        executeMigrationAsWorkflowMock.mockImplementationOnce(
+          runThat(() => ({ success: false, logs: "", error: "boom" })),
+        );
+        removeMigrationWorkflowResourcesMock.mockRejectedValueOnce(new Error("cleanup failed"));
+
+        const { warnings } = await collectWarnings(() =>
+          expect(
+            executeMigrations(
+              { ...createMockContext(), client: store.client },
+              [createMockMigration({ number: 3 })],
+              checkpoints,
+            ),
+          ).rejects.toMatchObject({ code: "MIGRATION_FAILED" }),
+        );
+
+        expect(warnings).toEqual([
+          {
+            type: "temporaryResourcesRemain",
+            message:
+              "Could not remove the temporary resources of migration tailordb/0003: cleanup failed",
+            suggestion: "A later deploy removes them.",
+            context: {
+              subject: "migration",
+              namespace: "tailordb",
+              migrationNumber: 3,
+              error: { code: "UNEXPECTED_ERROR", message: "cleanup failed" },
+            },
+          },
+        ]);
       });
 
       test("names the migration when the failed run reports no error", async () => {

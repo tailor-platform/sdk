@@ -6,6 +6,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { ownedNamespaces } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type initOperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -74,6 +75,8 @@ export type TruncateResult = {
   namespaces: string[];
   /** Tables truncated by name */
   tables: TruncatedTable[];
+  /** What the truncation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 };
 
 async function truncateSingleType(
@@ -124,6 +127,14 @@ async function $truncate(
   deps: CliDeps,
   options: TruncateOptions = {},
   hooks: TruncateHooks = {},
+): Promise<TruncateResult> {
+  return withCollectedWarnings(() => truncateInScope(deps, options, hooks));
+}
+
+async function truncateInScope(
+  deps: CliDeps,
+  options: TruncateOptions,
+  hooks: TruncateHooks,
 ): Promise<TruncateResult> {
   const onProgress = guardProgressListener(options.onProgress);
   // Load and validate options

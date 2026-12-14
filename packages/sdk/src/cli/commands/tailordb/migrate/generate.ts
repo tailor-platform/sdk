@@ -16,6 +16,7 @@ import { defineAppCommand } from "#/cli/args/command";
 import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   getNamespacesWithMigrations,
@@ -390,6 +391,12 @@ export type GeneratedMigration = {
   dbTypesPath: string | null;
   pgliteSchemaPath: string | null;
   pgliteSchemaError: string | null;
+  /**
+   * The changes in this migration that can lose data, the same ones its `migrationWritten` or
+   * `conversionWritten` event lists; left out when there are none. A field conversion lists them on
+   * its `contract` migration.
+   */
+  dataLossWarnings?: Readonly<WarningChangeInfo>[];
 };
 
 /** **Beta:** The outcome of generating TailorDB migrations. */
@@ -400,6 +407,8 @@ export type GenerateResult = {
   /** Namespaces whose breaking changes `confirm` declined */
   skippedNamespaces: string[];
   migrations: GeneratedMigration[];
+  /** What the generation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 };
 
 type WrittenMigrationFiles = {
@@ -415,6 +424,7 @@ function generatedMigration(
   namespace: string,
   kind: GeneratedMigration["kind"],
   files: WrittenMigrationFiles,
+  dataLossWarnings: WarningChangeInfo[] = [],
 ): GeneratedMigration {
   return {
     namespace,
@@ -426,6 +436,7 @@ function generatedMigration(
     dbTypesPath: files.dbTypesFilePath ?? null,
     pgliteSchemaPath: files.pgliteSchemaFilePath ?? null,
     pgliteSchemaError: files.pgliteSchemaError ?? null,
+    ...(dataLossWarnings.length > 0 ? { dataLossWarnings } : {}),
   };
 }
 
@@ -449,7 +460,20 @@ function formatInitOptionHint(target: InitHintTarget): string {
  * @returns {Promise<GenerateResult>} The migrations written, the directories cleared, and the namespaces skipped
  */
 export async function generate(options: GenerateOptions): Promise<GenerateResult> {
-  return generateMigrations(options, {});
+  return runGenerate(options, {});
+}
+
+/**
+ * Generate migration files for TailorDB schema changes, collecting the warnings the run reports
+ * @param {GenerateOptions} options - Generation options
+ * @param {GenerateHooks} hooks - Questions and wording the CLI supplies
+ * @returns {Promise<GenerateResult>} The migrations written, the directories cleared, the namespaces skipped, and the warnings
+ */
+async function runGenerate(
+  options: GenerateOptions,
+  hooks: GenerateHooks,
+): Promise<GenerateResult> {
+  return withCollectedWarnings(() => generateMigrations(options, hooks));
 }
 
 /**
@@ -1479,7 +1503,7 @@ async function generateDiffFromSnapshot(
       dateDefault,
     });
     const expand = generatedMigration(namespace, "expand", pair.expand);
-    const contract = generatedMigration(namespace, "contract", pair.contract);
+    const contract = generatedMigration(namespace, "contract", pair.contract, diff.warnings);
     options.onProgress?.({
       type: "conversionWritten",
       expand,
@@ -1505,7 +1529,7 @@ async function generateDiffFromSnapshot(
     dateDefault,
   );
 
-  const migration = generatedMigration(namespace, "diff", result);
+  const migration = generatedMigration(namespace, "diff", result, diff.warnings);
   options.onProgress?.({ type: "migrationWritten", migration, warnings: diff.warnings });
   if (!result.migrateFilePath && diff.hasWarnings) {
     await hooks.acknowledgeNoScript?.({
@@ -1987,7 +2011,7 @@ export const generateCommand = defineAppCommand({
   run: async (args) => {
     logBetaWarning("tailordb migration");
     const view: GenerateView = { interactive: !args.yes && canPrompt(), configPath: args.config };
-    const generated = await generateMigrations(
+    const generated = await runGenerate(
       {
         configPath: args.config,
         name: args.name,

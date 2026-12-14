@@ -17,6 +17,12 @@ import {
   removedCliErrorCodes,
   type RemovedCLIErrorCodeEntry,
 } from "./errors/codes";
+import {
+  cliWarningTypes,
+  type CLIWarningTypeEntry,
+  removedCliWarningTypes,
+  type RemovedCLIWarningTypeEntry,
+} from "./errors/warning-types";
 import { mainCommand } from "./main";
 import { captureStdoutStream } from "./test-helpers/capture-output";
 import { fakeCliDeps } from "./test-helpers/cli-deps";
@@ -411,9 +417,18 @@ describe("CLI error code reference", () => {
       ([code, entry]) =>
         `- \`${code}\`: ${entry.description}${entry.replacedBy ? ` Replaced by \`${entry.replacedBy}\`.` : ""}`,
     );
+    const warningTypes = Object.entries<CLIWarningTypeEntry>(cliWarningTypes).map(
+      ([type, entry]) => `- \`${type}\`${entry.beta ? " (Beta)" : ""}: ${entry.description}`,
+    );
+    const removedWarningTypes = Object.entries<RemovedCLIWarningTypeEntry>(
+      removedCliWarningTypes,
+    ).map(
+      ([type, entry]) =>
+        `- \`${type}\`: ${entry.description}${entry.replacedBy ? ` Replaced by \`${entry.replacedBy}\`.` : ""}`,
+    );
     return [
       "---",
-      'description: "Look up what each error code that the tailor CLI reports in `error.code` means."',
+      'description: "Look up what each error code and warning type that the tailor CLI reports means."',
       "---",
       "",
       "# CLI Error Codes",
@@ -428,6 +443,15 @@ describe("CLI error code reference", () => {
       "",
       ...codes,
       ...(removed.length > 0 ? ["", "## Removed Codes", "", ...removed] : []),
+      "",
+      "## Warning Types",
+      "",
+      "A call of a programmatic API function that changes something returns what it warned about in its result's `warnings`, which the command's `--json` output prints too, and `collectWarnings()` from `@tailor-platform/sdk/cli` collects the warnings of any call. A warning has a `type`, listed below, and a `message`; most also have a `suggestion` and the facts behind them in `context`. The warnings that a failed call reported before it failed are in `error.context.warnings`. A type that a release reported stays listed, the same way as a code.",
+      "",
+      ...warningTypes,
+      ...(removedWarningTypes.length > 0
+        ? ["", "## Removed Warning Types", "", ...removedWarningTypes]
+        : []),
       "",
     ].join("\n");
   }

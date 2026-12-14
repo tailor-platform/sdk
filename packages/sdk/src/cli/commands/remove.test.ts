@@ -16,6 +16,7 @@ import {
   applyWorkflowJobFunctionExecutionPolicy,
   planWorkflowJobFunctionExecutionPolicy,
 } from "#/cli/deploy/workflow-execution-policy";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { defineApplication } from "#/cli/services/application";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
@@ -155,6 +156,11 @@ async function printThroughRealLogger(): Promise<void> {
     for (const method of PRINTING_METHODS) vi.mocked(logger[method]).mockReset();
   });
 }
+
+const APP_ID_MISSING = expect.objectContaining({
+  type: "appIdMissing",
+  context: { configPath: "/tailor.config.ts" },
+});
 
 // Removal desires no static website, so it plans no custom domain change.
 const DELETE_LISTS_REMOVAL_NEVER_PLANS = new Set([
@@ -330,6 +336,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: true,
       removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
+      warnings: [APP_ID_MISSING],
     });
   });
 
@@ -345,6 +352,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: true,
       removed: [],
+      warnings: [APP_ID_MISSING],
     });
   });
 
@@ -483,6 +491,37 @@ describe("remove command", () => {
     ]);
   });
 
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN" },
+    } as const;
+    const loadWarning = async () => {
+      reportWarning(warning);
+      return {
+        kind: "config" as const,
+        config: {
+          name: "my-app",
+          path: "/tailor.config.ts",
+          id: "11111111-1111-4111-8111-111111111111",
+        },
+        plugins: [],
+      };
+    };
+    vi.mocked(loadConfigFile)
+      .mockImplementationOnce(loadWarning)
+      .mockImplementationOnce(loadWarning);
+    const client = mockClient();
+    using _json = jsonMode();
+
+    const result = await removeWith(fakeCliDeps({ client }));
+    await runRemove(client);
+
+    expect(result.warnings).toEqual([warning]);
+    expect(logger.out).toHaveBeenCalledWith(expect.objectContaining({ warnings: [warning] }));
+  });
+
   test("remove() prints nothing while it removes", async () => {
     vi.mocked(loadConfigFile).mockResolvedValueOnce({
       kind: "config",
@@ -570,6 +609,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: false,
       removed: [],
+      warnings: [APP_ID_MISSING],
     });
   });
 
@@ -592,6 +632,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: false,
       removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
+      warnings: [APP_ID_MISSING],
     });
   });
 

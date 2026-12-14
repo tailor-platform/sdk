@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { makeTempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { expectRemovalInFutureMajor } from "#/cli/test-helpers/removal-version";
 import { logger } from "#/cli/ui/logger";
 import { resolveTSConfigWithFallback } from "./resolve-tsconfig";
@@ -64,10 +65,24 @@ describe("resolveTSConfigWithFallback", () => {
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
     try {
-      await resolveTSConfigWithFallback(baseDir);
-      await resolveTSConfigWithFallback(baseDir);
-      await resolveTSConfigWithFallback(baseDir);
+      const first = await collectWarnings(async () => {
+        await resolveTSConfigWithFallback(baseDir);
+        await resolveTSConfigWithFallback(baseDir);
+      });
+      const second = await collectWarnings(() => resolveTSConfigWithFallback(baseDir));
       expect(warnSpy).toHaveBeenCalledTimes(1);
+      const warning = {
+        type: "tsconfigCwdFallback",
+        message: warnSpy.mock.calls[0]?.[0],
+        context: { baseDir },
+      };
+      expect(warning.message).toBe(
+        `No tsconfig found from "${baseDir}"; falling back to the tsconfig resolved from ` +
+          `process.cwd(). Move (or extend) a tsconfig into this directory; this fallback ` +
+          `will be removed in v3.`,
+      );
+      expect(first.warnings).toEqual([warning]);
+      expect(second.warnings).toEqual([warning]);
     } finally {
       process.chdir(originalCwd);
     }

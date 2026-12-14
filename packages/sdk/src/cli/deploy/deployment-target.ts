@@ -386,7 +386,7 @@ async function resolveDeployAppIds(
     if (entry.kind === "workspace") return;
     const lock = findAppIdLock(entry.config.path);
     if (lock === null) {
-      warnMissingAppId(entry.config.id);
+      warnMissingAppId(entry.config.id, entry.config.path);
       return;
     }
     const group = byLockRoot.get(lock.root) ?? { lock, indexes: [] };

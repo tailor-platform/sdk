@@ -5,6 +5,7 @@ import {
   formatCommandHint,
   internalError,
 } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { getPlatformBaseUrl, type OperatorClient } from "#/cli/platform/client";
 import {
   loadAccessToken,
@@ -13,7 +14,6 @@ import {
   type UserWorkspaceDefaults,
 } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
-import { logger } from "#/cli/ui/logger";
 import {
   createValidatedWorkspaceWithClient,
   pointAtUserDefaults,
@@ -251,9 +251,16 @@ async function rememberWorkspaceContext(
         },
       });
     }
-    logger.warn(
-      `Could not save the project workspace selection (${error instanceof Error ? error.message : String(error)}). Pass ${context.workspaceId} as \`workspaceId\` / \`--workspace-id\` on later runs.`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    reportWarning({
+      type: "workspaceSelectionNotSaved",
+      message: `Could not save the project workspace selection (${reason}). Pass ${context.workspaceId} as \`workspaceId\` / \`--workspace-id\` on later runs.`,
+      context: {
+        workspaceId: context.workspaceId,
+        configPaths: options.contextTargets?.map(({ configPath }) => configPath),
+        error: reason,
+      },
+    });
   }
 }
 

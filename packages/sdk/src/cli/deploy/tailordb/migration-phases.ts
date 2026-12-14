@@ -1,3 +1,5 @@
+import { errorToJson } from "#/cli/errors/error-json";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   applyPreMigrationFieldAdjustments,
   applyPreMigrationIndexAdjustments,
@@ -220,10 +222,17 @@ async function reapplyPrePhaseAfterPostPhaseFailure(
       gqlPermissionUndo,
     );
   } catch (error) {
-    logger.warn(
-      `Could not return migration ${migration.namespace}/${formatMigrationNumber(migration.number)} to its pre-migration schema: ` +
+    reportWarning({
+      type: "preMigrationSchemaNotRestored",
+      message:
+        `Could not return migration ${migration.namespace}/${formatMigrationNumber(migration.number)} to its pre-migration schema: ` +
         (error instanceof Error ? error.message : String(error)),
-    );
+      context: {
+        namespace: migration.namespace,
+        migrationNumber: migration.number,
+        error: errorToJson(error).error,
+      },
+    });
     logger.log("The original migration error is reported below.");
   }
 }

@@ -18,6 +18,7 @@ import {
 import { createVirtualEntry } from "#/cli/bundler/virtual-entry";
 import { computeBundlerContextHash, withCache, type BundleCache } from "#/cli/cache/bundle-cache";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { createHookFailures } from "#/cli/services/hook-failures";
 import { logger, styles } from "#/cli/ui/logger";
 import { HTTP_METHODS, type HttpMethodKey } from "#/parser/service/http-adapter/index";
@@ -226,9 +227,16 @@ async function bundleAdapterScript(
         });
       }
       if (byteLength > ADAPTER_BUNDLE_WARN_BYTES) {
-        logger.warn(
-          `HTTP adapter "${adapter.name}" ${kind} script is ${byteLength} bytes, larger than the recommended ${ADAPTER_BUNDLE_WARN_BYTES} byte limit`,
-        );
+        reportWarning({
+          type: "httpAdapterBundleLarge",
+          message: `HTTP adapter "${adapter.name}" ${kind} script is ${byteLength} bytes, larger than the recommended ${ADAPTER_BUNDLE_WARN_BYTES} byte limit`,
+          context: {
+            name: adapter.name,
+            kind,
+            byteLength,
+            recommendedBytes: ADAPTER_BUNDLE_WARN_BYTES,
+          },
+        });
       }
 
       // Load-time checks only see the handler functions; imported helpers can

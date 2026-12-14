@@ -1,5 +1,6 @@
 import { AuthConnection_Status } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { applyAuthConnections, planAuthConnections } from "./auth-connection";
 import { withDeployProgress } from "./progress";
@@ -474,10 +475,22 @@ describe("applyAuthConnections", () => {
       ownerOfScope(connectionStateScope()),
       authsWith(["conn"]),
     );
-    await applyAuthConnections(client, result, "create-update");
+    const { warnings } = await collectWarnings(() =>
+      applyAuthConnections(client, result, "create-update"),
+    );
 
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining("tailor authconnection authorize --name conn"),
     );
+    expect(warnings).toEqual([
+      {
+        type: "authConnectionUnauthorized",
+        message:
+          'Connection "conn" requires re-authorization. Authorize with:\n' +
+          "  tailor authconnection authorize --name conn\n" +
+          "Or via the Console: tailor authconnection open",
+        context: { name: "conn" },
+      },
+    ]);
   });
 });

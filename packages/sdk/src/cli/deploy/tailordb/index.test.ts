@@ -12,6 +12,7 @@ import * as path from "pathe";
 import { assert, describe, test, expect, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { bundleMigrationScript } from "#/cli/tailordb/migrate/bundler";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
@@ -3269,7 +3270,9 @@ describe("applyTailorDB migration label reconciliation", () => {
     });
     using stderr = captureStderr();
 
-    await applyTailorDB(client, planResult, "create-update");
+    const { warnings } = await collectWarnings(() =>
+      applyTailorDB(client, planResult, "create-update"),
+    );
 
     expect(client.createTailorDBType).toHaveBeenCalledOnce();
     expect(setMetadata).not.toHaveBeenCalled();
@@ -3279,6 +3282,15 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(stderr.output).toMatch(
       /Run `tailor tailordb migration status --namespace test-tailordb --config=\S+tailor\.config\.ts --workspace-id=test-workspace --profile=staging` to compare\./,
     );
+    expect(warnings).toEqual([
+      {
+        type: "migrationCheckpointOutsideHistory",
+        message: expect.stringMatching(
+          /^Migration checkpoint of namespace test-tailordb is 0002, which is not in the local migration history, so it was left unchanged\. Run `tailor tailordb migration status --namespace test-tailordb --config=\S+tailor\.config\.ts --workspace-id=test-workspace --profile=staging` to compare\.$/,
+        ),
+        context: { namespace: "test-tailordb", remoteCheckpoint: 2 },
+      },
+    ]);
   });
 
   test("forces migration label even when remote has no prior label (--no-schema-check), reporting the checkpoint it reconciles from", async () => {

@@ -5,6 +5,7 @@ import {
   TailorDBReplicationSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
@@ -529,7 +530,9 @@ describe("applyTailorDBReplication", () => {
     const log = vi.spyOn(logger, "log").mockImplementation(() => {});
     const plan = await planTailorDBReplication(contextOf(client), noTailorDBDeletes);
 
-    await applyTailorDBReplication(client, plan, "prepare");
+    const { warnings } = await collectWarnings(() =>
+      applyTailorDBReplication(client, plan, "prepare"),
+    );
 
     expect(client.createTailorDBReplicationDestination).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(
@@ -540,6 +543,21 @@ describe("applyTailorDBReplication", () => {
     expect(log).toHaveBeenCalledWith(
       expect.stringContaining("repl-abc@pool.iam.gserviceaccount.com"),
     );
+    expect(warnings).toEqual([
+      {
+        type: "replicationDestinationNotWritable",
+        message:
+          'Replication destination "warehouse" cannot write to acme-analytics.tailor yet. missing dataEditor',
+        suggestion:
+          "  Grant repl-abc@pool.iam.gserviceaccount.com the BigQuery Data Editor role on dataset acme-analytics.tailor and the BigQuery Job User role on its project; the next deploy checks the grant again.",
+        context: {
+          name: "warehouse",
+          dataset: "acme-analytics.tailor",
+          serviceAccountEmail: "repl-abc@pool.iam.gserviceaccount.com",
+          reason: "missing dataEditor",
+        },
+      },
+    ]);
   });
 
   test("prepares in an order the platform accepts", async () => {

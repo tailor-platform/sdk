@@ -1,6 +1,8 @@
 import { type MessageInitShape } from "@bufbuild/protobuf";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import {
   reconstructSnapshotFromMigrations,
@@ -13,7 +15,6 @@ import {
   generateTailorDBTypeManifestFromSnapshot,
   protoGqlPermission,
 } from "#/cli/tailordb/migrate/snapshot-manifest";
-import { logger } from "#/cli/ui/logger";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type { NamespacedNames } from "#/cli/tailordb/publish-events";
@@ -350,6 +351,9 @@ interface LeftRestrictedOptions {
   cause?: unknown;
 }
 
+/** What left tables restricted, as the warning that reports them starts. */
+export type LeftRestrictedReason = Pick<CLIWarning, "type" | "message" | "context">;
+
 /**
  * Warn about tables that keep their migration restrictions, and how they are released.
  * @param reason - What left the tables restricted
@@ -358,24 +362,36 @@ interface LeftRestrictedOptions {
  * failure behind them
  */
 export function warnTablesLeftRestricted(
-  reason: string,
+  reason: LeftRestrictedReason,
   restricted: readonly RestrictedTables[],
   options: LeftRestrictedOptions = {},
 ): void {
   const { recovery = RESTRICTED_TABLES_RECOVERY, namesUnknown = false, cause } = options;
   const causeSuffix = cause === undefined ? "" : ` Reason: ${toError(cause).message}`;
   const tables = restricted.filter((entry) => entry.tables.length > 0);
+  const context = {
+    ...reason.context,
+    restrictedTables: tables,
+    ...(cause === undefined ? {} : { error: errorToJson(cause).error }),
+  };
   if (tables.length === 0) {
-    logger.warn(`${reason}${causeSuffix}`);
-    if (namesUnknown) logger.log(recovery);
+    reportWarning({
+      type: reason.type,
+      message: `${reason.message}${causeSuffix}`,
+      ...(namesUnknown ? { suggestion: recovery } : {}),
+      context,
+    });
     return;
   }
-  logger.warn(
-    `${reason} Still restricted (${RESTRICTION_EFFECT}): ` +
+  reportWarning({
+    type: reason.type,
+    message:
+      `${reason.message} Still restricted (${RESTRICTION_EFFECT}): ` +
       `${tables.map((entry) => `namespace '${entry.namespace}': ${entry.tables.join(", ")}`).join("; ")}.` +
       causeSuffix,
-  );
-  logger.log(recovery);
+    suggestion: recovery,
+    context,
+  });
 }
 
 async function rewriteRestrictedTables(

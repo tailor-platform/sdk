@@ -1,9 +1,13 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test } from "vitest";
+import { reportWarning } from "#/cli/errors/warnings";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { resyncIdPClientSecretWith, resyncSecretCommand } from "./resync-secret";
 
 let deps: FakeCliDeps;
@@ -114,5 +118,30 @@ describe("resyncIdPClientSecret", () => {
       idpNamespace: "idp",
       name: "web",
     });
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const client = mockContextClient();
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN" },
+    } as const;
+    const writeWarning = async () => {
+      reportWarning(warning);
+      return {};
+    };
+    client.updateSecretManagerSecret
+      .mockImplementationOnce(writeWarning)
+      .mockImplementationOnce(writeWarning);
+    using _logger = silenceLogger("warn", "success");
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await resyncIdPClientSecretWith(deps, { name: "idp/web" });
+    await runCommand(resyncSecretCommand, ["idp/web"], { deps });
+
+    expect(result.warnings).toEqual([warning]);
+    expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
   });
 });

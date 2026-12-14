@@ -2,11 +2,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { reportWarning } from "#/cli/errors/warnings";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { prompt } from "#/cli/ui/prompt";
 import { rotateIdPClientSecretWith, rotateSecretCommand } from "./rotate-secret";
 
@@ -404,6 +406,31 @@ describe("rotateIdPClientSecret", () => {
       vault: "updated",
     });
     expect(prompt.text).not.toHaveBeenCalled();
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const client = mockContextClient();
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN" },
+    } as const;
+    const rotateWarning = async () => {
+      reportWarning(warning);
+      return { client: { name: "web", clientId: "client-id", clientSecret: "new-secret" } };
+    };
+    client.rotateIdPClientSecret
+      .mockImplementationOnce(rotateWarning)
+      .mockImplementationOnce(rotateWarning);
+    using _logger = silenceLogger("warn", "success");
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await rotateIdPClientSecretWith(deps, { name: "idp/web" });
+    await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
+
+    expect(result.warnings).toEqual([warning]);
+    expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
   });
 
   test("throws without printing the secret when the vault write fails", async () => {

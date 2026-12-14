@@ -3,6 +3,7 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import {
@@ -52,6 +53,36 @@ describe("createTailorDBService.loadTypes", () => {
     fs.writeFileSync(file, source);
     return file;
   }
+
+  test("returns a warning for each table with a permission rule that leaves out permit", async () => {
+    const file = writeTypeFile(
+      "note.ts",
+      `
+import { db, unsafeAllowAllTypePermission } from "@tailor-platform/sdk";
+export const note = db.table("Note", { body: db.string() })
+  .permission(unsafeAllowAllTypePermission)
+  .gqlPermission([{ conditions: [[{ user: "role" }, "=", "ADMIN"]], actions: "all" }]);
+`,
+    );
+    const service = createTailorDBService({
+      namespace: "main",
+      config: { files: [file] },
+      baseDir: process.cwd(),
+    });
+
+    using _logger = silenceLogger("warn");
+    const { warnings } = await collectWarnings(() => service.loadTypes());
+
+    expect(warnings).toEqual([
+      {
+        type: "tailordbPermitOmitted",
+        message:
+          'TailorDB table "Note" has permission rule(s) gql[0] in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.',
+        context: { namespace: "main", table: "Note", rules: ["gql[0]"] },
+      },
+    ]);
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([[warnings[0]?.message]]);
+  });
 
   test("rejects duplicate type names loaded from multiple files in one namespace", async () => {
     const userFile = writeTypeFile(

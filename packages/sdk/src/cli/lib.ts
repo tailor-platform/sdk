@@ -55,6 +55,7 @@ export const apply: typeof deploy = deploy;
  * @deprecated since 2.56.0 — use {@link DeployOptions} instead. codemod: v3/cli-apply-to-deploy
  */
 export type ApplyOptions = DeployOptions;
+export type { DeployRunWarning } from "./deploy/deploy";
 export type { BundledScripts } from "./deploy/function-registry";
 export type { DeployPlan } from "./deploy/plan-report";
 export type { ConfirmDeployPlan } from "./deploy/review";
@@ -123,6 +124,8 @@ export {
 } from "./errors/error-json";
 export { annotateTerminalError, withSourceLocation } from "./ui/github-actions";
 export type { ErrorSourceLocation } from "./errors/error-diagnostics";
+export { collectWarnings, type CLIWarning, type CollectedWarnings } from "./errors/warnings";
+export type { CLIWarningType } from "./errors/warning-types";
 export {
   generateUserTypes,
   generateWorkspaceUserTypes,

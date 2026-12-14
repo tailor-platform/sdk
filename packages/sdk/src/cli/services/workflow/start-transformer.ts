@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
@@ -8,6 +9,7 @@ import {
   type TsconfigLookupCache,
 } from "#/cli/bundler/tsconfig-paths-plugin";
 import { locatedCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { literalFilePattern } from "#/cli/services/file-loader";
 import {
   createModuleBindings,
@@ -20,7 +22,6 @@ import {
   type StartModuleBindings,
   type StartTarget,
 } from "#/cli/services/workflow/start-context";
-import { logger } from "#/cli/ui/logger";
 import {
   type Replacement,
   type StartCallInfo,
@@ -426,9 +427,15 @@ export function transformStartCalls(
   });
 
   for (const { call, parent } of nestedStartCalls) {
-    logger.warn(
-      `Nested start call "${call.identifierName}.start(...)" inside "${parent.identifierName}.start(...)" cannot be converted. Move it to a separate statement and pass the result instead.`,
-    );
+    reportWarning({
+      type: "nestedStartCall",
+      message: `Nested start call "${call.identifierName}.start(...)" inside "${parent.identifierName}.start(...)" cannot be converted. Move it to a separate statement and pass the result instead.`,
+      context: {
+        file: currentFilePath,
+        call: call.identifierName,
+        parentCall: parent.identifierName,
+      },
+    });
   }
 
   const replacements: Replacement[] = [];
@@ -657,6 +664,8 @@ export function createStartTransformPlugin(
   hookFailures: HookFailures,
 ): Plugin | undefined {
   if (!startContext) return undefined;
+  // rolldown runs hooks outside the async context of the build, which collects their warnings.
+  const inBuildContext = AsyncLocalStorage.snapshot();
 
   return {
     name: "start-transform",
@@ -664,14 +673,16 @@ export function createStartTransformPlugin(
       filter: { id: { include: [SOURCE_FILE_PATTERN] } },
       handler(code, id) {
         if (!hasStartCall(code)) return null;
-        return hookFailures.capture(() => {
-          const transformed = transformStartCalls(code, startContext, id);
-          if (!transformed.hasChanged()) return null;
-          return {
-            code: transformed.toString(),
-            map: transformed.generateMap({ hires: "boundary" }).toString(),
-          };
-        }, null);
+        return inBuildContext(() =>
+          hookFailures.capture(() => {
+            const transformed = transformStartCalls(code, startContext, id);
+            if (!transformed.hasChanged()) return null;
+            return {
+              code: transformed.toString(),
+              map: transformed.generateMap({ hires: "boundary" }).toString(),
+            };
+          }, null),
+        );
       },
     },
   };

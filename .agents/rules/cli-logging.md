@@ -176,6 +176,16 @@ raise a `CLIError`, or an `internalError()` for an SDK invariant no user action 
 rejects a build with an error of its own, so a `CLIError` raised inside a rolldown hook is kept with
 `createHookFailures()` (`cli/services/hook-failures.ts`) and thrown after the build.
 
+A warning that code a `lib.ts` export reaches prints goes through `reportWarning()`
+(`cli/errors/warnings.ts`), not `logger.warn()`: it prints the `message` and then the
+`suggestion`, and records the warning so the export can return it (see
+[Programmatic API](../../docs/programmatic-api.md)). Its `type` is a key of `cliWarningTypes`
+(`cli/errors/warning-types.ts`), whose description `pnpm docs:update` renders into
+`docs/cli/error-codes.md`; a type that a release reported moves to `removedCliWarningTypes`
+instead of being deleted. Its `context` follows the rules for an error's `context` above. A warning
+that reaches the user another way, such as a progress event the command prints, is recorded with
+`recordWarning()`.
+
 A failure that points at a file carries it as its `location` (`locatedCLIError()` for a `CLIError`
 you raise, which also puts the file in `context.file`; the `cli/errors/validation-errors.ts`
 factories, `atUserModule()`, `withSourceLocation()`), and its `message` leaves the file out: the

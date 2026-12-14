@@ -6,6 +6,7 @@ import { getDistDir } from "#/cli/bundler/dist-dir";
 import { type LoadedConfigFile, tailorDBTypeNameGroupsOf } from "#/cli/config/config-loader";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { CLIError, internalError } from "#/cli/errors/errors";
+import { type CLIWarning, collectWarnings, recordWarning } from "#/cli/errors/warnings";
 import { getOrNull, isRequestFailure, type OperatorClient } from "#/cli/platform/client";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { type ConfigServices } from "#/cli/services/application";
@@ -867,19 +868,21 @@ type LabelWriteWarning =
   | WorkspaceSdkVersionNotRecorded;
 
 /** A warning a TailorDB migration's run raised while the deploy applied it. */
-type MigrationNoticeWarning = Omit<
-  Extract<DeployProgressEvent, { type: "migrationNotice" }>,
-  "level"
->;
+type MigrationNoticeWarning = CLIWarning & {
+  type: "migrationNotice";
+  context: { namespace: string; migrationNumber: number };
+};
 
 /** Type definitions the deploy could not generate for a config; the deploy goes on without them. */
-interface TypeDefinitionsFailedWarning {
+type TypeDefinitionsFailedWarning = CLIWarning & {
   type: "typeDefinitionsFailed";
-  /** The config whose type definitions were not written. */
-  configPath: string;
-  /** The failure, as `--json` prints an error. */
-  error: Extract<GenerateUserTypesResult, { reason: "failed" }>["error"];
-}
+  context: {
+    /** The config whose type definitions were not written. */
+    configPath: string;
+    /** The failure, as `--json` prints an error. */
+    error: Extract<GenerateUserTypesResult, { reason: "failed" }>["error"];
+  };
+};
 
 /** An app id the deploy wrote to `.github/tailor.lock` or a config, as `onProgress` reported it. */
 type AppIdChange = Extract<
@@ -888,10 +891,11 @@ type AppIdChange = Extract<
 >;
 
 interface RunReports {
-  typeDefinitions: TypeDefinitionsFailedWarning[];
-  migration: MigrationNoticeWarning[];
   appIdChanges: AppIdChange[];
 }
+
+/** A warning a deploy reports besides the plan's, in the order the deploy reported them. */
+export type DeployRunWarning = CLIWarning | MigrationNoticeWarning | TypeDefinitionsFailedWarning;
 
 /** What an applied deploy reports; `tailor deploy --json` prints it as is. */
 export interface AppliedDeployResult {
@@ -909,12 +913,10 @@ export interface AppliedDeployResult {
   /** What plugins' `onDeployed` hooks returned as `outputs`; left out when none did. */
   deployedHooks?: DeployedHookOutput[];
   /**
-   * The warnings a dry run lists, then the labels the deploy could not write, then the warnings
-   * TailorDB migration runs raised; left out when there are none.
+   * The plan's warnings, then the labels the deploy could not write, then the other warnings in
+   * the order the deploy reported them; left out when there are none.
    */
-  warnings?: Array<
-    DryRunDeployResult["warnings"][number] | LabelWriteWarning | MigrationNoticeWarning
-  >;
+  warnings?: Array<DeployPlan["warnings"][number] | LabelWriteWarning | DeployRunWarning>;
   /** Custom domains that produced no change, with the reason; left out when there are none. */
   notes?: DeployPlan["notes"];
   /** The app ids the deploy generated, kept, or moved, in the order it wrote them; left out when none. */
@@ -928,8 +930,8 @@ export interface AppliedDeployResult {
 /** What a dry run reports without applying anything; `tailor deploy --dry-run --json` prints it as is. */
 export interface DryRunDeployResult extends Omit<DeployPlan, "warnings"> {
   status: "dryRun";
-  /** The type definitions the deploy could not generate, then the plan's warnings. */
-  warnings: Array<TypeDefinitionsFailedWarning | DeployPlan["warnings"][number]>;
+  /** The plan's warnings, then the other warnings in the order the deploy reported them. */
+  warnings: Array<DeployPlan["warnings"][number] | DeployRunWarning>;
 }
 
 /** The function bundles of a build-only deploy, which neither logs in nor applies anything. */
@@ -938,8 +940,8 @@ export interface BuildOnlyDeployResult {
   bundledScripts: BundledScripts;
   /** HTTP adapter bundles keyed by application name. */
   httpAdapterScripts: Map<string, HttpAdapterBundleResult>;
-  /** The type definitions the deploy could not generate; left out when there are none. */
-  warnings?: TypeDefinitionsFailedWarning[];
+  /** The warnings in the order the deploy reported them; left out when there are none. */
+  warnings?: DeployRunWarning[];
 }
 
 /** What a deploy returns; `status` tells the three kinds apart. */
@@ -986,12 +988,17 @@ export async function runDeploy(
   adapter: DeployAdapter,
   internalContext?: DeployInternalContext,
 ): Promise<DeployResult> {
-  const reports: RunReports = { typeDefinitions: [], migration: [], appIdChanges: [] };
+  const reports: RunReports = { appIdChanges: [] };
   const onProgress = guardProgressListener(adapter.onProgress);
   const listener = (event: DeployProgressEvent) => {
     if (event.type === "migrationNotice" && event.level === "warn") {
-      const { level: _level, ...warning } = event;
-      reports.migration.push(warning);
+      const { namespace, migrationNumber, message, suggestion } = event;
+      recordWarning({
+        type: "migrationNotice",
+        message,
+        ...(suggestion ? { suggestion } : {}),
+        context: { namespace, migrationNumber },
+      } satisfies MigrationNoticeWarning);
     }
     if (
       event.type === "appIdRecorded" ||
@@ -1006,17 +1013,32 @@ export async function runDeploy(
       event.result.reason === "failed"
     ) {
       const { configPath, result } = event;
-      reports.typeDefinitions.push({
+      recordWarning({
         type: "typeDefinitionsFailed",
-        configPath,
-        error: result.error,
-      });
+        message: `Could not generate the type definitions of ${configPath}: ${result.error.message}`,
+        context: { configPath, error: result.error },
+      } satisfies TypeDefinitionsFailedWarning);
     }
     onProgress(event);
   };
-  return withDeployProgress(listener, () =>
-    deployInternal(deps, options, adapter, internalContext, reports),
+  const { value: result, warnings } = await collectWarnings(() =>
+    withDeployProgress(listener, () =>
+      deployInternal(deps, options, adapter, internalContext, reports),
+    ),
   );
+  return withRunWarnings(result, warnings);
+}
+
+function withRunWarnings(result: DeployResult, warnings: DeployRunWarning[]): DeployResult {
+  if (warnings.length === 0) return result;
+  switch (result.status) {
+    case "dryRun":
+      return { ...result, warnings: [...result.warnings, ...warnings] };
+    case "applied":
+      return { ...result, warnings: [...(result.warnings ?? []), ...warnings] };
+    case "buildOnly":
+      return { ...result, warnings: [...(result.warnings ?? []), ...warnings] };
+  }
 }
 
 async function deployInternal(
@@ -1111,7 +1133,6 @@ async function deployInternal(
         status: "buildOnly",
         bundledScripts: mergeBundledScripts(targets),
         httpAdapterScripts: collectHttpAdapterScripts(targets),
-        ...(reports.typeDefinitions.length ? { warnings: reports.typeDefinitions } : {}),
       };
     }
 
@@ -1241,7 +1262,7 @@ async function deployInternal(
       return {
         status: "dryRun",
         ...reviewedPlan,
-        warnings: [...reports.typeDefinitions, ...reviewedPlan.warnings],
+        warnings: reviewedPlan.warnings,
       };
     }
     // Only the first review asks about missing dependent apps; the URL rebuild's plan omits them.
@@ -1290,7 +1311,6 @@ async function deployInternal(
     const workspaceSdkVersionWarning = await recordWorkspaceSdkVersion(client, workspaceId);
     const { maintenance: tailordbMaintenance, labelRejections } = applied;
     const warnings = [
-      ...reports.typeDefinitions,
       ...reviewedPlan.warnings.filter(({ type }) => type !== "missingDependentApp"),
       ...missingDependentAppWarnings,
       ...[...prerequisites.droppedOnAppLabels, ...applied.droppedOnAppLabels].map((dropped) => ({
@@ -1298,7 +1318,6 @@ async function deployInternal(
         ...dropped,
       })),
       ...(workspaceSdkVersionWarning ? [workspaceSdkVersionWarning] : []),
-      ...reports.migration,
     ];
     const { notes } = reviewedPlan;
 

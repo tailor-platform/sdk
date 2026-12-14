@@ -3,6 +3,7 @@ import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
@@ -303,6 +304,32 @@ describe("resolveDeployWorkspace", () => {
       platformUrl: "https://api.tailor.tech",
       workspaceId: id,
     });
+  });
+
+  test("warns and goes on when the workspace selection cannot be saved", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    mocks.saveWorkspaceContext.mockRejectedValueOnce(new Error("EACCES: permission denied"));
+
+    const { value, warnings } = await collectWarnings(() =>
+      resolveDeployWorkspace(deps, {
+        workspaceId: id,
+        contextTargets: contextTargets("/apps/a/tailor.config.ts"),
+      }),
+    );
+
+    expect(value).toEqual({ client, workspaceId: id });
+    expect(warnings).toEqual([
+      {
+        type: "workspaceSelectionNotSaved",
+        message: `Could not save the project workspace selection (EACCES: permission denied). Pass ${id} as \`workspaceId\` / \`--workspace-id\` on later runs.`,
+        context: {
+          workspaceId: id,
+          configPaths: ["/apps/a/tailor.config.ts"],
+          error: "EACCES: permission denied",
+        },
+      },
+    ]);
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([[warnings[0]?.message]]);
   });
 
   test("uses an explicit workspace with an environment token when the profile is missing", async () => {

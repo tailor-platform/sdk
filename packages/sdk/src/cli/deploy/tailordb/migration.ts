@@ -19,7 +19,9 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, isCLIError, locatedCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { authNamespacesDefining, parseMachineUserRef } from "#/cli/platform/machine-user";
 import { protoEnumName } from "#/cli/platform/proto-enum";
@@ -75,7 +77,6 @@ import {
   MIGRATION_LABEL_KEY,
   sanitizeMigrationLabel,
 } from "#/cli/tailordb/migrate/types";
-import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import {
   type DeployOwner,
@@ -650,11 +651,19 @@ export async function removeRunResources(
   try {
     await removeMigrationWorkflowResources(client, workspaceId, namespace, migrationNumber);
   } catch (error) {
-    logger.warn(
-      `Could not remove the temporary resources of migration ${namespace}/${formatMigrationNumber(migrationNumber)}: ` +
+    reportWarning({
+      type: "temporaryResourcesRemain",
+      message:
+        `Could not remove the temporary resources of migration ${namespace}/${formatMigrationNumber(migrationNumber)}: ` +
         (error instanceof Error ? error.message : String(error)),
-    );
-    logger.log("A later deploy removes them.");
+      suggestion: "A later deploy removes them.",
+      context: {
+        subject: "migration",
+        namespace,
+        migrationNumber,
+        error: errorToJson(error).error,
+      },
+    });
   }
 }
 

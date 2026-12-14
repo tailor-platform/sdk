@@ -3,6 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ExecutorExecutorSchema } from "@tailor-platform/tailor-proto/executor_resource_pb";
 import { describe, test, expect, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { logger, symbols } from "#/cli/ui/logger";
 import { deployApplicationOf } from "./deploy-application";
@@ -1665,12 +1666,28 @@ describe("planExecutor", () => {
           resolverNamespaces: sharedResolvers,
         });
 
-        const result = await planExecutor(buildPlanContext(application));
+        const { value: result, warnings } = await collectWarnings(() =>
+          planExecutor(buildPlanContext(application)),
+        );
 
         expect(getEventConfig(result).value.namespaceName).toBe("shop-api");
         expect(warn).toHaveBeenCalledWith(
           'Executor "on-lead-created" triggers on Resolver "createLead", which several namespaces define: shop-api, crm-api. It subscribes to the one in "shop-api"; name another with the trigger\'s `namespace` option.',
         );
+        expect(warnings).toEqual([
+          {
+            type: "executorTriggerNamespaceAmbiguous",
+            message:
+              'Executor "on-lead-created" triggers on Resolver "createLead", which several namespaces define: shop-api, crm-api. It subscribes to the one in "shop-api"; name another with the trigger\'s `namespace` option.',
+            context: {
+              executor: "on-lead-created",
+              resourceType: "pipeline.resolver",
+              resource: "createLead",
+              namespaces: ["shop-api", "crm-api"],
+              namespace: "shop-api",
+            },
+          },
+        ]);
       });
     });
 

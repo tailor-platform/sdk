@@ -4,6 +4,8 @@ import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/te
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
+import { collectWarnings } from "#/cli/errors/warnings";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { bundleHttpAdapters } from "./bundler";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -288,6 +290,39 @@ export default createHttpAdapter({
       ),
       context: { name: "large", kind: "input", byteLength: expect.any(Number), limitBytes: 262144 },
     });
+  });
+
+  test("warns about a bundle larger than recommended", async () => {
+    const sourceFile = writeAdapterFiles({
+      "adapter.ts": `
+import { createHttpAdapter } from "@tailor-platform/sdk";
+
+const filler = ${JSON.stringify("x".repeat(100 * 1024))};
+
+export default createHttpAdapter({
+  name: "big",
+  pathPattern: "/big",
+  input: { get: () => ({ query: filler }) },
+});
+`,
+    });
+
+    using _logger = silenceLogger("warn");
+    const { value: result, warnings } = await collectWarnings(() =>
+      bundleHttpAdapters(
+        [{ name: "big", sourceFile, methods: ["get"], hasOutput: false }],
+        process.cwd(),
+      ),
+    );
+
+    const byteLength = Buffer.byteLength(result.bundledInputs.get("big") ?? "", "utf8");
+    expect(warnings).toEqual([
+      {
+        type: "httpAdapterBundleLarge",
+        message: `HTTP adapter "big" input script is ${byteLength} bytes, larger than the recommended 65536 byte limit`,
+        context: { name: "big", kind: "input", byteLength, recommendedBytes: 65536 },
+      },
+    ]);
   });
 
   test("rejects bundles where an imported helper introduces async/await", async () => {

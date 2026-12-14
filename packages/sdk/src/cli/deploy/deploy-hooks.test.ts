@@ -151,6 +151,8 @@ vi.mock(import("./secret-manager"), async (original) => ({
   ...(await original()),
   planSecretManager: async () => mocks.results.secretManager,
 }));
+import { errorToJson } from "#/cli/errors/error-json";
+import { reportWarning } from "#/cli/errors/warnings";
 import { promptAppIdMove } from "./app-id-move-prompt";
 import {
   deployFromCLI,
@@ -780,18 +782,69 @@ describe("deploy() for API callers", () => {
     const result = await deploy({ validate: false, onProgress: (event) => events.push(event) });
 
     expect(events).toContainEqual(notice);
-    expect(result).toMatchObject({
+    expect(result.status === "applied" && result.warnings).toEqual([
+      {
+        type: "migrationNotice",
+        message: "migration 0002 runs again",
+        suggestion: "Make its steps safe to rerun.",
+        context: { namespace: "main-db", migrationNumber: 2 },
+      },
+    ]);
+  });
+
+  const IDP_WARNING = {
+    type: "idpPermissionMissing",
+    message: 'IdP service "idp" has no permission configured.',
+    context: { namespace: "idp" },
+  } as const;
+
+  test.each([
+    { status: "applied", options: {} },
+    { status: "dryRun", options: { dryRun: true } },
+    { status: "buildOnly", options: { buildOnly: true } },
+  ] as const)(
+    "returns a warning the deploy printed in the $status result's warnings",
+    async ({ status, options }) => {
+      using _logger = silenceLogger("warn");
+      mocks.buildDeploymentTargets.mockImplementationOnce(async () => {
+        reportWarning(IDP_WARNING);
+        return [mocks.target];
+      });
+
+      const result = await deploy({ validate: false, ...options });
+
+      expect(result).toMatchObject({ status, warnings: [IDP_WARNING] });
+    },
+  );
+
+  test("adds the warnings it reported before failing to the error, migration notices included", async () => {
+    using _logger = silenceLogger("warn");
+    const failure = new Error("apply failed");
+    mocks.apply.mockImplementationOnce(async () => {
+      reportWarning(IDP_WARNING);
+      reportDeployProgress({
+        type: "migrationNotice",
+        namespace: "main-db",
+        migrationNumber: 2,
+        level: "warn",
+        message: "rolled back",
+      });
+      throw failure;
+    });
+
+    const rejection = await deploy({ validate: false }).catch((error: unknown) => error);
+
+    expect(rejection).toBe(failure);
+    expect(errorToJson(rejection).error.context).toEqual({
       warnings: [
+        IDP_WARNING,
         {
           type: "migrationNotice",
-          namespace: "main-db",
-          migrationNumber: 2,
-          message: "migration 0002 runs again",
-          suggestion: "Make its steps safe to rerun.",
+          message: "rolled back",
+          context: { namespace: "main-db", migrationNumber: 2 },
         },
       ],
     });
-    expect(result.status === "applied" && result.warnings?.[0]).not.toHaveProperty("level");
   });
 
   test.each([
@@ -815,7 +868,13 @@ describe("deploy() for API callers", () => {
 
       expect(result).toMatchObject({
         status,
-        warnings: [{ type: "typeDefinitionsFailed", configPath: "/app/tailor.config.ts", error }],
+        warnings: [
+          {
+            type: "typeDefinitionsFailed",
+            message: "Could not generate the type definitions of /app/tailor.config.ts: disk full",
+            context: { configPath: "/app/tailor.config.ts", error },
+          },
+        ],
       });
     },
   );

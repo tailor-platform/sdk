@@ -6,6 +6,7 @@ import { afterEach, assert, beforeEach, describe, expect, expectTypeOf, test, vi
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   analyzeMigrationScriptSource,
   countUnresolvedTodos,
@@ -104,6 +105,22 @@ function renamedType(tableName: string, fieldName: string): ReturnType<typeof pa
 
 let tmpDir: string;
 
+async function loadTestConfig(): ReturnType<typeof loadConfigFile> {
+  return {
+    kind: "config",
+    config: {
+      path: path.join(tmpDir, "tailor.config.ts"),
+      db: Object.fromEntries(
+        state.namespaces.map(({ namespace, migrationsDir }) => [
+          namespace,
+          { migration: { directory: migrationsDir } },
+        ]),
+      ),
+    },
+    plugins: [],
+  } as unknown as Awaited<ReturnType<typeof loadConfigFile>>;
+}
+
 beforeEach(() => {
   vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
   // A configured editor would be spawned after a migrate.ts is scaffolded
@@ -113,22 +130,7 @@ beforeEach(() => {
   vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   tmpDir = tempDirForTest("tailordb-migration-generate-test-");
   state.namespaces = [];
-  vi.mocked(loadConfigFile).mockImplementation(
-    async () =>
-      ({
-        kind: "config",
-        config: {
-          path: path.join(tmpDir, "tailor.config.ts"),
-          db: Object.fromEntries(
-            state.namespaces.map(({ namespace, migrationsDir }) => [
-              namespace,
-              { migration: { directory: migrationsDir } },
-            ]),
-          ),
-        },
-        plugins: [],
-      }) as unknown as Awaited<ReturnType<typeof loadConfigFile>>,
-  );
+  vi.mocked(loadConfigFile).mockImplementation(loadTestConfig);
   vi.mocked(canPrompt).mockReturnValue(false);
 });
 
@@ -2158,6 +2160,57 @@ describe("migrateGenerate()", () => {
       },
     ]);
   });
+
+  test("returns the data-loss warnings of each migration it wrote", async () => {
+    addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User"));
+    addNamespace(tmpDir, "analyticsdb", "Event", withoutName("Event"));
+    const events: MigrateGenerateProgressEvent[] = [];
+
+    const result = await generate({
+      confirm: () => true,
+      onProgress: (event) => events.push(event),
+    });
+
+    const written = events.flatMap((event) => (event.type === "migrationWritten" ? [event] : []));
+    expect(written.map(({ warnings }) => warnings.length)).toEqual([0, 1]);
+    expect(
+      result.migrations.map(({ namespace, dataLossWarnings }) => ({ namespace, dataLossWarnings })),
+    ).toEqual([
+      { namespace: "tailordb", dataLossWarnings: undefined },
+      { namespace: "analyticsdb", dataLossWarnings: written[1]?.warnings },
+    ]);
+  });
+
+  test("returns the data-loss warnings of a field conversion on its contract migration", async () => {
+    const migrationsDir = path.join(tmpDir, "tailordb");
+    writeInitialSchema(migrationsDir, {
+      User: snapshotType("User"),
+      Event: snapshotType("Event"),
+    });
+    state.namespaces.push({
+      namespace: "tailordb",
+      migrationsDir,
+      localTypes: { User: retyped("User") },
+    });
+    const events: MigrateGenerateProgressEvent[] = [];
+
+    const result = await generate({
+      expandContracts: ["User.name"],
+      confirm: () => true,
+      onProgress: (event) => events.push(event),
+    });
+
+    const [conversion] = events.flatMap((event) =>
+      event.type === "conversionWritten" ? [event] : [],
+    );
+    expect(conversion?.warnings).toEqual([expect.objectContaining({ tableName: "Event" })]);
+    expect(
+      result.migrations.map(({ kind, dataLossWarnings }) => ({ kind, dataLossWarnings })),
+    ).toEqual([
+      { kind: "expand", dataLossWarnings: undefined },
+      { kind: "contract", dataLossWarnings: conversion?.warnings },
+    ]);
+  });
 });
 
 describe("tailordb migration generate at the last migration number", () => {
@@ -2323,9 +2376,41 @@ describe("tailordb migration generate JSON output", () => {
           dbTypesPath: null,
           pgliteSchemaPath: null,
           pgliteSchemaError: null,
+          dataLossWarnings: [
+            {
+              tableName: "User",
+              fieldName: "name",
+              reason:
+                "Field removed (existing data will no longer be accessible through the schema)",
+            },
+          ],
         },
       ],
     });
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN" },
+    } as const;
+    const loadWarning = async () => {
+      reportWarning(warning);
+      return loadTestConfig();
+    };
+    vi.mocked(loadConfigFile)
+      .mockImplementationOnce(loadWarning)
+      .mockImplementationOnce(loadWarning);
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await generate({});
+    await runCommand(generateCommand, ["--yes"]);
+
+    expect(result.warnings).toEqual([warning]);
+    expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
   });
 
   test("reports no change when the schema matches the last migration", async () => {

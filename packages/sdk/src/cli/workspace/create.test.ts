@@ -7,6 +7,7 @@ import { aroundEach, describe, expect, test, vi } from "vitest";
 import { createCommand } from "#/cli/commands/workspace/create";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { isCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 import { resetKeyringState } from "#/cli/platform/token-store";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
@@ -183,6 +184,44 @@ describe("workspace create", () => {
 
     expect(result.success).toBe(true);
     expect(deps.initOperatorClient).toHaveBeenCalledWith("mock-token", undefined);
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const client = stubClient();
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN" },
+    } as const;
+    const createWarning = async () => {
+      reportWarning(warning);
+      return {
+        workspace: {
+          id: validUUID,
+          name: "test-ws",
+          region: "us-west",
+          organizationId: "organization-1",
+        },
+      };
+    };
+    client.createWorkspace
+      .mockImplementationOnce(createWarning)
+      .mockImplementationOnce(createWarning);
+    using _logger = silenceLogger("warn", "success");
+    using _json = jsonMode();
+    using out = vi.spyOn(logger, "out").mockImplementation(() => {});
+
+    const result = await createWorkspaceWith(deps, {
+      name: "test-ws",
+      region: "us-west",
+      organizationId: validUUID,
+    });
+    await runCliCommand(createCommand, ["--name", "test-ws", "--region", "us-west", "--json"], {
+      deps,
+    });
+
+    expect(result.warnings).toEqual([warning]);
+    expect(out).toHaveBeenCalledWith(expect.objectContaining({ warnings: [warning] }));
   });
 
   test("rejects an explicitly empty profile instead of falling back", async () => {

@@ -10,6 +10,7 @@ import {
 } from "#/cli/config/config-loader";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import {
   generateUserTypes,
   generateWorkspaceUserTypes,
@@ -58,6 +59,8 @@ export interface GenerateResult {
    * then in plugin order, then in the order each hook returned them.
    */
   files: GeneratedPluginFile[];
+  /** What the generation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
 }
 
 /**
@@ -482,48 +485,51 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
  * @returns The type definitions and the files plugins generated
  */
 export async function generate(options?: GenerateOptions): Promise<GenerateResult> {
-  return withSpan("generate", async (rootSpan) => {
-    const loaded = await withSpan("generate.loadConfig", async () => {
-      return loadConfigFile(options?.configPath);
-    });
-    const pluginManager = loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
+  return withCollectedWarnings(() =>
+    withSpan("generate", async (rootSpan) => {
+      const loaded = await withSpan("generate.loadConfig", async () => {
+        return loadConfigFile(options?.configPath);
+      });
+      const pluginManager =
+        loaded.plugins.length > 0 ? new PluginManager(loaded.plugins) : undefined;
 
-    const onProgress = guardProgressListener(options?.onProgress);
+      const onProgress = guardProgressListener(options?.onProgress);
 
-    if (loaded.kind === "workspace") {
-      const { workspace } = loaded;
+      if (loaded.kind === "workspace") {
+        const { workspace } = loaded;
+        const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
+          generateWorkspaceUserTypes({ workspace }),
+        );
+        onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
+        const configServices = defineWorkspaceServices({ workspace, pluginManager });
+        const files = await createGenerationManager({
+          configServices,
+          config: workspace,
+          pluginManager,
+          onProgress,
+        }).generate();
+        return { typeDefinitions, files };
+      }
+
+      const { config } = loaded;
       const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
-        generateWorkspaceUserTypes({ workspace }),
+        generateUserTypes({ config, configPath: config.path }),
       );
       onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
-      const configServices = defineWorkspaceServices({ workspace, pluginManager });
-      const files = await createGenerationManager({
-        configServices,
-        config: workspace,
+
+      // Create a lightweight application (tables not yet loaded)
+      const application = defineApplication({ config, pluginManager });
+
+      rootSpan.setAttribute("app.name", application.config.name);
+
+      const manager = createGenerationManager({
+        configServices: application,
+        config,
         pluginManager,
         onProgress,
-      }).generate();
+      });
+      const files = await manager.generate();
       return { typeDefinitions, files };
-    }
-
-    const { config } = loaded;
-    const typeDefinitions = await withSpan("generate.generateUserTypes", async () =>
-      generateUserTypes({ config, configPath: config.path }),
-    );
-    onProgress({ type: "typeDefinitionsGenerated", typeDefinitions });
-
-    // Create a lightweight application (tables not yet loaded)
-    const application = defineApplication({ config, pluginManager });
-
-    rootSpan.setAttribute("app.name", application.config.name);
-
-    const manager = createGenerationManager({
-      configServices: application,
-      config,
-      pluginManager,
-      onProgress,
-    });
-    const files = await manager.generate();
-    return { typeDefinitions, files };
-  });
+    }),
+  );
 }

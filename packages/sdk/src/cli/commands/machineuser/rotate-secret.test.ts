@@ -3,11 +3,13 @@ import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
 import { loadConfigFile, type LoadedConfig } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { prompt } from "#/cli/ui/prompt";
 import { rotateMachineUserSecretWith, rotateSecretCommand } from "./rotate-secret";
 
@@ -146,5 +148,30 @@ describe("rotateMachineUserSecret", () => {
       clientSecret: "new-secret",
     });
     expect(prompt.text).not.toHaveBeenCalled();
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const client = mockContextClient();
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN" },
+    } as const;
+    const rotateWarning = async () => {
+      reportWarning(warning);
+      return { machineUser: { name: "bot", clientId: "client-id", clientSecret: "new-secret" } };
+    };
+    client.rotateAuthMachineUserClientSecret
+      .mockImplementationOnce(rotateWarning)
+      .mockImplementationOnce(rotateWarning);
+    using _logger = silenceLogger("warn");
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await rotateMachineUserSecretWith(deps, { name: "my-auth/bot" });
+    await runCommand(rotateSecretCommand, ["my-auth/bot", "--yes"], { deps });
+
+    expect(result.warnings).toEqual([warning]);
+    expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
   });
 });

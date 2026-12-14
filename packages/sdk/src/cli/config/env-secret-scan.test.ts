@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { serializeError } from "#/cli/errors/error-json";
 import { isCLIError } from "#/cli/errors/errors";
+import { collectWarnings, resetPrintedWarnings } from "#/cli/errors/warnings";
 import { logger } from "#/cli/ui/logger";
 import { assertEnvHasNoSecrets, resolveEnvValue, scanEnvForSecrets } from "./env-secret-scan";
 
@@ -326,6 +327,31 @@ describe("assertEnvHasNoSecrets", () => {
     await assertEnvHasNoSecrets(input);
     await assertEnvHasNoSecrets({ ...input });
 
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("returns the warning to each call that collects warnings, printing it once", async () => {
+    resetPrintedWarnings();
+    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const input = {
+      env: { COLLECTED_TOKEN: "Rt8wQ2pLmVn7WcT2bYr5JdHgSaEuIoPq8FvNzXwCkMj4" },
+      configPath: "/project/collected.config.ts",
+    };
+
+    const first = await collectWarnings(() => assertEnvHasNoSecrets(input));
+    const second = await collectWarnings(async () => {
+      await assertEnvHasNoSecrets(input);
+      await assertEnvHasNoSecrets(input);
+    });
+
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message:
+        "env.COLLECTED_TOKEN looks like a randomly generated credential. If it is one, move it to Secret Manager; otherwise allow it with allowSecretReason.",
+      context: { path: "env.COLLECTED_TOKEN", configPath: "/project/collected.config.ts" },
+    };
+    expect(first.warnings).toEqual([warning]);
+    expect(second.warnings).toEqual([warning]);
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 

@@ -1,5 +1,6 @@
 import * as path from "pathe";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   getNamespacesWithMigrations,
   type NamespaceWithMigrations,
@@ -619,9 +620,11 @@ export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
   }
   for (const [namespace, { migrationNumber, tableNames }] of unfinishedRemovals) {
     if (tableNames.length === 0) continue;
-    logger.warn(
-      `An earlier deploy committed migration ${namespace}/${formatMigrationNumber(migrationNumber)} but did not delete the tables it removed: ${tableNames.join(", ")}. They will be deleted after confirmation.`,
-    );
+    reportWarning({
+      type: "migrationTablesLeftToDelete",
+      message: `An earlier deploy committed migration ${namespace}/${formatMigrationNumber(migrationNumber)} but did not delete the tables it removed: ${tableNames.join(", ")}. They will be deleted after confirmation.`,
+      context: { namespace, migrationNumber, tables: [...tableNames] },
+    });
   }
   for (const [namespace, migrationNumber] of Object.entries(interruptedMigrations)) {
     reportDeployProgress({ type: "migrationInterrupted", namespace, migrationNumber });
@@ -638,9 +641,13 @@ export function logMigrationPlanNotices(result: ValidateAndDetectResult): void {
       });
     }
     if (migration.scriptForm?.kind === "main" && migration.scriptForm.ignoredSteps) {
-      logger.warn(
-        ignoredStepsWarning(`${migration.namespace}/${formatMigrationNumber(migration.number)}`),
-      );
+      reportWarning({
+        type: "migrationStepsIgnored",
+        message: ignoredStepsWarning(
+          `${migration.namespace}/${formatMigrationNumber(migration.number)}`,
+        ),
+        context: { namespace: migration.namespace, migrationNumber: migration.number },
+      });
     }
   }
   if (pendingMigrations.length === 0) return;
