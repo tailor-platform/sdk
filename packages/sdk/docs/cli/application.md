@@ -48,7 +48,7 @@ tailor generate [options]
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
-With `--json`, stdout gets whether the type definitions were written (`typeDefinitions`) and the `files` the plugins generated, each with the plugin, its path, and whether it was written.
+With `--json`, stdout gets whether the type definitions were written (`typeDefinitions`), the `files` the plugins generated, each with the plugin, its path, and whether it was written, and, when there are any, the `warnings` the command reported.
 
 ## deploy
 
@@ -391,7 +391,7 @@ Pass the global `--json` / `-j` flag to get machine-readable output.
 - `status` — `"dryRun"`; an apply prints `"applied"`.
 - `summary` — counts of each change type. `forcedBySdkVersion` counts the updates forced by the SDK version, which are also included in `update`. `labelRefreshes` counts the resources that are left as they are while only the labels the SDK sets on them are rewritten, such as a function script's SDK version label after an SDK upgrade; they are not included in `update`. TailorDB tables and resolvers are not counted, although deploy rewrites their labels too.
 - `changes` — planned resource changes, each with `action`, `name`, and optional `labels` / `namespace`. An update forced by the SDK version also has `forcedBySdkVersion: true`.
-- `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). Before them come the configs whose type definitions the deploy could not generate (`type: "typeDefinitionsFailed"`, with the `configPath` and the `error` in the form `--json` prints an error); the deploy goes on without them. Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
+- `warnings` — existing resources in the config that `tailor` does not manage yet, which applying takes over (`type: "unmanaged"`), secrets with missing values (`type: "skippedSecret"`), or applications recorded as depending on this deploy but missing from it (`type: "missingDependentApp"`). After them come the other warnings the deploy reported, in the order it reported them, each with a `message` and its facts in `context`, such as an `env` value that looks like a credential (`type: "envValueLooksLikeCredential"`) or a config whose type definitions the deploy could not generate (`type: "typeDefinitionsFailed"`, with the `configPath` and the `error` in the form `--json` prints an error); [Warning Types](error-codes.md#warning-types) lists each type. Unmanaged resources and missing dependent applications require confirmation in apply mode (apply is cancelled if declined); skipped secrets are non-blocking.
   - An `unmanaged` entry has `managedBy: "workspace"` when a [workspace config](../workspace.md) (Beta) manages the resource; deploying the `defineConfig()` config takes it over from the workspace config.
   - A `missingDependentApp` entry names the missing application's `appId`, the `reason` it depends on this deploy, and the resource whose event publishing turns off when applying without it (`resourceType` and `name`, plus `namespace` for a TailorDB table or resolver). An entry about a workflow's jobs rather than the workflow itself has `scope: "jobs"`.
 - `conflicts` — resources owned by another application that conflict with the current config. Require confirmation in apply mode; apply is cancelled if declined.
@@ -462,11 +462,11 @@ After applying, `deploy` records its SDK version on the workspace as the `sdk-ve
 
 `notes` lists the custom domains that produced no change, each with `type` (`"transfer-pending"` or `"transfer-completed"`), `resourceType` (`"staticwebsite.custom_domain_transfer"`), `name` (the domain), and a `message` saying why; the dry run lists them in `notes` too.
 
-`warnings` lists the same entries as the dry run's `warnings` first, then the labels the deploy could not write, then the warnings TailorDB migration runs raised. The deploy still succeeds, and `tailor deploy` also prints each of them:
+`warnings` lists the plan's warnings (`unmanaged`, `skippedSecret`, and `missingDependentApp`, as in the dry run) first, then the labels the deploy could not write, then the other warnings the deploy reported, in the order it reported them, such as those TailorDB migration runs raised. The deploy still succeeds, and `tailor deploy` also prints each of them:
 
 - `{ "type": "workspaceSdkVersionNotRecorded", "details": "<error>" }` — the workspace's `sdk-version` label, for example because the workspace has no room for more labels. `details` holds the error.
 - `{ "type": "onAppLabelsDropped", "resourceType": "<type>", "name": "<name>", "applications": ["<app>"] }` (Beta) — with a `defineWorkspace()` or `defineApp()` config, the labels naming the `applications` that use the resource identified by `resourceType` and `name`, because that resource has no room for more labels.
-- `{ "type": "migrationNotice", "namespace": "<namespace>", "migrationNumber": <number>, "message": "<message>", "suggestion": "<what to do>" }` (Beta) — a warning a TailorDB migration's run raised, such as running a migration's steps again because its earlier run is no longer available or its steps changed. `suggestion` is left out when there is nothing to do.
+- `{ "type": "migrationNotice", "message": "<message>", "suggestion": "<what to do>", "context": { "namespace": "<namespace>", "migrationNumber": <number> } }` (Beta) — a warning a TailorDB migration's run raised, such as running a migration's steps again because its earlier run is no longer available or its steps changed. `suggestion` is left out when there is nothing to do.
 
 When the workspace or a resource has no room for more labels, remove labels that `tailor` does not set from it to make room.
 
@@ -493,7 +493,7 @@ tailor remove [options]
 
 See [Global Options](../cli-reference.md#global-options) for options available to all commands.
 
-With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`.
+With `--json`, stdout gets whether anything was removed (`changed`), the `workspaceId`, the `application`, whether the removal is `complete`, and the `removed` resources, each with its `resourceType`, `name`, and, for a resource inside a namespace such as a TailorDB table, `namespace`, and, when there are any, the `warnings` the command reported.
 
 A [workspace config](../workspace.md#commands) (Beta) is rejected with `CONFIG_KIND_UNSUPPORTED`. To remove an application or service, remove it from the config and run `tailor deploy`; to remove everything, run `tailor workspace delete`.
 

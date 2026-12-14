@@ -96,58 +96,72 @@ export const cliWarningTypes = {
   migrationCheckpointOutsideHistory: {
     description:
       "a TailorDB namespace's migration checkpoint moved past the local migration history while `tailor deploy` ran, so the deploy left it as it is. `context.namespace` names the namespace and `context.remoteCheckpoint` the checkpoint.",
+    beta: true,
   },
   migrationCheckpointUnconfirmed: {
     description:
       "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, and `context.error` holds the read failure.",
+    beta: true,
   },
   migrationCleanupFailed: {
     description:
       "a TailorDB migration was committed but the cleanup after its checkpoint failed, so the resources left over stay locked. `context.namespace` and `context.migrationNumber` name the migration.",
+    beta: true,
   },
   migrationInProgressRecordNotCleared: {
     description:
       "the record that a TailorDB migration is in progress could not be cleared after its rollback. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure.",
+    beta: true,
   },
   migrationNotice: {
     description:
       "a TailorDB migration's run did something the deploy went on despite, such as running a migration again or replacing an earlier deploy's run. `context.namespace` and `context.migrationNumber` name the migration.",
+    beta: true,
   },
   migrationPartiallyApplied: {
     description:
       "a TailorDB migration stopped partway, and its tables stay restricted until a deploy finishes it. `context.namespace` and `context.migrationNumber` name the migration and `context.restrictedTables` the tables.",
+    beta: true,
   },
   migrationRecordNotRemoved: {
     description:
       "a record that a TailorDB migration left in the namespace's metadata could not be removed, and a later deploy removes it. `context.namespace` names the namespace, `context.record` the record (`pendingDeletion` or `maintenanceMode`), and `context.error` holds the failure.",
+    beta: true,
   },
   migrationRestorationFailed: {
     description:
       "TailorDB table settings could not be restored, or maintenance mode could not be lifted, after the migrations. `context.restrictedTables` lists the tables still restricted, `context.application` and `context.configPath` name the config for a lift, and `context.error` holds the failure.",
+    beta: true,
   },
   migrationRestorationSkipped: {
     description:
       "`tailor deploy` did not restore the table settings of a TailorDB namespace, because it could not confirm the namespace's checkpoint was still its own. `context.code` names the condition, `context.namespace` the namespace, `context.expectedCheckpoint` the checkpoint the deploy expected, and `context.tables` the tables left restricted, when they are known.",
+    beta: true,
   },
   migrationRollbackFailed: {
     description:
       "rolling back a failed TailorDB migration, or one of its tables or GraphQL permissions, failed. `context.namespace` and `context.migrationNumber` name the migration, `context.table` or `context.permission` what failed, and `context.error` holds the failure.",
+    beta: true,
   },
   migrationRollbackIncomplete: {
     description:
       "a failed TailorDB migration was not fully rolled back. `context.namespace` and `context.migrationNumber` name the migration, and `context.tables`, `context.permissions`, or `context.restrictedTables` list what needs repairing by hand.",
+    beta: true,
   },
   migrationRolledBack: {
     description:
       "a TailorDB migration failed, and `tailor deploy` rolls back the schema changes it made before its script. `context.namespace` and `context.migrationNumber` name the migration.",
+    beta: true,
   },
   migrationStepsIgnored: {
     description:
       "a TailorDB migration's `migrate.ts` exports `steps` beside `main`, so `main` runs and `steps` is ignored. `context.namespace` and `context.migrationNumber` name the migration.",
+    beta: true,
   },
   migrationTablesLeftToDelete: {
     description:
       "an earlier deploy committed a TailorDB migration but did not delete the tables it removes, and this deploy deletes them. `context.namespace` and `context.migrationNumber` name the migration and `context.tables` the tables.",
+    beta: true,
   },
   missingDependentApp: {
     description:
@@ -160,10 +174,12 @@ export const cliWarningTypes = {
   onAppLabelsDropped: {
     description:
       "`tailor deploy` could not label a resource for the applications that use it, because the resource has no room for more labels. The warning has `resourceType`, `name`, and `applications` instead of a `message`.",
+    beta: true,
   },
   preMigrationSchemaNotRestored: {
     description:
       "after a TailorDB migration phase failed, the schema from before the migration could not be written back. `context.namespace` and `context.migrationNumber` name the migration, and `context.error` holds the failure.",
+    beta: true,
   },
   replicationDestinationNotWritable: {
     description:

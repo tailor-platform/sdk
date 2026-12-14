@@ -446,7 +446,7 @@ describe("CLI error code reference", () => {
       "",
       "## Warning Types",
       "",
-      "A call of a programmatic API function that changes something returns what it warned about in its result's `warnings`, which the command's `--json` output prints too, and `collectWarnings()` from `@tailor-platform/sdk/cli` collects the warnings of any call. A warning has a `type`, listed below, and a `message`; most also have a `suggestion` and the facts behind them in `context`. The warnings that a failed call reported before it failed are in `error.context.warnings`. A type that a release reported stays listed, the same way as a code.",
+      "`deploy()`, `remove()`, `truncate()`, `generate()`, `migrateGenerate()`, `createWorkspace()`, `rotateMachineUserSecret()`, `rotateIdPClientSecret()`, and `resyncIdPClientSecret()` from `@tailor-platform/sdk/cli` return what they warned about in their result's `warnings`, which their commands' `--json` output prints too, and `collectWarnings()` collects the warnings of any call. A warning has a `type`, listed below. The warnings of a deploy plan (`unmanaged`, `skippedSecret`, `missingDependentApp`) and the labels a deploy could not write (`onAppLabelsDropped`, `workspaceSdkVersionNotRecorded`) carry their facts as fields of their own; every other warning has a `message`, and most also have a `suggestion` and the facts behind them in `context`. The warnings that a failed call reported before it failed are in `error.context.warnings`. A type that a release reported stays listed, the same way as a code.",
       "",
       ...warningTypes,
       ...(removedWarningTypes.length > 0
