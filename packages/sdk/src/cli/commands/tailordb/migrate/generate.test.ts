@@ -3,11 +3,7 @@ import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { canPrompt, prompt } from "#/cli/shared/prompt";
-import { captureStderr, captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import {
   analyzeMigrationScriptSource,
   countUnresolvedTodos,
@@ -22,6 +18,10 @@ import {
   snapshotType,
   writeInitialSchema,
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { generate, generateCommand } from "./generate";
 import type { MigrateGenerateResult } from "#/cli/lib";
 import type * as SnapshotModule from "#/cli/tailordb/migrate/snapshot";
@@ -37,11 +37,11 @@ const state = vi.hoisted(() => ({
   namespaces: [] as TestNamespace[],
 }));
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   canPrompt: vi.fn(),
   prompt: { confirm: vi.fn(), select: vi.fn(), text: vi.fn() },
 }));

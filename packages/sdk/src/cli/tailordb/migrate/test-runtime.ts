@@ -4,6 +4,9 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { CloneOperationStatus } from "@tailor-platform/tailor-proto/application_pb";
 import { jsonlRecordLines } from "lines-db";
 import * as path from "pathe";
+import { type RecoveryContext } from "#/cli/args/args";
+import { buildOptionsOf } from "#/cli/bundler/build-options";
+import { configOf } from "#/cli/config/config-file";
 import { deployMigrationTestBaseline, deployMigrationTestTarget } from "#/cli/deploy/deploy";
 import { resourceTrn } from "#/cli/deploy/label";
 import {
@@ -14,19 +17,14 @@ import {
   type MigrationMachineUsers,
 } from "#/cli/deploy/tailordb/migration";
 import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migration-validation";
+import { CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
+import { executeScript } from "#/cli/function/script-executor";
 import { bundleSeedScript } from "#/cli/generate/seed/bundler";
-import { type RecoveryContext } from "#/cli/shared/args";
-import { buildOptionsOf } from "#/cli/shared/build-options";
-import { getOrNull, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import { configOf } from "#/cli/shared/config-file";
-import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/shared/context";
-import { effectiveDateDefault } from "#/cli/shared/date-default";
-import { CLIError, internalError, locatedCLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { executeScript } from "#/cli/shared/script-executor";
-import { chunkSeedData, type SeedData } from "#/cli/shared/seed-chunker";
-import { loadSeedContext, type SeedContext } from "#/cli/shared/seed-context";
-import { loadConfigFileNamespaces } from "#/cli/shared/tailordb-namespaces";
+import { getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
+import { type CliDeps } from "#/cli/platform/deps";
+import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
+import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import {
   fetchRemoteSchemaSnapshot,
   PULL_LATEST_MIGRATIONS_SUGGESTION,
@@ -34,6 +32,10 @@ import {
   type TailorDBDeployInput,
   verifyRemoteSchema,
 } from "#/cli/tailordb/migrate/schema-checks";
+import { chunkSeedData, type SeedData } from "#/cli/tailordb/seed-chunker";
+import { loadSeedContext, type SeedContext } from "#/cli/tailordb/seed-context";
+import { loadConfigFileNamespaces } from "#/cli/tailordb/tailordb-namespaces";
+import { logger } from "#/cli/ui/logger";
 import { parseAge } from "#/cli/workspace/age";
 import { createValidatedWorkspaceWithClient } from "#/cli/workspace/create";
 import { writeWorkspaceExpiry } from "#/cli/workspace/expiry";
@@ -55,12 +57,13 @@ import {
   type SnapshotFieldConfig,
 } from "./snapshot";
 import { formatSchemaDrifts } from "./snapshot-remote";
-import type { ConfigServices } from "#/cli/services/application";
 import type {
   LoadedConfig,
   LoadedConfigFile,
   LoadedWorkspaceConfig,
-} from "#/cli/shared/config-loader";
+} from "#/cli/config/config-loader";
+import type { CLIErrorCode } from "#/cli/errors/codes";
+import type { ConfigServices } from "#/cli/services/application";
 import type { Plugin, TailorDBNamespaceData } from "#/plugin/types";
 import type {
   MigrationTestDependencies,
@@ -73,7 +76,6 @@ import type { JsonObject, JsonValue } from "type-fest";
 
 const CLONE_POLL_INTERVAL = 3_000;
 const CLONE_TIMEOUT = 30 * 60 * 1_000;
-const CLOCK_SKEW_TOLERANCE = 100;
 
 /** A config file with the services it defines and its loaded TailorDB namespaces. */
 interface MigrationTestLoaded {
@@ -106,7 +108,8 @@ interface WaitForCloneOptions {
   operationId: string;
   pollInterval?: number | undefined;
   timeout?: number | undefined;
-  errorCodePrefix?: string | undefined;
+  /** Code of the error when the clone fails, `MIGRATION_TEST_CLONE_FAILED` by default. */
+  failedCode?: CLIErrorCode | undefined;
   onStatus?: ((status: CloneOperationStatus) => void) | undefined;
 }
 
@@ -269,37 +272,30 @@ export async function waitForCloneApplicationData(
 ): Promise<void> {
   const pollInterval = options.pollInterval ?? CLONE_POLL_INTERVAL;
   const timeout = options.timeout ?? CLONE_TIMEOUT;
-  const errorCodePrefix = options.errorCodePrefix ?? "MIGRATION_TEST_CLONE";
   const deadline = Date.now() + timeout;
   let reportedStatus: CloneOperationStatus | undefined;
 
   for (let remaining = timeout; remaining > 0; remaining = deadline - Date.now()) {
-    let operation;
-    try {
-      operation = await client.getCloneApplicationDataOperation(
-        {
-          sourceWorkspaceId: options.sourceWorkspaceId,
-          targetWorkspaceId: options.targetWorkspaceId,
-          operationId: options.operationId,
-        },
-        Number.isFinite(remaining) ? { timeoutMs: remaining } : undefined,
-      );
-    } catch (error) {
-      if (
-        error instanceof ConnectError &&
-        error.code === Code.DeadlineExceeded &&
-        Date.now() >= deadline - CLOCK_SKEW_TOLERANCE
-      ) {
-        break;
-      }
-      throw error;
-    }
+    const poll = await readWithinDeadline(
+      Number.isFinite(deadline) ? deadline : undefined,
+      (signal) =>
+        client.getCloneApplicationDataOperation(
+          {
+            sourceWorkspaceId: options.sourceWorkspaceId,
+            targetWorkspaceId: options.targetWorkspaceId,
+            operationId: options.operationId,
+          },
+          signal ? { signal } : undefined,
+        ),
+    );
+    if (poll.timedOut) break;
+    const operation = poll.value;
     if (operation.status === CloneOperationStatus.COMPLETED) {
       return;
     }
     if (operation.status === CloneOperationStatus.FAILED) {
       throw CLIError({
-        code: `${errorCodePrefix}_FAILED`,
+        code: options.failedCode ?? "MIGRATION_TEST_CLONE_FAILED",
         message: `Application data clone failed: ${operation.errorMessage || "unknown platform error"}`,
       });
     }
@@ -317,7 +313,7 @@ export async function waitForCloneApplicationData(
   }
 
   throw CLIError({
-    code: `${errorCodePrefix}_TIMEOUT`,
+    code: "MIGRATION_TEST_CLONE_TIMEOUT",
     message: `Application data clone timed out after ${timeout < 1_000 ? `${timeout} ms` : `${Math.round(timeout / 1_000)} seconds`}.`,
     context: {
       operationId: options.operationId,
@@ -839,7 +835,10 @@ async function assertSourceApplication(
   );
 }
 
-async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
+async function prepareMigrationTest(
+  deps: CliDeps,
+  options: MigrationTestOptions,
+): Promise<{
   state: RuntimeState;
   prepared: PreparedMigrationTest;
 }> {
@@ -875,7 +874,7 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
   const inputs = loaded.application.tailorDBServices.map(toTailorDBDeployInput);
   const accessToken = await loadAccessToken({ profile: options.profile });
   const platformConfig = await loadPlatformClientConfig({ profile: options.profile });
-  const client = await initOperatorClient(accessToken, platformConfig);
+  const client = await deps.initOperatorClient(accessToken, platformConfig);
   const sourceWorkspaceId = await loadWorkspaceId({
     workspaceId: options.workspaceId,
     profile: options.profile,
@@ -945,12 +944,6 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
       findSourceCheck(remoteChecks, namespace.namespace),
     );
     const latest = getLatestMigrationNumber(namespace.migrationsDir);
-    if (migrationNumber > latest) {
-      throw CLIError({
-        code: "MIGRATION_TEST_SOURCE_AHEAD",
-        message: `Source namespace "${namespace.namespace}" is at migration ${migrationNumber}, but the local history ends at ${latest}.`,
-      });
-    }
     const snapshot = reconstructSnapshotFromMigrations(namespace.migrationsDir, migrationNumber);
     if (!snapshot) {
       throw CLIError({
@@ -963,13 +956,10 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
       snapshot,
       historyId: snapshot.rebaseline?.historyId ?? null,
     });
-    const targetSnapshot = reconstructSnapshotFromMigrations(namespace.migrationsDir, latest);
-    if (!targetSnapshot) {
-      throw CLIError({
-        code: "MIGRATION_TEST_SNAPSHOT_NOT_FOUND",
-        message: `No target migration snapshot found for namespace "${namespace.namespace}".`,
-      });
-    }
+    const targetSnapshot = assertDefined(
+      reconstructSnapshotFromMigrations(namespace.migrationsDir, latest),
+      `Target migration snapshot of namespace "${namespace.namespace}" missing`,
+    );
     targetSnapshots.set(namespace.namespace, targetSnapshot);
     if (migrationNumber < latest) {
       pendingNamespaces.push(namespace.namespace);
@@ -1059,13 +1049,14 @@ async function prepareMigrationTest(options: MigrationTestOptions): Promise<{
 
 /**
  * Create the platform operations used by `tailordb migration test`.
+ * @param deps - Platform access
  * @returns Migration test dependencies backed by the Operator API
  */
-export function createMigrationTestDependencies(): MigrationTestDependencies {
+export function createMigrationTestDependencies(deps: CliDeps): MigrationTestDependencies {
   let runtimeState: RuntimeState | undefined;
   return {
     prepare: async (options) => {
-      const { state, prepared } = await prepareMigrationTest(options);
+      const { state, prepared } = await prepareMigrationTest(deps, options);
       runtimeState = state;
       return prepared;
     },
@@ -1094,6 +1085,7 @@ export function createMigrationTestDependencies(): MigrationTestDependencies {
       const state = stateOrThrow(runtimeState);
       await deleteExistingUserProfileConfig(state, targetWorkspaceId);
       await deployMigrationTestBaseline(
+        deps,
         {
           configPath: state.loaded.config.path,
           profile: state.options.profile,
@@ -1202,6 +1194,7 @@ export function createMigrationTestDependencies(): MigrationTestDependencies {
     deployMigrations: async ({ prepared, targetWorkspaceId, machineUser }) => {
       const state = stateOrThrow(runtimeState);
       await deployMigrationTestTarget(
+        deps,
         {
           configPath: state.loaded.config.path,
           profile: state.options.profile,

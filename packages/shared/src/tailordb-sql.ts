@@ -82,6 +82,7 @@ export const UNSUPPORTED_SQL = {
   subquery: "a subquery",
   union: "`UNION`",
   untypedLeft: "a parameter on the left of `IS NULL`, `IN`, `BETWEEN`, `LIKE`, or `~`",
+  updateFrom: "`FROM` in an `UPDATE`",
   using: "`USING`",
   vector: "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
   with: "`WITH`",
@@ -304,6 +305,18 @@ function clauseChecks(text: string, context: SqlTextContext, placed: Clause[]): 
   ];
 }
 
+/** Whether a `FROM` follows an `UPDATE` in the same parentheses, `IS [NOT] DISTINCT FROM` aside. */
+function hasUpdateFrom(text: string): boolean {
+  const levelHasUpdate = [false];
+  for (const [token] of text.matchAll(/[()]|\bupdate\b|(?<!\bdistinct\s+)\bfrom\b/gi)) {
+    if (token === "(") levelHasUpdate.push(false);
+    else if (token === ")") levelHasUpdate.pop();
+    else if (/^update$/i.test(token)) levelHasUpdate[levelHasUpdate.length - 1] = true;
+    else if (levelHasUpdate.at(-1)) return true;
+  }
+  return false;
+}
+
 function hasUntypedLeft(text: string, context: SqlTextContext): boolean {
   return [...text.matchAll(UNTYPED_LEFT_PATTERN)].some(
     ([, index = ""]) => context.placeholderKind(Number(index)) === "parameter",
@@ -364,6 +377,7 @@ function blankedConstruct(
         construct,
         () => pattern.test(text),
       ]),
+      ["updateFrom", () => hasUpdateFrom(text)],
       ["untypedLeft", () => hasUntypedLeft(text, context)],
       ["vector", () => vectorMisuse(text, context, placedClauses())],
     ]) ??

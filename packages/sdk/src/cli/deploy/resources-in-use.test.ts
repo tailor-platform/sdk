@@ -22,20 +22,20 @@ import {
   OTLPExporterSchema,
 } from "@tailor-platform/tailor-proto/telemetryrouter_resource_pb";
 import { describe, expect, test } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { deployApplicationOf } from "./deploy-application";
 import { applicationOwner } from "./label";
 import { dropCrossDeploymentManagedDeletes } from "./managed-resources";
 import { assertResourcesNotInUse } from "./resources-in-use";
 import { emptyPlanResults } from "./test-helpers/plan-results";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanResults, PlannedDeployment } from "./apply-phases";
 
 type ApplicationShape = {
   name: string;
-  subgraphs?: Array<{ Type: string; Name: string }>;
+  subgraphs?: Application["subgraphs"];
   authServices?: Array<{ config: { name: string } }>;
   config?: { auth: { name: string; external: true } };
 };
@@ -112,21 +112,21 @@ const SUBGRAPH_SERVICES = [
   {
     label: "TailorDB namespace",
     resourceType: "tailordb.service",
-    configType: "tailordb",
+    configType: "tailordb" as const,
     serviceType: Subgraph_ServiceType.TAILORDB,
     deletesOf: (results: PlanResults) => results.tailorDB.changeSet.service.deletes,
   },
   {
     label: "Resolver namespace",
     resourceType: "pipeline.service",
-    configType: "pipeline",
+    configType: "pipeline" as const,
     serviceType: Subgraph_ServiceType.PIPELINE,
     deletesOf: (results: PlanResults) => results.pipeline.changeSet.service.deletes,
   },
   {
     label: "IdP service",
     resourceType: "idp.service",
-    configType: "idp",
+    configType: "idp" as const,
     serviceType: Subgraph_ServiceType.IDP,
     deletesOf: (results: PlanResults) => results.idp.changeSet.service.deletes,
   },

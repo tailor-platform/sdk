@@ -6,7 +6,7 @@
 
 import * as fs from "node:fs";
 import { parseSync, Visitor } from "oxc-parser";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { orderMigrationSteps, type MigrationStepNode } from "#/utils/migration-steps";
 import type {
   BindingPattern,

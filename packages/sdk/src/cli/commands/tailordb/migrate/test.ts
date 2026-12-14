@@ -6,18 +6,20 @@ import {
   locationIds,
   parseDuration,
   recoveryContextArgs,
-} from "#/cli/shared/args";
-import { logBetaWarning } from "#/cli/shared/beta";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps } from "#/cli/platform/deps";
+import { MAX_DEADLINE_DELAY_MS } from "#/cli/platform/read-within-deadline";
 import {
   assertCloneTargetRegion,
   assertTargetWorkspaceDiffers,
   createMigrationTestDependencies,
 } from "#/cli/tailordb/migrate/test-runtime";
+import { logBetaWarning } from "#/cli/ui/beta";
+import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import { assertDefined } from "#/utils/assert";
 import type {
@@ -42,7 +44,7 @@ const DEFAULT_WORKSPACE_TTL = "24h";
  */
 export async function runMigrationTest(
   options: MigrationTestOptions,
-  dependencies: MigrationTestDependencies = createMigrationTestDependencies(),
+  dependencies: MigrationTestDependencies,
 ): Promise<MigrationTestResult> {
   if (options.targetWorkspaceId && !options.yes) {
     throw CLIError({
@@ -72,6 +74,14 @@ export async function runMigrationTest(
       code: "MIGRATION_TEST_OPTIONS_INVALID",
       message: "--clone-timeout was given without --data clone.",
       suggestion: "Pass --data clone, or remove --clone-timeout.",
+      command: "tailordb migration test",
+    });
+  }
+  if (options.cloneTimeout !== undefined && options.cloneTimeout > MAX_DEADLINE_DELAY_MS) {
+    throw CLIError({
+      code: "MIGRATION_TEST_OPTIONS_INVALID",
+      message: `--clone-timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
+      suggestion: "Use a shorter --clone-timeout.",
       command: "tailordb migration test",
     });
   }
@@ -202,10 +212,10 @@ export async function runMigrationTest(
   };
 }
 
-async function migrationTest(options: MigrationTestOptions): Promise<void> {
+async function migrationTest(deps: CliDeps, options: MigrationTestOptions): Promise<void> {
   logBetaWarning("tailordb migration");
-  const result = await runMigrationTest(options);
-  if (options.json) {
+  const result = await runMigrationTest(options, createMigrationTestDependencies(deps));
+  if (logger.jsonMode) {
     logger.out(result);
     return;
   }
@@ -273,7 +283,7 @@ export const testCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    await migrationTest({
+    await migrationTest(cliDeps(args), {
       configPath: args.config,
       workspaceId: args["workspace-id"],
       profile: args.profile,
@@ -288,7 +298,6 @@ export const testCommand = defineAppCommand({
       cloneTimeout:
         args["clone-timeout"] === undefined ? undefined : parseDuration(args["clone-timeout"]),
       yes: args.yes,
-      json: logger.jsonMode,
     });
   },
 });

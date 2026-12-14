@@ -9,8 +9,6 @@ export default createResolver({
       id: context.caller?.id ?? "",
       type: context.caller?.type ?? "",
       workspaceId: context.caller?.workspaceId ?? "",
-      // platform response may omit the field
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
       role: (context.caller?.attributes.role as string | undefined) ?? "ADMIN",
     };
   },

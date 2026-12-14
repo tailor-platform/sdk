@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { defineAppCommand } from "#/cli/shared/command";
-import { readPlatformConfig } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
+import { defineAppCommand } from "#/cli/args/command";
+import { readPlatformConfig } from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import ml from "#/utils/multiline";
 import type { ProfileInfo } from "#/cli/profile/types";
@@ -43,9 +43,7 @@ export const listCommand = defineAppCommand({
         No profiles found.
         Please create a profile first using 'tailor profile create' command.
       `);
-      if (logger.jsonMode) {
-        logger.out([]);
-      }
+      logger.out([]);
       return;
     }
     logger.out(profileInfos);

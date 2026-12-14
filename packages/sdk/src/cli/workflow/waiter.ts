@@ -3,12 +3,13 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { type initOperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { spinner } from "#/cli/shared/spinner";
-import { formatWaitError, isRetryableWaitError } from "#/cli/shared/wait-error";
+import { CLIError } from "#/cli/errors/errors";
+import { type initOperatorClient } from "#/cli/platform/client";
+import { type CliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
+import { logger, styles } from "#/cli/ui/logger";
+import { spinner } from "#/cli/ui/spinner";
 import {
   classifyWorkflowExecutionStatus,
   hasReachedWorkflowWaitTarget,
@@ -155,7 +156,6 @@ export async function waitForWorkflowExecution(
   let lastActiveJobIds: string | undefined;
 
   try {
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
     while (true) {
       const elapsedMs = Date.now() - startedAt;
       const remainingMs = options.timeout === undefined ? undefined : options.timeout - elapsedMs;
@@ -288,13 +288,15 @@ export async function waitForWorkflowExecution(
 
 /**
  * Wait for an existing workflow execution by ID.
+ * @param deps - Platform access
  * @param options - Workflow execution wait options
  * @returns Workflow wait result
  */
 export async function waitForWorkflowExecutionById(
+  deps: CliDeps,
   options: WaitWorkflowExecutionOptions,
 ): Promise<WorkflowWaitResult> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -340,13 +342,6 @@ export function getWorkflowWaitFailure(
     return CLIError({
       code: "WORKFLOW_EXECUTION_CANCELED",
       message: `Workflow execution '${result.id}' was canceled.`,
-      context,
-    });
-  }
-  if (until === "success" && result.statusClass !== "success") {
-    return CLIError({
-      code: "WORKFLOW_EXECUTION_NOT_SUCCESSFUL",
-      message: `Workflow execution '${result.id}' reached ${result.status} before success.`,
       context,
     });
   }

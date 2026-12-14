@@ -12,9 +12,9 @@ import {
   type TailorDBReplication_SourceType as ProtoSourceType,
   TailorDBReplicationDestination_State as DestinationState,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
-import { type OperatorClient } from "#/cli/shared/client";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
+import { CLIError } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
+import { logger, styles } from "#/cli/ui/logger";
 import {
   bigQueryDatasetKey,
   replicationTableKey,

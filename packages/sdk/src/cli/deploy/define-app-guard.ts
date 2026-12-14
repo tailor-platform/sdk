@@ -1,4 +1,4 @@
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { appIdLockKey, findAppIdLock, TAILOR_LOCK_FILENAME } from "./app-id-lock";
 import type { WorkspaceTakeover } from "./confirm";
 import type { DeploymentSource } from "./deployment-target";

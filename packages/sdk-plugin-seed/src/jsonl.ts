@@ -50,9 +50,15 @@ export function assertSeedDataDirectory(
  * Options for {@link loadSeedData} and {@link loadLocatedSeedRows}.
  */
 export interface LoadSeedDataOptions {
-  /** Reject rows without an `id` (enforced with `--upsert`, which matches existing rows by id). */
-  requireId?: boolean;
-  /** Field names a row must supply per entity, enforced alongside `requireId`. */
+  /**
+   * Reject rows without an `id` (enforced with `--upsert`, which matches existing rows by id).
+   * A function decides per data directory, which a run mixing upsert and insert directories needs.
+   */
+  requireId?: boolean | ((dataDir: string) => boolean);
+  /**
+   * Field names a row must supply per entity. Without a `requireId` function they are enforced in
+   * every directory; with one, only in the directories it selects.
+   */
   requiredFieldsByType?: Record<string, string[]>;
   /**
    * Field that identifies a row. With several data directories, a value
@@ -124,7 +130,11 @@ export function loadLocatedSeedRows(
   const firstDefinitions = new Map<string, LocatedSeedRow["location"]>();
   for (const dataDir of dataDirs) {
     const jsonlPath = path.join(dataDir, `${typeName}.jsonl`);
-    for (const { row, line } of readSeedRows(jsonlPath, typeName, options)) {
+    for (const { row, line } of readSeedRows(
+      jsonlPath,
+      typeName,
+      optionsForDirectory(options, dataDir),
+    )) {
       const location = { file: jsonlPath, line };
       const key = row[keyField];
       if (dataDirs.length > 1 && key !== undefined && key !== null) {
@@ -146,10 +156,24 @@ export function loadLocatedSeedRows(
   return rows;
 }
 
+type DirectoryLoadOptions = Omit<LoadSeedDataOptions, "requireId"> & { requireId?: boolean };
+
+function optionsForDirectory(options: LoadSeedDataOptions, dataDir: string): DirectoryLoadOptions {
+  if (typeof options.requireId !== "function") {
+    return { ...options, requireId: options.requireId };
+  }
+  const requireId = options.requireId(dataDir);
+  return {
+    ...options,
+    requireId,
+    requiredFieldsByType: requireId ? options.requiredFieldsByType : {},
+  };
+}
+
 function readSeedRows(
   jsonlPath: string,
   typeName: string,
-  options: LoadSeedDataOptions,
+  options: DirectoryLoadOptions,
 ): { row: SeedData[string][number]; line: number }[] {
   const { requireId = false, requiredFieldsByType = {}, warnAboutStrayWhitespace = true } = options;
   let content: string;

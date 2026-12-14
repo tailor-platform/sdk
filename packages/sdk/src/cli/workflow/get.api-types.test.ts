@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, test } from "vitest";
+import { assertType, describe, test } from "vitest";
 import { createWorkflow, createWorkflowJob } from "#/configure/services/workflow/index";
 import { type GetWorkflowTypedOptions } from "./get";
 
@@ -15,13 +14,11 @@ const myWorkflow = createWorkflow({
 
 describe("getWorkflow API types", () => {
   test("accepts typed options with workflow definition", () => {
-    const acceptsOptions = (_options: GetWorkflowTypedOptions<typeof myWorkflow>): void => {};
-
-    acceptsOptions({
+    assertType<GetWorkflowTypedOptions<typeof myWorkflow>>({
       workflow: myWorkflow,
     });
 
-    acceptsOptions({
+    assertType<GetWorkflowTypedOptions<typeof myWorkflow>>({
       workflow: myWorkflow,
       workspaceId: "ws-1",
       profile: "dev",
@@ -29,21 +26,17 @@ describe("getWorkflow API types", () => {
   });
 
   test("works with default generic when GetWorkflowTypedOptions generic is omitted", () => {
-    const acceptsDefaultOptions = (_options: GetWorkflowTypedOptions): void => {};
-
-    acceptsDefaultOptions({
+    assertType<GetWorkflowTypedOptions>({
       workflow: myWorkflow,
     });
 
-    acceptsDefaultOptions({
+    assertType<GetWorkflowTypedOptions>({
       workflow: { name: "any-workflow" },
     });
   });
 
   test("rejects legacy options shape in typed overload", () => {
-    const acceptsTypedOptions = (_options: GetWorkflowTypedOptions): void => {};
-
-    acceptsTypedOptions({
+    assertType<GetWorkflowTypedOptions>({
       // @ts-expect-error - typed overload requires workflow, not name
       name: "legacy-workflow",
     });

@@ -10,6 +10,23 @@ import { arg } from "@politty/zod";
 import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import * as path from "pathe";
 import { z } from "zod";
+import {
+  configArg,
+  durationArg,
+  formatConfigArg,
+  parseDuration,
+  recoveryContextArgs,
+  workspaceArgs,
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import {
+  awaitFunctionAsyncRun,
+  startFunctionAsyncRun,
+  type FunctionAsyncRunOutcome,
+  type StartedFunctionAsyncRun,
+} from "#/cli/commands/function/function-async-run";
+import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
 import { resolveFunctionRunTarget, resolveArgOptions } from "#/cli/function/run";
 import {
   argumentToSend,
@@ -21,29 +38,13 @@ import {
   printExecutionDetails,
   warnStartedJobsSkipped,
 } from "#/cli/function/run-function";
-import {
-  configArg,
-  durationArg,
-  formatConfigArg,
-  parseDuration,
-  recoveryContextArgs,
-  workspaceArgs,
-} from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError, formatCommandHint, isCLIError } from "#/cli/shared/errors";
-import { exitAfterOutput } from "#/cli/shared/exit-after-output";
-import {
-  awaitFunctionAsyncRun,
-  startFunctionAsyncRun,
-  type FunctionAsyncRunOutcome,
-  type StartedFunctionAsyncRun,
-} from "#/cli/shared/function-async-run";
-import { logger, styles } from "#/cli/shared/logger";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { assertPollInterval, assertWaitTimeout, pruneHint } from "#/cli/shared/workflow-run";
-import { createRunId, createRunIdSuffix } from "#/cli/shared/workflow-run-labels";
-import { sweepBeforeRun } from "#/cli/shared/workflow-run-sweep";
-import type { ScriptExecutionResult } from "#/cli/shared/script-executor";
+import { cliDeps } from "#/cli/platform/deps";
+import { exitAfterOutput } from "#/cli/process/exit-after-output";
+import { logger, styles } from "#/cli/ui/logger";
+import { assertPollInterval, assertWaitTimeout, pruneHint } from "#/cli/workflow/workflow-run";
+import { createRunId, createRunIdSuffix } from "#/cli/workflow/workflow-run-labels";
+import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
+import type { ScriptExecutionResult } from "#/cli/function/script-executor";
 import type { Jsonifiable } from "type-fest";
 
 export const runFunctionCommand = defineAppCommand({
@@ -167,7 +168,7 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
       command: "function run",
     });
 
-    const target = await resolveFunctionRunTarget({
+    const target = await resolveFunctionRunTarget(cliDeps(args), {
       file: args.file,
       name: args.name,
       config: args.config,

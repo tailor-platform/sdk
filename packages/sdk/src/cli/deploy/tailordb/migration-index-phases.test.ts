@@ -16,7 +16,8 @@ import {
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB } from "./index";
-import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
+import type { OperatorClient } from "#/cli/platform/client";
+import type { IndexDiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 
 vi.mock("./migration", async (importOriginal) => ({
@@ -66,8 +67,8 @@ describe("migration flow: breaking index changes across Pre/Post phases", () => 
     });
   }
 
-  function mkIndexMigration(number: number, change: Record<string, unknown>): PendingMigration {
-    return mkPendingMigration([change as unknown as DiffChange], {
+  function mkIndexMigration(number: number, change: IndexDiffChange): PendingMigration {
+    return mkPendingMigration([change], {
       number,
       hasScript: false,
       diff: {
@@ -78,10 +79,8 @@ describe("migration flow: breaking index changes across Pre/Post phases", () => 
     });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function sentIndexes(call: readonly unknown[]): Record<string, any> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return ((call[0] as any)?.tailordbType?.schema?.indexes ?? {}) as Record<string, any>;
+  function sentIndexes(call: Parameters<OperatorClient["updateTailorDBType"]>) {
+    return call[0].tailordbType?.schema?.indexes ?? {};
   }
 
   let checkpoint: RemoteCheckpoint;

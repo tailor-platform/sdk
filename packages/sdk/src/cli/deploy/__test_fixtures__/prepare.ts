@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-// eslint-disable-next-line no-restricted-imports -- test fixture script, node:path is fine here
-import * as path from "node:path";
+import * as path from "pathe";
 import { generate } from "#/cli/commands/generate/service";
 import { deploy } from "#/cli/deploy/deploy";
 import type { BundledScripts } from "#/cli/deploy/function-registry";
@@ -24,5 +23,5 @@ export async function prepareFixtures(outputDir: string): Promise<BundledScripts
 
   // Build resolver/executor/workflow bundles (in-memory)
   const result = await deploy({ configPath, buildOnly: true });
-  return result!.bundledScripts;
+  return result.bundledScripts;
 }

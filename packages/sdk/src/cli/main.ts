@@ -1,11 +1,19 @@
 #!/usr/bin/env node
 
-import { defineCommand, runMain, type AnyCommand } from "@politty/zod";
+import { runMain, type AnyCommand } from "@politty/zod";
 import { withCompletionCommand } from "@politty/zod/completion";
 import { withSkillCommand } from "@politty/zod/skill";
 import { dirname, resolve } from "pathe";
 import { resolvePackageJSON } from "pkg-types";
 import { z } from "zod";
+import { readStringEnv } from "#/cli/args/env-vars";
+import {
+  commonArgs,
+  globalArgsApplied,
+  loadEnvFilesFromArgv,
+  resolveEarlyFailure,
+} from "./args/args";
+import { defineAppCommand } from "./args/command";
 import { apiCommand } from "./commands/api";
 import { authCommand } from "./commands/auth";
 import { authconnectionCommand } from "./commands/authconnection";
@@ -15,6 +23,7 @@ import { deployCommand } from "./commands/deploy";
 import { executorCommand } from "./commands/executor";
 import { functionCommand } from "./commands/function";
 import { generateCommand } from "./commands/generate";
+import { idpclientCommand } from "./commands/idpclient";
 import { initCommand } from "./commands/init";
 import { loginCommand } from "./commands/login";
 import { logoutCommand } from "./commands/logout";
@@ -25,9 +34,12 @@ import { openCommand } from "./commands/open";
 import { organizationCommand } from "./commands/organization";
 import { pluginCommand } from "./commands/plugin";
 import { profileCommand } from "./commands/profile";
+import { queryCommand } from "./commands/query";
 import { removeCommand } from "./commands/remove";
+import { sandboxCommand } from "./commands/sandbox";
 import { secretCommand } from "./commands/secret";
 import { showCommand } from "./commands/show";
+import { findSkillsRoot, withAgentsCommand } from "./commands/skills/agents-md";
 import { staticwebsiteCommand } from "./commands/staticwebsite";
 import { tailordbCommand } from "./commands/tailordb";
 import { upgradeCommand } from "./commands/upgrade";
@@ -35,22 +47,15 @@ import { userCommand } from "./commands/user";
 import { workflowCommand } from "./commands/workflow";
 import { workspaceCommand } from "./commands/workspace";
 import { initCrashReporting } from "./crashreport";
+import { serializeError } from "./errors/error-json";
+import { errorSuggestion, isCLIError, locatedMessage } from "./errors/errors";
 import { printNotificationBanner, startNotificationLookup } from "./notification-banner/index";
-import { queryCommand } from "./query";
-import { findSkillsRoot, withAgentsCommand } from "./shared/agents-md";
-import {
-  commonArgs,
-  globalArgsApplied,
-  loadEnvFilesFromArgv,
-  resolveEarlyFailure,
-} from "./shared/args";
-import { serializeError } from "./shared/error-json";
-import { errorSuggestion, isCLIError, locatedMessage } from "./shared/errors";
-import { annotateTerminalError } from "./shared/github-actions";
-import { JSON_OUTPUT_ENV_VAR, logger, setJsonDefaultAgent, styles } from "./shared/logger";
-import { readPackageJson } from "./shared/package-json";
-import { dispatchPluginWithInstallHint } from "./shared/plugin";
-import { registerTsHook } from "./shared/register-ts-hook";
+import { defaultCliDeps } from "./platform/deps";
+import { dispatchPluginWithInstallHint } from "./plugin/plugin";
+import { readPackageJson } from "./process/package-json";
+import { registerTsHook } from "./process/register-ts-hook";
+import { annotateTerminalError } from "./ui/github-actions";
+import { logger, setJsonDefaultAgent, styles } from "./ui/logger";
 
 await registerTsHook(new URL("./ts-hook.mjs", import.meta.url));
 
@@ -66,8 +71,8 @@ const cliReferencePath = resolve(dirname(packageJsonPath), "docs", "cli-referenc
 
 const agentHelp = `AI coding agent detected:
 
-- Unless \`--json=false\` or \`${JSON_OUTPUT_ENV_VAR}=false\` is set, commands that return structured results print JSON to stdout. Parse it instead of the table output, which is formatted for humans and may change.
-- CLI plugin commands keep the table unless you pass \`--json\` or set \`${JSON_OUTPUT_ENV_VAR}=true\`.
+- Unless \`--json=false\` or \`TAILOR_JSON_OUTPUT=false\` is set, commands that return structured results print JSON to stdout. Parse it instead of the table output, which is formatted for humans and may change.
+- CLI plugin commands keep the table unless you pass \`--json\` or set \`TAILOR_JSON_OUTPUT=true\`.
 - Pass \`--help-json\` to a command for machine-readable help.
 - Full command reference: \`${cliReferencePath}\``;
 
@@ -79,7 +84,7 @@ function defaultSkillsRunToAdd(command: AnyCommand): AnyCommand {
 const skillsRoot = findSkillsRoot(process.cwd());
 
 const commandWithSkills = withSkillCommand(
-  defineCommand({
+  defineAppCommand({
     name: cliName,
     description:
       packageJson.description || "Tailor CLI for managing Tailor Platform SDK applications",
@@ -96,6 +101,7 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
       executor: executorCommand,
       function: functionCommand,
       generate: generateCommand,
+      idpclient: idpclientCommand,
       init: initCommand,
       login: loginCommand,
       logout: logoutCommand,
@@ -108,6 +114,7 @@ The \`setup\` commands are provided by the @tailor-platform/sdk-plugin-setup CLI
       profile: profileCommand,
       query: queryCommand,
       remove: removeCommand,
+      sandbox: sandboxCommand,
       secret: secretCommand,
       show: showCommand,
       staticwebsite: staticwebsiteCommand,
@@ -152,6 +159,7 @@ export const mainCommand = withCompletionCommand({
 void runMain(mainCommand, {
   ...(packageJson.version !== undefined && { version: packageJson.version }),
   globalArgs: z.strictObject(commonArgs),
+  deps: defaultCliDeps,
   displayErrors: false,
   agentHelp,
   setup: ({ agent }) => {
@@ -160,7 +168,7 @@ void runMain(mainCommand, {
     // Best-effort unread-notification lookup for the post-command banner, started after the
     // env files so it sees their values. It runs alongside the command; cleanup prints it,
     // waiting at most 150 ms for an answer.
-    startNotificationLookup(process.argv.slice(2));
+    startNotificationLookup(process.argv.slice(2), defaultCliDeps);
   },
   // CLI plugin dispatch: an unknown subcommand at any level execs the external
   // `tailor-<path...>-<name>` binary, forwarding args and injecting context.
@@ -172,7 +180,7 @@ void runMain(mainCommand, {
       // pushed past a trailing `--` into positional territory.
       args: [...precedingArgs, ...args],
       cliName,
-      profile: process.env.TAILOR_PLATFORM_PROFILE,
+      profile: readStringEnv("TAILOR_PLATFORM_PROFILE"),
     }),
   cleanup: async ({ error }) => {
     if (error) {

@@ -5,7 +5,7 @@ import {
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { TailorDBGQLPermission_Permit } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, expect, test, vi } from "vitest";
-import { logger, plainRedacted } from "#/cli/shared/logger";
+import { logger, plainRedacted } from "#/cli/ui/logger";
 import { MANAGED_RESOURCES } from "./managed-resources";
 import { emptyPlanResults, PLANNED_ITEM } from "./test-helpers/plan-results";
 import { REQUEST_CHECKS, validatePlans } from "./validate-plan";

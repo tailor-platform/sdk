@@ -6,16 +6,16 @@
  */
 
 import { describe, test, expect, vi } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
 import { SCHEMA_SNAPSHOT_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import { captureMigrationFileState } from "#/cli/tailordb/migrate/file-state";
 import { normalizeSchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { validateAndDetectMigrations } from "./migration-validation";
 import { mkPendingMigration } from "./test-helpers/migration-apply";
 import { planTailorDB } from "./index";
+import type { LoadedConfig } from "#/cli/config/config-loader";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBService } from "#/cli/services/tailordb/service";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 

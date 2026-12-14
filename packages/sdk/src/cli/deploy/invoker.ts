@@ -1,6 +1,6 @@
-import { fetchAll, isNotFoundError, type OperatorClient } from "#/cli/shared/client";
-import { internalError, locatedCLIError } from "#/cli/shared/errors";
-import { authNamespacesDefining } from "#/cli/shared/machine-user";
+import { internalError, locatedCLIError } from "#/cli/errors/errors";
+import { fetchAll, isNotFoundError, type OperatorClient } from "#/cli/platform/client";
+import { authNamespacesDefining } from "#/cli/platform/machine-user";
 import { configAuthNamespaces } from "./deploy-application";
 import type { AuthInvoker } from "#/types/auth.generated";
 import type { PlanContext } from "./types";

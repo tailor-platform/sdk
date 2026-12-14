@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { type MigrationDiff } from "./diff-calculator";
 import { formatNamespaceMigrationHint } from "./hints";
 import { formatMigrationNumber } from "./migration-number";

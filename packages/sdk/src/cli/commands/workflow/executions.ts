@@ -1,15 +1,16 @@
 import { arg } from "@politty/zod";
 import { ListWorkflowExecutionsRequestSchema } from "@tailor-platform/tailor-proto/workflow_pb";
 import { z } from "zod";
-import { pagedLogArgs, parseDuration, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
+import { pagedLogArgs, parseDuration, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { cliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { logger } from "#/cli/ui/logger";
 import { waitArgs } from "#/cli/workflow/args";
 import {
   type WorkflowExecutionDetailInfo,
-  listWorkflowExecutions,
-  getWorkflowExecution,
+  listWorkflowExecutionsWith,
+  getWorkflowExecutionWith,
   printExecutionWithLogs,
 } from "#/cli/workflow/executions";
 import {
@@ -46,7 +47,8 @@ export const executionsCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode || args.json;
+    const jsonOutput = logger.jsonMode;
+    const deps = cliDeps(args);
     if (args.executionId) {
       const interval = parseDuration(args.interval);
 
@@ -55,7 +57,7 @@ export const executionsCommand = defineAppCommand({
       }
 
       if (args.wait) {
-        const result = await waitForWorkflowExecutionById({
+        const result = await waitForWorkflowExecutionById(deps, {
           executionId: args.executionId,
           workspaceId: args["workspace-id"],
           profile: args.profile,
@@ -67,7 +69,7 @@ export const executionsCommand = defineAppCommand({
         });
 
         if (args.logs && !jsonOutput) {
-          const { execution } = await getWorkflowExecution({
+          const { execution } = await getWorkflowExecutionWith(deps, {
             executionId: args.executionId,
             workspaceId: args["workspace-id"],
             profile: args.profile,
@@ -75,7 +77,7 @@ export const executionsCommand = defineAppCommand({
           });
           printExecutionWithLogs(execution);
         } else if (args.logs) {
-          const { execution } = await getWorkflowExecution({
+          const { execution } = await getWorkflowExecutionWith(deps, {
             executionId: args.executionId,
             workspaceId: args["workspace-id"],
             profile: args.profile,
@@ -97,7 +99,7 @@ export const executionsCommand = defineAppCommand({
         return;
       }
 
-      const { execution } = await getWorkflowExecution({
+      const { execution } = await getWorkflowExecutionWith(deps, {
         executionId: args.executionId,
         workspaceId: args["workspace-id"],
         profile: args.profile,
@@ -112,7 +114,7 @@ export const executionsCommand = defineAppCommand({
       }
     } else {
       const listed = await fetchWithinLimit(args.limit, (limit) =>
-        listWorkflowExecutions({
+        listWorkflowExecutionsWith(deps, {
           workspaceId: args["workspace-id"],
           profile: args.profile,
           workflow:

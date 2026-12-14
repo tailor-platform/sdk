@@ -9,6 +9,11 @@ import * as fs from "node:fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
+import { workspaceArgs, configArg, formatConfigArg, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { configOf, declaredNamespaces, ownedNamespaces } from "#/cli/config/config-file";
+import { loadConfigFile, type LoadedConfigFile } from "#/cli/config/config-loader";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
 import {
   SCRIPT_DB_TYPES_FILE_NAME,
   SCRIPT_SNAPSHOT_FILE_NAME,
@@ -18,19 +23,18 @@ import {
   isGeneratedScriptDbTypes,
   loadScriptSchemaSnapshot,
 } from "#/cli/function/script-scaffold";
-import { workspaceArgs, configArg, formatConfigArg, recoveryContextArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { configOf, declaredNamespaces, ownedNamespaces } from "#/cli/shared/config-file";
-import { loadConfigFile, type LoadedConfigFile } from "#/cli/shared/config-loader";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { loadTailorDBNamespaces, loadWorkspaceNamespaces } from "#/cli/shared/tailordb-namespaces";
+import { cliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
 import {
   createSnapshotFromLocalTypes,
   type NormalizedSchemaSnapshot,
 } from "#/cli/tailordb/migrate/snapshot";
+import {
+  loadTailorDBNamespaces,
+  loadWorkspaceNamespaces,
+} from "#/cli/tailordb/tailordb-namespaces";
+import { logger, styles } from "#/cli/ui/logger";
 import { KyselyGeneratorID, resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { assertDefined } from "#/utils/assert";
@@ -170,7 +174,7 @@ Pass \`--remote\` to generate the script-scoped files from the deployed schema i
     } else {
       let snapshot: NormalizedSchemaSnapshot;
       if (args.remote) {
-        const { client, workspaceId } = await loadOperatorWorkspaceContext({
+        const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
           profile: args.profile,
           workspaceId: args["workspace-id"],
         });

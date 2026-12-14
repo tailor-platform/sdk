@@ -15,6 +15,7 @@ const SUBQUERY = unsupported("a subquery");
 const NULLS = unsupported("`NULLS FIRST` or `NULLS LAST`");
 const CASE = unsupported("`CASE`");
 const USING = unsupported("`USING`");
+const UPDATE_FROM = unsupported("`FROM` in an `UPDATE`");
 const VECTOR = unsupported(
   "`vector_similarity` other than `ORDER BY vector_similarity(column, value)`",
 );
@@ -182,6 +183,7 @@ describe("accepts queries that TailorDB runs", () => {
       'fn("vector_similarity", ["body", "text"])',
       '(eb) => eb(eb.val(x), "is", null)',
       "resource.using(handle)",
+      'db.updateTable("User").set({ ids: Array.from(set) })',
       'db.insertInto("User").values(v).onConflict((oc) => oc.columns(["email"]).doNothing())',
       'db.insertInto("User").values(v).onConflict((oc) => oc.column("email").doUpdateSet(v))',
       'db.insertInto("User").columns(["a", "b"]).values(v)',
@@ -253,6 +255,10 @@ describe("reports builder forms outside the TailorDB grammar", () => {
       },
       { code: `${SELECT}.where((eb) => eb.parens(eb.val(x), "is", null))`, errors: [UNTYPED_LEFT] },
       { code: 'db.deleteFrom("User").using("Other").where("a", "=", 1)', errors: [USING] },
+      {
+        code: 'db.updateTable("Payment").from("Booking").set((eb) => ({ memberId: eb.ref("Booking.memberId") })).whereRef("Booking.id", "=", "Payment.bookingId")',
+        errors: [UPDATE_FROM],
+      },
       {
         code: `${SELECT}.select((eb) => eb.case().when("a", "=", 1).then(1).else(0).end().as("c"))`,
         errors: [CASE],

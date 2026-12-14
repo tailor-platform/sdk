@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir, tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, describe, expect, test } from "vitest";
-import { runWithTsHook } from "#/cli/shared/test-helpers/ts-hook-child";
+import { runWithTsHook } from "#/cli/test-helpers/ts-hook-child";
 import { definePlugins } from "#/configure/config/index";
 import { kyselyTypePlugin } from "#/plugin/builtin/kysely-type/index";
 import {

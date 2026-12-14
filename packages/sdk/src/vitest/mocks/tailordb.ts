@@ -1,7 +1,7 @@
 import { isEqual } from "es-toolkit/predicate";
 import { vi } from "vitest";
 import { assertTailordbAccepts, type TailordbSqlCheckOptions } from "../tailordb-sql";
-import { tailordbRoot, withDispose } from "./shared";
+import { type MockTailordbClient, tailordbRoot, withDispose } from "./shared";
 
 type QueryResolver = (query: string, params: unknown[]) => unknown[] | undefined;
 
@@ -193,11 +193,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
    * @param config - Client configuration
    * @param config.namespace - TailorDB namespace to connect to
    */
-  const defaultClient = function (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    this: any,
-    config?: { namespace?: string },
-  ) {
+  const defaultClient = function (this: MockTailordbClient, config?: { namespace?: string }) {
     const record: CreatedClient = { namespace: config?.namespace, ended: false };
     createdClients.push(record);
     this.connect = connect;
@@ -300,9 +296,7 @@ export function mockTailordb(options: MockTailordbOptions = {}) {
     get executedQueries(): ExecutedQuery[] {
       return queryObject.mock.calls.map(([query, params]) => ({
         query: query,
-        // vitest records an omitted argument as undefined
-        // oxlint-disable-next-line typescript/no-unnecessary-condition
-        params: (params as unknown[]) ?? [],
+        params: params ?? [],
       }));
     },
 

@@ -3,15 +3,15 @@ import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/te
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { logger } from "#/cli/shared/logger";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import {
   buildStartContext,
   normalizeFilePath,
   type StartContext,
   type StartModuleBindings,
   type StartTarget,
-} from "#/cli/shared/start-context";
+} from "#/cli/services/workflow/start-context";
+import { logger } from "#/cli/ui/logger";
 import { createHookFailures } from "../hook-failures";
 import { findAllJobs } from "./job-detector";
 import { transformWorkflowSource } from "./source-transformer";
@@ -179,13 +179,27 @@ export const myJob = createWorkflowJob({ name: "my-job-name", body: () => {} });
     });
 
     describe("verify no false positives occur", () => {
-      test("function calls other than createWorkflowJob are not detected", () => {
+      test("function calls other than the SDK's createWorkflowJob are not detected", () => {
         const source = `
 import { createWorkflowJob } from "@tailor-platform/sdk";
+import * as sdk from "@tailor-platform/sdk";
+import * as local from "./local";
 
 const notAJob = someOtherFunction({
   name: "not-a-job",
   body: async () => { return "test"; }
+});
+
+const notAJobViaNamespace = sdk.createResolver({
+  name: "namespaced-not-a-job",
+  operation: "query",
+  output: sdk.t.string(),
+  body: () => ""
+});
+
+const notAJobFromLocal = local.createWorkflowJob({
+  name: "local-not-a-job",
+  body: async () => {}
 });
 
 const realJob = createWorkflowJob({
@@ -1249,6 +1263,9 @@ const jobResult = await fetchData.start({ id: 2 });
 
 // Unknown - should NOT be transformed
 const unknown = await randomThing.start({ id: 3 });
+
+// Known job, other method - should NOT be transformed
+const bodyResult = await fetchData.body({ id: 4 }, context);
 `;
       const workflowNameMap = new Map([["orderWorkflow", "order-processing"]]);
       const jobNameMap = new Map([["fetchData", "fetch-data"]]);
@@ -1268,6 +1285,8 @@ const unknown = await randomThing.start({ id: 3 });
       expect(result).toContain('tailor.workflow.execJobFunction("fetch-data"');
       // Unknown NOT transformed
       expect(result).toContain("randomThing.start({ id: 3 })");
+      // Other method NOT transformed
+      expect(result).toContain("fetchData.body({ id: 4 }, context)");
     });
 
     test("transforms workflow.start() regardless of argument count", () => {
@@ -1637,18 +1656,19 @@ export async function run() {
       expect(getErrorDiagnostics(thrown).location).toEqual({ file: callerFile });
     });
 
-    test("transforms .start() on a detectable export reached through a namespace import", () => {
+    test("transforms only .start() on a detectable export reached through a namespace import", () => {
       const source = `
 import * as sync from "../workflow/sync";
 
 export async function run() {
+  await sync.syncStep.body({ id: 2 }, context);
   return await sync.syncStep.start({ id: 1 });
 }
 `;
 
-      expect(transformStartCallsWithContext(source, context, callerFile).toString()).toContain(
-        'tailor.workflow.execJobFunction("sync-step", { id: 1 })',
-      );
+      const result = transformStartCallsWithContext(source, context, callerFile).toString();
+      expect(result).toContain('tailor.workflow.execJobFunction("sync-step", { id: 1 })');
+      expect(result).toContain("sync.syncStep.body({ id: 2 }, context)");
     });
 
     test("throws when .start() is called through a namespace import on an export the build cannot detect", () => {

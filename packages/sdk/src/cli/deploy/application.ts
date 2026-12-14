@@ -13,15 +13,11 @@ import {
   type HttpAdapter,
   HttpAdapterSchema,
 } from "@tailor-platform/tailor-proto/http_adapter_resource_pb";
-import {
-  fetchAllTolerant,
-  getOrNull,
-  listAuthIDPConfigsTolerant,
-  resolveStaticWebsiteUrls,
-  type OperatorClient,
-} from "#/cli/shared/client";
-import { CLIError, internalError } from "#/cli/shared/errors";
-import { symbols } from "#/cli/shared/logger";
+import { listAuthIDPConfigsTolerant } from "#/cli/deploy/auth-readers";
+import { CLIError, internalError } from "#/cli/errors/errors";
+import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { resolveStaticWebsiteUrls } from "#/cli/services/static-website-urls";
+import { symbols } from "#/cli/ui/logger";
 import { HTTP_METHODS } from "#/parser/service/http-adapter/index";
 import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
@@ -45,7 +41,7 @@ import {
 import { createOwnershipTracker } from "./owned-resource";
 import { expectedLocalStaticWebsiteNames } from "./staticwebsite";
 import type { ApplyPhase, PlanContext } from "#/cli/deploy/types";
-import type { ConfigServices } from "#/cli/services/application";
+import type { ApplicationSubgraph, ConfigServices } from "#/cli/services/application";
 import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 
 /**
@@ -608,34 +604,23 @@ function buildHttpAdapters(
   });
 }
 
+const SUBGRAPH_SERVICE_TYPES = {
+  tailordb: Subgraph_ServiceType.TAILORDB,
+  pipeline: Subgraph_ServiceType.PIPELINE,
+  idp: Subgraph_ServiceType.IDP,
+  auth: Subgraph_ServiceType.AUTH,
+} as const satisfies Record<ApplicationSubgraph["Type"], Subgraph_ServiceType>;
+
 /**
  * Convert a config subgraph to the subgraph the Platform records for an application.
  * @param subgraph - Subgraph from the application's config
  * @returns The subgraph's service type and namespace
  */
 export function protoSubgraph(
-  subgraph: Readonly<{ Type: string; Name: string }>,
+  subgraph: ApplicationSubgraph,
 ): Pick<Subgraph, "serviceType" | "serviceNamespace"> {
-  // TODO(remiposo): Make it type-safe
-  let serviceType: Subgraph_ServiceType;
-  switch (subgraph.Type) {
-    case "tailordb":
-      serviceType = Subgraph_ServiceType.TAILORDB;
-      break;
-    case "pipeline":
-      serviceType = Subgraph_ServiceType.PIPELINE;
-      break;
-    case "idp":
-      serviceType = Subgraph_ServiceType.IDP;
-      break;
-    case "auth":
-      serviceType = Subgraph_ServiceType.AUTH;
-      break;
-    default:
-      throw internalError(`Unknown subgraph type: ${subgraph.Type}`);
-  }
   return {
-    serviceType,
+    serviceType: SUBGRAPH_SERVICE_TYPES[subgraph.Type],
     serviceNamespace: subgraph.Name,
   };
 }

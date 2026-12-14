@@ -2,13 +2,13 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import {
   brandedDefault,
   WORKSPACE_DB_SOURCE,
   writeWorkspaceTables,
-} from "#/cli/shared/test-helpers/workspace-config";
+} from "#/cli/test-helpers/workspace-config";
+import { logger } from "#/cli/ui/logger";
 import {
   assertHttpAdaptersHaveOneApplication,
   buildDeploymentTargets,

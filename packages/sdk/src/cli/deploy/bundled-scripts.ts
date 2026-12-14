@@ -1,8 +1,8 @@
 import { assertNoDuplicateResourceNames } from "./duplicate-resource-names";
 import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
+import type { BundledScripts } from "#/cli/services/function-registry-types";
 import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 import type { BuiltDeploymentTarget } from "./deployment-target";
-import type { BundledScripts } from "./function-registry-types";
 
 const BUNDLE_RESOURCE_TYPES = {
   resolvers: "pipeline.resolver",

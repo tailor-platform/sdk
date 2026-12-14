@@ -2,18 +2,18 @@ import * as fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
+import { bundleSettingsOf } from "#/cli/bundler/build-options";
+import { createTsconfigLookupCache } from "#/cli/bundler/tsconfig-paths-plugin";
+import { CLIError } from "#/cli/errors/errors";
+import { assertUniqueDefinitionNames } from "#/cli/errors/validation-errors";
+import { functionEnv } from "#/cli/function/function-env";
 import { startContextAuth } from "#/cli/services/application";
 import { literalFilePattern } from "#/cli/services/file-loader";
 import { bundleWorkflowJobs } from "#/cli/services/workflow/bundler";
 import { findAllJobs } from "#/cli/services/workflow/job-detector";
 import { createWorkflowService, type CollectedJob } from "#/cli/services/workflow/service";
-import { bundleSettingsOf } from "#/cli/shared/build-options";
-import { CLIError } from "#/cli/shared/errors";
-import { functionEnv } from "#/cli/shared/function-env";
-import { buildStartContext } from "#/cli/shared/start-context";
-import { createTsconfigLookupCache } from "#/cli/shared/tsconfig-paths-plugin";
-import { assertUniqueDefinitionNames } from "#/cli/shared/validation-errors";
-import { workflowRunJobFunctionName } from "#/cli/shared/workflow-run-labels";
+import { buildStartContext } from "#/cli/services/workflow/start-context";
+import { workflowRunJobFunctionName } from "#/cli/workflow/workflow-run-labels";
 import type { FunctionRunTarget } from "#/cli/function/run-function";
 
 interface BundleWorkflowRunJobsParams {

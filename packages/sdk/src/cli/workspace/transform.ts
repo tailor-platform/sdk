@@ -1,9 +1,9 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import pLimit from "p-limit";
-import { CLIError } from "#/cli/shared/errors";
-import { formatTimestamp } from "#/cli/shared/format";
-import { logger, type FieldTransformer } from "#/cli/shared/logger";
-import type { OperatorClient } from "#/cli/shared/client";
+import { CLIError } from "#/cli/errors/errors";
+import { formatTimestamp } from "#/cli/ui/format";
+import { logger, type FieldTransformer } from "#/cli/ui/logger";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Workspace } from "@tailor-platform/tailor-proto/workspace_resource_pb";
 
 export interface WorkspaceInfo {

@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
-import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
 import { bundleForRun } from "#/cli/function/bundle";
 import { detectFunctionType } from "#/cli/function/detect";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
+import { importBundleMain, linkSdk } from "#/cli/test-helpers/consumer-project";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { bundleResolvers } from "./bundler";
 
 describe("resolver Decimal representation bundles", () => {
@@ -29,9 +29,7 @@ describe("resolver Decimal representation bundles", () => {
   // converters out of `.parse()` and only the helper it calls brings them back.
   async function runBody(parseCall: string): Promise<unknown> {
     using tmp = tempCwd("sdk-decimal-representation-");
-    const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-    fs.mkdirSync(scopeDir, { recursive: true });
-    fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
+    linkSdk(tmp.dir);
     fs.writeFileSync(
       path.join(tmp.dir, "resolver.mjs"),
       `
@@ -61,9 +59,7 @@ describe("resolver Decimal representation bundles", () => {
         baseDir: tmp.dir,
       })
     ).get("mixed")!;
-    const bundlePath = path.join(tmp.dir, "bundle.mjs");
-    fs.writeFileSync(bundlePath, code);
-    const { main } = await import(pathToFileURL(bundlePath).href);
+    const main = await importBundleMain({ dir: tmp.dir, code });
     return main({
       input: { raw: JSON.stringify({ price: "1.5", due: "2026-01-02" }) },
       caller: null,
@@ -91,9 +87,7 @@ describe("resolver Decimal representation bundles", () => {
 
   test("a decimal field that omits as is parsed to Decimal when the config sets defaultDecimalRepresentation", async () => {
     using tmp = tempCwd("sdk-decimal-default-");
-    const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-    fs.mkdirSync(scopeDir, { recursive: true });
-    fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
+    linkSdk(tmp.dir);
     fs.writeFileSync(
       path.join(tmp.dir, "resolver.mjs"),
       `
@@ -121,9 +115,7 @@ describe("resolver Decimal representation bundles", () => {
         decimalDefault: "decimal",
       })
     ).get("defaulted")!;
-    const bundlePath = path.join(tmp.dir, "bundle.mjs");
-    fs.writeFileSync(bundlePath, code);
-    const { main } = await import(pathToFileURL(bundlePath).href);
+    const main = await importBundleMain({ dir: tmp.dir, code });
 
     await expect(
       main({
@@ -138,9 +130,7 @@ describe("resolver Decimal representation bundles", () => {
     "converts decimal fields that omit as through %s when the config sets defaultDecimalRepresentation",
     async (mode) => {
       using tmp = tempCwd("sdk-decimal-default-round-trip-");
-      const scopeDir = path.join(tmp.dir, "node_modules/@tailor-platform");
-      fs.mkdirSync(scopeDir, { recursive: true });
-      fs.symlinkSync(path.resolve(__dirname, "../../../.."), path.join(scopeDir, "sdk"), "dir");
+      linkSdk(tmp.dir);
       const sourceFile = path.join(tmp.dir, "resolver.mjs");
       fs.writeFileSync(
         sourceFile,
@@ -199,9 +189,7 @@ describe("resolver Decimal representation bundles", () => {
                 decimalDefault: "decimal",
               })
             ).bundledCode;
-      const bundlePath = path.join(tmp.dir, "bundle.mjs");
-      fs.writeFileSync(bundlePath, code);
-      const { main } = await import(pathToFileURL(bundlePath).href);
+      const main = await importBundleMain({ dir: tmp.dir, code });
       const input = { rows: [{ price: "1.5", tiers: ["2.25", "3"], label: "2.50" }] };
 
       await expect(

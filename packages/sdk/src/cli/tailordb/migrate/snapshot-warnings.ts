@@ -59,10 +59,12 @@ export function collectNestedMemberRemovalWarnings(
 /**
  * Reconstruct data-loss warnings from removal changes for diff.json files
  * written before the warning tier existed
- * @param {MigrationDiff} diff - Parsed legacy migration diff
+ * @param {Pick<MigrationDiff, "changes">} diff - Parsed legacy migration diff
  * @returns {WarningChangeInfo[]} Warnings equivalent to what diff generation would have recorded
  */
-export function deriveWarningsFromChanges(diff: MigrationDiff): WarningChangeInfo[] {
+export function deriveWarningsFromChanges(
+  diff: Pick<MigrationDiff, "changes">,
+): WarningChangeInfo[] {
   const warnings: WarningChangeInfo[] = [];
   for (const change of diff.changes) {
     if (change.kind === "field_removed") {

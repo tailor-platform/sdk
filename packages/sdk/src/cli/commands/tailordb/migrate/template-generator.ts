@@ -10,7 +10,7 @@
  */
 
 import * as fs from "node:fs/promises";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import {
   addsForeignKey,
   becomesRequired,

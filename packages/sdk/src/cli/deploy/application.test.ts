@@ -1,12 +1,12 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Subgraph_ServiceType } from "@tailor-platform/tailor-proto/application_resource_pb";
 import { describe, expect, test, vi } from "vitest";
-import { logger, symbols } from "#/cli/shared/logger";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
   withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+} from "#/cli/test-helpers/operator-client";
+import { logger, symbols } from "#/cli/ui/logger";
 import {
   applicationLabelLimitError,
   applyApplication,
@@ -14,14 +14,14 @@ import {
   planApplication,
   recomposeApplication,
 } from "./application";
-import { deployApplicationOf } from "./deploy-application";
+import { deployApplicationOf, type DeployApplication } from "./deploy-application";
 import { applicationOwner, resourceTrn, withMetadataWriteBatch } from "./label";
 import {
   applicationLabelRejection,
   labelCountRejection,
 } from "./test-helpers/label-count-rejection";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -29,7 +29,7 @@ import type {
   SubgraphSchema,
 } from "@tailor-platform/tailor-proto/application_resource_pb";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 
@@ -49,7 +49,7 @@ type CreateMockApplicationOverrides = {
   id?: string | undefined;
   cors?: string[];
   metadata?: Record<string, string> | undefined;
-  subgraphs?: Array<{ Type: string; Name: string }>;
+  subgraphs?: Application["subgraphs"];
   staticWebsiteServices?: Array<{ name: string }>;
 };
 
@@ -408,6 +408,9 @@ describe("planApplication", () => {
 
     expect(client.listAuthIDPConfigs).not.toHaveBeenCalled();
     expect(result.creates[0]?.request.authIdpConfigName).toBeUndefined();
+    expect(result.creates[0]?.request.subgraphs).toEqual([
+      { serviceType: Subgraph_ServiceType.AUTH, serviceNamespace: "peer-auth" },
+    ]);
   });
 
   test("keeps peer static website URL patterns when the site is planned in the same deploy", async () => {
@@ -484,7 +487,7 @@ describe("planApplication", () => {
   });
 
   test("labels each application of a workspace config with its own name", async () => {
-    const listing = (name: string) => ({
+    const listing = (name: string): DeployApplication => ({
       name,
       subgraphs: [{ Type: "tailordb", Name: "tailordb-a" }],
       authNamespace: undefined,

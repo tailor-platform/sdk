@@ -14,11 +14,12 @@ import {
   createRemoteCheckpoint,
   mkPendingMigration,
   type RemoteCheckpoint,
+  snapshotTable,
+  tableAdded,
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB } from "./index";
 import type { Application } from "#/cli/services/application";
-import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 
 vi.mock("./migration", async (importOriginal) => ({
@@ -66,9 +67,7 @@ describe("applyTailorDB: env static website URL resolution for migration scripts
   }
 
   function mkAddTypeMigration(): PendingMigration {
-    return mkPendingMigration([
-      { kind: "table_added", tableName: "StockReservation" } as unknown as DiffChange,
-    ]);
+    return mkPendingMigration([tableAdded(snapshotTable("StockReservation", {}))]);
   }
 
   beforeEach(() => {

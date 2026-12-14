@@ -1,4 +1,4 @@
-import { existsSync, globSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, globSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
@@ -33,7 +33,13 @@ const eagerDtsBuilds = (
           }
           const tsconfigPath = path.resolve(packageDir, config.tsconfig);
           const tsconfigDir = path.dirname(tsconfigPath);
-          const tsconfig = JSON.parse(readFileSync(tsconfigPath, "utf8")) as object;
+          const { config: tsconfigJson, error } = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+          if (error) {
+            throw new Error(
+              `${tsconfigPath}: ${ts.flattenDiagnosticMessageText(error.messageText, "\n")}`,
+            );
+          }
+          const tsconfig = tsconfigJson as object;
           return [
             {
               name: path.basename(packageDir),

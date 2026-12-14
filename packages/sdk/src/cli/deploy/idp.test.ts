@@ -1,10 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import {
-  mockOperatorClient,
-  type OperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import { applyIdP, type planIdP } from "./idp";
 
 describe("applyIdP phase separation", () => {

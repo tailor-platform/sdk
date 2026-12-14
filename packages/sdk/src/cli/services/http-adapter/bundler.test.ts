@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { errorToJson } from "#/cli/shared/error-json";
+import { errorToJson } from "#/cli/errors/error-json";
 import { bundleHttpAdapters } from "./bundler";
 
 const nodeRequire = createRequire(import.meta.url);

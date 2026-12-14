@@ -35,7 +35,7 @@ function application(overrides: Partial<Application>): Application {
 
 describe("deployApplicationOf", () => {
   test("keeps the name, subgraphs, and application settings of a defineConfig application", () => {
-    const subgraphs = [
+    const subgraphs: DeployApplication["subgraphs"] = [
       { Type: "tailordb", Name: "main" },
       { Type: "pipeline", Name: "api" },
     ];

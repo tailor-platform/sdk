@@ -2,7 +2,7 @@ import type {
   TailorDBMigrationTestBaseline,
   TailorDBMigrationTestSnapshots,
 } from "#/cli/deploy/types";
-import type { ScriptInvoker } from "#/cli/shared/script-executor";
+import type { ScriptInvoker } from "#/cli/function/script-executor";
 
 type MigrationTestDataMode = "seed" | "clone";
 
@@ -21,7 +21,6 @@ export interface MigrationTestOptions {
   machineUser?: string | undefined;
   cloneTimeout?: number | undefined;
   yes?: boolean | undefined;
-  json?: boolean | undefined;
 }
 
 type MigrationTestBaseline = TailorDBMigrationTestBaseline;

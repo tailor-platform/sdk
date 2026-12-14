@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
+import { logger } from "#/cli/ui/logger";
 import { emptyPlanResults } from "./test-helpers/plan-results";
 import { validatePlans } from "./validate-plan";
 

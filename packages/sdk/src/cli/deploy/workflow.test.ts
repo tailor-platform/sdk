@@ -1,11 +1,8 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi } from "vitest";
-import { MAX_PAGE_SIZE, type OperatorClient } from "#/cli/shared/client";
-import { logger, symbols } from "#/cli/shared/logger";
-import {
-  mockOperatorClient,
-  withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+import { MAX_PAGE_SIZE, type OperatorClient } from "#/cli/platform/client";
+import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
+import { logger, symbols } from "#/cli/ui/logger";
 import { resourceTrn, sdkNameLabelKey } from "./label";
 import { applyWorkflow, formatWorkflowChangeEntries, planWorkflow } from "./workflow";
 import type { Workflow, WorkflowJob } from "#/types/workflow.generated";
@@ -18,14 +15,13 @@ import type {
 
 type JobFunctionRequest = MessageInitShape<typeof CreateWorkflowJobFunctionRequestSchema>;
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 
 // Mock createChangeSet to suppress output in tests
-vi.mock("./change-set", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./change-set")>();
+vi.mock(import("./change-set"), async (importOriginal) => {
+  const original = await importOriginal();
   return {
     ...original,
     createChangeSet: (title: string) => ({

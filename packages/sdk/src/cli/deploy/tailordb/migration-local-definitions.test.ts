@@ -11,9 +11,9 @@ import {
   preconditionFailureError,
   requiredFieldNullValuesError,
 } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
-import { errorToJson } from "#/cli/shared/error-json";
-import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
+import { errorToJson } from "#/cli/errors/error-json";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
 import * as migrationModule from "./migration";
 import {
   createPlanResult,
@@ -33,8 +33,8 @@ import {
   typeUnchanged,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB, type MaintenanceModeRelease } from "./index";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 

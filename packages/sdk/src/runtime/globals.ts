@@ -76,7 +76,6 @@ declare global {
     type Client = TailordbClientInstance;
   }
 
-  // eslint-disable-next-line no-var
   var tailordb: TailordbRuntime;
 
   namespace tailor {
@@ -131,7 +130,6 @@ declare global {
     }
   }
 
-  // eslint-disable-next-line no-var
   var tailor: TailorRuntime;
 
   /** Custom error class for TailorDB File operations. */

@@ -7,11 +7,12 @@ import {
   mkPendingMigration,
   type PlannedPendingMigrations,
   type RemoteCheckpoint,
+  snapshotTable,
+  tableAdded,
   typeEntry,
 } from "./test-helpers/migration-apply";
 import { applyTailorDB, preflightTailorDB } from "./index";
 import type { Application } from "#/cli/services/application";
-import type { DiffChange } from "#/cli/tailordb/migrate/diff-calculator";
 
 vi.mock("./migration", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -65,9 +66,7 @@ describe("applyTailorDB: machine user that runs migration scripts", () => {
     checkpoint = createRemoteCheckpoint(0);
     vi.mocked(migrationModule.updateMigrationLabel).mockImplementation(checkpoint.record);
     pendingMigrations = checkpoint.mockPending([
-      mkPendingMigration([
-        { kind: "table_added", tableName: "StockReservation" } as unknown as DiffChange,
-      ]),
+      mkPendingMigration([tableAdded(snapshotTable("StockReservation", {}))]),
     ]);
   });
 

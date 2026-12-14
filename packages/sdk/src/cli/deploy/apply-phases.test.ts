@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import {
   applyDeploymentPlans,
   applyPrerequisiteResources,
@@ -17,7 +17,7 @@ import {
   bulkLabelCountRejection,
   labelCountRejection,
 } from "./test-helpers/label-count-rejection";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { MaintenanceModeRelease } from "./tailordb";
 
 const mocks = vi.hoisted(() => {

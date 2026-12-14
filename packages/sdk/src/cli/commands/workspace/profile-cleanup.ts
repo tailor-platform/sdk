@@ -1,4 +1,4 @@
-import { readPlatformConfig, writePlatformConfig } from "#/cli/shared/context";
+import { readPlatformConfig, writePlatformConfig } from "#/cli/platform/context";
 
 /**
  * Remove local profiles that point at workspaces which no longer exist.

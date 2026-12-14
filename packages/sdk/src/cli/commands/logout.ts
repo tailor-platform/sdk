@@ -1,7 +1,9 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { defaultPlatformBaseUrl, initOAuth2Client, isDefaultPlatform } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { defineAppCommand } from "#/cli/args/command";
+import { resolveProfileName } from "#/cli/args/env-vars";
+import { errorSummary, profileNotFoundError } from "#/cli/errors/errors";
+import { defaultPlatformBaseUrl, initOAuth2Client, isDefaultPlatform } from "#/cli/platform/client";
 import {
   deleteUserTokens,
   hasAnyUserTokenEntry,
@@ -11,10 +13,9 @@ import {
   readPlatformConfig,
   withPlatformConfigLock,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { errorSummary, profileNotFoundError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
+} from "#/cli/platform/context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
 
 export const logoutCommand = defineAppCommand({
   name: "logout",
@@ -27,7 +28,7 @@ export const logoutCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    await withPlatformConfigLock(() => logout(args.profile || process.env.TAILOR_PLATFORM_PROFILE));
+    await withPlatformConfigLock(() => logout(resolveProfileName(args.profile)));
   },
 });
 

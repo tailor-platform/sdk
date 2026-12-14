@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, test, expectTypeOf } from "vitest";
+import { assertType, describe, test, expectTypeOf } from "vitest";
 import { createWorkflow, createWorkflowJob } from "#/configure/services/workflow/index";
 import { type StartWorkflowTypedOptions } from "./start";
 
@@ -66,34 +65,15 @@ const plainWorkflowB: PlainWorkflowB = {
   },
 };
 
-const acceptsCalculationWorkflowOptions = (
-  _options: StartWorkflowTypedOptions<typeof calculationWorkflow>,
-): void => {};
-
-const acceptsNoInputWorkflowOptions = (
-  _options: StartWorkflowTypedOptions<typeof noInputWorkflow>,
-): void => {};
-
-const acceptsDefaultWorkflowOptions = (_options: StartWorkflowTypedOptions): void => {};
-const acceptsUnionWorkflowOptions = (
-  _options: StartWorkflowTypedOptions<typeof calculationWorkflow | typeof noInputWorkflow>,
-): void => {};
-const acceptsUnionInputWorkflowOptions = (
-  _options: StartWorkflowTypedOptions<typeof calculationWorkflow | typeof textWorkflow>,
-): void => {};
-const acceptsPlainUnionWorkflowOptions = (
-  _options: StartWorkflowTypedOptions<PlainWorkflowA | PlainWorkflowB>,
-): void => {};
-
 describe("startWorkflow API types", () => {
   test("infers arg type from workflow", () => {
-    acceptsCalculationWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow>>({
       workflow: calculationWorkflow,
       invoker: "admin",
       arg: { a: 1, b: 2 },
     });
 
-    acceptsCalculationWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow>>({
       workflow: calculationWorkflow,
       invoker: "admin",
       // @ts-expect-error - arg shape must match workflow input
@@ -106,19 +86,19 @@ describe("startWorkflow API types", () => {
 
   test("requires arg when workflow input exists", () => {
     // @ts-expect-error - arg is required for workflows with input
-    acceptsCalculationWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow>>({
       workflow: calculationWorkflow,
       invoker: "admin",
     });
   });
 
   test("does not allow arg for workflows without input", () => {
-    acceptsNoInputWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof noInputWorkflow>>({
       workflow: noInputWorkflow,
       invoker: "admin",
     });
 
-    acceptsNoInputWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof noInputWorkflow>>({
       workflow: noInputWorkflow,
       invoker: "admin",
       // @ts-expect-error - no-input workflow must not receive arg
@@ -127,7 +107,7 @@ describe("startWorkflow API types", () => {
   });
 
   test("accepts machine user names as strings", () => {
-    acceptsCalculationWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow>>({
       workflow: calculationWorkflow,
       invoker: "worker",
       arg: { a: 1, b: 2 },
@@ -135,12 +115,12 @@ describe("startWorkflow API types", () => {
   });
 
   test("keeps default generic usable when StartWorkflowTypedOptions generic is omitted", () => {
-    acceptsDefaultWorkflowOptions({
+    assertType<StartWorkflowTypedOptions>({
       workflow: noInputWorkflow,
       invoker: "admin",
     });
 
-    acceptsDefaultWorkflowOptions({
+    assertType<StartWorkflowTypedOptions>({
       workflow: calculationWorkflow,
       invoker: "admin",
       arg: { a: 1, b: 2 },
@@ -148,26 +128,26 @@ describe("startWorkflow API types", () => {
   });
 
   test("supports union workflow types without collapsing arg type", () => {
-    acceptsUnionWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow | typeof noInputWorkflow>>({
       workflow: calculationWorkflow,
       invoker: "admin",
       arg: { a: 1, b: 2 },
     });
 
-    acceptsUnionWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow | typeof noInputWorkflow>>({
       workflow: noInputWorkflow,
       invoker: "admin",
     });
   });
 
   test("supports union workflow input types without collapsing arg type", () => {
-    acceptsUnionInputWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow | typeof textWorkflow>>({
       workflow: calculationWorkflow,
       invoker: "admin",
       arg: { a: 1, b: 2 },
     });
 
-    acceptsUnionInputWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<typeof calculationWorkflow | typeof textWorkflow>>({
       workflow: textWorkflow,
       invoker: "admin",
       arg: { message: "hello" },
@@ -180,13 +160,13 @@ describe("startWorkflow API types", () => {
   });
 
   test("supports plain workflow unions without collapsing arg type", () => {
-    acceptsPlainUnionWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<PlainWorkflowA | PlainWorkflowB>>({
       workflow: plainWorkflowA,
       invoker: "admin",
       arg: { foo: 1 },
     });
 
-    acceptsPlainUnionWorkflowOptions({
+    assertType<StartWorkflowTypedOptions<PlainWorkflowA | PlainWorkflowB>>({
       workflow: plainWorkflowB,
       invoker: "admin",
       arg: { bar: "x" },

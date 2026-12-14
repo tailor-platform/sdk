@@ -1,12 +1,12 @@
 import * as path from "pathe";
-import { type OperatorClient } from "#/cli/shared/client";
 import {
   downloadFunctionScript,
   scriptNameToRegistryName,
-} from "#/cli/shared/function-script-download";
-import { logger, styles } from "#/cli/shared/logger";
-import { formatErrorWithSourcemap } from "#/cli/shared/stack-trace";
-import { isFunctionRunResourceName } from "#/cli/shared/workflow-run-labels";
+} from "#/cli/function/function-script-download";
+import { formatErrorWithSourcemap } from "#/cli/function/stack-trace";
+import { type OperatorClient } from "#/cli/platform/client";
+import { logger, styles } from "#/cli/ui/logger";
+import { isFunctionRunResourceName } from "#/cli/workflow/workflow-run-labels";
 import type { FunctionExecution_Type } from "@tailor-platform/tailor-proto/function_resource_pb";
 
 /** The name, message, and stack trace a function execution error is shown with. */

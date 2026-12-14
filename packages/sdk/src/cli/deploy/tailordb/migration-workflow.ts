@@ -20,22 +20,10 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { getOrNull } from "#/cli/shared/client";
-import { CLIError, formatCommandHint } from "#/cli/shared/errors";
-import { joinFunctionLogMessages } from "#/cli/shared/function-execution";
-import { logger } from "#/cli/shared/logger";
-import {
-  createTemporaryWorkflow,
-  isExecutionActive,
-  isStartRefused,
-  listTemporaryWorkflowExecutions,
-  pollUntilTerminal as pollTemporaryWorkflowExecution,
-  reclaimTemporaryWorkflow,
-  teardownTemporaryWorkflow,
-  uploadTemporaryFunction,
-  findTemporaryWorkflowId,
-} from "#/cli/shared/temporary-workflow";
-import { formatWaitError } from "#/cli/shared/wait-error";
+import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { joinFunctionLogMessages } from "#/cli/function/function-execution";
+import { getOrNull } from "#/cli/platform/client";
+import { formatWaitError } from "#/cli/platform/wait-error";
 import {
   formatNamespaceMigrationHint,
   migrationSelectionArgs,
@@ -47,12 +35,24 @@ import {
 } from "#/cli/tailordb/migrate/remote-state";
 import { formatMigrationNumber } from "#/cli/tailordb/migrate/snapshot";
 import { type MigrationInProgress } from "#/cli/tailordb/migrate/types";
+import { logger } from "#/cli/ui/logger";
+import {
+  createTemporaryWorkflow,
+  isExecutionActive,
+  isStartRefused,
+  listTemporaryWorkflowExecutions,
+  pollUntilTerminal as pollTemporaryWorkflowExecution,
+  reclaimTemporaryWorkflow,
+  teardownTemporaryWorkflow,
+  uploadTemporaryFunction,
+  findTemporaryWorkflowId,
+} from "#/cli/workflow/temporary-workflow";
 import { type DeployOwner, resourceTrn } from "../label";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type {
   CreatedTemporaryWorkflow,
   PollExecutionOptions,
-} from "#/cli/shared/temporary-workflow";
+} from "#/cli/workflow/temporary-workflow";
 import type { AuthInvoker } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import type {
   WorkflowExecution,

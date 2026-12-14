@@ -19,10 +19,10 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { describe, test, expect, aroundAll, vi } from "vitest";
 import { e2eWorkspaceName } from "../scripts/cleanup-e2e-selection";
 import { deploy } from "../src/cli/deploy/deploy";
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
-import { logger } from "../src/cli/shared/logger";
-import { linkSdk } from "../src/cli/shared/test-helpers/consumer-project";
+import { initOperatorClient, type OperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken } from "../src/cli/platform/context";
+import { linkSdk } from "../src/cli/test-helpers/consumer-project";
+import { logger } from "../src/cli/ui/logger";
 import { createTrackedWorkspace, trackTempDir } from "./globalSetup";
 
 const testRunId = Date.now().toString(36);
@@ -629,7 +629,7 @@ export default defineConfig({
         configPath,
         yes: true,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ status: "applied" });
   }, 120000);
 });
 
@@ -683,7 +683,15 @@ export default defineConfig({
       .spyOn(logger, "info")
       .mockImplementation((message: string) => void infoMessages.push(message));
 
-    await expect(deploy({ workspaceId, configPath, yes: true })).resolves.toBeUndefined();
+    await expect(deploy({ workspaceId, configPath, yes: true })).resolves.toMatchObject({
+      status: "applied",
+      applications: [
+        {
+          name: appName,
+          staticWebsites: { [siteName]: { url: expect.stringMatching(/^https:\/\//) } },
+        },
+      ],
+    });
 
     // Left unresolved during the first pass, because the site does not exist
     // yet at that pass's plan time -- expected, not a failure.

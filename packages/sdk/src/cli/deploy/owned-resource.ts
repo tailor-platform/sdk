@@ -1,4 +1,4 @@
-import { fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
+import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
 import {
   type DeployOwner,
   deployedByApplication,

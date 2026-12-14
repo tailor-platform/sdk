@@ -11,11 +11,8 @@ import type { TailorAnyDBType } from "#/configure/services/tailordb/types";
 import type { TailorDBServiceConfigInput } from "#/types/tailordb.generated";
 
 declare global {
-  // oxlint-disable-next-line no-var
   var __testProcessNamespaceCalls: string[];
-  // oxlint-disable-next-line no-var
   var __testProcessTableCalls: string[];
-  // oxlint-disable-next-line no-var
   var __testExtendCalls: string[];
 }
 

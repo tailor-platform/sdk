@@ -123,8 +123,7 @@ describe("mockTailordbWithPGlite", () => {
     const fake = createFakePGlite();
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
 
-    const root = tailordbRoot();
-    expect(() => new root.Client({ namespace: "toString" })).toThrow(
+    expect(() => new tailordb.Client({ namespace: "toString" })).toThrow(
       /no PGlite instance registered.*"toString"/,
     );
   });
@@ -313,8 +312,7 @@ describe("mockTailordbWithPGlite", () => {
     expect(fake.isClosed()).toBe(false);
     expect(mock.createdClients).toEqual([{ namespace: "main", ended: true }]);
 
-    const root = tailordbRoot();
-    const client = new root.Client({ namespace: "main" });
+    const client = new tailordb.Client({ namespace: "main" });
     await client.end();
     await expect(client.queryObject("select 1", [])).rejects.toThrow(/end\(\)/);
     expect(fake.isClosed()).toBe(false);
@@ -376,9 +374,8 @@ describe("mockTailordbWithPGlite", () => {
   test("rollback to a savepoint does not release the transaction lock", async () => {
     const fake = createFakePGlite();
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
-    const root = tailordbRoot();
-    const c1 = new root.Client({ namespace: "main" });
-    const c2 = new root.Client({ namespace: "main" });
+    const c1 = new tailordb.Client({ namespace: "main" });
+    const c2 = new tailordb.Client({ namespace: "main" });
 
     await c1.queryObject("begin", []);
     await c1.queryObject("rollback to savepoint s1", []);
@@ -400,9 +397,8 @@ describe("mockTailordbWithPGlite", () => {
   test("end() rolls back an open transaction before releasing the lock", async () => {
     const fake = createFakePGlite();
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
-    const root = tailordbRoot();
-    const c1 = new root.Client({ namespace: "main" });
-    const c2 = new root.Client({ namespace: "main" });
+    const c1 = new tailordb.Client({ namespace: "main" });
+    const c2 = new tailordb.Client({ namespace: "main" });
 
     await c1.queryObject("begin", []);
     await c1.end();
@@ -414,9 +410,8 @@ describe("mockTailordbWithPGlite", () => {
   test("a query queued behind a transaction does not run when its client ends meanwhile", async () => {
     const fake = createFakePGlite();
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
-    const root = tailordbRoot();
-    const c1 = new root.Client({ namespace: "main" });
-    const c2 = new root.Client({ namespace: "main" });
+    const c1 = new tailordb.Client({ namespace: "main" });
+    const c2 = new tailordb.Client({ namespace: "main" });
 
     await c1.queryObject("begin", []);
     const queued = c2.queryObject("select 1", []);
@@ -431,9 +426,8 @@ describe("mockTailordbWithPGlite", () => {
   test("a commit or rollback from a non-holder waits for the open transaction", async () => {
     const fake = createFakePGlite();
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
-    const root = tailordbRoot();
-    const c1 = new root.Client({ namespace: "main" });
-    const c2 = new root.Client({ namespace: "main" });
+    const c1 = new tailordb.Client({ namespace: "main" });
+    const c2 = new tailordb.Client({ namespace: "main" });
 
     await c1.queryObject("begin", []);
     const stray = c2.queryObject("rollback", []);
@@ -448,8 +442,7 @@ describe("mockTailordbWithPGlite", () => {
   test("a second begin while holding the transaction fails instead of hanging", async () => {
     const fake = createFakePGlite();
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
-    const root = tailordbRoot();
-    const client = new root.Client({ namespace: "main" });
+    const client = new tailordb.Client({ namespace: "main" });
 
     await client.queryObject("begin", []);
     await expect(client.queryObject("begin", [])).rejects.toThrow(/transaction already open/);
@@ -464,8 +457,7 @@ describe("mockTailordbWithPGlite", () => {
       affectedRows: 0,
     }));
     using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
-    const root = tailordbRoot();
-    const client = new root.Client({ namespace: "main" });
+    const client = new tailordb.Client({ namespace: "main" });
 
     const result = await client.queryObject("select 1", []);
     expect(result.rowCount).toBe(2);
@@ -492,8 +484,7 @@ describe("mockTailordbWithPGlite", () => {
     async (method) => {
       const fake = createFakePGlite();
       using mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
-      const root = tailordbRoot();
-      const client = new root.Client({ namespace: "main" });
+      const client = new tailordb.Client({ namespace: "main" });
 
       await client.queryObject("begin", []);
       expect(() => mock[method]()).toThrow(/transaction is open/);
@@ -505,11 +496,10 @@ describe("mockTailordbWithPGlite", () => {
 
   test("createTransaction on the raw client drives begin/commit through the same lock", async () => {
     const fake = createFakePGlite();
-    using _mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
+    using mock = mockTailordbWithPGlite({ namespaces: { main: fake.client } });
 
-    const root = tailordbRoot();
-    const client = new root.Client({ namespace: "main" });
-    const txn = client.createTransaction("t");
+    new tailordb.Client({ namespace: "main" });
+    const txn = mock.Client.mock.instances[0]!.createTransaction("t");
     await txn.begin();
     await txn.queryObject("select 1", []);
     await txn.commit();

@@ -1,16 +1,16 @@
 import { describe, test, expect, vi } from "vitest";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { symbols } from "#/cli/shared/logger";
-import { namespacedNames } from "#/cli/shared/publish-events";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { namespacedNames } from "#/cli/tailordb/publish-events";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { symbols } from "#/cli/ui/logger";
 import { deployApplicationOf } from "./deploy-application";
 import { applicationOwner, resourceTrn, sdkNameLabelKey } from "./label";
 import { applyPipeline, formatResolverChangeEntries, planPipeline } from "./resolver";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { ExecutorService } from "#/cli/services/executor/service";
 import type { ResolverService } from "#/cli/services/resolver/service";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { Resolver } from "#/types/resolver.generated";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -22,14 +22,13 @@ import type {
 
 const mockConfig = { path: "/test/tailor.config.ts" } as LoadedConfig;
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 
 // Mock createChangeSet to suppress output in tests
-vi.mock("./change-set", async (importOriginal) => {
-  // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-  const original = await importOriginal<typeof import("./change-set")>();
+vi.mock(import("./change-set"), async (importOriginal) => {
+  const original = await importOriginal();
   return {
     ...original,
     createChangeSet: (title: string) => ({
@@ -216,8 +215,7 @@ describe("planPipeline (resolver service level)", () => {
     ): boolean | undefined {
       const entry = result.changeSet.resolver.creates[0] ?? result.changeSet.resolver.updates[0];
       expect(entry).toBeDefined();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (entry as any).request.pipelineResolver.publishExecutionEvents;
+      return entry?.request.pipelineResolver?.publishExecutionEvents;
     }
 
     test.each([
@@ -302,8 +300,7 @@ describe("planPipeline (resolver service level)", () => {
       const published = Object.fromEntries(
         result.changeSet.resolver.creates.map((entry) => [
           entry.request.namespaceName,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (entry as any).request.pipelineResolver.publishExecutionEvents,
+          entry.request.pipelineResolver?.publishExecutionEvents,
         ]),
       );
       expect(published).toEqual({ "shop-api": false, "crm-api": true });
@@ -953,9 +950,8 @@ describe("processResolver invoker mapping", () => {
 
     const resolverCreate = result.changeSet.resolver.creates[0];
     expect(resolverCreate).toBeDefined();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const proto = (resolverCreate as any).request.pipelineResolver;
-    expect(proto.pipelines[0].invoker).toEqual({
+    const proto = resolverCreate?.request.pipelineResolver;
+    expect(proto?.pipelines?.[0]?.invoker).toEqual({
       namespace: "my-auth",
       machineUserName: "batch-user",
     });
@@ -972,9 +968,8 @@ describe("processResolver invoker mapping", () => {
 
     const resolverCreate = result.changeSet.resolver.creates[0];
     expect(resolverCreate).toBeDefined();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const proto = (resolverCreate as any).request.pipelineResolver;
-    expect(proto.pipelines[0].invoker).toEqual({
+    const proto = resolverCreate?.request.pipelineResolver;
+    expect(proto?.pipelines?.[0]?.invoker).toEqual({
       namespace: "my-auth",
       machineUserName: "batch-user",
     });
@@ -1009,9 +1004,8 @@ describe("processResolver invoker mapping", () => {
 
     const resolverCreate = result.changeSet.resolver.creates[0];
     expect(resolverCreate).toBeDefined();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const proto = (resolverCreate as any).request.pipelineResolver;
-    expect(proto.pipelines[0].invoker).toBeUndefined();
+    const proto = resolverCreate?.request.pipelineResolver;
+    expect(proto?.pipelines?.[0]?.invoker).toBeUndefined();
   });
 });
 

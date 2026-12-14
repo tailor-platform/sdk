@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { readPackageJson } from "#/cli/shared/package-json";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { readPackageJson } from "#/cli/process/package-json";
+import { logger } from "#/cli/ui/logger";
 
 const detectPackageManager = () => {
   const availablePMs = ["npm", "yarn", "pnpm", "bun"];

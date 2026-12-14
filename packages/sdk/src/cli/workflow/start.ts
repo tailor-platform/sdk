@@ -1,21 +1,23 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
-import { type MachineUserInputSource } from "#/cli/shared/args";
-import { type initOperatorClient } from "#/cli/shared/client";
-import { machineUserAuths } from "#/cli/shared/config-file";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadMachineUserName } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { resolveMachineUser } from "#/cli/shared/machine-user";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { type MachineUserInputSource } from "#/cli/args/args";
+import { machineUserAuths } from "#/cli/config/config-file";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { CLIError } from "#/cli/errors/errors";
+import { type initOperatorClient } from "#/cli/platform/client";
+import { loadMachineUserName } from "#/cli/platform/context";
+import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { resolveMachineUser } from "#/cli/platform/machine-user";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { resolveWorkflow } from "./get";
 import { type WorkflowWaitUntil } from "./status";
 import { waitForWorkflowExecution, type WorkflowWaitResult } from "./waiter";
-// Import from the public entry (not `@/types/auth`) so the `./cli` d.ts references
+// Import from the public entry (not `#/configure/services/auth/types`) so the `./cli` d.ts references
 // `@tailor-platform/sdk` externally instead of inlining the registry — a single
 // generated `declare module "@tailor-platform/sdk"` then narrows both entries.
+// eslint-disable-next-line local/import-boundaries -- the public entry, for the reason above
 import type { MachineUserInvoker } from "@tailor-platform/sdk";
 import type { Jsonifiable } from "type-fest";
 
@@ -181,10 +183,12 @@ async function resolveStartInvoker(
  * Start a workflow looked up by name, resolving the machine user from the
  * flag, environment, or profile default. Backs the `workflow start` command;
  * programmatic callers use {@link startWorkflow} with a workflow definition.
+ * @param deps - Platform access
  * @param options - Start options keyed by workflow name
  * @returns Start result with wait helper
  */
 export async function startWorkflowByName(
+  deps: CliDeps,
   options: StartWorkflowByNameOptions,
 ): Promise<StartWorkflowResultWithWait> {
   const machineUser = await loadMachineUserName({
@@ -201,7 +205,7 @@ export async function startWorkflowByName(
     });
   }
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -229,7 +233,20 @@ export async function startWorkflowByName(
 export async function startWorkflow<W extends WorkflowLike>(
   options: StartWorkflowTypedOptions<W>,
 ): Promise<StartWorkflowResultWithWait> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await startWorkflowWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link startWorkflow} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Start options
+ * @returns Start result with wait helper
+ */
+export async function startWorkflowWith<W extends WorkflowLike>(
+  deps: CliDeps,
+  options: StartWorkflowTypedOptions<W>,
+): Promise<StartWorkflowResultWithWait> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });

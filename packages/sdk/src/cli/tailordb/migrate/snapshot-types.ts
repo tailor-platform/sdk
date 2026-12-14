@@ -160,14 +160,10 @@ export type SnapshotPermissionCondition = readonly [
 
 /**
  * Type guard: is the operand a field-reference (object) operand?
- * @param {SnapshotPermissionOperand} operand - Operand to test
+ * @param {unknown} operand - Operand to test
  * @returns {boolean} True if operand is a field-ref (not a value operand)
  */
-export function isSnapshotFieldRefOperand(
-  operand: SnapshotPermissionOperand,
-): operand is SnapshotFieldRefOperand {
-  // snapshot JSON may contain null; z.unknown() does not reject it
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
+export function isSnapshotFieldRefOperand(operand: unknown): operand is SnapshotFieldRefOperand {
   return typeof operand === "object" && operand !== null && !Array.isArray(operand);
 }
 

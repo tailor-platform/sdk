@@ -77,8 +77,8 @@ import {
   UpdateWorkflowJobFunctionRequestSchema,
   UpdateWorkflowRequestSchema,
 } from "@tailor-platform/tailor-proto/workflow_pb";
-import { CLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
+import { CLIError } from "#/cli/errors/errors";
+import { logger, styles } from "#/cli/ui/logger";
 import { requestValidator } from "#/parser/proto-rules";
 import { withPlaceholderOriginsStandIn } from "#/parser/service/common";
 import {

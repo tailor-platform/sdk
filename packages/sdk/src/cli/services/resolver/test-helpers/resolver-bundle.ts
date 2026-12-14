@@ -3,7 +3,7 @@ import * as path from "pathe";
 import { expect } from "vitest";
 import { bundleForRun } from "#/cli/function/bundle";
 import { type DetectedFunction, detectFunctionType } from "#/cli/function/detect";
-import { importBundleMain, linkSdk } from "#/cli/shared/test-helpers/consumer-project";
+import { importBundleMain, linkSdk } from "#/cli/test-helpers/consumer-project";
 import { assertDefined } from "#/utils/assert";
 import { bundleResolvers } from "../bundler";
 import type { TreeshakeOptions } from "#/configure/config/types";

@@ -1,13 +1,13 @@
 import { IdPLang, IdPPermissionPermit } from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { describe, expect, test, vi } from "vitest";
-import { logger } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { planIdP } from "./idp";
 import { applicationOwner, resourceTrn } from "./label";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -18,7 +18,7 @@ import type {
   IdPUserAuthPolicySchema,
 } from "@tailor-platform/tailor-proto/idp_resource_pb";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 
@@ -401,15 +401,22 @@ describe("planIdP", () => {
       clients: defaultIdpClients,
     });
 
-    const context = createContext(client);
-    // oxlint-disable-next-line no-explicit-any
-    (context.application as any).idpServices[0].permission = {
-      create: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
-      read: [{ conditions: [], permit: true }],
-      update: [{ conditions: [], permit: true }],
-      delete: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
-      sendPasswordResetEmail: [{ conditions: [], permit: true }],
-      unenrollMfa: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+    const context = {
+      ...createContext(client),
+      application: createMockApplication({
+        idpServices: [
+          {
+            permission: {
+              create: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+              read: [{ conditions: [], permit: true }],
+              update: [{ conditions: [], permit: true }],
+              delete: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+              sendPasswordResetEmail: [{ conditions: [], permit: true }],
+              unenrollMfa: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]], permit: true }],
+            },
+          },
+        ],
+      }),
     };
 
     const result = await planIdP(context);
@@ -436,15 +443,22 @@ describe("planIdP", () => {
       clients: defaultIdpClients,
     });
 
-    const context = createContext(client);
-    // oxlint-disable-next-line no-explicit-any
-    (context.application as any).idpServices[0].permission = {
-      create: [{ conditions: [], permit: true }],
-      read: [],
-      update: [],
-      delete: [],
-      sendPasswordResetEmail: [],
-      unenrollMfa: [],
+    const context = {
+      ...createContext(client),
+      application: createMockApplication({
+        idpServices: [
+          {
+            permission: {
+              create: [{ conditions: [], permit: true }],
+              read: [],
+              update: [],
+              delete: [],
+              sendPasswordResetEmail: [],
+              unenrollMfa: [],
+            },
+          },
+        ],
+      }),
     };
 
     const result = await planIdP(context);
@@ -483,9 +497,10 @@ describe("planIdP", () => {
         services: [createMatchingRemoteService({ permission: remote })],
         clients: defaultIdpClients,
       });
-      const context = createContext(client);
-      // oxlint-disable-next-line no-explicit-any
-      (context.application as any).idpServices[0].permission = local;
+      const context = {
+        ...createContext(client),
+        application: createMockApplication({ idpServices: [{ permission: local }] }),
+      };
 
       const result = await planIdP(context);
 

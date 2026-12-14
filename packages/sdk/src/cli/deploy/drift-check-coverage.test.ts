@@ -1,6 +1,6 @@
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { loadConfig, type LoadedConfig } from "#/cli/shared/config-loader";
+import { loadConfig, type LoadedConfig } from "#/cli/config/config-loader";
 import type { IdPOwnConfig } from "#/configure/services/idp/types";
 import type { ManagedResourceType } from "./managed-resource-type";
 

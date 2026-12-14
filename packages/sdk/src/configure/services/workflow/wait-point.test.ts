@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { afterEach, describe, expect, test, expectTypeOf } from "vitest";
+import { afterEach, assertType, describe, expect, test, expectTypeOf } from "vitest";
 import { getRegisteredWaitPoints, restoreWaitPointRegistry } from "#/utils/wait-point-registry";
 import { mockWorkflow } from "#/vitest/mock";
 import { createWaitPoint, createWaitPoints } from "./wait-point";
@@ -58,28 +57,36 @@ describe("createWaitPoints", () => {
   });
 
   test("rejects Date in Payload / Result (pure JSON only)", () => {
-    createWaitPoints((define) => ({
-      // @ts-expect-error - Date is not JsonValue-compatible (Result)
-      check: define<undefined, { timestamp: Date }>(),
-    }));
-    createWaitPoints((define) => ({
-      // @ts-expect-error - Date is not JsonValue-compatible (Payload)
-      check: define<{ when: Date }, { ok: boolean }>(),
-    }));
+    assertType(
+      createWaitPoints((define) => ({
+        // @ts-expect-error - Date is not JsonValue-compatible (Result)
+        check: define<undefined, { timestamp: Date }>(),
+      })),
+    );
+    assertType(
+      createWaitPoints((define) => ({
+        // @ts-expect-error - Date is not JsonValue-compatible (Payload)
+        check: define<{ when: Date }, { ok: boolean }>(),
+      })),
+    );
   });
 
   test("rejects top-level null in Payload", () => {
-    createWaitPoints((define) => ({
-      // @ts-expect-error - null is not allowed at top level (even in union)
-      check: define<{ id: string } | null, { ok: boolean }>(),
-    }));
+    assertType(
+      createWaitPoints((define) => ({
+        // @ts-expect-error - null is not allowed at top level (even in union)
+        check: define<{ id: string } | null, { ok: boolean }>(),
+      })),
+    );
   });
 
   test("rejects top-level undefined in Payload union", () => {
-    createWaitPoints((define) => ({
-      // @ts-expect-error - undefined is not allowed at top level (except when Payload = undefined alone)
-      check: define<{ id: string } | undefined, { ok: boolean }>(),
-    }));
+    assertType(
+      createWaitPoints((define) => ({
+        // @ts-expect-error - undefined is not allowed at top level (except when Payload = undefined alone)
+        check: define<{ id: string } | undefined, { ok: boolean }>(),
+      })),
+    );
   });
 
   test("allows Payload = undefined (no-payload convention)", () => {
@@ -127,17 +134,21 @@ describe("createWaitPoints", () => {
   });
 
   test("rejects Result = undefined (callback must return a value)", () => {
-    createWaitPoints((define) => ({
-      // @ts-expect-error - Result cannot be undefined; platform throws if callback returns undefined
-      check: define<undefined, undefined>(),
-    }));
+    assertType(
+      createWaitPoints((define) => ({
+        // @ts-expect-error - Result cannot be undefined; platform throws if callback returns undefined
+        check: define<undefined, undefined>(),
+      })),
+    );
   });
 
   test("rejects top-level undefined in Result union", () => {
-    createWaitPoints((define) => ({
-      // @ts-expect-error - Result cannot include top-level undefined
-      check: define<undefined, { ok: boolean } | undefined>(),
-    }));
+    assertType(
+      createWaitPoints((define) => ({
+        // @ts-expect-error - Result cannot include top-level undefined
+        check: define<undefined, { ok: boolean } | undefined>(),
+      })),
+    );
   });
 
   test("allows nested undefined (optional fields) in Result", () => {
@@ -275,10 +286,12 @@ describe("$param keys", () => {
 
   test("rejects a key that is not a literal", () => {
     const key: string = "line-approval";
-    createWaitPoints((define) => ({
-      // @ts-expect-error a widened string cannot be checked for $params
-      bad: define.for(key)<undefined, string>(),
-    }));
+    assertType(
+      createWaitPoints((define) => ({
+        // @ts-expect-error a widened string cannot be checked for $params
+        bad: define.for(key)<undefined, string>(),
+      })),
+    );
   });
 
   test("with() substitutes params into the key", async () => {

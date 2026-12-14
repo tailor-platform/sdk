@@ -132,12 +132,11 @@ describe("per-migration prePhase: schema is scoped to migration[N]", () => {
 
     const firstCall = updateCalls[0];
     expect(firstCall).toBeDefined();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sentSchema = (firstCall![0] as any)?.tailordbType?.schema;
+    const sentSchema = firstCall?.[0].tailordbType?.schema;
     expect(sentSchema).toBeDefined();
 
     // `fields` is a Record keyed by field name (id is implicit and excluded).
-    const fieldNames = Object.keys(sentSchema.fields ?? {});
+    const fieldNames = Object.keys(sentSchema?.fields ?? {});
 
     expect(fieldNames).toContain("permissions");
     expect(fieldNames).toContain("name");
@@ -155,10 +154,7 @@ describe("per-migration prePhase: schema is scoped to migration[N]", () => {
     await applyTailorDB(client, planResult, "create-update");
 
     const updateCalls = vi.mocked(client.updateTailorDBType).mock.calls;
-    const userUpdates = updateCalls.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (c) => (c[0] as any)?.tailordbType?.name === "User",
-    );
+    const userUpdates = updateCalls.filter((c) => c[0].tailordbType?.name === "User");
     expect(userUpdates).toHaveLength(0);
   });
 

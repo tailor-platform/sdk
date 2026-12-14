@@ -1,5 +1,4 @@
-// oxlint-disable vitest/expect-expect -- Type-only assertions are checked by TypeScript.
-import { describe, test } from "vitest";
+import { assertType, describe, test } from "vitest";
 import { createWorkflow, createWorkflowJob } from "#/configure/services/workflow/index";
 import { type ListWorkflowExecutionsTypedOptions } from "./executions";
 
@@ -15,15 +14,11 @@ const myWorkflow = createWorkflow({
 
 describe("listWorkflowExecutions API types", () => {
   test("accepts typed options with workflow definition", () => {
-    const acceptsOptions = (
-      _options: ListWorkflowExecutionsTypedOptions<typeof myWorkflow>,
-    ): void => {};
-
-    acceptsOptions({
+    assertType<ListWorkflowExecutionsTypedOptions<typeof myWorkflow>>({
       workflow: myWorkflow,
     });
 
-    acceptsOptions({
+    assertType<ListWorkflowExecutionsTypedOptions<typeof myWorkflow>>({
       workflow: myWorkflow,
       status: "RUNNING",
       order: "desc",
@@ -34,44 +29,34 @@ describe("listWorkflowExecutions API types", () => {
   });
 
   test("rejects invalid order values", () => {
-    const acceptsOptions = (_options: ListWorkflowExecutionsTypedOptions): void => {};
-
-    acceptsOptions({
+    assertType<ListWorkflowExecutionsTypedOptions>({
       // @ts-expect-error - only "asc" and "desc" are valid
       order: "newest",
     });
   });
 
   test("allows omitting workflow for unfiltered listing", () => {
-    const acceptsOptions = (
-      _options: ListWorkflowExecutionsTypedOptions<typeof myWorkflow>,
-    ): void => {};
+    assertType<ListWorkflowExecutionsTypedOptions<typeof myWorkflow>>({});
 
-    acceptsOptions({});
-
-    acceptsOptions({
+    assertType<ListWorkflowExecutionsTypedOptions<typeof myWorkflow>>({
       status: "SUCCESS",
     });
   });
 
   test("works with default generic when ListWorkflowExecutionsTypedOptions generic is omitted", () => {
-    const acceptsDefaultOptions = (_options: ListWorkflowExecutionsTypedOptions): void => {};
-
-    acceptsDefaultOptions({
+    assertType<ListWorkflowExecutionsTypedOptions>({
       workflow: myWorkflow,
     });
 
-    acceptsDefaultOptions({
+    assertType<ListWorkflowExecutionsTypedOptions>({
       workflow: { name: "any-workflow" },
     });
 
-    acceptsDefaultOptions({});
+    assertType<ListWorkflowExecutionsTypedOptions>({});
   });
 
   test("rejects legacy options shape in typed overload", () => {
-    const acceptsTypedOptions = (_options: ListWorkflowExecutionsTypedOptions): void => {};
-
-    acceptsTypedOptions({
+    assertType<ListWorkflowExecutionsTypedOptions>({
       // @ts-expect-error - typed overload requires workflow, not workflowName
       workflowName: "legacy-workflow",
     });

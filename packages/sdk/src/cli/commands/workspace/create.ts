@@ -1,25 +1,25 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { locationIds, recoveryContextArgs } from "#/cli/shared/args";
+import { locationIds, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { readStringEnv } from "#/cli/args/env-vars";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError } from "#/cli/errors/errors";
 import {
   getOAuth2ClientId,
   getPlatformBaseUrl,
   isDefaultPlatform,
   normalizeBaseUrl,
   type PlatformClientConfig,
-} from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+} from "#/cli/platform/client";
 import {
   platformConfigFromProfile,
   readPlatformConfig,
   resolveConfigUser,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { profileNameSchema } from "#/cli/shared/profile-name";
-import { assertWritable } from "#/cli/shared/readonly-guard";
-import { workspaceNameSchema } from "#/cli/shared/workspace-name";
+} from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
 import { ttlArg, ttlLimit } from "#/cli/workspace/age";
 import {
   type CreatedWorkspaceInfo,
@@ -29,16 +29,19 @@ import {
   pointAtUserDefaults,
   prepareWorkspaceCreation,
 } from "#/cli/workspace/create";
+import { profileNameSchema } from "#/cli/workspace/profile-name";
 import { KNOWN_WORKSPACE_REGIONS } from "#/cli/workspace/regions";
 import { workspaceDisplayName, workspaceNameTransformer } from "#/cli/workspace/transform";
+import { workspaceNameSchema } from "#/cli/workspace/workspace-name";
 import ml from "#/utils/multiline";
 import type { ProfileInfo } from "#/cli/profile/types";
 
 function profilePlatformSettings(platformConfig?: PlatformClientConfig) {
   const hasOAuth2ClientId =
-    platformConfig?.oauth2ClientId || process.env.TAILOR_PLATFORM_OAUTH2_CLIENT_ID;
+    platformConfig?.oauth2ClientId || readStringEnv("TAILOR_PLATFORM_OAUTH2_CLIENT_ID");
   // Not getConsoleBaseUrl(): it prefers a URL inferred from platform_url over TAILOR_PLATFORM_CONSOLE_URL.
-  const explicitConsoleUrl = platformConfig?.consoleUrl ?? process.env.TAILOR_PLATFORM_CONSOLE_URL;
+  const explicitConsoleUrl =
+    platformConfig?.consoleUrl ?? readStringEnv("TAILOR_PLATFORM_CONSOLE_URL");
 
   return {
     ...(isDefaultPlatform(platformConfig)
@@ -169,7 +172,7 @@ export const createCommand = defineAppCommand({
       };
     }
 
-    const { client, validated, defaults } = await prepareWorkspaceCreation({
+    const { client, validated, defaults } = await prepareWorkspaceCreation(cliDeps(args), {
       name: args.name,
       region: args.region,
       deleteProtection: args["delete-protection"],
@@ -179,7 +182,7 @@ export const createCommand = defineAppCommand({
     });
     let workspace: CreatedWorkspaceInfo;
     try {
-      if (defaults && !args.json) announceUserDefaults(defaults);
+      if (defaults && !logger.jsonMode) announceUserDefaults(defaults);
       workspace = await createValidatedWorkspaceWithClient(client, validated);
     } catch (error) {
       if (defaults) pointAtUserDefaults(error, defaults);
@@ -209,20 +212,20 @@ export const createCommand = defineAppCommand({
         ...(platformSettings.console_url ? { consoleUrl: platformSettings.console_url } : {}),
       };
 
-      if (!args.json) {
+      if (!logger.jsonMode) {
         logger.success(`Profile "${profileSetup.name}" created successfully.`);
       }
     }
 
     const { ttl, ...workspaceOutput } = workspace;
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Workspace "${workspaceDisplayName(workspace)}" created successfully.`);
       if (ttl?.state === "written") {
         logger.info(`Workspace becomes prunable at ${ttl.expiresAt.toISOString()}.`);
       }
     }
 
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({
         ...workspaceOutput,
         ...(ttl ? { ttl: ttlOutput(ttl) } : {}),

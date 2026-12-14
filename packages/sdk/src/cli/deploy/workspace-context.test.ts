@@ -4,9 +4,8 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundEach, describe, expect, test } from "vitest";
 import { loadWorkspaceContext, saveWorkspaceContext } from "./workspace-context";
 
-// getDistDir() memoizes its result across calls in the same worker; pin it
-// explicitly so this file's assumed ".tailor" dirname holds regardless of
-// what other shared-worker test files set TAILOR_BUILD_OUTPUT_DIR to.
+// Pin the ".tailor" dirname this file assumes, whatever other shared-worker
+// test files leave TAILOR_BUILD_OUTPUT_DIR set to.
 aroundEach(async (runTest) => {
   process.env.TAILOR_BUILD_OUTPUT_DIR = ".tailor";
   await runTest();

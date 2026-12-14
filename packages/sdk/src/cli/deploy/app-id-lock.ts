@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { isCI } from "std-env";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseBoolean } from "#/cli/shared/parse-boolean";
-import { canPrompt, prompt } from "#/cli/shared/prompt";
+import { readBooleanEnv } from "#/cli/args/env-vars";
+import { CLIError } from "#/cli/errors/errors";
+import { logger } from "#/cli/ui/logger";
+import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { assertDefined } from "#/utils/assert";
 import { removeConfigId, uuidRegex } from "./config-id-injector";
 
@@ -658,7 +658,7 @@ export async function resolveLockedAppIds(params: PlanAppIdsParams): Promise<App
  * @returns The mode to plan with
  */
 export function appIdPlanModeForDeploy(dryRun: boolean): AppIdPlanMode {
-  const allowCIInjection = parseBoolean(process.env.TAILOR_CI_ALLOW_ID_INJECTION) === true;
+  const allowCIInjection = readBooleanEnv("TAILOR_CI_ALLOW_ID_INJECTION");
   if (isCI && !allowCIInjection) return "require";
   return dryRun ? "read" : "write";
 }

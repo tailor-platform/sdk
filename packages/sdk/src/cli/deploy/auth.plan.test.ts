@@ -16,18 +16,18 @@ import {
   UserProfileProviderConfigSchema,
 } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { describe, expect, test, vi } from "vitest";
+import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { defineApplication } from "#/cli/services/application";
-import { getErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { logger, symbols } from "#/cli/shared/logger";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger, symbols } from "#/cli/ui/logger";
 import { defineConfig } from "#/configure/config/index";
 import { defineAuth } from "#/configure/services/auth/index";
 import { t } from "#/configure/types/type";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { applyAuth, formatAuthHookChangeEntries, planAuth } from "./auth";
 import { applicationOwner, resourceTrn } from "./label";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { SCIMAuthorization } from "#/types/auth.generated";
 import type { PlanContext } from "./types";
 import type {
@@ -35,7 +35,7 @@ import type {
   GetUserProfileConfigResponseSchema,
 } from "@tailor-platform/tailor-proto/auth_pb";
 
-vi.mock(import("#/cli/shared/package-json"), () => ({
+vi.mock(import("#/cli/process/package-json"), () => ({
   readPackageJson: async () => ({ version: "1.0.0" }),
 }));
 

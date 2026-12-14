@@ -9,7 +9,7 @@
  * `field_renamed` / `table_renamed` change instead.
  */
 
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { collectForeignKeyReferences } from "#/utils/foreign-key-targets";
 import { collectNestedMemberChanges, getNestedMember } from "./nested-members";
 import {

@@ -9,28 +9,28 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import * as rolldown from "rolldown";
-import { createHookFailures } from "#/cli/services/hook-failures";
-import { createBundleLog } from "#/cli/shared/bundle-log";
-import { createLogLevelTreeshakeOptions } from "#/cli/shared/bundle-log-level";
-import { createCliEntryExternalPlugin } from "#/cli/shared/cli-entry-external";
-import { getDistDir } from "#/cli/shared/dist-dir";
+import { createBundleLog } from "#/cli/bundler/bundle-log";
+import { createLogLevelTreeshakeOptions } from "#/cli/bundler/bundle-log-level";
+import { createCliEntryExternalPlugin } from "#/cli/bundler/cli-entry-external";
+import { getDistDir } from "#/cli/bundler/dist-dir";
 import {
   composeFunctionTreeshakeOptions,
   createUserTreeshakeOptions,
   FUNCTION_BUNDLE_COMMENT_OPTIONS,
-} from "#/cli/shared/function-treeshake";
-import { createPlatformBundleDefinePlugin } from "#/cli/shared/platform-bundle-plugin";
-import { resolveTSConfigWithFallback } from "#/cli/shared/resolve-tsconfig";
+} from "#/cli/bundler/function-treeshake";
+import { createPlatformBundleDefinePlugin } from "#/cli/bundler/platform-bundle-plugin";
+import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
 import {
   buildResolverResultSerialization,
   buildResolverValidatedInputExpr,
   INVOKER_EXPR,
   resolverRepresentations,
-} from "#/cli/shared/runtime-exprs";
-import { createSdkBuilderPurePlugin } from "#/cli/shared/sdk-builder-pure-plugin";
-import { chunkCodeWithSourcemap } from "#/cli/shared/sourcemap-sources";
-import { createTsconfigPathsPlugin } from "#/cli/shared/tsconfig-paths-plugin";
-import { createGeneratedEntryResolverPlugin } from "#/cli/shared/virtual-entry";
+} from "#/cli/bundler/runtime-exprs";
+import { createSdkBuilderPurePlugin } from "#/cli/bundler/sdk-builder-pure-plugin";
+import { chunkCodeWithSourcemap } from "#/cli/bundler/sourcemap-sources";
+import { createTsconfigPathsPlugin } from "#/cli/bundler/tsconfig-paths-plugin";
+import { createGeneratedEntryResolverPlugin } from "#/cli/bundler/virtual-entry";
+import { createHookFailures } from "#/cli/services/hook-failures";
 import { assertDefined } from "#/utils/assert";
 import ml from "#/utils/multiline";
 import type { FunctionBundleSettings } from "#/cli/services/function-bundle";

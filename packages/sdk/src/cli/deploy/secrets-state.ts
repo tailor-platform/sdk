@@ -11,8 +11,8 @@ import {
 import pLimit, { type LimitFunction } from "p-limit";
 import * as path from "pathe";
 import { z } from "zod";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { CLIError, internalError } from "#/cli/shared/errors";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import { CLIError, internalError } from "#/cli/errors/errors";
 import type { PlanContext } from "#/cli/deploy/types";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 

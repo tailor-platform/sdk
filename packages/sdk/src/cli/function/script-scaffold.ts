@@ -11,10 +11,9 @@
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
 import * as path from "pathe";
-import { formatConfigArg, recoveryContextArgs } from "#/cli/shared/args";
-import { ownedNamespaces } from "#/cli/shared/config-file";
-import { CLIError, formatCommandHint, internalError } from "#/cli/shared/errors";
-import { loadTailorDBNamespaces, loadWorkspaceNamespaces } from "#/cli/shared/tailordb-namespaces";
+import { formatConfigArg, recoveryContextArgs } from "#/cli/args/args";
+import { ownedNamespaces } from "#/cli/config/config-file";
+import { CLIError, formatCommandHint, internalError } from "#/cli/errors/errors";
 import {
   hasChanges,
   formatMigrationDiff,
@@ -31,12 +30,16 @@ import {
   type TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
 import {
+  loadTailorDBNamespaces,
+  loadWorkspaceNamespaces,
+} from "#/cli/tailordb/tailordb-namespaces";
+import {
   generateUnifiedKyselyTypes,
   processKyselyFields,
 } from "#/plugin/builtin/kysely-type/type-processor";
 import { type ColumnTypeOptions, isFilledOnCreate } from "#/utils/field-column-type";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfigFile } from "#/cli/shared/config-loader";
+import type { LoadedConfigFile } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { SnapshotFieldConfig } from "#/cli/tailordb/migrate/snapshot-types";
 
 /** File name of the script-scoped Kysely types written next to a scaffolded script. */

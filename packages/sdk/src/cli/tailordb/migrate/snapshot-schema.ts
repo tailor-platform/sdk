@@ -569,10 +569,15 @@ const scriptSkippedInfoSchema: z.ZodType<ScriptSkippedInfo> = z.looseObject({
   acknowledgedAt: z.string(),
 });
 
+type StoredMigrationDiff = Omit<MigrationDiff, "warnings" | "hasWarnings"> & {
+  warnings?: WarningChangeInfo[] | undefined;
+  hasWarnings?: boolean | undefined;
+};
+
 // MigrationDiff: `warnings` and `hasWarnings` are optional here so that
 // older diff.json files that predate these fields still validate cleanly.
 // loadDiff backfills both from the warnings array after validation.
-export const migrationDiffSchema: z.ZodType<MigrationDiff> = z.looseObject({
+export const migrationDiffSchema: z.ZodType<StoredMigrationDiff> = z.looseObject({
   version: z.number(),
   namespace: z.string(),
   createdAt: z.string(),
@@ -581,8 +586,8 @@ export const migrationDiffSchema: z.ZodType<MigrationDiff> = z.looseObject({
   hasBreakingChanges: z.boolean(),
   breakingChanges: z.array(breakingChangeInfoSchema),
   // Optional for backward compat: loadDiff backfills these after validation.
-  hasWarnings: z.boolean().optional() as z.ZodType<boolean>,
-  warnings: z.array(warningChangeInfoSchema).optional() as z.ZodType<WarningChangeInfo[]>,
+  hasWarnings: z.boolean().optional(),
+  warnings: z.array(warningChangeInfoSchema).optional(),
   requiresMigrationScript: z.boolean(),
   scriptSkipped: scriptSkippedInfoSchema.optional(),
   temporal: z.boolean().optional(),

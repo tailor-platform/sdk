@@ -1,11 +1,12 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { parseDuration, workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { parseDuration, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { waitArgs } from "#/cli/workflow/args";
 import { waitForExecution, type WaitOptions } from "#/cli/workflow/start";
 import { printWorkflowWaitResult } from "#/cli/workflow/wait-output";
@@ -31,7 +32,14 @@ export interface ResumeWorkflowResultWithWait {
 export async function resumeWorkflow(
   options: ResumeWorkflowOptions,
 ): Promise<ResumeWorkflowResultWithWait> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await resumeWorkflowWith(defaultCliDeps, options);
+}
+
+async function resumeWorkflowWith(
+  deps: CliDeps,
+  options: ResumeWorkflowOptions,
+): Promise<ResumeWorkflowResultWithWait> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
   });
@@ -88,8 +96,9 @@ export const resumeCommand = defineAppCommand({
     ...waitArgs,
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode || args.json;
-    const { executionId, wait } = await resumeWorkflow({
+    const jsonOutput = logger.jsonMode;
+    const deps = cliDeps(args);
+    const { executionId, wait } = await resumeWorkflowWith(deps, {
       executionId: args.executionId,
       workspaceId: args["workspace-id"],
       profile: args.profile,
@@ -106,12 +115,11 @@ export const resumeCommand = defineAppCommand({
         timeout: parseDuration(args.timeout),
         until: args.until,
       });
-      await printWorkflowWaitResult(result, {
+      await printWorkflowWaitResult(deps, result, {
         executionId,
         workspaceId: args["workspace-id"],
         profile: args.profile,
         logs: args.logs,
-        jsonOutput,
         until: args.until,
       });
     } else {

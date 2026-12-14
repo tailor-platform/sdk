@@ -1,21 +1,22 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { basename } from "pathe";
-import { recoveryContextArgs } from "#/cli/shared/args";
-import { getPlatformBaseUrl, initOperatorClient, type OperatorClient } from "#/cli/shared/client";
-import {
-  loadAccessToken,
-  loadPlatformClientConfig,
-  tryLoadWorkspaceId,
-  type UserWorkspaceDefaults,
-} from "#/cli/shared/context";
+import { recoveryContextArgs } from "#/cli/args/args";
 import {
   CLIError,
   type CLIErrorNextAction,
   formatCommandHint,
   internalError,
-} from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { canPrompt, prompt } from "#/cli/shared/prompt";
+} from "#/cli/errors/errors";
+import { getPlatformBaseUrl, type OperatorClient } from "#/cli/platform/client";
+import {
+  loadAccessToken,
+  loadPlatformClientConfig,
+  tryLoadWorkspaceId,
+  type UserWorkspaceDefaults,
+} from "#/cli/platform/context";
+import { type CliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
+import { canPrompt, prompt } from "#/cli/ui/prompt";
 import {
   announceUserDefaults,
   createValidatedWorkspaceWithClient,
@@ -499,10 +500,12 @@ async function createWorkspaceForDeploy(
 /**
  * Resolve or provision the workspace used by deploy.
  * Explicit configuration wins over project context and account discovery.
+ * @param deps - Platform access
  * @param input - Deploy workspace selection and creation options
  * @returns Authenticated client and resolved workspace ID
  */
 export async function resolveDeployWorkspace(
+  deps: CliDeps,
   input: ResolveDeployWorkspaceOptions = {},
 ): Promise<ResolvedDeployWorkspace> {
   let options: DeployWorkspaceOptions = input;
@@ -555,7 +558,7 @@ export async function resolveDeployWorkspace(
     allowMissingProfile: explicitWorkspaceId !== undefined,
   });
   const platformUrl = getPlatformBaseUrl(platformConfig);
-  const client = await initOperatorClient(accessToken, platformConfig, {
+  const client = await deps.initOperatorClient(accessToken, platformConfig, {
     createsPlannedResources: true,
   });
 

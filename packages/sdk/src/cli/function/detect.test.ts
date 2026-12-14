@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test } from "vitest";
-import { runWithTsHook } from "#/cli/shared/test-helpers/ts-hook-child";
+import { runWithTsHook } from "#/cli/test-helpers/ts-hook-child";
 import { detectFunctionType } from "./detect";
 
 describe("detectFunctionType", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { createMetadataLookupClient } from "./metadata-lookup";
 import { fetchExistingResourcesWithLabels } from "./owned-resource";
 import type { MessageInitShape } from "@bufbuild/protobuf";

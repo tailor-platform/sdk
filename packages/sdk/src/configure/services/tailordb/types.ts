@@ -9,7 +9,7 @@ import type {
   TailorField,
   TailorFieldType,
 } from "#/configure/types/field.types";
-import type { InferredAttributes, TailorPrincipal } from "#/runtime/types";
+import type { TailorPrincipal } from "#/runtime/types";
 import type { DeepReadonly, InferFieldsOutput, output, Prettify } from "#/types/helpers";
 import type { TailorDBTypeReplicationInput } from "#/types/tailordb-replication.generated";
 import type {
@@ -142,12 +142,9 @@ export type TailorAnyDBField = TailorDBField<any, any, any>;
  * is defined in configure/services/tailordb/schema.ts.
  */
 export interface TailorDBType<
-  // Default kept loose to avoid forcing callers to supply generics.
+  // A bare TailorDBType is any table: `any` keeps its output `any` so every table satisfies it.
   // oxlint-disable-next-line no-explicit-any
   Fields extends Record<string, TailorAnyDBField> = any,
-  // Generic parameter kept for compatibility with full TailorDBType in configure/
-  // oxlint-disable-next-line no-unused-vars
-  User extends object = InferredAttributes,
 > {
   readonly name: string;
   readonly fields: Fields;
@@ -160,14 +157,13 @@ export interface TailorDBType<
 
 // Helper alias
 // oxlint-disable-next-line no-explicit-any
-export type TailorAnyDBType = TailorDBType<any, any>;
+export type TailorAnyDBType = TailorDBType<any>;
 
 export type TailorDBInstance<
   // Default kept loose for convenience; callers still get fully inferred types from `db.table()`.
   // oxlint-disable-next-line no-explicit-any
   Fields extends Record<string, TailorAnyDBField> = any,
-  User extends object = InferredAttributes,
-> = TailorDBType<Fields, User>;
+> = TailorDBType<Fields>;
 
 // --- Hook types (UX-focused, for configure layer) ---
 
@@ -319,23 +315,20 @@ export type IsAutoFilledDBField<F extends TailorAnyDBField> = F["_defined"] exte
   : false;
 
 export type ExcludeNestedDBFields<T extends Record<string, TailorAnyDBField>> = {
-  // Nested types depend on generic output; exclude them via a loose match.
-  // oxlint-disable-next-line no-explicit-any
-  [K in keyof T]: T[K] extends TailorDBField<{ type: "nested"; array: boolean }, any>
+  [K in keyof T]: T[K] extends TailorDBField<{ type: "nested"; array: boolean }, unknown>
     ? never
     : T[K];
 };
 
-// oxlint-disable no-explicit-any -- conditional type matching requires `any` for the output param
 export type ExcludeHookedDBFields<T extends Record<string, TailorAnyDBField>> = {
   [K in keyof T]: T[K] extends TailorDBField<
     { type: TailorFieldType; array: boolean; hooks: { create: true; update: boolean } },
-    any
+    unknown
   >
     ? never
     : T[K] extends TailorDBField<
           { type: TailorFieldType; array: boolean; hooks: { create: boolean; update: true } },
-          any
+          unknown
         >
       ? never
       : T[K];
@@ -344,7 +337,7 @@ export type ExcludeHookedDBFields<T extends Record<string, TailorAnyDBField>> = 
 export type ExcludeDefaultedDBFields<T extends Record<string, TailorAnyDBField>> = {
   [K in keyof T]: T[K] extends TailorDBField<
     { type: TailorFieldType; array: boolean; default: true },
-    any
+    unknown
   >
     ? never
     : T[K];
@@ -353,12 +346,11 @@ export type ExcludeDefaultedDBFields<T extends Record<string, TailorAnyDBField>>
 export type ExcludeSerialDBFields<T extends Record<string, TailorAnyDBField>> = {
   [K in keyof T]: T[K] extends TailorDBField<
     { type: TailorFieldType; array: boolean; serial: true },
-    any
+    unknown
   >
     ? never
     : T[K];
 };
-// oxlint-enable no-explicit-any
 
 // --- Table features ---
 

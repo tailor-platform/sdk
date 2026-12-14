@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { z } from "zod";
+import { platformConfigDir } from "#/cli/platform/config-dir";
 
 /** How long to wait after a failed lookup, so an outage does not cost a request per command. */
 export const FAILURE_BACKOFF_MS = 5 * 60 * 1000;
@@ -19,12 +20,11 @@ export interface BannerState {
 
 /**
  * Where the banner state file lives: next to the platform config.
- * @param configDir - XDG config directory (`xdgConfig` from `xdg-basedir` for the current user)
  * @returns File path, or undefined when the user has no config directory
  */
-export function getBannerStatePath(configDir: string | undefined): string | undefined {
-  if (!configDir) return undefined;
-  return path.join(configDir, "tailor-platform", "notification-banner.json");
+export function getBannerStatePath(): string | undefined {
+  const configDir = platformConfigDir();
+  return configDir ? path.join(configDir, "notification-banner.json") : undefined;
 }
 
 /**

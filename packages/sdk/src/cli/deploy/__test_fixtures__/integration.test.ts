@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { aroundAll, describe, expect, test, vi } from "vitest";
-import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
+import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
 import { injectMocks } from "#/vitest/mock";
 import { prepareFixtures } from "./prepare";
 import type { BundledScripts } from "#/cli/deploy/function-registry";

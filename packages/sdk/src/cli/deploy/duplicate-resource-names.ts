@@ -1,5 +1,5 @@
 import * as path from "pathe";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import type { BuiltDeploymentTarget } from "./deployment-target";
 
 type DuplicateResourceName = {
@@ -8,7 +8,7 @@ type DuplicateResourceName = {
   configPaths: string[];
 };
 
-export type ResourceNameCheck = {
+type ResourceNameCheck = {
   resourceType: string;
   resourceLabel: string;
   namesOf: (target: BuiltDeploymentTarget) => Iterable<string>;

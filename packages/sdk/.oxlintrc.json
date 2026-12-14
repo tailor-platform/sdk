@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../oxlint.shared.json"],
   "plugins": ["typescript", "import", "jsdoc", "unicorn"],
   "categories": {
     "correctness": "error"
@@ -32,27 +33,20 @@
     "no-regex-spaces": "error",
     "no-unexpected-multiline": "error",
     "preserve-caught-error": "error",
-    "typescript/await-thenable": "error",
     "typescript/no-array-delete": "off",
     "typescript/no-base-to-string": "off",
-    "typescript/no-deprecated": "error",
     "typescript/no-duplicate-type-constituents": "off",
-    "typescript/no-floating-promises": "error",
-    "typescript/no-misused-promises": "error",
     "typescript/only-throw-error": [
       "error",
       {
-        "allow": [{ "from": "file", "name": "PendingStart" }]
+        "allow": [
+          {
+            "from": "file",
+            "name": "PendingStart"
+          }
+        ]
       }
     ],
-    "typescript/prefer-promise-reject-errors": "error",
-    "typescript/switch-exhaustiveness-check": [
-      "error",
-      {
-        "considerDefaultExhaustiveForUnions": true
-      }
-    ],
-    "no-param-reassign": "error",
     "typescript/no-for-in-array": "off",
     "typescript/no-implied-eval": "off",
     "typescript/no-meaningless-void-operator": "off",
@@ -64,7 +58,10 @@
     "typescript/require-array-sort-compare": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/unbound-method": "off",
-    "typescript/no-unnecessary-condition": "error",
+    "typescript/no-unnecessary-condition": [
+      "error",
+      { "allowConstantLoopConditions": "only-allowed-literals" }
+    ],
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-non-null-assertion": "error",
     "jsdoc/check-access": "warn",
@@ -87,9 +84,10 @@
     "jsdoc/require-returns": "error",
     "jsdoc/require-returns-description": "warn",
     "jsdoc/require-yields": "warn",
+    "import/default": "error",
+    "import/namespace": "error",
     "import/no-named-as-default": "warn",
     "import/no-named-as-default-member": "warn",
-    "import/no-duplicates": ["error", { "considerQueryString": true }],
     "typescript/ban-ts-comment": [
       "error",
       {
@@ -109,13 +107,239 @@
     "local/require-param-strict": "error",
     "tailor-zod/require-object-policy-comment": "error",
     "zod/prefer-loose-object": "error",
-    "zod/prefer-strict-object": "error"
+    "zod/prefer-strict-object": "error",
+    "local/import-boundaries": [
+      "error",
+      {
+        "aliases": {
+          "#/": "src/",
+          "@tailor-platform/sdk": "src/configure/index",
+          "@tailor-platform/sdk/plugin": "src/plugin/index"
+        },
+        "files": ["src/**"],
+        "ignore": ["**/*.test.ts", "src/**/__test_fixtures__/**"],
+        "zones": [
+          {
+            "name": "types modules",
+            "files": ["src/types/**"],
+            "imports": [
+              {
+                "to": ["src/configure/**", "src/cli/**", "src/parser/**", "src/plugin/**"],
+                "allow": "none"
+              }
+            ]
+          },
+          {
+            "name": "configure modules",
+            "files": ["src/configure/**"],
+            "imports": [
+              {
+                "to": ["src/cli/**"],
+                "allow": "none"
+              },
+              {
+                "to": ["src/parser/**/types", "src/plugin/types"],
+                "allow": "type"
+              },
+              {
+                "to": ["src/parser/**", "src/plugin/**"],
+                "allow": "none",
+                "hint": "Use #/types/ or a pure type module (parser/**/types.ts, plugin/types.ts) instead."
+              },
+              {
+                "to": [
+                  "src/utils/brand",
+                  "src/utils/plugin-validation-error",
+                  "src/utils/wait-point-registry",
+                  "src/utils/wait-point-key-grammar",
+                  "src/utils/test/**"
+                ],
+                "allow": "all"
+              },
+              {
+                "to": ["src/utils/**"],
+                "allow": "none",
+                "hint": "Configure modules can import only brand, plugin-validation-error, wait-point-key-grammar, wait-point-registry, or test/* from utils."
+              },
+              {
+                "packages": ["zod"],
+                "allow": "type"
+              }
+            ]
+          },
+          {
+            "name": "parser modules",
+            "files": ["src/parser/**"],
+            "imports": [
+              {
+                "to": ["src/cli/**"],
+                "allow": "none"
+              },
+              {
+                "to": ["src/configure/**/types", "src/configure/**/*.types"],
+                "allow": "type"
+              },
+              {
+                "to": ["src/configure/**"],
+                "allow": "none",
+                "hint": "Use #/types/ or a configure pure type module (configure/**/types.ts, configure/**/*.types.ts) instead."
+              }
+            ]
+          },
+          {
+            "name": "plugin modules",
+            "files": ["src/plugin/**"],
+            "excludeFiles": ["src/plugin/builtin/**"],
+            "imports": [
+              {
+                "to": ["src/cli/**"],
+                "allow": "none"
+              },
+              {
+                "to": ["src/configure/**/types", "src/configure/**/*.types"],
+                "allow": "type"
+              },
+              {
+                "to": ["src/configure/**"],
+                "allow": "none",
+                "hint": "Use #/types/ or a configure pure type module (configure/**/types.ts, configure/**/*.types.ts) instead."
+              },
+              {
+                "to": ["src/plugin/builtin/**"],
+                "allow": "none",
+                "hint": "Built-in plugins are exported separately."
+              }
+            ]
+          },
+          {
+            "name": "built-in plugins",
+            "files": ["src/plugin/builtin/**"],
+            "imports": [
+              {
+                "to": ["src/cli/**"],
+                "allow": "none"
+              }
+            ]
+          },
+          {
+            "name": "vitest modules",
+            "files": ["src/vitest/**"],
+            "imports": [
+              {
+                "to": ["src/cli/**"],
+                "allow": "none",
+                "hint": "Vitest modules are loaded in user test environments."
+              }
+            ]
+          },
+          {
+            "name": "cli modules",
+            "files": ["src/cli/**"],
+            "imports": [
+              {
+                "to": ["src/configure/**/types", "src/configure/**/*.types"],
+                "allow": "type"
+              },
+              {
+                "to": ["src/configure/**"],
+                "allow": "none",
+                "hint": "Use #/types/ or a configure pure type module (configure/**/types.ts, configure/**/*.types.ts) instead."
+              }
+            ]
+          },
+          {
+            "name": "pure type modules",
+            "files": [
+              "src/parser/**/types.ts",
+              "src/configure/**/types.ts",
+              "src/configure/**/*.types.ts",
+              "src/plugin/types.ts",
+              "src/runtime/types.ts"
+            ],
+            "imports": [
+              {
+                "to": ["src/cli/**"],
+                "allow": "none"
+              },
+              {
+                "packages": ["zod"],
+                "allow": "none",
+                "hint": "Derive types from zinfer output (src/types/*.generated.ts) instead."
+              },
+              {
+                "to": ["src/**/schema"],
+                "allow": "none",
+                "hint": "Schema-derived types come from zinfer output (src/types/*.generated.ts)."
+              },
+              {
+                "to": ["**"],
+                "packages": ["**"],
+                "allow": "type"
+              }
+            ]
+          },
+          {
+            "name": "configure pure type modules",
+            "files": ["src/configure/**/types.ts", "src/configure/**/*.types.ts"],
+            "imports": [
+              {
+                "to": ["src/utils/**"],
+                "allow": "none"
+              }
+            ]
+          }
+        ],
+        "layers": {
+          "root": "src/cli",
+          "excludeFiles": ["src/**/*.test-d.ts", "src/**/test-helpers/**"],
+          "order": [
+            {
+              "name": "foundation",
+              "entries": [
+                "args",
+                "crashreport",
+                "errors",
+                "platform",
+                "process",
+                "telemetry",
+                "ts-hook",
+                "ui"
+              ]
+            },
+            {
+              "name": "project",
+              "entries": ["bundler", "cache", "config", "services"]
+            },
+            {
+              "name": "feature",
+              "entries": "*"
+            },
+            {
+              "name": "command",
+              "entries": ["commands"]
+            },
+            {
+              "name": "entry point",
+              "entries": ["lib", "main"]
+            }
+          ]
+        },
+        "private": [
+          {
+            "path": "src/cli/commands/*",
+            "allowFrom": ["src/cli/main.ts", "src/cli/lib.ts"],
+            "excludeFiles": ["src/**/*.test-d.ts", "src/**/test-helpers/**"],
+            "hint": "Move the code other modules use out of cli/commands/ into cli/{name}/."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
       "files": [
-        "src/cli/shared/config-loader.ts",
-        "src/cli/shared/client.ts",
+        "src/cli/config/config-loader.ts",
+        "src/cli/platform/client.ts",
         "src/cli/commands/api/**/*.ts"
       ],
       "excludeFiles": ["**/*.test.ts"],
@@ -184,236 +408,6 @@
       }
     },
     {
-      "files": ["src/types/**/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/configure/**", "#/configure/**"],
-                "message": "Types module should not import from configure module."
-              },
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Types module should not import from cli module."
-              },
-              {
-                "group": ["**/parser/**", "#/parser/**"],
-                "message": "Types module should not import from parser module."
-              },
-              {
-                "group": ["**/plugin/**", "#/plugin/**"],
-                "message": "Types module should not import from plugin module."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/configure/**/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Configure module should not import from cli module."
-              },
-              {
-                "group": [
-                  "**/parser/**",
-                  "#/parser/**",
-                  "!**/parser/**/types",
-                  "!#/parser/**/types"
-                ],
-                "message": "Configure module should not import from parser module. Use #/types/ or a parser pure type module (parser/**/types.ts) instead."
-              },
-              {
-                "group": ["**/parser/**/types", "#/parser/**/types"],
-                "allowTypeImports": true,
-                "message": "Configure module can import only types from parser pure type modules."
-              },
-              {
-                "group": ["**/plugin/**", "#/plugin/**", "!**/plugin/types", "!#/plugin/types"],
-                "message": "Configure module should not import from plugin module. The plugin pure type module (plugin/types.ts) is the exception."
-              },
-              {
-                "group": ["**/plugin/types", "#/plugin/types"],
-                "allowTypeImports": true,
-                "message": "Configure module can import only types from the plugin pure type module."
-              },
-              {
-                "group": [
-                  "**/utils/**",
-                  "#/utils/**",
-                  "!**/utils/brand",
-                  "!#/utils/brand",
-                  "!**/utils/plugin-validation-error",
-                  "!#/utils/plugin-validation-error",
-                  "!**/utils/wait-point-registry",
-                  "!#/utils/wait-point-registry",
-                  "!**/utils/wait-point-key-grammar",
-                  "!#/utils/wait-point-key-grammar",
-                  "!**/utils/test/**",
-                  "!#/utils/test/**"
-                ],
-                "message": "Configure module can only import `brand`, `plugin-validation-error`, `wait-point-key-grammar`, `wait-point-registry` or `test/*` from utils module."
-              },
-              {
-                "group": ["zod"],
-                "allowTypeImports": true,
-                "message": "Configure module can import only types from zod module."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/parser/**/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Parser module should not import from cli module."
-              },
-              {
-                "group": [
-                  "**/configure/**",
-                  "#/configure/**",
-                  "!**/configure/**/types",
-                  "!#/configure/**/types",
-                  "!**/configure/**/*.types",
-                  "!#/configure/**/*.types"
-                ],
-                "message": "Parser module should not import from configure module. Pure type modules (configure/**/types.ts, configure/**/*.types.ts) are the exception."
-              },
-              {
-                "group": [
-                  "**/configure/**/types",
-                  "#/configure/**/types",
-                  "**/configure/**/*.types",
-                  "#/configure/**/*.types"
-                ],
-                "allowTypeImports": true,
-                "message": "Parser module can import only types from configure pure type modules."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/plugin/builtin/**/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Plugin builtin module should not import from cli module."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/plugin/**/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Plugin module should not import from cli module."
-              },
-              {
-                "group": [
-                  "**/configure/**",
-                  "#/configure/**",
-                  "!**/configure/**/types",
-                  "!#/configure/**/types",
-                  "!**/configure/**/*.types",
-                  "!#/configure/**/*.types"
-                ],
-                "message": "Plugin module should not import from configure module. Pure type modules (configure/**/types.ts, configure/**/*.types.ts) are the exception."
-              },
-              {
-                "group": [
-                  "**/configure/**/types",
-                  "#/configure/**/types",
-                  "**/configure/**/*.types",
-                  "#/configure/**/*.types"
-                ],
-                "allowTypeImports": true,
-                "message": "Plugin module can import only types from configure pure type modules."
-              },
-              {
-                "group": ["**/plugin/builtin/**", "#/plugin/builtin/**"],
-                "message": "Plugin module should not import from builtin plugins. Built-in plugins are exported separately."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "src/parser/**/types.ts",
-        "src/configure/**/types.ts",
-        "src/configure/**/*.types.ts",
-        "src/plugin/types.ts",
-        "src/runtime/types.ts"
-      ],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**"],
-                "allowTypeImports": true,
-                "message": "types.ts can import only types."
-              },
-              {
-                "group": ["zod", "zod/**"],
-                "message": "Pure type modules must not reference zod even type-only — derive types from zinfer output (src/types/*.generated.ts) instead."
-              },
-              {
-                "group": ["**/schema", "./schema", "../schema"],
-                "message": "Pure type modules must not import schema modules even type-only — schema-derived types come from zinfer output (src/types/*.generated.ts)."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/vitest/**/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Vitest module is loaded in user test environments and must not import from cli module."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/cli/**/*.ts"],
       "rules": {
         "no-restricted-imports": [
@@ -423,26 +417,26 @@
               {
                 "name": "node:util",
                 "importNames": ["styleText"],
-                "message": "Use colors/symbols/logger from '#/cli/shared/logger' instead of styleText for consistent styling."
+                "message": "Use colors/symbols/logger from '#/cli/ui/logger' instead of styleText for consistent styling."
               },
               {
                 "name": "node:util",
                 "importNames": ["stripVTControlCharacters"],
-                "message": "Use plainRedacted from '#/cli/shared/logger' so registered secrets split by inline colors are still redacted."
+                "message": "Use plainRedacted from '#/cli/ui/logger' so registered secrets split by inline colors are still redacted."
               },
               {
                 "name": "util",
                 "importNames": ["stripVTControlCharacters"],
-                "message": "Use plainRedacted from '#/cli/shared/logger' so registered secrets split by inline colors are still redacted."
+                "message": "Use plainRedacted from '#/cli/ui/logger' so registered secrets split by inline colors are still redacted."
               },
               {
                 "name": "@tailor-platform/shared/color",
                 "importNames": ["renderFor"],
-                "message": "Use renderRedacted from '#/cli/shared/logger' so registered secrets split by inline colors are still redacted."
+                "message": "Use renderRedacted from '#/cli/ui/logger' so registered secrets split by inline colors are still redacted."
               },
               {
                 "name": "table",
-                "message": "Use formatTable/formatKeyValueTable/formatTableWithHeaders from '#/cli/shared/format' instead of table for consistent table styling."
+                "message": "Use formatTable/formatKeyValueTable/formatTableWithHeaders from '#/cli/ui/format' instead of table for consistent table styling."
               },
               {
                 "name": "path",
@@ -454,34 +448,23 @@
               },
               {
                 "name": "@inquirer/prompts",
-                "message": "Use 'prompt' from '#/cli/shared/prompt' instead of @inquirer/prompts directly."
+                "message": "Use 'prompt' from '#/cli/ui/prompt' instead of @inquirer/prompts directly."
               },
               {
                 "name": "@inquirer/core",
-                "message": "Use 'prompt' from '#/cli/shared/prompt' instead of @inquirer/core directly."
+                "message": "Use 'prompt' from '#/cli/ui/prompt' instead of @inquirer/core directly."
+              },
+              {
+                "name": "open",
+                "message": "Use openBrowser from '@tailor-platform/shared/open-browser', which also warns when the launcher exits with an error."
               }
             ],
             "patterns": [
               {
-                "group": [
-                  "**/configure/**",
-                  "#/configure/**",
-                  "!**/configure/**/types",
-                  "!#/configure/**/types",
-                  "!**/configure/**/*.types",
-                  "!#/configure/**/*.types"
-                ],
-                "message": "Cli module should not import from configure module. Pure type modules (configure/**/types.ts, configure/**/*.types.ts) are the exception."
-              },
-              {
-                "group": [
-                  "**/configure/**/types",
-                  "#/configure/**/types",
-                  "**/configure/**/*.types",
-                  "#/configure/**/*.types"
-                ],
+                "group": ["**/platform/client"],
+                "importNames": ["initOperatorClient"],
                 "allowTypeImports": true,
-                "message": "Cli module can import only types from configure pure type modules."
+                "message": "Take Platform access from the command's deps (cliDeps(args) from '#/cli/platform/deps') so tests can pass fakes."
               }
             ]
           }
@@ -496,25 +479,8 @@
       }
     },
     {
-      "files": ["src/plugin/manager.ts", "src/plugin/builtin/**/*.ts"],
+      "files": ["src/cli/ui/logger.ts"],
       "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/cli/**", "#/cli/**"],
-                "message": "Plugin module should not import from cli module."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/cli/shared/logger.ts"],
-      "rules": {
-        "no-restricted-imports": "off",
         "no-console": "off"
       }
     },
@@ -523,13 +489,20 @@
       "rules": {
         "local/no-plain-error": "error",
         "local/no-raw-zod-error": "error",
-        "local/no-hand-built-context-args": "error"
+        "local/no-hand-built-context-args": "error",
+        "local/no-computed-abort-timeout": "error"
       }
     },
     {
-      "files": ["src/cli/shared/errors.ts"],
+      "files": ["src/cli/errors/errors.ts"],
       "rules": {
         "local/no-plain-error": "off"
+      }
+    },
+    {
+      "files": ["src/cli/platform/read-within-deadline.ts"],
+      "rules": {
+        "local/no-computed-abort-timeout": "off"
       }
     },
     {
@@ -546,21 +519,9 @@
     },
     {
       "files": ["src/**/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/test-helpers/**", "**/__test_fixtures__/**"],
       "rules": {
-        "local/no-cross-command-imports": "error"
-      }
-    },
-    {
-      "files": [
-        "src/cli/main.ts",
-        "src/cli/lib.ts",
-        "src/**/*.test.ts",
-        "src/**/*.test-d.ts",
-        "src/**/test-helpers/**",
-        "src/**/__test_fixtures__/**"
-      ],
-      "rules": {
-        "local/no-cross-command-imports": "off"
+        "local/no-direct-tailor-env": "error"
       }
     },
     {
@@ -576,14 +537,21 @@
         "typescript/no-non-null-assertion": "off",
         "local/no-plain-error": "off",
         "local/no-raw-zod-error": "off",
-        "local/no-hand-built-context-args": "off"
+        "local/no-hand-built-context-args": "off",
+        "local/no-computed-abort-timeout": "off"
       }
     },
     {
       "files": ["**/*.test.ts", "**/test-helpers/**/*.ts"],
       "rules": {
-        "local/typed-operator-client-mock": "error",
-        "local/logger-mock-import-original": "error"
+        "local/typed-operator-client-mock": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/test-helpers/**/*.ts", "vitest.setup.ts"],
+      "excludeFiles": ["src/cli/platform/**"],
+      "rules": {
+        "local/no-platform-module-mock": "error"
       }
     },
     {
@@ -609,9 +577,6 @@
       }
     }
   ],
-  "options": {
-    "typeAware": true
-  },
   "jsPlugins": [
     "./oxlint-plugins/index.js",
     "eslint-plugin-zod",

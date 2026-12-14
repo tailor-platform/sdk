@@ -1,4 +1,4 @@
-import { logger } from "#/cli/shared/logger";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 
 const PHASE_LABELS = {

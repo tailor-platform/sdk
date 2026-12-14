@@ -1,7 +1,7 @@
 import { PATScope } from "@tailor-platform/tailor-proto/auth_resource_pb";
-import { formatTimestamp } from "#/cli/shared/format";
-import { logger } from "#/cli/shared/logger";
-import { protoEnumLookup } from "#/cli/shared/proto-enum";
+import { protoEnumLookup } from "#/cli/platform/proto-enum";
+import { formatTimestamp } from "#/cli/ui/format";
+import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import type { PersonalAccessToken } from "@tailor-platform/tailor-proto/auth_resource_pb";
 
@@ -65,17 +65,18 @@ export function printCreatedToken(
 ): void {
   const scopes = getScopeStringsFromWriteFlag(write);
 
-  if (logger.jsonMode) {
-    logger.out({ name, scopes, token });
-  } else {
-    logger.out(ml`
-      Personal access token ${action} successfully.
+  logger.out(
+    { name, scopes, token },
+    {
+      text: () => ml`
+        Personal access token ${action} successfully.
 
-        name: ${name}
-      scopes: ${scopes.join("/")}
-       token: ${token}
+          name: ${name}
+        scopes: ${scopes.join("/")}
+         token: ${token}
 
-      Please save this token in a secure location. You won't be able to see it again.
-    `);
-  }
+        Please save this token in a secure location. You won't be able to see it again.
+      `,
+    },
+  );
 }

@@ -1,16 +1,16 @@
 import * as fs from "node:fs";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { loadTailorDBNamespaces } from "#/cli/shared/tailordb-namespaces";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { tailorArgv } from "#/cli/shared/test-helpers/process-argv";
-import { tempCwd } from "#/cli/shared/test-helpers/temp-cwd";
 import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
 import {
   SCHEMA_SNAPSHOT_VERSION,
   normalizeSchemaSnapshot,
   type SchemaSnapshot,
 } from "#/cli/tailordb/migrate/snapshot";
+import { loadTailorDBNamespaces } from "#/cli/tailordb/tailordb-namespaces";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import {
   SCRIPT_SNAPSHOT_FILE_NAME,
   assertGeneratedTypeScript,
@@ -20,14 +20,14 @@ import {
   loadScriptSchemaSnapshot,
   verifyScriptSchemaSnapshot,
 } from "./script-scaffold";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
+import type { LoadedConfig } from "#/cli/config/config-loader";
 
 vi.mock("#/cli/tailordb/migrate/schema-checks", async (importActual) => {
   const actual = await importActual<object>();
   return { ...actual, fetchRemoteSchemaSnapshot: vi.fn() };
 });
 
-vi.mock("#/cli/shared/tailordb-namespaces", () => ({
+vi.mock("#/cli/tailordb/tailordb-namespaces", () => ({
   loadTailorDBNamespaces: vi.fn(),
 }));
 

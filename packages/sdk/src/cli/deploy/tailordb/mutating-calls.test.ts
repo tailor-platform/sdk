@@ -10,6 +10,11 @@ const ALLOWED_FILES = [
   "deploy/tailordb-replication.ts",
   "deploy/tailordb/apply.ts",
   "deploy/tailordb/migration-execution.ts",
+  "deploy/tailordb/migration-local-definitions.ts",
+  "deploy/tailordb/migration-phases.ts",
+  "deploy/tailordb/migration-preparation.ts",
+  "deploy/tailordb/migration-rollback.ts",
+  "deploy/tailordb/table-deletions.ts",
 ];
 
 function productionFiles(directory: string): string[] {

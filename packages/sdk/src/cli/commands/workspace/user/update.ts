@@ -1,12 +1,13 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { defineAppCommand } from "#/cli/shared/command";
-import { logger } from "#/cli/shared/logger";
-import { printMutationResult } from "#/cli/shared/mutation-result";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { parseOptions } from "#/cli/shared/parse-options";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
+import { printMutationResult } from "#/cli/ui/mutation-result";
 import { stringToRole, validRoles } from "./transform";
 
 // strip unknown keys
@@ -19,10 +20,18 @@ const updateUserOptionsSchema = z.object({
 
 export type UpdateUserOptions = z.input<typeof updateUserOptionsSchema>;
 
-async function loadOptions(options: UpdateUserOptions) {
+/** The role change {@link updateUser} made. */
+export type UpdateUserResult = {
+  changed: true;
+  workspaceId: string;
+  email: string;
+  role: UpdateUserOptions["role"];
+};
+
+async function loadOptions(deps: CliDeps, options: UpdateUserOptions) {
   const validated = parseOptions(updateUserOptionsSchema, options);
 
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: validated.profile,
     workspaceId: validated.workspaceId,
   });
@@ -31,33 +40,37 @@ async function loadOptions(options: UpdateUserOptions) {
     client,
     workspaceId,
     email: validated.email,
-    role: stringToRole(validated.role),
+    role: validated.role,
   };
 }
 
 /**
  * Update a user's role in a workspace.
  * @param options - User update options
- * @returns Promise that resolves when update completes
+ * @returns The workspace, user, and role set
  */
-export async function updateUser(options: UpdateUserOptions): Promise<void> {
-  await updateUserInWorkspace(options);
+export async function updateUser(options: UpdateUserOptions): Promise<UpdateUserResult> {
+  return updateUserWith(defaultCliDeps, options);
 }
 
 /**
- * Update a user's role in a workspace.
- * @param options - Options identifying the user, role, and workspace
- * @returns The workspace the user belongs to
+ * {@link updateUser} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - User update options
+ * @returns The workspace, user, and role set
  */
-async function updateUserInWorkspace(options: UpdateUserOptions): Promise<string> {
-  const { client, workspaceId, email, role } = await loadOptions(options);
+async function updateUserWith(
+  deps: CliDeps,
+  options: UpdateUserOptions,
+): Promise<UpdateUserResult> {
+  const { client, workspaceId, email, role } = await loadOptions(deps, options);
 
   await client.updateWorkspacePlatformUser({
     workspaceId,
     email,
-    role,
+    role: stringToRole(role),
   });
-  return workspaceId;
+  return { changed: true, workspaceId, email, role };
 }
 
 export const updateCommand = defineAppCommand({
@@ -75,7 +88,7 @@ export const updateCommand = defineAppCommand({
   }),
   run: async (args) => {
     await assertWritable({ profile: args.profile });
-    const workspaceId = await updateUserInWorkspace({
+    const result = await updateUserWith(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       email: args.email,
@@ -83,6 +96,6 @@ export const updateCommand = defineAppCommand({
     });
 
     logger.success(`User "${args.email}" updated to role "${args.role}".`);
-    printMutationResult({ changed: true, workspaceId, email: args.email, role: args.role });
+    printMutationResult(result);
   },
 });

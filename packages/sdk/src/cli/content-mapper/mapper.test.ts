@@ -3,12 +3,12 @@ import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { precompileTailorDBTypeScripts } from "#/cli/services/tailordb/hooks-validate-bundler";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import {
   brandedDefault,
   WORKSPACE_DB_SOURCE,
   writeWorkspaceTables,
-} from "#/cli/shared/test-helpers/workspace-config";
+} from "#/cli/test-helpers/workspace-config";
 import { createContentMapperHandlers, evaluateConfigInProcess, type Evaluation } from "./mapper";
 import type * as HooksValidateBundler from "#/cli/services/tailordb/hooks-validate-bundler";
 

@@ -18,13 +18,11 @@ import {
   type WorkflowExecution,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
-import { type OperatorClient } from "#/cli/shared/client";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError, isCLIError, locatedCLIError } from "#/cli/shared/errors";
-import { logger, styles } from "#/cli/shared/logger";
-import { authNamespacesDefining, parseMachineUserRef } from "#/cli/shared/machine-user";
-import { protoEnumName } from "#/cli/shared/proto-enum";
-import { spinner } from "#/cli/shared/spinner";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError, isCLIError, locatedCLIError } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
+import { authNamespacesDefining, parseMachineUserRef } from "#/cli/platform/machine-user";
+import { protoEnumName } from "#/cli/platform/proto-enum";
 import {
   bundleMigrationScript,
   bundleMigrationSteps,
@@ -77,6 +75,8 @@ import {
   MIGRATION_LABEL_KEY,
   sanitizeMigrationLabel,
 } from "#/cli/tailordb/migrate/types";
+import { logger, styles } from "#/cli/ui/logger";
+import { spinner } from "#/cli/ui/spinner";
 import { assertDefined } from "#/utils/assert";
 import {
   type DeployOwner,
@@ -101,8 +101,8 @@ import {
   type MigrationStepsWorkflowResult,
 } from "./migration-workflow";
 import type { Application, ServiceSettings } from "#/cli/services/application";
-import type { Spinner } from "#/cli/shared/spinner";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
+import type { Spinner } from "#/cli/ui/spinner";
 import type { AuthInvokerObject } from "#/types/auth.generated";
 import type { TailorDBServiceConfig } from "#/types/tailordb.generated";
 import type { ColumnTypeOptions } from "#/utils/field-column-type";

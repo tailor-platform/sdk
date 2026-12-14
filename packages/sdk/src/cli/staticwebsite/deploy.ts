@@ -3,10 +3,10 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { lookup as mimeLookup } from "mime-types";
 import pLimit from "p-limit";
 import * as path from "pathe";
-import { type OperatorClient } from "#/cli/shared/client";
-import { CLIError, internalError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { createProgress, withTimeout } from "#/cli/shared/progress";
+import { CLIError, internalError } from "#/cli/errors/errors";
+import { type OperatorClient } from "#/cli/platform/client";
+import { logger } from "#/cli/ui/logger";
+import { createProgress, withTimeout } from "#/cli/ui/progress";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { UploadFileRequestSchema } from "@tailor-platform/tailor-proto/staticwebsite_pb";
 

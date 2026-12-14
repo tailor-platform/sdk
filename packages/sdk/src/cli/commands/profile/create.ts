@@ -1,15 +1,16 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { fetchAll, initOperatorClient, platformConfigFromEnv } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
+import { fetchAll, platformConfigFromEnv } from "#/cli/platform/client";
 import {
   fetchLatestToken,
   readPlatformConfig,
   withPlatformConfigLock,
   writePlatformConfig,
-} from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+} from "#/cli/platform/context";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { logger } from "#/cli/ui/logger";
 import type { ProfileInfo } from "#/cli/profile/types";
 
 function assertProfileAvailable(
@@ -62,6 +63,19 @@ function assertOptionsValid(options: CreateProfileOptions) {
  * @returns The created profile
  */
 export async function createProfile(input: CreateProfileOptions): Promise<ProfileInfo> {
+  return await createProfileWith(defaultCliDeps, input);
+}
+
+/**
+ * {@link createProfile} with the given Platform access.
+ * @param deps - Platform access
+ * @param input - Profile to create
+ * @returns The created profile
+ */
+export async function createProfileWith(
+  deps: CliDeps,
+  input: CreateProfileOptions,
+): Promise<ProfileInfo> {
   const fromEnv = platformConfigFromEnv();
   const options: CreateProfileOptions = {
     ...input,
@@ -102,7 +116,7 @@ export async function createProfile(input: CreateProfileOptions): Promise<Profil
   );
   assertProfileAvailable(config, options.name);
 
-  const client = await initOperatorClient(token, platformConfig);
+  const client = await deps.initOperatorClient(token, platformConfig);
   const workspaces = await fetchAll(async (pageToken, maxPageSize) => {
     const { workspaces, nextPageToken } = await client.listWorkspaces({
       pageToken,
@@ -195,7 +209,7 @@ export const createCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const profileInfo = await createProfile({
+    const profileInfo = await createProfileWith(cliDeps(args), {
       name: args.name,
       user: args.user,
       workspaceId: args["workspace-id"],
@@ -206,7 +220,7 @@ export const createCommand = defineAppCommand({
       oauth2ClientId: args["oauth2-client-id"],
       consoleUrl: args["console-url"],
     });
-    if (!args.json) {
+    if (!logger.jsonMode) {
       logger.success(`Profile "${args.name}" created successfully.`);
     }
     logger.out(profileInfo);

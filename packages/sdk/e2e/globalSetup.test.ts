@@ -1,25 +1,27 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { stubOsTempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { initOperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken, loadUserWorkspaceDefaults } from "../src/cli/shared/context";
+import { initOperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken, loadUserWorkspaceDefaults } from "../src/cli/platform/context";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
-} from "../src/cli/shared/test-helpers/operator-client";
+} from "../src/cli/test-helpers/operator-client";
 import { decodeExpiresAt, expiresAtLabelKey } from "../src/cli/workspace/expiry";
 import { createTrackedWorkspace, resolveE2EWorkspaceLocation, trackWorkspace } from "./globalSetup";
 
-vi.mock("../src/cli/shared/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/cli/shared/context")>()),
+// oxlint-disable-next-line local/no-platform-module-mock -- globalSetup.ts creates its client without CLI deps
+vi.mock("../src/cli/platform/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/cli/platform/context")>()),
   loadUserWorkspaceDefaults: vi.fn(),
   loadAccessToken: vi.fn(),
 }));
 
-vi.mock("../src/cli/shared/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/cli/shared/client")>()),
+// oxlint-disable-next-line local/no-platform-module-mock -- globalSetup.ts creates its client without CLI deps
+vi.mock("../src/cli/platform/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/cli/platform/client")>()),
   initOperatorClient: vi.fn(),
 }));
 
@@ -211,7 +213,7 @@ describe("teardown", () => {
   beforeEach(() => {
     tmpRoot = tempDirForTest("e2e-teardown-test-");
     trackingDir = path.join(tmpRoot, "e2e-workspaces");
-    vi.stubEnv("TMPDIR", tmpRoot);
+    stubOsTempDir(tmpRoot);
     vi.stubEnv("TAILOR_PLATFORM_TOKEN", undefined);
     client.deleteWorkspace.mockReset().mockResolvedValue({});
     vi.mocked(loadAccessToken).mockReset().mockResolvedValue("profile-token");

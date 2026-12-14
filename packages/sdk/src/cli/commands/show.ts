@@ -5,20 +5,21 @@ import {
   Subgraph_ServiceType,
 } from "@tailor-platform/tailor-proto/application_resource_pb";
 import { z } from "zod";
-import { appArg, deploymentArgs, formatConfigArg, recoveryContextArgs } from "#/cli/shared/args";
-import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
+import { appArg, deploymentArgs, formatConfigArg, recoveryContextArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
 import {
   type ConfigApplication,
   type ConfigApplications,
   configApplications,
   requireApplication,
   selectApplication,
-} from "#/cli/shared/config-applications";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+} from "#/cli/config/config-applications";
+import { loadConfigFile } from "#/cli/config/config-loader";
+import { formatCommandHint } from "#/cli/errors/errors";
+import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import {
   createWorkspaceNameTransformer,
   resolveWorkspaceFolderName,
@@ -224,8 +225,8 @@ interface ShowTarget {
   options: ShowOptions | undefined;
 }
 
-async function loadShowTarget(options?: ShowOptions): Promise<ShowTarget> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+async function loadShowTarget(deps: CliDeps, options?: ShowOptions): Promise<ShowTarget> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -358,7 +359,17 @@ async function showWorkspace(target: ShowTarget): Promise<WorkspaceShowInfo> {
  * @returns Deployed application with its subgraphs, workspace, AI Gateway, static website, and OAuth2 client information
  */
 export async function show(options?: ShowOptions): Promise<ShowInfo> {
-  const target = await loadShowTarget(options);
+  return await showWith(defaultCliDeps, options);
+}
+
+/**
+ * {@link show} with the given Platform access.
+ * @param deps - Platform access
+ * @param options - Show options
+ * @returns Deployed application with its subgraphs, workspace, AI Gateway, static website, and OAuth2 client information
+ */
+export async function showWith(deps: CliDeps, options?: ShowOptions): Promise<ShowInfo> {
+  const target = await loadShowTarget(deps, options);
   return showApplication(
     target,
     requireApplication({ config: target.config, name: options?.app, option: "the app option" }),
@@ -379,7 +390,7 @@ export const showCommand = defineAppCommand({
     ...appArg("every deployed application"),
   }),
   run: async (args) => {
-    const target = await loadShowTarget({
+    const target = await loadShowTarget(cliDeps(args), {
       workspaceId: args["workspace-id"],
       profile: args.profile,
       configPath: args.config,

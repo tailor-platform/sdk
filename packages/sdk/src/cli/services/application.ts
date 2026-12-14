@@ -1,6 +1,23 @@
 import * as path from "pathe";
-import { generatePluginExecutorFiles } from "#/cli/generate/plugin-executor-generator";
-import { generatePluginTableFiles } from "#/cli/generate/plugin-table-generator";
+import { bundleSettingsOf } from "#/cli/bundler/build-options";
+import { getDistDir } from "#/cli/bundler/dist-dir";
+import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
+import { createTsconfigLookupCache } from "#/cli/bundler/tsconfig-paths-plugin";
+import {
+  isLoadedWorkspaceConfig,
+  tailorDBTypeNameGroupsOf,
+  type LoadedConfig,
+  type LoadedWorkspaceConfig,
+} from "#/cli/config/config-loader";
+import { idpConfigList, isIdpConfigList } from "#/cli/config/idp-config";
+import { CLIError } from "#/cli/errors/errors";
+import {
+  assertUniqueDefinitionNames,
+  configInvalidError,
+  configIssuesError,
+} from "#/cli/errors/validation-errors";
+import { type FlatIssue } from "#/cli/errors/zod-issues";
+import { type OperatorClient } from "#/cli/platform/client";
 import { bundleAuthHooks } from "#/cli/services/auth/bundler";
 import { createAuthService, type AuthService } from "#/cli/services/auth/service";
 import { bundleExecutors } from "#/cli/services/executor/bundler";
@@ -13,42 +30,25 @@ import {
   createHttpAdapterService,
   type HttpAdapterService,
 } from "#/cli/services/http-adapter/service";
+import { generatePluginExecutorFiles } from "#/cli/services/plugin-executor-generator";
+import { generatePluginTableFiles } from "#/cli/services/plugin-table-generator";
 import { bundleResolvers } from "#/cli/services/resolver/bundler";
 import {
   createResolverService,
   type PluginResolverSource,
   type ResolverService,
 } from "#/cli/services/resolver/service";
+import {
+  type ApplicationEnv,
+  resolveStaticWebsiteUrlsInEnv,
+} from "#/cli/services/static-website-urls";
+import { effectiveDateDefault } from "#/cli/services/tailordb/date-default";
 import { createTailorDBService, type TailorDBService } from "#/cli/services/tailordb/service";
 import { assertUniqueLocalTailorDBTypeNames } from "#/cli/services/tailordb/type-name-validation";
 import { bundleWorkflowJobs, type BundleWorkflowJobsResult } from "#/cli/services/workflow/bundler";
 import { createWorkflowService, type WorkflowService } from "#/cli/services/workflow/service";
-import { bundleSettingsOf } from "#/cli/shared/build-options";
-import {
-  type ApplicationEnv,
-  resolveStaticWebsiteUrlsInEnv,
-  type OperatorClient,
-} from "#/cli/shared/client";
-import {
-  isLoadedWorkspaceConfig,
-  tailorDBTypeNameGroupsOf,
-  type LoadedConfig,
-  type LoadedWorkspaceConfig,
-} from "#/cli/shared/config-loader";
-import { effectiveDateDefault } from "#/cli/shared/date-default";
-import { getDistDir } from "#/cli/shared/dist-dir";
-import { CLIError } from "#/cli/shared/errors";
-import { idpConfigList, isIdpConfigList } from "#/cli/shared/idp-config";
-import { logger } from "#/cli/shared/logger";
-import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
-import { buildStartContext, type StartContext } from "#/cli/shared/start-context";
-import { createTsconfigLookupCache } from "#/cli/shared/tsconfig-paths-plugin";
-import {
-  assertUniqueDefinitionNames,
-  configInvalidError,
-  configIssuesError,
-} from "#/cli/shared/validation-errors";
-import { type FlatIssue } from "#/cli/shared/zod-issues";
+import { buildStartContext, type StartContext } from "#/cli/services/workflow/start-context";
+import { logger } from "#/cli/ui/logger";
 import {
   type AppConfig,
   type ExecutorServiceInput,
@@ -80,10 +80,10 @@ import { collectWaitPointKeyFailures } from "#/parser/service/workflow/wait-poin
 import { KyselyGeneratorID } from "#/plugin/builtin/kysely-type/index";
 import { readSecretEntry } from "#/utils/secret-entry";
 import { getScopedWaitPoints } from "#/utils/wait-point-registry";
+import type { SdkBuilderAnnotationCache } from "#/cli/bundler/sdk-builder-pure-plugin";
 import type { BundleCache } from "#/cli/cache/bundle-cache";
-import type { BundledScripts } from "#/cli/deploy/function-registry-types";
 import type { FunctionBundleSettings } from "#/cli/services/function-bundle";
-import type { SdkBuilderAnnotationCache } from "#/cli/shared/sdk-builder-pure-plugin";
+import type { BundledScripts } from "#/cli/services/function-registry-types";
 import type { TailorDBServiceInput } from "#/configure/services/tailordb/types";
 import type {
   TailorDBReplication,
@@ -145,11 +145,17 @@ export type WorkspaceServices = ConfigServices & {
   readonly envOverrides: EnvOverrides;
 };
 
+/** A service an application's GraphQL API exposes, by its subgraph type and name. */
+export type ApplicationSubgraph = {
+  readonly Type: "tailordb" | "pipeline" | "idp" | "auth";
+  readonly Name: string;
+};
+
 export type Application = ConfigServices & {
   readonly name: string;
   readonly id: string | undefined;
   readonly config: AppConfig;
-  readonly subgraphs: ReadonlyArray<{ Type: string; Name: string }>;
+  readonly subgraphs: ReadonlyArray<ApplicationSubgraph>;
 };
 
 /**
@@ -222,7 +228,7 @@ function parseServiceConfig<Schema extends z.ZodType>(
 type DefineTailorDBResult = {
   tailorDBServices: TailorDBService[];
   externalTailorDBNamespaces: string[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function defineTailorDB(
@@ -235,7 +241,7 @@ function defineTailorDB(
 ): DefineTailorDBResult {
   const tailorDBServices: TailorDBService[] = [];
   const externalTailorDBNamespaces: string[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   if (!config) {
     return { tailorDBServices, externalTailorDBNamespaces, subgraphs };
@@ -270,7 +276,7 @@ function defineTailorDB(
 
 type DefineResolverResult = {
   resolverServices: ResolverService[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function pluginResolverSource(
@@ -291,7 +297,7 @@ function defineResolver(
   plugins: PluginResolverSource | undefined,
 ): DefineResolverResult {
   const resolverServices: ResolverService[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   if (!config) {
     return { resolverServices, subgraphs };
@@ -391,7 +397,7 @@ function undeclaredPluginResolverNamespacesError(
 
 type DefineIdpResult = {
   idpServices: IdP[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function stripIdpProviderHelper(idpConfig: IdPOwnConfig): IdPOwnConfig {
@@ -412,7 +418,7 @@ function defineIdp(
   configPath: string,
 ): DefineIdpResult {
   const idpServices: IdP[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   assertUniqueDefinitionNames({
     kind: "idp",
@@ -444,7 +450,7 @@ function defineIdp(
 
 type DefineAuthResult = {
   authServices: AuthService[];
-  subgraphs: Array<{ Type: string; Name: string }>;
+  subgraphs: Array<ApplicationSubgraph>;
 };
 
 function defineAuth(
@@ -454,7 +460,7 @@ function defineAuth(
   externalTailorDBNamespaces: ReadonlyArray<string>,
 ): DefineAuthResult {
   const authServices: AuthService[] = [];
-  const subgraphs: Array<{ Type: string; Name: string }> = [];
+  const subgraphs: Array<ApplicationSubgraph> = [];
 
   for (const { config, key } of entries) {
     if (!("external" in config)) {
@@ -1508,7 +1514,10 @@ async function loadServices(params: LoadServicesParams): Promise<LoadedServices>
     resolverServices: [...configuredResolverResult.resolverServices, ...pluginResolverServices],
     subgraphs: [
       ...configuredResolverResult.subgraphs,
-      ...pluginResolverServices.map(({ namespace }) => ({ Type: "pipeline", Name: namespace })),
+      ...pluginResolverServices.map(({ namespace }) => ({
+        Type: "pipeline" as const,
+        Name: namespace,
+      })),
     ],
   };
 

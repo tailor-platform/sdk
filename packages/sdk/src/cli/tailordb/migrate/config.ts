@@ -3,7 +3,7 @@
  */
 
 import * as path from "pathe";
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { assertDefined } from "#/utils/assert";
 import type { AppConfig } from "#/configure/config/types";
 

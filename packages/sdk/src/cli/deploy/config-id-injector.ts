@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import { parseSync } from "oxc-parser";
 import { isCI } from "std-env";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { parseBoolean } from "#/cli/shared/parse-boolean";
+import { readBooleanEnv } from "#/cli/args/env-vars";
+import { CLIError } from "#/cli/errors/errors";
+import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import type {
   CallExpression,
@@ -63,8 +63,6 @@ function findDefineConfigCalls(node: unknown, results: ConfigCallSite[]): void {
     const ce = n as unknown as CallExpression;
     if (ce.callee.type === "Identifier" && ce.callee.name === "defineConfig") {
       const arg = ce.arguments[0];
-      // callee may be a ComputedMemberExpression at runtime
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
       const configObj = arg && arg.type === "ObjectExpression" ? arg : null;
       results.push({ callExpr: ce, configObj });
     }
@@ -283,7 +281,7 @@ export async function ensureConfigIdForDeploy(obj: {
   const { configPath, dryRun, buildOnly } = obj;
   if (buildOnly) return;
 
-  const allowCIInjection = parseBoolean(process.env.TAILOR_CI_ALLOW_ID_INJECTION) === true;
+  const allowCIInjection = readBooleanEnv("TAILOR_CI_ALLOW_ID_INJECTION");
   const strictCI = isCI && !allowCIInjection;
 
   if (dryRun) {

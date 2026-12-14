@@ -9,9 +9,9 @@
 
 import * as fs from "node:fs";
 import { resourceTrn } from "#/cli/deploy/label";
-import { fetchAllTolerant, type OperatorClient } from "#/cli/shared/client";
-import { formatCommandHint } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
+import { formatCommandHint } from "#/cli/errors/errors";
+import { fetchAllTolerant, type OperatorClient } from "#/cli/platform/client";
+import { logger } from "#/cli/ui/logger";
 import {
   hasChanges,
   formatMigrationDiff,

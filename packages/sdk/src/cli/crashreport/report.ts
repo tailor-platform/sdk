@@ -2,9 +2,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { parseYAML } from "confbox";
-import * as path from "pathe";
-import { xdgConfig } from "xdg-basedir";
-import { redactSecrets } from "#/cli/shared/logger";
+import { platformConfigFile } from "#/cli/platform/config-dir";
+import { redactSecrets } from "#/cli/ui/logger";
 import { sanitizeArgv, sanitizeMessage, sanitizeStackTrace } from "./sanitize";
 
 export type ErrorType = "uncaughtException" | "unhandledRejection" | "handledError";
@@ -108,18 +107,15 @@ type CurrentUser = {
  */
 function readCurrentUser(): CurrentUser | null {
   try {
-    if (!xdgConfig) return null;
-    const configPath = path.join(xdgConfig, "tailor-platform", "config.yaml");
-    if (!fs.existsSync(configPath)) return null;
+    const configPath = platformConfigFile();
+    if (!configPath || !fs.existsSync(configPath)) return null;
     const raw = parseYAML<{
       current_user?: string | null | undefined;
       users?: Record<string, { email?: unknown } | undefined> | undefined;
-    }>(fs.readFileSync(configPath, "utf-8"));
-    // parseYAML returns null for empty documents
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    } | null>(fs.readFileSync(configPath, "utf-8"));
     const currentUser = raw?.current_user ?? null;
     if (!currentUser) return null;
-    const email = raw.users?.[currentUser]?.email;
+    const email = raw?.users?.[currentUser]?.email;
     return {
       id: currentUser,
       email: typeof email === "string" ? email : legacyEmail(currentUser),

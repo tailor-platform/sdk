@@ -1,5 +1,5 @@
-import { getOrNull } from "#/cli/shared/client";
-import { eventSourceLabel } from "#/cli/shared/publish-events";
+import { getOrNull } from "#/cli/platform/client";
+import { eventSourceLabel } from "#/cli/tailordb/publish-events";
 import {
   eventSourceKey,
   recordedDependencies,
@@ -8,8 +8,8 @@ import {
   tailorDBTypeTrn,
 } from "./label";
 import { subscribedWorkflowJobNames } from "./workflow";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
 import type { MissingDependentApp } from "./confirm";
 
 /** One value this run would recompute, and where its records live. */

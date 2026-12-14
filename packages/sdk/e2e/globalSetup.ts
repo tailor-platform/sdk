@@ -6,8 +6,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { removeTempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import { initOperatorClient, type OperatorClient } from "../src/cli/shared/client";
-import { loadAccessToken } from "../src/cli/shared/context";
+import { initOperatorClient, type OperatorClient } from "../src/cli/platform/client";
+import { loadAccessToken } from "../src/cli/platform/context";
 import { resolveWorkspaceCreationLocation } from "../src/cli/workspace/create";
 import { writeWorkspaceExpiry } from "../src/cli/workspace/expiry";
 

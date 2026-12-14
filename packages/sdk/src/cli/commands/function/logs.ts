@@ -10,22 +10,14 @@ import {
 } from "@tailor-platform/tailor-proto/function_resource_pb";
 import { z } from "zod";
 import {
-  bundleDirFor,
-  formatExecutionError,
-  downloadScriptForMapping,
-  type FunctionExecutionErrorDisplay,
-} from "#/cli/function/logs";
-import {
   durationArg,
   pagedLogArgs,
   parseDuration,
   toPageDirection,
   workspaceArgs,
-} from "#/cli/shared/args";
-import { fetchPaged, type OperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { CLIError } from "#/cli/shared/errors";
-import { formatKeyValueTable } from "#/cli/shared/format";
+} from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { CLIError } from "#/cli/errors/errors";
 import {
   colorizeFunctionExecutionStatus,
   formatFunctionLogLines,
@@ -34,12 +26,26 @@ import {
   isFunctionExecutionTerminalStatus,
   toFunctionLogEntryInfo,
   joinFunctionLogMessages,
-} from "#/cli/shared/function-execution";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger, styles } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
-import { protoEnumName } from "#/cli/shared/proto-enum";
-import { formatWaitError, isRetryableWaitError } from "#/cli/shared/wait-error";
+} from "#/cli/function/function-execution";
+import {
+  bundleDirFor,
+  formatExecutionError,
+  downloadScriptForMapping,
+  type FunctionExecutionErrorDisplay,
+} from "#/cli/function/logs";
+import { fetchPaged, type OperatorClient } from "#/cli/platform/client";
+import { cliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { protoEnumName } from "#/cli/platform/proto-enum";
+import {
+  type DeadlineRead,
+  MAX_DEADLINE_DELAY_MS,
+  readWithinDeadline,
+} from "#/cli/platform/read-within-deadline";
+import { formatWaitError, isRetryableWaitError } from "#/cli/platform/wait-error";
+import { formatKeyValueTable } from "#/cli/ui/format";
+import { logger, styles } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 
 interface FunctionExecutionListInfo {
@@ -240,16 +246,10 @@ async function followFunctionExecution(
   options: FollowFunctionExecutionOptions,
 ): Promise<FollowFunctionExecutionResult> {
   const { interval, timeout, showProgress } = options;
-  const startedAt = Date.now();
+  const deadline = timeout === undefined ? undefined : Date.now() + timeout;
   let printedEntries = 0;
   let lastStatus: FunctionExecution_Status | undefined;
 
-  const remainingMs = (): number | undefined =>
-    timeout === undefined ? undefined : timeout - (Date.now() - startedAt);
-  const timedOut = (): boolean => {
-    const remaining = remainingMs();
-    return remaining !== undefined && remaining <= 0;
-  };
   const timeoutError = (): Error => {
     const lastStatusText =
       lastStatus === undefined ? "unknown" : functionExecutionStatusToString(lastStatus);
@@ -259,28 +259,22 @@ async function followFunctionExecution(
     });
   };
   const sleep = async (): Promise<void> => {
-    const remaining = remainingMs();
-    if (remaining === undefined) {
+    if (deadline === undefined) {
       await setTimeout(interval);
       return;
     }
+    const remaining = deadline - Date.now();
     if (remaining <= 0) throw timeoutError();
     await setTimeout(Math.min(interval, remaining));
   };
 
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
   while (true) {
-    const budget = remainingMs();
-    if (budget !== undefined && budget <= 0) throw timeoutError();
-
-    let execution: FunctionExecution;
+    let poll: DeadlineRead<FunctionExecution>;
     try {
-      execution = await fetchFunctionExecution({
-        ...options,
-        signal: budget === undefined ? undefined : AbortSignal.timeout(budget),
-      });
+      poll = await readWithinDeadline(deadline, (signal) =>
+        fetchFunctionExecution({ ...options, signal }),
+      );
     } catch (error) {
-      if (timedOut()) throw timeoutError();
       if (!isRetryableWaitError(error)) {
         throw error;
       }
@@ -290,6 +284,8 @@ async function followFunctionExecution(
       await sleep();
       continue;
     }
+    if (poll.timedOut) throw timeoutError();
+    const execution = poll.value;
 
     if (showProgress) {
       if (lastStatus === undefined) {
@@ -394,20 +390,29 @@ Stack traces are mapped only when the execution includes a content hash for the 
         command: "function logs",
       });
     }
+    const timeout = args.timeout === undefined ? undefined : parseDuration(args.timeout);
+    if (args.follow && timeout !== undefined && timeout > MAX_DEADLINE_DELAY_MS) {
+      throw CLIError({
+        code: "FUNCTION_LOGS_OPTIONS_INVALID",
+        message: `--timeout must not exceed ${MAX_DEADLINE_DELAY_MS} ms (about 24 days).`,
+        suggestion: "Use a shorter --timeout, or omit it to follow without a limit.",
+        command: "function logs",
+      });
+    }
 
-    const { client, workspaceId } = await loadOperatorWorkspaceContext({
+    const { client, workspaceId } = await loadOperatorWorkspaceContext(cliDeps(args), {
       profile: args.profile,
       workspaceId: args["workspace-id"],
     });
 
     if (args.executionId) {
-      const jsonOutput = logger.jsonMode || args.json;
+      const jsonOutput = logger.jsonMode;
       const fetchOptions = { client, workspaceId, executionId: args.executionId };
       const { execution, printedEntries, followed } = args.follow
         ? await followFunctionExecution({
             ...fetchOptions,
             interval: parseDuration(args.interval),
-            timeout: args.timeout === undefined ? undefined : parseDuration(args.timeout),
+            timeout,
             showProgress: !jsonOutput,
           })
         : {
@@ -464,7 +469,7 @@ Stack traces are mapped only when the execution includes a content hash for the 
 
       const logs = listed.items.map(toFunctionExecutionListInfo);
 
-      if (logs.length === 0 && !args.json) {
+      if (logs.length === 0 && !logger.jsonMode) {
         logger.info("No function execution logs found.");
         return;
       }

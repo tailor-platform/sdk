@@ -4,7 +4,7 @@ import {
   preconditionFailureError,
   requiredFieldNullValuesError,
 } from "#/cli/commands/tailordb/migrate/test-helpers/platform-errors";
-import { errorToJson } from "#/cli/shared/error-json";
+import { errorToJson } from "#/cli/errors/error-json";
 import {
   isValidMigrationNumber,
   formatMigrationNumber,

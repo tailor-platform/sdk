@@ -2,15 +2,15 @@ import * as fs from "fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
-import { workspaceArgs } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken, loadWorkspaceId } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import { withTimeout } from "#/cli/shared/progress";
-import { assertWritable } from "#/cli/shared/readonly-guard";
+import { workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { assertWritable } from "#/cli/args/readonly-guard";
+import { CLIError } from "#/cli/errors/errors";
+import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "#/cli/staticwebsite/deploy";
+import { logger } from "#/cli/ui/logger";
+import { withTimeout } from "#/cli/ui/progress";
 
 /**
  * Log skipped files after a deployment, including reasons for skipping.
@@ -46,10 +46,11 @@ export const deployCommand = defineAppCommand({
   run: async (args) => {
     await assertWritable({ profile: args.profile });
     logger.info(`Deploying static website "${args.name}" from directory: ${args.dir}`);
+    const deps = cliDeps(args);
     const accessToken = await loadAccessToken({
       profile: args.profile,
     });
-    const client = await initOperatorClient(accessToken);
+    const client = await deps.initOperatorClient(accessToken);
 
     const name = args.name;
     const dir = path.resolve(process.cwd(), args.dir);
@@ -66,13 +67,13 @@ export const deployCommand = defineAppCommand({
     }
 
     const { url, skippedFiles } = await withTimeout(
-      deployStaticWebsite(client, workspaceId, name, dir, !args.json),
+      deployStaticWebsite(client, workspaceId, name, dir, !logger.jsonMode),
       // 10 minutes
       10 * 60_000,
       staticWebsiteDeployTimeoutError,
     );
 
-    if (args.json) {
+    if (logger.jsonMode) {
       logger.out({ name, workspaceId, url, skippedFiles });
     } else {
       logger.success(`Static website "${name}" deployed successfully. URL: ${url}`);

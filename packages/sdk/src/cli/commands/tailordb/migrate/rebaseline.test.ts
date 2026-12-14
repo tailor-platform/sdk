@@ -3,14 +3,8 @@ import { runCommand } from "@politty/zod";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { formatConfigArg } from "#/cli/shared/args";
-import { initOperatorClient } from "#/cli/shared/client";
-import { loadConfigFile } from "#/cli/shared/config-loader";
-import { loadWorkspaceId } from "#/cli/shared/context";
-import { prompt } from "#/cli/shared/prompt";
-import { captureStdout } from "#/cli/shared/test-helpers/capture-output";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { formatConfigArg } from "#/cli/args/args";
+import { loadConfigFile } from "#/cli/config/config-loader";
 import { SCHEMA_SNAPSHOT_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
   parsedType,
@@ -19,13 +13,19 @@ import {
   writeInitialSchema,
   writeRebaselineMarker,
 } from "#/cli/tailordb/migrate/test-helpers/schema-fixtures";
+import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { platformLoginForTest } from "#/cli/test-helpers/platform-login";
+import { prompt } from "#/cli/ui/prompt";
 import { rebaselineCommand } from "./rebaseline";
 import { migrationDbConfig } from "./test-helpers/migration-config";
-import type { CLIError } from "#/cli/shared/errors";
+import type { CLIError } from "#/cli/errors/errors";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { TailorDBTypeSchema } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 
-const workspaceId = vi.hoisted(() => "12345678-1234-4abc-8def-123456789012");
+const workspaceId = "12345678-1234-4abc-8def-123456789012";
 
 const state = vi.hoisted(() => ({
   migrationsDir: "",
@@ -39,25 +39,11 @@ const client = mockOperatorClient({
   listTailorDBGQLPermissions: {},
 });
 
-vi.mock("#/cli/shared/config-loader", () => ({
+vi.mock("#/cli/config/config-loader", () => ({
   loadConfigFile: vi.fn(),
 }));
 
-vi.mock("#/cli/shared/context", () => ({
-  loadAccessToken: vi.fn().mockResolvedValue("mock-token"),
-  loadWorkspaceId: vi.fn().mockResolvedValue(workspaceId),
-}));
-
-vi.mock("#/cli/shared/client", async (importOriginal) => ({
-  ...(await importOriginal()),
-  initOperatorClient: vi.fn(),
-}));
-
-vi.mock("#/cli/shared/readonly-guard", () => ({
-  assertWritable: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock("#/cli/shared/prompt", () => ({
+vi.mock("#/cli/ui/prompt", () => ({
   prompt: { confirm: vi.fn() },
 }));
 
@@ -140,6 +126,8 @@ function migrationDirectories(): string[] {
 }
 
 describe("tailordb migration rebaseline", () => {
+  let deps: FakeCliDeps;
+
   aroundEach(async (runTest) => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     using tmp = tempDir("tailordb-migration-rebaseline-test-");
@@ -164,7 +152,8 @@ describe("tailordb migration rebaseline", () => {
       nextPageToken: "",
     });
     client.listTailorDBGQLPermissions.mockResolvedValue({ permissions: [], nextPageToken: "" });
-    vi.mocked(initOperatorClient).mockResolvedValue(client);
+    platformLoginForTest({ workspaceId, profiles: { staging: { workspaceId } } });
+    deps = fakeCliDeps({ client });
     vi.mocked(prompt.confirm).mockResolvedValue(true);
 
     await runTest();
@@ -184,7 +173,7 @@ describe("tailordb migration rebaseline", () => {
     fs.writeFileSync(path.join(state.migrationsDir, "2026", "notes.md"), "not a migration");
     fs.writeFileSync(path.join(state.migrationsDir, "9999"), "not a migration directory");
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(migrationDirectories()).toEqual(["0000", "2026", "fixtures"]);
@@ -238,7 +227,7 @@ describe("tailordb migration rebaseline", () => {
     using _json = jsonMode();
     using stdout = captureStdout();
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(true);
     const schemaPath = path.join(state.migrationsDir, "0000", "schema.json");
@@ -268,7 +257,7 @@ describe("tailordb migration rebaseline", () => {
       },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(true);
     const schemaPath = path.join(state.migrationsDir, "0000", "schema.json");
@@ -302,7 +291,7 @@ describe("tailordb migration rebaseline", () => {
       metadata: { labels: { "sdk-migration": "m0001", "sdk-migration-in-progress": "m0002" } },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/partially applied/);
@@ -316,7 +305,7 @@ describe("tailordb migration rebaseline", () => {
       metadata: { labels: { "sdk-migration": "m0001", "sdk-maintenance-mode": "m0001" } },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -338,7 +327,7 @@ describe("tailordb migration rebaseline", () => {
       },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     const suggestion = (result.error as { suggestion?: string }).suggestion ?? "";
@@ -354,7 +343,7 @@ describe("tailordb migration rebaseline", () => {
       metadata: { labels: { "sdk-migration": "m0001", "sdk-maintenance-mode": "m0002" } },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -369,7 +358,7 @@ describe("tailordb migration rebaseline", () => {
   test("rejects ungenerated local schema changes before reading the remote", async () => {
     state.localTypes = { User: parsedType("User") };
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(
@@ -391,7 +380,7 @@ describe("tailordb migration rebaseline", () => {
     const schema = JSON.parse(fs.readFileSync(schemaPath, "utf-8")) as Record<string, unknown>;
     fs.writeFileSync(schemaPath, JSON.stringify({ ...schema, namespace: "stale-namespace" }));
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(true);
     const baseline = JSON.parse(fs.readFileSync(schemaPath, "utf-8")) as {
@@ -405,7 +394,7 @@ describe("tailordb migration rebaseline", () => {
       metadata: { labels: { "sdk-migration": "m0000", "sdk-name": "my-app" } },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/must be at the latest migration 0001/i);
@@ -420,7 +409,7 @@ describe("tailordb migration rebaseline", () => {
       nextPageToken: "",
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/remote schema must match the latest migration/i);
@@ -441,7 +430,7 @@ describe("tailordb migration rebaseline", () => {
       },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/invalid migration history marker/i);
@@ -461,7 +450,7 @@ describe("tailordb migration rebaseline", () => {
       },
     });
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/does not match the local migration history/i);
@@ -495,7 +484,7 @@ describe("tailordb migration rebaseline", () => {
         },
       });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/history changed while waiting for confirmation/i);
@@ -511,7 +500,7 @@ describe("tailordb migration rebaseline", () => {
         metadata: { labels: { "sdk-migration": "m0001", "sdk-migration-history": "INVALID!" } },
       });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({
@@ -525,7 +514,7 @@ describe("tailordb migration rebaseline", () => {
   test("fails without changing local or remote state when confirmation is declined", async () => {
     vi.mocked(prompt.confirm).mockResolvedValue(false);
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "REBASELINE_CANCELLED" });
@@ -539,7 +528,7 @@ describe("tailordb migration rebaseline", () => {
       return true;
     });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/migration files changed while waiting for confirmation/i);
@@ -555,7 +544,7 @@ describe("tailordb migration rebaseline", () => {
       return true;
     });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toContain("Migration 0005 has migrate.ts but no diff.json");
@@ -571,7 +560,7 @@ describe("tailordb migration rebaseline", () => {
       return true;
     });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toContain("Migration 0005 has migrate.test.ts but no diff.json");
@@ -586,7 +575,7 @@ describe("tailordb migration rebaseline", () => {
       return true;
     });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/migration files changed while waiting for confirmation/i);
@@ -605,7 +594,7 @@ describe("tailordb migration rebaseline", () => {
       return true;
     });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/migration files changed while waiting for confirmation/i);
@@ -619,7 +608,7 @@ describe("tailordb migration rebaseline", () => {
       return true;
     });
 
-    const result = await runCommand(rebaselineCommand, []);
+    const result = await runCommand(rebaselineCommand, [], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(
@@ -632,7 +621,7 @@ describe("tailordb migration rebaseline", () => {
   test("requires --namespace when multiple namespaces have migrations", async () => {
     mockConfig(["tailordb", "analyticsdb"]);
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/specify namespace with --namespace/);
@@ -646,7 +635,7 @@ describe("tailordb migration rebaseline", () => {
     state.migrationsDir = linkedMigrationsDir;
     mockConfig();
 
-    const result = await runCommand(rebaselineCommand, ["--yes"]);
+    const result = await runCommand(rebaselineCommand, ["--yes"], { deps });
 
     expect(result.success).toBe(true);
     expect(migrationDirectories()).toEqual(["0000"]);
@@ -655,17 +644,20 @@ describe("tailordb migration rebaseline", () => {
 
   test("keeps the activated baseline when the checkpoint update fails", async () => {
     client.setMetadata.mockRejectedValue(new Error("metadata unavailable"));
-    vi.mocked(loadWorkspaceId).mockResolvedValueOnce("87654321-4321-4cba-8fed-210987654321");
 
-    const result = await runCommand(rebaselineCommand, [
-      "--yes",
-      "--namespace",
-      "tailordb",
-      "--workspace-id",
-      "87654321-4321-4cba-8fed-210987654321",
-      "--profile",
-      "staging",
-    ]);
+    const result = await runCommand(
+      rebaselineCommand,
+      [
+        "--yes",
+        "--namespace",
+        "tailordb",
+        "--workspace-id",
+        "87654321-4321-4cba-8fed-210987654321",
+        "--profile",
+        "staging",
+      ],
+      { deps },
+    );
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toMatch(/local migration history was re-baselined/i);

@@ -1,6 +1,7 @@
-import { getPlatformBaseUrl, userAgent, type PlatformClientConfig } from "#/cli/shared/client";
-import { loadAccessToken, loadPlatformClientConfig } from "#/cli/shared/context";
-import { CLIError } from "#/cli/shared/errors";
+import { readStringEnv } from "#/cli/args/env-vars";
+import { CLIError } from "#/cli/errors/errors";
+import { getPlatformBaseUrl, userAgent, type PlatformClientConfig } from "#/cli/platform/client";
+import { loadAccessToken, loadPlatformClientConfig } from "#/cli/platform/context";
 
 export interface ApiCallOptions {
   profile?: string | undefined;
@@ -29,7 +30,7 @@ export async function apiCall(options: ApiCallOptions): Promise<ApiCallResult> {
       profile: options.profile,
     });
   } catch (error) {
-    if (!process.env.TAILOR_PLATFORM_TOKEN) throw error;
+    if (!readStringEnv("TAILOR_PLATFORM_TOKEN")) throw error;
   }
 
   let endpointPath: string;

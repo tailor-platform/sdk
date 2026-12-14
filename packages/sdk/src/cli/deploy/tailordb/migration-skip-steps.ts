@@ -1,6 +1,6 @@
-import { CLIError } from "#/cli/shared/errors";
+import { CLIError } from "#/cli/errors/errors";
 import { assertSkippableSteps } from "./migration-workflow";
-import type { OperatorClient } from "#/cli/shared/client";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { MigrationInProgress, PendingMigration } from "#/cli/tailordb/migrate/types";
 
 /**

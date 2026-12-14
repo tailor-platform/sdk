@@ -1,4 +1,4 @@
-import { isCLIError, type CLIError } from "#/cli/shared/errors";
+import { isCLIError, type CLIError } from "#/cli/errors/errors";
 
 export interface HookFailures {
   /** Keep a failure a hook found for `run`. */

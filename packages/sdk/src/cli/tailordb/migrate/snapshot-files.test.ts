@@ -580,11 +580,9 @@ describe("snapshot", () => {
       expect(loadDiff(filePath).changes[0]!.tableName).toBe("NewType");
     });
 
-    test("rejects a diff.json whose tableName is not a string", () => {
-      const malformed = {
-        version: 3,
-        namespace,
-        createdAt: new Date().toISOString(),
+    test.each([
+      {
+        list: "changes",
         changes: [
           {
             kind: "table_added",
@@ -592,32 +590,48 @@ describe("snapshot", () => {
             after: { name: "NewType", pluralForm: "NewTypes", fields: {} },
           },
         ],
-        hasBreakingChanges: false,
-        breakingChanges: [],
-        hasWarnings: false,
         warnings: [],
-        requiresMigrationScript: false,
-      };
+      },
+      {
+        list: "warnings",
+        changes: [],
+        warnings: [{ tableName: 123, reason: "removed" }],
+      },
+    ])(
+      "rejects a diff.json whose $list entry has a tableName that is not a string",
+      ({ list, changes, warnings }) => {
+        const malformed = {
+          version: 3,
+          namespace,
+          createdAt: new Date().toISOString(),
+          changes,
+          hasBreakingChanges: false,
+          breakingChanges: [],
+          hasWarnings: false,
+          warnings,
+          requiresMigrationScript: false,
+        };
 
-      const filePath = path.join(testDir, "malformed_type_name_diff.json");
-      fs.writeFileSync(filePath, JSON.stringify(malformed, null, 2));
+        const filePath = path.join(testDir, "malformed_type_name_diff.json");
+        fs.writeFileSync(filePath, JSON.stringify(malformed, null, 2));
 
-      expect(() => loadDiff(filePath)).toThrow(
-        expect.objectContaining({
-          code: "MIGRATION_FILE_INVALID",
-          message: `Invalid migration diff at ${filePath}:\n  - changes.0.tableName: Invalid input: expected string, received number`,
-          context: {
-            file: filePath,
-            issues: [
-              {
-                path: ["changes", 0, "tableName"],
-                message: "Invalid input: expected string, received number",
-              },
-            ],
-          },
-        }),
-      );
-    });
+        expect(() => loadDiff(filePath)).toThrow(
+          expect.objectContaining({
+            code: "MIGRATION_FILE_INVALID",
+            message: `Invalid migration diff at ${filePath}:\n  - ${list}.0.tableName: Invalid input: expected string, received number`,
+            context: {
+              file: filePath,
+              issues: [
+                {
+                  path: [list, 0, "tableName"],
+                  message: "Invalid input: expected string, received number",
+                },
+              ],
+            },
+          }),
+        );
+      },
+    );
 
     test("derives warnings from removal changes in a legacy diff.json", () => {
       // Legacy diff.json written before warning-tier support: removals are

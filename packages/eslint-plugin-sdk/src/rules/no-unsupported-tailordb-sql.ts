@@ -403,6 +403,9 @@ function builderConstruct(
   if (method === "using" && queryMethods(context, call).includes("deleteFrom")) {
     return UNSUPPORTED_SQL.using;
   }
+  if (method === "from" && queryMethods(context, call).includes("updateTable")) {
+    return UNSUPPORTED_SQL.updateFrom;
+  }
   if (DISTINCT_METHODS.has(method) && queryMethods(context, call).includes("selectFrom")) {
     return UNSUPPORTED_SQL.distinct;
   }

@@ -62,9 +62,12 @@ if (unmatchedIntegrationIncludes.length > 0) {
 // via `--project unit-windows` — no separator-sensitive path filter needed.
 // Excluded from the general unit split below so they do not run twice.
 const windowsTestIncludes = [
-  "src/cli/shared/plugin.test.ts",
-  "src/cli/shared/shell-quote.test.ts",
-  "src/cli/shared/test-helpers/temp-cwd.test.ts",
+  "src/cli/plugin/plugin.test.ts",
+  "src/cli/ui/shell-quote.test.ts",
+  "src/cli/test-helpers/temp-cwd.test.ts",
+  "scripts/oxlint-import-boundaries.test.ts",
+  "scripts/oxlint-logger-mock-import-original.test.ts",
+  "scripts/oxlint-no-platform-module-mock.test.ts",
 ];
 
 const missingWindowsTests = windowsTestIncludes.filter(
@@ -142,7 +145,7 @@ export default defineConfig({
         test: {
           // The remaining tests share module evaluation across files
           // (isolate:false) to cut module-import time. Safe because no
-          // `vi.mock`/`vi.useFakeTimers` is involved.
+          // per-file `vi.mock`/`vi.useFakeTimers` is involved.
           name: "unit-core",
           isolate: false,
           include: sharedUnitTests,

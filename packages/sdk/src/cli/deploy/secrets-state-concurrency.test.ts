@@ -1,6 +1,6 @@
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { applyAuthConnections, type planAuthConnections } from "./auth-connection";
 import { applySecretManager, type planSecretManager } from "./secret-manager";
 import { hashValue, loadSecretsState, type SecretsStateScope } from "./secrets-state";
@@ -8,7 +8,7 @@ import type { Application } from "#/cli/services/application";
 
 const dist = vi.hoisted(() => ({ dir: "" }));
 
-vi.mock("#/cli/shared/dist-dir", () => ({
+vi.mock("#/cli/bundler/dist-dir", () => ({
   getDistDir: () => dist.dir,
 }));
 

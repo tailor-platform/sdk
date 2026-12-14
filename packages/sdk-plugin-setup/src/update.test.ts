@@ -423,7 +423,9 @@ describe("setupUpdate", () => {
     });
     expect(
       fs.readFileSync(path.join(testDir, ".github/workflows/tailor-api.yml"), "utf-8"),
-    ).toContain("seed apply --upsert --dataset preview");
+    ).toContain(
+      "seed apply --upsert --truncate=false --skip-idp=false --no-base=false --dataset preview",
+    );
 
     await expect(
       setupUpdate({

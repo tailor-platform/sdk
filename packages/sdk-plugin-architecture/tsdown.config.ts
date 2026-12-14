@@ -6,7 +6,7 @@ const viewerAssetsDir = path.resolve("dist/viewer-assets");
 
 export default defineConfig([
   {
-    entry: ["src/cli.ts", "src/index.ts", "src/ui.ts"],
+    entry: ["src/cli.ts", "src/index.ts", "src/ui.ts", "src/data-flow-ui.ts"],
     dts: true,
     format: ["esm"],
     target: "node22",

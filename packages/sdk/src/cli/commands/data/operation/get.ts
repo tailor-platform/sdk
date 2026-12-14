@@ -1,10 +1,10 @@
 import { arg } from "@politty/zod";
 import { z } from "zod";
-import { initOperatorClient } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { loadAccessToken } from "#/cli/shared/context";
-import { logger } from "#/cli/shared/logger";
+import { defineAppCommand } from "#/cli/args/command";
+import { loadAccessToken } from "#/cli/platform/context";
+import { cliDeps } from "#/cli/platform/deps";
 import { waitForCloneApplicationData } from "#/cli/tailordb/migrate/test-runtime";
+import { logger } from "#/cli/ui/logger";
 import {
   cloneWorkspaceArgs,
   formatElapsed,
@@ -35,7 +35,8 @@ export const getCommand = defineAppCommand({
     }),
   }),
   run: async (args) => {
-    const client = await initOperatorClient(await loadAccessToken({ profile: args.profile }));
+    const deps = cliDeps(args);
+    const client = await deps.initOperatorClient(await loadAccessToken({ profile: args.profile }));
     const ref = {
       sourceWorkspaceId: args.from,
       targetWorkspaceId: args.to,
@@ -67,7 +68,7 @@ export const getCommand = defineAppCommand({
         targetWorkspaceId: ref.targetWorkspaceId,
         operationId: ref.operationId,
         timeout: Infinity,
-        errorCodePrefix: "DATA_CLONE",
+        failedCode: "DATA_CLONE_FAILED",
         onStatus: reportStatus,
       }),
     );

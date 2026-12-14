@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { type Order, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/shared/args";
-import { fetchPaged } from "#/cli/shared/client";
-import { defineAppCommand } from "#/cli/shared/command";
-import { fetchWithinLimit, reportTruncation } from "#/cli/shared/limit";
-import { logger } from "#/cli/shared/logger";
-import { loadOperatorWorkspaceContext } from "#/cli/shared/operator-context";
+import { type Order, paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
+import { defineAppCommand } from "#/cli/args/command";
+import { fetchPaged } from "#/cli/platform/client";
+import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
+import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
+import { logger } from "#/cli/ui/logger";
 import { type WorkflowListInfo, toWorkflowListInfo } from "#/cli/workflow/transform";
 import { omitUndefined } from "#/utils/omit-undefined";
 
@@ -21,7 +22,14 @@ export interface ListWorkflowsOptions {
  * @returns List of workflows
  */
 export async function listWorkflows(options?: ListWorkflowsOptions): Promise<WorkflowListInfo[]> {
-  const { client, workspaceId } = await loadOperatorWorkspaceContext({
+  return await listWorkflowsWith(defaultCliDeps, options);
+}
+
+async function listWorkflowsWith(
+  deps: CliDeps,
+  options?: ListWorkflowsOptions,
+): Promise<WorkflowListInfo[]> {
+  const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options?.profile,
     workspaceId: options?.workspaceId,
   });
@@ -53,9 +61,9 @@ export const listCommand = defineAppCommand({
     ...paginationArgs(),
   }),
   run: async (args) => {
-    const jsonOutput = logger.jsonMode;
+    const deps = cliDeps(args);
     const listed = await fetchWithinLimit(args.limit, (limit) =>
-      listWorkflows({
+      listWorkflowsWith(deps, {
         workspaceId: args["workspace-id"],
         profile: args.profile,
         order: args.order,
@@ -66,9 +74,6 @@ export const listCommand = defineAppCommand({
 
     if (workflows.length === 0) {
       logger.info("No workflows found.");
-      if (!jsonOutput) {
-        return;
-      }
     }
     logger.out(workflows);
     await reportTruncation(listed, args.limit);

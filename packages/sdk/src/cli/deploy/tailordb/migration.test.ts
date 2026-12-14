@@ -7,13 +7,8 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import * as path from "pathe";
 import { describe, expect, test, vi, aroundEach } from "vitest";
-import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/shared/error-diagnostics";
-import { CLIError } from "#/cli/shared/errors";
-import { logger } from "#/cli/shared/logger";
-import {
-  mockOperatorClient,
-  withOperatorClientMocks,
-} from "#/cli/shared/test-helpers/operator-client";
+import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
+import { CLIError } from "#/cli/errors/errors";
 import {
   SCHEMA_SNAPSHOT_VERSION,
   type MigrationDiff,
@@ -31,6 +26,7 @@ import {
   MIGRATION_IN_PROGRESS_LABEL_KEY,
   MIGRATION_LABEL_KEY,
 } from "#/cli/tailordb/migrate/types";
+import { mockOperatorClient, withOperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { withMetadataWriteBatch } from "../label";
 import { labelCountRejection } from "../test-helpers/label-count-rejection";
@@ -46,29 +42,27 @@ import {
   type MigrationContext,
 } from "./migration";
 import { MaintenanceTimeline } from "./migration-timing";
+import type { LoadedConfig } from "#/cli/config/config-loader";
+import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
-import type { OperatorClient } from "#/cli/shared/client";
-import type { LoadedConfig } from "#/cli/shared/config-loader";
 import type { NamespaceWithMigrations } from "#/cli/tailordb/migrate/config";
 import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
+import type * as LoggerModule from "#/cli/ui/logger";
 import type { MigrationRunEvent } from "./migration-workflow";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
 
+const logger = await vi.hoisted(async () => {
+  const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
+  const actual = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  return mockCliLogger(actual.logger);
+});
+
 // Mock logger to suppress output during tests
-vi.mock("#/cli/shared/logger", async (importOriginal) => ({
-  ...(await importOriginal()),
-  logger: {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    success: vi.fn(),
-    debug: vi.fn(),
-    newline: vi.fn(),
-    log: vi.fn(),
-    verbose: false,
-  },
+vi.mock("#/cli/ui/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof LoggerModule>()),
+  logger,
   styles: {
     bold: (s: string) => s,
   },
@@ -82,7 +76,7 @@ const spinnerMock = vi.hoisted(() => ({
   start: vi.fn(),
   text: "",
 }));
-vi.mock("#/cli/shared/spinner", () => ({
+vi.mock("#/cli/ui/spinner", () => ({
   spinner: () => ({ start: () => spinnerMock }),
 }));
 
@@ -2305,6 +2299,7 @@ describe("migration", () => {
       aroundEach(async (runTest) => {
         clock = 0;
         const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+        logger.verbose = false;
         vi.mocked(logger.info).mockClear();
         vi.mocked(logger.debug).mockClear();
         spinnerMock.succeed.mockClear();
@@ -2532,11 +2527,7 @@ describe("migration", () => {
         ]);
         logger.verbose = true;
 
-        try {
-          await executeMigrations(createMockContext(), [createMockMigration()], checkpoints);
-        } finally {
-          logger.verbose = undefined;
-        }
+        await executeMigrations(createMockContext(), [createMockMigration()], checkpoints);
 
         const statusLines = vi
           .mocked(logger.debug)
@@ -2560,15 +2551,11 @@ describe("migration", () => {
         ]);
         logger.verbose = true;
 
-        try {
-          await executeMigrations(
-            createMockContext(),
-            [createMockMigration({ number: 1 }), createMockMigration({ number: 2 })],
-            checkpoints,
-          );
-        } finally {
-          logger.verbose = undefined;
-        }
+        await executeMigrations(
+          createMockContext(),
+          [createMockMigration({ number: 1 }), createMockMigration({ number: 2 })],
+          checkpoints,
+        );
 
         const unsplit = vi
           .mocked(logger.debug)
@@ -2644,7 +2631,7 @@ describe("rolledBackError", () => {
     expect((error as { suggestion?: string }).suggestion).not.toContain("do not run again");
   });
 
-  test.each(["MIGRATION_PARTIALLY_APPLIED", "MIGRATION_FAILED"])(
+  test.each(["MIGRATION_PARTIALLY_APPLIED", "MIGRATION_FAILED"] as const)(
     "does not ask to fix migrate.ts after a canceled run was rolled back (%s)",
     (code) => {
       const error = rolledBackError(

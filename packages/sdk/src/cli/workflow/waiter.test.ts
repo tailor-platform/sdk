@@ -1,12 +1,12 @@
+import { stripVTControlCharacters } from "node:util";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { describe, expect, test } from "vitest";
-import { captureStderr } from "#/cli/shared/test-helpers/capture-output";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { stripAnsi } from "#/cli/shared/test-helpers/strip-ansi";
+import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecution,
@@ -103,7 +103,7 @@ describe("waitForWorkflowExecution", () => {
 
     await wait(client, { until: "suspended", trackJobs: true, showProgress: true });
 
-    expect(stripAnsi(stderr.output)).toContain("Job | job-2: RUNNING");
+    expect(stripVTControlCharacters(stderr.output)).toContain("Job | job-2: RUNNING");
   });
 
   test("reports a new execution of a job function that is already listed by name", async () => {
@@ -135,7 +135,7 @@ describe("waitForWorkflowExecution", () => {
 
     await wait(client, { until: "suspended", trackJobs: true, showProgress: true });
 
-    expect(stripAnsi(stderr.output).match(/Job \| fetch: RUNNING/g)).toHaveLength(2);
+    expect(stripVTControlCharacters(stderr.output).match(/Job \| fetch: RUNNING/g)).toHaveLength(2);
   });
 
   test("stops at a canceled execution as a terminal failure", async () => {

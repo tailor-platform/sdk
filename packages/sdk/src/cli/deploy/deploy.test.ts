@@ -1,18 +1,18 @@
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
-import { logger, plainRedacted, symbols } from "#/cli/shared/logger";
-import { prompt } from "#/cli/shared/prompt";
-import { resolverBundleKey } from "#/cli/shared/resolver-bundle-key";
-import { createConcurrencyProbe } from "#/cli/shared/test-helpers/concurrency-probe";
-import { jsonMode } from "#/cli/shared/test-helpers/json-mode";
-import { mockOperatorClient } from "#/cli/shared/test-helpers/operator-client";
-import { silenceLogger } from "#/cli/shared/test-helpers/silence-logger";
+import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
+import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
+import { jsonMode } from "#/cli/test-helpers/json-mode";
+import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
+import { logger, plainRedacted, symbols } from "#/cli/ui/logger";
+import { prompt } from "#/cli/ui/prompt";
 import { collectHttpAdapterScripts, mergeBundledScripts } from "./bundled-scripts";
 import {
   adjustApplicationForMigrationTest,
+  askConfirmations,
   assertEnvResolvedAfterRebuild,
   assertUniqueTargetTailorDBTypeNames,
-  confirmDeploymentPlans,
   collectExpectedLocalStaticWebsiteNamesFromConfigs,
   collectExternalAuthIdpConfigNames,
   collectPlannedMachineUsers,
@@ -28,7 +28,11 @@ import {
   dropCrossDeploymentManagedDeletes,
   scheduleRenamedAppDeletes,
 } from "./managed-resources";
-import { printDeploymentPlans, printPlanResults, summarizePlanResults } from "./plan-report";
+import {
+  collectPendingConfirmations,
+  type CollectPendingConfirmationsParams,
+} from "./pending-confirmations";
+import { printDeploymentPlans, summarizePlanResults } from "./plan-report";
 import {
   emptyPlanResults,
   plannedChangeSets,
@@ -457,7 +461,7 @@ describe("visible same-run namespaces", () => {
   type VisibleConfig = Parameters<typeof collectVisibleIdpNames>[0];
   const visibleConfig = (
     services: object,
-    subgraphs: Array<{ Type: string; Name: string }> = [],
+    subgraphs: VisibleConfig["applications"][number]["subgraphs"] = [],
   ): VisibleConfig => ({
     application: services as VisibleConfig["application"],
     applications: [{ subgraphs }],
@@ -867,6 +871,24 @@ describe("scheduleRenamedAppDeletes", () => {
   });
 });
 
+type ConfirmDeploymentPlansParams = CollectPendingConfirmationsParams &
+  Omit<Parameters<typeof askConfirmations>[0], "confirmations">;
+
+async function confirmDeploymentPlans(params: ConfirmDeploymentPlansParams): Promise<void> {
+  await askConfirmations({ ...params, confirmations: collectPendingConfirmations(params) });
+}
+
+function pendingConfirmations(
+  deployments: PlannedDeployment[],
+  missingDependentApps?: CollectPendingConfirmationsParams["missingDependentApps"],
+) {
+  return collectPendingConfirmations({ deployments, missingDependentApps });
+}
+
+function printPlan(results: PlanResults, opts: Parameters<typeof printDeploymentPlans>[1]) {
+  return printDeploymentPlans(pendingConfirmations([plannedDeployment("app", results)]), opts);
+}
+
 describe("confirmDeploymentPlans", () => {
   const appDelete = (name: string) => ({
     name,
@@ -919,8 +941,20 @@ describe("confirmDeploymentPlans", () => {
     },
   );
 
+  const DEFAULT_CANCEL_SUGGESTION =
+    "Run again and confirm, or skip the confirmation with --yes (CLI) or { yes: true } (deploy()).";
+  const ownerConflict = (currentOwner: string) => ({
+    resourceType: "tailordb.service" as const,
+    resourceLabel: "TailorDB namespace",
+    resourceName: "shared",
+    currentOwner,
+  });
+
   const confirmationWarnings: Array<{
     warning: string;
+    question: string;
+    yesLine: string;
+    cancelled: { message: string; suggestion: string };
     plan: () => Pick<
       Parameters<typeof confirmDeploymentPlans>[0],
       "deployments" | "missingDependentApps"
@@ -929,6 +963,13 @@ describe("confirmDeploymentPlans", () => {
     {
       warning:
         "TailorDB migration checkpoints and history IDs need to be updated before this deployment:",
+      question:
+        "Reset these migration checkpoints, align their history IDs, and continue with the deployment?",
+      yesLine: "Resetting these migration checkpoints (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: migration checkpoint reset was not confirmed.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.tailorDB.context.checkpointRepairs = [
@@ -945,6 +986,13 @@ describe("confirmDeploymentPlans", () => {
     },
     {
       warning: "Applications recorded as depending on this deploy are missing:",
+      question: "Continue without them?",
+      yesLine: "Continuing without them, which turns publishing off (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: applications recorded as depending on this deploy are missing.",
+        suggestion:
+          "Add the missing configs to --config, or set publishEvents explicitly on the resources that should keep publishing.",
+      },
       plan: () => ({
         deployments: [plannedDeployment("my-app", emptyPlanResults())],
         missingDependentApps: [
@@ -961,20 +1009,67 @@ describe("confirmDeploymentPlans", () => {
       }),
     },
     {
-      warning: "Application name mismatch detected:",
+      warning: 'Application id was regenerated for "my-app":',
+      question:
+        'Re-tag these resources with the new id for "my-app"?\n(The app id recorded for this config was removed since the previous deploy, so a new one was generated)',
+      yesLine: "Re-tagging resources with the new id (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources remain tagged with the previous id.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
-        results.tailorDB.conflicts.push({
-          resourceType: "tailordb.service",
-          resourceLabel: "TailorDB namespace",
-          resourceName: "shared",
-          currentOwner: "old-app",
-        });
+        results.tailorDB.conflicts.push(ownerConflict("my-app"));
+        return {
+          deployments: [
+            plannedDeployment("my-app", results, {
+              kind: "application",
+              name: "my-app",
+              id: "id-2",
+            }),
+          ],
+        };
+      },
+    },
+    {
+      warning: 'No application id resolved for "my-app":',
+      question:
+        "Drop that id and manage these resources by name for \"my-app\"?\n(the config resolves without an 'id', so ownership falls back to the application name)",
+      yesLine: "Managing these resources by name (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources remain tagged with their current id.",
+        suggestion:
+          "Restore the app id for this config (in .github/tailor.lock, or the config's 'id') to keep owning them by id, or run again and confirm to own them by name.",
+      },
+      plan: () => {
+        const results = emptyPlanResults();
+        results.tailorDB.conflicts.push(ownerConflict("my-app"));
+        return { deployments: [plannedDeployment("my-app", results)] };
+      },
+    },
+    {
+      warning: "Application name mismatch detected:",
+      question:
+        'Update these resources to be managed by "my-app"?\n(Common when renaming your application)',
+      yesLine: "Updating resources (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources remain managed by their current applications.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
+      plan: () => {
+        const results = emptyPlanResults();
+        results.tailorDB.conflicts.push(ownerConflict("old-app"));
         return { deployments: [plannedDeployment("my-app", results)] };
       },
     },
     {
       warning: "Existing resources not tracked by tailor were found:",
+      question: 'Allow tailor to manage these resources for "my-app"?',
+      yesLine: 'Adding to "my-app" (--yes flag specified)...',
+      cancelled: {
+        message: "Apply cancelled. Resources were left as they are.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.tailorDB.unmanaged.push({
@@ -987,6 +1082,12 @@ describe("confirmDeploymentPlans", () => {
     },
     {
       warning: "The following resources will be deleted:",
+      question: "Are you sure you want to delete these resources?",
+      yesLine: "Deleting resources (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled. Resources will not be deleted.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.tailorDB.changeSet.type.deletes.push({ name: "Order", request: {} });
@@ -995,9 +1096,33 @@ describe("confirmDeploymentPlans", () => {
     },
     {
       warning: "Resources deployed by an application config were found:",
+      question: "Move these resources under this workspace config's management?",
+      yesLine: "Moving these resources under this workspace config (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: the workspace config did not take over these resources.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
       plan: () => {
         const results = emptyPlanResults();
         results.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
+        return {
+          deployments: [plannedDeployment("my-workspace", results, { kind: "workspace" })],
+        };
+      },
+    },
+    {
+      warning: "Resources deployed by an application config were found:",
+      question: "Take over these resources and delete the ones listed as deleted?",
+      yesLine:
+        "Taking over these resources and deleting the ones listed as deleted (--yes flag specified)...",
+      cancelled: {
+        message: "Apply cancelled: the workspace config did not take over these resources.",
+        suggestion: DEFAULT_CANCEL_SUGGESTION,
+      },
+      plan: () => {
+        const results = emptyPlanResults();
+        results.staticWebsite.changeSet.deletes.push({ name: "old-site" } as never);
+        results.staticWebsite.takeovers.push(legacyStaticWebsite("delete"));
         return {
           deployments: [plannedDeployment("my-workspace", results, { kind: "workspace" })],
         };
@@ -1022,6 +1147,34 @@ describe("confirmDeploymentPlans", () => {
           .flat()
           .join("\n"),
       ).not.toContain("--yes flag specified");
+    },
+  );
+
+  test.for(confirmationWarnings)(
+    "--yes reports going past '$warning' without prompting",
+    async ({ plan, yesLine }) => {
+      using _logger = silenceLogger("warn", "log", "success", "newline");
+      using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+      await confirmDeploymentPlans({ ...plan(), yes: true });
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(logger.success).toHaveBeenCalledExactlyOnceWith(yesLine, { mode: "plain" });
+    },
+  );
+
+  test.for(confirmationWarnings)(
+    "declining '$warning' cancels the deploy",
+    async ({ plan, question, cancelled }) => {
+      using _logger = silenceLogger("warn", "log", "success", "newline");
+      using confirm = vi.spyOn(prompt, "confirm").mockResolvedValue(false);
+
+      await expect(confirmDeploymentPlans({ ...plan(), yes: false })).rejects.toMatchObject({
+        code: "DEPLOY_CANCELLED",
+        ...cancelled,
+      });
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(plainRedacted(confirm.mock.calls[0]![0].message)).toBe(question);
     },
   );
 
@@ -1233,7 +1386,7 @@ describe("confirmDeploymentPlans", () => {
   });
 });
 
-describe("printPlanResults", () => {
+describe("printDeploymentPlans for one config", () => {
   let outSpy: ReturnType<typeof vi.spyOn>;
   let logSpy: ReturnType<typeof vi.spyOn>;
 
@@ -1246,44 +1399,20 @@ describe("printPlanResults", () => {
   });
 
   test("routes dry-run output to stdout via logger.out", () => {
-    printPlanResults(emptyPlanResults(), { dryRun: true });
+    printPlan(emptyPlanResults(), { dryRun: true });
 
     expect(outSpy).toHaveBeenCalledOnce();
     expect(logSpy).not.toHaveBeenCalled();
   });
 
   test("routes apply output to stderr via logger.log", () => {
-    printPlanResults(emptyPlanResults(), { dryRun: false });
+    printPlan(emptyPlanResults(), { dryRun: false });
 
     expect(logSpy).toHaveBeenCalledOnce();
     expect(outSpy).not.toHaveBeenCalled();
   });
 
-  test("emits JSON with summary, changes, warnings, and conflicts for dry-run --json", () => {
-    using _json = jsonMode();
-
-    const summary = printPlanResults(emptyPlanResults(), { dryRun: true });
-
-    expect(outSpy).toHaveBeenCalledOnce();
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: unknown;
-      changes: unknown[];
-      warnings: unknown[];
-      conflicts: unknown[];
-    };
-    expect(payload).toHaveProperty("summary");
-    expect(payload).toHaveProperty("changes");
-    expect(payload).toHaveProperty("warnings");
-    expect(payload).toHaveProperty("conflicts");
-    expect(Array.isArray(payload.changes)).toBe(true);
-    expect(Array.isArray(payload.warnings)).toBe(true);
-    expect(Array.isArray(payload.conflicts)).toBe(true);
-    expect(summary.create).toBe(0);
-  });
-
   test("includes unmanaged resources and skipped secrets in warnings", () => {
-    using _json = jsonMode();
-
     const results = emptyPlanResults();
     results.tailorDB.unmanaged = [
       {
@@ -1300,12 +1429,7 @@ describe("printPlanResults", () => {
     ];
     results.secretManager.skippedSecrets = ["my-vault/DB_PASSWORD"];
 
-    printPlanResults(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      warnings: Array<{ type: string; resourceType: string; name: string }>;
-    };
-    expect(payload.warnings).toEqual([
+    expect(printPlan(results, { dryRun: true }).warnings).toEqual([
       { type: "unmanaged", resourceType: "tailordb.service", name: "legacy" },
       {
         type: "unmanaged",
@@ -1318,8 +1442,6 @@ describe("printPlanResults", () => {
   });
 
   test("includes owner conflicts in conflicts", () => {
-    using _json = jsonMode();
-
     const results = emptyPlanResults();
     results.tailorDB.conflicts = [
       {
@@ -1330,20 +1452,16 @@ describe("printPlanResults", () => {
       },
     ];
 
-    printPlanResults(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      conflicts: Array<{ resourceType: string; name: string; currentOwner: string }>;
-    };
-    expect(payload.conflicts).toEqual([
+    expect(printPlan(results, { dryRun: true }).conflicts).toEqual([
       { resourceType: "tailordb.service", name: "tailordb", currentOwner: "other-app" },
     ]);
   });
 
   test("lists the resources a workspace config takes over only when there are any", () => {
-    using _json = jsonMode();
-
-    printDeploymentPlans([plannedDeployment("app", emptyPlanResults())], { dryRun: true });
+    const withoutTakeovers = printDeploymentPlans(
+      pendingConfirmations([plannedDeployment("app", emptyPlanResults())]),
+      { dryRun: true },
+    );
     const workspace = emptyPlanResults();
     workspace.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
     workspace.executor.takeovers.push({
@@ -1352,41 +1470,22 @@ describe("printPlanResults", () => {
       resourceName: "old-sync",
       action: "delete",
     });
-    printDeploymentPlans(
-      [
+    const withTakeovers = printDeploymentPlans(
+      pendingConfirmations([
         plannedDeployment("workspace", workspace, { kind: "workspace" }),
         plannedDeployment("app", emptyPlanResults()),
-      ],
+      ]),
       { dryRun: true },
     );
 
-    expect(outSpy.mock.calls[0]?.[0]).not.toHaveProperty("takeovers");
-    expect((outSpy.mock.calls[1]?.[0] as { takeovers: unknown }).takeovers).toEqual([
+    expect(withoutTakeovers).not.toHaveProperty("takeovers");
+    expect(withTakeovers.takeovers).toEqual([
       { resourceType: "staticwebsite", name: "old-site", action: "update", currentOwner: "shop" },
       { resourceType: "executor", name: "old-sync", action: "delete" },
     ]);
   });
 
-  test("prints the resources a workspace config takes over in the human plan", () => {
-    const results = emptyPlanResults();
-    results.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
-    results.staticWebsite.takeovers.push({
-      ...legacyStaticWebsite("delete"),
-      resourceName: "gone",
-    });
-
-    printPlanResults(results, { dryRun: false });
-
-    const plain = plainRedacted(logSpy.mock.calls.flat().join("\n"));
-    expect(plain).toContain(
-      "Taken over from application configs (will require confirmation on apply):",
-    );
-    expect(plain).toContain('StaticWebsite "old-site" — taken over from "shop"');
-    expect(plain).toContain('StaticWebsite "gone" — deleted (deployed by "shop")');
-  });
-
-  test("includes migration checkpoint repairs in JSON dry-run changes and summary", () => {
-    using _json = jsonMode();
+  test("includes migration checkpoint repairs in the plan's changes and summary", () => {
     const results = emptyPlanResults();
     results.tailorDB.context.checkpointRepairs = [
       {
@@ -1398,20 +1497,10 @@ describe("printPlanResults", () => {
       },
     ];
 
-    const summary = printPlanResults(results, { dryRun: true });
+    const plan = printPlan(results, { dryRun: true });
 
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number };
-      changes: Array<{
-        action: string;
-        name: string;
-        labels: string[];
-        namespace?: string;
-      }>;
-    };
-    expect(summary.update).toBe(1);
-    expect(payload.summary.update).toBe(1);
-    expect(payload.changes).toContainEqual({
+    expect(plan.summary.update).toBe(1);
+    expect(plan.changes).toContainEqual({
       action: "update",
       name: "migration checkpoint 0005 → 0000",
       labels: ["migrationCheckpoint"],
@@ -1431,7 +1520,7 @@ describe("printPlanResults", () => {
       },
     ];
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     expect(String(outSpy.mock.calls[0]?.[0])).toContain("migration checkpoint 0005 → 0000");
   });
@@ -1441,7 +1530,7 @@ describe("printPlanResults", () => {
     results.workflowExecutionPolicy.changeSet.updates.push({ name: "premium" } as never);
     results.workflowExecutionPolicy.changeSet.replaces.push({ name: "tenant-api" } as never);
 
-    const summary = printPlanResults(results, { dryRun: true });
+    const { summary } = printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     const workflowSection = lines.slice(lines.findIndex((line) => line.includes("Workflow:")));
@@ -1457,7 +1546,7 @@ describe("printPlanResults", () => {
       jobFunctionName: "orphaned-job",
     });
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     const workflowSection = lines.slice(lines.findIndex((line) => line.includes("Workflow:")));
@@ -1473,7 +1562,7 @@ describe("printPlanResults", () => {
       (["create", "update"] as const).map((action) => ({ path, action })),
     ),
   ])(
-    "reports a planned $action from $path in the text plan, the summary, and JSON changes",
+    "reports a planned $action from $path in the text plan, the summary, and the changes",
     ({ path, action }) => {
       const results = emptyPlanResults();
       const list =
@@ -1482,25 +1571,23 @@ describe("printPlanResults", () => {
           : plannedChangeSets(results).get(path)?.[`${action}s`];
       list!.push(PLANNED_ITEM);
 
-      const summary = printPlanResults(results, { dryRun: true });
-      {
-        using _json = jsonMode();
-        printPlanResults(results, { dryRun: true });
-      }
+      const plan = printPlan(results, { dryRun: true });
 
       expect(String(outSpy.mock.calls[0]?.[0])).toContain(` ${PLANNED_ITEM.name}`);
-      expect(summary).toMatchObject({ create: 0, update: 0, delete: 0, replace: 0, [action]: 1 });
-      const payload = outSpy.mock.calls[1]?.[0] as {
-        changes: Array<{ action: string; name: string }>;
-      };
-      expect(payload.changes).toContainEqual(
+      expect(plan.summary).toMatchObject({
+        create: 0,
+        update: 0,
+        delete: 0,
+        replace: 0,
+        [action]: 1,
+      });
+      expect(plan.changes).toContainEqual(
         expect.objectContaining({ action, name: PLANNED_ITEM.name }),
       );
     },
   );
 
   test("reports an OAuth2 client replacement under its Auth service", () => {
-    using _json = jsonMode();
     const results = emptyPlanResults();
     results.auth.changeSet.oauth2Client.replaces.push({
       name: "web",
@@ -1512,10 +1599,7 @@ describe("printPlanResults", () => {
       },
     });
 
-    printPlanResults(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as { changes: unknown[] };
-    expect(payload.changes).toContainEqual({
+    expect(printPlan(results, { dryRun: true }).changes).toContainEqual({
       action: "replace",
       name: "web",
       labels: ["oauth2Client"],
@@ -1559,25 +1643,17 @@ describe("printPlanResults", () => {
       ];
     }
 
-    printPlanResults(results, { dryRun: true });
+    const plan = printPlan(results, { dryRun: true });
     const human = String(outSpy.mock.calls[0]?.[0]);
-    {
-      using _json = jsonMode();
-      printPlanResults(results, { dryRun: true });
-    }
-    const payload = outSpy.mock.calls[1]?.[0] as {
-      warnings: Array<{ type: string; resourceType: string; name: string }>;
-      conflicts: Array<{ resourceType: string; name: string; currentOwner: string }>;
-    };
 
-    expect(payload.warnings).toEqual(
+    expect(plan.warnings).toEqual(
       kinds.map((kind) => ({
         type: "unmanaged",
         resourceType: resourceTypes[kind],
         name: `unmanaged-${kind}`,
       })),
     );
-    expect(payload.conflicts).toEqual(
+    expect(plan.conflicts).toEqual(
       kinds.map((kind) => ({
         resourceType: resourceTypes[kind],
         name: `conflict-${kind}`,
@@ -1611,7 +1687,7 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    const summary = printPlanResults(results, { dryRun: true });
+    const { summary } = printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     expect(lines.find((line) => line.includes("tailordb"))).toContain("[forced by SDK version]");
@@ -1624,8 +1700,7 @@ describe("printPlanResults", () => {
     expect(summary.forcedBySdkVersion).toBe(3);
   });
 
-  test("marks updates forced by the SDK version in JSON dry-run changes and summary", () => {
-    using _json = jsonMode();
+  test("marks updates forced by the SDK version in the plan's changes and summary", () => {
     const results = emptyPlanResults();
     results.tailorDB.changeSet.service.updates.push({
       name: "tailordb",
@@ -1633,12 +1708,7 @@ describe("printPlanResults", () => {
     } as never);
     results.aiGateway.changeSet.updates.push({ name: "my-gateway" } as never);
 
-    printPlanResults(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-      changes: Array<Record<string, unknown>>;
-    };
+    const payload = printPlan(results, { dryRun: true });
     expect(payload.summary).toMatchObject({ update: 2, forcedBySdkVersion: 1, labelRefreshes: 0 });
     expect(payload.changes).toContainEqual({
       action: "update",
@@ -1666,7 +1736,6 @@ describe("printPlanResults", () => {
       expected: true,
     },
   ])("$name", ({ typeForced, permissionForced, expected }) => {
-    using _json = jsonMode();
     const results = emptyPlanResults();
     results.tailorDB.changeSet.type.updates.push({
       name: "Customer",
@@ -1679,19 +1748,13 @@ describe("printPlanResults", () => {
       ...(permissionForced && { forcedBySdkVersion: true }),
     } as never);
 
-    printPlanResults(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-      changes: Array<Record<string, unknown>>;
-    };
+    const payload = printPlan(results, { dryRun: true });
     expect(payload.changes).toHaveLength(1);
-    expect(payload.changes[0]?.["forcedBySdkVersion"]).toBe(expected ? true : undefined);
+    expect(payload.changes[0]?.forcedBySdkVersion).toBe(expected ? true : undefined);
     expect(payload.summary).toMatchObject({ update: 1, forcedBySdkVersion: expected ? 1 : 0 });
   });
 
   test("keeps a gqlPermission-only update's forced marker", () => {
-    using _json = jsonMode();
     const results = emptyPlanResults();
     results.tailorDB.changeSet.gqlPermission.updates.push({
       name: "Customer",
@@ -1699,12 +1762,7 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlanResults(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      changes: Array<Record<string, unknown>>;
-    };
-    expect(payload.changes).toEqual([
+    expect(printPlan(results, { dryRun: true }).changes).toEqual([
       expect.objectContaining({ labels: ["gqlPermission"], forcedBySdkVersion: true }),
     ]);
   });
@@ -1716,14 +1774,13 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlanResults(results, { dryRun: true });
+    printPlan(results, { dryRun: true });
 
     const lines = String(outSpy.mock.calls[0]?.[0]).split("\n");
     expect(lines.find((line) => line.includes("my-pipeline"))).toContain("[forced by SDK version]");
   });
 
-  test("keeps the forced marker on plain change-set entries in JSON dry-run changes", () => {
-    using _json = jsonMode();
+  test("keeps the forced marker on plain change-set entries in the plan's changes", () => {
     const results = emptyPlanResults();
     results.staticWebsite.changeSet.updates.push({
       name: "my-site",
@@ -1735,12 +1792,7 @@ describe("printPlanResults", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    printPlanResults(results, { dryRun: true });
-
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-      changes: Array<Record<string, unknown>>;
-    };
+    const payload = printPlan(results, { dryRun: true });
     expect(payload.changes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "my-site", forcedBySdkVersion: true }),
@@ -1753,7 +1805,7 @@ describe("printPlanResults", () => {
   test("does not emit JSON for apply --json; still prints plan to stderr", () => {
     using _json = jsonMode();
 
-    printPlanResults(emptyPlanResults(), { dryRun: false });
+    printPlan(emptyPlanResults(), { dryRun: false });
 
     expect(outSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledOnce();
@@ -1761,28 +1813,22 @@ describe("printPlanResults", () => {
 });
 
 describe("printDeploymentPlans", () => {
-  test("emits one aggregate payload for multi-config dry-run --json", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+  test("returns one aggregate plan for a multi-config dry run", () => {
+    using _logger = silenceLogger("out");
 
     const first = emptyPlanResults();
     first.staticWebsite.changeSet.creates.push({ name: "buyer-site" } as never);
     const second = emptyPlanResults();
     second.aiGateway.changeSet.creates.push({ name: "supplier-gateway" } as never);
 
-    const summary = printDeploymentPlans(
-      [plannedDeployment("buyer", first), plannedDeployment("supplier", second)],
+    const payload = printDeploymentPlans(
+      pendingConfirmations([
+        plannedDeployment("buyer", first),
+        plannedDeployment("supplier", second),
+      ]),
       { dryRun: true },
     );
 
-    expect(outSpy).toHaveBeenCalledOnce();
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { create: number };
-      changes: Array<{ action: string; name: string }>;
-      warnings: unknown[];
-      conflicts: unknown[];
-    };
-    expect(summary.create).toBe(2);
     expect(payload.summary.create).toBe(2);
     expect(payload.changes).toEqual(
       expect.arrayContaining([
@@ -1792,13 +1838,11 @@ describe("printDeploymentPlans", () => {
     );
     expect(payload.warnings).toEqual([]);
     expect(payload.conflicts).toEqual([]);
-
-    outSpy.mockRestore();
+    expect(payload.confirmations).toEqual([]);
   });
 
   test("sums updates forced by the SDK version across configs", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using _logger = silenceLogger("out");
 
     const first = emptyPlanResults();
     first.staticWebsite.changeSet.updates.push({
@@ -1811,50 +1855,48 @@ describe("printDeploymentPlans", () => {
       forcedBySdkVersion: true,
     } as never);
 
-    const summary = printDeploymentPlans(
-      [plannedDeployment("buyer", first), plannedDeployment("supplier", second)],
+    const { summary } = printDeploymentPlans(
+      pendingConfirmations([
+        plannedDeployment("buyer", first),
+        plannedDeployment("supplier", second),
+      ]),
       { dryRun: true },
     );
 
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      summary: { update: number; forcedBySdkVersion: number };
-    };
     expect(summary).toMatchObject({ update: 2, forcedBySdkVersion: 2, labelRefreshes: 0 });
-    expect(payload.summary).toMatchObject({ update: 2, forcedBySdkVersion: 2, labelRefreshes: 0 });
-
-    outSpy.mockRestore();
   });
 
   test("lists missing dependent applications in warnings, with scope only for a workflow's jobs", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using _logger = silenceLogger("out");
     const appId = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
 
-    printDeploymentPlans([plannedDeployment("supplier", emptyPlanResults())], {
-      dryRun: true,
-      missingDependentApps: [
-        {
-          resource: 'TailorDB table "Order"',
-          resourceType: "tailordb.type",
-          namespace: "db",
-          name: "Order",
-          scope: "resource",
-          appId,
-          reason: "publish-events",
-        },
-        {
-          resource: 'Jobs of workflow "nightly"',
-          resourceType: "workflow",
-          name: "nightly",
-          scope: "jobs",
-          appId,
-          reason: "publish-events",
-        },
-      ],
-    });
+    const { warnings } = printDeploymentPlans(
+      pendingConfirmations(
+        [plannedDeployment("supplier", emptyPlanResults())],
+        [
+          {
+            resource: 'TailorDB table "Order"',
+            resourceType: "tailordb.type",
+            namespace: "db",
+            name: "Order",
+            scope: "resource",
+            appId,
+            reason: "publish-events",
+          },
+          {
+            resource: 'Jobs of workflow "nightly"',
+            resourceType: "workflow",
+            name: "nightly",
+            scope: "jobs",
+            appId,
+            reason: "publish-events",
+          },
+        ],
+      ),
+      { dryRun: true },
+    );
 
-    const payload = outSpy.mock.calls[0]?.[0] as { warnings: unknown[] };
-    expect(payload.warnings).toEqual([
+    expect(warnings).toEqual([
       {
         type: "missingDependentApp",
         resourceType: "tailordb.type",
@@ -1872,9 +1914,298 @@ describe("printDeploymentPlans", () => {
         reason: "publish-events",
       },
     ]);
-
-    outSpy.mockRestore();
   });
+
+  const MISSING_APP_ID = "0191b0f4-1c4e-7d3a-9f2b-8c5a4e6d7b81";
+  const missingOrderSubscriber = {
+    resource: 'TailorDB table "Order"',
+    resourceType: "tailordb.type" as const,
+    namespace: "db",
+    name: "Order",
+    scope: "resource" as const,
+    appId: MISSING_APP_ID,
+    reason: "publish-events",
+  };
+
+  function resultsNeedingConfirmation(): PlanResults {
+    const results = emptyPlanResults();
+    results.tailorDB.context.checkpointRepairs = [
+      { namespace: "main", from: 5, to: 0, fromHistoryId: null, toHistoryId: "hmain" },
+    ];
+    results.tailorDB.conflicts.push({
+      resourceType: "tailordb.service",
+      resourceLabel: "TailorDB namespace",
+      resourceName: "shared",
+      currentOwner: "old-app",
+    });
+    results.tailorDB.unmanaged.push({
+      resourceType: "tailordb.service",
+      resourceLabel: "TailorDB namespace",
+      resourceName: "shared-db",
+      managedBy: "workspace",
+    });
+    results.staticWebsite.unmanaged.push({
+      resourceType: "staticwebsite",
+      resourceLabel: "StaticWebsite",
+      resourceName: "legacy-site",
+    });
+    results.tailorDB.changeSet.type.deletes.push({
+      name: "Item",
+      request: { workspaceId: "ws", namespaceName: "main", tailordbTypeName: "Item" },
+    });
+    results.auth.changeSet.oauth2Client.replaces.push({
+      name: "web",
+      deleteRequest: { workspaceId: "ws", namespaceName: "main-auth", name: "web" },
+      createRequest: {
+        workspaceId: "ws",
+        namespaceName: "main-auth",
+        oauth2Client: { name: "web" },
+      },
+    });
+    results.tailorDBReplication.changeSet.replication.replaces.push({
+      name: "warehouse",
+    } as never);
+    return results;
+  }
+
+  function workspaceTakeovers(): PlanResults {
+    const results = emptyPlanResults();
+    results.tailorDB.changeSet.service.deletes.push({
+      name: "old-db",
+      request: { workspaceId: "ws", namespaceName: "old-db" },
+    });
+    for (const tailordbTypeName of ["Order", "Customer"]) {
+      results.tailorDB.changeSet.type.deletes.push({
+        name: tailordbTypeName,
+        request: { workspaceId: "ws", namespaceName: "old-db", tailordbTypeName },
+      });
+    }
+    results.tailorDB.changeSet.type.deletes.push({
+      name: "Legacy",
+      request: { workspaceId: "ws", namespaceName: "main", tailordbTypeName: "Legacy" },
+    });
+    const namespace = {
+      resourceType: "tailordb.service" as const,
+      resourceLabel: "TailorDB namespace",
+    };
+    results.tailorDB.takeovers.push(
+      { ...namespace, resourceName: "old-db", action: "delete", currentOwner: "shop" },
+      { ...namespace, resourceName: "main", action: "update", currentOwner: "shop" },
+    );
+    results.staticWebsite.takeovers.push(legacyStaticWebsite("update"));
+    results.staticWebsite.changeSet.deletes.push({ name: "gone" } as never);
+    results.staticWebsite.changeSet.deletes.push({ name: "other" } as never);
+    results.staticWebsite.takeovers.push({
+      ...legacyStaticWebsite("delete"),
+      resourceName: "gone",
+    });
+    const executor = { resourceType: "executor" as const, resourceLabel: "Executor" };
+    results.executor.takeovers.push(
+      { ...executor, resourceName: "old-sync", action: "delete" },
+      { ...executor, resourceName: "kept-sync", action: "update" },
+    );
+    results.secretManager.vaultChangeSet.deletes.push({ name: "gone", workspaceId: "ws" });
+    return results;
+  }
+
+  function stdoutLines(calls: unknown[][]): string[] {
+    return plainRedacted(calls.map(([text]) => String(text)).join("\n")).split("\n");
+  }
+
+  test("lists what applying would ask to confirm in a dry run's confirmations", () => {
+    using _logger = silenceLogger("out");
+
+    const { confirmations } = printDeploymentPlans(
+      pendingConfirmations(
+        [plannedDeployment("my-app", resultsNeedingConfirmation())],
+        [missingOrderSubscriber],
+      ),
+      { dryRun: true },
+    );
+
+    expect(confirmations).toEqual([
+      {
+        type: "migrationCheckpointReset",
+        resourceType: "tailordb.service",
+        name: "main",
+        from: 5,
+        to: 0,
+      },
+      {
+        type: "ownerConflict",
+        resourceType: "tailordb.service",
+        name: "shared",
+        currentOwner: "old-app",
+      },
+      {
+        type: "unmanaged",
+        resourceType: "tailordb.service",
+        name: "shared-db",
+        managedBy: "workspace",
+      },
+      { type: "unmanaged", resourceType: "staticwebsite", name: "legacy-site" },
+      { type: "replace", resourceType: "auth.oauth2_client", name: "web", namespace: "main-auth" },
+      { type: "replace", resourceType: "tailordb.replication", name: "warehouse" },
+      { type: "delete", resourceType: "tailordb.type", name: "Item", namespace: "main" },
+      {
+        type: "missingDependentApp",
+        resourceType: "tailordb.type",
+        namespace: "db",
+        name: "Order",
+        appId: MISSING_APP_ID,
+        reason: "publish-events",
+      },
+    ]);
+  });
+
+  test("lists what applying would ask to confirm in the dry-run plan on stdout", () => {
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
+
+    printDeploymentPlans(
+      pendingConfirmations(
+        [plannedDeployment("my-app", resultsNeedingConfirmation())],
+        [missingOrderSubscriber],
+      ),
+      { dryRun: true },
+    );
+
+    expect(logSpy).not.toHaveBeenCalled();
+    const lines = stdoutLines(outSpy.mock.calls);
+    const headings = lines.flatMap((line, index) =>
+      line === "Confirmation required on apply:" ? [index] : [],
+    );
+    expect(headings).toHaveLength(2);
+    const [inPlan, afterPlans] = headings as [number, number];
+    expect(lines.slice(inPlan + 1, inPlan + 8)).toEqual([
+      '  ! TailorDB namespace "main" — migration checkpoint reset 0005 → 0000',
+      '  ! TailorDB namespace "shared" — owned by "old-app"',
+      '  ! TailorDB namespace "shared-db" — managed by a workspace config',
+      '  ! StaticWebsite "legacy-site" — not tracked by tailor',
+      '  ! OAuth2 client (client type change) "web" — deleted and recreated',
+      '  ! TailorDB replication (replaced, which rewrites all its tables) "warehouse" — deleted and recreated',
+      '  ! TailorDB table "Item" — deleted',
+    ]);
+    expect(lines[inPlan + 8]).toMatch(/^Plan: /);
+    expect(lines.slice(afterPlans + 1)).toEqual([
+      `  ! TailorDB table "Order" — application id ${MISSING_APP_ID} that depends on it is missing (publish-events)`,
+    ]);
+  });
+
+  test("lists each config's confirmations in that config's plan", () => {
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    const unmanagedSite = (resourceName: string) => {
+      const results = emptyPlanResults();
+      results.staticWebsite.unmanaged.push({
+        resourceType: "staticwebsite",
+        resourceLabel: "StaticWebsite",
+        resourceName,
+      });
+      return results;
+    };
+
+    printDeploymentPlans(
+      pendingConfirmations([
+        plannedDeployment("app-a", unmanagedSite("site-a")),
+        plannedDeployment("app-b", unmanagedSite("site-b")),
+      ]),
+      { dryRun: true },
+    );
+
+    const lines = stdoutLines(outSpy.mock.calls).filter(
+      (line) => line.includes("!") || line.startsWith("Plan: "),
+    );
+    expect(lines).toEqual([
+      '  ! StaticWebsite "site-a" — not tracked by tailor',
+      expect.stringMatching(/^Plan: /),
+      '  ! StaticWebsite "site-b" — not tracked by tailor',
+      expect.stringMatching(/^Plan: /),
+    ]);
+  });
+
+  test("lists a resource a workspace config takes over and deletes once, with what goes with it", () => {
+    using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    const confirmations = pendingConfirmations([
+      plannedDeployment("my-workspace", workspaceTakeovers(), { kind: "workspace" }),
+    ]);
+
+    const plan = printDeploymentPlans(confirmations, { dryRun: true });
+    const lines = stdoutLines(outSpy.mock.calls);
+
+    const heading = lines.indexOf("Confirmation required on apply:");
+    expect(lines.slice(heading + 1, heading + 12)).toEqual([
+      '  ! TailorDB namespace "old-db" — deleted (deployed by "shop")',
+      '    - TailorDB table "Order"',
+      '    - TailorDB table "Customer"',
+      '  ! TailorDB namespace "main" — taken over from "shop"',
+      '  ! StaticWebsite "old-site" — taken over from "shop"',
+      '  ! StaticWebsite "gone" — deleted (deployed by "shop")',
+      '  ! Executor "old-sync" — deleted',
+      '  ! Executor "kept-sync" — taken over',
+      '  ! Secret Manager vault "gone" — deleted',
+      '  ! StaticWebsite "other" — deleted',
+      '  ! TailorDB table "Legacy" — deleted',
+    ]);
+    expect(lines[heading + 12]).toMatch(/^Plan: /);
+    expect(plan.confirmations).toEqual([
+      {
+        type: "takeover",
+        resourceType: "tailordb.service",
+        name: "old-db",
+        action: "delete",
+        currentOwner: "shop",
+      },
+      { type: "delete", resourceType: "tailordb.type", name: "Order", namespace: "old-db" },
+      { type: "delete", resourceType: "tailordb.type", name: "Customer", namespace: "old-db" },
+      {
+        type: "takeover",
+        resourceType: "tailordb.service",
+        name: "main",
+        action: "update",
+        currentOwner: "shop",
+      },
+      {
+        type: "takeover",
+        resourceType: "staticwebsite",
+        name: "old-site",
+        action: "update",
+        currentOwner: "shop",
+      },
+      {
+        type: "takeover",
+        resourceType: "staticwebsite",
+        name: "gone",
+        action: "delete",
+        currentOwner: "shop",
+      },
+      { type: "takeover", resourceType: "executor", name: "old-sync", action: "delete" },
+      { type: "takeover", resourceType: "executor", name: "kept-sync", action: "update" },
+      { type: "delete", resourceType: "secret.vault", name: "gone" },
+      { type: "delete", resourceType: "staticwebsite", name: "other" },
+      { type: "delete", resourceType: "tailordb.type", name: "Legacy", namespace: "main" },
+    ]);
+  });
+
+  test.for([{ dryRun: false }, {}])(
+    "leaves the confirmations out of the plan an apply prints, since it asks for them next (%o)",
+    (opts) => {
+      using outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+      using logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
+
+      printDeploymentPlans(
+        pendingConfirmations(
+          [plannedDeployment("my-workspace", workspaceTakeovers(), { kind: "workspace" })],
+          [missingOrderSubscriber],
+        ),
+        opts,
+      );
+
+      expect(outSpy).not.toHaveBeenCalled();
+      const plain = plainRedacted(logSpy.mock.calls.flat().join("\n"));
+      expect(plain).not.toContain("Confirmation required on apply");
+      expect(plain).not.toContain('"old-site"');
+    },
+  );
 });
 
 type FakeBundledScripts = {
@@ -1896,6 +2227,7 @@ type FakeBundledScripts = {
   vaultNames?: string[];
   workflowNames?: string[];
   executionPolicyNames?: string[];
+  replicationNames?: string[];
   replicationDestinations?: Array<{ name: string; bigquery: { project: string; dataset: string } }>;
 };
 
@@ -1936,7 +2268,7 @@ function fakeTarget(
       },
       staticWebsiteServices: (bundles.staticWebsiteNames ?? []).map((name) => ({ name })),
       dbReplicationDestinations: bundles.replicationDestinations ?? [],
-      dbReplications: [],
+      dbReplications: (bundles.replicationNames ?? []).map((name) => ({ name })),
       tailorDBServices: (bundles.tailorDBNamespaces ?? []).map((namespace) => ({ namespace })),
       authServices: bundles.authNamespace
         ? [
@@ -2384,51 +2716,87 @@ describe("collectHttpAdapterScripts", () => {
 });
 
 describe("assertUniqueGlobalResourceNames", () => {
-  test("reports every duplicate name in one error with the config paths", () => {
-    const erp = fakeTarget({
-      configDir: "apps/erp",
-      executorNames: ["recompute-on-role-permissions-updated", "sync-order"],
-      staticWebsiteNames: ["default-web"],
-      tailorDBNamespaces: ["main-db"],
+  test("reports every duplicate name in one error with the config paths, in resource type order", () => {
+    const shared = {
+      appName: "shared-app",
+      aiGatewayNames: ["shared-gateway"],
       authNamespace: "default",
+      authConnectionNames: ["google-sso"],
+      executorNames: ["sync-order"],
       idpNames: ["default"],
+      resolverNamespaces: ["shared-pipeline"],
+      vaultNames: ["shared-vault"],
+      staticWebsiteNames: ["default-web"],
+      replicationNames: ["warehouse-sync"],
+      tailorDBNamespaces: ["main-db"],
+      workflowNames: ["order-processing"],
+      executionPolicyNames: ["premium"],
+    };
+    const destination = (dataset: string) => [
+      { name: "warehouse", bigquery: { project: "acme-analytics", dataset } },
+    ];
+    const erp = fakeTarget({
+      ...shared,
+      configDir: "apps/erp",
+      workflowJobs: { "notify-job": "erp" },
+      replicationDestinations: destination("erp"),
     });
     const userManagement = fakeTarget({
+      ...shared,
       configDir: "apps/user-management",
-      executorNames: ["recompute-on-role-permissions-updated", "sync-user"],
-      staticWebsiteNames: ["default-web"],
-      tailorDBNamespaces: ["main-db"],
-      authNamespace: "default",
-      idpNames: ["default"],
+      workflowJobs: { "notify-job": "user-management" },
+      replicationDestinations: destination("user_management"),
     });
     const configPaths = [fakeConfigPath("apps/erp"), fakeConfigPath("apps/user-management")];
+    const duplicates = [
+      { resourceType: "aigateway", label: "AIGateway", name: "shared-gateway" },
+      { resourceType: "application", label: "Application", name: "shared-app" },
+      { resourceType: "auth.connection", label: "Auth connection", name: "google-sso" },
+      { resourceType: "auth.service", label: "Auth service", name: "default" },
+      { resourceType: "executor", label: "Executor", name: "sync-order" },
+      { resourceType: "idp.service", label: "IdP service", name: "default" },
+      { resourceType: "pipeline.service", label: "Resolver namespace", name: "shared-pipeline" },
+      { resourceType: "secret.vault", label: "Secret Manager vault", name: "shared-vault" },
+      { resourceType: "staticwebsite", label: "StaticWebsite", name: "default-web" },
+      {
+        resourceType: "tailordb.replication",
+        label: "TailorDB replication",
+        name: "warehouse-sync",
+      },
+      {
+        resourceType: "tailordb.replication_destination",
+        label: "TailorDB replication destination",
+        name: "warehouse",
+      },
+      { resourceType: "tailordb.service", label: "TailorDB namespace", name: "main-db" },
+      { resourceType: "workflow", label: "Workflow", name: "order-processing" },
+      { resourceType: "workflow_job_function", label: "Workflow job", name: "notify-job" },
+      {
+        resourceType: "workflow_job_function_execution_policy",
+        label: "Workflow execution policy",
+        name: "premium",
+      },
+    ];
 
     expect(() => assertUniqueGlobalResourceNames([erp, userManagement])).toThrow(
       expect.objectContaining({
         code: "DEPLOY_DUPLICATE_RESOURCE_NAME",
         message: [
           "Duplicate resource names in this deploy:",
-          '  - Executor "recompute-on-role-permissions-updated": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - StaticWebsite "default-web": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - TailorDB namespace "main-db": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - Auth service "default": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
-          '  - IdP service "default": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts',
+          ...duplicates.map(
+            ({ label, name }) =>
+              `  - ${label} "${name}": apps/erp/tailor.config.ts, apps/user-management/tailor.config.ts`,
+          ),
         ].join("\n"),
         suggestion:
           "Rename the duplicates so each name is defined once across all configs in a single deploy. " +
           "To share a service namespace across configs, define it in one config and declare it with `external: true` in the others.",
         context: {
-          duplicates: [
-            {
-              resourceType: "executor",
-              name: "recompute-on-role-permissions-updated",
-              configPaths,
-            },
-            { resourceType: "staticwebsite", name: "default-web", configPaths },
-            { resourceType: "tailordb.service", name: "main-db", configPaths },
-            { resourceType: "auth.service", name: "default", configPaths },
-            { resourceType: "idp.service", name: "default", configPaths },
-          ],
+          duplicates: duplicates.map(({ resourceType, name }) => ({
+            resourceType,
+            name,
+            configPaths,
+          })),
         },
       }),
     );
@@ -2540,15 +2908,6 @@ describe("assertUniqueGlobalResourceNames", () => {
     );
   });
 
-  test("throws when two configs define the same application name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ appName: "shared-app" }),
-        fakeTarget({ appName: "shared-app" }),
-      ]),
-    ).toThrow('- Application "shared-app": ');
-  });
-
   test("throws when another config defines the name of any application a config deploys", () => {
     const twoApplications = {
       ...fakeTarget({ appName: "shop" }),
@@ -2561,15 +2920,6 @@ describe("assertUniqueGlobalResourceNames", () => {
     expect(() =>
       assertUniqueGlobalResourceNames([twoApplications, fakeTarget({ appName: "backoffice" })]),
     ).toThrow('- Application "backoffice": ');
-  });
-
-  test("throws when two configs define the same workflow job name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ workflowJobs: { "notify-job": "a" } }),
-        fakeTarget({ workflowJobs: { "notify-job": "b" } }),
-      ]),
-    ).toThrow('- Workflow job "notify-job": ');
   });
 
   test("accepts distinct executor names across configs", () => {
@@ -2604,60 +2954,6 @@ describe("assertUniqueGlobalResourceNames", () => {
       ]),
     ).not.toThrow();
   });
-
-  test("throws when two configs define the same Resolver namespace", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ resolverNamespaces: ["shared-pipeline"] }),
-        fakeTarget({ resolverNamespaces: ["shared-pipeline"] }),
-      ]),
-    ).toThrow('- Resolver namespace "shared-pipeline": ');
-  });
-
-  test("throws when two configs define the same AIGateway name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ aiGatewayNames: ["shared-gateway"] }),
-        fakeTarget({ aiGatewayNames: ["shared-gateway"] }),
-      ]),
-    ).toThrow('- AIGateway "shared-gateway": ');
-  });
-
-  test("throws when two configs define the same Secret Manager vault name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ vaultNames: ["shared-vault"] }),
-        fakeTarget({ vaultNames: ["shared-vault"] }),
-      ]),
-    ).toThrow('- Secret Manager vault "shared-vault": ');
-  });
-
-  test("throws when two configs define the same workflow name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ workflowNames: ["order-processing"] }),
-        fakeTarget({ workflowNames: ["order-processing"] }),
-      ]),
-    ).toThrow('- Workflow "order-processing": ');
-  });
-
-  test("throws when two configs define the same workflow execution policy name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ executionPolicyNames: ["premium"] }),
-        fakeTarget({ executionPolicyNames: ["premium"] }),
-      ]),
-    ).toThrow('- Workflow execution policy "premium": ');
-  });
-
-  test("throws when two configs define the same Auth connection name", () => {
-    expect(() =>
-      assertUniqueGlobalResourceNames([
-        fakeTarget({ authNamespace: "auth-a", authConnectionNames: ["google-sso"] }),
-        fakeTarget({ authNamespace: "auth-b", authConnectionNames: ["google-sso"] }),
-      ]),
-    ).toThrow('- Auth connection "google-sso": ');
-  });
 });
 
 function fakeAuthTarget(
@@ -2683,26 +2979,6 @@ describe("collectExternalAuthIdpConfigNames", () => {
     const result = collectExternalAuthIdpConfigNames([fakeAuthTarget("shared-auth", "my-idp")]);
 
     expect(result.get("shared-auth")).toBe("my-idp");
-  });
-
-  test("throws when two configs declare the same auth namespace with different IdP configs", () => {
-    expect(() =>
-      collectExternalAuthIdpConfigNames([
-        fakeAuthTarget("shared-auth", "idp-a"),
-        fakeAuthTarget("shared-auth", "idp-b"),
-      ]),
-    ).toThrow(
-      'Auth service "shared-auth" is defined by multiple config files with different IdP configs. Auth service names must be unique across all configs in a single deploy.',
-    );
-  });
-
-  test("does not throw when two configs declare the same auth namespace with the same IdP config", () => {
-    expect(() =>
-      collectExternalAuthIdpConfigNames([
-        fakeAuthTarget("shared-auth", "my-idp"),
-        fakeAuthTarget("shared-auth", "my-idp"),
-      ]),
-    ).not.toThrow();
   });
 });
 
@@ -2829,7 +3105,7 @@ describe("custom domain notes", () => {
   test("notes are printed under their own heading", () => {
     const logSpy = vi.spyOn(logger, "log").mockImplementation(() => {});
 
-    printPlanResults(resultsWithNote(), { dryRun: false });
+    printPlan(resultsWithNote(), { dryRun: false });
 
     const printed = logSpy.mock.calls.map((call) => String(call[0])).join("\n");
     expect(printed).toContain("Custom domains (no change):");
@@ -2837,16 +3113,15 @@ describe("custom domain notes", () => {
     expect(printed).toContain("cannot accept it yet");
   });
 
-  test("the JSON payload carries the same notes", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+  test("the returned plan carries the same notes", () => {
+    using _logger = silenceLogger("out");
 
-    printDeploymentPlans([plannedDeployment("buyer", resultsWithNote())], { dryRun: true });
+    const { notes } = printDeploymentPlans(
+      pendingConfirmations([plannedDeployment("buyer", resultsWithNote())]),
+      { dryRun: true },
+    );
 
-    const payload = outSpy.mock.calls[0]?.[0] as {
-      notes: Array<{ type: string; resourceType: string; name: string; message: string }>;
-    };
-    expect(payload.notes).toEqual([
+    expect(notes).toEqual([
       {
         type: "transfer-pending",
         resourceType: "staticwebsite.custom_domain_transfer",
@@ -2857,12 +3132,13 @@ describe("custom domain notes", () => {
   });
 
   test("a plan with no notes still reports an empty array", () => {
-    using _json = jsonMode();
-    const outSpy = vi.spyOn(logger, "out").mockImplementation(() => {});
+    using _logger = silenceLogger("out");
 
-    printDeploymentPlans([plannedDeployment("buyer", emptyPlanResults())], { dryRun: true });
+    const { notes } = printDeploymentPlans(
+      pendingConfirmations([plannedDeployment("buyer", emptyPlanResults())]),
+      { dryRun: true },
+    );
 
-    const payload = outSpy.mock.calls[0]?.[0] as { notes: unknown[] };
-    expect(payload.notes).toEqual([]);
+    expect(notes).toEqual([]);
   });
 });
