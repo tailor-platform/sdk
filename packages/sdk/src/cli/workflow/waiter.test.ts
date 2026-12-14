@@ -63,55 +63,62 @@ function wait(
 }
 
 describe("waitForWorkflowExecution", () => {
-  test("keeps a terminal wait going through retry, pending, and started-job states until success, reporting each status once", async () => {
-    const client = mockOperatorClient({ getWorkflowExecution: {} });
-    client.getWorkflowExecution
-      .mockResolvedValueOnce({
-        execution: workflowExecution(WorkflowExecution_Status.UNSPECIFIED),
-      })
-      .mockResolvedValueOnce({
-        execution: workflowExecution(WorkflowExecution_Status.PENDING_RETRY),
-      })
-      .mockResolvedValueOnce({
-        execution: workflowExecution(WorkflowExecution_Status.PENDING_RETRY),
-      })
-      .mockResolvedValueOnce({
-        execution: workflowExecution(WorkflowExecution_Status.RUNNING, [
-          WorkflowJobExecution_Status.SUSPEND,
-          WorkflowJobExecution_Status.RUNNING,
-        ]),
-      })
-      .mockResolvedValueOnce({
-        execution: workflowExecution(WorkflowExecution_Status.PENDING_RESUME, [
-          WorkflowJobExecution_Status.SUSPEND,
-          WorkflowJobExecution_Status.SUCCESS,
-        ]),
-      })
-      .mockResolvedValueOnce({
-        execution: workflowExecution(WorkflowExecution_Status.SUCCESS),
-      });
+  test.each([
+    ["terminal", undefined],
+    ["suspended", "WORKFLOW_EXECUTION_NOT_SUSPENDED"],
+  ] as const)(
+    "with --until %s, keeps waiting through retry, pending, and started-job states until success, reporting each status once",
+    async (until, failureCode) => {
+      const client = mockOperatorClient({ getWorkflowExecution: {} });
+      client.getWorkflowExecution
+        .mockResolvedValueOnce({
+          execution: workflowExecution(WorkflowExecution_Status.UNSPECIFIED),
+        })
+        .mockResolvedValueOnce({
+          execution: workflowExecution(WorkflowExecution_Status.PENDING_RETRY),
+        })
+        .mockResolvedValueOnce({
+          execution: workflowExecution(WorkflowExecution_Status.PENDING_RETRY),
+        })
+        .mockResolvedValueOnce({
+          execution: workflowExecution(WorkflowExecution_Status.RUNNING, [
+            WorkflowJobExecution_Status.SUSPEND,
+            WorkflowJobExecution_Status.RUNNING,
+          ]),
+        })
+        .mockResolvedValueOnce({
+          execution: workflowExecution(WorkflowExecution_Status.PENDING_RESUME, [
+            WorkflowJobExecution_Status.SUSPEND,
+            WorkflowJobExecution_Status.SUCCESS,
+          ]),
+        })
+        .mockResolvedValueOnce({
+          execution: workflowExecution(WorkflowExecution_Status.SUCCESS),
+        });
 
-    const progress = recordProgress();
+      const progress = recordProgress();
 
-    const result = await wait(client, { until: "terminal", onProgress: progress.onProgress });
+      const result = await wait(client, { until, onProgress: progress.onProgress });
 
-    expect(progress.ofType("statusChanged").map((event) => event.status)).toEqual([
-      "UNSPECIFIED",
-      "PENDING_RETRY",
-      "RUNNING",
-      "PENDING_RESUME",
-      "SUCCESS",
-    ]);
-    expect(progress.ofType("polled")).toHaveLength(6);
-    expect(result).toMatchObject({
-      id: "execution-1",
-      status: "SUCCESS",
-      statusClass: "success",
-      attempts: 6,
-      timedOut: false,
-      lastError: null,
-    } satisfies Partial<WorkflowWaitResult>);
-  });
+      expect(progress.ofType("statusChanged").map((event) => event.status)).toEqual([
+        "UNSPECIFIED",
+        "PENDING_RETRY",
+        "RUNNING",
+        "PENDING_RESUME",
+        "SUCCESS",
+      ]);
+      expect(progress.ofType("polled")).toHaveLength(6);
+      expect(result).toMatchObject({
+        id: "execution-1",
+        status: "SUCCESS",
+        statusClass: "success",
+        attempts: 6,
+        timedOut: false,
+        lastError: null,
+      } satisfies Partial<WorkflowWaitResult>);
+      expect(getWorkflowWaitFailure(result, until)?.code).toBe(failureCode);
+    },
+  );
 
   test.each(["suspended", "terminal"] as const)(
     "with --until %s, stops at the wait point a started job reaches",

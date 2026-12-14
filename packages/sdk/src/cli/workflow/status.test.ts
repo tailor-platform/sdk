@@ -5,7 +5,7 @@ import { classifyWorkflowExecutionStatus, isWorkflowExecutionFailureStatus } fro
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
 function execution(status: number): WorkflowExecution {
-  return { status, jobExecutions: [] } as unknown as WorkflowExecution;
+  return { status } as unknown as WorkflowExecution;
 }
 
 const EXPECTED_CLASS = {
