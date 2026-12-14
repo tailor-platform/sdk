@@ -137,8 +137,8 @@ export interface DeployOptions {
   workspaceId?: string | undefined;
   profile?: string | undefined;
   /**
-   * The config to deploy, or several to deploy together. A string may also list several,
-   * separated by commas.
+   * The config to deploy, or several to deploy together. A string that lists several, separated
+   * by commas, is deprecated: pass them as an array.
    */
   configPath?: string | readonly string[] | undefined;
   dryRun?: boolean | undefined;

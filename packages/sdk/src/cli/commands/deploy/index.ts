@@ -69,7 +69,10 @@ export const deployCommand = defineAppCommand({
       {
         workspaceId: args["workspace-id"],
         profile: args.profile,
-        configPath: args.$source?.("config") === "cli" ? args.config : readDeployConfigPathEnv(),
+        configPath: (args.$source?.("config") === "cli"
+          ? args.config
+          : readDeployConfigPathEnv()
+        )?.split(","),
         dryRun: args["dry-run"],
         yes: args.yes,
         createWorkspace: args["create-workspace"],

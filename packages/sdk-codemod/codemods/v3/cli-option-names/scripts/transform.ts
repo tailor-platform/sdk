@@ -44,6 +44,9 @@ const OPTION_NAMES: ReadonlySet<string> = new Set([
   ...REPLACEMENTS.keys(),
   ...REPLACEMENTS.values(),
 ]);
+const CONFIG_PATH = "configPath";
+const CONFIG_PATH_NAMES: ReadonlySet<string> = new Set([CONFIG_PATH]);
+const LITERAL_KINDS: ReadonlySet<string> = new Set(["string", "template_string"]);
 const BARE_OPERAND_KINDS: ReadonlySet<string> = new Set([
   "identifier",
   "member_expression",
@@ -67,10 +70,15 @@ const HOW =
   "write `confirm: () => true` for `yes: true`, delete `yes: false`, and write `validate: !X` and `cache: !X` for `noValidate: X` and `noCache: X`";
 const YES_NOT_LITERAL =
   "`yes` is removed in v3 in favor of `confirm`, and this `yes` is not written as `true` or `false`, so it was left as it is: pass `confirm: () => true` where its value is true, and leave both out where it is false.";
-const DYNAMIC_OBJECT = `This options object has a spread or a computed key, which may set \`yes\`, \`noValidate\`, or \`noCache\`, so it was left as it is; they are removed in v3: where it sets them, ${HOW}.`;
-const UNSEEN_OPTIONS = `This call passes options the codemod cannot see; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the options set them, ${HOW}.`;
-const RE_EXPORTED = `This re-exports \`deploy\` or \`apply\` of ${CLI_MODULE}, and the codemod does not follow calls through a re-export; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the modules importing it pass them, ${HOW}.`;
-const PASSED_ON = `This uses \`deploy\` or \`apply\` other than by calling it, so the codemod cannot see the options of the calls it reaches; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where they pass them, ${HOW}.`;
+const UNSEEN_REMOVED =
+  "`yes`, `noValidate`, and `noCache` are removed in v3, and v3 reads a `configPath` string as one path";
+const UNSEEN_HOW = `${HOW}, and turn a \`configPath\` string that lists configs separated by commas into an array of the paths`;
+const DYNAMIC_OBJECT = `This options object has a spread or a computed key, which may set \`yes\`, \`noValidate\`, \`noCache\`, or \`configPath\`, so its \`yes\`, \`noValidate\`, and \`noCache\` were left as they are; ${UNSEEN_REMOVED}: where it sets them, ${UNSEEN_HOW}.`;
+const UNSEEN_OPTIONS = `This call passes options the codemod cannot see; ${UNSEEN_REMOVED}: where the options set them, ${UNSEEN_HOW}.`;
+const RE_EXPORTED = `This re-exports \`deploy\` or \`apply\` of ${CLI_MODULE}, and the codemod does not follow calls through a re-export; ${UNSEEN_REMOVED}: where the modules importing it pass them, ${UNSEEN_HOW}.`;
+const PASSED_ON = `This uses \`deploy\` or \`apply\` other than by calling it, so the codemod cannot see the options of the calls it reaches; ${UNSEEN_REMOVED}: where they pass them, ${UNSEEN_HOW}.`;
+const CONFIG_PATH_HOW = "pass the configs it lists as an array, one path per element";
+const CONFIG_PATH_BUILT = `v3 reads a \`configPath\` string as one path, and this \`configPath\` builds a string with a comma, so it was left as it is: ${CONFIG_PATH_HOW}.`;
 
 function conflictMessage(name: string, replacement: string): string {
   return `\`${name}\` is removed in v3 in favor of \`${replacement}\`, which this object also sets, so \`${name}\` was left as it is: delete it, and keep in \`${replacement}\` the value this call should use.`;
@@ -85,19 +93,31 @@ function variableMessage(name: string): string {
 }
 
 function loadedMessage(load: SgNode): string {
-  return `This loads ${CLI_MODULE} through \`${load.children()[0]?.text()}()\`, which the codemod does not follow; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the \`deploy()\` or \`apply()\` calls through it pass them, ${HOW}.`;
+  return `This loads ${CLI_MODULE} through \`${load.children()[0]?.text()}()\`, which the codemod does not follow; ${UNSEEN_REMOVED}: where the \`deploy()\` or \`apply()\` calls through it pass them, ${UNSEEN_HOW}.`;
 }
 
 function namespacePassedOnMessage(name: string): string {
-  return `This uses the namespace \`${name}\` of ${CLI_MODULE} other than as \`${name}.member\`, so the codemod cannot see the options of the \`deploy()\` or \`apply()\` calls it reaches; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where they pass them, ${HOW}.`;
+  return `This uses the namespace \`${name}\` of ${CLI_MODULE} other than as \`${name}.member\`, so the codemod cannot see the options of the \`deploy()\` or \`apply()\` calls it reaches; ${UNSEEN_REMOVED}: where they pass them, ${UNSEEN_HOW}.`;
+}
+
+function configPathVariableMessage(name: string): string {
+  return `\`${name}\` holds these options and this file also uses it in another way, so its \`configPath\` was left as it is; v3 reads a \`configPath\` string as one path: ${CONFIG_PATH_HOW}, and update the code that reads \`configPath\` from \`${name}\`.`;
+}
+
+function spreadConfigPathMessage(name: string): string {
+  return `\`${name}\` is spread into the options of \`deploy()\` or \`apply()\`, and this file exports it or also uses it in another way, so its \`configPath\` was left as it is; v3 reads a \`configPath\` string as one path: ${CONFIG_PATH_HOW}, and update the code that reads \`configPath\` from \`${name}\`.`;
 }
 
 function exportedMessage(name: string | null): string {
   return `${name ? `\`${name}\`` : "This object"} is exported, and this codemod rewrote its \`yes\`, \`noValidate\`, or \`noCache\` to \`confirm\`, \`validate\`, or \`cache\`: update the modules that read the old names from it.`;
 }
 
+function exportedConfigPathMessage(name: string | null): string {
+  return `${name ? `\`${name}\`` : "This object"} is exported, and this codemod rewrote its \`configPath\` from a string listing configs separated by commas to an array: update the modules that read \`configPath\` from it as a string.`;
+}
+
 function shadowedMessage(name: string): string {
-  return `This file binds \`${name}\` again, so the options of calls through it were left as they are; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where a call reaches this import, ${HOW}.`;
+  return `This file binds \`${name}\` again, so the options of calls through it were left as they are; ${UNSEEN_REMOVED}: where a call reaches this import, ${UNSEEN_HOW}.`;
 }
 
 type Finding = { node: SgNode; message: string };
@@ -253,19 +273,30 @@ function leavesModule(root: SgNode, node: SgNode): boolean {
   return name?.kind() === "identifier" && isExported(root, name);
 }
 
+/** The `const` object literal a spread names, when it is the file's only binding of that name. */
+function spreadSource(root: SgNode, spread: SgNode): { object: SgNode; variable: SgNode } | null {
+  if (spread.kind() !== "spread_element") return null;
+  const argument = spread.children().find((child) => child.isNamed());
+  return argument?.kind() === "identifier" ? constObject(root, argument.text()) : null;
+}
+
 /**
  * A spread of a `const` object literal that no other module can import, whose keys are all
  * static and none an option this codemod renames or writes, and that the file uses only in
  * spreads, as the options of a call it rewrites, in types, and to read or write other keys.
  */
 function isPlainSpread(root: SgNode, spread: SgNode, optionArgumentStarts: Set<number>): boolean {
-  const argument = spread.children().find((child) => child.isNamed());
-  if (argument?.kind() !== "identifier") return false;
-  const source = constObject(root, argument.text());
+  const source = spreadSource(root, spread);
   return (
     source !== null &&
     !isExported(root, source.variable) &&
-    usedOnlyAsOptions(root, source.variable, optionArgumentStarts, SPREAD_SOURCE_PARENTS) &&
+    usedOnlyAsOptions(
+      root,
+      source.variable,
+      optionArgumentStarts,
+      OPTION_NAMES,
+      SPREAD_SOURCE_PARENTS,
+    ) &&
     objectEntries(source.object).every((entry) => {
       const name = entryName(entry);
       return "name" in name && !OPTION_NAMES.has(name.name);
@@ -277,13 +308,14 @@ const OPTIONS_PARENTS: ReadonlySet<string> = new Set([...EXPORT_KINDS, "type_que
 const SPREAD_SOURCE_PARENTS: ReadonlySet<string> = new Set([...OPTIONS_PARENTS, "spread_element"]);
 
 /**
- * Whether the file reads `variable` only as options of a call it rewrites, for other keys, or
- * directly under one of `allowedParents`.
+ * Whether the file reads `variable` only as options of a call it rewrites, for keys other than
+ * `optionNames`, or directly under one of `allowedParents`.
  */
 function usedOnlyAsOptions(
   root: SgNode,
   variable: SgNode,
   optionArgumentStarts: Set<number>,
+  optionNames: ReadonlySet<string>,
   allowedParents = OPTIONS_PARENTS,
 ): boolean {
   const name = variable.text();
@@ -293,7 +325,7 @@ function usedOnlyAsOptions(
     if (start === declaredAt || optionArgumentStarts.has(start)) return true;
     const parent = reference.parent();
     if (parent?.kind() === "member_expression") {
-      return !OPTION_NAMES.has(parent.field("property")?.text() ?? "");
+      return !optionNames.has(parent.field("property")?.text() ?? "");
     }
     return allowedParents.has(String(parent?.kind()));
   });
@@ -346,14 +378,16 @@ function renameEdits(entry: SgNode, name: string, replacement: string): EntryAna
     : { edits: [], findings: [{ node: entry, message: YES_NOT_LITERAL }] };
 }
 
-function analyzeObject(
+type NamedEntry = { entry: SgNode; name: EntryName };
+
+function analyzeRenames(
   source: string,
   root: SgNode,
   object: SgNode,
+  entries: NamedEntry[],
   variable: SgNode | null,
   optionArgumentStarts: Set<number>,
 ): EntryAnalysis {
-  const entries = objectEntries(object).map((entry) => ({ entry, name: entryName(entry) }));
   const dynamic = entries.some(
     ({ entry, name }) => !("name" in name) && !isPlainSpread(root, entry, optionArgumentStarts),
   );
@@ -364,7 +398,7 @@ function analyzeObject(
     "name" in name && REPLACEMENTS.has(name.name) ? [{ entry, name: name.name }] : [],
   );
   if (legacy.length === 0) return { edits: [], findings: [] };
-  if (variable && !usedOnlyAsOptions(root, variable, optionArgumentStarts)) {
+  if (variable && !usedOnlyAsOptions(root, variable, optionArgumentStarts, OPTION_NAMES)) {
     return { edits: [], findings: [{ node: object, message: variableMessage(variable.text()) }] };
   }
 
@@ -384,6 +418,137 @@ function analyzeObject(
     analysis.findings.push(...result.findings);
   }
   return analysis;
+}
+
+/** The raw text of a string or template literal split at its commas, or null for a substitution. */
+function commaSeparatedParts(literal: SgNode): string[] | null {
+  const parts = [""];
+  for (const child of literal.children().slice(1, -1)) {
+    if (child.kind() === "template_substitution") return null;
+    const text = child.text();
+    const pieces =
+      child.kind() !== "escape_sequence" ? text.split(",") : text === "\\," ? ["", ""] : [text];
+    parts[parts.length - 1] += pieces[0];
+    parts.push(...pieces.slice(1));
+  }
+  return parts;
+}
+
+/** `part` without the whitespace around it, keeping an escaped whitespace character at its end. */
+function trimRaw(part: string): string {
+  let end = part.length;
+  while (end > 0 && /\s/u.test(part[end - 1]!)) {
+    let backslashes = 0;
+    while (part[end - 2 - backslashes] === "\\") backslashes += 1;
+    if (backslashes % 2 === 1) break;
+    end -= 1;
+  }
+  return part.slice(0, end).trimStart();
+}
+
+/** The paths a string or template literal without substitutions lists, quoted as it is, when it has a comma. */
+function listedPaths(value: SgNode): string[] | null {
+  const literal = unwrapExpression(value);
+  if (!literal || !LITERAL_KINDS.has(String(literal.kind()))) return null;
+  const parts = commaSeparatedParts(literal);
+  if (!parts || parts.length < 2) return null;
+  const quote = literal.text()[0];
+  return parts
+    .map(trimRaw)
+    .filter((part) => part.length > 0)
+    .map((part) => `${quote}${part}${quote}`);
+}
+
+function concatenatedOperands(node: SgNode): SgNode[] {
+  const inner = unwrapExpression(node);
+  if (inner?.kind() !== "binary_expression" || inner.field("operator")?.text() !== "+") {
+    return inner ? [inner] : [];
+  }
+  return [inner.field("left"), inner.field("right")].flatMap((operand) =>
+    operand ? concatenatedOperands(operand) : [],
+  );
+}
+
+/** Whether `value` is a template literal or a `+` concatenation with a comma in its literal text. */
+function buildsCommaString(value: SgNode): boolean {
+  return concatenatedOperands(value).some(
+    (operand) =>
+      LITERAL_KINDS.has(String(operand.kind())) &&
+      operand
+        .children()
+        .some((child) => child.kind() !== "template_substitution" && child.text().includes(",")),
+  );
+}
+
+/**
+ * Split each `configPath` string literal in `entries` that lists configs, unless `blockedMessage`
+ * gives the reason to report them instead.
+ */
+function analyzeConfigPath(
+  entries: NamedEntry[],
+  blockedMessage: () => string | null,
+): EntryAnalysis {
+  const analysis: EntryAnalysis = { edits: [], findings: [] };
+  const splits: { entry: SgNode; edit: Edit }[] = [];
+  for (const { entry, name } of entries) {
+    if (!("name" in name) || name.name !== CONFIG_PATH || entry.kind() !== "pair") continue;
+    const value = pairValue(entry);
+    const paths = value ? listedPaths(value) : null;
+    if (value && paths) {
+      splits.push({ entry, edit: value.replace(`[${paths.join(", ")}]`) });
+    } else if (value && buildsCommaString(value)) {
+      analysis.findings.push({ node: entry, message: CONFIG_PATH_BUILT });
+    }
+  }
+  const message = splits.length > 0 ? blockedMessage() : null;
+  if (message) {
+    analysis.findings.push(...splits.map(({ entry }) => ({ node: entry, message })));
+  } else {
+    analysis.edits.push(...splits.map(({ edit }) => edit));
+  }
+  return analysis;
+}
+
+function namedEntries(object: SgNode): NamedEntry[] {
+  return objectEntries(object).map((entry) => ({ entry, name: entryName(entry) }));
+}
+
+function readsConfigPathOnlyAsOptions(
+  root: SgNode,
+  variable: SgNode,
+  optionArgumentStarts: Set<number>,
+): boolean {
+  return usedOnlyAsOptions(
+    root,
+    variable,
+    optionArgumentStarts,
+    CONFIG_PATH_NAMES,
+    SPREAD_SOURCE_PARENTS,
+  );
+}
+
+type ObjectAnalysis = EntryAnalysis & { renamed: boolean; splitConfigPath: boolean };
+
+function analyzeObject(
+  source: string,
+  root: SgNode,
+  object: SgNode,
+  variable: SgNode | null,
+  optionArgumentStarts: Set<number>,
+): ObjectAnalysis {
+  const entries = namedEntries(object);
+  const renames = analyzeRenames(source, root, object, entries, variable, optionArgumentStarts);
+  const configPath = analyzeConfigPath(entries, () =>
+    variable && !readsConfigPathOnlyAsOptions(root, variable, optionArgumentStarts)
+      ? configPathVariableMessage(variable.text())
+      : null,
+  );
+  return {
+    edits: [...renames.edits, ...configPath.edits],
+    findings: [...renames.findings, ...configPath.findings],
+    renamed: renames.edits.length > 0,
+    splitConfigPath: configPath.edits.length > 0,
+  };
 }
 
 /**
@@ -483,13 +648,34 @@ function analyzeFile(source: string, root: SgNode): Analysis {
     const result = analyzeObject(source, root, object, variable, optionArgumentStarts);
     analysis.edits.push(...result.edits);
     analysis.findings.push(...result.findings);
-    const exported = variable ? isExported(root, variable) : leavesModule(root, object);
-    if (result.edits.length > 0 && exported) {
-      analysis.exportedRewrites.push({
-        node: object,
-        message: exportedMessage(variable?.text() ?? null),
-      });
+    if (result.edits.length === 0) continue;
+    if (!(variable ? isExported(root, variable) : leavesModule(root, object))) continue;
+    const name = variable?.text() ?? null;
+    if (result.renamed) {
+      analysis.exportedRewrites.push({ node: object, message: exportedMessage(name) });
     }
+    if (result.splitConfigPath) {
+      analysis.exportedRewrites.push({ node: object, message: exportedConfigPathMessage(name) });
+    }
+  }
+
+  const spreadSources = new Map<number, { object: SgNode; variable: SgNode }>();
+  for (const { object } of sites.values()) {
+    for (const entry of objectEntries(object)) {
+      const spread = spreadSource(root, entry);
+      const start = spread?.object.range().start.index;
+      if (spread && start !== undefined && !sites.has(start)) spreadSources.set(start, spread);
+    }
+  }
+  for (const { object, variable } of spreadSources.values()) {
+    const result = analyzeConfigPath(namedEntries(object), () =>
+      isExported(root, variable) ||
+      !readsConfigPathOnlyAsOptions(root, variable, optionArgumentStarts)
+        ? spreadConfigPathMessage(variable.text())
+        : null,
+    );
+    analysis.edits.push(...result.edits);
+    analysis.findings.push(...result.findings);
   }
 
   for (const { name, statement, isNamespace } of bindings.shadowed) {
@@ -515,7 +701,9 @@ function parse(source: string, filePath: string): SgNode | null {
  * Rewrite the deprecated `yes`, `noValidate`, and `noCache` options of `deploy()` / `apply()`
  * from `@tailor-platform/sdk/cli` to `confirm`, `validate`, and `cache`, in the object literal a
  * call passes, directly or as a `const`, and in an object literal checked with `satisfies` or
- * annotated as `DeployOptions`, `ApplyOptions`, or `BuildOnlyDeployOptions`.
+ * annotated as `DeployOptions`, `ApplyOptions`, or `BuildOnlyDeployOptions`, and rewrite a
+ * `configPath` string literal there, or in a `const` object literal spread into those options,
+ * that lists configs separated by commas to an array.
  * @param source - File contents
  * @param filePath - Path to the file being transformed
  * @returns Transformed source, or null when nothing matched
@@ -535,7 +723,9 @@ export default function transform(source: string, filePath = ""): string | null 
  * `deploy`, `apply`, or the module, including a value the file exports that holds a namespace
  * import of the module, an `import()` or `require()` of the module in a file that names `deploy`
  * or `apply`, a use of `deploy` or `apply` other than a call, and, in a file that names either, a
- * use of a namespace import of the module other than as `<name>.member`.
+ * use of a namespace import of the module other than as `<name>.member`, a `configPath` built with
+ * a comma in a template literal or a `+` concatenation, and a `configPath` that lists configs in an
+ * object spread into the options that the file exports or also uses in another way.
  * @param source - File contents
  * @param filePath - Path to the file being reviewed
  * @param relativePath - Repository-relative path reported to the user
@@ -555,7 +745,7 @@ export function reviewFindings(
 
 /**
  * Report each exported options object the transform rewrites, so the modules that import it and
- * read `yes`, `noValidate`, or `noCache` from it get updated too.
+ * read `yes`, `noValidate`, `noCache`, or `configPath` from it get updated too.
  * @param source - File contents before the transform
  * @param filePath - Path to the file being reviewed
  * @param relativePath - Repository-relative path reported to the user

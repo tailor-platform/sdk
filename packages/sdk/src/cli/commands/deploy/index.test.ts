@@ -101,13 +101,19 @@ describe("deployCommand", () => {
       name: "reads comma-separated config paths from TAILOR_CONFIG_PATH",
       env: { TAILOR_CONFIG_PATH: "a/tailor.config.ts,b/tailor.config.ts" },
       args: [],
-      configPath: "a/tailor.config.ts,b/tailor.config.ts",
+      configPath: ["a/tailor.config.ts", "b/tailor.config.ts"],
     },
     {
       name: "prefers --config over TAILOR_CONFIG_PATH",
       env: { TAILOR_CONFIG_PATH: "env/tailor.config.ts" },
       args: ["--config", "flag/tailor.config.ts"],
-      configPath: "flag/tailor.config.ts",
+      configPath: ["flag/tailor.config.ts"],
+    },
+    {
+      name: "splits comma-separated config paths of --config",
+      env: {},
+      args: ["--config", "a/tailor.config.ts,b/tailor.config.ts"],
+      configPath: ["a/tailor.config.ts", "b/tailor.config.ts"],
     },
     {
       name: "leaves the config path to the default lookup when TAILOR_CONFIG_PATH is empty",
@@ -147,7 +153,7 @@ describe("deployCommand", () => {
 
       expect(mocks.deployFromCLI).toHaveBeenCalledWith(
         deps,
-        expect.objectContaining({ configPath: "env-file/tailor.config.ts" }),
+        expect.objectContaining({ configPath: ["env-file/tailor.config.ts"] }),
         expect.any(Object),
       );
     } finally {

@@ -13,6 +13,14 @@ const review = (body: string) =>
 const HOW =
   "write `confirm: () => true` for `yes: true`, delete `yes: false`, and write `validate: !X` and `cache: !X` for `noValidate: X` and `noCache: X`";
 
+const REMOVED =
+  "`yes`, `noValidate`, and `noCache` are removed in v3, and v3 reads a `configPath` string as one path";
+
+const UNSEEN_HOW = `${HOW}, and turn a \`configPath\` string that lists configs separated by commas into an array of the paths`;
+
+const CONFIG_PATH_BUILT =
+  "v3 reads a `configPath` string as one path, and this `configPath` builds a string with a comma, so it was left as it is: pass the configs it lists as an array, one path per element.";
+
 describe("deploy() yes / noValidate / noCache migration review", () => {
   test("rewrites literal options and reports nothing left to review", async () => {
     const { transformed, findings } = await review(
@@ -62,7 +70,7 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     [
       "a spread of options from elsewhere",
       "await deploy({ ...shared, noCache: true });\n",
-      `This options object has a spread or a computed key, which may set \`yes\`, \`noValidate\`, or \`noCache\`, so it was left as it is; they are removed in v3: where it sets them, ${HOW}.`,
+      `This options object has a spread or a computed key, which may set \`yes\`, \`noValidate\`, \`noCache\`, or \`configPath\`, so its \`yes\`, \`noValidate\`, and \`noCache\` were left as they are; ${REMOVED}: where it sets them, ${UNSEEN_HOW}.`,
     ],
     [
       "a computed key",
@@ -72,7 +80,7 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     [
       "options passed as a variable from elsewhere",
       "await deploy(shared);\n",
-      `This call passes options the codemod cannot see; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the options set them, ${HOW}.`,
+      `This call passes options the codemod cannot see; ${REMOVED}: where the options set them, ${UNSEEN_HOW}.`,
     ],
     [
       "a re-export of deploy",
@@ -102,6 +110,26 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     ["deploy passed to a function", "wrap(deploy);\n", "other than by calling it"],
     ["deploy in a shorthand property", "register({ deploy });\n", "other than by calling it"],
     ["deploy exported", "export { deploy };\n", "other than by calling it"],
+    [
+      "a configPath template literal with a comma beside its substitutions",
+      "await deploy({ configPath: `${root}/a/tailor.config.ts,${root}/b/tailor.config.ts` });\n",
+      CONFIG_PATH_BUILT,
+    ],
+    [
+      "a configPath concatenation with a comma literal",
+      'await deploy({ configPath: first + "," + (second + ",") });\n',
+      CONFIG_PATH_BUILT,
+    ],
+    [
+      "a configPath concatenation with a template literal holding a comma",
+      "await deploy({ configPath: root + `/a/tailor.config.ts,${root}/b/tailor.config.ts` });\n",
+      CONFIG_PATH_BUILT,
+    ],
+    [
+      "a configPath template literal with a comma in an object spread into the options",
+      "const base = { configPath: `${root}/a.ts,${root}/b.ts` };\nawait deploy({ ...base });\n",
+      CONFIG_PATH_BUILT,
+    ],
   ])("leaves %s unchanged and reports it", async (_name, body, message) => {
     const { transformed, findings } = await review(body);
 
@@ -110,6 +138,39 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       expect.objectContaining({ line: 2, message: expect.stringContaining(message) }),
     ]);
   });
+
+  test.each([
+    ["re-exports deploy", 'export { deploy } from "@tailor-platform/sdk/cli";\n'],
+    [
+      "loads the module with import()",
+      'const { deploy } = await import("@tailor-platform/sdk/cli");\nawait deploy({});\n',
+    ],
+    [
+      "uses deploy other than by calling it",
+      'import { deploy } from "@tailor-platform/sdk/cli";\nwrap(deploy);\n',
+    ],
+    [
+      "passes a namespace import on",
+      'import * as cli from "@tailor-platform/sdk/cli";\nconst { deploy } = cli;\n',
+    ],
+    [
+      "binds deploy again",
+      'import { deploy } from "@tailor-platform/sdk/cli";\nexport function run(deploy: (options: object) => void) {\n  deploy({});\n}\n',
+    ],
+  ])(
+    "tells how to change a configPath that lists configs in the report on a file that %s",
+    async (_name, source) => {
+      const { findings } = await reviewThroughRunner(
+        "v3/cli-option-names",
+        source,
+        "scripts/release.ts",
+      );
+
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain(`; ${REMOVED}: where `);
+      expect(findings[0]?.message).toContain(`, ${UNSEEN_HOW}.`);
+    },
+  );
 
   test.each([
     [
@@ -274,6 +335,139 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "const options: DeployOptions = { confirm: () => true, workspaceId };",
     );
     expect(findings).toEqual([]);
+  });
+
+  test("rewrites a configPath that lists configs separated by commas, and reports nothing", async () => {
+    expect(
+      await review(
+        'await deploy({ configPath: "a/tailor.config.ts, b/tailor.config.ts", yes: true });\n',
+      ),
+    ).toEqual({
+      transformed: `${IMPORT}await deploy({ configPath: ["a/tailor.config.ts", "b/tailor.config.ts"], confirm: () => true });\n`,
+      findings: [],
+    });
+  });
+
+  test.each([
+    ["held in a variable", "await deploy({ configPath: paths });\n"],
+    ["returned by a call", 'await deploy({ configPath: paths.join(",") });\n'],
+    ["concatenated without a comma", 'await deploy({ configPath: root + "/tailor.config.ts" });\n'],
+    [
+      "in a template literal whose substitution holds the comma",
+      'await deploy({ configPath: `${paths.join(",")}` });\n',
+    ],
+    ["written as one path", 'await deploy({ configPath: "tailor.config.ts" });\n'],
+    [
+      "written as an array",
+      'await deploy({ configPath: ["a/tailor.config.ts", "b/tailor.config.ts"] });\n',
+    ],
+  ])("leaves a configPath %s unchanged and reports nothing", async (_name, body) => {
+    expect(await review(body)).toEqual({ transformed: null, findings: [] });
+  });
+
+  test.each([
+    [
+      "reads configPath from",
+      "console.log(options.configPath);\n",
+      'const options = { configPath: "a.ts,b.ts", cache: false };\nawait deploy(options);\nconsole.log(options.configPath);\n',
+    ],
+    ["passes to another function", "record(options);\n", null],
+  ])(
+    "leaves the configPath of a variable the file %s, and reports it",
+    async (_name, use, rewritten) => {
+      const { transformed, findings } = await review(
+        `const options = { configPath: "a.ts,b.ts", noCache: true };\nawait deploy(options);\n${use}`,
+      );
+
+      expect(transformed).toBe(rewritten && `${IMPORT}${rewritten}`);
+      expect(findings).toContainEqual({
+        file: "scripts/release.ts",
+        line: 2,
+        message:
+          "`options` holds these options and this file also uses it in another way, so its `configPath` was left as it is; v3 reads a `configPath` string as one path: pass the configs it lists as an array, one path per element, and update the code that reads `configPath` from `options`.",
+        excerpt: 'configPath: "a.ts,b.ts"',
+      });
+    },
+  );
+
+  test("rewrites the configPath of an exported object and reports it for the modules that read it", async () => {
+    const { transformed, findings } = await review(
+      'export const options: DeployOptions = { noCache: true, configPath: "a.ts,b.ts" };\n',
+    );
+
+    expect(transformed).toBe(
+      `${IMPORT}export const options: DeployOptions = { cache: false, configPath: ["a.ts", "b.ts"] };\n`,
+    );
+    expect(findings).toEqual([
+      expect.objectContaining({
+        line: 2,
+        message:
+          "`options` is exported, and this codemod rewrote its `configPath` from a string listing configs separated by commas to an array: update the modules that read `configPath` from it as a string.",
+      }),
+      expect.objectContaining({
+        line: 2,
+        message: expect.stringContaining(
+          "`options` is exported, and this codemod rewrote its `yes`",
+        ),
+      }),
+    ]);
+  });
+
+  test.each([
+    [
+      "an object spread into the options",
+      'const base = { configPath: "a.ts,b.ts" };\nawait deploy({ ...base, noValidate: true });\nawait deploy({ ...base });\n',
+      'const base = { configPath: ["a.ts", "b.ts"] };\nawait deploy({ ...base, validate: false });\nawait deploy({ ...base });\n',
+    ],
+    [
+      "typed options the file also spreads",
+      'const options: DeployOptions = { configPath: "a.ts,b.ts" };\nawait deploy({ ...options, dryRun: true });\n',
+      'const options: DeployOptions = { configPath: ["a.ts", "b.ts"] };\nawait deploy({ ...options, dryRun: true });\n',
+    ],
+  ])("rewrites the configPath of %s, and reports nothing", async (_name, body, rewritten) => {
+    expect(await review(body)).toEqual({ transformed: `${IMPORT}${rewritten}`, findings: [] });
+  });
+
+  test.each([
+    ["exports", 'export const base = { configPath: "a.ts,b.ts" };\nawait deploy({ ...base });\n'],
+    [
+      "reads configPath from",
+      'const base = { configPath: "a.ts,b.ts" };\nawait deploy({ ...base });\nconsole.log(base.configPath);\n',
+    ],
+    [
+      "passes to another function",
+      'const base = { configPath: "a.ts,b.ts" };\nawait deploy({ ...base });\nrecord(base);\n',
+    ],
+  ])(
+    "leaves the configPath of an object spread into the options that the file %s, and reports it",
+    async (_name, body) => {
+      const { transformed, findings } = await review(body);
+
+      expect(transformed).toBeNull();
+      expect(findings).toContainEqual({
+        file: "scripts/release.ts",
+        line: 2,
+        message:
+          "`base` is spread into the options of `deploy()` or `apply()`, and this file exports it or also uses it in another way, so its `configPath` was left as it is; v3 reads a `configPath` string as one path: pass the configs it lists as an array, one path per element, and update the code that reads `configPath` from `base`.",
+        excerpt: 'configPath: "a.ts,b.ts"',
+      });
+    },
+  );
+
+  test("rewrites the configPath of an options object it reports for a spread", async () => {
+    const { transformed, findings } = await review(
+      'await deploy({ ...shared, configPath: "a.ts,b.ts" });\n',
+    );
+
+    expect(transformed).toBe(
+      `${IMPORT}await deploy({ ...shared, configPath: ["a.ts", "b.ts"] });\n`,
+    );
+    expect(findings).toEqual([
+      expect.objectContaining({
+        line: 2,
+        message: expect.stringContaining("This options object has a spread or a computed key"),
+      }),
+    ]);
   });
 
   test.each([
