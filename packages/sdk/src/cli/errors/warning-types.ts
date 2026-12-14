@@ -24,6 +24,7 @@ export const cliWarningTypes = {
   applicationNotShown: {
     description:
       "`tailor show` left out an application of the config that is not deployed yet or that the current credentials cannot read. `context.application` names the application.",
+    beta: true,
   },
   authConnectionUnauthorized: {
     description:
@@ -67,7 +68,7 @@ export const cliWarningTypes = {
   },
   filePatternGlobFailed: {
     description:
-      "a `files` pattern could not be matched against the file system. `context.pattern` names the pattern, `context.baseDir` the directory, and `context.error` holds the failure's message.",
+      "a `files` pattern could not be matched against the file system. `context.pattern` names the pattern, `context.baseDir` the directory, and `context.error` holds the failure as text.",
   },
   filePatternsCwdFallback: {
     description:
@@ -104,7 +105,7 @@ export const cliWarningTypes = {
   },
   migrationCheckpointUnconfirmed: {
     description:
-      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, and `context.error` holds the read failure in the form `--json` prints an error.",
+      "`tailor deploy` could not confirm whether a TailorDB migration's checkpoint update took effect. `context.namespace` and `context.migrationNumber` name the migration, `context.remoteCheckpoint` the checkpoint the workspace reports, and `context.error`, when reading the checkpoint back failed, holds that failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationCleanupFailed: {
@@ -144,7 +145,7 @@ export const cliWarningTypes = {
   },
   migrationRollbackFailed: {
     description:
-      "rolling back a failed TailorDB migration, or one of its tables or GraphQL permissions, failed. `context.namespace` and `context.migrationNumber` name the migration, `context.table` or `context.permission` what failed, and `context.error` holds the failure in the form `--json` prints an error.",
+      "rolling back a failed TailorDB migration, or one of its tables or GraphQL permissions, failed. `context.namespace` and `context.migrationNumber` name the migration; when a step of the rollback failed, `context.table` or `context.permission` names what failed and `context.error` holds the failure in the form `--json` prints an error.",
     beta: true,
   },
   migrationRollbackIncomplete: {
@@ -231,7 +232,7 @@ export const cliWarningTypes = {
   },
   temporaryResourcesRemain: {
     description:
-      "the temporary resources of a migration script, seed script, or workflow run could not be removed and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error` holds the failure in the form `--json` prints an error.",
+      "the temporary resources of a migration script, seed script, or workflow run could not be removed and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error`, when the removal failed rather than timed out, holds the failure in the form `--json` prints an error.",
   },
   tsconfigCwdFallback: {
     description:
@@ -251,7 +252,7 @@ export const cliWarningTypes = {
   },
   workspaceFolderNameUnresolved: {
     description:
-      "a workspace's folder name could not be looked up, so the result leaves it out. `context.organizationId` and `context.folderId` name the folder and `context.error` holds the failure's message.",
+      "a workspace's folder name could not be looked up, so the result leaves it out. `context.organizationId` and `context.folderId` name the folder and `context.error` holds the failure as text.",
   },
   workspaceSdkVersionNotRecorded: {
     description:

@@ -352,7 +352,12 @@ interface LeftRestrictedOptions {
 }
 
 /** What left tables restricted, as the warning that reports them starts. */
-export type LeftRestrictedReason = Pick<CLIWarning, "type" | "message" | "context">;
+export type LeftRestrictedReason = Pick<
+  CLIWarning<
+    "migrationPartiallyApplied" | "migrationRestorationFailed" | "migrationRollbackIncomplete"
+  >,
+  "type" | "message" | "context"
+>;
 
 /**
  * Warn about tables that keep their migration restrictions, and how they are released.

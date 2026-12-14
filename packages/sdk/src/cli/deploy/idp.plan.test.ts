@@ -877,15 +877,17 @@ describe("planIdP and a _loggedIn permission", () => {
       case: "two _loggedIn-only rules",
       loggedInRules: { read: loggedInOnly, sendPasswordResetEmail: loggedInOnly },
       rules: ["read[0]", "sendPasswordResetEmail[0]"],
+      ruleList: "read[0], sendPasswordResetEmail[0]",
     },
     {
       case: "one _loggedIn-only rule",
       loggedInRules: { sendPasswordResetEmail: loggedInOnly },
       rules: ["sendPasswordResetEmail[0]"],
+      ruleList: "sendPasswordResetEmail[0]",
     },
   ])(
     "warns with the offending operations of $case and how to restrict them, and about rules in object form without permit",
-    async ({ loggedInRules, rules }) => {
+    async ({ loggedInRules, rules, ruleList }) => {
       using _logger = silenceLogger("warn");
       const client = createMockClient({ services: [], clients: defaultIdpClients });
 
@@ -915,7 +917,7 @@ describe("planIdP and a _loggedIn permission", () => {
         },
         {
           type: "idpPermitsAnyLoggedInUser",
-          message: `IdP service "partner-idp" permits every authenticated user in permission rule(s) ${rules.join(", ")} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
+          message: `IdP service "partner-idp" permits every authenticated user in permission rule(s) ${ruleList} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
           context: { namespace: "partner-idp", rules },
         },
       ]);

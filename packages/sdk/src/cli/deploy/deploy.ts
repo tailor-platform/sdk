@@ -121,7 +121,6 @@ import {
 import { planWorkflow } from "./workflow";
 import { planWorkflowJobFunctionExecutionPolicy } from "./workflow-execution-policy";
 import { type DeployWorkspacePrompts, resolveDeployWorkspace } from "./workspace";
-import type { GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import type { BundledScripts } from "#/cli/services/function-registry-types";
 import type { HttpAdapterBundleResult } from "#/cli/services/http-adapter/bundler";
 import type { DeployedApplication } from "#/plugin/types";
@@ -868,19 +867,10 @@ type LabelWriteWarning =
   | WorkspaceSdkVersionNotRecorded;
 
 /** A warning a TailorDB migration's run raised while the deploy applied it. */
-type MigrationNoticeWarning = CLIWarning<"migrationNotice"> & {
-  context: { namespace: string; migrationNumber: number };
-};
+type MigrationNoticeWarning = CLIWarning<"migrationNotice">;
 
 /** Type definitions the deploy could not generate for a config; the deploy goes on without them. */
-type TypeDefinitionsFailedWarning = CLIWarning<"typeDefinitionsFailed"> & {
-  context: {
-    /** The config whose type definitions were not written. */
-    configPath: string;
-    /** The failure, as `--json` prints an error. */
-    error: Extract<GenerateUserTypesResult, { reason: "failed" }>["error"];
-  };
-};
+type TypeDefinitionsFailedWarning = CLIWarning<"typeDefinitionsFailed">;
 
 /** An app id the deploy wrote to `.github/tailor.lock` or a config, as `onProgress` reported it. */
 type AppIdChange = Extract<
@@ -893,10 +883,7 @@ interface RunReports {
 }
 
 /** A warning a deploy reports besides the plan's, in the order the deploy reported them. */
-export type DeployRunWarning =
-  | CLIWarning<Exclude<CLIWarning["type"], "migrationNotice" | "typeDefinitionsFailed">>
-  | MigrationNoticeWarning
-  | TypeDefinitionsFailedWarning;
+export type DeployRunWarning = CLIWarning;
 
 /** What an applied deploy reports; `tailor deploy --json` prints it as is. */
 export interface AppliedDeployResult {
@@ -1027,7 +1014,7 @@ export async function runDeploy(
       deployInternal(deps, options, adapter, internalContext, reports),
     ),
   );
-  return withRunWarnings(result, warnings as DeployRunWarning[]);
+  return withRunWarnings(result, warnings);
 }
 
 function withRunWarnings(result: DeployResult, warnings: DeployRunWarning[]): DeployResult {
@@ -1376,6 +1363,25 @@ async function deployInternal(
 /** Options of a build-only `deploy()`, which bundles the functions without planning or applying. */
 export type BuildOnlyDeployOptions = DeployOptions & { buildOnly: true };
 
+/** A `configPath` that lists several configs in one string, separated by commas. */
+type CommaSeparatedConfigPath = { configPath: `${string},${string}` };
+
+/**
+ * Deploy using the programmatic CLI API.
+ * @param options - Deploy execution options
+ * @returns The bundles of the build-only run
+ * @deprecated since NEXT_RELEASE — use an array of paths in place of a comma-separated `configPath`. codemod: v3/cli-option-names
+ */
+export function deploy(
+  options: BuildOnlyDeployOptions & CommaSeparatedConfigPath,
+): Promise<BuildOnlyDeployResult>;
+/**
+ * Deploy using the programmatic CLI API.
+ * @param options - Deploy execution options
+ * @returns The bundles of a build-only run (`TAILOR_DEPLOY_BUILD_ONLY=true`), the plan of a dry run, otherwise the applied deploy's result with the deployed applications
+ * @deprecated since NEXT_RELEASE — use an array of paths in place of a comma-separated `configPath`. codemod: v3/cli-option-names
+ */
+export function deploy(options: DeployOptions & CommaSeparatedConfigPath): Promise<DeployResult>;
 /**
  * Deploy using the programmatic CLI API.
  * @param options - Deploy execution options

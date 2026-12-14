@@ -1,6 +1,13 @@
 import { assertType, describe, expectTypeOf, test } from "vitest";
+import {
+  type AppliedDeployResult,
+  type BuildOnlyDeployResult,
+  deploy,
+  type DeployResult,
+  type DeployRunWarning,
+  type DryRunDeployResult,
+} from "./deploy";
 import type { CLIWarning } from "#/cli/errors/warnings";
-import type { AppliedDeployResult, DryRunDeployResult } from "./deploy";
 
 type DeployWarning =
   | DryRunDeployResult["warnings"][number]
@@ -25,5 +32,31 @@ describe("deploy() warnings", () => {
   test("reject a message-shaped warning of a type whose warnings carry their own fields", () => {
     // @ts-expect-error an `unmanaged` warning names its resource in fields of its own
     assertType<CLIWarning>({ type: "unmanaged", message: "" });
+  });
+
+  test("leave out of CLIWarning every type a deploy reports with fields of its own", () => {
+    type FieldWarning = Exclude<
+      NonNullable<AppliedDeployResult["warnings"]>[number],
+      DeployRunWarning
+    >;
+    expectTypeOf<Extract<FieldWarning["type"], CLIWarning["type"]>>().toBeNever();
+  });
+
+  test("require the context a deploy result types for a migration notice", () => {
+    // @ts-expect-error a migration notice names its migration in `context`
+    assertType<CLIWarning>({ type: "migrationNotice", message: "" });
+  });
+});
+
+describe("deploy() overloads", () => {
+  test("keep their results for a comma-separated configPath", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- the deprecated form keeps working until v3
+    expectTypeOf(deploy({ buildOnly: true, configPath: "a.config.ts,b.config.ts" })).toEqualTypeOf<
+      Promise<BuildOnlyDeployResult>
+    >();
+    // oxlint-disable-next-line typescript/no-deprecated -- the deprecated form keeps working until v3
+    expectTypeOf(deploy({ configPath: "a.config.ts,b.config.ts" })).toEqualTypeOf<
+      Promise<DeployResult>
+    >();
   });
 });

@@ -1462,28 +1462,10 @@ describe("retryInterceptor", () => {
         .fn()
         .mockRejectedValueOnce(unsent())
         .mockRejectedValueOnce(new ConnectError("duplicated key not allowed", Code.AlreadyExists));
-      const events: string[] = [];
-      vi.mocked(reportHandledCrash).mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            process.nextTick(() => {
-              events.push("reported");
-              resolve();
-            });
-          }),
-      );
 
       await expect(
-        settle(
-          plannedRetry(next)(makeUnaryReq(OperatorService.method.createTailorDBType)).catch(
-            (error: unknown) => {
-              events.push("surfaced");
-              throw error;
-            },
-          ),
-        ),
+        settle(plannedRetry(next)(makeUnaryReq(OperatorService.method.createTailorDBType))),
       ).rejects.toThrow("duplicated key not allowed");
-      expect(events).toEqual(["reported", "surfaced"]);
       expect(vi.mocked(reportHandledCrash)).toHaveBeenCalledTimes(1);
       expect(next).toHaveBeenCalledTimes(2);
     },

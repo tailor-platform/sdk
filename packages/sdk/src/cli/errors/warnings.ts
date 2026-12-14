@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { logger, plainRedacted } from "#/cli/ui/logger";
+import { logger } from "#/cli/ui/logger";
 import { getErrorDiagnostics, withErrorDiagnostics } from "./error-diagnostics";
+import { plainRedactedCopy, type ErrorEnvelope } from "./error-json";
 import { isCLIError } from "./errors";
 import type { CLIWarningType } from "./warning-types";
 import type { Jsonifiable } from "type-fest";
@@ -15,20 +16,41 @@ type FieldWarningType =
 
 type MessageWarningType = Exclude<CLIWarningType, FieldWarningType>;
 
+/** The context the warnings of these types always have. */
+interface RequiredWarningContexts {
+  migrationNotice: { namespace: string; migrationNumber: number };
+  typeDefinitionsFailed: {
+    /** The config whose type definitions were not written. */
+    configPath: string;
+    /** The failure, as `--json` prints an error. */
+    error: ErrorEnvelope["error"];
+  };
+}
+
 /**
  * Something a call went on despite, which the caller may want to act on.
  *
- * `type` names what happened; the warning type reference in the CLI docs lists every type.
+ * `type` names what happened; the warning type reference in the CLI docs lists every type. The
+ * types whose warnings carry their facts as fields of their own, in place of a `message`, are not
+ * this shape.
  */
-export type CLIWarning<T extends MessageWarningType = MessageWarningType> = {
-  type: T;
-  /** What happened. */
-  message: string;
-  /** What to do about it, when there is something to do. */
-  suggestion?: string | undefined;
-  /** The facts behind it, such as the names of the resources it is about. */
-  context?: Readonly<Record<string, Jsonifiable | undefined>> | undefined;
-};
+export type CLIWarning<T extends MessageWarningType = MessageWarningType> = T extends unknown
+  ? {
+      type: T;
+      /** What happened. */
+      message: string;
+      /** What to do about it, when there is something to do. */
+      suggestion?: string | undefined;
+    } & (T extends keyof RequiredWarningContexts
+      ? {
+          /** The facts behind it, such as the names of the resources it is about. */
+          context: RequiredWarningContexts[T];
+        }
+      : {
+          /** The facts behind it, such as the names of the resources it is about. */
+          context?: Readonly<Record<string, Jsonifiable | undefined>> | undefined;
+        })
+  : never;
 
 /** How {@link reportWarning} reports a warning. */
 export interface ReportWarningOptions {
@@ -143,21 +165,5 @@ export function resetPrintedWarnings(): void {
 }
 
 function plainWarning(warning: CLIWarning): CLIWarning {
-  return {
-    ...warning,
-    message: plainRedacted(warning.message),
-    ...(warning.suggestion ? { suggestion: plainRedacted(warning.suggestion) } : {}),
-    ...(warning.context ? { context: redactedStrings(warning.context) } : {}),
-  };
-}
-
-function redactedStrings<T>(value: T): T {
-  if (typeof value === "string") return plainRedacted(value) as T;
-  if (Array.isArray(value)) return value.map(redactedStrings) as T;
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [key, redactedStrings(entry)]),
-    ) as T;
-  }
-  return value;
+  return plainRedactedCopy(warning);
 }

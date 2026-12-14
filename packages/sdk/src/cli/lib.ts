@@ -39,6 +39,7 @@ export {
   type EnvFileArg,
 } from "./args/args";
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- only a comma-separated configPath is deprecated
   deploy,
   type AppliedDeployResult,
   type BuildOnlyDeployOptions,
@@ -50,6 +51,7 @@ export {
 /**
  * @deprecated since 2.56.0 — use {@link deploy} instead. codemod: v3/cli-apply-to-deploy
  */
+// oxlint-disable-next-line typescript/no-deprecated -- only a comma-separated configPath is deprecated
 export const apply: typeof deploy = deploy;
 /**
  * @deprecated since 2.56.0 — use {@link DeployOptions} instead. codemod: v3/cli-apply-to-deploy

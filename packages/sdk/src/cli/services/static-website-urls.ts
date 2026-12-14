@@ -290,7 +290,13 @@ function warnUnresolvedEnvPlaceholders(
 }
 
 /** A warning about a `name:url[/path]` placeholder left unresolved. */
-interface StaticWebsiteUrlWarning extends CLIWarning {
+type StaticWebsiteUrlWarning = CLIWarning<
+  | "envStaticWebsiteUrlPending"
+  | "envStaticWebsiteUrlUnresolved"
+  | "staticWebsiteLookupFailed"
+  | "staticWebsiteNotFound"
+  | "staticWebsiteUrlNotAssigned"
+> & {
   context: {
     staticWebsite: string;
     /** The placeholder as the config declares it. */
@@ -298,7 +304,7 @@ interface StaticWebsiteUrlWarning extends CLIWarning {
     envKey?: string;
     error?: string;
   };
-}
+};
 
 /**
  * Report a warning about a placeholder once for each value, since a deploy resolves the same

@@ -61,6 +61,7 @@ describe("multi-config deploy preflight", () => {
     const workspaceError = new Error("workspace resolution stopped deploy");
     mocks.resolveDeployWorkspace.mockRejectedValue(workspaceError);
 
+    // oxlint-disable-next-line typescript/no-deprecated -- the deprecated form keeps working until v3
     const deployment = deploy({ configPath: `${firstConfigPath},${secondConfigPath}` });
 
     await vi.waitFor(() => expect(mocks.ensureConfigIdForDeploy).toHaveBeenCalledTimes(2));

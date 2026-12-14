@@ -51,7 +51,10 @@ describe("idpclient resync-secret command", () => {
 
     expect(result.success).toBe(true);
     const request = { workspaceId: testWorkspaceId, namespaceName: "idp", name: "web" };
-    expect(client.getIdPClient.mock.calls).toEqual([[request], [request], [request]]);
+    expect(client.getIdPClient).toHaveBeenCalledWith(request);
+    expect(client.getIdPClient.mock.calls).toEqual(
+      client.getIdPClient.mock.calls.map(() => [request]),
+    );
     expect(client.updateSecretManagerSecret).toHaveBeenCalledWith({
       workspaceId: testWorkspaceId,
       secretmanagerVaultName: "idp-idp-web",

@@ -516,11 +516,20 @@ describe("planTailorDBReplication", () => {
 
 describe("applyTailorDBReplication", () => {
   test.each([
-    { statusMessage: "missing dataEditor", reason: "missing dataEditor" },
-    { statusMessage: "", reason: undefined },
+    {
+      statusMessage: "missing dataEditor",
+      reason: "missing dataEditor",
+      message:
+        'Replication destination "warehouse" cannot write to acme-analytics.tailor yet. missing dataEditor',
+    },
+    {
+      statusMessage: "",
+      reason: undefined,
+      message: 'Replication destination "warehouse" cannot write to acme-analytics.tailor yet.',
+    },
   ])(
     "prints the service account to grant when a created destination cannot write yet: %j",
-    async ({ statusMessage, reason }) => {
+    async ({ statusMessage, reason, message }) => {
       const pending = existingWarehouse({
         status: { state: DestinationState.PENDING_PERMISSION, message: statusMessage },
       });
@@ -540,7 +549,6 @@ describe("applyTailorDBReplication", () => {
       );
 
       expect(client.createTailorDBReplicationDestination).toHaveBeenCalledOnce();
-      const message = `Replication destination "warehouse" cannot write to acme-analytics.tailor yet.${reason ? ` ${reason}` : ""}`;
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(message));
       expect(log).toHaveBeenCalledWith(
         expect.stringContaining("repl-abc@pool.iam.gserviceaccount.com"),

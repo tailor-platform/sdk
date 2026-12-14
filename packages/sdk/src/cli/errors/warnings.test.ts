@@ -110,9 +110,10 @@ describe("collectWarnings", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  test("leaves out the colors and the registered secrets of a warning, its context included", async () => {
+  test("leaves out the colors and the registered secrets of a warning, and writes its context as JSON", async () => {
     vi.spyOn(logger, "warn").mockImplementation(() => {});
     logger.registerSecret("sk-warning-secret");
+    logger.registerSecret("98765432");
 
     const { warnings } = await collectWarnings(() => {
       reportWarning({
@@ -121,6 +122,8 @@ describe("collectWarnings", () => {
         context: {
           error: "token sk-warning-secret rejected",
           configPaths: ["sk-warning-secret.config.ts"],
+          pin: 98765432,
+          at: new Date("2026-12-15T00:00:00.000Z"),
         },
       });
     });
@@ -129,7 +132,12 @@ describe("collectWarnings", () => {
       {
         type: "workspaceSelectionNotSaved",
         message: "bold text",
-        context: { error: "token <redacted> rejected", configPaths: ["<redacted>.config.ts"] },
+        context: {
+          error: "token <redacted> rejected",
+          configPaths: ["<redacted>.config.ts"],
+          pin: "<redacted>",
+          at: "2026-12-15T00:00:00.000Z",
+        },
       },
     ]);
   });
@@ -152,7 +160,7 @@ describe("collectWarnings", () => {
     },
     { thrown: "a value that is not an error", failure: "drift", context: undefined },
   ])(
-    "adds the warnings to the context of $thrown and keeps the context it had",
+    "keeps the context of $thrown, adding the warnings when it is an error",
     async ({ failure, context }) => {
       vi.spyOn(logger, "warn").mockImplementation(() => {});
 
@@ -169,12 +177,15 @@ describe("collectWarnings", () => {
 
   test("records a warning that another channel prints without printing it", async () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const context = { namespace: "main-db", migrationNumber: 1 };
 
     const { warnings } = await collectWarnings(() => {
-      recordWarning({ type: "migrationNotice", message: "printed by the command" });
+      recordWarning({ type: "migrationNotice", message: "printed by the command", context });
     });
 
-    expect(warnings).toEqual([{ type: "migrationNotice", message: "printed by the command" }]);
+    expect(warnings).toEqual([
+      { type: "migrationNotice", message: "printed by the command", context },
+    ]);
     expect(warn).not.toHaveBeenCalled();
   });
 
