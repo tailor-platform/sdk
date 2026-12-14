@@ -12,11 +12,18 @@ import {
   parseRoot,
   stringValue,
 } from "../../../../src/ast-grep-helpers";
+import {
+  CLI_MODULE,
+  cliDynamicImports,
+  cliReExports,
+  enclosingStatement,
+  namesAny,
+  unfollowedReferences,
+} from "../../../../src/cli-export-reach";
 import { hasOtherBindingNamed } from "../../../../src/plugin-export-bindings";
 import type { LlmReviewFinding } from "../../../../src/types";
 import type { Edit, SgNode } from "@ast-grep/napi";
 
-const CLI_MODULE = "@tailor-platform/sdk/cli";
 const FUNCTIONS: ReadonlySet<string> = new Set(["deploy", "apply"]);
 const OPTION_TYPES: ReadonlySet<string> = new Set([
   "DeployOptions",
@@ -62,6 +69,9 @@ const YES_NOT_LITERAL =
   "`yes` is removed in v3 in favor of `confirm`, and this `yes` is not written as `true` or `false`, so it was left as it is: pass `confirm: () => true` where its value is true, and leave both out where it is false.";
 const DYNAMIC_OBJECT = `This options object has a spread or a computed key, which may set \`yes\`, \`noValidate\`, or \`noCache\`, so it was left as it is; they are removed in v3: where it sets them, ${HOW}.`;
 const UNSEEN_OPTIONS = `This call passes options the codemod cannot see; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the options set them, ${HOW}.`;
+const RE_EXPORTED = `This re-exports \`deploy\` or \`apply\` of ${CLI_MODULE}, and the codemod does not follow calls through a re-export; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the modules importing it pass them, ${HOW}.`;
+const LOADED = `This loads ${CLI_MODULE} through \`import()\`, which the codemod does not follow; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the \`deploy()\` or \`apply()\` calls through it pass them, ${HOW}.`;
+const PASSED_ON = `This uses \`deploy\` or \`apply\` other than by calling it, so the codemod cannot see the options of the calls it reaches; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where they pass them, ${HOW}.`;
 
 function conflictMessage(name: string, replacement: string): string {
   return `\`${name}\` is removed in v3 in favor of \`${replacement}\`, which this object also sets, so \`${name}\` was left as it is: delete it, and keep in \`${replacement}\` the value this call should use.`;
@@ -73,6 +83,10 @@ function accessorMessage(name: string, replacement: string): string {
 
 function variableMessage(name: string): string {
   return `\`${name}\` holds these options and this file also uses it in another way, so its \`yes\`, \`noValidate\`, and \`noCache\` were left as they are; they are removed in v3: ${HOW}, and update the code that reads them from \`${name}\`.`;
+}
+
+function namespacePassedOnMessage(name: string): string {
+  return `This uses the namespace \`${name}\` of ${CLI_MODULE} other than as \`${name}.member\`, so the codemod cannot see the options of the \`deploy()\` or \`apply()\` calls it reaches; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where they pass them, ${HOW}.`;
 }
 
 function shadowedMessage(name: string): string {
@@ -354,6 +368,48 @@ function analyzeObject(
   return analysis;
 }
 
+function isCallee(node: SgNode): boolean {
+  return node.parent()?.kind() === "call_expression";
+}
+
+/**
+ * Re-exports of the module, `import()` of it, and uses of an imported `deploy` / `apply` or of a
+ * namespace import that do not reach a call the transform handles, one per statement.
+ */
+function reachFindings(root: SgNode, bindings: CliBindings): Finding[] {
+  const findings = new Map<number, Finding>();
+  const report = (node: SgNode, message: string) => {
+    const statement = enclosingStatement(node);
+    const start = statement.range().start.index;
+    if (!findings.has(start)) findings.set(start, { node: statement, message });
+  };
+  for (const statement of cliReExports(root, FUNCTIONS)) report(statement, RE_EXPORTED);
+  const namesFunction = namesAny(root, FUNCTIONS);
+  if (namesFunction) {
+    for (const call of cliDynamicImports(root)) report(call, LOADED);
+  }
+  for (const reference of unfollowedReferences(root, bindings.functions, isCallee)) {
+    report(reference, PASSED_ON);
+  }
+  const isNamespaceMember = (reference: SgNode) => {
+    const parent = reference.parent();
+    if (parent?.kind() === "nested_type_identifier") return true;
+    if (parent?.kind() !== "member_expression") return false;
+    return !FUNCTIONS.has(parent.field("property")?.text() ?? "") || isCallee(parent);
+  };
+  for (const reference of unfollowedReferences(root, bindings.namespaces, isNamespaceMember)) {
+    const parentKind = String(reference.parent()?.kind());
+    if (parentKind === "member_expression") {
+      report(reference, PASSED_ON);
+    } else if (EXPORT_KINDS.has(parentKind)) {
+      report(reference, RE_EXPORTED);
+    } else if (namesFunction) {
+      report(reference, namespacePassedOnMessage(reference.text()));
+    }
+  }
+  return [...findings.values()];
+}
+
 type OptionSite = { object: SgNode; variable: SgNode | null };
 
 function analyzeFile(source: string, root: SgNode): Analysis {
@@ -426,6 +482,7 @@ function analyzeFile(source: string, root: SgNode): Analysis {
       analysis.findings.push({ node: statement, message: shadowedMessage(name) });
     }
   }
+  analysis.findings.push(...reachFindings(root, bindings));
   return analysis;
 }
 
@@ -452,8 +509,10 @@ export default function transform(source: string, filePath = ""): string | null 
 /**
  * Report the options the transform leaves: a `yes` not written as `true` or `false`, an object
  * with a spread or a computed key, an option set next to its replacement or as a method, options
- * a call passes that the transform cannot see, a variable the file also uses in another way, and
- * an import of `deploy`, `apply`, or the module whose name the file binds again.
+ * a call passes that the transform cannot see, a variable the file also uses in another way, an
+ * import of `deploy`, `apply`, or the module whose name the file binds again, a re-export of
+ * `deploy`, `apply`, or the module, an `import()` of the module in a file that names `deploy` or
+ * `apply`, and a use of `deploy`, `apply`, or a namespace import of the module other than a call.
  * @param source - File contents
  * @param filePath - Path to the file being reviewed
  * @param relativePath - Repository-relative path reported to the user

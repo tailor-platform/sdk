@@ -74,6 +74,34 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "await deploy(shared);\n",
       `This call passes options the codemod cannot see; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the options set them, ${HOW}.`,
     ],
+    [
+      "a re-export of deploy",
+      'export { deploy as run } from "@tailor-platform/sdk/cli";\n',
+      "does not follow calls through a re-export",
+    ],
+    [
+      "a re-export of the whole module",
+      'export * from "@tailor-platform/sdk/cli";\n',
+      "does not follow calls through a re-export",
+    ],
+    [
+      "a re-export of the module as a namespace",
+      'export * as cli from "@tailor-platform/sdk/cli";\n',
+      "does not follow calls through a re-export",
+    ],
+    [
+      "deploy held in a variable",
+      "const run = deploy;\nawait run({ yes: true });\n",
+      "other than by calling it",
+    ],
+    [
+      "deploy called through call()",
+      "await deploy.call(null, { yes: true });\n",
+      "other than by calling it",
+    ],
+    ["deploy passed to a function", "wrap(deploy);\n", "other than by calling it"],
+    ["deploy in a shorthand property", "register({ deploy });\n", "other than by calling it"],
+    ["deploy exported", "export { deploy };\n", "other than by calling it"],
   ])("leaves %s unchanged and reports it", async (_name, body, message) => {
     const { transformed, findings } = await review(body);
 
@@ -129,6 +157,17 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     ).toEqual({ transformed: null, findings: [] });
   });
 
+  test("rewrites options typed through a namespace import and passed to its member", async () => {
+    const { transformed, findings } = await reviewThroughRunner(
+      "v3/cli-option-names",
+      'import * as cli from "@tailor-platform/sdk/cli";\nconst options: cli.DeployOptions = { yes: true };\nawait cli.deploy(options);\n',
+      "scripts/release.ts",
+    );
+
+    expect(transformed).toContain("const options: cli.DeployOptions = { confirm: () => true };");
+    expect(findings).toEqual([]);
+  });
+
   test("leaves calls through a name the file binds again and reports the import", async () => {
     const { transformed, findings } = await review(
       "export function run(deploy: (options: object) => void) {\n  deploy({ yes: true });\n}\n",
@@ -157,6 +196,106 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
         message: expect.stringContaining("This file binds `cli` again"),
       }),
     ]);
+  });
+
+  test.each([
+    [
+      "loads the module with import()",
+      'const { deploy } = await import("@tailor-platform/sdk/cli");\nawait deploy({ yes: true });\n',
+      1,
+      "through `import()`",
+    ],
+    [
+      "destructures deploy from a namespace import",
+      'import * as cli from "@tailor-platform/sdk/cli";\nconst { deploy } = cli;\nawait deploy({ yes: true });\n',
+      2,
+      "other than as `cli.member`",
+    ],
+    [
+      "subscripts a namespace import",
+      'import * as cli from "@tailor-platform/sdk/cli";\nawait cli["deploy"]({ yes: true });\n',
+      2,
+      "other than as `cli.member`",
+    ],
+    [
+      "loads the module with a template literal in import()",
+      "const cli = await import(`@tailor-platform/sdk/cli`);\nawait cli.deploy({ yes: true });\n",
+      1,
+      "through `import()`",
+    ],
+    [
+      "loads the module with import() after a comment",
+      'const { deploy } = await import(/* @vite-ignore */ "@tailor-platform/sdk/cli");\nawait deploy({ yes: true });\n',
+      1,
+      "through `import()`",
+    ],
+    [
+      "passes a namespace import on and imports apply by name",
+      'import { apply } from "@tailor-platform/sdk/cli";\nimport * as cli from "@tailor-platform/sdk/cli";\nregister(cli);\n',
+      3,
+      "other than as `cli.member`",
+    ],
+    [
+      "exports a namespace import by name",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport { cli };\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "exports a namespace import as default",
+      'import * as cli from "@tailor-platform/sdk/cli";\nexport default cli;\n',
+      2,
+      "does not follow calls through a re-export",
+    ],
+    [
+      "reads deploy from a namespace import without calling it",
+      'import * as cli from "@tailor-platform/sdk/cli";\nconst run = cli.deploy;\n',
+      2,
+      "other than by calling it",
+    ],
+  ])("reports a file that %s, which it cannot follow", async (_name, source, line, message) => {
+    const { transformed, findings } = await reviewThroughRunner(
+      "v3/cli-option-names",
+      source,
+      "scripts/release.ts",
+    );
+
+    expect(transformed).toBeNull();
+    expect(findings).toEqual([
+      expect.objectContaining({ line, message: expect.stringContaining(message) }),
+    ]);
+  });
+
+  test.each([
+    [
+      "loads the module with import() only for other exports",
+      'const { query } = await import("@tailor-platform/sdk/cli");\nawait query(options);\n',
+    ],
+    [
+      "passes a namespace import on without naming deploy",
+      'import * as cli from "@tailor-platform/sdk/cli";\nregister(cli);\n',
+    ],
+    [
+      "re-exports only other functions of the module",
+      'export { generate } from "@tailor-platform/sdk/cli";\n',
+    ],
+    [
+      "mocks the module in a test",
+      'vi.mock("@tailor-platform/sdk/cli", () => ({ deploy: vi.fn() }));\n',
+    ],
+    [
+      "reads the type of deploy",
+      'import { deploy } from "@tailor-platform/sdk/cli";\ntype Deploy = typeof deploy;\n',
+    ],
+    [
+      "uses another export of a namespace import",
+      'import * as cli from "@tailor-platform/sdk/cli";\ncli.logger.info("done");\n',
+    ],
+  ])("reports nothing for a file that %s", async (_name, source) => {
+    expect(await reviewThroughRunner("v3/cli-option-names", source, "scripts/release.ts")).toEqual({
+      transformed: null,
+      findings: [],
+    });
   });
 
   test("leaves deploy() and DeployOptions of another module alone", async () => {
