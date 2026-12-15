@@ -6,7 +6,7 @@ import {
   PLUGIN_HOOK_KEYS,
   definesBothTailorDBNamespaceHooks,
   hasDefinitionTimeHooks,
-} from "#/parser/plugin-config/definition-hooks";
+} from "#/parser/plugin-config/hooks";
 import { isSdkBranded } from "#/utils/brand";
 import { loadFilesWithIgnores, type FileLoadConfig } from "#/utils/file-loader";
 import { tailorDBNamespaceHookOf } from "./guards";

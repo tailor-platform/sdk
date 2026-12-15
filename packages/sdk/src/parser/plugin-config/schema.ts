@@ -6,7 +6,7 @@ import {
   PLUGIN_HOOK_KEYS,
   definesBothTailorDBNamespaceHooks,
   hasDefinitionTimeHooks,
-} from "./definition-hooks";
+} from "./hooks";
 import type { Plugin } from "#/plugin/types";
 
 const hookFields = Object.fromEntries(

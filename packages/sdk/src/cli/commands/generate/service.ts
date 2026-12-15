@@ -32,7 +32,7 @@ import { logger, plainRedacted, styles } from "#/cli/ui/logger";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
-import type { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/definition-hooks";
+import type { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/hooks";
 import type { TypeSourceInfo, TailorDBType } from "#/parser/service/tailordb/types";
 import type {
   GeneratorResult,

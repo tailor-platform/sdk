@@ -2,7 +2,7 @@
 //
 // These live outside plugin/types.ts (a pure type module) because they are
 // runtime functions. The types they operate on are imported type-only.
-import { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/definition-hooks";
+import { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/hooks";
 import type { Plugin, PluginGeneratedExecutor, PluginGeneratedExecutorWithFile } from "./types";
 
 /**
@@ -21,9 +21,7 @@ export function getRawPluginTableName(table: unknown): string | undefined {
  * @param plugin - The plugin object to inspect.
  * @returns True if the plugin has at least one generation hook.
  */
-export function hasGenerationHooks(
-  plugin: Partial<Record<(typeof GENERATION_TIME_HOOK_KEYS)[number], unknown>>,
-): boolean {
+export function hasGenerationHooks(plugin: Plugin): boolean {
   return GENERATION_TIME_HOOK_KEYS.some((key) => !!plugin[key]);
 }
 
