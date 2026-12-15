@@ -245,6 +245,11 @@ export const cliWarningTypes = {
     description:
       "`tailor deploy` could not generate the type definitions of a config and went on without them. `context.configPath` names the config and `context.error` holds the failure in the form `--json` prints an error.",
   },
+  typeDefinitionsStale: {
+    description:
+      "a type definitions file the content mapper replaces is still there and no longer updated, so it keeps names removed from the config. `context.configPath` names the config and `context.path` the file.",
+    beta: true,
+  },
   unmanaged: {
     description:
       'the deploy plan found a resource that no application or workspace config manages, which applying takes over. The warning has `resourceType` and `name` instead of a `message`, and `managedBy: "workspace"` when a workspace config manages the resource.',

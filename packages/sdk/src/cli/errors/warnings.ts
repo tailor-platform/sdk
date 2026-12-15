@@ -148,6 +148,7 @@ type WarningContexts = CheckedWarningContexts<{
   };
   tsconfigCwdFallback: { baseDir: string };
   typeDefinitionsFailed: { configPath: string; error: WarningError };
+  typeDefinitionsStale: { configPath: string; path: string };
   workflowFileNotParsed: { file: string; errors: string[] };
   workspaceFolderNameUnresolved: { organizationId: string; folderId: string; error: string };
   workspaceSelectionNotSaved: {

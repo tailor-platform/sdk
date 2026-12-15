@@ -4,6 +4,7 @@ import { readStringEnv } from "#/cli/args/env-vars";
 import { isContentMapperEnabled } from "#/cli/config/content-mapper-config";
 import { idpConfigList } from "#/cli/config/idp-config";
 import { errorToJson, type ErrorEnvelope } from "#/cli/errors/error-json";
+import { reportWarning } from "#/cli/errors/warnings";
 import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import type { LoadedWorkspaceConfig, ResolvedEnvAppConfig } from "#/cli/config/config-loader";
@@ -626,9 +627,13 @@ async function writeUserTypes(
     if (!readStringEnv("TAILOR_DTS_PATH") && isContentMapperEnabled(configPath)) {
       const existing = resolveTypeDefinitionPath(configPath);
       if (!fs.existsSync(existing)) return { written: false, reason: "contentMapper" };
-      logger.warn(
-        `${path.relative(process.cwd(), existing)} is no longer updated because tsconfig.json enables the content mapper; delete it, since it keeps names you removed from the config, and enable the content mapper in every tsconfig project that reads it`,
-      );
+      reportWarning({
+        type: "typeDefinitionsStale",
+        message: `${path.relative(process.cwd(), existing)} is no longer updated because tsconfig.json enables the content mapper.`,
+        suggestion:
+          "Delete it, since it keeps names you removed from the config, and enable the content mapper in every tsconfig project that reads it.",
+        context: { configPath, path: existing },
+      });
       return { written: false, reason: "contentMapper", stalePath: existing };
     }
     const { extracted, env, content: typeDefContent } = build();
