@@ -4,9 +4,7 @@ body,
   height: 100%;
 }
 .seed-page .studio-page-heading {
-  flex-direction: row;
   align-items: baseline;
-  gap: 10px;
 }
 .seed-workspace {
   position: relative;
@@ -33,8 +31,6 @@ body,
   --accent-foreground: inherit;
   --border: inherit;
   --input: inherit;
-  --secondary: var(--studio-sunk);
-  --secondary-foreground: var(--foreground);
   --sidebar: var(--card);
   --header: var(--card);
   --ring: var(--primary);
@@ -214,7 +210,6 @@ body,
   max-height: calc(100% - 24px);
   overflow: auto;
   background: var(--card);
-  box-shadow: var(--studio-shadow);
 }
 .seed-notice b {
   color: var(--studio-error);

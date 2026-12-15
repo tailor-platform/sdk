@@ -194,6 +194,50 @@ test("adds and deletes records in the selected dataset", async () => {
   });
 });
 
+test("opens a dataset without the base data when defaults.noBase is set, and base data as it is", async () => {
+  const createStudio = vi.fn().mockResolvedValue({ token: "t", fetch: vi.fn(), close: vi.fn() });
+  const withNoBase = createSeedUiHandler({
+    loadContext: async () =>
+      ({
+        distPath: root,
+        datasets: {},
+        idpUser: null,
+        namespaces: [
+          {
+            namespace: "db",
+            types: ["Item"],
+            dependencies: { Item: [] },
+            selfRefTypes: [],
+            requiredFields: { Item: [] },
+          },
+        ],
+        defaults: { noBase: true },
+      }) as unknown as SeedContext,
+    createStudio,
+    clientDir: path.join(root, "client"),
+  });
+  await withNoBase(new Request("http://localhost/session?dataset=dataset-sample"), ctx);
+  expect(createStudio).toHaveBeenLastCalledWith(
+    expect.objectContaining({ dataDir: [path.join(data, "sample")], schemaDir: data }),
+  );
+  await withNoBase(new Request("http://localhost/session?dataset=base"), ctx);
+  expect(createStudio).toHaveBeenLastCalledWith(expect.objectContaining({ dataDir: [data] }));
+  await withNoBase.close();
+});
+
+test("ends open event streams when the handler closes", async () => {
+  const { session } = await clientFor();
+  const events = await request("/data/base/api/events", {
+    headers: { authorization: `Bearer ${session.token}`, origin: "http://localhost" },
+  });
+  const reader = events.body!.getReader();
+  await reader.read();
+  await handler.close();
+  let next = await reader.read();
+  while (!next.done) next = await reader.read();
+  expect(next.done).toBe(true);
+});
+
 test("does not create a studio after shutdown while the config is loading", async () => {
   let finish!: (context: SeedContext) => void;
   const createStudio = vi.fn();

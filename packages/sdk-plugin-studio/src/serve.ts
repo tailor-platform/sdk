@@ -90,6 +90,7 @@ export const uiCommand = defineAppCommand({
     let functionRun: Awaited<ReturnType<typeof createFunctionRun>> | undefined;
     let server: Awaited<ReturnType<typeof startServer>> | undefined;
     const tabs: Tab[] = [];
+    const pluginTabs: Tab[] = [];
     try {
       functionRun = await createFunctionRun({
         projectDir,
@@ -99,7 +100,11 @@ export const uiCommand = defineAppCommand({
         onSelectionChange: (listener) => workspace.subscribe(listener),
         noWorkspaceReason: "Select a profile in the header at the top of the page.",
       });
-      for (const spec of DEFAULT_TABS) tabs.push(await discoverTab(spec, projectDir));
+      for (const spec of DEFAULT_TABS) {
+        const tab = await discoverTab(spec, projectDir);
+        pluginTabs.push(tab);
+        tabs.push(tab);
+      }
       tabs.push({
         id: "function-run",
         title: "Function run",
@@ -142,7 +147,7 @@ export const uiCommand = defineAppCommand({
         }
       };
       await closeAll("the server", () => server?.close());
-      for (const tab of tabs) {
+      for (const tab of pluginTabs) {
         if (tab.state === "mounted") await closeAll(`"${tab.id}"`, () => tab.handler.close?.());
       }
       await closeAll("the function run", () => functionRun?.close());

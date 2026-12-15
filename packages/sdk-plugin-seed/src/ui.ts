@@ -2,9 +2,10 @@ import { fileURLToPath } from "node:url";
 import { createStudioHandler } from "@lines-db/studio";
 import { loadSeedContext } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
-import { listDatasetDirectories, selectDatasets } from "./datasets";
+import { listDatasetDirectories, resolveNoBase, selectDatasets } from "./datasets";
 import { assertSeedDataDirectory } from "./jsonl";
 import { serveSeedAsset } from "./ui-assets";
+import type { DatasetSelection } from "./datasets";
 import type { StudioHandler, StudioHandlerOptions } from "@lines-db/studio";
 import type { SeedContext } from "@tailor-platform/sdk/cli";
 
@@ -27,6 +28,7 @@ export interface SeedSession {
 
 const clientDir = fileURLToPath(new URL("./client/", import.meta.url));
 const NO_CACHE = { "cache-control": "no-store" };
+const DATASET_PREFIX = "dataset-";
 
 export function createSeedUiHandler(options: SeedUiOptions) {
   const studios = new Map<string, Promise<StudioHandler>>();
@@ -50,7 +52,7 @@ export function createSeedUiHandler(options: SeedUiOptions) {
     ]);
     return [
       { id: "base", title: "Base data" },
-      ...[...names].toSorted().map((name) => ({ id: `dataset-${name}`, title: name })),
+      ...[...names].toSorted().map((name) => ({ id: `${DATASET_PREFIX}${name}`, title: name })),
     ];
   }
 
@@ -58,9 +60,13 @@ export function createSeedUiHandler(options: SeedUiOptions) {
     const existing = studios.get(id);
     if (existing) return existing;
     const dataDir = path.join(context.distPath, "data");
-    const selected = id === "base" ? [] : selectDatasets(context, [id.slice(8)]).dirs;
+    const selection: DatasetSelection =
+      id === "base"
+        ? { names: [], dirs: [] }
+        : selectDatasets(context, [id.slice(DATASET_PREFIX.length)]);
+    const noBase = id !== "base" && resolveNoBase(undefined, context.defaults, selection, "open");
     const pending = (options.createStudio ?? createStudioHandler)({
-      dataDir: [dataDir, ...selected],
+      dataDir: [...(noBase ? [] : [dataDir]), ...selection.dirs],
       schemaDir: dataDir,
       writeFilledValues: "primaryKey",
       frameAncestors: "self",

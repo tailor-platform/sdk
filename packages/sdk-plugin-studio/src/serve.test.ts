@@ -23,6 +23,13 @@ const globalArgs = z.strictObject(createCommonArgs({ verboseAlias: "v" }));
 
 describe("uiCommand", () => {
   const close = vi.fn();
+  const closeFunctionHandler = vi.fn();
+  const mountedTab = (id: string, title: string, closeTab: () => void | Promise<void>) => ({
+    id,
+    title,
+    state: "mounted" as const,
+    handler: Object.assign(() => new Response(), { close: closeTab }),
+  });
 
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -38,7 +45,7 @@ describe("uiCommand", () => {
       vi.stubEnv(name, "");
     }
     vi.mocked(createFunctionRun).mockResolvedValue({
-      handler: Object.assign(() => new Response(), { close: () => {} }),
+      handler: Object.assign(() => new Response(), { close: closeFunctionHandler }),
       paths: { file: "f.ts", argFile: "a.json5", resultFile: "r.json" },
       close,
     } as never);
@@ -78,12 +85,7 @@ describe("uiCommand", () => {
 
   test("closes plugin handlers when starting the server fails", async () => {
     const closePlugin = vi.fn();
-    vi.mocked(discoverTab).mockResolvedValueOnce({
-      id: "seed",
-      title: "Seed",
-      state: "mounted",
-      handler: Object.assign(() => new Response(), { close: closePlugin }),
-    });
+    vi.mocked(discoverTab).mockResolvedValueOnce(mountedTab("seed", "Seed", closePlugin));
     vi.mocked(startServer).mockRejectedValue(new Error("listen EACCES"));
 
     await runCommand(uiCommand, ["--port", "0"], { globalArgs });
@@ -91,15 +93,18 @@ describe("uiCommand", () => {
     expect(closePlugin).toHaveBeenCalledOnce();
   });
 
+  test("closes the function run handler once, through the function run itself", async () => {
+    vi.mocked(startServer).mockRejectedValue(new Error("listen EACCES"));
+
+    await runCommand(uiCommand, ["--port", "0"], { globalArgs });
+
+    expect([close.mock.calls.length, closeFunctionHandler.mock.calls.length]).toEqual([1, 0]);
+  });
+
   test("closes plugins already discovered when a later discovery fails", async () => {
     const closePlugin = vi.fn();
     vi.mocked(discoverTab)
-      .mockResolvedValueOnce({
-        id: "seed",
-        title: "Seed",
-        state: "mounted",
-        handler: Object.assign(() => new Response(), { close: closePlugin }),
-      })
+      .mockResolvedValueOnce(mountedTab("seed", "Seed", closePlugin))
       .mockRejectedValueOnce(new Error("Cannot load UI"));
 
     await runCommand(uiCommand, ["--port", "0"], { globalArgs });
@@ -111,20 +116,10 @@ describe("uiCommand", () => {
   test("closes the remaining plugins and the function run when one plugin fails to close", async () => {
     const closeSecond = vi.fn();
     vi.mocked(discoverTab)
-      .mockResolvedValueOnce({
-        id: "seed",
-        title: "Seed",
-        state: "mounted",
-        handler: Object.assign(() => new Response(), {
-          close: () => Promise.reject(new Error("watcher stuck")),
-        }),
-      })
-      .mockResolvedValueOnce({
-        id: "erd",
-        title: "ERD",
-        state: "mounted",
-        handler: Object.assign(() => new Response(), { close: closeSecond }),
-      });
+      .mockResolvedValueOnce(
+        mountedTab("seed", "Seed", () => Promise.reject(new Error("watcher stuck"))),
+      )
+      .mockResolvedValueOnce(mountedTab("erd", "ERD", closeSecond));
     vi.mocked(startServer).mockRejectedValue(new Error("listen EACCES"));
 
     await runCommand(uiCommand, ["--port", "0"], { globalArgs });
