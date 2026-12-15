@@ -108,4 +108,11 @@ export const invalidPluginsExports = [
     issues: [{ path: [0, "onDeployed"] }],
     suggestion: undefined,
   },
+  {
+    name: "has a non-function generation-time hook",
+    pluginsExport: `[{ id: "invalid", description: "test", onTailorDBReady: 42 }]`,
+    message: "Invalid `plugins` export",
+    issues: [{ path: [0, "onTailorDBReady"] }],
+    suggestion: undefined,
+  },
 ];
