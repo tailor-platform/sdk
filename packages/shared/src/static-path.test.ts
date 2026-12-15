@@ -1,0 +1,50 @@
+import { describe, expect, test } from "vitest";
+import { resolveStaticPath } from "./static-path";
+
+const root = "/srv/client";
+
+describe("resolveStaticPath", () => {
+  test("resolves a URL path below the root and returns it decoded", () => {
+    expect(resolveStaticPath(root, "/assets/app%20x.js")).toEqual({
+      decoded: "/assets/app x.js",
+      file: "/srv/client/assets/app x.js",
+    });
+  });
+
+  test("takes a path without a leading slash as relative to the root", () => {
+    expect(resolveStaticPath(root, "assets/app.js")?.file).toBe("/srv/client/assets/app.js");
+  });
+
+  test("resolves the root itself", () => {
+    expect(resolveStaticPath(root, "/")?.file).toBe(root);
+  });
+
+  test("accepts a root with a trailing slash or dot segments", () => {
+    expect(resolveStaticPath("/srv/./client/", "/a.js")?.file).toBe("/srv/client/a.js");
+  });
+
+  test.each([
+    "/../secret.txt",
+    "/%2e%2e/secret.txt",
+    "/%2E%2E/secret.txt",
+    "/assets/../../secret.txt",
+    "../secret.txt",
+    "/..%2fsecret.txt",
+    "/../client-other/a.js",
+  ])("rejects a path that leaves the root (%s)", (pathname) => {
+    expect(resolveStaticPath(root, pathname)).toBeUndefined();
+  });
+
+  test("keeps a path that goes up and back down inside the root", () => {
+    expect(resolveStaticPath(root, "/assets/../a.js")?.file).toBe("/srv/client/a.js");
+  });
+
+  test("rejects a NUL character, however it is written", () => {
+    expect(resolveStaticPath(root, "/%00")).toBeUndefined();
+    expect(resolveStaticPath(root, "/a\0.js")).toBeUndefined();
+  });
+
+  test("rejects a malformed percent sequence", () => {
+    expect(resolveStaticPath(root, "/%E0%A4%A")).toBeUndefined();
+  });
+});

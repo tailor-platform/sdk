@@ -223,6 +223,17 @@ describe("tailordb-erd serve", () => {
     CLI_TEST_TIMEOUT_MS,
   );
 
+  test.each(["/%00", "/..%2f..%2fpackage.json"])(
+    "answers 403 for a path with a NUL character or one that leaves the build directory (%s)",
+    async (pathname) => {
+      const serve = await startServe();
+
+      const response = await fetch(new URL(pathname, serve.url));
+      expect(response.status).toBe(403);
+    },
+    CLI_TEST_TIMEOUT_MS,
+  );
+
   test(
     "answers 503 with a retry hint while the ERD build is missing",
     async () => {

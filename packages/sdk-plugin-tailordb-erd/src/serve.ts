@@ -15,6 +15,7 @@ import { startServer, type RunningServer } from "@tailor-platform/shared/local-s
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import { envelopeText } from "@tailor-platform/shared/plugin-error";
 import { guardRequest } from "@tailor-platform/shared/request-guard";
+import { resolveStaticPath } from "@tailor-platform/shared/static-path";
 import { watch, type FSWatcher } from "chokidar";
 import { lookup as lookupMime } from "mime-types";
 import * as path from "pathe";
@@ -65,23 +66,9 @@ function getCacheControl(filePath: string): string {
 }
 
 function resolveRequestPath(distDir: string, requestUrl: string): string | undefined {
-  let pathname: string;
-  try {
-    pathname = decodeURIComponent(new URL(requestUrl).pathname);
-  } catch {
-    return undefined;
-  }
-
-  if (pathname === "/" || pathname.endsWith("/")) {
-    pathname = path.join(pathname, "index.html");
-  }
-
-  const root = path.resolve(distDir);
-  const filePath = path.resolve(root, `.${pathname}`);
-  if (filePath !== root && !filePath.startsWith(`${root}${path.sep}`)) {
-    return undefined;
-  }
-  return filePath;
+  const pathname = new URL(requestUrl).pathname;
+  return resolveStaticPath(distDir, pathname.endsWith("/") ? `${pathname}index.html` : pathname)
+    ?.file;
 }
 
 async function readStaticFile(filePath: string): Promise<StaticFile | undefined> {
