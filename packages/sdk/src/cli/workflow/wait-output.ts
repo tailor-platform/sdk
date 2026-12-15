@@ -167,7 +167,7 @@ export async function renderWorkflowWaitOnRequest(
       onProgress
         ? (event) => {
             render(event);
-            onProgress(event);
+            return onProgress(event);
           }
         : render,
     ),

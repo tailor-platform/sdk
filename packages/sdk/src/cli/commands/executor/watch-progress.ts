@@ -116,7 +116,7 @@ export async function renderExecutorJobWatchOnRequest<Result extends ExecutorJob
       onProgress
         ? (event) => {
             render(event);
-            onProgress(event);
+            return onProgress(event);
           }
         : render,
     ),

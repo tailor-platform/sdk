@@ -17,7 +17,7 @@ import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { aroundEach, beforeEach, describe, expect, test } from "vitest";
+import { aroundEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -27,6 +27,7 @@ import {
   withOperatorClientMocks,
 } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { logger } from "#/cli/ui/logger";
 import {
   getExecutorWaitFailure,
   getExecutorWaitFailureMessage,
@@ -125,9 +126,10 @@ describe("watchExecutorJob", () => {
     expect(stderr.output).toBe("");
   });
 
-  test("prints the watch outside JSON mode when showProgress asks, and still reports it", async () => {
+  test("prints the watch outside JSON mode when showProgress asks, and still reports it to an async listener, warning once when it rejects", async () => {
     using stderr = captureStderr();
     using _json = jsonMode(false);
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const events: ExecutorJobWatchProgressEvent[] = [];
 
     await watchExecutorJobWith(deps, {
@@ -137,11 +139,18 @@ describe("watchExecutorJob", () => {
       timeout: 100,
       // oxlint-disable-next-line typescript/no-deprecated -- pins what the deprecated option still prints
       showProgress: true,
-      onProgress: (event) => events.push(event),
+      // oxlint-disable-next-line typescript/no-misused-promises -- an async listener type-checks against onProgress, which is what this pins
+      onProgress: async (event) => {
+        events.push(event);
+        throw new Error("rejected");
+      },
     });
 
     expect(stripVTControlCharacters(stderr.output)).toContain("Executor job completed: SUCCESS");
     expect(events.map((event) => event.type)).toContain("jobCompleted");
+    await vi.waitFor(() => {
+      expect(warn.mock.calls).toEqual([["A progress listener failed: rejected"]]);
+    });
   });
 
   test.each([
