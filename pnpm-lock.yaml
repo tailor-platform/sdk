@@ -502,7 +502,7 @@ snapshots:
 				"tsx": "4.23.15",
 				"typescript": "6.0.3",
 				"vitest": "5.1.2",
-				"zinfer": "0.5.7",
+				"zinfer": "0.5.8",
 			},
 		},
 
@@ -8218,8 +8218,8 @@ snapshots:
 			},
 		},
 
-		"zinfer@0.5.7": {
-			"integrity": "sha512-BAVmE0vL1DBuP/TO7KNtKyqslr3mY+90VKrEV3raPX2epIxJMcDIBRK/lXXPk58IeUUq5TD1UrOtN8Ycp+Y12A==",
+		"zinfer@0.5.8": {
+			"integrity": "sha512-tNzikTjXKK4jMdA1RrzpXi5NfkUPlT0NsF9mHP1Pn5bwJ5vY3FRl/+PRxBDb3uSMlxZjZjw01OvdV9GwjVsz/w==",
 			"hasBin": true,
 			"peerDependencies": {
 				"zod": {
