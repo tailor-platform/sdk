@@ -7,6 +7,7 @@ import { importBundleMain, linkSdk } from "#/cli/test-helpers/consumer-project";
 import { assertDefined } from "#/utils/assert";
 import { bundleResolvers } from "../bundler";
 import type { TreeshakeOptions } from "#/configure/config/types";
+import type { EffectiveDecimalDefault } from "#/runtime/types";
 
 export const resolverBundleModes = ["production", "function run"] as const;
 
@@ -19,6 +20,7 @@ interface ResolverBundleOptions {
   source: string;
   inlineSourcemap?: boolean;
   bundleTreeshake?: TreeshakeOptions;
+  decimalDefault?: EffectiveDecimalDefault;
 }
 
 interface BundledResolver {
@@ -36,7 +38,7 @@ interface RunnableResolver extends BundledResolver {
  * @returns The detected resolver and its bundled code
  */
 export async function bundleResolver(options: ResolverBundleOptions): Promise<BundledResolver> {
-  const { mode, dir, source, inlineSourcemap, bundleTreeshake } = options;
+  const { mode, dir, source, inlineSourcemap, bundleTreeshake, decimalDefault } = options;
   linkSdk(dir);
   const sourceFile = path.join(dir, "resolver.mjs");
   fs.writeFileSync(sourceFile, source);
@@ -52,6 +54,7 @@ export async function bundleResolver(options: ResolverBundleOptions): Promise<Bu
               baseDir: dir,
               inlineSourcemap,
               bundleTreeshake,
+              decimalDefault,
             })
           ).get(detected.name),
           `resolver "${detected.name}" bundle missing`,
@@ -63,6 +66,7 @@ export async function bundleResolver(options: ResolverBundleOptions): Promise<Bu
             baseDir: dir,
             inlineSourcemap,
             bundleTreeshake,
+            decimalDefault,
             machineUser: { name: "test", id: "test", attributes: null, attributeList: [] },
             workspaceId: "test",
           })
