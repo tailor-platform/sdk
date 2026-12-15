@@ -1,4 +1,7 @@
-import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow_resource_pb";
+import {
+  WorkflowExecution_Status,
+  WorkflowJobExecution_Status,
+} from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { protoEnumLookup } from "#/cli/platform/proto-enum";
 import type { WorkflowExecution } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 
@@ -41,11 +44,20 @@ export function isWorkflowExecutionFailureStatus(status: WorkflowExecution_Statu
 /**
  * Classify workflow execution status for waiter decisions.
  * @param execution - Workflow execution to classify
+ * @param until - Requested wait target
  * @returns Classified workflow execution status
  */
 export function classifyWorkflowExecutionStatus(
   execution: WorkflowExecution,
+  until: WorkflowWaitUntil,
 ): WorkflowExecutionStatusClassification {
+  // A wait point in a parallel branch leaves the execution RUNNING until every branch settles.
+  if (
+    until === "suspended" &&
+    execution.jobExecutions.some((job) => job.status === WorkflowJobExecution_Status.WAITING)
+  ) {
+    return { statusClass: "suspended", status: execution.status };
+  }
   return { statusClass: classifyStatus(execution.status), status: execution.status };
 }
 

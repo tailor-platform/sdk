@@ -297,7 +297,7 @@ $ tailor workflow wait execution-id --until success --timeout 10m --json
 $ tailor workflow wait execution-id --until suspended --timeout 6m --logs --json
 ```
 
-**Wait for success, failure, or a wait point**
+**Wait until the workflow succeeds, fails, or stops at a wait point**
 
 ```bash
 $ tailor workflow wait execution-id --until terminal

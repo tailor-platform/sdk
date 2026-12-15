@@ -28,11 +28,15 @@ describe("classifyWorkflowExecutionStatus", () => {
 
   test.each(Object.entries(EXPECTED_CLASS))("classifies %s as %s", (name, expected) => {
     const status = WorkflowExecution_Status[name as keyof typeof EXPECTED_CLASS];
-    expect(classifyWorkflowExecutionStatus(execution(status)).statusClass).toBe(expected);
+    expect(classifyWorkflowExecutionStatus(execution(status), "terminal").statusClass).toBe(
+      expected,
+    );
   });
 
   test("keeps waiting on a status newer than the stubs", () => {
-    expect(classifyWorkflowExecutionStatus(execution(9999)).statusClass).toBe("transient");
+    expect(classifyWorkflowExecutionStatus(execution(9999), "terminal").statusClass).toBe(
+      "transient",
+    );
   });
 });
 

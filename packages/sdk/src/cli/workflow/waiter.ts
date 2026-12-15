@@ -89,6 +89,7 @@ function getActiveJobs(execution: WorkflowExecution): WorkflowJobExecution[] {
 interface CreateWorkflowWaitResultOptions {
   executionId: string;
   execution: WorkflowExecution | undefined;
+  until: WorkflowWaitUntil;
   startedAt: number;
   attempts: number;
   timedOut: boolean;
@@ -98,7 +99,7 @@ interface CreateWorkflowWaitResultOptions {
 function createWorkflowWaitResult(options: CreateWorkflowWaitResultOptions): WorkflowWaitResult {
   const elapsedMs = Date.now() - options.startedAt;
   if (options.execution) {
-    const classification = classifyWorkflowExecutionStatus(options.execution);
+    const classification = classifyWorkflowExecutionStatus(options.execution, options.until);
     return {
       ...toWorkflowExecutionInfo(options.execution),
       statusClass: classification.statusClass,
@@ -152,6 +153,7 @@ export async function waitForWorkflowExecution(
       return createWorkflowWaitResult({
         executionId: options.executionId,
         execution: lastExecution,
+        until,
         startedAt,
         attempts,
         timedOut: true,
@@ -183,7 +185,7 @@ export async function waitForWorkflowExecution(
       lastExecution = execution;
       lastError = null;
 
-      const classification = classifyWorkflowExecutionStatus(execution);
+      const classification = classifyWorkflowExecutionStatus(execution, until);
       const info = toWorkflowExecutionInfo(execution);
 
       if (execution.status !== lastStatus) {
@@ -215,6 +217,7 @@ export async function waitForWorkflowExecution(
         return createWorkflowWaitResult({
           executionId: options.executionId,
           execution,
+          until,
           startedAt,
           attempts,
           timedOut: false,
@@ -231,6 +234,7 @@ export async function waitForWorkflowExecution(
       return createWorkflowWaitResult({
         executionId: options.executionId,
         execution: lastExecution,
+        until,
         startedAt,
         attempts,
         timedOut: true,
