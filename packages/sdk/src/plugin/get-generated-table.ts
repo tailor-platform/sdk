@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import * as path from "pathe";
 import {
   BOTH_TAILORDB_NAMESPACE_HOOKS_MESSAGE,
-  DEFINITION_TIME_HOOK_KEYS,
+  PLUGIN_HOOK_KEYS,
   definesBothTailorDBNamespaceHooks,
   hasDefinitionTimeHooks,
 } from "#/parser/plugin-config/definition-hooks";
@@ -33,14 +33,6 @@ interface ConfigCache {
 /** Cache: resolved config path -> loaded config data */
 const configCacheMap = new Map<string, ConfigCache>();
 
-const OPTIONAL_HOOK_KEYS = [
-  ...DEFINITION_TIME_HOOK_KEYS,
-  "onTailorDBReady",
-  "onResolverReady",
-  "onExecutorReady",
-  "onDeployed",
-] as const;
-
 /**
  * Check if a value is a Plugin instance. Mirrors PluginConfigSchema's shape without
  * depending on zod, since this module must stay usable from a bundled executor.
@@ -58,7 +50,7 @@ function isPlugin(value: unknown): value is Plugin {
     typeof candidate.tableConfigRequired !== "function"
   )
     return false;
-  for (const key of OPTIONAL_HOOK_KEYS) {
+  for (const key of PLUGIN_HOOK_KEYS) {
     if (candidate[key] !== undefined && typeof candidate[key] !== "function") return false;
   }
   if (hasDefinitionTimeHooks(candidate) && !candidate.importPath) return false;

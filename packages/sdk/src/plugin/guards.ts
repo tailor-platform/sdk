@@ -2,6 +2,7 @@
 //
 // These live outside plugin/types.ts (a pure type module) because they are
 // runtime functions. The types they operate on are imported type-only.
+import { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/definition-hooks";
 import type { Plugin, PluginGeneratedExecutor, PluginGeneratedExecutorWithFile } from "./types";
 
 /**
@@ -18,17 +19,12 @@ export function getRawPluginTableName(table: unknown): string | undefined {
 /**
  * Checks if a plugin has any generation-time hooks.
  * @param plugin - The plugin object to inspect.
- * @param plugin.onTailorDBReady - Hook for TailorDB readiness.
- * @param plugin.onResolverReady - Hook for resolver readiness.
- * @param plugin.onExecutorReady - Hook for executor readiness.
  * @returns True if the plugin has at least one generation hook.
  */
-export function hasGenerationHooks(plugin: {
-  onTailorDBReady?: unknown;
-  onResolverReady?: unknown;
-  onExecutorReady?: unknown;
-}): boolean {
-  return !!(plugin.onTailorDBReady || plugin.onResolverReady || plugin.onExecutorReady);
+export function hasGenerationHooks(
+  plugin: Partial<Record<(typeof GENERATION_TIME_HOOK_KEYS)[number], unknown>>,
+): boolean {
+  return GENERATION_TIME_HOOK_KEYS.some((key) => !!plugin[key]);
 }
 
 type TailorDBNamespaceHook = NonNullable<Plugin["onTailorDBNamespaceLoaded"]>;

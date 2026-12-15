@@ -3,10 +3,15 @@ import { functionSchema } from "#/parser/service/common";
 import {
   BOTH_TAILORDB_NAMESPACE_HOOKS_MESSAGE,
   DEFINITION_TIME_HOOK_KEYS,
+  PLUGIN_HOOK_KEYS,
   definesBothTailorDBNamespaceHooks,
   hasDefinitionTimeHooks,
 } from "./definition-hooks";
 import type { Plugin } from "#/plugin/types";
+
+const hookFields = Object.fromEntries(
+  PLUGIN_HOOK_KEYS.map((key) => [key, functionSchema.optional()]),
+) as Record<(typeof PLUGIN_HOOK_KEYS)[number], z.ZodOptional<typeof functionSchema>>;
 
 // Custom plugin schema (object form)
 // Using passthrough() to preserve additional properties on Plugin instances
@@ -17,15 +22,7 @@ export const PluginConfigSchema = z
     importPath: z.string().optional(),
     pluginConfig: z.unknown().optional(),
     tableConfigRequired: z.union([z.boolean(), functionSchema]).optional(),
-    // Definition-time hooks
-    onTableLoaded: functionSchema.optional(),
-    onTailorDBNamespaceLoaded: functionSchema.optional(),
-    onNamespaceLoaded: functionSchema.optional(),
-    // Generation-time hooks
-    onTailorDBReady: functionSchema.optional(),
-    onResolverReady: functionSchema.optional(),
-    onExecutorReady: functionSchema.optional(),
-    onDeployed: functionSchema.optional(),
+    ...hookFields,
   })
   .refine((p) => !hasDefinitionTimeHooks(p) || !!p.importPath, {
     message: `importPath is required when plugin has definition-time hooks (${DEFINITION_TIME_HOOK_KEYS.join("/")})`,
