@@ -48,7 +48,7 @@ export interface WaitWorkflowExecutionOptions {
    * @deprecated since NEXT_RELEASE — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the progress to stderr. codemod: v3/cli-wait-show-progress
    */
   showProgress?: boolean | undefined;
-  /** Report the active job executions as they change, in `activeJobsChanged` progress events. */
+  /** Report the active job executions as they change, in `activeJobsChanged` progress events. Defaults to `true`. */
   trackJobs?: boolean | undefined;
   /** Stops waiting when it aborts; the call then rejects with its reason. The execution keeps running. */
   signal?: AbortSignal | undefined;
@@ -59,7 +59,7 @@ export interface WaitWorkflowExecutionOptions {
 /**
  * What a workflow wait reports while it waits, discriminated by `type`:
  * - `statusChanged`: the execution's status changed; the first poll reports the status it found.
- * - `activeJobsChanged`: the active job executions changed (only with `trackJobs`); `status` is the execution's.
+ * - `activeJobsChanged`: the active job executions changed; `status` is the execution's. `waitWorkflowExecution()` reports it unless `trackJobs` is `false`, the `wait()` of `startWorkflow()` and `watchExecutorJob()` always do, and the `wait()` of `resumeWorkflow()` and `getWorkflowExecution()` never do.
  * - `polled`: a poll read the execution.
  * - `pollFailed`: a poll failed with a transient error, which the next poll retries.
  */
