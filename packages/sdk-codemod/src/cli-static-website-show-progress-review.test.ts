@@ -71,6 +71,10 @@ describe("deployStaticWebsite() showProgress argument review", () => {
       "await deployStaticWebsite(client, workspaceId, name, distDir, {\n  onProgress,\n});",
     ],
     [
+      "an undefined fifth argument",
+      "await deployStaticWebsite(client, workspaceId, name, distDir, undefined);",
+    ],
+    [
       "a fifth argument only in a comment",
       "// deployStaticWebsite(client, workspaceId, name, distDir, true)\n",
     ],

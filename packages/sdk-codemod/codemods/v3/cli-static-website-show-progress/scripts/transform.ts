@@ -14,7 +14,7 @@ import type { SgNode } from "@ast-grep/napi";
 const NAME = "deployStaticWebsite";
 
 const FIFTH_ARGUMENT =
-  "This call passes `deployStaticWebsite()` a fifth argument that is not an options object, or spreads arguments that may supply one; its boolean `showProgress` argument is removed in v3: delete it, or pass `{ onProgress }` where the call relies on the printed progress.";
+  "This call passes `deployStaticWebsite()` a fifth argument that is not written as an options object or `undefined`, or spreads arguments that may supply one; its boolean `showProgress` argument is removed in v3: where the call passes a boolean, delete it, or pass `{ onProgress }` where the call relies on the printed progress.";
 const PASSED_ON =
   "This uses `deployStaticWebsite` other than by calling it (re-exported, exported, held in a variable, passed on, or called through `.call()`), so the codemod cannot see the arguments of its calls; its boolean fifth argument `showProgress` is removed in v3: where they pass it, delete it, or pass `{ onProgress }` where they rely on the printed progress.";
 
@@ -48,7 +48,9 @@ function passesShowProgress(call: SgNode): boolean {
   const args = callArguments(call);
   if (args.some((arg) => arg.kind() === "spread_element")) return true;
   const fifth = args[4];
-  return fifth !== undefined && unwrapExpression(fifth)?.kind() !== "object";
+  if (fifth === undefined) return false;
+  const kind = unwrapExpression(fifth)?.kind();
+  return kind !== "object" && kind !== "undefined";
 }
 
 function findings(root: SgNode): { node: SgNode; message: string }[] {
@@ -95,8 +97,8 @@ export default function transform(_source: string, _filePath: string): null {
 /**
  * Report each call of `deployStaticWebsite()`, under its own name, a name an import or a
  * destructure renames it to, or as a member, whose fifth argument is not an options object or
- * that spreads arguments, and each use of it other than a call: a re-export, an export,
- * a variable or property holding it, or `.call()`.
+ * `undefined` or that spreads arguments, and each use of it other than a call: a re-export, an
+ * export, a variable or property holding it, or `.call()`.
  * @param source - File contents
  * @param filePath - Path to the file being reviewed
  * @param relativePath - Repository-relative path reported to the user
