@@ -67,8 +67,20 @@ export interface CollectedWarnings<T> {
   warnings: CLIWarning[];
 }
 
+/** A warning a call reported, with the key it was reported once for. */
+export interface ReportedWarning {
+  warning: CLIWarning;
+  onceKey?: string | undefined;
+}
+
+/** What {@link captureWarnings} returns: the value of the call and what it warned about. */
+export interface CapturedWarnings<T> {
+  value: T;
+  reported: ReportedWarning[];
+}
+
 interface WarningScope {
-  warnings: CLIWarning[];
+  reported: ReportedWarning[];
   recordedKeys: Set<string>;
   parent: WarningScope | undefined;
 }
@@ -105,7 +117,7 @@ export function recordWarning(warning: CLIWarning, options?: ReportWarningOption
       if (scope.recordedKeys.has(key)) continue;
       scope.recordedKeys.add(key);
     }
-    scope.warnings.push(recorded);
+    scope.reported.push({ warning: recorded, onceKey: key });
   }
 }
 
@@ -117,17 +129,26 @@ export function recordWarning(warning: CLIWarning, options?: ReportWarningOption
  * @returns What the call returned, and its warnings in the order they were reported
  */
 export async function collectWarnings<T>(run: () => T | Promise<T>): Promise<CollectedWarnings<T>> {
-  const scope: WarningScope = {
-    warnings: [],
-    recordedKeys: new Set(),
-    parent: scopes.getStore(),
-  };
+  const scope = newScope();
   try {
     const value = await scopes.run(scope, run);
-    return { value, warnings: scope.warnings };
+    return { value, warnings: scopeWarnings(scope) };
   } catch (error) {
-    throw withWarnings(error, scope.warnings);
+    throw withWarnings(error, scopeWarnings(scope));
   }
+}
+
+/**
+ * Run a call and return the warnings it reports with their `onceKey`, so they can be reported
+ * again with {@link reportWarning}, such as when a cached build is restored. They still reach each
+ * enclosing {@link collectWarnings} call, and an error the call throws passes through unchanged.
+ * @param run - The call
+ * @returns What the call returned, and its warnings in the order they were reported
+ */
+export async function captureWarnings<T>(run: () => Promise<T>): Promise<CapturedWarnings<T>> {
+  const scope = newScope();
+  const value = await scopes.run(scope, run);
+  return { value, reported: scope.reported };
 }
 
 /**
@@ -157,6 +178,14 @@ function withWarnings(error: unknown, warnings: readonly CLIWarning[]): unknown 
       warnings: warnings.map((warning) => ({ ...warning })),
     },
   });
+}
+
+function newScope(): WarningScope {
+  return { reported: [], recordedKeys: new Set(), parent: scopes.getStore() };
+}
+
+function scopeWarnings(scope: WarningScope): CLIWarning[] {
+  return scope.reported.map(({ warning }) => warning);
 }
 
 /** Forget which warnings were printed once, for tests. */

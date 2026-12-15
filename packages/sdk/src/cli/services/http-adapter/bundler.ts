@@ -227,16 +227,19 @@ async function bundleAdapterScript(
         });
       }
       if (byteLength > ADAPTER_BUNDLE_WARN_BYTES) {
-        reportWarning({
-          type: "httpAdapterBundleLarge",
-          message: `HTTP adapter "${adapter.name}" ${kind} script is ${byteLength} bytes, larger than the recommended ${ADAPTER_BUNDLE_WARN_BYTES} byte limit`,
-          context: {
-            name: adapter.name,
-            kind,
-            byteLength,
-            recommendedBytes: ADAPTER_BUNDLE_WARN_BYTES,
+        reportWarning(
+          {
+            type: "httpAdapterBundleLarge",
+            message: `HTTP adapter "${adapter.name}" ${kind} script is ${byteLength} bytes, larger than the recommended ${ADAPTER_BUNDLE_WARN_BYTES} byte limit`,
+            context: {
+              name: adapter.name,
+              kind,
+              byteLength,
+              recommendedBytes: ADAPTER_BUNDLE_WARN_BYTES,
+            },
           },
-        });
+          { onceKey: `httpAdapterBundleLarge:${adapter.sourceFile}:${adapter.name}:${kind}` },
+        );
       }
 
       // Load-time checks only see the handler functions; imported helpers can

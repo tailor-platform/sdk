@@ -427,15 +427,20 @@ export function transformStartCalls(
   });
 
   for (const { call, parent } of nestedStartCalls) {
-    reportWarning({
-      type: "nestedStartCall",
-      message: `Nested start call "${call.identifierName}.start(...)" inside "${parent.identifierName}.start(...)" cannot be converted. Move it to a separate statement and pass the result instead.`,
-      context: {
-        file: currentFilePath,
-        call: call.identifierName,
-        parentCall: parent.identifierName,
+    reportWarning(
+      {
+        type: "nestedStartCall",
+        message: `Nested start call "${call.identifierName}.start(...)" inside "${parent.identifierName}.start(...)" cannot be converted. Move it to a separate statement and pass the result instead.`,
+        context: {
+          file: currentFilePath,
+          call: call.identifierName,
+          parentCall: parent.identifierName,
+        },
       },
-    });
+      {
+        onceKey: `nestedStartCall:${currentFilePath}:${call.identifierName}:${parent.identifierName}`,
+      },
+    );
   }
 
   const replacements: Replacement[] = [];
