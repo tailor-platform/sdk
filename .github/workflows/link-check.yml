@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "packages/sdk/docs/**/*.md"
+      - "packages/sdk/agent-skills/**/*.md"
       - "scripts/check-docs-paths.js"
       - ".github/workflows/link-check.yml"
   workflow_dispatch:
@@ -27,6 +28,8 @@ jobs:
         with:
           persist-credentials: false
 
+      # The tailor skill is checked through its .agents/skills symlink, at the
+      # depth `tailor skills add` installs it in a project.
       - name: Check links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
@@ -37,6 +40,7 @@ jobs:
             --index-files README.md,.
             --remap '^https://github\.com/tailor-platform/sdk/(?:tree|blob)/main/(.+)$ file://${{ github.workspace }}/$1'
             'packages/sdk/docs/**/*.md'
+            '.agents/skills/tailor/**/*.md'
           fail: true
 
       # docs.tailor.tech only serves packages/sdk/docs/, so relative links that
