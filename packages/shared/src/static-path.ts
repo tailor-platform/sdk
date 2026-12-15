@@ -23,6 +23,7 @@ export function resolveStaticPath(root: string, pathname: string): ResolvedStati
   if (decoded.includes("\0")) return undefined;
   const base = path.resolve(root);
   const file = path.resolve(base, `.${decoded.startsWith("/") ? decoded : `/${decoded}`}`);
-  if (file !== base && !file.startsWith(`${base}/`)) return undefined;
+  const prefix = base.endsWith("/") ? base : `${base}/`;
+  if (file !== base && !file.startsWith(prefix)) return undefined;
   return { decoded, file };
 }

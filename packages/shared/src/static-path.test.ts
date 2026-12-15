@@ -39,6 +39,12 @@ describe("resolveStaticPath", () => {
     expect(resolveStaticPath(root, "/assets/../a.js")?.file).toBe("/srv/client/a.js");
   });
 
+  test("serves files below a filesystem root directory", () => {
+    expect(resolveStaticPath("/", "/index.html")?.file).toBe("/index.html");
+    expect(resolveStaticPath("/", "/a/b.js")?.file).toBe("/a/b.js");
+    expect(resolveStaticPath("/", "/../etc/passwd")?.file).toBe("/etc/passwd");
+  });
+
   test("rejects a NUL character, however it is written", () => {
     expect(resolveStaticPath(root, "/%00")).toBeUndefined();
     expect(resolveStaticPath(root, "/a\0.js")).toBeUndefined();
