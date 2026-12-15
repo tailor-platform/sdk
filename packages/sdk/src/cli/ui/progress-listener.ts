@@ -4,9 +4,9 @@ import { logger } from "./logger";
 function ignore(): void {}
 
 /**
- * Wrap an `onProgress` listener so that an error it throws, or a rejection of a promise it returns,
- * is logged as a warning, once per wrapped listener, and does not change what the caller does or
- * returns.
+ * Wrap an `onProgress` listener so that it receives a copy of each event, and an error it throws, or
+ * a rejection of a promise it returns, is logged as a warning, once per wrapped listener: neither an
+ * edit to the event nor a failure changes what the caller does or returns.
  * @param listener - The listener the caller passed, or undefined
  * @returns A listener that never throws
  */
@@ -22,7 +22,7 @@ export function guardProgressListener<E>(
   };
   return (event) => {
     try {
-      const returned: unknown = listener(event);
+      const returned: unknown = listener(structuredClone(event));
       if (returned instanceof Promise) returned.catch(warn);
     } catch (error) {
       warn(error);

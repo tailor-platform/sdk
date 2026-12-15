@@ -3,18 +3,22 @@ import { logger } from "./logger";
 import { guardProgressListener } from "./progress-listener";
 
 describe("guardProgressListener", () => {
-  test("warns once about a listener that throws and keeps calling it", () => {
+  test("hands the listener a copy of each event, warns once about a listener that throws, and keeps calling it", () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const events: number[] = [];
-    const listener = guardProgressListener((event: number) => {
-      events.push(event);
-      throw new Error(`failed on ${event}`);
+    const counts: number[] = [];
+    const listener = guardProgressListener((event: { step: { count: number } }) => {
+      const { count } = event.step;
+      counts.push(count);
+      event.step.count = -1;
+      throw new Error(`failed on ${count}`);
     });
+    const first = { step: { count: 1 } };
 
-    listener(1);
-    listener(2);
+    listener(first);
+    listener({ step: { count: 2 } });
 
-    expect(events).toEqual([1, 2]);
+    expect(first).toEqual({ step: { count: 1 } });
+    expect(counts).toEqual([1, 2]);
     expect(warn.mock.calls).toEqual([["A progress listener failed: failed on 1"]]);
   });
 
