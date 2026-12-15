@@ -128,5 +128,5 @@ Then from the repository root, `pnpm -s exec oxfmt --check <changed paths>`, and
 - Put view logic in a pure model (`*-model.ts`) and test it there; keep DOM code thin.
 - knip fails on unused exports: export only what another module imports.
 - Update the package README when the user-visible behavior changes, and add a changeset
-  (see [Changeset Rules](../../rules/changeset.md)).
+  (see [Changeset Conventions](../../../docs/changeset.md)).
 - Tests, fixtures and docs use generic names (orders, customers, products), never a real project's.
