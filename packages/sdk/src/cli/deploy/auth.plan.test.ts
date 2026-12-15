@@ -661,7 +661,24 @@ describe("planAuth", () => {
     expect(config.value.attributeMap).toEqual({ email: "email" });
   });
 
-  test("marks a user profile unchanged when the Platform returns no tenantIdField", async () => {
+  test("marks a user profile unchanged when the Platform returns the same tenantIdField", async () => {
+    const application = createMockApplicationWithUserProfile({ tenantIdField: "tenantId" });
+    const createResult = await planAuth(createContext(createMockClient(), application));
+    const desired =
+      createResult.changeSet.userProfileConfig.creates[0]?.request.userProfileProviderConfig;
+    const remote = create(UserProfileProviderConfigSchema, desired);
+    const client = createMockClient({
+      authServices: [{ name: "auth-a", publishSessionEvents: true, label: appName }],
+      userProfileConfig: { userProfileProviderConfig: remote },
+    });
+
+    const result = await planAuth(createContext(client, application));
+
+    expect(result.changeSet.userProfileConfig.unchanged).toHaveLength(1);
+    expect(result.changeSet.userProfileConfig.updates).toHaveLength(0);
+  });
+
+  test("updates a user profile deployed with tenantId as a plain attribute when tenantIdField is set", async () => {
     const application = createMockApplicationWithUserProfile({ tenantIdField: "tenantId" });
     const createResult = await planAuth(createContext(createMockClient(), application));
     const desired =
@@ -679,11 +696,10 @@ describe("planAuth", () => {
 
     const result = await planAuth(createContext(client, application));
 
-    expect(result.changeSet.userProfileConfig.unchanged).toHaveLength(1);
-    expect(result.changeSet.userProfileConfig.updates).toHaveLength(0);
+    expect(result.changeSet.userProfileConfig.updates).toHaveLength(1);
   });
 
-  test("updates a user profile whose tenantIdField changed, through the tenantId attribute", async () => {
+  test("updates a user profile whose tenantIdField changed", async () => {
     const application = createMockApplicationWithUserProfile({ tenantIdField: "tenantId" });
     const createResult = await planAuth(createContext(createMockClient(), application));
     const desired =
@@ -693,7 +709,7 @@ describe("planAuth", () => {
     if (remoteConfig?.case !== "tailordb") {
       throw new Error("Expected a TailorDB user profile config");
     }
-    remoteConfig.value.tenantIdField = "";
+    remoteConfig.value.tenantIdField = "orgId";
     remoteConfig.value.attributeMap = { ...remoteConfig.value.attributeMap, tenantId: "orgId" };
     const client = createMockClient({
       authServices: [{ name: "auth-a", publishSessionEvents: true, label: appName }],

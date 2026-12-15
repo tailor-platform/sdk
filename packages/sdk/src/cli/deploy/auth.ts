@@ -844,8 +844,6 @@ const userProfileConfigComparison = defineRequestComparison({
     const config = userProfileProviderConfig?.config?.config;
     if (config?.case === "tailordb") {
       config.value.attributesFields.sort();
-      // The Platform does not return tenantIdField when reading; attributeMap.tenantId carries it.
-      config.value.tenantIdField = "";
     }
   },
 });
