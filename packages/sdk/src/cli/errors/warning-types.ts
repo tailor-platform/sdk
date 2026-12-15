@@ -37,14 +37,17 @@ export const cliWarningTypes = {
   configIdAlsoInLock: {
     description:
       "a config still has an `id` that `.github/tailor.lock` also records. `context.lockKey` names the config's entry in the lock and `context.configPath` the config.",
+    beta: true,
   },
   configIdNotInLock: {
     description:
       "a config's app id comes from its `id`, which `.github/tailor.lock` does not record yet. `context.lockKey` and `context.configPath` name the config.",
+    beta: true,
   },
   configIdNotRemoved: {
     description:
       "`tailor deploy` recorded a config's app id in `.github/tailor.lock` but could not remove the `id` from the config. `context.lockKey` and `context.configPath` name the config.",
+    beta: true,
   },
   deleteSkippedStillReferenced: {
     description:
@@ -170,7 +173,7 @@ export const cliWarningTypes = {
   },
   missingDependentApp: {
     description:
-      'a resource of the config depends on an application the workspace does not have, and `tailor deploy` went on without it. The warning has `resourceType`, `name`, `appId`, and `reason` instead of a `message`, and `scope: "jobs"` when only a workflow\'s jobs depend on it.',
+      'a resource of the config depends on an application the workspace does not have, and `tailor deploy` went on without it. The warning has `resourceType`, `name`, `appId`, and `reason` instead of a `message`, `namespace` for a TailorDB table or resolver, and `scope: "jobs"` when only a workflow\'s jobs depend on it.',
   },
   nestedStartCall: {
     description:
@@ -244,7 +247,7 @@ export const cliWarningTypes = {
   },
   unmanaged: {
     description:
-      "the deploy plan leaves a resource alone that no application or workspace config manages. The warning has `resourceType` and `name` instead of a `message`.",
+      'the deploy plan found a resource that no application or workspace config manages, which applying takes over. The warning has `resourceType` and `name` instead of a `message`, and `managedBy: "workspace"` when a workspace config manages the resource.',
   },
   workflowFileNotParsed: {
     description:

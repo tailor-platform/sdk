@@ -673,7 +673,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_CHECKPOINT_UNKNOWN: {
     description:
-      "the workspace's checkpoint is not in the local migration history: it is past the latest local migration, or it belongs to another migration history. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace with its `remoteCheckpoint` and `localLatestMigration`, and `replacedLatestMigration` when it fell behind before `tailor tailordb migration rebaseline` ran.",
+      "the workspace's checkpoint is not in the local migration history: it is past the latest local migration, or it belongs to another migration history. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace with its `remoteCheckpoint`, `localLatestMigration`, and `historyIdMismatch`, which is `true` when the checkpoint belongs to another migration history, and `replacedLatestMigration` when it fell behind before `tailor tailordb migration rebaseline` ran.",
     beta: true,
   },
   MIGRATION_CHECKPOINT_UNVERIFIED: {
@@ -850,7 +850,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_REMOTE_DRIFT: {
     description:
-      "the workspace's tables differ from the schema that the namespace's migration checkpoint, or the migration it records as in progress, gives them. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace that differs with its `remoteMigrationNumber` and `drifts`, as `tailor tailordb migration validate --json` prints them.",
+      "the workspace's tables differ from the schema that the namespace's migration checkpoint, or the migration it records as in progress, gives them. `tailor deploy` checks this while planning, so `--dry-run` reports it too. `error.context.namespaces` lists each namespace that differs with its `remoteMigrationNumber` and `drifts`, as `tailor tailordb migration validate --json` prints them, and `checkpointUnset: true` when the namespace has tables but no checkpoint.",
     beta: true,
   },
   MIGRATION_RENAME_DROP_CONFLICT: {
