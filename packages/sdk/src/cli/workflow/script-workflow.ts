@@ -79,8 +79,9 @@ export interface ScriptWorkflowOptions {
   pollIntervalMs?: number | undefined;
   /**
    * Stops the call when it aborts: setup stops before the next step, and a run stops waiting.
-   * The call then rejects with its reason. An execution the Platform already accepted keeps
-   * running, and its resources are left for the next call to remove.
+   * Each rejects with its reason, which the call rejects with unless `use` catches a run's
+   * rejection. An execution the Platform already accepted keeps running, and its resources are
+   * left for the next call to remove.
    */
   signal?: AbortSignal | undefined;
 }
@@ -282,8 +283,8 @@ export interface AssertNoActiveScriptWorkflowOptions {
 
 /**
  * Refuse to go on while an earlier run of one of the workflows is still executing: an interrupted
- * or stopped run leaves its chunk running on the platform, and removing the workflow under it would make
- * the chunk's outcome unknowable. A caller that deletes data before it runs a script calls this
+ * or stopped run leaves its execution running on the platform, and removing the workflow under it would
+ * make the execution's outcome unknowable. A caller that deletes data before it runs a script calls this
  * first, so the refusal comes before anything is deleted.
  * @param options - Workflows to check and the workspace they live in
  */
