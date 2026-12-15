@@ -56,7 +56,7 @@
   },
   "devDependencies": {
     "@changesets/changelog-github": "2.0.1",
-    "@changesets/cli": "3.1.0",
+    "@changesets/cli": "3.2.0",
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.12",
