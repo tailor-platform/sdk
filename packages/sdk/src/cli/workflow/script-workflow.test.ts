@@ -28,6 +28,7 @@ import type { ScriptInvoker } from "#/cli/function/script-executor";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { FunctionLogEntrySchema } from "@tailor-platform/tailor-proto/function_resource_pb";
+import type { Jsonifiable } from "type-fest";
 
 const logger = await vi.hoisted(async () => {
   const { mockCliLogger } = await import("@tailor-platform/shared/test-helpers/cli-logger");
@@ -610,6 +611,18 @@ describe("withScriptWorkflow", () => {
       expect(removedAfterRegistering(calls)).toEqual(removed);
     },
   );
+
+  test("removes the resources when a run's argument cannot be serialized", async () => {
+    const { client, calls } = createMockClient();
+    const circular: { self?: Jsonifiable } = {};
+    circular.self = circular;
+
+    const done = withScriptWorkflow({ ...baseOptions, client }, (run) => run(circular));
+
+    await expect(done).rejects.toThrow(TypeError);
+    expect(client.startWorkflow).not.toHaveBeenCalled();
+    expect(removedAfterRegistering(calls)).toEqual(removals);
+  });
 
   test("sends its signal with each poll and with the read of the outcome", async () => {
     const { client } = createMockClient({ result: '{"success":true}' });

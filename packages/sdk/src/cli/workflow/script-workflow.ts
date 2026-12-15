@@ -164,6 +164,7 @@ export async function withScriptWorkflow<T>(
   let runsThatMayExecute = 0;
   const run: RunScript = async (arg) => {
     signal?.throwIfAborted();
+    const serializedArg = JSON.stringify(arg);
     runsThatMayExecute += 1;
     let executionId: string;
     try {
@@ -171,7 +172,7 @@ export async function withScriptWorkflow<T>(
         workspaceId,
         workflowId,
         authInvoker: invoker,
-        arg: JSON.stringify(arg),
+        arg: serializedArg,
       }));
     } catch (error) {
       if (isStartRefused(error)) runsThatMayExecute -= 1;
