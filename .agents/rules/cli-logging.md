@@ -183,8 +183,8 @@ A warning that code a `lib.ts` export reaches prints goes through `reportWarning
 (`cli/errors/warning-types.ts`), whose description `pnpm docs:update` renders into
 `docs/cli/error-codes.md`; a type that a release reported moves to `removedCliWarningTypes`
 instead of being deleted. Its `context` follows the rules for an error's `context` above. A warning
-that reaches the user another way, such as a progress event the command prints, is recorded with
-`recordWarning()`.
+that reaches the user another way, such as a progress event the command prints or a line it prints
+in `stream` mode, is recorded with `recordWarning()`.
 
 A failure that points at a file carries it as its `location` (`locatedCLIError()` for a `CLIError`
 you raise, which also puts the file in `context.file`; the `cli/errors/validation-errors.ts`
