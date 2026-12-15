@@ -239,7 +239,7 @@ export const cliWarningTypes = {
   },
   temporaryResourcesRemain: {
     description:
-      "the temporary resources of a migration script, seed script, or workflow run could not be removed and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error`, when the removal failed rather than timed out, holds the failure in the form `--json` prints an error.",
+      "the temporary resources of a migration script, a script that `tailor seed apply` or `withScriptWorkflow()` runs, `tailor workflow run`, or `tailor function run --async` could not be removed, or were kept for an execution that may still be running, and may remain. `context.subject` names the run; `context.resources` lists each kind and name, or `context.namespace` and `context.migrationNumber` name a migration; and `context.error`, when the removal failed rather than timed out, holds the failure in the form `--json` prints an error.",
   },
   tsconfigCwdFallback: {
     description:

@@ -634,14 +634,35 @@ describe("withScriptWorkflow", () => {
     expect(client.getFunctionExecution).toHaveBeenCalledWith(expect.anything(), { signal });
   });
 
-  test("leaves the resources in place when polling a started run fails for good", async () => {
+  test("leaves the resources in place, with a warning, when polling a started run fails for good", async () => {
     const { client, calls } = createMockClient();
     client.getWorkflowExecution.mockRejectedValue(new ConnectError("lost", Code.Internal));
 
-    const done = withScriptWorkflow({ ...baseOptions, client }, (run) => run({}));
+    const { value: failure, warnings } = await collectWarnings(() =>
+      withScriptWorkflow({ ...baseOptions, client }, (run) => run({})).catch(
+        (error: unknown) => error,
+      ),
+    );
 
-    await expect(done).rejects.toThrow("lost");
+    expect((failure as Error).message).toContain("lost");
     expect(removedAfterRegistering(calls)).toEqual([]);
+    const message =
+      "The temporary script workflow 'tailordb-seed--tailordb', job function 'tailordb-seed--tailordb', and function 'tailordb-seed--tailordb' are kept, since an execution a run started may still be running. Until it finishes, the next run stops with SCRIPT_WORKFLOW_EXECUTION_ACTIVE. It is removed by the next run.";
+    expect(vi.mocked(logger.warn).mock.calls.map(([warned]) => warned)).toEqual([message]);
+    expect(warnings).toEqual([
+      {
+        type: "temporaryResourcesRemain",
+        message,
+        context: {
+          subject: "script",
+          resources: [
+            { kind: "workflow", name: "tailordb-seed--tailordb" },
+            { kind: "job function", name: "tailordb-seed--tailordb" },
+            { kind: "function", name: "tailordb-seed--tailordb" },
+          ],
+        },
+      },
+    ]);
   });
 });
 

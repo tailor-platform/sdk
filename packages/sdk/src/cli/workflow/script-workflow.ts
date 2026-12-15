@@ -16,6 +16,7 @@ import {
 import { recoveryContextArgs } from "#/cli/args/args";
 import { applicationOwner, type DeployOwner } from "#/cli/deploy/label";
 import { CLIError, formatCommandHint } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { joinFunctionLogMessages } from "#/cli/function/function-execution";
 import { readWithinDeadline } from "#/cli/platform/read-within-deadline";
 import { isRetryableWaitError, sendUntilAborted, sleep } from "#/cli/platform/wait-error";
@@ -70,7 +71,7 @@ export interface ScriptWorkflowOptions {
    * config owns them.
    */
   appName: string | undefined;
-  /** Sentence telling how a resource left behind after a failed removal gets removed */
+  /** Sentence telling how a resource left behind gets removed */
   leftoverNote: string;
   /** Profile the run uses, carried into the hint of a refusal so the hinted command selects it too */
   profile?: string | undefined;
@@ -92,9 +93,9 @@ export type RunScript = (arg: Jsonifiable) => Promise<ScriptExecutionResult>;
 /**
  * Register the script as a temporary workflow, hand `use` a function that runs
  * it once per argument, and remove the resources afterwards, whether or not
- * `use` threw. They are left for the next call to remove while an execution a run
- * started may still be running: after an abort, a failure to poll it, or a failed
- * start that may have started one. A removal that gets no answer within 30 seconds
+ * `use` threw. They are left for the next call to remove, with a warning, while an
+ * execution a run started may still be running: after an abort, a failure to poll it,
+ * or a failed start that may have started one. A removal that gets no answer within 30 seconds
  * is given up on, together with the removals after it, with a warning naming the
  * resources that may remain.
  * @param options - Script and where to register it
@@ -209,6 +210,21 @@ export async function withScriptWorkflow<T>(
         workflowId,
         subject: SUBJECT,
         leftoverNote,
+      });
+    } else {
+      const resources = [
+        { kind: "workflow", name },
+        { kind: "job function", name },
+        { kind: "function", name },
+      ];
+      const keptList = resources.map((resource) => `${resource.kind} '${resource.name}'`);
+      reportWarning({
+        type: "temporaryResourcesRemain",
+        message:
+          `The temporary ${SUBJECT} ${new Intl.ListFormat("en").format(keptList)} are kept, ` +
+          "since an execution a run started may still be running. " +
+          `Until it finishes, the next run stops with SCRIPT_WORKFLOW_EXECUTION_ACTIVE. ${leftoverNote}`,
+        context: { subject: SUBJECT, resources },
       });
     }
   }
