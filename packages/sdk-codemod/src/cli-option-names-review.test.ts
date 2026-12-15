@@ -335,6 +335,12 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
       "through `import()`",
     ],
     [
+      "loads the module with require()",
+      'const { deploy } = require("@tailor-platform/sdk/cli");\ndeploy({ yes: true });\n',
+      1,
+      "through `require()`",
+    ],
+    [
       "destructures deploy from a namespace import",
       'import * as cli from "@tailor-platform/sdk/cli";\nconst { deploy } = cli;\nawait deploy({ yes: true });\n',
       2,
@@ -453,6 +459,10 @@ describe("deploy() yes / noValidate / noCache migration review", () => {
     [
       "loads the module with import() only for other exports",
       'const { query } = await import("@tailor-platform/sdk/cli");\nawait query(options);\n',
+    ],
+    [
+      "loads another module with require() and calls its deploy",
+      'import { generate } from "@tailor-platform/sdk/cli";\nconst { deploy } = require("./sdk");\ndeploy({ yes: true });\n',
     ],
     [
       "passes a namespace import on without naming deploy",

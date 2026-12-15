@@ -52,14 +52,15 @@ export function cliReExports(root: SgNode, names: ReadonlySet<string>): SgNode[]
 }
 
 /**
- * The `import()` calls that load the CLI module.
+ * The `import()` and `require()` calls that load the CLI module.
  * @param root - Parsed file
- * @returns Each `import(...)` call whose first argument names the module
+ * @returns Each `import(...)` or `require(...)` call whose first argument names the module
  */
-export function cliDynamicImports(root: SgNode): SgNode[] {
+export function cliModuleLoads(root: SgNode): SgNode[] {
   return root.findAll({ rule: { kind: "call_expression" } }).filter((call) => {
-    if (call.children()[0]?.kind() !== "import") return false;
-    return literalText(callArguments(call)[0]) === CLI_MODULE;
+    const callee = call.children()[0];
+    const loads = callee?.kind() === "import" || callee?.text() === "require";
+    return loads && literalText(callArguments(call)[0]) === CLI_MODULE;
   });
 }
 

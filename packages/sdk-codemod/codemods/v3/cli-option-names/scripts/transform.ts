@@ -18,7 +18,7 @@ import {
 } from "../../../../src/ast-grep-helpers";
 import {
   CLI_MODULE,
-  cliDynamicImports,
+  cliModuleLoads,
   cliReExports,
   enclosingStatement,
   namesAny,
@@ -70,7 +70,6 @@ const YES_NOT_LITERAL =
 const DYNAMIC_OBJECT = `This options object has a spread or a computed key, which may set \`yes\`, \`noValidate\`, or \`noCache\`, so it was left as it is; they are removed in v3: where it sets them, ${HOW}.`;
 const UNSEEN_OPTIONS = `This call passes options the codemod cannot see; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the options set them, ${HOW}.`;
 const RE_EXPORTED = `This re-exports \`deploy\` or \`apply\` of ${CLI_MODULE}, and the codemod does not follow calls through a re-export; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the modules importing it pass them, ${HOW}.`;
-const LOADED = `This loads ${CLI_MODULE} through \`import()\`, which the codemod does not follow; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the \`deploy()\` or \`apply()\` calls through it pass them, ${HOW}.`;
 const PASSED_ON = `This uses \`deploy\` or \`apply\` other than by calling it, so the codemod cannot see the options of the calls it reaches; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where they pass them, ${HOW}.`;
 
 function conflictMessage(name: string, replacement: string): string {
@@ -83,6 +82,10 @@ function accessorMessage(name: string, replacement: string): string {
 
 function variableMessage(name: string): string {
   return `\`${name}\` holds these options and this file also uses it in another way, so its \`yes\`, \`noValidate\`, and \`noCache\` were left as they are; they are removed in v3: ${HOW}, and update the code that reads them from \`${name}\`.`;
+}
+
+function loadedMessage(load: SgNode): string {
+  return `This loads ${CLI_MODULE} through \`${load.children()[0]?.text()}()\`, which the codemod does not follow; \`yes\`, \`noValidate\`, and \`noCache\` are removed in v3: where the \`deploy()\` or \`apply()\` calls through it pass them, ${HOW}.`;
 }
 
 function namespacePassedOnMessage(name: string): string {
@@ -129,7 +132,8 @@ function cliBindings(root: SgNode): CliBindings {
         bindings.functions.add(local.text());
       }
     }
-    for (const namespace of statement.findAll({ rule: { kind: "namespace_import" } })) {
+    const namespaceKinds = [{ kind: "namespace_import" }, { kind: "import_require_clause" }];
+    for (const namespace of statement.findAll({ rule: { any: namespaceKinds } })) {
       const name = namespace.find({ rule: { kind: "identifier" } })?.text();
       if (!name) continue;
       if (declared.has(name)) bindings.shadowed.push({ name, statement, isNamespace: true });
@@ -383,8 +387,9 @@ function analyzeObject(
 }
 
 /**
- * Re-exports of the module, `import()` of it, and uses of an imported `deploy` / `apply` or of a
- * namespace import that do not reach a call the transform handles, one per statement.
+ * Re-exports of the module, `import()` or `require()` of it, and uses of an imported `deploy` /
+ * `apply` or of a namespace import that do not reach a call the transform handles, one per
+ * statement.
  */
 function reachFindings(root: SgNode, bindings: CliBindings): Finding[] {
   const findings = new Map<number, Finding>();
@@ -396,7 +401,7 @@ function reachFindings(root: SgNode, bindings: CliBindings): Finding[] {
   for (const statement of cliReExports(root, FUNCTIONS)) report(statement, RE_EXPORTED);
   const namesFunction = namesAny(root, FUNCTIONS);
   if (namesFunction) {
-    for (const call of cliDynamicImports(root)) report(call, LOADED);
+    for (const call of cliModuleLoads(root)) report(call, loadedMessage(call));
   }
   for (const reference of unfollowedReferences(root, bindings.functions, isCallee)) {
     report(reference, PASSED_ON);
@@ -527,10 +532,10 @@ export default function transform(source: string, filePath = ""): string | null 
  * with a spread or a computed key, an option set next to its replacement or as a method, options
  * a call passes that the transform cannot see, a variable the file also uses in another way, an
  * import of `deploy`, `apply`, or the module whose name the file binds again, a re-export of
- * `deploy`, `apply`, or the module, including a value the file exports that holds the module, an
- * `import()` of the module in a file that names `deploy` or `apply`, a use of `deploy` or `apply`
- * other than a call, and, in a file that names either, a use of a namespace import of the module
- * other than as `<name>.member`.
+ * `deploy`, `apply`, or the module, including a value the file exports that holds a namespace
+ * import of the module, an `import()` or `require()` of the module in a file that names `deploy`
+ * or `apply`, a use of `deploy` or `apply` other than a call, and, in a file that names either, a
+ * use of a namespace import of the module other than as `<name>.member`.
  * @param source - File contents
  * @param filePath - Path to the file being reviewed
  * @param relativePath - Repository-relative path reported to the user
