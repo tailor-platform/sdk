@@ -8,6 +8,7 @@ import { describe, test, expect, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { errorToJson } from "#/cli/errors/error-json";
 import { type CLIWarning, collectWarnings } from "#/cli/errors/warnings";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { withDeployProgress } from "../progress";
 import { RESTRICTION_EFFECT, warnTablesLeftRestricted } from "./migration-execution";
@@ -1409,6 +1410,40 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
       });
     });
 
+    test("lists the checkpoint another deploy moved to in the warning beside the original failure", async () => {
+      const client = createMockClient();
+      const planResult = createUpdatePlanResult();
+      checkpointReadsAfterCommit(client, () => ({ number: 2 }));
+      planResult.context.pendingMigrations = setPendingMigrations([
+        mkAddFieldMigration(1, "GoodsReceipt", "note"),
+        mkAddFieldMigration(2, "GoodsReceipt", "extra"),
+      ]);
+      vi.mocked(migrationModule.executeMigrations).mockImplementation(
+        (_ctx: unknown, migrations: PendingMigration[]) =>
+          migrations.some((m) => m.number === 2)
+            ? Promise.reject(new Error("migration 2 failed"))
+            : Promise.resolve(undefined),
+      );
+      using _logger = silenceLogger("warn", "log");
+
+      const { warnings } = await collectWarnings(() =>
+        applyTailorDB(client, planResult, "create-update").catch((thrown: Error) => thrown),
+      );
+
+      expect(warnings).toContainEqual(
+        expect.objectContaining({
+          type: "migrationRestorationSkipped",
+          context: {
+            code: "MIGRATION_CHECKPOINT_CONFLICT",
+            namespace: "test-ns",
+            expectedCheckpoint: 1,
+            remoteCheckpoint: 2,
+            tables: ["GoodsReceipt", "StockReservation"],
+          },
+        }),
+      );
+    });
+
     test("keeps a failed restoration as structured context of the original failure", async () => {
       const client = createMockClient();
       const planResult = withRestorableGoodsReceipt();
@@ -1937,6 +1972,7 @@ describe("applyTailorDB: rollback of migration schema after failures", () => {
           {
             type: "migrationRestorationFailed",
             message: "Could not restore every TailorDB table after the migration failed.",
+            context: {},
           },
           [{ namespace: "test-ns", tables: [] }],
           { namesUnknown: true, cause: new Error("settings write refused") },

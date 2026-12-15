@@ -18,6 +18,7 @@ describe("reportWarning", () => {
       type: "idpPermissionMissing",
       message: 'IdP service "idp" has no permission configured.',
       suggestion: "Add a permission.",
+      context: { namespace: "idp" },
     });
 
     expect(warn.mock.calls).toEqual([['IdP service "idp" has no permission configured.']]);
@@ -26,7 +27,11 @@ describe("reportWarning", () => {
 
   test("prints a warning with the same onceKey once per process", () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const warning = { type: "envValueLooksLikeCredential", message: "looks like one" } as const;
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "looks like one",
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
+    } as const;
 
     reportWarning(warning, { onceKey: "env:a" });
     reportWarning(warning, { onceKey: "env:a" });
@@ -43,7 +48,7 @@ describe("collectWarnings", () => {
     const collected = await collectWarnings(async () => {
       reportWarning({ type: "idpPermissionMissing", message: "a", context: { namespace: "idp" } });
       await Promise.resolve();
-      reportWarning({ type: "idpPermissionMissing", message: "b" });
+      reportWarning({ type: "idpPermissionMissing", message: "b", context: { namespace: "idp" } });
       return 42;
     });
 
@@ -51,7 +56,7 @@ describe("collectWarnings", () => {
       value: 42,
       warnings: [
         { type: "idpPermissionMissing", message: "a", context: { namespace: "idp" } },
-        { type: "idpPermissionMissing", message: "b" },
+        { type: "idpPermissionMissing", message: "b", context: { namespace: "idp" } },
       ],
     });
   });
@@ -61,7 +66,11 @@ describe("collectWarnings", () => {
 
     const outer = await collectWarnings(async () => {
       const inner = await collectWarnings(() => {
-        reportWarning({ type: "idpPermissionMissing", message: "inner" });
+        reportWarning({
+          type: "idpPermissionMissing",
+          message: "inner",
+          context: { namespace: "idp" },
+        });
       });
       return inner.warnings.map(({ message }) => message);
     });
@@ -76,11 +85,19 @@ describe("collectWarnings", () => {
 
     const [first, second] = await Promise.all([
       collectWarnings(async () => {
-        reportWarning({ type: "idpPermissionMissing", message: "first" });
+        reportWarning({
+          type: "idpPermissionMissing",
+          message: "first",
+          context: { namespace: "idp" },
+        });
         await gate;
       }),
       collectWarnings(async () => {
-        reportWarning({ type: "idpPermissionMissing", message: "second" });
+        reportWarning({
+          type: "idpPermissionMissing",
+          message: "second",
+          context: { namespace: "idp" },
+        });
         open();
       }),
     ]);
@@ -93,7 +110,11 @@ describe("collectWarnings", () => {
     using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const report = () =>
       reportWarning(
-        { type: "envValueLooksLikeCredential", message: "env.TOKEN" },
+        {
+          type: "envValueLooksLikeCredential",
+          message: "env.TOKEN",
+          context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
+        },
         { onceKey: "env:TOKEN" },
       );
 
@@ -110,39 +131,39 @@ describe("collectWarnings", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  test("leaves out the colors and the registered secrets of a warning, and writes its context as JSON", async () => {
+  test("leaves out the colors and the registered secrets of a warning", async () => {
     vi.spyOn(logger, "warn").mockImplementation(() => {});
     logger.registerSecret("sk-warning-secret");
     logger.registerSecret("98765432");
 
     const { warnings } = await collectWarnings(() => {
       reportWarning({
-        type: "workspaceSelectionNotSaved",
+        type: "migrationTablesLeftToDelete",
         message: "\u001b[1mbold\u001b[22m text",
         context: {
-          error: "token sk-warning-secret rejected",
-          configPaths: ["sk-warning-secret.config.ts"],
-          pin: 98765432,
-          at: new Date("2026-12-15T00:00:00.000Z"),
+          namespace: "sk-warning-secret-db",
+          migrationNumber: 98765432,
+          tables: ["sk-warning-secret_users"],
         },
       });
     });
 
     expect(warnings).toEqual([
       {
-        type: "workspaceSelectionNotSaved",
+        type: "migrationTablesLeftToDelete",
         message: "bold text",
         context: {
-          error: "token <redacted> rejected",
-          configPaths: ["<redacted>.config.ts"],
-          pin: "<redacted>",
-          at: "2026-12-15T00:00:00.000Z",
+          namespace: "<redacted>-db",
+          migrationNumber: "<redacted>",
+          tables: ["<redacted>_users"],
         },
       },
     ]);
   });
 
-  const warned = [{ type: "idpPermissionMissing", message: "before the failure" }];
+  const warned = [
+    { type: "idpPermissionMissing", message: "before the failure", context: { namespace: "idp" } },
+  ];
   test.each([
     {
       thrown: "a CLIError",
@@ -165,7 +186,11 @@ describe("collectWarnings", () => {
       vi.spyOn(logger, "warn").mockImplementation(() => {});
 
       const rejection = await collectWarnings(() => {
-        reportWarning({ type: "idpPermissionMissing", message: "before the failure" });
+        reportWarning({
+          type: "idpPermissionMissing",
+          message: "before the failure",
+          context: { namespace: "idp" },
+        });
         // oxlint-disable-next-line typescript/only-throw-error -- a row throws a value that is not an error
         throw failure;
       }).catch((error: unknown) => error);

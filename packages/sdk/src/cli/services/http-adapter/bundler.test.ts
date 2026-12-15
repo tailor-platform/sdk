@@ -303,8 +303,7 @@ export default createHttpAdapter({
   });
 
   test("warns once about each script larger than recommended but not about a smaller one", async () => {
-    const sourceFile = writeAdapterFiles({
-      "adapter.ts": `
+    const bigAdapter = `
 import { createHttpAdapter } from "@tailor-platform/sdk";
 
 const filler = ${JSON.stringify("x".repeat(100 * 1024))};
@@ -315,7 +314,10 @@ export default createHttpAdapter({
   input: { get: () => ({ query: filler }) },
   output: () => ({ statusCode: 200, body: filler }),
 });
-`,
+`;
+    const sourceFile = writeAdapterFiles({
+      "adapter.ts": bigAdapter,
+      "other-app.ts": bigAdapter,
       "small.ts": `
 import { createHttpAdapter } from "@tailor-platform/sdk";
 
@@ -327,6 +329,7 @@ export default createHttpAdapter({
 `,
     });
     const smallSourceFile = path.join(path.dirname(sourceFile), "small.ts");
+    const otherAppSourceFile = path.join(path.dirname(sourceFile), "other-app.ts");
 
     using _logger = silenceLogger("warn");
     const bundle = () =>
@@ -338,26 +341,37 @@ export default createHttpAdapter({
         ],
         process.cwd(),
       );
-    const { value: result, warnings } = await collectWarnings(async () => {
+    const { value, warnings } = await collectWarnings(async () => {
       await bundle();
-      return bundle();
+      const result = await bundle();
+      const otherApp = await bundleHttpAdapters(
+        [{ name: "big", sourceFile: otherAppSourceFile, methods: ["get"], hasOutput: false }],
+        process.cwd(),
+      );
+      return { result, otherApp };
     });
 
-    const largeScript = (name: string, kind: "input" | "output") => {
+    const largeScript = (
+      result: Awaited<ReturnType<typeof bundleHttpAdapters>>,
+      name: string,
+      kind: "input" | "output",
+      file: string,
+    ) => {
       const scripts = kind === "input" ? result.bundledInputs : result.bundledOutputs;
       const byteLength = Buffer.byteLength(scripts.get(name) ?? "", "utf8");
       return {
         type: "httpAdapterBundleLarge",
         message: `HTTP adapter "${name}" ${kind} script is ${byteLength} bytes, larger than the recommended 65536 byte limit`,
-        context: { name, kind, byteLength, recommendedBytes: 65536 },
+        context: { name, kind, file, byteLength, recommendedBytes: 65536 },
       };
     };
-    expect(warnings).toHaveLength(3);
+    expect(warnings).toHaveLength(4);
     expect(warnings).toEqual(
       expect.arrayContaining([
-        largeScript("big", "input"),
-        largeScript("big", "output"),
-        largeScript("big-copy", "input"),
+        largeScript(value.result, "big", "input", sourceFile),
+        largeScript(value.result, "big", "output", sourceFile),
+        largeScript(value.result, "big-copy", "input", sourceFile),
+        largeScript(value.otherApp, "big", "input", otherAppSourceFile),
       ]),
     );
   });

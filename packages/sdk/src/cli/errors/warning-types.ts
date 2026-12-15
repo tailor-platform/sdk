@@ -76,7 +76,7 @@ export const cliWarningTypes = {
   },
   httpAdapterBundleLarge: {
     description:
-      "an HTTP adapter script is larger than recommended. `context.name` and `context.kind` name the script, and `context.byteLength` and `context.recommendedBytes` give the sizes.",
+      "an HTTP adapter script is larger than recommended. `context.name` and `context.kind` name the script, `context.file` the adapter's file, and `context.byteLength` and `context.recommendedBytes` give the sizes.",
   },
   idpAllowedEmailDomainsEmpty: {
     description:
@@ -140,7 +140,7 @@ export const cliWarningTypes = {
   },
   migrationRestorationSkipped: {
     description:
-      "`tailor deploy` did not restore the table settings of a TailorDB namespace, because it could not confirm the namespace's checkpoint was still its own. `context.code` names the condition, `context.namespace` the namespace, `context.expectedCheckpoint` the checkpoint the deploy expected, and `context.tables` the tables left restricted, when they are known.",
+      "`tailor deploy` did not restore the table settings of a TailorDB namespace, because it could not confirm the namespace's checkpoint was still its own. `context.code` names the condition, `context.namespace` the namespace, `context.expectedCheckpoint` the checkpoint the deploy expected, `context.remoteCheckpoint` the checkpoint it found when another deploy changed it, and `context.tables` the tables left restricted, when they are known.",
     beta: true,
   },
   migrationRollbackFailed: {

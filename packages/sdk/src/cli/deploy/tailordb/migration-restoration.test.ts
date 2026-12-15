@@ -83,6 +83,7 @@ describe("releaseHeldMaintenanceMode", () => {
           code: "MIGRATION_CHECKPOINT_CONFLICT",
           namespace: "b-ns",
           expectedCheckpoint: 1,
+          remoteCheckpoint: 3,
         },
       },
     ]);
@@ -122,5 +123,23 @@ describe("releaseHeldMaintenanceMode", () => {
         },
       },
     ]);
+  });
+
+  test("throws the restoration failure itself when the deploy still owns every checkpoint", async () => {
+    const { flow, restoration, runLog, labelsOf } = heldMaintenanceMode({ "b-ns": "m0001" });
+    const client = mockOperatorClient({
+      getMetadata: (request) => ({ metadata: { labels: labelsOf(request.trn) } }),
+      updateTailorDBType: async () => {
+        throw new Error("settings write refused");
+      },
+    });
+
+    const { warnings } = await collectWarnings(() =>
+      expect(releaseHeldMaintenanceMode(flow, restoration, runLog, client)).rejects.toThrow(
+        "settings write refused",
+      ),
+    );
+
+    expect(warnings).toEqual([]);
   });
 });

@@ -296,15 +296,7 @@ type StaticWebsiteUrlWarning = CLIWarning<
   | "staticWebsiteLookupFailed"
   | "staticWebsiteNotFound"
   | "staticWebsiteUrlNotAssigned"
-> & {
-  context: {
-    staticWebsite: string;
-    /** The placeholder as the config declares it. */
-    value: string;
-    envKey?: string;
-    error?: string;
-  };
-};
+>;
 
 /**
  * Report a warning about a placeholder once for each value, since a deploy resolves the same

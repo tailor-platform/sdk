@@ -234,6 +234,7 @@ async function bundleAdapterScript(
             context: {
               name: adapter.name,
               kind,
+              file: adapter.sourceFile,
               byteLength,
               recommendedBytes: ADAPTER_BUNDLE_WARN_BYTES,
             },

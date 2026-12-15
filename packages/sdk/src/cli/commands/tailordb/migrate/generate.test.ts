@@ -2360,7 +2360,7 @@ describe("tailordb migration generate JSON output", () => {
     const warning = {
       type: "envValueLooksLikeCredential",
       message: "env.TOKEN looks like a randomly generated credential.",
-      context: { path: "env.TOKEN" },
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
     } as const;
     const loadWarning = async () => {
       reportWarning(warning);

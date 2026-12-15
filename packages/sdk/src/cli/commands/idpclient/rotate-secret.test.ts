@@ -430,7 +430,7 @@ describe("rotateIdPClientSecret", () => {
     const warning = {
       type: "envValueLooksLikeCredential",
       message: "env.TOKEN looks like a randomly generated credential.",
-      context: { path: "env.TOKEN" },
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
     } as const;
     const rotateWarning = async () => {
       reportWarning(warning);

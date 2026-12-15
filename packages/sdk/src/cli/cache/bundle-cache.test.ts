@@ -518,7 +518,13 @@ describe("withCache", () => {
     const warning = {
       type: "httpAdapterBundleLarge",
       message: "large",
-      context: { name: "big", kind: "input" },
+      context: {
+        name: "big",
+        kind: "input",
+        file: sourceFile,
+        byteLength: 70000,
+        recommendedBytes: 65536,
+      },
     } as const;
     const build = async () => {
       reportWarning(warning, { onceKey: "httpAdapterBundleLarge:big" });

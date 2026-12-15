@@ -191,7 +191,7 @@ describe("workspace create", () => {
     const warning = {
       type: "envValueLooksLikeCredential",
       message: "env.TOKEN looks like a randomly generated credential.",
-      context: { path: "env.TOKEN" },
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
     } as const;
     const createWarning = async () => {
       reportWarning(warning);

@@ -1,6 +1,6 @@
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError, toError } from "#/cli/errors/errors";
-import { reportWarning } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning } from "#/cli/errors/warnings";
 import { formatNamespaceMigrationHint } from "#/cli/tailordb/migrate/hints";
 import { getTablesDeletedAfterCheckpoint } from "#/cli/tailordb/migrate/pre-migration-schema";
 import {
@@ -65,20 +65,21 @@ export async function verifyRestorationCheckpoints(
   let failure = runFailure;
   const restorationFailures: Record<string, Error> = {};
   for (const [namespaceName, expectedCheckpoint] of restoration.checkpoints) {
-    const error = await checkRestorationCheckpoint(
+    const skipped = await checkRestorationCheckpoint(
       flow,
       restoration,
       runLog,
       namespaceName,
       expectedCheckpoint,
     );
-    if (!error) continue;
+    if (!skipped) continue;
+    const { error } = skipped;
     if (failure) {
       reportWarning({
         type: "migrationRestorationSkipped",
         message: error.message,
         suggestion: error.suggestion,
-        context: { code: error.code, ...error.context },
+        context: { code: error.code, ...skipped.context },
       });
       logger.log("The original migration error is reported below.");
       restorationFailures[`restorationSkipped:${namespaceName}`] = error;
@@ -95,7 +96,7 @@ async function checkRestorationCheckpoint(
   runLog: MigrationRunLog,
   namespaceName: string,
   expectedCheckpoint: ExpectedMigrationCheckpoint,
-): Promise<CLIError | undefined> {
+): Promise<SkippedRestoration | undefined> {
   const { restricted } = flow.phaseSettings;
   const statusHint = formatNamespaceMigrationHint({
     ...deployCommandContext(flow.migrationContext),
@@ -110,7 +111,12 @@ async function checkRestorationCheckpoint(
     );
   } catch (checkpointReadError) {
     const tables = skipRestoration(flow, restoration, runLog, namespaceName);
-    return CLIError({
+    const context = {
+      namespace: namespaceName,
+      expectedCheckpoint: expectedCheckpoint.number,
+      tables,
+    };
+    const error = CLIError({
       code: "MIGRATION_CHECKPOINT_UNVERIFIED",
       message:
         `Could not verify ownership of migration checkpoint ${namespaceName}/${describeMigrationCheckpoint(expectedCheckpoint.number)} before restoring table settings. ` +
@@ -121,17 +127,20 @@ async function checkRestorationCheckpoint(
           ? `The tables of namespace '${namespaceName}' keep the restrictions this deploy set (${RESTRICTION_EFFECT}). `
           : `The table settings of namespace '${namespaceName}' are left unchanged. `) +
         `${describeSkippedTables(tables)}Run ${statusHint} to check the checkpoint, restore connectivity if it fails, then deploy again.`,
-      context: {
-        namespace: namespaceName,
-        expectedCheckpoint: expectedCheckpoint.number,
-        tables,
-      },
+      context,
     });
+    return { error, context };
   }
   if (isCheckpointStillOwned(remoteState, expectedCheckpoint)) return undefined;
 
   const tables = skipRestoration(flow, restoration, runLog, namespaceName);
-  return CLIError({
+  const context = {
+    namespace: namespaceName,
+    expectedCheckpoint: expectedCheckpoint.number,
+    remoteCheckpoint: remoteState.number,
+    tables,
+  };
+  const error = CLIError({
     code: "MIGRATION_CHECKPOINT_CONFLICT",
     message:
       `Migration checkpoint ${namespaceName}/${describeMigrationCheckpoint(expectedCheckpoint.number)} advanced concurrently to ${describeMigrationCheckpoint(remoteState.number)}. ` +
@@ -141,13 +150,15 @@ async function checkRestorationCheckpoint(
         ? `Another deploy changed the checkpoint, so the tables of namespace '${namespaceName}' keep the restrictions this deploy set (${RESTRICTION_EFFECT}). `
         : `Another deploy changed the checkpoint, so the table settings of namespace '${namespaceName}' are left unchanged. `) +
       `${describeSkippedTables(tables)}Wait for the other deploy to finish, run ${statusHint} to see the checkpoint and any migration in progress, then check the tables before deploying again.`,
-    context: {
-      namespace: namespaceName,
-      expectedCheckpoint: expectedCheckpoint.number,
-      remoteCheckpoint: remoteState.number,
-      tables,
-    },
+    context,
   });
+  return { error, context };
+}
+
+/** A namespace whose table settings a deploy left as they were, and the warning facts about it. */
+interface SkippedRestoration {
+  error: CLIError;
+  context: Omit<CLIWarning<"migrationRestorationSkipped">["context"], "code">;
 }
 
 function skipRestoration(
@@ -320,6 +331,7 @@ export async function restoreAfterMigrations(
         {
           type: "migrationRestorationFailed",
           message: "Could not restore every TailorDB table after the migration failed.",
+          context: {},
         },
         unrestored,
         {
@@ -356,8 +368,8 @@ export async function releaseHeldMaintenanceMode(
     "Leaving its table settings unchanged.",
   );
   for (const namespaceName of unowned.keys()) restoration.snapshots.delete(namespaceName);
-  const [ownershipError] = unowned.values();
-  for (const [namespaceName, error] of [...unowned].slice(1)) {
+  const [ownership] = unowned.values();
+  for (const [namespaceName, { error, remoteCheckpoint }] of [...unowned].slice(1)) {
     reportWarning({
       type: "migrationRestorationSkipped",
       message: error.message,
@@ -365,21 +377,28 @@ export async function releaseHeldMaintenanceMode(
         code: error.code,
         namespace: namespaceName,
         expectedCheckpoint: restoration.checkpoints.get(namespaceName)?.number,
+        remoteCheckpoint,
       },
     });
   }
   try {
     await restoreTables(flow, restoration, runLog, releaseClient);
   } catch (restorationError) {
-    if (!ownershipError) throw restorationError;
+    if (!ownership) throw restorationError;
     reportWarning({
       type: "migrationRestorationFailed",
       message: `Could not restore every TailorDB table: ${toError(restorationError).message}`,
       context: { error: errorToJson(restorationError).error },
     });
   }
-  if (ownershipError) throw ownershipError;
+  if (ownership) throw ownership.error;
   return finishMaintenance(flow);
+}
+
+/** A namespace whose checkpoint this deploy no longer owns, and the checkpoint it found there. */
+interface UnownedCheckpoint {
+  error: CLIError;
+  remoteCheckpoint?: number | null | undefined;
 }
 
 /**
@@ -390,15 +409,15 @@ export async function releaseHeldMaintenanceMode(
  * @param workspaceId - Target workspace ID
  * @param expectedCheckpoints - Checkpoint this deploy expects in each namespace
  * @param outcome - What the deploy does about such a namespace, stated after what failed in its error
- * @returns The error to report for each namespace whose checkpoint changed or could not be read
+ * @returns The error to report, and the checkpoint found, for each namespace whose checkpoint changed or could not be read
  */
 async function findUnownedMigrationCheckpoints(
   client: OperatorClient,
   workspaceId: string,
   expectedCheckpoints: ReadonlyMap<string, ExpectedMigrationCheckpoint>,
   outcome: string,
-): Promise<Map<string, CLIError>> {
-  const unowned = new Map<string, CLIError>();
+): Promise<Map<string, UnownedCheckpoint>> {
+  const unowned = new Map<string, UnownedCheckpoint>();
   for (const [namespaceName, expectedCheckpoint] of expectedCheckpoints) {
     try {
       const remoteState = await fetchRemoteMigrationState(
@@ -407,23 +426,22 @@ async function findUnownedMigrationCheckpoints(
       );
       if (isCheckpointStillOwned(remoteState, expectedCheckpoint)) continue;
 
-      unowned.set(
-        namespaceName,
-        CLIError({
+      unowned.set(namespaceName, {
+        error: CLIError({
           code: "MIGRATION_CHECKPOINT_CONFLICT",
           message: `Migration checkpoint ${namespaceName}/${describeMigrationCheckpoint(expectedCheckpoint.number)} advanced concurrently to ${describeMigrationCheckpoint(remoteState.number)}. ${outcome}`,
         }),
-      );
+        remoteCheckpoint: remoteState.number,
+      });
     } catch (checkpointReadError) {
-      unowned.set(
-        namespaceName,
-        CLIError({
+      unowned.set(namespaceName, {
+        error: CLIError({
           code: "MIGRATION_CHECKPOINT_UNVERIFIED",
           message:
             `Could not verify ownership of migration checkpoint ${namespaceName}/${describeMigrationCheckpoint(expectedCheckpoint.number)} before restoring table settings. ` +
             `${outcome} Reason: ${checkpointReadError instanceof Error ? checkpointReadError.message : String(checkpointReadError)}`,
         }),
-      );
+      });
     }
   }
   return unowned;

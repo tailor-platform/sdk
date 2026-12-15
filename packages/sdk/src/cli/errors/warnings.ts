@@ -16,23 +16,153 @@ type FieldWarningType =
 
 type MessageWarningType = Exclude<CLIWarningType, FieldWarningType>;
 
-/** The context the warnings of these types always have. */
-interface RequiredWarningContexts {
-  migrationNotice: { namespace: string; migrationNumber: number };
-  typeDefinitionsFailed: {
-    /** The config whose type definitions were not written. */
-    configPath: string;
-    /** The failure, as `--json` prints an error. */
-    error: ErrorEnvelope["error"];
+/** A failure behind a warning, in the form `--json` prints an error. */
+type WarningError = ErrorEnvelope["error"];
+
+/** The migration a warning is about. */
+type MigrationContext = { namespace: string; migrationNumber: number };
+
+/** The tables a migration left restricted, by namespace. */
+type RestrictedTablesContext = { restrictedTables: { namespace: string; tables: string[] }[] };
+
+/** The `name:url[/path]` placeholder a warning is about. */
+type StaticWebsiteUrlContext = {
+  staticWebsite: string;
+  /** The placeholder as the config declares it. */
+  value: string;
+};
+
+/** A table that has an entry for every type, each a context JSON can hold. */
+type CheckedWarningContexts<
+  T extends Record<MessageWarningType, Readonly<Record<string, Jsonifiable | undefined>>>,
+> = T;
+
+/** The facts the warnings of each type carry in `context`. */
+type WarningContexts = CheckedWarningContexts<{
+  appIdMissing: { configPath: string; lockKey?: string | undefined };
+  applicationNotShown: { application: string };
+  authConnectionUnauthorized: { name: string };
+  authServiceNotDeployed: { namespace: string };
+  configIdAlsoInLock: { lockKey: string; configPath: string };
+  configIdNotInLock: { lockKey: string; configPath: string };
+  configIdNotRemoved: { lockKey: string; configPath: string };
+  deleteSkippedStillReferenced: { resourceType: string; name: string };
+  envStaticWebsiteUrlPending: StaticWebsiteUrlContext & { envKey: string };
+  envStaticWebsiteUrlUnresolved: StaticWebsiteUrlContext & { envKey: string };
+  envValueLooksLikeCredential: { path: string; configPath: string };
+  executorTriggerNamespaceAmbiguous: {
+    executor: string;
+    resourceType: string;
+    resource: string;
+    namespaces: string[];
+    namespace: string;
   };
-}
+  filePatternGlobFailed: { pattern: string; baseDir: string; error: string };
+  filePatternsCwdFallback: { baseDir: string; patterns: string[] };
+  httpAdapterBundleLarge: {
+    name: string;
+    kind: "input" | "output";
+    file: string;
+    byteLength: number;
+    recommendedBytes: number;
+  };
+  idpAllowedEmailDomainsEmpty: { namespace: string };
+  idpClientNotDeletable: { namespace: string; client: string };
+  idpPermissionMissing: { namespace: string };
+  idpPermitOmitted: { namespace: string; rules: string[] };
+  idpPermitsAnyLoggedInUser: { namespace: string; rules: string[] };
+  migrationCheckpointOutsideHistory: { namespace: string; remoteCheckpoint: number | null };
+  migrationCheckpointUnconfirmed: MigrationContext & {
+    remoteCheckpoint?: number | null | undefined;
+    error?: WarningError | undefined;
+  };
+  migrationCleanupFailed: MigrationContext;
+  migrationInProgressRecordNotCleared: MigrationContext & { error: WarningError };
+  migrationNotice: MigrationContext;
+  migrationPartiallyApplied: MigrationContext &
+    RestrictedTablesContext & { error?: WarningError | undefined };
+  migrationRecordNotRemoved: {
+    namespace: string;
+    record: "maintenanceMode" | "pendingDeletion";
+    error: WarningError;
+  };
+  migrationRestorationFailed: Partial<RestrictedTablesContext> & {
+    application?: string | undefined;
+    configPath?: string | undefined;
+    error?: WarningError | undefined;
+  };
+  migrationRestorationSkipped: {
+    code: string;
+    namespace: string;
+    expectedCheckpoint?: number | null | undefined;
+    remoteCheckpoint?: number | null | undefined;
+    tables?: string[] | undefined;
+  };
+  migrationRollbackFailed: MigrationContext & {
+    table?: string | undefined;
+    permission?: string | undefined;
+    error?: WarningError | undefined;
+  };
+  migrationRollbackIncomplete: MigrationContext &
+    Partial<RestrictedTablesContext> & {
+      tables?: string[] | undefined;
+      permissions?: string[] | undefined;
+      error?: WarningError | undefined;
+    };
+  migrationRolledBack: MigrationContext;
+  migrationStepsIgnored: MigrationContext;
+  migrationTablesLeftToDelete: MigrationContext & { tables: string[] };
+  nestedStartCall: { file: string; call: string; parentCall: string };
+  oauth2ClientsNotListed: { namespace: string };
+  preMigrationSchemaNotRestored: MigrationContext & { error: WarningError };
+  replicationDestinationNotWritable: {
+    name: string;
+    dataset: string;
+    serviceAccountEmail?: string | undefined;
+    reason?: string | undefined;
+  };
+  requestNotValidated: {
+    application?: string | undefined;
+    resourceType: string;
+    name: string;
+    action: string;
+    error: string;
+  };
+  reservedVaultNamePrefix: { vault: string; prefix: string };
+  resolverPermissionMissing: { namespace: string; resolvers: string[] };
+  serviceFilesNotFound: {
+    service: "executor" | "resolver";
+    namespace?: string | undefined;
+    patterns: string[];
+  };
+  staticWebsiteLookupFailed: StaticWebsiteUrlContext & { error: string };
+  staticWebsiteNotFound: StaticWebsiteUrlContext;
+  staticWebsiteUrlNotAssigned: StaticWebsiteUrlContext;
+  tailordbPermitOmitted: { namespace: string; table: string; rules: string[] };
+  temporaryResourcesRemain: {
+    subject: string;
+    resources?: { kind: string; name: string }[] | undefined;
+    namespace?: string | undefined;
+    migrationNumber?: number | undefined;
+    error?: WarningError | undefined;
+  };
+  tsconfigCwdFallback: { baseDir: string };
+  typeDefinitionsFailed: { configPath: string; error: WarningError };
+  workflowFileNotParsed: { file: string; errors: string[] };
+  workspaceFolderNameUnresolved: { organizationId: string; folderId: string; error: string };
+  workspaceSelectionNotSaved: {
+    workspaceId: string;
+    configPaths?: string[] | undefined;
+    error: string;
+  };
+}>;
 
 /**
  * Something a call went on despite, which the caller may want to act on.
  *
- * `type` names what happened; the warning type reference in the CLI docs lists every type. The
- * types whose warnings carry their facts as fields of their own, in place of a `message`, are not
- * this shape.
+ * `type` names what happened; the warning type reference in the CLI docs lists every type and the
+ * keys of its `context`. The types whose warnings carry their facts as fields of their own, in
+ * place of a `message`, are not this shape.
  */
 export type CLIWarning<T extends MessageWarningType = MessageWarningType> = T extends unknown
   ? {
@@ -41,15 +171,9 @@ export type CLIWarning<T extends MessageWarningType = MessageWarningType> = T ex
       message: string;
       /** What to do about it, when there is something to do. */
       suggestion?: string | undefined;
-    } & (T extends keyof RequiredWarningContexts
-      ? {
-          /** The facts behind it, such as the names of the resources it is about. */
-          context: RequiredWarningContexts[T];
-        }
-      : {
-          /** The facts behind it, such as the names of the resources it is about. */
-          context?: Readonly<Record<string, Jsonifiable | undefined>> | undefined;
-        })
+      /** The facts behind it, such as the names of the resources it is about. */
+      context: WarningContexts[T];
+    }
   : never;
 
 /** How {@link reportWarning} reports a warning. */

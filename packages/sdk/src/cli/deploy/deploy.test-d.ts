@@ -25,6 +25,9 @@ describe("deploy() warnings", () => {
       if (warning.type === "typeDefinitionsFailed") {
         expectTypeOf(warning.context.configPath).toBeString();
       }
+      if (warning.type === "appIdMissing") {
+        expectTypeOf(warning.context.lockKey).toEqualTypeOf<string | undefined>();
+      }
     };
     assertType<(warning: DeployWarning) => void>(fields);
   });
@@ -45,6 +48,15 @@ describe("deploy() warnings", () => {
   test("require the context a deploy result types for a migration notice", () => {
     // @ts-expect-error a migration notice names its migration in `context`
     assertType<CLIWarning>({ type: "migrationNotice", message: "" });
+  });
+
+  test("reject a context key that a warning's type does not have", () => {
+    assertType<CLIWarning>({
+      type: "appIdMissing",
+      message: "",
+      // @ts-expect-error an app id warning names its lock entry `lockKey`
+      context: { configPath: "tailor.config.ts", lockkey: "app" },
+    });
   });
 });
 
