@@ -2330,6 +2330,35 @@ describe("runCodemods", () => {
     });
   });
 
+  describe("attributeList review detection", () => {
+    test("flags every way of writing attributeList, quoted or not", async () => {
+      const codemod = allCodemods.find((entry) => entry.id === "v3/attribute-list-to-attributes");
+      if (!codemod) {
+        throw new Error("v3/attribute-list-to-attributes is not registered");
+      }
+      const dir = tempDirForTest("runner-attribute-list-");
+      const files = {
+        "dot.ts": "const a = caller.attributeList.at(-1);\n",
+        "plain-key.ts": 'const m = { attributeList: ["x"] };\n',
+        "bracket.ts": 'const b = caller["attributeList"];\n',
+        "quoted-key.ts": 'const m = { "attributeList": ["x"] };\n',
+        "unrelated.ts": "const n = 1;\n",
+      };
+      for (const [name, content] of Object.entries(files)) {
+        await fs.promises.writeFile(path.join(dir, name), content);
+      }
+
+      const result = await runCodemods([{ codemod }], dir, true);
+
+      expect(result.llmReviews.flatMap((review) => review.files).toSorted()).toEqual([
+        "bracket.ts",
+        "dot.ts",
+        "plain-key.ts",
+        "quoted-key.ts",
+      ]);
+    });
+  });
+
   describe("project transforms", () => {
     let scriptsDir: string;
     let renamePath: string;

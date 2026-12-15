@@ -2573,6 +2573,7 @@ export const allCodemods: CodemodPackage[] = [
     until: "3.0.0",
     filePatterns: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     suspiciousPatterns: ["attributeList"],
+    sourceStringSuspiciousPatterns: ["attributeList"],
     examples: [
       {
         caption: "A signed-in user's tenant ID, read by position:",
