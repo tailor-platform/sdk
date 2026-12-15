@@ -18,9 +18,7 @@ function notFound(): Response {
   return new Response("Not Found\n", { status: 404 });
 }
 
-async function readInside(root: string, relative: string): Promise<Response | undefined> {
-  const file = resolveStaticPath(root, relative)?.file;
-  if (!file) return undefined;
+async function readFileIfPresent(file: string): Promise<Response | undefined> {
   try {
     const body = await readFile(file);
     const type = CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream";
@@ -38,11 +36,13 @@ async function readInside(root: string, relative: string): Promise<Response | un
  * @returns The file, the fallback page, or a 404
  */
 export async function serveStatic(root: string, pathname: string): Promise<Response> {
-  const decoded = resolveStaticPath(root, pathname)?.decoded;
-  if (decoded === undefined) return notFound();
-  const target = decoded.endsWith("/") ? `${decoded}index.html` : decoded;
-  const direct = await readInside(root, target);
+  const resolved = resolveStaticPath(root, pathname);
+  if (!resolved) return notFound();
+  const file = resolved.decoded.endsWith("/")
+    ? path.join(resolved.file, "index.html")
+    : resolved.file;
+  const direct = await readFileIfPresent(file);
   if (direct) return direct;
-  if (path.extname(decoded) !== "") return notFound();
-  return (await readInside(root, "/index.html")) ?? notFound();
+  if (path.extname(resolved.decoded) !== "") return notFound();
+  return (await readFileIfPresent(path.join(path.resolve(root), "index.html"))) ?? notFound();
 }

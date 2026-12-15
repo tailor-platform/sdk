@@ -66,9 +66,9 @@ function getCacheControl(filePath: string): string {
 }
 
 function resolveRequestPath(distDir: string, requestUrl: string): string | undefined {
-  const pathname = new URL(requestUrl).pathname;
-  return resolveStaticPath(distDir, pathname.endsWith("/") ? `${pathname}index.html` : pathname)
-    ?.file;
+  const resolved = resolveStaticPath(distDir, new URL(requestUrl).pathname);
+  if (!resolved) return undefined;
+  return resolved.decoded.endsWith("/") ? path.join(resolved.file, "index.html") : resolved.file;
 }
 
 async function readStaticFile(filePath: string): Promise<StaticFile | undefined> {
