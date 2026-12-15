@@ -351,7 +351,7 @@ describe("startWorkflow", () => {
   );
 
   test.each(waitHandles)(
-    "the wait of $handle prints its progress when showProgress asks",
+    "the wait of $handle prints its progress when showProgress asks, with no warning without onProgress",
     async ({ start }) => {
       using stderr = captureStderr();
       using _json = jsonMode(false);
@@ -361,6 +361,7 @@ describe("startWorkflow", () => {
       await wait({ until: "success", showProgress: true });
 
       expect(stderr.output).toContain("Completed: SUCCESS");
+      expect(stderr.output).not.toContain("A progress listener failed");
     },
   );
 

@@ -153,6 +153,23 @@ describe("watchExecutorJob", () => {
     });
   });
 
+  test("prints the watch when showProgress asks, with no warning without onProgress", async () => {
+    using stderr = captureStderr();
+    using _json = jsonMode(false);
+
+    await watchExecutorJobWith(deps, {
+      executor: { name: "my-executor" },
+      jobId: "job-1",
+      interval: 1,
+      timeout: 100,
+      // oxlint-disable-next-line typescript/no-deprecated -- pins what the deprecated option still prints
+      showProgress: true,
+    });
+
+    expect(stripVTControlCharacters(stderr.output)).toContain("Executor job completed: SUCCESS");
+    expect(stderr.output).not.toContain("A progress listener failed");
+  });
+
   test("reports the job it read, whatever a listener does to the job of its jobCompleted event", async () => {
     const result = await watchExecutorJobWith(deps, {
       executor: { name: "my-executor" },
