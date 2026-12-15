@@ -451,7 +451,7 @@ async function watchExecutorJobReporting<E extends ExecutorLike>(
   }
 
   const jobInfo = toExecutorJobInfo(job);
-  onProgress({ type: "jobCompleted", job: jobInfo });
+  onProgress({ type: "jobCompleted", job: { ...jobInfo } });
 
   // Get attempts to find operationReference
   const attemptRecords = await fetchAll(async (pageToken, maxPageSize) => {

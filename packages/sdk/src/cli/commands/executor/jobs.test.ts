@@ -153,6 +153,20 @@ describe("watchExecutorJob", () => {
     });
   });
 
+  test("reports the job it read, whatever a listener does to the job of its jobCompleted event", async () => {
+    const result = await watchExecutorJobWith(deps, {
+      executor: { name: "my-executor" },
+      jobId: "job-1",
+      interval: 1,
+      timeout: 100,
+      onProgress: (event) => {
+        if (event.type === "jobCompleted") event.job.status = "EDITED";
+      },
+    });
+
+    expect(result.job.status).toBe("SUCCESS");
+  });
+
   test.each([
     {
       when: "while it polls",
