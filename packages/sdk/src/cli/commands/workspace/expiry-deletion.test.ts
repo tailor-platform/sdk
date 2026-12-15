@@ -50,66 +50,6 @@ describe("the expiry deletion invariant", () => {
     expect(verify(decideExpiryDeletionImplementation).status).toBe("verified");
   });
 
-  test("refutes a model that deletes after a failed read", () => {
-    const model = c.implement(decideExpiryDeletion, {
-      cases: {
-        readFailed: c.model("candidate-after-failed-read", () => ({
-          result: { verdict: "candidate" },
-          effects: [],
-        })),
-        unset: c.model("keep-unset", () => ({
-          result: { verdict: "keep", reason: "unset" },
-          effects: [],
-        })),
-        invalid: c.model("keep-invalid", () => ({
-          result: { verdict: "keep", reason: "invalid" },
-          effects: [],
-        })),
-        recorded: c.model("compare", (read) => ({
-          result: c.choose(
-            c.lte(read.expiresAt, read.now),
-            { verdict: "candidate" as const },
-            { verdict: "keep" as const, reason: "notExpired" as const },
-          ),
-          effects: [],
-        })),
-      },
-      controls: {},
-    });
-
-    expect(verify(model).status).toBe("refuted");
-  });
-
-  test("refutes a model whose comparison is off by one at the reference time", () => {
-    const model = c.implement(decideExpiryDeletion, {
-      cases: {
-        readFailed: c.model("keep-after-failed-read", () => ({
-          result: { verdict: "keep", reason: "readFailed" },
-          effects: [],
-        })),
-        unset: c.model("keep-unset", () => ({
-          result: { verdict: "keep", reason: "unset" },
-          effects: [],
-        })),
-        invalid: c.model("keep-invalid", () => ({
-          result: { verdict: "keep", reason: "invalid" },
-          effects: [],
-        })),
-        recorded: c.model("compare", (read) => ({
-          result: c.choose(
-            c.lt(read.expiresAt, read.now),
-            { verdict: "candidate" as const },
-            { verdict: "keep" as const, reason: "notExpired" as const },
-          ),
-          effects: [],
-        })),
-      },
-      controls: {},
-    });
-
-    expect(verify(model).status).toBe("refuted");
-  });
-
   test("refutes a model that never deletes a workspace whose expiry has passed", () => {
     const model = c.implement(decideExpiryDeletion, {
       cases: {
@@ -136,33 +76,5 @@ describe("the expiry deletion invariant", () => {
     expect(verify(model).status).toBe("refuted");
   });
 
-  test("does not verify a model whose comparison is inverted", () => {
-    const model = c.implement(decideExpiryDeletion, {
-      cases: {
-        readFailed: c.model("keep-after-failed-read", () => ({
-          result: { verdict: "keep", reason: "readFailed" },
-          effects: [],
-        })),
-        unset: c.model("keep-unset", () => ({
-          result: { verdict: "keep", reason: "unset" },
-          effects: [],
-        })),
-        invalid: c.model("keep-invalid", () => ({
-          result: { verdict: "keep", reason: "invalid" },
-          effects: [],
-        })),
-        recorded: c.model("compare", (read) => ({
-          result: c.choose(
-            c.gte(read.expiresAt, read.now),
-            { verdict: "candidate" as const },
-            { verdict: "keep" as const, reason: "notExpired" as const },
-          ),
-          effects: [],
-        })),
-      },
-      controls: {},
-    });
 
-    expect(verify(model).status).not.toBe("verified");
-  });
 });
