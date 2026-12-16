@@ -31,6 +31,26 @@ describe("serveStatic", () => {
     expect(await res.text()).toBe("<html>shell</html>");
   });
 
+  test("serves a file whose name contains a literal percent sign from its encoded path", async () => {
+    fs.writeFileSync(path.join(root, "100%.png"), "percent");
+    const res = await serveStatic(root, "/100%25.png");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("percent");
+  });
+
+  test("decodes the path once, so %2541 names the file %41 and not A", async () => {
+    fs.writeFileSync(path.join(root, "%41"), "literal");
+    fs.writeFileSync(path.join(root, "A"), "decoded-twice");
+    expect(await (await serveStatic(root, "/%2541")).text()).toBe("literal");
+  });
+
+  test.each(["/%2e%2e/page", "/../page", "/%00"])(
+    "answers 404, not the fallback page, for a route that leaves the directory or holds a NUL (%s)",
+    async (pathname) => {
+      expect((await serveStatic(root, pathname)).status).toBe(404);
+    },
+  );
+
   test("answers 404 for a missing file that has an extension", async () => {
     expect((await serveStatic(root, "/assets/missing.js")).status).toBe(404);
   });
