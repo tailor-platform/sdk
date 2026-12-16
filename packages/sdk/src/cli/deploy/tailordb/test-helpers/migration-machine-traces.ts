@@ -1,5 +1,6 @@
 // oxlint-disable typescript/no-non-null-assertion -- Every table read comes from `MODEL_TABLES`, and a string iterated by code point has one at 0.
-import { invariant, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
+import { isDeepStrictEqual } from "node:util";
+import { reach, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
 import { assertDefined } from "#/utils/assert";
 import {
   at,
@@ -31,7 +32,7 @@ const MODEL_CONFIG: DeployMachineConfig = {
 const STEPS_PER_RUN = 12;
 const MAX_RUNS_PER_TRACE = 4;
 
-/** A state of the machine as a value; the history and optional-script fields are named by number. */
+/** A state of the machine as a value. */
 interface MachineState {
   readonly n: number;
   readonly cp: number;
@@ -42,7 +43,7 @@ interface MachineState {
   readonly fresh: boolean;
   readonly tables: Record<string, Record<string, boolean>>;
   readonly records: Record<string, Record<string, boolean>>;
-  readonly [field: string]: unknown;
+  readonly history: Record<string, { here: boolean; shape: string }>[];
 }
 
 export function shapeOf(bits: Record<string, boolean>): ModelShape {
@@ -112,7 +113,7 @@ function modelTraceOf(
   const history = Array.from({ length: start.n + 1 }, (_, i) => {
     const schema = new Map<string, ModelShape>();
     for (const table of MODEL_TABLES) {
-      const slot = (start[`h${i}`] as Record<string, { here: boolean; shape: string }>)[table]!;
+      const slot = start.history[i]![table]!;
       if (slot.here) schema.set(table, shapeOf(bitsOfName(slot.shape)));
     }
     return schema;
@@ -157,9 +158,9 @@ function seedOf(modelSeed: string, run: number): number {
 
 /**
  * Draw deploys from the machine: each run starts from one random scenario and takes steps until
- * `Done`. `simulateMachine` only reports a violated invariant, so the invariant that `Done` is never
- * reached makes each run end with its trace. A run that starts with a script missing is refused and
- * never reaches `Done`, so it does not count: runs continue until `count` deploys have run.
+ * `Done`, which the goal of the specification names so that the run reports its trace. A run that
+ * starts with a script missing is refused and never reaches `Done`, so it does not count: runs
+ * continue until `count` deploys have run.
  * @param count - Number of deploys that run to `Done`
  * @param modelSeed - The seed that decides which scenarios the runs draw
  * @returns One trace per distinct scenario the runs drew
@@ -167,7 +168,7 @@ function seedOf(modelSeed: string, run: number): number {
 export function simulateMachineTraces(count: number, modelSeed: string): ModelTrace[] {
   const machine = buildDeployMachine(MODEL_CONFIG);
   const reachesDone = specifyMachine(machine, {
-    invariants: [invariant<unknown>("neverDone", (state) => at(state, "step").$ne("Done"))],
+    reaches: [reach<unknown>("done", (state) => at(state, "step").$eq("Done"))],
   });
   const traces = new Map<string, ModelTrace>();
   let drawn = 0;
@@ -178,12 +179,12 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
       seed: seedOf(modelSeed, run),
       shrink: false,
     });
-    const trace = report.counterexample;
-    if (report.status !== "broken" || !trace) continue;
+    const trace = report.reached?.[0]?.trace;
+    if (!trace) continue;
     drawn++;
     const modelTrace = modelTraceOf(
-      trace.start as MachineState,
-      trace.steps.map((step) => step.after as MachineState),
+      trace.start as unknown as MachineState,
+      trace.steps.map((step) => step.after as unknown as MachineState),
       `run-${run}`,
     );
     const scenario = describeScenario(modelTrace);
@@ -204,27 +205,24 @@ const FAILURE_CONFIG: DeployMachineConfig = { ...MODEL_CONFIG, failure: true };
  */
 export function simulateFailureTraces(count: number, modelSeed: string): ModelTrace[] {
   const machine = buildDeployMachine(FAILURE_CONFIG);
-  const neverRolledBack = specifyMachine(machine, {
-    invariants: [
-      invariant<unknown>("neverRolledBack", (state) => at(state, "step").$ne("RolledBack")),
-    ],
+  const reachesRolledBack = specifyMachine(machine, {
+    reaches: [reach<unknown>("rolledBack", (state) => at(state, "step").$eq("RolledBack"))],
   });
   const traces = new Map<string, ModelTrace>();
   for (let run = 0; run < count; run++) {
-    const report = simulateMachine(neverRolledBack, {
+    const report = simulateMachine(reachesRolledBack, {
       runs: 1,
       steps: STEPS_PER_RUN,
       seed: seedOf(modelSeed, run),
     });
-    const trace = report.counterexample;
-    if (report.status !== "broken" || !trace) continue;
+    const trace = report.reached?.[0]?.trace;
+    if (!trace) continue;
     const last = trace.steps.at(-1)!.command as { op: string; wrote?: boolean };
-    const modelTrace = modelTraceOf(
-      trace.start as MachineState,
-      trace.steps.map((step) => step.after as MachineState),
-      `rollback-${run}`,
-      last.wrote === true,
-    );
+    const started = trace.start as unknown as MachineState;
+    const moved = trace.steps
+      .map((step) => step.after as unknown as MachineState)
+      .filter((state, i, all) => !isDeepStrictEqual(state, i === 0 ? started : all[i - 1]));
+    const modelTrace = modelTraceOf(started, moved, `rollback-${run}`, last.wrote === true);
     const scenario = `${describeScenario(modelTrace)}, fails ${modelTrace.failure!.number} ${last.wrote ? "after" : "before"} writing`;
     if (!traces.has(scenario)) traces.set(scenario, modelTrace);
   }

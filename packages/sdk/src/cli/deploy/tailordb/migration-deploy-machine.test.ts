@@ -142,11 +142,8 @@ describe("deploy flow machine", () => {
       fresh: false,
       tables: { A: { here: true, ...flags } },
       records: { A: { rec: true, ...flags } },
-      h0: { A: history[0] },
-      h1: { A: history[1] },
-      h2: { A: history[2] },
-      opt1: scripted[0],
-      opt2: scripted[1],
+      history: history.map((slot) => ({ A: slot })),
+      opt: [...scripted],
     });
     const ADDS_REQUIRED_FIELD = ["s10000", "s11000"] as const;
     const DROPS_REQUIRED = ["s11000", "s10000"] as const;
