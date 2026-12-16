@@ -1,11 +1,9 @@
-import * as fs from "fs";
 import { arg } from "@politty/zod";
 import * as path from "pathe";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { CLIError } from "#/cli/errors/errors";
 import { loadAccessToken, loadWorkspaceId } from "#/cli/platform/context";
 import { cliDeps } from "#/cli/platform/deps";
 import {
@@ -62,13 +60,6 @@ export const deployCommand = defineAppCommand({
       workspaceId: args["workspace-id"],
       profile: args.profile,
     });
-
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-      throw CLIError({
-        code: "DIRECTORY_NOT_FOUND",
-        message: `Directory not found or not a directory: ${dir}`,
-      });
-    }
 
     const { url, skippedFiles, warnings } = await withTimeout(
       deployStaticWebsite(client, workspaceId, name, dir, {

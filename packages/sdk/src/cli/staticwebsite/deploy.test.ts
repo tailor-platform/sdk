@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
@@ -35,6 +36,28 @@ function recordingClient(uploaded: UploadedFile[]) {
     },
     publishDeployment: { url: "https://site.example" },
   });
+}
+
+function rejectOnAbort(signal: AbortSignal | undefined): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    signal?.addEventListener(
+      "abort",
+      () => reject(ConnectError.from(signal.reason, Code.Canceled)),
+      { once: true },
+    );
+  });
+}
+
+async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`still pending after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, pending]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function writeSite(dir: string): void {
@@ -194,6 +217,68 @@ describe("deployStaticWebsite", () => {
       expect(client.createDeployment).toHaveBeenCalledTimes(abortFirst ? 0 : 1);
       expect(client.uploadFile.mock.calls.length).toBeLessThanOrEqual(maxUploads);
       expect(client.publishDeployment).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    {
+      request: "createDeployment",
+      hang: (client: ReturnType<typeof siteClient>, abort: () => void) =>
+        client.createDeployment.mockImplementation((_request, options) => {
+          const pending = rejectOnAbort(options?.signal);
+          abort();
+          return pending;
+        }),
+    },
+    {
+      request: "uploadFile",
+      hang: (client: ReturnType<typeof siteClient>, abort: () => void) =>
+        client.uploadFile.mockImplementation((_requests, options) => {
+          const pending = rejectOnAbort(options?.signal);
+          abort();
+          return pending;
+        }),
+    },
+  ])(
+    "rejects with the signal's reason without waiting for $request in flight",
+    async ({ hang }) => {
+      using tmp = tempDir("static-website-deploy-");
+      fs.writeFileSync(path.join(tmp.dir, "index.html"), "<html></html>");
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      const client = siteClient();
+      hang(client, () => controller.abort(reason));
+
+      await expect(
+        settleWithin(
+          deployStaticWebsite(client, "ws-1", "site", tmp.dir, { signal: controller.signal }),
+          1000,
+        ),
+      ).rejects.toBe(reason);
+      expect(client.publishDeployment).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { when: "is missing", target: (dir: string) => path.join(dir, "missing") },
+    {
+      when: "is a file",
+      target: (dir: string) => {
+        const file = path.join(dir, "index.html");
+        fs.writeFileSync(file, "<html></html>");
+        return file;
+      },
+    },
+  ])(
+    "rejects with DIRECTORY_NOT_FOUND before creating a deployment when the directory $when",
+    async ({ target }) => {
+      using tmp = tempDir("static-website-deploy-");
+      const client = siteClient();
+
+      await expect(
+        deployStaticWebsite(client, "ws-1", "site", target(tmp.dir)),
+      ).rejects.toMatchObject({ code: "DIRECTORY_NOT_FOUND" });
+      expect(client.createDeployment).not.toHaveBeenCalled();
     },
   );
 });
