@@ -60,7 +60,7 @@
     "@tailor-platform/sdk": "workspace:^",
     "@tailor-platform/shared": "workspace:^",
     "@types/node": "26.6.12",
-    "eslint-plugin-zod": "5.4.0",
+    "eslint-plugin-zod": "5.5.0",
     "knip": "6.55.0",
     "lefthook": "2.3.2",
     "madge": "8.0.0",
