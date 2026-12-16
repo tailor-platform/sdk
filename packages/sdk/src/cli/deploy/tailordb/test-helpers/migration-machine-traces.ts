@@ -1,5 +1,5 @@
 // oxlint-disable typescript/no-non-null-assertion -- Every table read comes from `MODEL_TABLES`, and a string iterated by code point has one at 0.
-import { invariant, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
+import { reach, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
 import { assertDefined } from "#/utils/assert";
 import {
   at,
@@ -30,7 +30,7 @@ const MODEL_CONFIG: DeployMachineConfig = {
 
 const STEPS_PER_RUN = 12;
 
-/** A state of the machine as a value; the history and optional-script fields are named by number. */
+/** A state of the machine as a value. */
 interface MachineState {
   readonly n: number;
   readonly cp: number;
@@ -41,7 +41,7 @@ interface MachineState {
   readonly fresh: boolean;
   readonly tables: Record<string, Record<string, boolean>>;
   readonly records: Record<string, Record<string, boolean>>;
-  readonly [field: string]: unknown;
+  readonly history: Record<string, { here: boolean; shape: string }>[];
 }
 
 function shapeOf(bits: Record<string, boolean>): ModelShape {
@@ -103,7 +103,7 @@ function modelTraceOf(
   const history = Array.from({ length: start.n + 1 }, (_, i) => {
     const schema = new Map<string, ModelShape>();
     for (const table of MODEL_TABLES) {
-      const slot = (start[`h${i}`] as Record<string, { here: boolean; shape: string }>)[table]!;
+      const slot = start.history[i]![table]!;
       if (slot.here) schema.set(table, shapeOf(bitsOfName(slot.shape)));
     }
     return schema;
@@ -131,8 +131,7 @@ function seedOf(modelSeed: string, run: number): number {
 
 /**
  * Draw deploys from the machine: each run starts from one random scenario and takes steps until
- * `Done`. `simulateMachine` only reports a violated invariant, so the invariant that `Done` is never
- * reached makes each run end with its trace.
+ * `Done`, which the goal of the specification names so that the run reports its trace.
  * @param count - Number of runs
  * @param modelSeed - The seed that decides which scenarios the runs draw
  * @returns One trace per distinct scenario the runs drew
@@ -140,7 +139,7 @@ function seedOf(modelSeed: string, run: number): number {
 export function simulateMachineTraces(count: number, modelSeed: string): ModelTrace[] {
   const machine = buildDeployMachine(MODEL_CONFIG);
   const reachesDone = specifyMachine(machine, {
-    invariants: [invariant<unknown>("neverDone", (state) => at(state, "step").$ne("Done"))],
+    reaches: [reach<unknown>("done", (state) => at(state, "step").$eq("Done"))],
   });
   const traces = new Map<string, ModelTrace>();
   for (let run = 0; run < count; run++) {
@@ -150,11 +149,11 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
       seed: seedOf(modelSeed, run),
       shrink: false,
     });
-    const trace = report.counterexample;
-    if (report.status !== "broken" || !trace) continue;
+    const trace = report.reached?.[0]?.trace;
+    if (!trace) continue;
     const modelTrace = modelTraceOf(
-      trace.start as MachineState,
-      trace.steps.map((step) => step.after as MachineState),
+      trace.start as unknown as MachineState,
+      trace.steps.map((step) => step.after as unknown as MachineState),
       `run-${run}`,
     );
     const scenario = describeScenario(modelTrace);
