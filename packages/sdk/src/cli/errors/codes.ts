@@ -312,7 +312,7 @@ export const cliErrorCodes = {
   },
   DIRECTORY_NOT_FOUND: {
     description:
-      "the directory to publish to a static website does not exist or is not a directory: the `--dir` of `tailor staticwebsite deploy`, or the directory a plugin's `onDeployed` hook passes to `publish`.",
+      "the directory to publish to a static website does not exist or is not a directory: the `--dir` of `tailor staticwebsite deploy` or the `distDir` of `deployStaticWebsite()`, or the directory a plugin's `onDeployed` hook passes to `publish`.",
   },
   EDITOR_FAILED: {
     description:
