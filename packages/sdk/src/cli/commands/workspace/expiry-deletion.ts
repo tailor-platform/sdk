@@ -14,7 +14,7 @@ const Verdict = c.variants("verdict", {
   keep: c.object({ reason: c.enum(["readFailed", "unset", "invalid", "notExpired"]) }),
 });
 
-export const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
+const decideExpiryDeletion = c.behavior("decide-expiry-deletion", {
   input: ExpiryRead,
   result: Verdict,
   effects: c.variants("type", { none: c.object({}) }),
