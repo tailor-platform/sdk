@@ -895,9 +895,12 @@ function protoUserProfileConfig(
   userProfile: NonNullable<AuthService["userProfile"]>,
 ): MessageInitShape<typeof UserProfileProviderConfigSchema> {
   // Convert attributes from { key: true } to { key: "key" }
-  const attributeMap = userProfile.attributes
+  const selectedAttributes = userProfile.attributes
     ? Object.fromEntries(Object.keys(userProfile.attributes).map((key) => [key, key]))
     : undefined;
+  const attributeMap = userProfile.tenantIdField
+    ? { ...selectedAttributes, tenantId: userProfile.tenantIdField }
+    : selectedAttributes;
 
   return {
     providerType: UserProfileProviderConfig_UserProfileProviderType.TAILORDB,
@@ -908,6 +911,7 @@ function protoUserProfileConfig(
           namespace: userProfile.namespace,
           type: userProfile.type.name,
           usernameField: userProfile.usernameField,
+          tenantIdField: userProfile.tenantIdField,
           attributesFields: userProfile.attributeList,
           attributeMap,
         }),

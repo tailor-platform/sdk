@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Cover the deprecated attributeList until it is removed.
 import { assertType, describe, expect, test, expectTypeOf } from "vitest";
 import { platformSerialize } from "#/utils/test/platform-serialize";
 import { createWorkflowJob, type WorkflowJob } from "./job";

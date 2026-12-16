@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Cover the deprecated attributeList until it is removed.
 import { assertType, describe, expect, test, expectTypeOf, vi } from "vitest";
 import { t } from "./type";
 import type { TailorPrincipal } from "#/runtime/types";

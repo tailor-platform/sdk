@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-deprecated -- Cover the deprecated attributeList until it is removed.
 import { describe, expect, test } from "vitest";
 import { parseInputFields, type FieldRuntime } from "./field-parse";
 import type { TailorPrincipal } from "./types";

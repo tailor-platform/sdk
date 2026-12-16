@@ -132,6 +132,21 @@ export type UserAttributeListKey<User extends TailorDBInstance> = {
     : never;
 }[UserFieldKeys<User>];
 
+export type UserTenantIdFieldKey<User extends TailorDBInstance> =
+  IsAny<User> extends true
+    ? string
+    : {
+        [K in UserFieldKeys<User>]: K extends "id"
+          ? never
+          : FieldIsRequired<User, K> extends true
+            ? FieldIsOfType<User, K, "uuid"> extends true
+              ? FieldIsArray<User, K> extends true
+                ? never
+                : K
+              : never
+            : never;
+      }[UserFieldKeys<User>];
+
 export type UserAttributes<User extends TailorDBInstance> = {
   [K in UserAttributeKey<User>]?: true;
 };
@@ -166,10 +181,18 @@ type UserProfile<
   namespace?: string;
   type: User;
   usernameField: UsernameFieldKey<User>;
+  /**
+   * UUID field of the user table that holds the ID of the tenant the user belongs to. Required
+   * when `tenantProvider` is set. Signing in then looks the user up within the tenant, and the
+   * runtime principal's `attributes.tenantId` holds the field's value.
+   */
+  tenantIdField?: UserTenantIdFieldKey<User>;
   attributes?: DisallowExtraKeys<Attributes, UserAttributeKey<User>>;
   /**
    * UUID array fields whose UUIDs a signed-in user's `attributeList` holds, merged into one list
    * in no fixed order.
+   *
+   * @deprecated since NEXT_RELEASE — use `attributes` instead; read the tenant ID from `attributes.tenantId` with `tenantIdField`. codemod: v3/attribute-list-to-attributes
    */
   attributeList?: AttributeList;
 };
@@ -258,7 +281,11 @@ type MachineUser<
   Attributes extends UserAttributes<User> = UserAttributes<User>,
   MachineUserAttributes extends MachineUserAttributeFields | undefined = undefined,
 > = MachineUserAttributesInput<User, Attributes, MachineUserAttributes> & {
-  /** UUIDs this machine user's `attributeList` holds. */
+  /**
+   * UUIDs this machine user's `attributeList` holds.
+   *
+   * @deprecated since NEXT_RELEASE — use the machine user's `attributes` instead, naming each value. codemod: v3/attribute-list-to-attributes
+   */
   attributeList?: string[];
 };
 

@@ -1,5 +1,7 @@
 import { assertType, describe, test } from "vitest";
+import { defineAuth } from "#/configure/services/auth/index";
 import { defineIdp } from "#/configure/services/idp/index";
+import { db } from "#/configure/services/tailordb/schema";
 import { defineConfig } from "./index";
 import type { AppConfig } from "./types";
 
@@ -28,6 +30,19 @@ describe("defineConfig", () => {
         metadata: { count: 1 },
       }),
     );
+  });
+
+  test("accepts an Auth whose user table has a required UUID field, with or without tenantIdField", () => {
+    const user = db.table("User", { email: db.string().unique(), tenantId: db.uuid() });
+    const withoutField = defineAuth("my-auth", {
+      userProfile: { type: user, usernameField: "email" },
+    });
+    const withField = defineAuth("my-auth", {
+      userProfile: { type: user, usernameField: "email", tenantIdField: "tenantId" },
+    });
+
+    assertType(defineConfig({ name: "my-app", auth: withoutField }));
+    assertType(defineConfig({ name: "my-app", auth: withField }));
   });
 
   test("accepts idp as a single IdP or as an array", () => {

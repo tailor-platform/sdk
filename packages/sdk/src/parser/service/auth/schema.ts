@@ -292,6 +292,10 @@ const UserProfileSchema = z.strictObject({
     .transform(stripTailorDBTypeBuilderHelpers)
     .pipe(TailorDBTypeSchema),
   usernameField: z.string(),
+  tenantIdField: z
+    .string()
+    .optional()
+    .describe("Field of the user table that holds the ID of the tenant the user belongs to"),
   attributes: z.record(z.string(), z.literal(true)).optional(),
   attributeList: z.array(z.string()).optional(),
 });
