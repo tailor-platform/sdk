@@ -279,8 +279,9 @@ export async function startFunctionRunWatch(
   const cycle = async (): Promise<void> => {
     if (isClosing()) return;
     if (runState !== "idle") {
-      if (runState === "running") onEvent?.({ type: "queued" });
+      const first = runState === "running";
       runState = "queued";
+      if (first) onEvent?.({ type: "queued" });
       return;
     }
     runState = "running";
