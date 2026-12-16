@@ -315,7 +315,7 @@ describe("createProfile with the platform taken from the environment", () => {
       client: mockOperatorClient({
         listWorkspaces: async () => {
           controller.abort(reason);
-          throw new ConnectError("[canceled] stop", Code.Canceled);
+          throw ConnectError.from(reason, Code.Canceled);
         },
       }),
     });

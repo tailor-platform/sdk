@@ -66,6 +66,7 @@ describe("local/guard-progress-listener", () => {
     ...[
       'import { other as guardProgressListener } from "#/cli/ui/progress-listener";',
       'import { guardProgressListener } from "./my-progress-listener";',
+      'import { guardProgressListener } from "./progress-listener";',
     ].map((importLine) => ({
       guard: importLine,
       source: [

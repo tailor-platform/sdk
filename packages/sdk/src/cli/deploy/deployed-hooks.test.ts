@@ -289,6 +289,31 @@ describe("deployed hooks", () => {
     });
     expect(later).not.toHaveBeenCalled();
   });
+  test("asks to deploy again when the deploy's signal stops a running hook", async () => {
+    const client = clientMock();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    await expect(
+      withDeploySignal(controller.signal, () =>
+        runHooks({
+          client,
+          workspaceId: "ws",
+          targets: [
+            target([
+              plugin(() => {
+                controller.abort(reason);
+                throw reason;
+              }),
+            ]),
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "DEPLOYED_HOOK_FAILED",
+      suggestion:
+        "Deploy again to run this hook and the onDeployed hooks after it. Unchanged resources are not re-applied.",
+    });
+  });
   test("resolves public OAuth clients for an external Auth namespace", async () => {
     const client = clientMock();
     const hook = vi.fn();

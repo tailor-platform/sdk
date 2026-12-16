@@ -1541,6 +1541,20 @@ describe("loadAccessToken", () => {
       expect(clientMocks.refreshToken).not.toHaveBeenCalled();
     });
 
+    test("sends no refresh for a signal that already aborted, when no process holds the config lock", async () => {
+      writeFileUser({
+        access_token: "expired-access",
+        refresh_token: "refresh-0",
+        token_expires_at: pastDate,
+      });
+      rotateRefreshTokens("refresh-0");
+      const reason = new Error("stop");
+
+      await expect(loadAccessToken({ signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+      await settleCredentialRefreshes();
+      expect(clientMocks.refreshToken).not.toHaveBeenCalled();
+    });
+
     test("stops waiting for a process holding the config lock when the signal aborts, refreshing nothing", async () => {
       writeFileUser({
         access_token: "expired-access",
