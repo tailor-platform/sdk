@@ -81,6 +81,10 @@ export const cliWarningTypes = {
     description:
       "a config's `files` patterns matched nothing in its directory and were resolved against the current directory; v3 removes this fallback. `context.baseDir` names the directory and `context.patterns` the patterns.",
   },
+  functionArgumentIgnored: {
+    description:
+      "`tailor function run`, or a run of `runFunctionWatch()`, dropped the argument it was given, since the resolver has no input schema. `context.functionName` names the resolver.",
+  },
   httpAdapterBundleLarge: {
     description:
       "an HTTP adapter script is larger than recommended. `context.name` and `context.kind` name the script, `context.file` the adapter's file, and `context.byteLength` and `context.recommendedBytes` give the sizes.",
@@ -232,6 +236,10 @@ export const cliWarningTypes = {
   skippedSecret: {
     description:
       "`tailor deploy` left a Secret Manager secret alone because the config gives it no value. The warning has `resourceType` and `name` (`<vault>/<secret>`) instead of a `message`.",
+  },
+  startedJobsNotRun: {
+    description:
+      "`tailor function run`, or a run of `runFunctionWatch()`, ran only the body of a workflow job, without the jobs it starts with `.start()`. `context.job` names the job.",
   },
   staticWebsiteLookupFailed: {
     description:
