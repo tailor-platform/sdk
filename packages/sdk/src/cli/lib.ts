@@ -408,6 +408,15 @@ export {
   type MigrateGenerateConfirmation,
   type MigrateGenerateProgressEvent,
 } from "./commands/tailordb/migrate/generate";
+export type {
+  FieldDropSpec,
+  FieldExpandContractSpec,
+  FieldRenameSpec,
+  NestedMemberDropSpec,
+  NestedMemberRenameSpec,
+  TypeDropSpec,
+  TypeRenameSpec,
+} from "./tailordb/migrate/rename-detection";
 export {
   createSnapshotFromLocalTypes,
   reconstructSnapshotFromMigrations,

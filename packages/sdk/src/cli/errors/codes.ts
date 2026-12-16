@@ -692,7 +692,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_DROP_FLAG_INVALID: {
     description:
-      "a `--drop` (`drops`) value of `tailor tailordb migration generate` or `migrateGenerate()` is not in the form `Table`, `Table.field`, or `Table.field.member`.",
+      "a `--drop` value of `tailor tailordb migration generate` is not in the form `Table`, `Table.field`, or `Table.field.member`. `migrateGenerate()` takes `drops` as objects and reports a malformed one as `OPTIONS_INVALID`.",
     beta: true,
   },
   MIGRATION_EXECUTION_ACTIVE: {
@@ -702,12 +702,12 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXPAND_CONTRACT_FLAG_INVALID: {
     description:
-      "an `--expand-contract` (`expandContracts`) value of `tailor tailordb migration generate` or `migrateGenerate()` is not in the form `Table.field`.",
+      "an `--expand-contract` value of `tailor tailordb migration generate` is not in the form `Table.field`. `migrateGenerate()` takes `expandContracts` as objects and reports a malformed one as `OPTIONS_INVALID`.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_INELIGIBLE: {
     description:
-      "an `--expand-contract` (`expandContracts`) value of `tailor tailordb migration generate` or `migrateGenerate()` names a field whose change cannot be carried through a temporary field, for example because another schema feature references the field. The message gives the reason for each value.",
+      "an `--expand-contract` value of `tailor tailordb migration generate`, or an `expandContracts` entry of `migrateGenerate()`, names a field whose change cannot be carried through a temporary field, for example because another schema feature references the field. The message gives the reason for each, naming the field as `Table.field`.",
     beta: true,
   },
   MIGRATION_EXPAND_CONTRACT_NAME_UNAVAILABLE: {
@@ -717,7 +717,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_EXPAND_CONTRACT_UNMATCHED: {
     description:
-      "an `--expand-contract` (`expandContracts`) value of `tailor tailordb migration generate` or `migrateGenerate()` names no field whose type or array-ness changed.",
+      "an `--expand-contract` value of `tailor tailordb migration generate`, or an `expandContracts` entry of `migrateGenerate()`, names no field whose type or array-ness changed. The message names each as `Table.field`.",
     beta: true,
   },
   MIGRATION_FAILED: {
@@ -746,7 +746,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_FLAG_UNMATCHED: {
     description:
-      "a `--rename` or `--drop` (`renames` or `drops`) value of `tailor tailordb migration generate` or `migrateGenerate()` matches no change in any namespace: the field, table, or nested member it names was not removed, or, for a rename, the new one was not added.",
+      "a `--rename` or `--drop` value of `tailor tailordb migration generate`, or a `renames` or `drops` entry of `migrateGenerate()`, matches no change in any namespace: the field, table, or nested member it names was not removed, or, for a rename, the new one was not added. The message names each in the notation of `--rename` and `--drop`.",
     beta: true,
   },
   MIGRATION_GENERATE_CANCELLED: {
@@ -855,12 +855,12 @@ export const cliErrorCodes = {
   },
   MIGRATION_RENAME_DROP_CONFLICT: {
     description:
-      "a `--rename` and a `--drop` (`renames` and `drops`) of `tailor tailordb migration generate` or `migrateGenerate()` name the same field, table, or nested member.",
+      "a `--rename` and a `--drop` of `tailor tailordb migration generate`, or a `renames` and a `drops` entry of `migrateGenerate()`, name the same field, table, or nested member.",
     beta: true,
   },
   MIGRATION_RENAME_FLAG_INVALID: {
     description:
-      "a `--rename` (`renames`) value of `tailor tailordb migration generate` or `migrateGenerate()` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same.",
+      "a `--rename` value of `tailor tailordb migration generate` is not in the form `OldTable:NewTable`, `Table.oldField:newField`, or `Table.field.oldMember:newMember`, or its old and new names are the same. `migrateGenerate()` takes `renames` as objects and reports a malformed one as `OPTIONS_INVALID`.",
     beta: true,
   },
   MIGRATION_RENAME_INVALID: {
@@ -870,7 +870,7 @@ export const cliErrorCodes = {
   },
   MIGRATION_RENAME_UNRESOLVED: {
     description:
-      "`tailor tailordb migration generate` could not prompt (with `--yes` or without a terminal), or `migrateGenerate()` ran, and found a removed field, table, or nested member that may have been renamed to an added one, which no `--rename` or `--drop` (`renames` or `drops`) settles. `error.context.candidates` lists them.",
+      "`tailor tailordb migration generate` could not prompt (with `--yes` or without a terminal), or `migrateGenerate()` ran, and found a removed field, table, or nested member that may have been renamed to an added one, which no `--rename` or `--drop` (a `renames` or `drops` entry) settles. `error.context.candidates` lists them, naming each removed item as `Table.field`, `Table`, or `Table.field.member`.",
     beta: true,
   },
   MIGRATION_RESOLVE_CANCELLED: {
