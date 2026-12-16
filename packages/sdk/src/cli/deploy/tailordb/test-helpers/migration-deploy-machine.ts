@@ -1,5 +1,6 @@
-// oxlint-disable typescript/no-non-null-assertion -- Every table name read comes from `config.tables`.
 import * as c from "@toiroakr/chisel/runtime";
+// oxlint-disable typescript/no-non-null-assertion -- Every table name read comes from `config.tables`.
+import type { Rule } from "@toiroakr/chisel";
 
 export type Truth = c.Truth;
 export const { and, implies, at } = c;
@@ -43,33 +44,17 @@ const mapShape = (f: (key: ShapeKey) => Truth): Shape =>
 export const readShape = (state: c.Term<unknown>): Shape =>
   mapShape((key) => at(state, key).$eq(true));
 
-const bits = (shape: Record<ShapeKey, boolean>) =>
-  SHAPE_KEYS.map((key) => (shape[key] ? 1 : 0)).join("");
-
 /** The 20 shapes: required and unique only on a present field, and the enum values in any combination. */
-export const SHAPES: readonly Record<ShapeKey, boolean>[] = [false, true].flatMap((fp) =>
-  (fp ? [false, true] : [false]).flatMap((fr) =>
-    (fp ? [false, true] : [false]).flatMap((fu) =>
-      [false, true].flatMap((ex) => [false, true].map((ey) => ({ fp, fr, fu, ex, ey }))),
-    ),
-  ),
-);
-export const shapeName = (shape: Record<ShapeKey, boolean>) => `s${bits(shape)}`;
-const SHAPE_NAMES = SHAPES.map(shapeName) as [string, ...string[]];
-const SLOT_NAMES = ["absent", ...SHAPE_NAMES] as [string, ...string[]];
+export const SHAPES: readonly Record<ShapeKey, boolean>[] = Array.from({ length: 32 }, (_, bits) =>
+  Object.fromEntries(SHAPE_KEYS.map((key, i) => [key, Boolean((bits >> i) & 1)])),
+).filter((shape) => shape.fp || !(shape.fr || shape.fu)) as Record<ShapeKey, boolean>[];
+export const shapeName = (shape: Record<ShapeKey, boolean>) =>
+  `s${SHAPE_KEYS.map((key) => (shape[key] ? 1 : 0)).join("")}`;
 
-const shapeOfName = (name: c.LooseTerm): Shape =>
-  Object.fromEntries(
-    SHAPE_KEYS.map((key) => [
-      key,
-      or(...SHAPES.filter((shape) => shape[key]).map((shape) => name.$eq(shapeName(shape)))),
-    ]),
-  ) as Shape;
-
-export const decodeSlot = (state: c.LooseTerm, slot: "enum" | "pair"): Slot =>
-  slot === "pair"
-    ? { here: at(state, "here").$eq(true), ...shapeOfName(at(state, "shape")) }
-    : { here: state.$ne("absent"), ...shapeOfName(state) };
+export const readSlot = (state: c.LooseTerm): Slot => ({
+  here: at(state, "here").$eq(true),
+  ...readShape(state),
+});
 
 const hasEnum = (shape: Shape) => or(shape.ex, shape.ey);
 const subset = (a: Shape, b: Shape) => and(implies(a.ex, b.ex), implies(a.ey, b.ey));
@@ -133,10 +118,18 @@ export function buildDeployMachine(config: DeployMachineConfig) {
   const byTable = <T>(of: (table: string) => T): Record<string, T> =>
     Object.fromEntries(TABLES.map((table) => [table, of(table)]));
   const perTable = (schema: c.Schema<unknown>) => c.fields(byTable(() => schema));
-  const HistorySchema =
-    slotMode === "pair"
-      ? perTable(c.object({ here: Bool, shape: c.enum(SHAPE_NAMES) }))
-      : perTable(c.enum(SLOT_NAMES));
+  const HistorySchema = perTable(
+    flagged("here").refine((term) => {
+      const slot = readSlot(term as unknown as c.LooseTerm);
+      return and(
+        implies(slot.fr, slot.fp),
+        implies(slot.fu, slot.fp),
+        ...(slotMode === "pair"
+          ? []
+          : SHAPE_KEYS.map((key) => implies(not(slot.here), not(slot[key])))),
+      ) as Rule;
+    }),
+  );
   const stateOf = (own: Record<string, c.Schema<unknown>>) =>
     c.fields({
       n: c.int().min(1).max(N),
@@ -169,7 +162,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     }));
   const readSchema = (state: c.LooseTerm) => readFlagged("here", state) as Schema;
   const readHistory = (state: c.LooseTerm): Schema =>
-    byTable((table) => decodeSlot(at(state, table), slotMode));
+    byTable((table) => readSlot(at(state, table)));
   const readRecords = (state: c.LooseTerm) => readFlagged("rec", state) as Records;
 
   const sameSchema = (before: Schema, after: Schema): Truth =>
@@ -330,7 +323,7 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     restricted: literal(false),
   });
   const viewOf = (slot: c.LooseTerm, flag: string) => {
-    const decoded = decodeSlot(slot, slotMode);
+    const decoded = readSlot(slot);
     return Object.fromEntries([
       [flag, emit(decoded.here)],
       ...SHAPE_KEYS.map((key) => [key, emit(decoded[key])]),

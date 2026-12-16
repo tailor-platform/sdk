@@ -4,12 +4,12 @@ import {
   and,
   at,
   buildDeployMachine,
-  decodeSlot,
   type DeployMachineConfig,
   implies,
   keepsFields,
   keepsRecords,
   readShape,
+  readSlot,
   takesValues,
   type Truth,
 } from "./migration-deploy-machine";
@@ -40,14 +40,13 @@ interface SpecState {
  */
 export function deploySpecification(config: DeployMachineConfig) {
   const machine = buildDeployMachine(config);
-  const slot = config.slot ?? "enum";
   const whileScript = (state: c.TermOf<SpecState>, body: (table: string) => Truth) =>
     and(...config.tables.map((table) => implies(state.step.$eq("Script"), body(table))));
   return specifyMachine(machine, {
     invariants: [
       invariant<SpecState>("scriptReadsPreviousRecords", (state) =>
         whileScript(state, (table) => {
-          const before = decodeSlot(at(state.history.$at(state.idx.$minus(1)), table), slot);
+          const before = readSlot(at(state.history.$at(state.idx.$minus(1)), table));
           const shown = state.tables[table]!;
           return implies(
             before.here,
@@ -61,7 +60,7 @@ export function deploySpecification(config: DeployMachineConfig) {
       ),
       invariant<SpecState>("scriptWritesTargetRecords", (state) =>
         whileScript(state, (table) => {
-          const target = decodeSlot(at(state.history.$at(state.idx), table), slot);
+          const target = readSlot(at(state.history.$at(state.idx), table));
           const shown = state.tables[table]!;
           return implies(
             target.here,
