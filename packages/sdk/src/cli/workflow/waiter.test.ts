@@ -247,29 +247,61 @@ describe("waitForWorkflowExecution", () => {
     ).toEqual([["job-1"], ["job-2"]]);
   });
 
-  test("stops at a canceled execution as a terminal failure", async () => {
-    const client = mockOperatorClient({
-      getWorkflowExecution: {
-        execution: workflowExecution(WorkflowExecution_Status.CANCELED, [
-          WorkflowJobExecution_Status.CANCELED,
-        ]),
-      },
-    });
+  const canceled = {
+    code: "WORKFLOW_EXECUTION_CANCELED",
+    message: "Workflow execution 'execution-1' was canceled.",
+  };
+  const failed = {
+    code: "WORKFLOW_EXECUTION_FAILED",
+    message: "Workflow execution 'execution-1' failed.",
+  };
+  const jobWaiting = [WorkflowJobExecution_Status.SUSPEND, WorkflowJobExecution_Status.WAITING];
 
-    const result = await wait(client);
-
-    expect(result).toMatchObject({
+  test.each([
+    {
       status: "CANCELED",
-      statusClass: "failure",
-      attempts: 1,
-      timedOut: false,
-    } satisfies Partial<WorkflowWaitResult>);
-    expect(getWorkflowWaitFailure(result, "terminal")).toMatchObject({
-      code: "WORKFLOW_EXECUTION_CANCELED",
-      message: "Workflow execution 'execution-1' was canceled.",
-      context: { executionId: "execution-1", status: "CANCELED" },
-    });
-  });
+      until: "terminal",
+      jobs: "a canceled job",
+      jobStatuses: [WorkflowJobExecution_Status.CANCELED],
+      failure: canceled,
+    },
+    {
+      status: "CANCELED",
+      until: "suspended",
+      jobs: "a job left waiting",
+      jobStatuses: jobWaiting,
+      failure: canceled,
+    },
+    {
+      status: "FAILED",
+      until: "suspended",
+      jobs: "a job left waiting",
+      jobStatuses: jobWaiting,
+      failure: failed,
+    },
+  ] as const)(
+    "with --until $until, stops at a $status execution with $jobs as a failure",
+    async ({ status, until, jobStatuses, failure }) => {
+      const client = mockOperatorClient({
+        getWorkflowExecution: {
+          execution: workflowExecution(WorkflowExecution_Status[status], [...jobStatuses]),
+        },
+      });
+
+      const result = await wait(client, { until });
+
+      expect(result).toMatchObject({
+        status,
+        statusClass: "failure",
+        attempts: 1,
+        timedOut: false,
+      } satisfies Partial<WorkflowWaitResult>);
+      expect(getWorkflowWaitFailure(result, until)).toMatchObject({
+        ...failure,
+        context: { executionId: "execution-1", status },
+      });
+    },
+  );
 
   const unavailable = new ConnectError("temporarily unavailable", Code.Unavailable);
 

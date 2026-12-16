@@ -51,14 +51,16 @@ export function classifyWorkflowExecutionStatus(
   execution: WorkflowExecution,
   until: WorkflowWaitUntil,
 ): WorkflowExecutionStatusClassification {
+  const statusClass = classifyStatus(execution.status);
   // A wait point in a parallel branch leaves the execution RUNNING until every branch settles.
   if (
     until === "suspended" &&
+    statusClass === "transient" &&
     execution.jobExecutions.some((job) => job.status === WorkflowJobExecution_Status.WAITING)
   ) {
     return { statusClass: "suspended", status: execution.status };
   }
-  return { statusClass: classifyStatus(execution.status), status: execution.status };
+  return { statusClass, status: execution.status };
 }
 
 /**
