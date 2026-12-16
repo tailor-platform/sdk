@@ -152,7 +152,7 @@ jobs:
 
             For changed user-facing docs, read `.agents/rules/docs-authoring.md` and flag each passage that breaks its `Write for the user, not the implementer`, `JSDoc is the single source of truth`, or `No private references` section.
 
-            **Do NOT over-prune.** Flag internal mechanics only where its `Keep "why" only when the user needs it` section says to drop them.
+            **Do NOT over-prune.** Flag internal mechanics only where the rule's `Keep "why" only when the user needs it` section says to drop them.
 
             ### 5. Write the Review Report
 
