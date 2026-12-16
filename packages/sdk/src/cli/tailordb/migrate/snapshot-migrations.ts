@@ -454,28 +454,45 @@ function missingFileSuggestion(label: string, fileName: string, deletable: boole
     : `Restore ${fileName} in migration directory ${label}.`;
 }
 
+/** The namespace whose baseline a suggestion offers to recreate, and the config the current run used. */
+export interface InitHintTarget {
+  namespace: string;
+  configPath: string;
+}
+
+/**
+ * Render the `tailor tailordb migration generate --init` command that recreates a namespace's baseline.
+ * @param {InitHintTarget} target - Namespace and the config the current run used
+ * @returns {string} The command part of the hint, as rendered by `formatCommandHint`
+ */
+export function formatInitCommandHint(target: InitHintTarget): string {
+  return formatNamespaceMigrationHint({
+    subcommand: ["generate", "--init"],
+    namespace: target.namespace,
+    configPath: target.configPath,
+  });
+}
+
 /**
  * Validate migration files and throw if invalid
  * @param {string} migrationsDir - Migrations directory path
  * @param {string} namespace - Namespace for error messages
  * @param {string} configPath - Config path the current run used, kept in the suggested command
+ * @param {(target: InitHintTarget) => string} formatInitHint - How the suggestion names recreating the baseline
  * @throws {Error} If validation fails
  */
 export function assertValidMigrationFiles(
   migrationsDir: string,
   namespace: string,
   configPath: string,
+  formatInitHint: (target: InitHintTarget) => string = formatInitCommandHint,
 ): void {
   const errors = validateMigrationFiles(migrationsDir);
   if (errors.length > 0) {
     const errorMessages = errors.map((e) => `  - ${e.message}`).join("\n");
     const suggestions = new Set(errors.flatMap((e) => (e.suggestion ? [e.suggestion] : [])));
     if (errors.some((e) => e.suggestion === undefined)) {
-      const initHint = formatNamespaceMigrationHint({
-        subcommand: ["generate", "--init"],
-        namespace,
-        configPath,
-      });
+      const initHint = formatInitHint({ namespace, configPath });
       suggestions.add(
         `Restore the migration files from version control. If no workspace has been deployed with these migrations, you can instead recreate ${formatMigrationNumber(INITIAL_SCHEMA_NUMBER)} from the local tables with ${initHint}, which deletes every migration of the namespace.`,
       );

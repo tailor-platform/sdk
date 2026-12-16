@@ -22,6 +22,7 @@ import {
   warnStartedJobsSkipped,
 } from "./run-function";
 import type { ScriptExecutionResult } from "#/cli/function/script-executor";
+import type { GenerateUserTypesResult } from "#/cli/generate/type-generator";
 import type { Jsonifiable } from "type-fest";
 
 const DEBOUNCE_MS = 100;
@@ -78,6 +79,10 @@ export interface FunctionRunWatch {
   resume(): void;
   /** Stop watching and remove the temporary argument file */
   close(): Promise<void>;
+  /** What generating the user type definitions did while the scaffolded script's schema snapshot was checked */
+  typeDefinitions?: GenerateUserTypesResult;
+  /** `allowSchemaDrift` skipped the check of the scaffolded script's schema snapshot */
+  schemaSnapshotCheckSkipped?: true;
 }
 
 function timestamp(): string {

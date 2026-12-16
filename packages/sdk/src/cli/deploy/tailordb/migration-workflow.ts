@@ -71,6 +71,9 @@ const START_LOG_REREADS = 2;
  */
 export const MIGRATION_SCRIPT_STARTED_LOG = "[tailor-sdk] migration script started";
 
+/** The deploy option that skips steps, named for `deploy()` and the CLI alike. */
+const MIGRATION_SKIP_STEPS_OPTION = "`migrationSkipSteps` / `--migration-skip-steps`";
+
 type RunState = "waiting" | "running" | "unknown";
 
 /** Progress of a migration run as observed while waiting for it, timed with `performance.now()`. */
@@ -436,7 +439,7 @@ function outcomeUnknownError(
     ? `If the execution succeeded, run ${resolveHint("complete")}; otherwise run ${resolveHint("rollback")}. ` +
       "Deploys stop before changing anything until then."
     : `If the execution succeeded, run ${syncHint(migrationNumber)}; otherwise run ${syncHint(migrationNumber - 1)}. ` +
-      "Then deploy again. Do not deploy before running sync, even with `--no-schema-check` to skip the drift check: " +
+      "Then deploy again. Do not deploy before running sync, even with `schemaCheck: false` / `--no-schema-check` to skip the drift check: " +
       "the deploy may run the `main` script again even if the execution succeeded.";
   return CLIError({
     code: "MIGRATION_OUTCOME_UNKNOWN",
@@ -843,9 +846,9 @@ function skipSuggestion(succeededSteps: readonly string[], order: readonly strin
     return `Skip only steps that succeeded in the earlier run and are still steps of this migration: ${skippable.join(", ")}.`;
   }
   if (succeededSteps.length > 0) {
-    return "None of the steps that succeeded in the earlier run is still a step of this migration, so there is nothing to skip. Remove --migration-skip-steps for this migration.";
+    return `None of the steps that succeeded in the earlier run is still a step of this migration, so there is nothing to skip. Remove this migration's entries from ${MIGRATION_SKIP_STEPS_OPTION}.`;
   }
-  return "Skipping applies only to a migration that an earlier deploy left partially applied, and only to its steps that succeeded. Remove --migration-skip-steps for this migration.";
+  return `Skipping applies only to a migration that an earlier deploy left partially applied, and only to its steps that succeeded. Remove this migration's entries from ${MIGRATION_SKIP_STEPS_OPTION}.`;
 }
 
 /**
@@ -914,7 +917,7 @@ function describeRerun(params: RerunDescriptionParams): { message: string; sugge
       ? ` The results of ${succeeded.unreadable} succeeded step job${succeeded.unreadable === 1 ? "" : "s"} could not be read, so steps that succeeded may be missing from this list.`
       : "";
   const skipOption = (steps: readonly string[]) =>
-    `--migration-skip-steps ${steps.map((step) => `${namespace}/${step}`).join(",")}`;
+    `${steps.map((step) => `${namespace}/${step}`).join(",")} as ${MIGRATION_SKIP_STEPS_OPTION}`;
   const rerunning = succeeded.steps.filter((step) => !skipped.includes(step));
   const rerunningSkippable = rerunning.filter((step) => order.includes(step));
   if (skipped.length > 0) {

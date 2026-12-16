@@ -119,7 +119,7 @@ export async function resolveUniqueTableNamespaces(
       message: `Several TailorDB namespaces have ${ambiguous
         .map(({ table, namespaces }) => `table "${table}" (${namespaces.join(", ")})`)
         .join(", ")}.`,
-      suggestion: "Pass --namespace to choose the namespace.",
+      suggestion: "Pass `namespace` / `--namespace` to choose the namespace.",
       context: { tables: ambiguous },
     });
   }

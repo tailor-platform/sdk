@@ -9,7 +9,7 @@ import {
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
-import { deployFromCLI, printDeployResult } from "#/cli/deploy/deploy";
+import { deployFromCLI, printDeployResult } from "#/cli/deploy/cli-deploy";
 import { parseMigrationSkipSteps } from "#/cli/deploy/tailordb/migration-skip-steps";
 import { cliDeps } from "#/cli/platform/deps";
 
@@ -69,17 +69,20 @@ export const deployCommand = defineAppCommand({
       {
         workspaceId: args["workspace-id"],
         profile: args.profile,
-        configPath: args.$source?.("config") === "cli" ? args.config : readDeployConfigPathEnv(),
+        configPath: (args.$source?.("config") === "cli"
+          ? args.config
+          : readDeployConfigPathEnv()
+        )?.split(","),
         dryRun: args["dry-run"],
         yes: args.yes,
         createWorkspace: args["create-workspace"],
         workspaceName: args["workspace-name"],
         workspaceRegion: args["workspace-region"],
         ...locationIds(args),
-        noSchemaCheck: args["no-schema-check"],
+        schemaCheck: !args["no-schema-check"],
         migrationSkipSteps: parseMigrationSkipSteps(args["migration-skip-steps"]),
-        noValidate: args["no-validate"],
-        noCache: args["no-cache"],
+        validate: !args["no-validate"],
+        cache: !args["no-cache"],
         cleanCache: args["clean-cache"],
       },
       { verbose: args.verbose },

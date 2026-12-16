@@ -62,6 +62,8 @@ describe("loadDeployConfigs", () => {
       loadDeployConfigs({ configPaths: [appPath, workspacePath], dryRun: true, buildOnly: false }),
     ).rejects.toMatchObject({
       code: "DEPLOY_WORKSPACE_CONFIG_WITH_OTHERS",
+      message:
+        "A config defined with defineWorkspace() or defineApp() deploys alone, but `configPath` / `--config` also names 1 other config(s).",
       context: { configPath: workspacePath },
     });
   });

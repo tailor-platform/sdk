@@ -1,13 +1,7 @@
 import * as path from "pathe";
-import { findImportStatements, importSource } from "../ast-grep-helpers";
+import { findImportStatements, importSource, literalText } from "../ast-grep-helpers";
 import { SOURCE_EXTENSIONS } from "../walk-files";
-import {
-  literalText,
-  moduleCandidates,
-  relativeSpecifier,
-  type ModuleCache,
-  type Report,
-} from "./project";
+import { moduleCandidates, relativeSpecifier, type ModuleCache, type Report } from "./project";
 import { applyEdits, replaceNode, type TextEdit } from "./text";
 import type { ConfigPathUse } from "./groups";
 import type { SgNode } from "@ast-grep/napi";

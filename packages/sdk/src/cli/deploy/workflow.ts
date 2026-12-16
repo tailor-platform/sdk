@@ -11,9 +11,9 @@ import {
   type WorkflowJobFunctionSummary,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { CLIError, toError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient, fetchAll } from "#/cli/platform/client";
 import { publishEventsConflict, resolvePublishEvents } from "#/cli/tailordb/publish-events";
-import { logger } from "#/cli/ui/logger";
 import { retryPolicyMessage } from "#/parser/service/workflow/retry-policy";
 import { assertDefined } from "#/utils/assert";
 import { createChangeSet, type ChangeSet, type HasName } from "./change-set";
@@ -37,7 +37,7 @@ import {
   type WithLabel,
   writeMetadataLabels,
 } from "./label";
-import { MANAGED_RESOURCE_LABELS } from "./managed-resource-type";
+import { MANAGED_RESOURCE_LABELS, type ManagedResourceType } from "./managed-resource-type";
 import {
   createOwnershipTracker,
   fetchExistingResourcesWithLabels,
@@ -97,7 +97,7 @@ export async function applyWorkflow(
   } else {
     await deleteAllSettled(
       changeSet.deletes.map((del) => ({
-        resourceLabel: MANAGED_RESOURCE_LABELS.workflow,
+        resourceType: "workflow" as const,
         resourceName: del.name,
         run: () =>
           client.deleteWorkflow({
@@ -109,7 +109,7 @@ export async function applyWorkflow(
 
     await deleteAllSettled(
       result.jobFunctionDeletes.map((del) => ({
-        resourceLabel: MANAGED_RESOURCE_LABELS.workflow_job_function,
+        resourceType: "workflow_job_function" as const,
         resourceName: del.jobFunctionName,
         run: () =>
           client.deleteWorkflowJobFunction({
@@ -122,7 +122,7 @@ export async function applyWorkflow(
 }
 
 type DeleteOperation = {
-  resourceLabel: string;
+  resourceType: ManagedResourceType;
   resourceName: string;
   run: () => Promise<unknown>;
 };
@@ -140,9 +140,11 @@ async function deleteAllSettled(operations: readonly DeleteOperation[]) {
       return;
     }
     if (error instanceof ConnectError && error.code === Code.FailedPrecondition) {
-      logger.warn(
-        `Skipped deleting ${operation.resourceLabel} "${operation.resourceName}" because it is still referenced.`,
-      );
+      reportWarning({
+        type: "deleteSkippedStillReferenced",
+        message: `Skipped deleting ${MANAGED_RESOURCE_LABELS[operation.resourceType]} "${operation.resourceName}" because it is still referenced.`,
+        context: { resourceType: operation.resourceType, name: operation.resourceName },
+      });
       return;
     }
     errors.push(toError(error));

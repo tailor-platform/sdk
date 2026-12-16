@@ -46,7 +46,7 @@ describe("generateCommand", () => {
       vi.unstubAllEnvs();
     }
 
-    expect(mocks.generate).toHaveBeenCalledWith({ configPath });
+    expect(mocks.generate).toHaveBeenCalledWith({ configPath, onProgress: expect.any(Function) });
     expect(out).not.toHaveBeenCalled();
   });
 });

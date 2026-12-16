@@ -5,6 +5,7 @@ import {
   TailorDBReplicationSchema,
 } from "@tailor-platform/tailor-proto/tailordb_resource_pb";
 import { describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import {
   mockOperatorClient,
   type OperatorClientMocks,
@@ -12,11 +13,13 @@ import {
 } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
 import { applicationOwner } from "./label";
+import { withDeployProgress } from "./progress";
 import { applyTailorDBReplication, planTailorDBReplication } from "./tailordb-replication";
 import type { OperatorClient } from "#/cli/platform/client";
 import type { Application } from "#/cli/services/application";
 import type { TailorDBReplication } from "#/parser/service/tailordb-replication/types";
 import type { TailorDBReplicationDestination } from "#/types/tailordb-replication.generated";
+import type { DeployProgressEvent } from "./progress-events";
 import type { PlanContext } from "./types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
@@ -512,33 +515,60 @@ describe("planTailorDBReplication", () => {
 });
 
 describe("applyTailorDBReplication", () => {
-  test("prints the service account to grant when a created destination cannot write yet", async () => {
-    const pending = existingWarehouse({
-      status: { state: DestinationState.PENDING_PERMISSION, message: "missing dataEditor" },
-    });
-    const client = createClient(
-      {},
-      {
-        createTailorDBReplicationDestination: { destination: pending },
-        getTailorDBReplicationDestination: { destination: pending },
-      },
-    );
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const log = vi.spyOn(logger, "log").mockImplementation(() => {});
-    const plan = await planTailorDBReplication(contextOf(client), noTailorDBDeletes);
-
-    await applyTailorDBReplication(client, plan, "prepare");
-
-    expect(client.createTailorDBReplicationDestination).toHaveBeenCalledOnce();
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(
+  test.each([
+    {
+      statusMessage: "missing dataEditor",
+      reason: "missing dataEditor",
+      message:
         'Replication destination "warehouse" cannot write to acme-analytics.tailor yet. missing dataEditor',
-      ),
-    );
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("repl-abc@pool.iam.gserviceaccount.com"),
-    );
-  });
+    },
+    {
+      statusMessage: "",
+      reason: undefined,
+      message: 'Replication destination "warehouse" cannot write to acme-analytics.tailor yet.',
+    },
+  ])(
+    "prints the service account to grant when a created destination cannot write yet: %j",
+    async ({ statusMessage, reason, message }) => {
+      const pending = existingWarehouse({
+        status: { state: DestinationState.PENDING_PERMISSION, message: statusMessage },
+      });
+      const client = createClient(
+        {},
+        {
+          createTailorDBReplicationDestination: { destination: pending },
+          getTailorDBReplicationDestination: { destination: pending },
+        },
+      );
+      const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const log = vi.spyOn(logger, "log").mockImplementation(() => {});
+      const plan = await planTailorDBReplication(contextOf(client), noTailorDBDeletes);
+
+      const { warnings } = await collectWarnings(() =>
+        applyTailorDBReplication(client, plan, "prepare"),
+      );
+
+      expect(client.createTailorDBReplicationDestination).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(message));
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("repl-abc@pool.iam.gserviceaccount.com"),
+      );
+      expect(warnings).toEqual([
+        {
+          type: "replicationDestinationNotWritable",
+          message,
+          suggestion:
+            "Grant repl-abc@pool.iam.gserviceaccount.com the BigQuery Data Editor role on dataset acme-analytics.tailor and the BigQuery Job User role on its project; the next deploy checks the grant again.",
+          context: {
+            name: "warehouse",
+            dataset: "acme-analytics.tailor",
+            serviceAccountEmail: "repl-abc@pool.iam.gserviceaccount.com",
+            reason,
+          },
+        },
+      ]);
+    },
+  );
 
   test("prepares in an order the platform accepts", async () => {
     const calls: string[] = [];
@@ -615,17 +645,20 @@ describe("applyTailorDBReplication", () => {
         verifyTailorDBReplicationDestination: { destination: existingWarehouse() },
       },
     );
-    const success = vi.spyOn(logger, "success").mockImplementation(() => {});
+    const events: DeployProgressEvent[] = [];
     const plan = await planTailorDBReplication(contextOf(client), noTailorDBDeletes);
 
-    await applyTailorDBReplication(client, plan, "prepare");
+    await withDeployProgress(
+      (event) => events.push(event),
+      () => applyTailorDBReplication(client, plan, "prepare"),
+    );
 
     expect(client.verifyTailorDBReplicationDestination).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId, name: "warehouse" }),
     );
-    expect(success).toHaveBeenCalledWith(
-      'Replication destination "warehouse" can write to acme-analytics.tailor.',
-    );
+    expect(events).toEqual([
+      { type: "replicationDestinationReady", name: "warehouse", dataset: "acme-analytics.tailor" },
+    ]);
   });
 
   test("writes replications in the planned order after TailorDB is applied", async () => {

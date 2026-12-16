@@ -42,8 +42,7 @@ export async function bundleAuthHooks(
     allowedRuntimeGlobals,
   } = options;
 
-  logger.newline();
-  logger.log(`Bundling auth hook for ${styles.info(`"${authName}"`)}`);
+  logger.debug(`Bundling auth hook for ${styles.info(`"${authName}"`)}`);
 
   const tsconfig = await resolveTSConfigWithFallback(baseDir);
 
@@ -68,7 +67,7 @@ export async function bundleAuthHooks(
     `,
   });
 
-  logger.log(`${styles.success("Bundled")} auth hook for ${styles.info(`"${authName}"`)}`);
+  logger.debug(`${styles.success("Bundled")} auth hook for ${styles.info(`"${authName}"`)}`);
 
   const bundledCode = new Map<string, string>();
   bundledCode.set(functionName, code);

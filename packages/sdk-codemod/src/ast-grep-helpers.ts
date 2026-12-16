@@ -85,14 +85,38 @@ export function isInsideImportStatement(node: SgNode): boolean {
 }
 
 export function callArgument(call: SgNode): SgNode | null {
-  const args = call.children().find((child) => child.kind() === "arguments");
-  if (!args) return null;
-
-  const values = args.children().filter((child) => {
-    const kind = child.kind();
-    return kind !== "(" && kind !== ")" && kind !== "," && kind !== "comment";
-  });
+  const values = callArguments(call);
   return values.length === 1 ? values[0]! : null;
+}
+
+/** The arguments of a call, comments left out. */
+export function callArguments(call: SgNode): SgNode[] {
+  const args = call.children().find((child) => child.kind() === "arguments");
+  return args
+    ? args.children().filter((child) => !["(", ")", ",", "comment"].includes(String(child.kind())))
+    : [];
+}
+
+export function isCallee(node: SgNode): boolean {
+  return node.parent()?.kind() === "call_expression";
+}
+
+export const EXPRESSION_WRAPPER_KINDS: ReadonlySet<string> = new Set([
+  "parenthesized_expression",
+  "satisfies_expression",
+  "as_expression",
+  "non_null_expression",
+  "type_assertion",
+]);
+
+/** `node` without the parentheses, type assertions, `satisfies`, and `!` around it. */
+export function unwrapExpression(node: SgNode | null): SgNode | null {
+  let current = node;
+  while (current && EXPRESSION_WRAPPER_KINDS.has(String(current.kind()))) {
+    const named = current.children().filter((child) => child.isNamed());
+    current = (current.kind() === "type_assertion" ? named.at(-1) : named[0]) ?? null;
+  }
+  return current;
 }
 
 export function pairValue(pair: SgNode): SgNode | null {
@@ -170,6 +194,17 @@ export function ownLineRange(source: string, entry: SgNode): { start: number; en
   if (source[end] === "\r") end += 1;
   if (source[end] !== "\n") return null;
   return { start: lineStart(source, entry.range().start.index), end: end + 1 };
+}
+
+/** The text of a string literal or a template literal without substitutions, else null. */
+export function literalText(node: SgNode | null | undefined): string | null {
+  if (!node) return null;
+  if (node.kind() === "string") return node.text().slice(1, -1);
+  if (node.kind() === "template_string") {
+    if (node.children().some((child) => child.kind() === "template_substitution")) return null;
+    return node.text().slice(1, -1);
+  }
+  return null;
 }
 
 export function stringValue(node: SgNode | null): string | null {

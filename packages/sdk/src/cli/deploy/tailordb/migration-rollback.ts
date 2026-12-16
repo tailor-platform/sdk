@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import { errorToJson } from "#/cli/errors/error-json";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient, isNotFoundError } from "#/cli/platform/client";
 import { fetchRemoteMigrationState } from "#/cli/tailordb/migrate/remote-state";
 import {
@@ -147,10 +149,13 @@ function readRollbackScope(
     }
     return tables;
   } catch (error) {
-    logger.warn(
-      `Could not read migration ${migration.namespace}/${formatMigrationNumber(migration.number)} or its prior checkpoint: ` +
+    reportWarning({
+      type: "migrationRollbackFailed",
+      message:
+        `Could not read migration ${migration.namespace}/${formatMigrationNumber(migration.number)} or its prior checkpoint: ` +
         (error instanceof Error ? error.message : String(error)),
-    );
+      context: { ...migrationWarningContext(migration), error: errorToJson(error).error },
+    });
     logger.log("Only what this deploy wrote is rolled back.");
     return new Set();
   }
@@ -233,16 +238,18 @@ async function clearRolledBackRecord(
   } catch (error) {
     const state = await readRecordState(client, workspaceId, migration);
     if (state === "cleared") return state;
-    logger.warn(
-      `Could not clear the in-progress record of migration ${namespace}/${formatMigrationNumber(migration.number)}: ` +
+    reportWarning({
+      type: "migrationInProgressRecordNotCleared",
+      message:
+        `Could not clear the in-progress record of migration ${namespace}/${formatMigrationNumber(migration.number)}: ` +
         (error instanceof Error ? error.message : String(error)),
-    );
-    logger.log(
-      "Its schema is left as it is, the migration stays in progress, and its tables stay in maintenance mode; " +
+      suggestion:
+        "Its schema is left as it is, the migration stays in progress, and its tables stay in maintenance mode; " +
         (kind === "main"
           ? "settle it with 'tailor tailordb migration resolve'."
           : "deploy again to resume it."),
-    );
+      context: { ...migrationWarningContext(migration), error: errorToJson(error).error },
+    });
     return state;
   }
 }
@@ -279,10 +286,16 @@ async function rollbackSingleMigrationAfterFailure(
       gqlPermissionUndo,
     );
   } catch (rollbackError) {
-    logger.warn(
-      `Failed to roll back migration ${migrationLabel}: ` +
+    reportWarning({
+      type: "migrationRollbackFailed",
+      message:
+        `Failed to roll back migration ${migrationLabel}: ` +
         `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-    );
+      context: {
+        ...migrationWarningContext(migration),
+        error: errorToJson(rollbackError).error,
+      },
+    });
     leftovers = { tables: [...attemptedTables], permissions: [...gqlPermissionUndo.keys()] };
   }
   return leftovers;
@@ -321,17 +334,23 @@ async function rollbackSingleMigrationPrePhase(
   // Without the prior snapshot, pre-existing and new tables are indistinguishable;
   // deleting them all would be destructive, so leave the schema untouched.
   if (!priorSnapshot) {
-    logger.warn(
-      `Cannot roll back migration ${migration.namespace}/${formatMigrationNumber(migration.number)}: ` +
+    reportWarning({
+      type: "migrationRollbackFailed",
+      message:
+        `Cannot roll back migration ${migration.namespace}/${formatMigrationNumber(migration.number)}: ` +
         `prior snapshot (migration ${formatMigrationNumber(migration.number - 1)}) could not be reconstructed. ` +
         "Leaving schema as-is; manual repair may be required.",
-    );
+      context: migrationWarningContext(migration),
+    });
     return { tables: [...attemptedTables], permissions: [...gqlPermissionUndo.keys()] };
   }
-  logger.warn(
-    `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} failed; ` +
+  reportWarning({
+    type: "migrationRolledBack",
+    message:
+      `Migration ${migration.namespace}/${formatMigrationNumber(migration.number)} failed; ` +
       "rolling back its pre-migration schema changes.",
-  );
+    context: migrationWarningContext(migration),
+  });
 
   // Restore pre-existing tables before deleting new ones, so no restored table
   // still references a new table (e.g. a foreign key retargeted at a renamed
@@ -357,10 +376,7 @@ async function rollbackSingleMigrationPrePhase(
       });
     } catch (rollbackError) {
       leftRestricted.push(tableName);
-      logger.warn(
-        `Failed to roll back table '${tableName}' in namespace '${migration.namespace}': ` +
-          `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-      );
+      reportTableRollbackFailure(migration, tableName, rollbackError);
     }
   }
 
@@ -370,10 +386,17 @@ async function rollbackSingleMigrationPrePhase(
       await restoreGqlPermission(client, workspaceId, migration.namespace, tableName, undo);
     } catch (rollbackError) {
       leftPermissions.push(tableName);
-      logger.warn(
-        `Failed to roll back the GraphQL permission of table '${tableName}' in namespace '${migration.namespace}': ` +
+      reportWarning({
+        type: "migrationRollbackFailed",
+        message:
+          `Failed to roll back the GraphQL permission of table '${tableName}' in namespace '${migration.namespace}': ` +
           `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-      );
+        context: {
+          ...migrationWarningContext(migration),
+          permission: tableName,
+          error: errorToJson(rollbackError).error,
+        },
+      });
     }
   }
 
@@ -396,13 +419,32 @@ async function rollbackSingleMigrationPrePhase(
     } catch (rollbackError) {
       if (isNotFoundError(rollbackError)) continue;
       leftRestricted.push(tableName);
-      logger.warn(
-        `Failed to roll back table '${tableName}' in namespace '${migration.namespace}': ` +
-          `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-      );
+      reportTableRollbackFailure(migration, tableName, rollbackError);
     }
   }
   return { tables: [...new Set(leftRestricted)], permissions: [...new Set(leftPermissions)] };
+}
+
+function reportTableRollbackFailure(
+  migration: PendingMigration,
+  tableName: string,
+  rollbackError: unknown,
+): void {
+  reportWarning({
+    type: "migrationRollbackFailed",
+    message:
+      `Failed to roll back table '${tableName}' in namespace '${migration.namespace}': ` +
+      `${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+    context: {
+      ...migrationWarningContext(migration),
+      table: tableName,
+      error: errorToJson(rollbackError).error,
+    },
+  });
+}
+
+function migrationWarningContext(migration: PendingMigration) {
+  return { namespace: migration.namespace, migrationNumber: migration.number };
 }
 
 async function restoreGqlPermission(

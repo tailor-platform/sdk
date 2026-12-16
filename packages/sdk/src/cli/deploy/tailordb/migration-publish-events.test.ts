@@ -6,10 +6,12 @@
 
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { reconstructSnapshotFromMigrations } from "#/cli/tailordb/migrate/snapshot";
 import { namespacedNames } from "#/cli/tailordb/publish-events";
 import { captureStderr } from "#/cli/test-helpers/capture-output";
 import { logger } from "#/cli/ui/logger";
+import { withDeployProgress } from "../progress";
 import * as migrationModule from "./migration";
 import {
   generateMigrationPhaseManifest,
@@ -39,6 +41,7 @@ import type { OperatorClient } from "#/cli/platform/client";
 import type { FieldAddedChange } from "#/cli/tailordb/migrate/diff-calculator";
 import type { TailorDBDeployInput } from "#/cli/tailordb/migrate/schema-checks";
 import type { TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
+import type { DeployProgressEvent } from "../progress-events";
 
 vi.mock("./migration", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -649,13 +652,25 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     );
     vi.mocked(client.getMetadata).mockRejectedValueOnce(new Error("checkpoint readback failed"));
 
-    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-      /checkpoint update failed/,
+    const { warnings } = await collectWarnings(() =>
+      expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
+        /checkpoint update failed/,
+      ),
     );
 
     const writes = typeSettingWrites(client).filter(([name]) => name === "Order");
     expect(writes.at(-1)?.[1]).toMatchObject({ publishRecordEvents: true });
     expect(writes.at(-1)?.[1]?.disableGqlOperations).toBeUndefined();
+    expect(warnings).toContainEqual({
+      type: "migrationCheckpointUnconfirmed",
+      message:
+        "Could not verify migration checkpoint test-ns/0001 after its update failed: checkpoint readback failed",
+      context: {
+        namespace: "test-ns",
+        migrationNumber: 1,
+        error: { code: "UNEXPECTED_ERROR", message: "checkpoint readback failed" },
+      },
+    });
   });
 
   test("rejects the same checkpoint number from a different migration history", async () => {
@@ -859,8 +874,8 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     planResult.context.migrationRecoveryProfile = "staging";
     using stderr = captureStderr();
 
-    const error = await applyTailorDB(client, planResult, "create-update").catch(
-      (failure: unknown) => failure,
+    const { value: error, warnings } = await collectWarnings(() =>
+      applyTailorDB(client, planResult, "create-update").catch((failure: unknown) => failure),
     );
 
     expect(error).toMatchObject({ message: "cleanup failed" });
@@ -873,6 +888,12 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     expect(suggestion).toContain("tailor tailordb migration sync 0001 --namespace test-ns");
     expect(suggestion).toContain("--workspace-id=test-workspace --profile=staging");
     expect(stderr.output).toContain("post-checkpoint cleanup failed");
+    expect(warnings).toContainEqual({
+      type: "migrationCleanupFailed",
+      message:
+        "Migration checkpoint test-ns/0001 was committed, but post-checkpoint cleanup failed. The leftover resources remain locked.",
+      context: { namespace: "test-ns", migrationNumber: 1 },
+    });
   });
 
   test("records the deletions of a migration's removed tables with its checkpoint until they finish", async () => {
@@ -888,6 +909,47 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     await applyTailorDB(client, planResult, "create-update");
 
     expect(checkpoint.state.cleanupChanges).toEqual(["m0001", null]);
+  });
+
+  test("returns a warning when the record of a migration's removed tables cannot be removed after they are deleted", async () => {
+    const client = createMockClient();
+    const planResult = createMockPlanResult({ creates: [] });
+    const retired = snapshotTable("Retired", { value: { type: "string", required: true } });
+    snapshotState.tablesByVersion = { 0: { Retired: retired }, 1: {} };
+    planResult.changeSet.type.deletes.push(typeDeletion("Retired"));
+    planResult.context.pendingMigrations = checkpoint.mockPending([
+      mkPendingMigration([tableRemoved(retired)]),
+    ]);
+    const recordLabels = client.setMetadata.getMockImplementation();
+    let refused = false;
+    client.setMetadata.mockImplementation(async (request, ...rest) => {
+      if (!refused && checkpoint.state.cleanup !== null) {
+        refused = true;
+        throw new Error("Token expired.");
+      }
+      return recordLabels ? recordLabels(request, ...rest) : {};
+    });
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    using log = vi.spyOn(logger, "log").mockImplementation(() => {});
+
+    const { warnings } = await collectWarnings(() =>
+      applyTailorDB(client, planResult, "create-update"),
+    );
+
+    const warning = {
+      type: "migrationRecordNotRemoved",
+      message:
+        "The tables of namespace 'test-ns' that were pending deletion have been deleted, but the record of the pending deletion could not be removed: Token expired.",
+      suggestion: "A later deploy removes it.",
+      context: {
+        namespace: "test-ns",
+        record: "pendingDeletion",
+        error: { code: "UNEXPECTED_ERROR", message: "Token expired." },
+      },
+    };
+    expect(warnings).toEqual([warning]);
+    expect(warn).toHaveBeenCalledWith(warning.message);
+    expect(log).toHaveBeenCalledWith(warning.suggestion);
   });
 
   test("restores tables already restricted when applying another restriction fails", async () => {
@@ -1339,7 +1401,6 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     const released = { publishRecordEvents: true };
 
     test("leaves every write unrestricted when it is false", async () => {
-      using stderr = captureStderr();
       const client = createMockClient();
       const planResult = createMockPlanResult({
         creates: ["Order"],
@@ -1347,11 +1408,16 @@ describe("migration flow: namespace restrictions while migrations run", () => {
         maintenanceMode: false,
       });
       planResult.context.pendingMigrations = mockAddedOrderMigration();
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-      const report = await applyTailorDB(client, planResult, "create-update");
+      const report = await withDeployProgress(progress, () =>
+        applyTailorDB(client, planResult, "create-update"),
+      );
 
       expect(report).toBeUndefined();
-      expect(stderr.output).not.toContain("were in maintenance mode");
+      expect(progress).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "maintenanceModeEnded" }),
+      );
 
       const writes = typeSettingWrites(client).filter(([name]) => name === "Order");
       expect(writes.length).toBeGreaterThan(1);
@@ -1463,7 +1529,7 @@ describe("migration flow: namespace restrictions while migrations run", () => {
     });
 
     test('"deploy" keeps the namespace restricted until the held release runs', async () => {
-      using stderr = captureStderr();
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
       const client = createMockClient();
       const planResult = createMockPlanResult({
         creates: ["Order"],
@@ -1475,12 +1541,16 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       const clock = vi.spyOn(performance, "now").mockReturnValue(0);
       try {
         const releases: MaintenanceModeRelease[] = [];
-        const report = await applyTailorDB(client, planResult, "create-update", {
-          holdMaintenanceMode: (release) => releases.push(release),
-        });
+        const report = await withDeployProgress(progress, () =>
+          applyTailorDB(client, planResult, "create-update", {
+            holdMaintenanceMode: (release) => releases.push(release),
+          }),
+        );
 
         expect(report).toBeUndefined();
-        expect(stderr.output).not.toContain("were in maintenance mode");
+        expect(progress).not.toHaveBeenCalledWith(
+          expect.objectContaining({ type: "maintenanceModeEnded" }),
+        );
         expect(lastOrderSettings(client)).toEqual(expect.objectContaining(restricted));
         expect(releases).toHaveLength(1);
 
@@ -1490,11 +1560,14 @@ describe("migration flow: namespace restrictions while migrations run", () => {
           checkpoint.state.maintenanceMode = request.labels?.["sdk-maintenance-mode"] ?? null;
           return {};
         });
-        const releasedReport = await releases[0]?.(client);
+        const releasedReport = await withDeployProgress(progress, () => releases[0]?.(client));
 
         expect(releasedReport?.maintenanceMs).toBe(10_000);
         expect(releasedReport?.phases.remainingDeploy).toBe(10_000);
-        expect(stderr.output).toContain("were in maintenance mode");
+        expect(progress).toHaveBeenCalledWith({
+          type: "maintenanceModeEnded",
+          report: releasedReport,
+        });
         expect(lastOrderSettings(client)).toEqual(expect.objectContaining(released));
         expect(lastOrderSettings(client)).not.toHaveProperty("disableGqlOperations");
       } finally {
@@ -1591,12 +1664,25 @@ describe("migration flow: namespace restrictions while migrations run", () => {
       using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
       using log = vi.spyOn(logger, "log").mockImplementation(() => {});
 
-      await releases[0]?.(client);
+      const { warnings } = await collectWarnings(() => releases[0]?.(client));
 
       expect(warn).toHaveBeenCalledWith(
         "Namespace 'test-ns' left maintenance mode, but its record could not be removed: Token expired.",
       );
       expect(log).toHaveBeenCalledWith("A later deploy removes it.");
+      expect(warnings).toEqual([
+        {
+          type: "migrationRecordNotRemoved",
+          message:
+            "Namespace 'test-ns' left maintenance mode, but its record could not be removed: Token expired.",
+          suggestion: "A later deploy removes it.",
+          context: {
+            namespace: "test-ns",
+            record: "maintenanceMode",
+            error: { code: "UNEXPECTED_ERROR", message: "Token expired." },
+          },
+        },
+      ]);
     });
 
     test("records the maintenance mode with every checkpoint of a namespace", async () => {

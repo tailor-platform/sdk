@@ -264,20 +264,21 @@ describe("collectEventSubscriptions", () => {
       trigger: { kind: "tailordb", tableName: "Order" },
       external: { externalTailorDBNamespaces: ["shared-db"] },
       expected:
-        'declares external TailorDB namespace "shared-db", so add the config that owns it to --config',
+        'declares external TailorDB namespace "shared-db", so add the config that owns it to `configPath` / `--config`',
     },
     {
       kind: "Resolver",
       trigger: { kind: "resolverExecuted", resolverName: "processOrder" },
       external: { externalResolverNamespaces: ["shared-pipeline"] },
       expected:
-        'declares external resolver namespace "shared-pipeline", so add the config that owns it to --config',
+        'declares external resolver namespace "shared-pipeline", so add the config that owns it to `configPath` / `--config`',
     },
     {
       kind: "IdP service",
       trigger: { kind: "idpUser", idp: "shared-idp" },
       external: { externalIdps: ["shared-idp"] },
-      expected: 'declares external IdP "shared-idp", so add the config that owns it to --config',
+      expected:
+        'declares external IdP "shared-idp", so add the config that owns it to `configPath` / `--config`',
     },
   ])(
     "points at the missing peer config when the resource is declared external ($kind)",
@@ -1163,7 +1164,7 @@ describe("collectEventSubscriptions and a namespace the subscriber does not decl
       expect(errorOf(() => collectEventSubscriptions([buyer]))).toMatchObject({
         code: "EVENT_SUBSCRIPTION_OWNER_NOT_FOUND",
         message: expect.stringContaining(
-          `declares external ${label} "${namespace("supplier")}", so add the config that owns it to --config`,
+          `declares external ${label} "${namespace("supplier")}", so add the config that owns it to \`configPath\` / \`--config\``,
         ),
       });
     },
@@ -1182,7 +1183,9 @@ describe("collectEventSubscriptions and a namespace the subscriber does not decl
       expect(errorOf(() => collectEventSubscriptions([supplierOf(declares), buyer]))).toMatchObject(
         {
           code: "EVENT_SUBSCRIPTION_OWNER_NOT_FOUND",
-          message: expect.stringContaining("so add the config that owns it to --config"),
+          message: expect.stringContaining(
+            "so add the config that owns it to `configPath` / `--config`",
+          ),
         },
       );
     },

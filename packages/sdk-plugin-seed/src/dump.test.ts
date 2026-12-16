@@ -1,4 +1,5 @@
 import { createCommonArgs, runCommand } from "@tailor-platform/sdk/cli";
+import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { seedDumpCommand } from "./dump";
@@ -10,6 +11,7 @@ const sdk = vi.hoisted(() => ({
   loadAccessToken: vi.fn(),
   loadSeedContext: vi.fn(),
   loadWorkspaceId: vi.fn(),
+  printTypeDefinitions: vi.fn(),
   show: vi.fn(),
 }));
 
@@ -140,6 +142,20 @@ async function runDump(args: string[]): Promise<void> {
 }
 
 describe("seedDumpCommand", () => {
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    await runDump([]);
+
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
+    });
+  });
+
   test("runs as the machine user the seed context resolves", async () => {
     const base = await sdk.loadSeedContext();
     sdk.loadSeedContext.mockResolvedValue({

@@ -11,6 +11,7 @@ import { assertDefined } from "#/utils/assert";
 import { deployStaticWebsite, staticWebsiteDeployTimeoutError } from "../staticwebsite/deploy";
 import { sourceApplicationName, type BuiltDeploymentTarget } from "./deployment-target";
 import { execPluginCommand } from "./plugin-exec";
+import { reportDeployProgress } from "./progress";
 import type {
   DeployedApplication,
   DeployedContext,
@@ -182,7 +183,10 @@ async function publishStaticWebsite(
       message: `Static website publish directory does not exist or is not a directory: ${resolved}`,
     });
   return withTimeout(
-    deployStaticWebsite(client, workspaceId, name, resolved, !logger.jsonMode),
+    deployStaticWebsite(client, workspaceId, name, resolved, {
+      onProgress: (upload) =>
+        reportDeployProgress({ type: "staticWebsiteUploadProgress", staticWebsite: name, upload }),
+    }),
     10 * 60_000,
     staticWebsiteDeployTimeoutError,
   );

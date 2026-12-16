@@ -11,6 +11,7 @@ import {
   logger,
   styles,
   arg,
+  printTypeDefinitions,
 } from "@tailor-platform/sdk/cli";
 import * as path from "pathe";
 import { z } from "zod";
@@ -217,6 +218,7 @@ export const seedDumpCommand = defineAppCommand({
       configPath: args.config,
       allowSharedTableNames: true,
     });
+    printTypeDefinitions(context.typeDefinitions);
     const datasetDir =
       args.dataset !== undefined ? datasetDumpDirectory(context, args.dataset) : undefined;
 

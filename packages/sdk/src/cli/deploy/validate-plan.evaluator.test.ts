@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { logger } from "#/cli/ui/logger";
 import { emptyPlanResults } from "./test-helpers/plan-results";
 import { validatePlans } from "./validate-plan";
@@ -24,9 +25,24 @@ test("identifies each application in evaluator warnings without blocking deploym
     return { application, results };
   });
 
-  await expect(validatePlans(plans)).resolves.toBeUndefined();
+  const { value, warnings } = await collectWarnings(() => validatePlans(plans));
+
+  expect(value).toBeUndefined();
   expect(warnSpy.mock.calls).toEqual([
     ['Application "app-a": Could not validate TailorDB table "User" (create): boom'],
     ['Application "app-b": Could not validate TailorDB table "User" (create): boom'],
   ]);
+  expect(warnings).toEqual(
+    ["app-a", "app-b"].map((application) => ({
+      type: "requestNotValidated",
+      message: `Application "${application}": Could not validate TailorDB table "User" (create): boom`,
+      context: {
+        application,
+        resourceType: "tailordb.type",
+        name: "User",
+        action: "create",
+        error: "boom",
+      },
+    })),
+  );
 });

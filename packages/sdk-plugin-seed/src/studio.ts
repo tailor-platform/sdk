@@ -4,6 +4,7 @@ import {
   defineAppCommand,
   logger,
   arg,
+  printTypeDefinitions,
 } from "@tailor-platform/sdk/cli";
 import { openBrowser } from "@tailor-platform/shared/open-browser";
 import * as path from "pathe";
@@ -68,6 +69,7 @@ export const seedStudioCommand = defineAppCommand({
         configPath: args.config,
         allowSharedTableNames: true,
       });
+      printTypeDefinitions(context.typeDefinitions);
       targetPath = path.join(context.distPath, "data");
       datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
       noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "open");

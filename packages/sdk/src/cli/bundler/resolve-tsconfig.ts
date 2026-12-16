@@ -1,11 +1,5 @@
 import { resolveTSConfig } from "pkg-types";
-import { logger } from "#/cli/ui/logger";
-
-// resolveTSConfigWithFallback is called once per bundler/service, so a
-// single generate/apply run can call it multiple times for the same baseDir
-// (once per resolver/executor/tailordb/etc. config sharing that directory).
-// Track which baseDirs have already warned so each one only warns once per run.
-const warnedBaseDirs = new Set<string>();
+import { reportWarning } from "#/cli/errors/warnings";
 
 /**
  * Resolve the nearest tsconfig.json for baseDir, falling back to the tsconfig
@@ -22,12 +16,18 @@ export async function resolveTSConfigWithFallback(baseDir: string): Promise<stri
   // v1 compatibility fallback: pre-existing configs may rely on a tsconfig
   // discoverable from the invocation cwd rather than baseDir.
   const fallback = await tryResolve(process.cwd());
-  if (fallback && !warnedBaseDirs.has(baseDir)) {
-    warnedBaseDirs.add(baseDir);
-    logger.warn(
-      `No tsconfig found from "${baseDir}"; falling back to the tsconfig resolved from ` +
-        `process.cwd(). Move (or extend) a tsconfig into this directory; this fallback ` +
-        `will be removed in v3.`,
+  if (fallback) {
+    // Called once per bundler and service, so one run resolves the same baseDir several times.
+    reportWarning(
+      {
+        type: "tsconfigCwdFallback",
+        message:
+          `No tsconfig found from "${baseDir}"; falling back to the tsconfig resolved from ` +
+          `process.cwd(). Move (or extend) a tsconfig into this directory; this fallback ` +
+          `will be removed in v3.`,
+        context: { baseDir },
+      },
+      { onceKey: `tsconfigCwdFallback:${baseDir}` },
     );
   }
   return fallback;

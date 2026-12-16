@@ -1,5 +1,6 @@
 import { IdPLang, IdPPermissionPermit } from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
@@ -536,7 +537,7 @@ describe("planIdP and a client name the platform cannot delete", () => {
       },
     });
 
-    const result = await planIdP(createContext(client));
+    const { value: result, warnings } = await collectWarnings(() => planIdP(createContext(client)));
 
     expect(result.changeSet.client.deletes.map((del) => del.name)).toEqual(["old-client"]);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('IdP client "c1" in "idp-a"'));
@@ -545,6 +546,19 @@ describe("planIdP and a client name the platform cannot delete", () => {
         "The client and its secret vault stay in the workspace. Both are deleted when that IdP is removed.",
       ),
     );
+    expect(warnings).toEqual([
+      {
+        type: "idpPermissionMissing",
+        message: 'IdP service "idp-a" has no permission configured.',
+        context: { namespace: "idp-a" },
+      },
+      {
+        type: "idpClientNotDeletable",
+        message:
+          'IdP client "c1" in "idp-a" will not be deleted, because the platform cannot delete a client with this name. The client and its secret vault stay in the workspace. Both are deleted when that IdP is removed.',
+        context: { namespace: "idp-a", client: "c1" },
+      },
+    ]);
   });
 
   test("deletes only the vault of such a client of a removed service", async () => {
@@ -796,16 +810,31 @@ describe("planIdP and an implicit all-domains policy", () => {
     using _logger = silenceLogger("warn");
     const client = createMockClient({ services: [], clients: defaultIdpClients });
 
-    await planIdP({
-      ...createContext(client),
-      application: createMockApplication({ idpServices: [service] }),
-    });
+    const { warnings } = await collectWarnings(() =>
+      planIdP({
+        ...createContext(client),
+        application: createMockApplication({ idpServices: [service] }),
+      }),
+    );
 
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining(
         "leaves userAuthPolicy.allowedEmailDomains empty, which the platform rejects when deploy creates or updates the IdP.",
       ),
     );
+    expect(warnings).toEqual([
+      {
+        type: "idpPermissionMissing",
+        message: 'IdP service "idp-a" has no permission configured.',
+        context: { namespace: "idp-a" },
+      },
+      {
+        type: "idpAllowedEmailDomainsEmpty",
+        message:
+          'IdP service "idp-a" leaves userAuthPolicy.allowedEmailDomains empty, which the platform rejects when deploy creates or updates the IdP. Set allowedEmailDomains: ["*"] to allow every email domain, or list the domains you accept.',
+        context: { namespace: "idp-a" },
+      },
+    ]);
   });
 
   test.each([
@@ -843,31 +872,58 @@ describe("planIdP and a _loggedIn permission", () => {
     ...overrides,
   });
 
-  test("warns with the offending operations and how to restrict them", async () => {
-    using _logger = silenceLogger("warn");
-    const client = createMockClient({ services: [], clients: defaultIdpClients });
+  test.each([
+    {
+      case: "two _loggedIn-only rules",
+      loggedInRules: { read: loggedInOnly, sendPasswordResetEmail: loggedInOnly },
+      rules: ["read[0]", "sendPasswordResetEmail[0]"],
+      ruleList: "read[0], sendPasswordResetEmail[0]",
+    },
+    {
+      case: "one _loggedIn-only rule",
+      loggedInRules: { sendPasswordResetEmail: loggedInOnly },
+      rules: ["sendPasswordResetEmail[0]"],
+      ruleList: "sendPasswordResetEmail[0]",
+    },
+  ])(
+    "warns with the offending operations of $case and how to restrict them, and about rules in object form without permit",
+    async ({ loggedInRules, rules, ruleList }) => {
+      using _logger = silenceLogger("warn");
+      const client = createMockClient({ services: [], clients: defaultIdpClients });
 
-    await planIdP({
-      ...createContext(client),
-      application: createMockApplication({
-        idpServices: [
-          {
-            name: "partner-idp",
-            permission: permissionWith({
-              read: loggedInOnly,
-              sendPasswordResetEmail: loggedInOnly,
-            }),
-          },
-        ],
-      }),
-    });
+      const { warnings } = await collectWarnings(() =>
+        planIdP({
+          ...createContext(client),
+          application: createMockApplication({
+            idpServices: [
+              {
+                name: "partner-idp",
+                permission: permissionWith({
+                  ...loggedInRules,
+                  update: [{ conditions: [[{ user: "role" }, "=", "ADMIN"]] }],
+                }),
+              },
+            ],
+          }),
+        }),
+      );
 
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /IdP service "partner-idp" permits every authenticated user .*read\[0\], sendPasswordResetEmail\[0\]/,
-      ),
-    );
-  });
+      expect(warnings).toEqual([
+        {
+          type: "idpPermitOmitted",
+          message:
+            'IdP service "partner-idp" has permission rule(s) update[0] in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.',
+          context: { namespace: "partner-idp", rules: ["update[0]"] },
+        },
+        {
+          type: "idpPermitsAnyLoggedInUser",
+          message: `IdP service "partner-idp" permits every authenticated user in permission rule(s) ${ruleList} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
+          context: { namespace: "partner-idp", rules },
+        },
+      ]);
+      expect(vi.mocked(logger.warn).mock.calls).toEqual(warnings.map(({ message }) => [message]));
+    },
+  );
 
   test("stays quiet when every operation is restricted to an administrator role", async () => {
     using _logger = silenceLogger("warn");

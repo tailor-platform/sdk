@@ -7,9 +7,9 @@ import { formatMigrationGenerateHint } from "#/cli/tailordb/migrate/hints";
 import { formatMigrationNumber, type TailorDBSnapshotType } from "#/cli/tailordb/migrate/snapshot";
 import { generateTailorDBTypeManifestFromSnapshot } from "#/cli/tailordb/migrate/snapshot-manifest";
 import { isRequiredFieldNullValuesError } from "#/cli/tailordb/migrate/types";
-import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { isRequestUnchanged } from "../compare";
+import { reportDeployProgress } from "../progress";
 import { tailordbTypeComparison } from "./compare";
 import {
   generateMigrationPhaseManifest,
@@ -227,9 +227,12 @@ export async function applyLocalDefinitions(
       flow.pending.lastByNamespace.get(namespaceName),
       "every migrating namespace has a last pending migration",
     );
-    logger.info(
-      `Applied local definitions that migration ${namespaceName}/${formatMigrationNumber(lastMigration.number)} does not include, after the pending migrations: ${tableNames.join(", ")}.`,
-    );
+    reportDeployProgress({
+      type: "localDefinitionsApplied",
+      namespace: namespaceName,
+      migrationNumber: lastMigration.number,
+      tableNames,
+    });
   }
   return undefined;
 }

@@ -209,7 +209,7 @@ describe("resolveUniqueTableNamespaces", () => {
       }),
     ).rejects.toMatchObject({
       code: "TAILORDB_TABLE_NAMESPACE_AMBIGUOUS",
-      suggestion: expect.stringContaining("--namespace"),
+      suggestion: "Pass `namespace` / `--namespace` to choose the namespace.",
       context: { tables: [{ table: "User", namespaces: ["main", "analytics"] }] },
     });
   });

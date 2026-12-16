@@ -17,6 +17,12 @@ import {
   removedCliErrorCodes,
   type RemovedCLIErrorCodeEntry,
 } from "./errors/codes";
+import {
+  cliWarningTypes,
+  type CLIWarningTypeEntry,
+  removedCliWarningTypes,
+  type RemovedCLIWarningTypeEntry,
+} from "./errors/warning-types";
 import { mainCommand } from "./main";
 import { captureStdoutStream } from "./test-helpers/capture-output";
 import { fakeCliDeps } from "./test-helpers/cli-deps";
@@ -411,9 +417,18 @@ describe("CLI error code reference", () => {
       ([code, entry]) =>
         `- \`${code}\`: ${entry.description}${entry.replacedBy ? ` Replaced by \`${entry.replacedBy}\`.` : ""}`,
     );
+    const warningTypes = Object.entries<CLIWarningTypeEntry>(cliWarningTypes).map(
+      ([type, entry]) => `- \`${type}\`${entry.beta ? " (Beta)" : ""}: ${entry.description}`,
+    );
+    const removedWarningTypes = Object.entries<RemovedCLIWarningTypeEntry>(
+      removedCliWarningTypes,
+    ).map(
+      ([type, entry]) =>
+        `- \`${type}\`: ${entry.description}${entry.replacedBy ? ` Replaced by \`${entry.replacedBy}\`.` : ""}`,
+    );
     return [
       "---",
-      'description: "Look up what each error code that the tailor CLI reports in `error.code` means."',
+      'description: "Look up what each error code and warning type that the tailor CLI reports means."',
       "---",
       "",
       "# CLI Error Codes",
@@ -428,6 +443,15 @@ describe("CLI error code reference", () => {
       "",
       ...codes,
       ...(removed.length > 0 ? ["", "## Removed Codes", "", ...removed] : []),
+      "",
+      "## Warning Types",
+      "",
+      "`deploy()`, `remove()`, `truncate()`, `generate()`, `migrateGenerate()`, `createWorkspace()`, `rotateMachineUserSecret()`, `rotateIdPClientSecret()`, and `resyncIdPClientSecret()` from `@tailor-platform/sdk/cli` return what they warned about in their result's `warnings`, which their commands' `--json` output prints too, and `collectWarnings()` collects the warnings of any call. A warning has a `type`, listed below. The warnings of a deploy plan (`unmanaged`, `skippedSecret`, `missingDependentApp`) and the labels a deploy could not write (`onAppLabelsDropped`, `workspaceSdkVersionNotRecorded`) carry their facts as fields of their own; every other warning has a `message` and its facts in `context`, and most also have a `suggestion`. `errorToJson(error).error.context.warnings` lists the warnings that a failed call reported before it failed. A type that a release reported stays listed, the same way as a code.",
+      "",
+      ...warningTypes,
+      ...(removedWarningTypes.length > 0
+        ? ["", "## Removed Warning Types", "", ...removedWarningTypes]
+        : []),
       "",
     ].join("\n");
   }

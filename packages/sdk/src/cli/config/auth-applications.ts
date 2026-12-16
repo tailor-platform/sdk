@@ -1,6 +1,6 @@
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { isNotFoundError, type OperatorClient } from "#/cli/platform/client";
-import { logger } from "#/cli/ui/logger";
 import type { Order } from "#/cli/args/args";
 import type { LoadedConfigFile } from "#/cli/config/config-loader";
 import type { Application } from "@tailor-platform/tailor-proto/application_resource_pb";
@@ -89,9 +89,11 @@ export async function listAcrossAuthNamespaces<T>(
         return await fetch(authNamespace, limit);
       } catch (error) {
         if (!isNotFoundError(error)) throw error;
-        logger.warn(
-          `Skipped the ${itemLabel} of Auth service "${authNamespace}", which is not deployed yet.`,
-        );
+        reportWarning({
+          type: "authServiceNotDeployed",
+          message: `Skipped the ${itemLabel} of Auth service "${authNamespace}", which is not deployed yet.`,
+          context: { namespace: authNamespace },
+        });
         return [];
       }
     }),

@@ -18,6 +18,7 @@ import {
 } from "#/cli/deploy/workflow-execution-policy";
 import { type OperatorClient } from "#/cli/platform/client";
 import { defineApplication } from "#/cli/services/application";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import {
@@ -143,6 +144,23 @@ vi.mock("#/cli/ui/logger", async (importOriginal) => ({
   },
 }));
 
+const PRINTING_METHODS = ["info", "success", "warn", "error", "log", "newline", "out"] as const;
+
+async function printThroughRealLogger(): Promise<void> {
+  const { logger: real } = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+  for (const method of PRINTING_METHODS) {
+    vi.mocked(logger[method]).mockImplementation(real[method].bind(real) as never);
+  }
+  onTestFinished(() => {
+    for (const method of PRINTING_METHODS) vi.mocked(logger[method]).mockReset();
+  });
+}
+
+const APP_ID_MISSING = expect.objectContaining({
+  type: "appIdMissing",
+  context: { configPath: "/tailor.config.ts" },
+});
+
 // Removal desires no static website, so it plans no custom domain change.
 const DELETE_LISTS_REMOVAL_NEVER_PLANS = new Set([
   "staticWebsite.customDomainChangeSet",
@@ -230,6 +248,12 @@ describe("remove command", () => {
       message: "Are you sure you want to remove all resources?",
       default: false,
     });
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining("Executors:\n  - old-executor"),
+    );
+    expect(vi.mocked(logger.log).mock.invocationCallOrder[0]).toBeLessThan(
+      confirm.mock.invocationCallOrder[0]!,
+    );
     expect(result.error).toMatchObject({
       code: "REMOVE_CANCELLED",
       message: "Remove cancelled. No resources were deleted.",
@@ -311,6 +335,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: true,
       removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
+      warnings: [APP_ID_MISSING],
     });
   });
 
@@ -326,6 +351,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: true,
       removed: [],
+      warnings: [APP_ID_MISSING],
     });
   });
 
@@ -451,6 +477,7 @@ describe("remove command", () => {
     });
     mocks.plans.functionRegistry.changeSet.deletes.push({ ...PLANNED_ITEM, name: "order-script" });
 
+    await runRemove(client);
     const result = await removeWith(fakeCliDeps({ client }));
 
     expect(logger.log).toHaveBeenCalledWith(
@@ -461,6 +488,33 @@ describe("remove command", () => {
       { resourceType: "tailordb.type", name: "Order", namespace: "main" },
       { resourceType: "workflow_job_function", name: "process-order" },
     ]);
+  });
+
+  test("remove() prints nothing while it removes", async () => {
+    vi.mocked(loadConfigFile).mockResolvedValueOnce({
+      kind: "config",
+      config: {
+        name: "my-app",
+        path: "/tailor.config.ts",
+        id: "11111111-1111-4111-8111-111111111111",
+      },
+      plugins: [],
+    });
+    const client = mockClient();
+    mocks.plans.executor.changeSet.deletes.push({ ...PLANNED_ITEM, name: "old-executor" });
+    await printThroughRealLogger();
+    using stdout = captureStdoutStream();
+    using stderr = captureStderr();
+
+    const result = await removeWith(fakeCliDeps({ client }));
+
+    expect(result).toMatchObject({
+      changed: true,
+      removed: [{ resourceType: "executor", name: "old-executor" }],
+    });
+    expect(mocks.applyExecutor).toHaveBeenCalledTimes(1);
+    expect(stdout.output).toBe("");
+    expect(stderr.output).toBe("");
   });
 
   test("removes by the app id recorded in the governing lock", async () => {
@@ -523,6 +577,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: false,
       removed: [],
+      warnings: [APP_ID_MISSING],
     });
   });
 
@@ -545,6 +600,7 @@ describe("remove command", () => {
       application: "my-app",
       complete: false,
       removed: [{ resourceType: "workflow_job_function_execution_policy", name: "premium" }],
+      warnings: [APP_ID_MISSING],
     });
   });
 

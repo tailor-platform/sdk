@@ -5,6 +5,7 @@ import {
   atUserModule,
   definitionInvalidError,
 } from "#/cli/errors/validation-errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { loadFilesWithIgnores } from "#/cli/services/file-loader";
 import { logger, styles } from "#/cli/ui/logger";
 import { ResolverSchema } from "#/parser/service/resolver/index";
@@ -107,13 +108,17 @@ export function createResolverService(params: CreateResolverServiceParams): Reso
       const configuredFiles = loadFilesWithIgnores(config, baseDir);
       const resolverFiles = [...new Set([...configuredFiles, ...generatedFiles])];
 
-      logger.log(
+      logger.debug(
         `Found ${styles.highlight(resolverFiles.length.toString())} resolver files for service ${styles.highlight(`"${namespace}"`)}`,
       );
       const unmatched = config.files.length > 0 && configuredFiles.length === 0;
       if (unmatched || resolverFiles.length === 0) {
         const patterns = unmatched ? ` matching ${config.files.join(", ")}` : "";
-        logger.warn(`No resolver files found for namespace "${namespace}"${patterns}`);
+        reportWarning({
+          type: "serviceFilesNotFound",
+          message: `No resolver files found for namespace "${namespace}"${patterns}`,
+          context: { service: "resolver", namespace, patterns: config.files },
+        });
       }
 
       await Promise.all(resolverFiles.map((resolverFile) => loadResolverForFile(resolverFile)));
@@ -159,13 +164,16 @@ function warnUndeclaredPermissions(params: WarnUndeclaredPermissionsParams): voi
     return;
   }
 
-  logger.warn(
-    `Resolver namespace ${styles.highlight(`"${namespace}"`)}: ${undeclared.length} of ` +
+  // Sorted because resolvers load concurrently, so their record order varies per run.
+  const names = undeclared.map((resolver) => resolver.name).toSorted();
+  reportWarning({
+    type: "resolverPermissionMissing",
+    message:
+      `Resolver namespace ${styles.highlight(`"${namespace}"`)}: ${undeclared.length} of ` +
       `${loaded.length} resolvers declare no \`permission\`, so anonymous callers can reach ` +
       `them. Set \`defaultPermission\` on the namespace, or declare \`permission\` on each ` +
       `resolver ("allowAnonymous" if public access is intended).`,
-  );
-  // Sorted because resolvers load concurrently, so their record order varies per run.
-  const names = undeclared.map((resolver) => resolver.name).toSorted();
+    context: { namespace, resolvers: names },
+  });
   logger.debug(`  Resolvers without \`permission\`: ${names.join(", ")}`);
 }

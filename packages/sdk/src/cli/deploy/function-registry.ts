@@ -1,8 +1,8 @@
 import * as crypto from "node:crypto";
 import { resolverBundleKey } from "#/cli/bundler/resolver-bundle-key";
+import { internalError } from "#/cli/errors/errors";
 import { createApplyLimiter } from "#/cli/platform/apply-concurrency";
 import { isNotFoundError, type OperatorClient } from "#/cli/platform/client";
-import { logger } from "#/cli/ui/logger";
 import { createChangeSet, type ChangeSet, type HasName } from "./change-set";
 import { applicationsListing } from "./deploy-application";
 import {
@@ -195,8 +195,9 @@ export function collectFunctionEntries(
         resolverBundleKey(pipeline.namespace, resolver.name),
       );
       if (!content) {
-        logger.warn(`Bundled code not found for resolver: ${pipeline.namespace}/${resolver.name}`);
-        continue;
+        throw internalError(
+          `Bundled code not found for resolver: ${pipeline.namespace}/${resolver.name}`,
+        );
       }
       entries.push({
         name: resolverFunctionName(pipeline.namespace, resolver.name),
@@ -215,8 +216,7 @@ export function collectFunctionEntries(
       if (executor.operation.kind === "function" || executor.operation.kind === "jobFunction") {
         const content = bundledScripts.executors.get(executor.name);
         if (!content) {
-          logger.warn(`Bundled code not found for executor: ${executor.name}`);
-          continue;
+          throw internalError(`Bundled code not found for executor: ${executor.name}`);
         }
         entries.push({
           name: executorFunctionName(executor.name),
@@ -232,8 +232,7 @@ export function collectFunctionEntries(
   for (const job of workflowJobs) {
     const content = bundledScripts.workflowJobs.get(job.name);
     if (!content) {
-      logger.warn(`Bundled code not found for workflow job: ${job.name}`);
-      continue;
+      throw internalError(`Bundled code not found for workflow job: ${job.name}`);
     }
     entries.push({
       name: workflowJobFunctionName(job.name),
@@ -250,8 +249,7 @@ export function collectFunctionEntries(
       const funcName = authHookFunctionName(authName, "before-login");
       const content = bundledScripts.authHooks.get(funcName);
       if (!content) {
-        logger.warn(`Bundled code not found for auth hook: ${funcName}`);
-        continue;
+        throw internalError(`Bundled code not found for auth hook: ${funcName}`);
       }
       entries.push({
         name: funcName,

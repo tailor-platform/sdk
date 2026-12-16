@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as vm from "node:vm";
-import { logger } from "@tailor-platform/sdk/cli";
+import { canPrompt, logger, prompt } from "@tailor-platform/sdk/cli";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import { parseYAML } from "confbox";
 import * as path from "pathe";
@@ -33,6 +33,12 @@ import {
   type RenderTagParams,
 } from "./templates";
 import { autofixLockEntry } from "./test-helpers/autofix";
+
+vi.mock("@tailor-platform/sdk/cli", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tailor-platform/sdk/cli")>()),
+  canPrompt: vi.fn(() => false),
+  prompt: { confirm: vi.fn() },
+}));
 
 const NO_MARKER = /__[A-Z_]+__/;
 const BRANCH_TEMPLATE = fs.readFileSync(
@@ -2556,12 +2562,15 @@ describe("setupTarget (integration)", () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const EXISTING_ID = "c98794dd-9bf1-480f-a5c9-bf92b3679d42";
 
-  test("records a generated app id in the lock and leaves the config alone", async () => {
+  test("records a generated app id in the lock, prints it, and leaves the config alone", async () => {
     const before = fs.readFileSync(path.join(testDir, "tailor.config.ts"), "utf-8");
+    using info = vi.spyOn(logger, "info").mockImplementation(() => {});
     await setupTarget(baseOptions({ workspaceName: "my-app" }));
     const lock = readLock(testDir);
+    const id = lock?.appIds?.["tailor.config.ts"];
     expect(lock?.version).toBe(2);
-    expect(lock?.appIds?.["tailor.config.ts"]).toMatch(UUID);
+    expect(id).toMatch(UUID);
+    expect(info.mock.calls).toEqual([[`Generated app id for tailor.config.ts: ${id}`]]);
     expect(fs.readFileSync(path.join(testDir, "tailor.config.ts"), "utf-8")).toBe(before);
   });
 
@@ -2575,7 +2584,7 @@ describe("setupTarget (integration)", () => {
     expect(Object.keys(readLock(testDir)?.appIds ?? {})).toEqual(["apps/api/tailor.config.ts"]);
   });
 
-  test("moves an existing config id into the lock and deletes it from the config", async () => {
+  test("moves an existing config id into the lock, deletes it from the config, and says so", async () => {
     writeConfig(
       `import { defineConfig } from "@tailor-platform/sdk";
 export default defineConfig({
@@ -2585,9 +2594,13 @@ export default defineConfig({
 });
 `,
     );
+    using info = vi.spyOn(logger, "info").mockImplementation(() => {});
     await setupTarget(
       baseOptions({ workspaceName: "my-app", loadConfigId: async () => EXISTING_ID }),
     );
+    expect(info.mock.calls).toEqual([
+      ["Moved the app id of tailor.config.ts from the config into .github/tailor.lock."],
+    ]);
     expect(readLock(testDir)?.appIds).toEqual({ "tailor.config.ts": EXISTING_ID });
     expect(fs.readFileSync(path.join(testDir, "tailor.config.ts"), "utf-8")).toBe(
       `import { defineConfig } from "@tailor-platform/sdk";
@@ -2596,6 +2609,56 @@ export default defineConfig({
 });
 `,
     );
+  });
+
+  describe("a config whose app directory may have moved", () => {
+    const orphanLock = () =>
+      writeLock(testDir, {
+        version: 2,
+        targets: [],
+        appIds: { "apps/old/tailor.config.ts": EXISTING_ID },
+      });
+
+    test("asks whether it moved, then prints the app id it keeps", async () => {
+      orphanLock();
+      vi.mocked(canPrompt).mockReturnValueOnce(true);
+      vi.mocked(prompt.confirm).mockClear().mockResolvedValueOnce(true);
+      using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      using info = vi.spyOn(logger, "info").mockImplementation(() => {});
+
+      await setupTarget(baseOptions({ workspaceName: "my-app" }));
+
+      expect(warn.mock.calls).toEqual([
+        [
+          ".github/tailor.lock records an app id for apps/old/tailor.config.ts, which no " +
+            "longer exists, and tailor.config.ts has none.",
+        ],
+      ]);
+      expect(prompt.confirm).toHaveBeenCalledWith({
+        message:
+          "Was apps/old/tailor.config.ts moved to tailor.config.ts? Yes keeps its app id; no " +
+          "assigns a fresh one.",
+        default: false,
+      });
+      expect(info.mock.calls).toEqual([
+        [`Keeping the app id of apps/old/tailor.config.ts for tailor.config.ts: ${EXISTING_ID}`],
+      ]);
+      expect(warn.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(prompt.confirm).mock.invocationCallOrder[0] ?? 0,
+      );
+      expect(readLock(testDir)?.appIds).toEqual({ "tailor.config.ts": EXISTING_ID });
+    });
+
+    test("stops without asking when it cannot prompt", async () => {
+      orphanLock();
+      vi.mocked(prompt.confirm).mockClear();
+
+      await expect(setupTarget(baseOptions({ workspaceName: "my-app" }))).rejects.toMatchObject({
+        code: "APP_ID_NOT_RECORDED",
+        suggestion: expect.stringMatching(/re-key/),
+      });
+      expect(prompt.confirm).not.toHaveBeenCalled();
+    });
   });
 
   test("keeps the recorded app id and other entries across reruns", async () => {

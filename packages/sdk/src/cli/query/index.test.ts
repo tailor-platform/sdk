@@ -237,7 +237,7 @@ describe("query", () => {
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: "Could not infer namespace from query. Detected namespaces: crm, sales.",
       suggestion:
-        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass --namespace.",
+        "Reference a TailorDB table in the query, whose namespace is resolved from it, or pass `namespace` / `--namespace`.",
       context: { namespaces: ["crm", "sales"] },
     });
   });
@@ -280,7 +280,7 @@ describe("query", () => {
       code: "QUERY_NAMESPACE_UNRESOLVED",
       message: "Could not find namespace for tables in query: Ghost.",
       suggestion:
-        "Check the table names against the types deployed in namespaces: crm, sales, or pass --namespace.",
+        "Check the table names against the types deployed in namespaces: crm, sales, or pass `namespace` / `--namespace`.",
       context: { tables: ["Ghost"], namespaces: ["crm", "sales"] },
     });
   });
@@ -747,7 +747,7 @@ describe("query", () => {
       code: "MACHINE_USER_REQUIRED",
       message: "Machine user is required.",
       suggestion:
-        "Specify --machine-user, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
+        "Specify `machineUser` / `--machine-user`, set TAILOR_PLATFORM_MACHINE_USER_NAME, or set a profile default with 'tailor profile update <profile> --machine-user <name>'.",
     });
   });
 
