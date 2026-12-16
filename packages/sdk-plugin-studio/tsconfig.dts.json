@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "incremental": false,
+    "tsBuildInfoFile": null
+  },
+  "include": [
+    "src/**/*.ts",
+    "client/**/*.d.ts",
+    "client/**/*.tsx",
+    "tsdown.config.ts",
+    "vitest.config.ts",
+    "vite.config.ts",
+    "../shared/src/**/*.ts"
+  ]
+}
