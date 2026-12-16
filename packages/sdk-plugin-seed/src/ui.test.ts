@@ -347,16 +347,25 @@ const profiles = [
 
 function applyingHandler(
   selection: { profile?: string; workspaceId?: string },
-  options: { runApply?: Mock<RunApply>; truncate?: boolean } = {},
+  options: {
+    runApply?: Mock<RunApply>;
+    truncate?: boolean;
+    noBase?: boolean;
+    confirmStop?: () => Promise<boolean>;
+  } = {},
 ) {
   const runApply =
     options.runApply ??
     vi.fn<RunApply>().mockResolvedValue({ exitCode: 0, output: "Seed data generation completed" });
   const applying = createSeedUiHandler({
     loadContext: async () =>
-      ({ ...context, defaults: { truncate: options.truncate } }) as SeedContext,
+      ({
+        ...context,
+        defaults: { truncate: options.truncate, noBase: options.noBase },
+      }) as SeedContext,
     listProfiles: async () => profiles,
     runApply,
+    confirmStop: options.confirmStop,
     clientDir: path.join(root, "client"),
   });
   const call = (pathname: string, init?: RequestInit) =>
@@ -370,7 +379,7 @@ function applyingHandler(
     call("/apply", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ workspaceId: "ws-dev", ...body }),
     });
   return { applying, call, post, tokenOf, runApply };
 }
@@ -382,6 +391,7 @@ test("describes the profile an apply would go to", async () => {
     workspaceId: "ws-dev",
     canApply: true,
     truncates: false,
+    noBase: false,
   });
   await applying.close();
 });
@@ -426,7 +436,9 @@ test("applies the dataset to the selected profile with the selection's environme
     output: "Seed data generation completed",
   });
   expect(runApply).toHaveBeenCalledWith(
-    expect.objectContaining({ args: ["apply", "--profile=dev", "--yes", "--dataset=sample"] }),
+    expect.objectContaining({
+      args: ["apply", "--profile=dev", "--yes", "--truncate=false", "--dataset=sample"],
+    }),
   );
   await applying.close();
 });
@@ -436,8 +448,44 @@ test("applies the base data alone without naming a dataset", async () => {
   const token = await tokenOf();
   await post({ dataset: "base", profile: "dev", token });
   expect(runApply).toHaveBeenCalledWith(
-    expect.objectContaining({ args: ["apply", "--profile=dev", "--yes"] }),
+    expect.objectContaining({
+      args: ["apply", "--profile=dev", "--yes", "--truncate=false", "--no-base=false"],
+    }),
   );
+  await applying.close();
+});
+
+test("applies the base data even when the seed configuration defaults noBase to true", async () => {
+  const { applying, call, post, tokenOf, runApply } = applyingHandler(
+    { profile: "dev" },
+    { noBase: true },
+  );
+  expect(await (await call("/apply")).json()).toMatchObject({ canApply: true, noBase: true });
+  await post({ dataset: "base", profile: "dev", token: await tokenOf() });
+  expect(runApply.mock.calls[0]![0].args).toContain("--no-base=false");
+  await applying.close();
+});
+
+test("passes the truncate setting the confirmation showed to the command", async () => {
+  const { applying, post, tokenOf, runApply } = applyingHandler(
+    { profile: "dev" },
+    { truncate: true },
+  );
+  await post({ dataset: "dataset-sample", profile: "dev", token: await tokenOf("dataset-sample") });
+  expect(runApply.mock.calls[0]![0].args).toContain("--truncate=true");
+  await applying.close();
+});
+
+test("refuses an apply confirmed for another workspace than the profile points to now", async () => {
+  const { applying, post, tokenOf, runApply } = applyingHandler({ profile: "dev" });
+  const response = await post({
+    dataset: "base",
+    profile: "dev",
+    workspaceId: "ws-other",
+    token: await tokenOf(),
+  });
+  expect(response.status).toBe(409);
+  expect(runApply).not.toHaveBeenCalled();
   await applying.close();
 });
 
@@ -495,4 +543,59 @@ test("does not start a second apply while one is running", async () => {
   finish();
   expect((await first).status).toBe(200);
   await applying.close();
+});
+
+function pendingApply() {
+  let signal: AbortSignal | undefined;
+  let finish = () => {};
+  const runApply = vi.fn<RunApply>().mockImplementation((input) => {
+    signal = input.signal;
+    return new Promise<SeedApplyProcessResult>((resolve) => {
+      finish = () => resolve({ exitCode: 0, output: "" });
+      input.signal?.addEventListener("abort", () => resolve({ exitCode: null, output: "" }));
+    });
+  });
+  return { runApply, signal: () => signal, finish: () => finish() };
+}
+
+test("stops a running apply on close when the user chooses to stop it", async () => {
+  const running = pendingApply();
+  const confirmStop = vi.fn().mockResolvedValue(true);
+  const { applying, post, tokenOf } = applyingHandler(
+    { profile: "dev" },
+    { runApply: running.runApply, confirmStop },
+  );
+  const request = post({ dataset: "base", profile: "dev", token: await tokenOf() });
+  await vi.waitFor(() => expect(running.runApply).toHaveBeenCalledTimes(1));
+  await applying.close();
+  expect(confirmStop).toHaveBeenCalledOnce();
+  expect(running.signal()?.aborted).toBe(true);
+  await request;
+});
+
+test("waits for a running apply to finish on close when the user chooses to wait", async () => {
+  const running = pendingApply();
+  const confirmStop = vi.fn().mockResolvedValue(false);
+  const { applying, post, tokenOf } = applyingHandler(
+    { profile: "dev" },
+    { runApply: running.runApply, confirmStop },
+  );
+  const request = post({ dataset: "base", profile: "dev", token: await tokenOf() });
+  await vi.waitFor(() => expect(running.runApply).toHaveBeenCalledTimes(1));
+  let closed = false;
+  const closing = applying.close().then(() => (closed = true));
+  await vi.waitFor(() => expect(confirmStop).toHaveBeenCalledOnce());
+  expect(closed).toBe(false);
+  expect(running.signal()?.aborted).toBe(false);
+  running.finish();
+  await closing;
+  expect(closed).toBe(true);
+  await request;
+});
+
+test("does not ask anything on close when no apply is running", async () => {
+  const confirmStop = vi.fn();
+  const { applying } = applyingHandler({ profile: "dev" }, { confirmStop });
+  await applying.close();
+  expect(confirmStop).not.toHaveBeenCalled();
 });

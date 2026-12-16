@@ -74,7 +74,17 @@ function ApplyControl({
 
   const refresh = useCallback(async () => {
     const response = await fetch("./apply");
-    if (response.ok) setTarget((await response.json()) as SeedApplyTarget);
+    if (response.ok) {
+      setTarget((await response.json()) as SeedApplyTarget);
+      return;
+    }
+    const { message } = (await response.json()) as { message?: string };
+    setTarget({
+      canApply: false,
+      truncates: false,
+      noBase: false,
+      reason: message ?? "The selected profile could not be checked.",
+    });
   }, []);
 
   useEffect(() => {
@@ -118,7 +128,12 @@ function ApplyControl({
       const response = await fetch("./apply", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ dataset, profile: target.profile, token }),
+        body: JSON.stringify({
+          dataset,
+          profile: target.profile,
+          workspaceId: target.workspaceId,
+          token,
+        }),
       });
       const body = (await response.json()) as SeedApplyResponse | { message: string };
       setPhase({ name: "done", result: body });
@@ -160,7 +175,13 @@ function ApplyControl({
               Apply {datasetTitle} to {target?.profile}?
             </h2>
             <p className="studio-mono">Workspace {target?.workspaceId}</p>
-            <p>Runs `tailor seed apply` with the saved seed data of this dataset.</p>
+            <p>
+              {dataset === "base"
+                ? "Applies the saved base seed data."
+                : target?.noBase
+                  ? `Applies the saved "${datasetTitle}" dataset only.`
+                  : `Applies the saved base seed data and the "${datasetTitle}" dataset.`}
+            </p>
             {needsTyping && (
               <div role="alert" className="studio-notice studio-notice--warn">
                 <div>

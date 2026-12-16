@@ -192,10 +192,10 @@ The same editor is available as the **Seed** tab in `tailor studio` when `@tailo
 The Apply button at the top right of the Seed tab runs `tailor seed apply --yes` for the selected dataset (base data alone, or the dataset or combination chosen in the Dataset selector) against the profile selected in the header of `tailor studio`. The command starts as a child process with that profile's credentials and workspace, and the dialog that opens after Apply shows what it printed, including the rows that failed and why.
 
 - Apply stays disabled until a profile is selected, while there are unsaved changes (it sends what is saved in the files), and for a profile created with read permission. The button's label says which of these applies.
-- The confirmation dialog names the profile, its workspace ID, and the dataset before anything runs.
-- Apply never passes `--truncate`. When `defaults.truncate` is true in the `seedPlugin` options, the apply empties the target tables first, as `tailor seed apply` does; the dialog then says so and asks you to type the profile name before Apply can be pressed.
+- The confirmation dialog shows the workspace ID it will apply to and says whether the base data comes with the dataset (it does unless `defaults.noBase` is true). If the profile points to another workspace by the time you press Apply, nothing runs.
+- Truncation follows `defaults.truncate` in the `seedPlugin` options, as `tailor seed apply` does, and Apply passes the value the dialog showed to the command. When it is true, the apply empties the target tables first; the dialog then says so and asks you to type the profile name before Apply can be pressed.
 - The machine user comes from `machineUserName` in the `seedPlugin` options, as for the command. Without it, the command fails and the dialog shows its message.
-- One apply runs at a time, and closing Studio stops a running one.
+- One apply runs at a time. Stopping Studio while one is running asks in the terminal whether to stop it, which can leave the target tables empty or half-filled when `defaults.truncate` is true, or to wait for it to finish. Without a terminal, it is stopped.
 
 `tailor seed studio` opens the seed data in a local web UI ([lines-db](https://github.com/toiroakr/lines-db) studio), so rows can be browsed, edited, added, and deleted in a grid or a row form instead of by hand in the JSONL files. It serves the data directory under the seedPlugin `distPath` at `http://127.0.0.1:4848` until you stop it with Ctrl+C. Pass a directory to open that directory instead; a dataset directory such as `seed/data/cogs` is checked against the schema files of the directory above it.
 
