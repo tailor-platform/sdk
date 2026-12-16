@@ -362,7 +362,7 @@ for (const unconfirmed of [[], [seed]]) {
     assert.match(text, /sdk-plugin-seed@0\.6\.1/);
     if (unconfirmed.length) {
       assert.match(text, /^:warning: <[^|>]+\|@tailor-platform\/sdk-plugin-seed@0\.6\.1>$/m);
-      assert.match(text, /:warning: は npm での公開確認がまだ取れていません/);
+      assert.match(text, /:warning: marks packages whose npm publication is not confirmed yet/);
     } else {
       assert.match(text, /^• <[^|>]+\|@tailor-platform\/sdk-plugin-seed@0\.6\.1>$/m);
       assert.doesNotMatch(text, /:warning:/);
