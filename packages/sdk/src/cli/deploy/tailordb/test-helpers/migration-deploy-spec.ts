@@ -6,10 +6,18 @@ import {
   buildDeployMachine,
   decodeSlot,
   type DeployMachineConfig,
+  iff,
   implies,
+  ite,
   keepsFields,
   keepsRecords,
+  mapShape,
+  not,
+  or,
+  platformAcceptsRestore,
   readShape,
+  relaxedShape,
+  scriptSlot,
   takesValues,
   type Truth,
 } from "./migration-deploy-machine";
@@ -28,6 +36,7 @@ interface SpecState {
   fresh: boolean;
   tables: Record<string, ShapeFlags & { here: boolean }>;
   records: Record<string, ShapeFlags & { rec: boolean }>;
+  prev: Record<string, boolean>;
   history: Record<string, unknown>[];
 }
 
@@ -41,12 +50,14 @@ interface SpecState {
 export function deploySpecification(config: DeployMachineConfig) {
   const machine = buildDeployMachine(config);
   const slot = config.slot ?? "enum";
-  const whileScript = (state: c.TermOf<SpecState>, body: (table: string) => Truth) =>
-    and(...config.tables.map((table) => implies(state.step.$eq("Script"), body(table))));
+  const whileIn = (step: string) => (state: c.TermOf<SpecState>, body: (table: string) => Truth) =>
+    and(...config.tables.map((table) => implies(state.step.$eq(step), body(table))));
+  const forEachScript = whileIn("Script");
+  const forEachRolledBack = whileIn("RolledBack");
   return specifyMachine(machine, {
     invariants: [
       invariant<SpecState>("scriptReadsPreviousRecords", (state) =>
-        whileScript(state, (table) => {
+        forEachScript(state, (table) => {
           const before = decodeSlot(at(state.history.$at(state.idx.$minus(1)), table), slot);
           const shown = state.tables[table]!;
           return implies(
@@ -60,7 +71,7 @@ export function deploySpecification(config: DeployMachineConfig) {
         }),
       ),
       invariant<SpecState>("scriptWritesTargetRecords", (state) =>
-        whileScript(state, (table) => {
+        forEachScript(state, (table) => {
           const target = decodeSlot(at(state.history.$at(state.idx), table), slot);
           const shown = state.tables[table]!;
           return implies(
@@ -79,16 +90,80 @@ export function deploySpecification(config: DeployMachineConfig) {
           ),
         ),
       ),
-      invariant<SpecState>("tablesKeepRecords", (state) =>
-        and(
-          ...config.tables.map((table) =>
-            implies(
-              state.records[table]!.rec.$eq(true),
-              keepsRecords(readShape(state.tables[table]!), readShape(state.records[table]!)),
+      ...(config.failure
+        ? [
+            invariant<SpecState>("rollbackRestoresWhatTheRecordsAllow", (state) =>
+              forEachRolledBack(state, (table) => {
+                const before = decodeSlot(at(state.history.$at(state.idx.$minus(1)), table), slot);
+                const shown = state.tables[table]!;
+                const records = state.records[table]!;
+                return implies(
+                  or(
+                    not(records.rec.$eq(true)),
+                    not(before.here),
+                    platformAcceptsRestore(before, readShape(records)),
+                  ),
+                  and(
+                    iff(shown.here.$eq(true), before.here),
+                    ...Object.values(mapShape((key) => iff(readShape(shown)[key], before[key]))),
+                  ),
+                );
+              }),
             ),
-          ),
-        ),
-      ),
+            invariant<SpecState>("rollbackDropsTheRecordsOfADroppedTable", (state) =>
+              forEachRolledBack(state, (table) =>
+                implies(state.tables[table]!.here.$eq(false), state.records[table]!.rec.$eq(false)),
+              ),
+            ),
+            invariant<SpecState>("rollbackLeavesATableOnlyWhereRecordsConflict", (state) =>
+              forEachRolledBack(state, (table) => {
+                const before = decodeSlot(at(state.history.$at(state.idx.$minus(1)), table), slot);
+                const after = decodeSlot(at(state.history.$at(state.idx), table), slot);
+                const shown = state.tables[table]!;
+                const records = state.records[table]!;
+                const left = scriptSlot(relaxedShape, before, after);
+                return implies(
+                  and(
+                    records.rec.$eq(true),
+                    before.here,
+                    not(platformAcceptsRestore(before, readShape(records))),
+                  ),
+                  and(
+                    iff(shown.here.$eq(true), left.here),
+                    ...Object.values(mapShape((key) => iff(readShape(shown)[key], left[key]))),
+                  ),
+                );
+              }),
+            ),
+            invariant<SpecState>("rollbackKeepsRecordsOfKeptTables", (state) =>
+              forEachRolledBack(state, (table) =>
+                implies(
+                  and(
+                    decodeSlot(at(state.history.$at(state.idx.$minus(1)), table), slot).here,
+                    state.prev[table]!.$eq(true),
+                  ),
+                  state.records[table]!.rec.$eq(true),
+                ),
+              ),
+            ),
+          ]
+        : []),
+      invariant<SpecState>("tablesKeepRecords", (state) => {
+        const rolledBack = state.step.$eq("RolledBack");
+        return and(
+          ...config.tables.map((table) => {
+            const shown = readShape(state.tables[table]!);
+            const held = readShape(state.records[table]!);
+            const rejects = config.failure && !config.strictRollback;
+            return implies(
+              state.records[table]!.rec.$eq(true),
+              rejects
+                ? ite(rolledBack, platformAcceptsRestore(shown, held), keepsRecords(shown, held))
+                : keepsRecords(shown, held),
+            );
+          }),
+        );
+      }),
     ],
   });
 }

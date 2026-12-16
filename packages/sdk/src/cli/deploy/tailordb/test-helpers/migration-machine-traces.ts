@@ -1,4 +1,5 @@
 // oxlint-disable typescript/no-non-null-assertion -- Every table read comes from `MODEL_TABLES`, and a string iterated by code point has one at 0.
+import { isDeepStrictEqual } from "node:util";
 import { reach, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
 import { assertDefined } from "#/utils/assert";
 import {
@@ -63,9 +64,15 @@ function bitsOfName(name: string): Record<string, boolean> {
   );
 }
 
+const describeShapeOf = (shape: ModelShape | undefined): string =>
+  shape === undefined
+    ? "absent"
+    : JSON.stringify([shape.f, shape.e.tag === "Values" ? [...shape.e.value].toSorted() : null]);
+
 function stepOf(state: MachineState): ModelState["step"] {
   const tag = state.step as ModelState["step"]["tag"];
-  if (tag === "Script" || tag === "Commit") return { tag, value: state.idx };
+  if (tag === "Script" || tag === "Commit" || tag === "RolledBack")
+    return { tag, value: state.idx };
   return { tag };
 }
 
@@ -77,15 +84,15 @@ function stepOf(state: MachineState): ModelState["step"] {
 function modelStateOf(state: MachineState): ModelState {
   const tables = new Map<string, ModelShape>();
   const records = new Map<string, ModelRecords>();
+  const orphanRecords = new Map<string, ModelRecords>();
   for (const table of MODEL_TABLES) {
     const shown = state.tables[table]!;
     const held = state.records[table]!;
     if (shown.here) tables.set(table, shapeOf(shown));
-    if (shown.here) {
-      records.set(table, held.rec ? { tag: "Holds", value: shapeOf(held) } : { tag: "Empty" });
-    }
+    const kept: ModelRecords = held.rec ? { tag: "Holds", value: shapeOf(held) } : { tag: "Empty" };
+    (shown.here ? records : orphanRecords).set(table, kept);
   }
-  return { step: stepOf(state), tables, restricted: state.restricted, records };
+  return { step: stepOf(state), tables, restricted: state.restricted, records, orphanRecords };
 }
 
 /**
@@ -93,12 +100,14 @@ function modelStateOf(state: MachineState): ModelState {
  * @param start - The machine's state before the first step
  * @param states - The machine's state after each step, up to `Done`
  * @param file - What to call the trace in a failure message
+ * @param failedWrote - For a deploy that rolled back, whether the failing script wrote its records first
  * @returns The trace
  */
 function modelTraceOf(
   start: MachineState,
   states: readonly MachineState[],
   file: string,
+  failedWrote?: boolean,
 ): ModelTrace {
   const history = Array.from({ length: start.n + 1 }, (_, i) => {
     const schema = new Map<string, ModelShape>();
@@ -110,6 +119,20 @@ function modelTraceOf(
   });
   const scripted = new Set(states.flatMap((state) => (state.step === "Script" ? [state.idx] : [])));
   const modelStates = [start, ...states].map(modelStateOf);
+  const rolledBack = modelStates.at(-1)!;
+  const lastStep = rolledBack.step;
+  if (failedWrote !== undefined && lastStep.tag === "RolledBack") {
+    const before = assertDefined(history[lastStep.value - 1], "every migration has a schema");
+    rolledBack.restrictedTables = new Set(
+      [...rolledBack.tables]
+        .filter(
+          ([table, shape]) =>
+            (start.fresh && lastStep.value === 1) ||
+            describeShapeOf(before.get(table)) !== describeShapeOf(shape),
+        )
+        .map(([table]) => table),
+    );
+  }
   return {
     file,
     history,
@@ -118,6 +141,9 @@ function modelTraceOf(
     checkpoint: start.cp,
     maintenance: start.maintenance as ModelTrace["maintenance"],
     states: modelStates,
+    ...(failedWrote === undefined
+      ? {}
+      : { failure: { number: states.at(-1)!.idx, wrote: failedWrote } }),
   };
 }
 
@@ -157,6 +183,42 @@ export function simulateMachineTraces(count: number, modelSeed: string): ModelTr
       `run-${run}`,
     );
     const scenario = describeScenario(modelTrace);
+    if (!traces.has(scenario)) traces.set(scenario, modelTrace);
+  }
+  return [...traces.values()];
+}
+
+/** The size failing deploys are drawn from: the deploy machine with a script that can fail. */
+const FAILURE_CONFIG: DeployMachineConfig = { ...MODEL_CONFIG, failure: true };
+
+/**
+ * Draw deploys that end in a rollback: each run starts from one random scenario and takes steps
+ * until a script fails and the deploy rolls the migration back.
+ * @param count - Number of runs
+ * @param modelSeed - The seed that decides which scenarios the runs draw
+ * @returns One trace per distinct scenario the runs drew, each ending in `RolledBack`
+ */
+export function simulateFailureTraces(count: number, modelSeed: string): ModelTrace[] {
+  const machine = buildDeployMachine(FAILURE_CONFIG);
+  const reachesRolledBack = specifyMachine(machine, {
+    reaches: [reach<unknown>("rolledBack", (state) => at(state, "step").$eq("RolledBack"))],
+  });
+  const traces = new Map<string, ModelTrace>();
+  for (let run = 0; run < count; run++) {
+    const report = simulateMachine(reachesRolledBack, {
+      runs: 1,
+      steps: STEPS_PER_RUN,
+      seed: seedOf(modelSeed, run),
+    });
+    const trace = report.reached?.[0]?.trace;
+    if (!trace) continue;
+    const last = trace.steps.at(-1)!.command as { op: string; wrote?: boolean };
+    const started = trace.start as unknown as MachineState;
+    const moved = trace.steps
+      .map((step) => step.after as unknown as MachineState)
+      .filter((state, i, all) => !isDeepStrictEqual(state, i === 0 ? started : all[i - 1]));
+    const modelTrace = modelTraceOf(started, moved, `rollback-${run}`, last.wrote === true);
+    const scenario = `${describeScenario(modelTrace)}, fails ${modelTrace.failure!.number} ${last.wrote ? "after" : "before"} writing`;
     if (!traces.has(scenario)) traces.set(scenario, modelTrace);
   }
   return [...traces.values()];
