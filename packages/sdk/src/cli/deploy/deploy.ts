@@ -1074,10 +1074,10 @@ async function deployInternal(
   return withSpan("deploy", async (rootSpan) => {
     rootSpan.setAttribute("deploy.dry_run", options.dryRun ?? false);
 
+    deploySignal()?.throwIfAborted();
     // Before the first config load, so this run re-evaluates user modules
     // instead of reusing another run's cached ones, and is judged on the keys
     // it declares rather than on ones an earlier failed run left behind.
-    deploySignal()?.throwIfAborted();
     beginUserModuleRun();
     beginWaitPointScope();
 
@@ -1372,15 +1372,16 @@ async function deployInternal(
       : [];
     if (labelRejections.length > 0) throw applicationLabelLimitError(labelRejections);
 
-    deploySignal()?.throwIfAborted();
-    const reclaimedRuns = (
-      await reclaimFinishedWorkflowRuns({
-        client,
-        workspaceId,
-        profile: options.profile,
-        now: new Date(),
-      })
-    )?.removed.length;
+    const reclaimedRuns = deploySignal()?.aborted
+      ? undefined
+      : (
+          await reclaimFinishedWorkflowRuns({
+            client,
+            workspaceId,
+            profile: options.profile,
+            now: new Date(),
+          })
+        )?.removed.length;
 
     const result: AppliedDeployResult = {
       summary: reviewedPlan.summary,

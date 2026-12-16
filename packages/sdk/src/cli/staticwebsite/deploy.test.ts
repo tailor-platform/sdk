@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
-import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { assertDefined } from "#/utils/assert";
@@ -120,13 +119,11 @@ describe("deployStaticWebsite", () => {
     expect(stderr.output).toContain(`No files found under ${tmp.dir}`);
   });
 
-  test("returns the warning about a directory without files to collectWarnings()", async () => {
+  test("returns the warning about a directory without files", async () => {
     using tmp = tempDir("static-website-deploy-");
     using _stderr = captureStderr();
 
-    const { warnings } = await collectWarnings(() =>
-      deployStaticWebsite(siteClient(), "ws-1", "site", tmp.dir),
-    );
+    const { warnings } = await deployStaticWebsite(siteClient(), "ws-1", "site", tmp.dir);
 
     expect(warnings).toEqual([
       {

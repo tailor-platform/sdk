@@ -70,7 +70,7 @@ export const deployCommand = defineAppCommand({
       });
     }
 
-    const { url, skippedFiles } = await withTimeout(
+    const { url, skippedFiles, warnings } = await withTimeout(
       deployStaticWebsite(client, workspaceId, name, dir, {
         onProgress: logger.jsonMode ? undefined : renderUploadProgress(),
       }),
@@ -80,7 +80,7 @@ export const deployCommand = defineAppCommand({
     );
 
     if (logger.jsonMode) {
-      logger.out({ name, workspaceId, url, skippedFiles });
+      logger.out({ name, workspaceId, url, skippedFiles, ...(warnings ? { warnings } : {}) });
     } else {
       logger.success(`Static website "${name}" deployed successfully. URL: ${url}`);
       logSkippedFiles(skippedFiles);

@@ -269,6 +269,7 @@ export async function getWorkflowExecutionWith(
   const { client, workspaceId } = await loadOperatorWorkspaceContext(deps, {
     profile: options.profile,
     workspaceId: options.workspaceId,
+    signal: options.signal,
   });
 
   async function fetchFunctionExecution(

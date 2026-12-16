@@ -821,6 +821,18 @@ describe("deploy() for API callers", () => {
     expect(mocks.apply).not.toHaveBeenCalled();
   });
 
+  test("returns the result of a deploy whose signal aborts during its last hook, since nothing is left to apply", async () => {
+    const controller = new AbortController();
+    register(() => {
+      controller.abort(new Error("stop"));
+      return { outputs: { done: true } };
+    });
+
+    await expect(deploy({ validate: false, signal: controller.signal })).resolves.toMatchObject({
+      status: "applied",
+    });
+  });
+
   test("rejects with the signal's reason when it stops a step, returning what the step left as deployAborted", async () => {
     using _logger = silenceLogger("warn", "log");
     const controller = new AbortController();

@@ -4,7 +4,7 @@ import { lookup as mimeLookup } from "mime-types";
 import pLimit from "p-limit";
 import * as path from "pathe";
 import { CLIError, internalError } from "#/cli/errors/errors";
-import { reportWarning } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { createProgress, withTimeout } from "#/cli/ui/progress";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
@@ -23,6 +23,8 @@ export type DeployResult = {
   /** The number of files found under the directory, the skipped ones included */
   fileCount: number;
   skippedFiles: string[];
+  /** What the deploy warned about, such as a directory without files; left out when there is nothing */
+  warnings?: CLIWarning[];
 };
 
 /**
@@ -112,6 +114,18 @@ export async function deployStaticWebsite(
   name: string,
   distDir: string,
   options?: DeployStaticWebsiteOptions | boolean | null,
+): Promise<DeployResult> {
+  return await withCollectedWarnings(() =>
+    deployWebsite(client, workspaceId, name, distDir, options),
+  );
+}
+
+async function deployWebsite(
+  client: OperatorClient,
+  workspaceId: string,
+  name: string,
+  distDir: string,
+  options: DeployStaticWebsiteOptions | boolean | null | undefined,
 ): Promise<DeployResult> {
   const listener =
     options === true

@@ -194,13 +194,18 @@ async function publishStaticWebsite(
   );
 }
 
-function deployedHookFailure(what: string, error: unknown, notRun: readonly string[]) {
+function deployedHookFailure(
+  what: string,
+  error: unknown,
+  notRun: readonly string[],
+  remedy = "Fix the error and deploy again.",
+) {
   const reason = error instanceof Error ? error.message : String(error);
   return CLIError({
     code: "DEPLOYED_HOOK_FAILED",
     message: `Platform resources were applied successfully, but ${what}: ${reason}`,
     details: notRun.length ? `Hooks not run: ${notRun.join(", ")}` : undefined,
-    suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
+    suggestion: `${remedy} Unchanged resources are not re-applied.`,
     cause: error,
   });
 }
@@ -341,6 +346,7 @@ export async function runDeployedHooks(
         "the deploy stopped before the remaining onDeployed hooks ran",
         signal.reason,
         hooks.slice(position).map((next) => deployedHookLabel(next.ref)),
+        "Deploy again to run the onDeployed hooks that did not run.",
       );
     }
     const { target, index, plugin, hook, ref } = entry;

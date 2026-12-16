@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import * as path from "pathe";
 import {
@@ -305,6 +306,29 @@ describe("createProfile with the platform taken from the environment", () => {
       expect(refresh).not.toHaveBeenCalled();
     },
   );
+
+  test("rejects with the signal's reason when it aborts while the workspaces are listed", async () => {
+    loginOn("platform-user-sub");
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const listing = fakeCliDeps({
+      client: mockOperatorClient({
+        listWorkspaces: async () => {
+          controller.abort(reason);
+          throw new ConnectError("[canceled] stop", Code.Canceled);
+        },
+      }),
+    });
+
+    await expect(
+      createProfileWith(listing, {
+        name: "myprofile",
+        user: "platform-user-sub",
+        workspaceId: validUUID,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason);
+  });
 
   test("keeps the platform given in the options over the environment", async () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");

@@ -232,6 +232,46 @@ describe("collectWarnings", () => {
   });
 });
 
+describe("warnings attached to an error", () => {
+  const missing = (namespace: string) =>
+    ({
+      type: "idpPermissionMissing",
+      message: `IdP service "${namespace}" has no permission configured.`,
+      context: { namespace },
+    }) as const;
+
+  test("keeps the warnings an earlier call attached to the same error, such as a shared abort reason", async () => {
+    using _warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const reason = new Error("stop");
+    const fail = (namespace: string) =>
+      collectWarnings(() => {
+        reportWarning(missing(namespace));
+        throw reason;
+      }).catch(() => {});
+
+    await Promise.all([fail("a"), fail("b")]);
+
+    expect(errorToJson(reason).error.context).toEqual({ warnings: [missing("a"), missing("b")] });
+  });
+
+  test("lists a warning a nested call attached once, in the order the warnings came", async () => {
+    using _warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const failure = new Error("boom");
+
+    await collectWarnings(async () => {
+      reportWarning(missing("outer"));
+      await collectWarnings(() => {
+        reportWarning(missing("inner"));
+        throw failure;
+      });
+    }).catch(() => {});
+
+    expect(errorToJson(failure).error.context).toEqual({
+      warnings: [missing("outer"), missing("inner")],
+    });
+  });
+});
+
 describe("forwardWarnings", () => {
   const missing = (namespace: string) =>
     ({
