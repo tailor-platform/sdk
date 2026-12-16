@@ -76,7 +76,7 @@ jobs:
             --arg releases "$RELEASES_URL" \
             --argjson pkgs "$PUBLISHED_PACKAGES" \
             --argjson unconfirmed "${NPM_UNCONFIRMED_PACKAGES:-[]}" \
-            '{text: (":rocket: Release <\($run)|succeeded>\n" + ($pkgs | map("• <\($releases)/\(.name)@\(.version)|\(.name)@\(.version)>") | join("\n")) + (if ($unconfirmed | length) > 0 then "\n:warning: npm での公開確認はまだ取れていません: " + ($unconfirmed | join(", ")) else "" end))}' \
+            '{text: (":rocket: Release <\($run)|succeeded>\n" + ($pkgs | map("\(.name)@\(.version)" as $spec | (if ($unconfirmed | index($spec)) then ":warning: " else "• " end) + "<\($releases)/\($spec)|\($spec)>") | join("\n")) + (if ($unconfirmed | length) > 0 then "\n:warning: は npm での公開確認がまだ取れていません" else "" end))}' \
             | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
 
       - name: Notify Slack on failure
