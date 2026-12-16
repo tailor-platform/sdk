@@ -1,5 +1,5 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["../../oxlint.shared.json"],
-  "plugins": ["unicorn", "typescript", "oxc", "import"]
+  "plugins": ["oxc"]
 }

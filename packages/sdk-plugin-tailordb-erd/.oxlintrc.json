@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["../../oxlint.sdk-plugin.json"],
-  "plugins": ["typescript", "unicorn"],
+  "plugins": [],
   "ignorePatterns": ["dist/", "src/viewer-assets/"]
 }

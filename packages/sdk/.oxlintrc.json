@@ -1,13 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["../../oxlint.shared.json"],
-  "plugins": ["typescript", "import", "jsdoc", "unicorn"],
-  "categories": {
-    "correctness": "error"
-  },
-  "env": {
-    "builtin": true
-  },
+  "plugins": ["jsdoc"],
   "ignorePatterns": [
     "dist/",
     "src/types/*.generated.ts",
@@ -19,20 +13,7 @@
     "**/__test_fixtures__/*-compat-out/"
   ],
   "rules": {
-    "unicorn/no-array-reverse": "error",
-    "unicorn/no-array-sort": "error",
     "no-unsafe-optional-chaining": "off",
-    "getter-return": "error",
-    "no-unreachable": "error",
-    "no-array-constructor": "error",
-    "no-case-declarations": "error",
-    "no-fallthrough": "error",
-    "no-prototype-builtins": "error",
-    "no-redeclare": "error",
-    "no-empty": "error",
-    "no-regex-spaces": "error",
-    "no-unexpected-multiline": "error",
-    "preserve-caught-error": "error",
     "typescript/no-array-delete": "off",
     "typescript/no-base-to-string": "off",
     "typescript/no-duplicate-type-constituents": "off",
@@ -97,12 +78,6 @@
         "ts-check": true
       }
     ],
-    "typescript/no-empty-object-type": "error",
-    "typescript/no-explicit-any": "error",
-    "typescript/no-namespace": "error",
-    "typescript/no-require-imports": "error",
-    "typescript/no-unnecessary-type-constraint": "error",
-    "typescript/no-unsafe-function-type": "error",
     "local/no-deprecated-type-matcher": "error",
     "local/require-param-strict": "error",
     "tailor-zod/require-object-policy-comment": "error",
@@ -349,31 +324,6 @@
         "typescript/no-unsafe-call": "error",
         "typescript/no-unsafe-member-access": "error",
         "typescript/no-unsafe-return": "error"
-      }
-    },
-    {
-      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
-      "rules": {
-        "constructor-super": "off",
-        "getter-return": "off",
-        "no-class-assign": "off",
-        "no-const-assign": "off",
-        "no-dupe-class-members": "off",
-        "no-dupe-keys": "off",
-        "no-func-assign": "off",
-        "no-import-assign": "off",
-        "no-new-native-nonconstructor": "off",
-        "no-obj-calls": "off",
-        "no-redeclare": "off",
-        "no-setter-return": "off",
-        "no-this-before-super": "off",
-        "no-unreachable": "off",
-        "no-unsafe-negation": "off",
-        "no-var": "error",
-        "no-with": "off",
-        "prefer-const": "error",
-        "prefer-rest-params": "error",
-        "prefer-spread": "error"
       }
     },
     {

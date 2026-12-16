@@ -144,7 +144,7 @@ function main() {
     changedNames.add(normalize(meta.name));
   }
 
-  const sortedNames = [...changedNames].sort();
+  const sortedNames = [...changedNames].toSorted();
   const hasRuntimeChanges = sortedNames.length > 0;
   console.log(
     hasRuntimeChanges
