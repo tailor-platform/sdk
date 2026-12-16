@@ -262,6 +262,7 @@ describe("deployed hooks", () => {
       message:
         'Platform resources were applied successfully, but the onDeployed hook of plugin "hook" failed for app "app": Build failed.',
       details: "Hooks not run: later (app: app)",
+      suggestion: "Fix the error and deploy again. Unchanged resources are not re-applied.",
     });
     expect(later).not.toHaveBeenCalled();
   });
