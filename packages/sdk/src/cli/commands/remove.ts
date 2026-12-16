@@ -55,9 +55,9 @@ export interface RemoveOptions {
   profile?: string | undefined;
   configPath?: string | undefined;
   /**
-   * Stops the removal before it deletes anything, or at its next deletion, rejecting with the
-   * signal's reason. A wait for another deploy's secrets state file lock and for the CLI's config
-   * file stops at once; a request in flight finishes first.
+   * Stops the removal before it starts deleting, rejecting with the signal's reason. Once it
+   * deletes, it stops only while it waits for another deploy's secrets state file lock. A wait
+   * for the CLI's config file stops at once; a request in flight finishes first.
    */
   signal?: AbortSignal | undefined;
 }

@@ -213,13 +213,14 @@ export interface DeployOptions {
    */
   onProgress?: ((event: DeployProgressEvent) => void) | undefined;
   /**
-   * Stops the deploy at its next step, rejecting with the signal's reason. A wait stops at once:
-   * for another deploy's secrets state file lock, for the CLI's config file, and for a TailorDB
-   * migration run, which goes on, so the next deploy stops until it is settled. A request in
-   * flight and a running `onDeployed` hook finish first. When the stop leaves something for the
-   * caller to settle, such as that migration run, the reason's `--json` form (see `errorToJson`)
-   * lists it under `context.warnings` as `deployAborted` when the reason is an `Error`; it is
-   * printed either way.
+   * Stops the deploy at its next step, rejecting with the signal's reason: before it applies the
+   * plan, each pending migration, each `onDeployed` hook, and each static website file upload. A
+   * wait stops at once: for another deploy's secrets state file lock, for the CLI's config file,
+   * and for a TailorDB migration run, which goes on, so the next deploy stops until it is
+   * settled. A request in flight and a running hook finish first. When the step it stopped at
+   * ends with another error, such as the one for that migration run, the reason's `--json` form
+   * (see `errorToJson`) lists that error under `context.warnings` as `deployAborted` when the
+   * reason is an `Error`; it is printed either way.
    */
   signal?: AbortSignal | undefined;
 }

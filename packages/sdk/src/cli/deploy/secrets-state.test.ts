@@ -322,6 +322,15 @@ describe("withSecretsStateLock", () => {
     await expect(pending).resolves.toBe("done");
   });
 
+  test("takes a lock nothing holds even after the signal aborted, so the step that takes it finishes", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("stop"));
+
+    await expect(withSecretsStateLock(scopeA, async () => "done", controller.signal)).resolves.toBe(
+      "done",
+    );
+  });
+
   test("stops waiting for a lock another process holds when the signal aborts", async () => {
     const lockPath = lockPathFor(scopeA);
     mkdirSync(lockPath, { recursive: true });
