@@ -238,10 +238,6 @@ export async function startFunctionRunWatch(
   const runs = new AbortController();
   const reportsEvents = options.onEvent !== undefined;
   const onEvent = guardProgressListener(options.onEvent);
-  const forwardRunWarnings = <T>(run: () => Promise<T>): Promise<T> =>
-    reportsEvents
-      ? forwardWarnings((warning) => onEvent({ type: "warning", warning }), run)
-      : run();
   const runOnce = async () => {
     preparationFailed = true;
     onEvent({ type: "started" });
@@ -294,7 +290,7 @@ export async function startFunctionRunWatch(
     }
     running = true;
     try {
-      await forwardRunWarnings(runOnce);
+      await forwardWarnings((warning) => onEvent({ type: "warning", warning }), runOnce);
     } finally {
       running = false;
       if (pending) {
@@ -330,12 +326,7 @@ export async function startFunctionRunWatch(
     });
   }
   watcher.on("error", (error) => {
-    if (reportsEvents) {
-      onEvent({
-        type: "watcherFailed",
-        error: errorToJson(error, { includeStack: logger.verbose }),
-      });
-    }
+    onEvent({ type: "watcherFailed", error: errorToJson(error, { includeStack: logger.verbose }) });
     printFailure(error);
   });
 

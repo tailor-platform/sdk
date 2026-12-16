@@ -218,7 +218,6 @@ async function acquireFileLock(lockPath: string, signal: AbortSignal | undefined
   const token = randomUUID();
   const deadline = Date.now() + LOCK_ACQUIRE_TIMEOUT_MS;
   for (;;) {
-    signal?.throwIfAborted();
     let created = true;
     try {
       mkdirSync(lockPath);

@@ -263,26 +263,48 @@ describe("createProfile with the platform taken from the environment", () => {
     expect((await readPlatformConfig()).profiles.myprofile?.platform_url).toBeUndefined();
   });
 
-  test("stops waiting for the config file another command holds when the signal aborts, writing nothing", async () => {
-    loginOn("platform-user-sub");
-    const heldLock = path.join(configDir, "config.yaml.lock");
-    writeHeldConfigLock(heldLock);
-    const controller = new AbortController();
-    const reason = new Error("stop");
-    setTimeout(() => controller.abort(reason), 50);
-    const release = setTimeout(() => fs.rmSync(heldLock, { force: true }), 400);
-    onTestFinished(() => clearTimeout(release));
+  test.each([
+    { token: "a valid", expiresAt: Date.now() + 3600 * 1000 },
+    { token: "an expired", expiresAt: Date.now() - 1000 },
+  ])(
+    "stops waiting for the config file another command holds when the signal aborts, refreshing and writing nothing, with $token token",
+    async ({ expiresAt }) => {
+      writePlatformConfig({
+        version: 3,
+        min_sdk_version: "2.0.0",
+        users: {
+          "platform-user-sub": {
+            storage: "file",
+            access_token: "access-token",
+            refresh_token: "refresh",
+            token_expires_at: new Date(expiresAt).toISOString(),
+          },
+        },
+        profiles: {},
+        current_user: "platform-user-sub",
+      });
+      const refresh = vi.fn(refreshRoute[`POST ${platformOAuth2Paths.token}`]);
+      platformHttpForTest({ [`POST ${platformOAuth2Paths.token}`]: refresh });
+      const heldLock = path.join(configDir, "config.yaml.lock");
+      writeHeldConfigLock(heldLock);
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      setTimeout(() => controller.abort(reason), 50);
+      const release = setTimeout(() => fs.rmSync(heldLock, { force: true }), 400);
+      onTestFinished(() => clearTimeout(release));
 
-    await expect(
-      createProfileWith(deps, {
-        name: "myprofile",
-        user: "platform-user-sub",
-        workspaceId: validUUID,
-        signal: controller.signal,
-      }),
-    ).rejects.toBe(reason);
-    expect((await readPlatformConfig()).profiles).toEqual({});
-  });
+      await expect(
+        createProfileWith(deps, {
+          name: "myprofile",
+          user: "platform-user-sub",
+          workspaceId: validUUID,
+          signal: controller.signal,
+        }),
+      ).rejects.toBe(reason);
+      expect((await readPlatformConfig()).profiles).toEqual({});
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
 
   test("keeps the platform given in the options over the environment", async () => {
     vi.stubEnv("TAILOR_PLATFORM_URL", "https://api.dev.tailor.tech");

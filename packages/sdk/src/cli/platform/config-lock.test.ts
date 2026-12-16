@@ -78,13 +78,28 @@ describe("withConfigLock", () => {
     setTimeout(release, 400);
 
     await expect(aborted).rejects.toBe(reason);
-    const laterFn = vi.fn(async () => fs.existsSync(lockPath));
+    let releaseLater: () => void = () => {};
+    const laterHolding = new Promise<void>((resolve) => {
+      releaseLater = resolve;
+    });
+    const laterFn = vi.fn(async () => {
+      await laterHolding;
+      return fs.existsSync(lockPath);
+    });
     const later = withConfigLock(lockPath, laterFn);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(laterFn).not.toHaveBeenCalled();
 
     await holder;
+    await vi.waitFor(() => expect(laterFn).toHaveBeenCalledWith());
+    const lastFn = vi.fn(async () => "last");
+    const last = withConfigLock(lockPath, lastFn);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(lastFn).not.toHaveBeenCalled();
+
+    releaseLater();
     await expect(later).resolves.toBe(true);
+    await expect(last).resolves.toBe("last");
     expect(abortedFn).not.toHaveBeenCalled();
   });
 

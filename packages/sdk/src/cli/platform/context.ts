@@ -1488,7 +1488,6 @@ async function refreshStoredToken(
   const { userKey: storedUser, configUser: storedConfigUser, entry: userEntry, tokens } = stored;
   if (!tokens.refreshToken) throw tokenExpiredError(loginFailure);
 
-  request.signal?.throwIfAborted();
   const client = initOAuth2Client(platformConfig);
   let resp;
   try {

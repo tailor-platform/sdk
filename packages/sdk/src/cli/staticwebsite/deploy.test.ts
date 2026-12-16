@@ -137,24 +137,33 @@ describe("deployStaticWebsite", () => {
     ]);
   });
 
-  test("stops before the next upload and publishes nothing when the signal aborts", async () => {
-    using tmp = tempDir("static-website-deploy-");
-    for (let file = 0; file < 8; file++) {
-      fs.writeFileSync(path.join(tmp.dir, `page-${file}.html`), "<html></html>");
-    }
-    const controller = new AbortController();
-    const reason = new Error("stop");
-    const client = siteClient();
-    const upload = assertDefined(client.uploadFile.getMockImplementation(), "upload mock");
-    client.uploadFile.mockImplementation(async (...args) => {
-      controller.abort(reason);
-      return await upload(...args);
-    });
+  test.each([
+    { when: "while the first files upload", files: 8, abortFirst: false, maxUploads: 5 },
+    { when: "while the last file uploads", files: 1, abortFirst: false, maxUploads: 1 },
+    { when: "before the deploy starts", files: 1, abortFirst: true, maxUploads: 0 },
+  ])(
+    "stops before the next upload and publishes nothing when the signal aborts $when",
+    async ({ files, abortFirst, maxUploads }) => {
+      using tmp = tempDir("static-website-deploy-");
+      for (let file = 0; file < files; file++) {
+        fs.writeFileSync(path.join(tmp.dir, `page-${file}.html`), "<html></html>");
+      }
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      if (abortFirst) controller.abort(reason);
+      const client = siteClient();
+      const upload = assertDefined(client.uploadFile.getMockImplementation(), "upload mock");
+      client.uploadFile.mockImplementation(async (...args) => {
+        controller.abort(reason);
+        return await upload(...args);
+      });
 
-    await expect(
-      deployStaticWebsite(client, "ws-1", "site", tmp.dir, { signal: controller.signal }),
-    ).rejects.toBe(reason);
-    expect(client.uploadFile.mock.calls.length).toBeLessThan(8);
-    expect(client.publishDeployment).not.toHaveBeenCalled();
-  });
+      await expect(
+        deployStaticWebsite(client, "ws-1", "site", tmp.dir, { signal: controller.signal }),
+      ).rejects.toBe(reason);
+      expect(client.createDeployment).toHaveBeenCalledTimes(abortFirst ? 0 : 1);
+      expect(client.uploadFile.mock.calls.length).toBeLessThanOrEqual(maxUploads);
+      expect(client.publishDeployment).not.toHaveBeenCalled();
+    },
+  );
 });

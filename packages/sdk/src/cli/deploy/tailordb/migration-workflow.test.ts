@@ -806,7 +806,7 @@ describe("observing when the migration script runs", () => {
     return { client };
   }
 
-  function runObserved(client: OperatorClient) {
+  function runObserved(client: OperatorClient, signal?: AbortSignal) {
     const events: string[] = [];
     const result = executeMigrationAsWorkflow({
       client,
@@ -824,6 +824,7 @@ describe("observing when the migration script runs", () => {
         if (event.type === "finished") events.push(`finished:${event.scriptStarted}`);
         else if (event.type !== "polled") events.push(event.type);
       },
+      signal,
     });
     return { result, events };
   }
@@ -1026,6 +1027,30 @@ describe("observing when the migration script runs", () => {
     expect(await result).toMatchObject({ success: true, logs: "INFO done" });
     expect(events).toEqual(["waiting", "finished:false"]);
     expect(client.getFunctionExecution).toHaveBeenCalledTimes(3);
+  });
+
+  test("stops rereading the logs of a finished run when the signal aborts, and reports the run's outcome", async () => {
+    const { client } = observedClient(
+      [
+        {
+          status: WorkflowExecution_Status.SUCCESS,
+          jobs: [{ executionId: "fn-1", status: succeeded }],
+        },
+      ],
+      { "fn-1": [["INFO done"]] },
+    );
+    const controller = new AbortController();
+    const read = assertDefined(client.getFunctionExecution.getMockImplementation(), "read mock");
+    client.getFunctionExecution.mockImplementation(async (...args) => {
+      controller.abort(new Error("stop"));
+      return await read(...args);
+    });
+
+    const { result, events } = runObserved(client, controller.signal);
+
+    expect(await result).toMatchObject({ success: true, logs: "INFO done" });
+    expect(events).toEqual(["waiting", "finished:false"]);
+    expect(client.getFunctionExecution).toHaveBeenCalledTimes(1);
   });
 
   test("does not reread the logs of a failed run", async () => {
