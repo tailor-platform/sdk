@@ -391,6 +391,9 @@ export async function runDeployedHooks(
         `the onDeployed hook of plugin "${plugin.id}" failed for ${ref.application === undefined ? "the workspace config" : `app "${ref.application}"`}`,
         error,
         hooks.slice(position + 1).map((next) => deployedHookLabel(next.ref)),
+        deploySignal()?.aborted
+          ? "Deploy again to run this hook and the onDeployed hooks after it."
+          : undefined,
       );
     }
   }

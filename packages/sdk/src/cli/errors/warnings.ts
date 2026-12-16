@@ -274,7 +274,8 @@ export function recordWarning(warning: CLIWarning, options?: ReportWarningOption
 /**
  * Run a call and collect the warnings it reports, so the caller can read them instead of stderr.
  * Calls running at once collect their own warnings. When the call throws, the error carries the
- * warnings in its JSON `context.warnings` (see `errorToJson`).
+ * warnings in its JSON `context.warnings` (see `errorToJson`); an error that several calls throw,
+ * such as one abort reason, carries the warnings of each.
  * @param run - The call, such as `() => listMachineUsers()`
  * @returns What the call returned, and its warnings in the order they were reported
  */
@@ -340,9 +341,7 @@ function withWarnings(error: unknown, warnings: readonly CLIWarning[]): unknown 
   const attached = (context?.warnings ?? []) as readonly CLIWarning[];
   const listed = (list: readonly CLIWarning[], warning: CLIWarning) =>
     list.some((other) => isDeepStrictEqual(other, warning));
-  const merged = attached.every((earlier) => listed(warnings, earlier))
-    ? warnings
-    : [...attached, ...warnings.filter((warning) => !listed(attached, warning))];
+  const merged = [...attached.filter((earlier) => !listed(warnings, earlier)), ...warnings];
   return withErrorDiagnostics(error, {
     context: {
       ...(isCLIError(error) ? error.context : {}),

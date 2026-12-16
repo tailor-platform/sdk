@@ -82,7 +82,7 @@ export interface DeployStaticWebsiteOptions {
  * @param name - Static website name
  * @param distDir - Directory containing static site files
  * @param options - Receiver of the upload's progress, and the signal that stops the deploy
- * @returns Deployment result with URL, file count, and skipped files
+ * @returns Deployment result with URL, file count, skipped files, and the warnings it reported
  */
 export function deployStaticWebsite(
   client: OperatorClient,
@@ -99,7 +99,7 @@ export function deployStaticWebsite(
  * @param name - Static website name
  * @param distDir - Directory containing static site files
  * @param showProgress - Whether to print the upload progress
- * @returns Deployment result with URL, file count, and skipped files
+ * @returns Deployment result with URL, file count, skipped files, and the warnings it reported
  */
 export function deployStaticWebsite(
   client: OperatorClient,
@@ -150,7 +150,7 @@ async function deployWebsite(
     deploymentId,
     name,
     rootDir: distDir,
-    listener,
+    onProgress: listener,
     signal,
   });
   signal?.throwIfAborted();
@@ -173,7 +173,7 @@ interface UploadDirectoryParams {
   deploymentId: string;
   name: string;
   rootDir: string;
-  listener: DeployStaticWebsiteOptions["onProgress"];
+  onProgress: DeployStaticWebsiteOptions["onProgress"];
   signal: AbortSignal | undefined;
 }
 
@@ -181,7 +181,7 @@ async function uploadDirectory(
   params: UploadDirectoryParams,
 ): Promise<Pick<DeployResult, "fileCount" | "skippedFiles">> {
   const { client, workspaceId, deploymentId, name, rootDir, signal } = params;
-  const onProgress = guardProgressListener(params.listener);
+  const onProgress = guardProgressListener(params.onProgress);
   const files = await collectFiles(rootDir);
   if (files.length === 0) {
     reportWarning({
