@@ -1,0 +1,67 @@
+import { writeFileSync } from "node:fs";
+import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
+import * as path from "pathe";
+import { expect, test } from "vitest";
+import { runSeedApplyProcess } from "./apply-process";
+
+function entryPrinting(source: string): string {
+  const file = path.join(tempDirForTest("seed-apply-process-"), "entry.mjs");
+  writeFileSync(file, source);
+  return file;
+}
+
+test("returns the exit code and the output of the process with the colors removed", async () => {
+  const entry = entryPrinting(`
+console.log("\\u001b[32m✓ Item: 1 rows inserted\\u001b[39m");
+console.error("Seed failed: row 2 is invalid");
+process.exit(1);
+`);
+  const result = await runSeedApplyProcess({ entry, args: [], env: {} });
+  expect(result.exitCode).toBe(1);
+  expect(result.output).toContain("✓ Item: 1 rows inserted");
+  expect(result.output).toContain("Seed failed: row 2 is invalid");
+  expect(result.output).not.toContain("\u001b");
+});
+
+test("passes the arguments and only the given environment to the process", async () => {
+  const entry = entryPrinting(`
+console.log(JSON.stringify({ args: process.argv.slice(2), token: process.env.TAILOR_PLATFORM_TOKEN ?? null, profile: process.env.TAILOR_PLATFORM_PROFILE ?? null }));
+`);
+  const result = await runSeedApplyProcess({
+    entry,
+    args: ["apply", "--profile=dev"],
+    env: { TAILOR_PLATFORM_PROFILE: "dev" },
+  });
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.output.trim())).toEqual({
+    args: ["apply", "--profile=dev"],
+    token: null,
+    profile: "dev",
+  });
+});
+
+test("keeps only the end of a very long output", async () => {
+  const entry = entryPrinting(`
+process.stdout.write("x".repeat(300000) + "THE END");
+`);
+  const result = await runSeedApplyProcess({ entry, args: [], env: {}, maxOutput: 1000 });
+  expect(result.output.length).toBeLessThanOrEqual(1100);
+  expect(result.output.endsWith("THE END")).toBe(true);
+});
+
+test("stops the process when the signal aborts", async () => {
+  const entry = entryPrinting(`
+setInterval(() => {}, 1000);
+console.log("started");
+`);
+  const controller = new AbortController();
+  const running = runSeedApplyProcess({
+    entry,
+    args: [],
+    env: {},
+    signal: controller.signal,
+  });
+  setTimeout(() => controller.abort(), 300);
+  const result = await running;
+  expect(result.exitCode).not.toBe(0);
+});

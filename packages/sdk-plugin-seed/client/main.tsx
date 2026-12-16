@@ -27,9 +27,10 @@ import {
   followHostTheme,
   studioThemeCss,
 } from "@tailor-platform/shared/studio-theme";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
-import type { SeedSession } from "../src/ui";
+import type { SeedApplyResponse, SeedApplyTarget, SeedSession } from "../src/ui";
 import "./style.css";
 
 followHostTheme(browserThemeHost(window));
@@ -48,6 +49,199 @@ function ShowBothValuesFirst() {
   return null;
 }
 
+type ApplyPhase =
+  | { name: "closed" }
+  | { name: "confirm" }
+  | { name: "running" }
+  | { name: "done"; result: SeedApplyResponse | { message: string } };
+
+function ApplyControl({
+  slot,
+  dataset,
+  datasetTitle,
+  token,
+}: {
+  slot: HTMLElement | null;
+  dataset: string;
+  datasetTitle: string;
+  token: string;
+}) {
+  const { dirty, saving } = useStudioState();
+  const [target, setTarget] = useState<SeedApplyTarget>();
+  const [phase, setPhase] = useState<ApplyPhase>({ name: "closed" });
+  const [typed, setTyped] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  const refresh = useCallback(async () => {
+    const response = await fetch("./apply");
+    if (response.ok) setTarget((await response.json()) as SeedApplyTarget);
+  }, []);
+
+  useEffect(() => {
+    void refresh().catch(() => {});
+    const timer = window.setInterval(() => void refresh().catch(() => {}), 3000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (phase.name === "closed") {
+      if (element.open) element.close();
+    } else if (!element.open) {
+      element.showModal();
+    }
+  }, [phase.name]);
+
+  const blocked = !target
+    ? "Checking the selected profile…"
+    : !target.canApply
+      ? target.reason
+      : dirty
+        ? "Save your changes first: Apply sends what is saved."
+        : saving
+          ? "Saving…"
+          : undefined;
+  const needsTyping = target?.truncates === true;
+  const confirmed = !needsTyping || typed === target?.profile;
+
+  const open = async () => {
+    await refresh();
+    setTyped("");
+    setPhase({ name: "confirm" });
+  };
+
+  const apply = async () => {
+    if (!target?.profile) return;
+    setPhase({ name: "running" });
+    try {
+      const response = await fetch("./apply", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ dataset, profile: target.profile, token }),
+      });
+      const body = (await response.json()) as SeedApplyResponse | { message: string };
+      setPhase({ name: "done", result: body });
+    } catch (error) {
+      setPhase({
+        name: "done",
+        result: { message: error instanceof Error ? error.message : String(error) },
+      });
+    }
+  };
+
+  if (!slot) return null;
+  const result = phase.name === "done" ? phase.result : undefined;
+  return createPortal(
+    <>
+      <span className="studio-pill seed-apply-target" title={blocked ?? target?.workspaceId}>
+        {blocked ?? `Apply to ${target?.profile}`}
+      </span>
+      <button
+        type="button"
+        className="studio-button studio-button--primary"
+        disabled={blocked !== undefined}
+        onClick={() => void open()}
+      >
+        Apply
+      </button>
+      <dialog
+        ref={dialog}
+        className="seed-apply-dialog"
+        aria-label="Apply seed data"
+        onCancel={(event) => {
+          if (phase.name === "running") event.preventDefault();
+          else setPhase({ name: "closed" });
+        }}
+      >
+        {phase.name === "confirm" && (
+          <>
+            <h2>
+              Apply {datasetTitle} to {target?.profile}?
+            </h2>
+            <p className="studio-mono">Workspace {target?.workspaceId}</p>
+            <p>Runs `tailor seed apply` with the saved seed data of this dataset.</p>
+            {needsTyping && (
+              <div role="alert" className="studio-notice studio-notice--warn">
+                <div>
+                  <b>This apply empties the target tables first</b>
+                  <p>
+                    The seed configuration sets <code>defaults.truncate</code> to true. Type{" "}
+                    <b>{target?.profile}</b> to confirm.
+                  </p>
+                  <input
+                    className="studio-input"
+                    aria-label="Profile name"
+                    value={typed}
+                    onChange={(event) => setTyped(event.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="seed-apply-actions">
+              <button
+                type="button"
+                className="studio-button"
+                onClick={() => setPhase({ name: "closed" })}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="studio-button studio-button--primary"
+                disabled={!confirmed}
+                onClick={() => void apply()}
+              >
+                Apply
+              </button>
+            </div>
+          </>
+        )}
+        {phase.name === "running" && (
+          <div role="status">
+            <h2>Applying to {target?.profile}…</h2>
+            <p>This can take a while. Keep this page open.</p>
+          </div>
+        )}
+        {result && (
+          <>
+            <div
+              role="alert"
+              className={`studio-notice studio-notice--${"success" in result && result.success ? "ok" : "error"}`}
+            >
+              <div>
+                <b>
+                  {"success" in result
+                    ? result.success
+                      ? "Applied"
+                      : `Apply failed (exit code ${result.exitCode ?? "none"})`
+                    : "Could not apply"}
+                </b>
+                {"message" in result && <p>{result.message}</p>}
+              </div>
+            </div>
+            {"output" in result && (
+              <pre className="seed-apply-output" data-scroll="seed-apply-output">
+                {result.output}
+              </pre>
+            )}
+            <div className="seed-apply-actions">
+              <button
+                type="button"
+                className="studio-button"
+                onClick={() => setPhase({ name: "closed" })}
+              >
+                Close
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
+    </>,
+    slot,
+  );
+}
+
 function SeedFrame() {
   const [selection, setSelection] = useState({ dataset: "base" });
   const [session, setSession] = useState<
@@ -55,6 +249,7 @@ function SeedFrame() {
   >();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   const datasetSelect = useRef<HTMLSelectElement>(null);
   const restoreDatasetFocus = useRef(false);
 
@@ -105,6 +300,7 @@ function SeedFrame() {
           <h1 className="studio-page-title">Seed</h1>
           <p className="studio-page-meta">Browse and edit local seed data</p>
         </div>
+        <div className="seed-header-actions" ref={setActionSlot} />
       </header>
       <section className="seed-workspace" aria-label="Seed editor" aria-busy={loading}>
         {error && (
@@ -127,6 +323,15 @@ function SeedFrame() {
           <div className="seed-editor" inert={loading}>
             <StudioProvider client={session.client} className="seed-studio">
               <ShowBothValuesFirst />
+              <ApplyControl
+                slot={actionSlot}
+                dataset={session.dataset}
+                datasetTitle={
+                  session.choices.find((choice) => choice.id === session.dataset)?.title ??
+                  session.dataset
+                }
+                token={session.token}
+              />
               <aside className="seed-tables" aria-label="Seed tables">
                 <StudioTableSearch className="seed-table-search" />
                 <StudioTableList />

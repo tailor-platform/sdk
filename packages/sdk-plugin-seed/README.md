@@ -185,7 +185,17 @@ Restore with the same `--namespace` or table names the dump was taken with: `--t
 
 ## Editing seed data in the browser
 
-The same editor is available as the **Seed** tab in `tailor studio` when `@tailor-platform/sdk-plugin-studio` is installed. Its Dataset selector opens base data alone or layers a dataset or configured combination on top of it. Saved edits return to their source files; switching datasets asks you to discard unsaved changes. The tab follows Studio's appearance setting.
+The same editor is available as the **Seed** tab in `tailor studio` when `@tailor-platform/sdk-plugin-studio` is installed. Its Dataset selector opens base data alone or layers a dataset or configured combination on top of it. Saved edits return to their source files; switching datasets asks you to discard unsaved changes. The tab follows Studio's appearance setting and starts reading the seed files when Studio starts, base data first and then each dataset, so the first view does not wait for them.
+
+### Applying from Studio
+
+The Apply button at the top right of the Seed tab runs `tailor seed apply --yes` for the selected dataset (base data alone, or the dataset or combination chosen in the Dataset selector) against the profile selected in the header of `tailor studio`. The command starts as a child process with that profile's credentials and workspace, and the dialog that opens after Apply shows what it printed, including the rows that failed and why.
+
+- Apply stays disabled until a profile is selected, while there are unsaved changes (it sends what is saved in the files), and for a profile created with read permission. The button's label says which of these applies.
+- The confirmation dialog names the profile, its workspace ID, and the dataset before anything runs.
+- Apply never passes `--truncate`. When `defaults.truncate` is true in the `seedPlugin` options, the apply empties the target tables first, as `tailor seed apply` does; the dialog then says so and asks you to type the profile name before Apply can be pressed.
+- The machine user comes from `machineUserName` in the `seedPlugin` options, as for the command. Without it, the command fails and the dialog shows its message.
+- One apply runs at a time, and closing Studio stops a running one.
 
 `tailor seed studio` opens the seed data in a local web UI ([lines-db](https://github.com/toiroakr/lines-db) studio), so rows can be browsed, edited, added, and deleted in a grid or a row form instead of by hand in the JSONL files. It serves the data directory under the seedPlugin `distPath` at `http://127.0.0.1:4848` until you stop it with Ctrl+C. Pass a directory to open that directory instead; a dataset directory such as `seed/data/cogs` is checked against the schema files of the directory above it.
 
