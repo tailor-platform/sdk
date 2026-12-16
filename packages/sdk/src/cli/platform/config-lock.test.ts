@@ -9,6 +9,14 @@ import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
 import { logger } from "#/cli/ui/logger";
 import { isConfigLockTimeout, withConfigLock } from "./config-lock";
+import type * as ArgsModule from "#/cli/args/args";
+
+const commandRun = vi.hoisted(() => ({ argsApplied: false }));
+
+vi.mock("#/cli/args/args", async (importOriginal) => ({
+  ...(await importOriginal<typeof ArgsModule>()),
+  globalArgsApplied: () => commandRun.argsApplied,
+}));
 
 const THREE_MINUTES_MS = 3 * 60 * 1000;
 const otherHost = `${os.hostname()}-other`;
@@ -179,7 +187,11 @@ describe("withConfigLock", () => {
     expect(createdAt - startedAt).toBeGreaterThanOrEqual(150);
   });
 
-  test("says once that it is waiting for another command", async () => {
+  test.each([
+    { run: "a tailor command", argsApplied: true, info: 1 },
+    { run: "a programmatic call", argsApplied: false, info: 0 },
+  ])("says once in $run that it is waiting for another command", async ({ argsApplied, info }) => {
+    commandRun.argsApplied = argsApplied;
     using tempDir = tempCwd("tailor-config-lock-");
     const lockPath = path.join(tempDir.dir, "config.yaml.lock");
     writeHeldConfigLock(lockPath);
@@ -197,7 +209,7 @@ describe("withConfigLock", () => {
     }
     expect(
       infoSpy.mock.calls.filter(([message]) => String(message).startsWith("Waiting for another")),
-    ).toHaveLength(1);
+    ).toHaveLength(info);
   });
 
   test("leaves a lock that another process took over in place on release", async () => {

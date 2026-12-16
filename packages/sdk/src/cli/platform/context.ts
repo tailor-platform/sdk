@@ -3,11 +3,13 @@ import { parseYAML, stringifyYAML, YAMLException } from "confbox/yaml";
 import { lt as semverLt } from "semver";
 import { z } from "zod";
 import {
+  globalArgsApplied,
   type MachineUserInputSource,
   profileUpdateArgs,
   recoveryContextArgs,
 } from "#/cli/args/args";
 import { readStringEnv, resolveProfileName } from "#/cli/args/env-vars";
+import { errorToJson } from "#/cli/errors/error-json";
 import {
   CLIError,
   formatCommandHint,
@@ -15,10 +17,10 @@ import {
   profileNotFoundError,
   toError,
 } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { readPackageJson } from "#/cli/process/package-json";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
-import ml from "#/utils/multiline";
 import {
   defaultPlatformBaseUrl,
   fetchUserInfo,
@@ -452,19 +454,33 @@ function formatUnknownError(error: unknown): string {
 }
 
 async function trySaveTokensInKeyring(user: string, tokens: UserTokens): Promise<boolean> {
-  if (!(await isKeyringAvailable())) return false;
+  if (!(await isKeyringAvailable())) {
+    reportWarning(
+      {
+        type: "keyringUnavailable",
+        message: "System keyring is not available. Tokens will be stored in the config file.",
+        suggestion: "Set the TAILOR_PLATFORM_TOKEN environment variable for CI environments.",
+        context: {},
+      },
+      { onceKey: "keyringUnavailable" },
+    );
+    return false;
+  }
   try {
     await saveKeyringTokens(user, tokens);
     return true;
   } catch (error) {
-    logger.warn(
-      `System keyring failed to store credentials. Tokens will be stored in the config file. ${formatUnknownError(error)}`,
+    reportWarning(
+      {
+        type: "keyringStoreFailed",
+        message: `System keyring failed to store credentials. Tokens will be stored in the config file. ${formatUnknownError(error)}`,
+        context: { error: errorToJson(error).error },
+      },
+      { onceKey: "keyringStoreFailed" },
     );
     return false;
   }
 }
-
-let warnedAboutNewerConfig = false;
 
 type WarnIfNewerConfigAvailableConfig = {
   latest_version?: number | undefined;
@@ -472,15 +488,23 @@ type WarnIfNewerConfigAvailableConfig = {
 };
 
 async function warnIfNewerConfigAvailable(config: WarnIfNewerConfigAvailableConfig) {
-  if (!config.latest_min_sdk_version || warnedAboutNewerConfig) return;
+  const latestMinSdkVersion = config.latest_min_sdk_version;
+  if (!latestMinSdkVersion) return;
   const packageJson = await readPackageJson();
   const sdkVersion = packageJson.version ?? "0.0.0";
-  if (semverLt(sdkVersion, config.latest_min_sdk_version)) {
-    warnedAboutNewerConfig = true;
-    logger.warn(ml`
-      A newer config version (${String(config.latest_version)}) is available.
-      Please update your SDK to >= ${config.latest_min_sdk_version}: pnpm update @tailor-platform/sdk
-    `);
+  if (semverLt(sdkVersion, latestMinSdkVersion)) {
+    reportWarning(
+      {
+        type: "newerConfigVersionAvailable",
+        message: `A newer config version (${String(config.latest_version)}) is available.`,
+        suggestion: `Update your SDK to >= ${latestMinSdkVersion}: pnpm update @tailor-platform/sdk`,
+        context: {
+          ...(config.latest_version === undefined ? {} : { latestVersion: config.latest_version }),
+          latestMinSdkVersion,
+        },
+      },
+      { onceKey: "newerConfigVersionAvailable" },
+    );
   }
 }
 
@@ -1497,7 +1521,9 @@ async function refreshStoredToken(
     carryExtraFields: true,
   });
   if (previousEmail && email && previousEmail !== email) {
-    logger.info(`Updated local user email from "${previousEmail}" to "${email}".`);
+    const notice = `Updated local user email from "${previousEmail}" to "${email}".`;
+    if (globalArgsApplied()) logger.info(notice);
+    else logger.debug(notice);
   }
   writePlatformConfig(config);
   rememberPlatformConfigForToken(resp.accessToken, platformConfig);
