@@ -162,7 +162,7 @@ export interface DeployOptions {
   confirmAppIdMove?: AppIdMoveConfirmation | undefined;
   /**
    * `yes: true` cannot be combined with `confirm`.
-   * @deprecated since NEXT_RELEASE — use `confirm: () => true` instead. codemod: v3/cli-option-names
+   * @deprecated since 2.57.0 — use `confirm: () => true` instead. codemod: v3/cli-option-names
    */
   yes?: boolean | undefined;
   /**
@@ -181,13 +181,13 @@ export interface DeployOptions {
   /** Validate the planned requests before applying them (default true). */
   validate?: boolean | undefined;
   /**
-   * @deprecated since NEXT_RELEASE — use `validate: false` in place of `noValidate: true`. codemod: v3/cli-option-names
+   * @deprecated since 2.57.0 — use `validate: false` in place of `noValidate: true`. codemod: v3/cli-option-names
    */
   noValidate?: boolean | undefined;
   /** Reuse cached function bundles (default true). */
   cache?: boolean | undefined;
   /**
-   * @deprecated since NEXT_RELEASE — use `cache: false` in place of `noCache: true`. codemod: v3/cli-option-names
+   * @deprecated since 2.57.0 — use `cache: false` in place of `noCache: true`. codemod: v3/cli-option-names
    */
   noCache?: boolean | undefined;
   /** Remove the bundle cache before building. */
@@ -1370,7 +1370,7 @@ type CommaSeparatedConfigPath = { configPath: `${string},${string}` };
  * Deploy using the programmatic CLI API.
  * @param options - Deploy execution options
  * @returns The bundles of the build-only run
- * @deprecated since NEXT_RELEASE — use an array of paths in place of a comma-separated `configPath`. codemod: v3/cli-option-names
+ * @deprecated since 2.57.0 — use an array of paths in place of a comma-separated `configPath`. codemod: v3/cli-option-names
  */
 export function deploy(
   options: BuildOnlyDeployOptions & CommaSeparatedConfigPath,
@@ -1379,7 +1379,7 @@ export function deploy(
  * Deploy using the programmatic CLI API.
  * @param options - Deploy execution options
  * @returns The bundles of a build-only run (`TAILOR_DEPLOY_BUILD_ONLY=true`), the plan of a dry run, otherwise the applied deploy's result with the deployed applications
- * @deprecated since NEXT_RELEASE — use an array of paths in place of a comma-separated `configPath`. codemod: v3/cli-option-names
+ * @deprecated since 2.57.0 — use an array of paths in place of a comma-separated `configPath`. codemod: v3/cli-option-names
  */
 export function deploy(options: DeployOptions & CommaSeparatedConfigPath): Promise<DeployResult>;
 /**
