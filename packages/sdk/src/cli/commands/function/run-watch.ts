@@ -22,7 +22,7 @@ export interface RunFunctionWatchOptions {
   /** Machine user name; the profile's default when undefined */
   machineUser?: string | undefined;
   /** Path of the config file; the default lookup when undefined */
-  config?: string | undefined;
+  configPath?: string | undefined;
   /** Run a scaffolded script even when its schema snapshot no longer matches the tables; false when undefined */
   allowSchemaDrift?: boolean | undefined;
   /**
@@ -55,7 +55,7 @@ export async function runFunctionWatch(
     defaultCliDeps,
     {
       file: options.file,
-      config: options.config,
+      config: options.configPath,
       profile: options.profile,
       workspaceId: options.workspaceId,
       machineUser: options.machineUser,

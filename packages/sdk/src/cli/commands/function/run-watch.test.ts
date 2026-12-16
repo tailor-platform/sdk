@@ -27,6 +27,7 @@ describe("runFunctionWatch", () => {
       file,
       argFile: `${tmp.dir}/arg.json`,
       onEvent,
+      configPath: `${tmp.dir}/tailor.config.ts`,
       profile: "dev",
       workspaceId: "ws-1",
     });
@@ -39,6 +40,7 @@ describe("runFunctionWatch", () => {
       handle,
       expect.objectContaining({
         file,
+        config: `${tmp.dir}/tailor.config.ts`,
         profile: "dev",
         workspaceId: "ws-1",
         allowSchemaDrift: false,

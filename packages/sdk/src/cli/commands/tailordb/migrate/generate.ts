@@ -13,6 +13,7 @@ import * as path from "pathe";
 import { z } from "zod";
 import { configArg, confirmationArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
+import { parseOptions } from "#/cli/args/parse-options";
 import { configOf, defineConfigFileServices } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
@@ -49,6 +50,8 @@ import {
   findTypeRenameCandidates,
   nestedMemberDropSpecApplies,
   nestedMemberRenameSpecApplies,
+  formatDropSpec,
+  formatRenameSpec,
   parseDropOption,
   parseExpandContractOption,
   parseNestedMemberDropOption,
@@ -60,11 +63,13 @@ import {
   typeDropSpecApplies,
   typeRenameSpecApplies,
   RENAMES_OPTION,
+  type DropSpec,
   type FieldDropSpec,
   type FieldExpandContractSpec,
   type FieldRenameSpec,
   type NestedMemberDropSpec,
   type NestedMemberRenameSpec,
+  type RenameSpec,
   type TypeDropSpec,
   type TypeRenameSpec,
 } from "#/cli/tailordb/migrate/rename-detection";
@@ -116,17 +121,17 @@ export interface GenerateOptions {
   /** Namespace targeted by `dataOnly`, or the only namespace `init` resets. */
   namespace?: string | undefined;
   /**
-   * Renames to record instead of a removal and an addition, as `Table.oldField:newField`,
-   * `OldTable:NewTable`, or `Table.field.oldMember:newMember` (`--rename` in the CLI).
+   * Renames of fields, tables, or nested members to record instead of a removal and an addition
+   * (`--rename` in the CLI).
    */
-  renames?: string[] | undefined;
+  renames?: RenameSpec[] | undefined;
   /**
-   * Removals that are not renames, as `Table.field`, `Table`, or `Table.field.member` (`--drop` in
-   * the CLI). A removal that could be a rename fails the call unless `renames` or `drops` names it.
+   * Removals of fields, tables, or nested members that are not renames (`--drop` in the CLI). A
+   * removal that could be a rename fails the call unless `renames` or `drops` names it.
    */
-  drops?: string[] | undefined;
-  /** Fields, as `Table.field`, whose type change is converted through a temporary field in two migrations (`--expand-contract` in the CLI). */
-  expandContracts?: string[] | undefined;
+  drops?: DropSpec[] | undefined;
+  /** Fields whose type change is converted through a temporary field in two migrations (`--expand-contract` in the CLI). */
+  expandContracts?: FieldExpandContractSpec[] | undefined;
   /**
    * Answers each {@link MigrateGenerateConfirmation} the call needs before it deletes or writes
    * migrations. Without it, a call that needs one rejects with
@@ -235,7 +240,70 @@ interface GenerateHooks {
   acknowledgeNoScript?: ((migration: NoScriptMigration) => Promise<void>) | undefined;
   /** Names recreating the baseline in the remediation of a broken migration history. */
   formatInitHint?: ((target: InitHintTarget) => string) | undefined;
+  /** Names how to settle a possible rename in the remediation of an unresolved one. */
+  renameHint?: string | undefined;
 }
+
+const RENAME_SPEC_HINT =
+  "Re-run with a `renames` entry such as { tableName, previousFieldName, fieldName } (field), { previousTableName, tableName } (table), or { tableName, fieldName, previousPath, path } (nested member) to record a rename and scaffold a data copy script, or a `drops` entry such as { tableName, fieldName }, { tableName }, or { tableName, fieldName, path } to confirm the removal.";
+
+const RENAME_FLAG_HINT =
+  'Re-run with --rename "Table.oldField:newField" (field), "OldTable:NewTable" (table), or "Table.field.oldMember:newMember" (nested member) to record a rename and scaffold a data copy script, or --drop "Table.field", "Table", or "Table.field.member" to confirm the removal.';
+
+const specName = z.string().min(1);
+const memberPath = z.array(specName).min(1);
+
+/**
+ * Schema of one entry of a spec list, failing with a single message for the entry
+ * @param shapes - Schemas of the entry's forms
+ * @param message - Message of an entry that matches none of them
+ * @returns The entry schema
+ */
+function specEntry<S>(shapes: readonly z.ZodType<S>[], message: string) {
+  return z.custom<S>((value) => shapes.some((shape) => shape.safeParse(value).success), {
+    message,
+  });
+}
+
+const specOptionsSchema = z.strictObject({
+  renames: z
+    .array(
+      specEntry<RenameSpec>(
+        [
+          z.strictObject({ tableName: specName, previousFieldName: specName, fieldName: specName }),
+          z.strictObject({ previousTableName: specName, tableName: specName }),
+          z.strictObject({
+            tableName: specName,
+            fieldName: specName,
+            previousPath: memberPath,
+            path: memberPath,
+          }),
+        ],
+        "Each `renames` entry must be { tableName, previousFieldName, fieldName }, { previousTableName, tableName }, or { tableName, fieldName, previousPath, path }, with no empty name or path.",
+      ),
+    )
+    .optional(),
+  drops: z
+    .array(
+      specEntry<DropSpec>(
+        [
+          z.strictObject({ tableName: specName, fieldName: specName }),
+          z.strictObject({ tableName: specName }),
+          z.strictObject({ tableName: specName, fieldName: specName, path: memberPath }),
+        ],
+        "Each `drops` entry must be { tableName, fieldName }, { tableName }, or { tableName, fieldName, path }, with no empty name or path.",
+      ),
+    )
+    .optional(),
+  expandContracts: z
+    .array(
+      specEntry<FieldExpandContractSpec>(
+        [z.strictObject({ tableName: specName, fieldName: specName })],
+        "Each `expandContracts` entry must be { tableName, fieldName }, with no empty name.",
+      ),
+    )
+    .optional(),
+});
 
 const DROPS_OPTION = "`drops` / `--drop`";
 const EXPAND_CONTRACTS_OPTION = "`expandContracts` / `--expand-contract`";
@@ -492,6 +560,11 @@ async function generateMigrations(
     onProgress: guardProgressListener(callerOptions.onProgress),
   };
   const onProgress = guardProgressListener(options.onProgress);
+  const specs = parseOptions(specOptionsSchema, {
+    renames: options.renames,
+    drops: options.drops,
+    expandContracts: options.expandContracts,
+  });
   // Load configuration
   const loaded = await loadConfigFile(options.configPath);
   const { plugins } = loaded;
@@ -511,37 +584,35 @@ async function generateMigrations(
     return { changed: false, clearedNamespaces: [], skippedNamespaces: [], migrations: [] };
   }
 
-  // The dots before any ":" pick the target: none for a table, one for a
-  // field, two or more for a member inside a nested field.
-  const renameFlags: ParsedFlag<FieldRenameSpec>[] = [];
-  const typeRenameFlags: ParsedFlag<TypeRenameSpec>[] = [];
-  const nestedRenameFlags: ParsedFlag<NestedMemberRenameSpec>[] = [];
-  for (const raw of options.renames ?? []) {
-    const depth = targetDepth(raw);
-    if (depth >= 2) {
-      nestedRenameFlags.push({ raw, spec: parseNestedMemberRenameOption(raw) });
-    } else if (depth === 1) {
-      renameFlags.push({ raw, spec: parseRenameOption(raw) });
+  const renameFlags: LabeledSpec<FieldRenameSpec>[] = [];
+  const typeRenameFlags: LabeledSpec<TypeRenameSpec>[] = [];
+  const nestedRenameFlags: LabeledSpec<NestedMemberRenameSpec>[] = [];
+  for (const spec of specs.renames ?? []) {
+    const label = formatRenameSpec(spec);
+    if ("previousTableName" in spec) {
+      typeRenameFlags.push({ label, spec });
+    } else if ("previousPath" in spec) {
+      nestedRenameFlags.push({ label, spec });
     } else {
-      typeRenameFlags.push({ raw, spec: parseTypeRenameOption(raw) });
+      renameFlags.push({ label, spec });
     }
   }
-  const dropFlags: ParsedFlag<FieldDropSpec>[] = [];
-  const typeDropFlags: ParsedFlag<TypeDropSpec>[] = [];
-  const nestedDropFlags: ParsedFlag<NestedMemberDropSpec>[] = [];
-  for (const raw of options.drops ?? []) {
-    const depth = targetDepth(raw);
-    if (depth >= 2) {
-      nestedDropFlags.push({ raw, spec: parseNestedMemberDropOption(raw) });
-    } else if (depth === 1) {
-      dropFlags.push({ raw, spec: parseDropOption(raw) });
+  const dropFlags: LabeledSpec<FieldDropSpec>[] = [];
+  const typeDropFlags: LabeledSpec<TypeDropSpec>[] = [];
+  const nestedDropFlags: LabeledSpec<NestedMemberDropSpec>[] = [];
+  for (const spec of specs.drops ?? []) {
+    const label = formatDropSpec(spec);
+    if ("path" in spec) {
+      nestedDropFlags.push({ label, spec });
+    } else if ("fieldName" in spec) {
+      dropFlags.push({ label, spec });
     } else {
-      typeDropFlags.push({ raw, spec: parseTypeDropOption(raw) });
+      typeDropFlags.push({ label, spec });
     }
   }
-  const expandContractFlags: ParsedFlag<FieldExpandContractSpec>[] = (
-    options.expandContracts ?? []
-  ).map((raw) => ({ raw, spec: parseExpandContractOption(raw) }));
+  const expandContractFlags: LabeledSpec<FieldExpandContractSpec>[] = (
+    specs.expandContracts ?? []
+  ).map((spec) => ({ label: fieldKey(spec.tableName, spec.fieldName), spec }));
   // --init regenerates the baseline from scratch, so there is no previous
   // schema a rename, drop, or field conversion could apply to
   const hasRenameOrDropFlags =
@@ -714,11 +785,11 @@ async function generateMigrations(
   );
 
   const expandContractKeysByNamespace = new Map<string, Set<string>>();
-  const matchedExpandContractFlags = new Set<ParsedFlag<FieldExpandContractSpec>>();
+  const matchedExpandContractFlags = new Set<LabeledSpec<FieldExpandContractSpec>>();
   const ineligibleExpandContracts: string[] = [];
   for (const { namespace, previousSnapshot, currentSnapshot } of generations) {
     if (!previousSnapshot) continue;
-    const applicable: ParsedFlag<FieldExpandContractSpec>[] = [];
+    const applicable: LabeledSpec<FieldExpandContractSpec>[] = [];
     for (const flag of expandContractFlags) {
       const { spec } = flag;
       const before = previousSnapshot.tables[spec.tableName]?.fields[spec.fieldName];
@@ -733,7 +804,7 @@ async function generateMigrations(
       });
       if (!eligibility.eligible) {
         ineligibleExpandContracts.push(
-          `${EXPAND_CONTRACTS_OPTION} cannot convert ${flag.raw} (namespace: ${namespace}): ${eligibility.reason}`,
+          `${EXPAND_CONTRACTS_OPTION} cannot convert ${flag.label} (namespace: ${namespace}): ${eligibility.reason}`,
         );
         continue;
       }
@@ -751,7 +822,7 @@ async function generateMigrations(
     throw CLIError({
       code: "MIGRATION_EXPAND_CONTRACT_UNMATCHED",
       message: `${EXPAND_CONTRACTS_OPTION} does not match a field whose type or array-ness changed: ${unusedExpandContracts
-        .map((flag) => flag.raw)
+        .map((flag) => flag.label)
         .join(", ")}`,
       command: "tailordb migration generate",
     });
@@ -808,7 +879,7 @@ async function generateMigrations(
     throw CLIError({
       code: "MIGRATION_RENAME_UNRESOLVED",
       message: `Possible rename(s) detected:\n${details}`,
-      suggestion: `Re-run with ${RENAMES_OPTION} "Table.oldField:newField" (field), "OldTable:NewTable" (table), or "Table.field.oldMember:newMember" (nested member) to record a rename and scaffold a data copy script, or ${DROPS_OPTION} "Table.field", "Table", or "Table.field.member" to confirm the removal.`,
+      suggestion: hooks.renameHint ?? RENAME_SPEC_HINT,
       command: "tailordb migration generate",
       context: { candidates: unresolvedCandidates.map((candidate) => ({ ...candidate })) },
     });
@@ -1011,9 +1082,9 @@ async function generateInitialSnapshot(
   };
 }
 
-/** A parsed `--rename`, `--drop`, or `--expand-contract` flag together with its raw value. */
-interface ParsedFlag<S> {
-  raw: string;
+/** A `renames`, `drops`, or `expandContracts` entry with its label in the notation of the CLI's flags. */
+interface LabeledSpec<S> {
+  label: string;
   spec: S;
 }
 
@@ -1025,6 +1096,32 @@ interface ParsedFlag<S> {
  */
 function targetDepth(raw: string): number {
   return (raw.split(":")[0] ?? "").split(".").length - 1;
+}
+
+/**
+ * Parse `--rename` values into the renames `migrateGenerate()` takes.
+ * @param {readonly string[] | undefined} values - Raw option values
+ * @returns {RenameSpec[] | undefined} Parsed renames
+ */
+function parseRenameFlags(values: readonly string[] | undefined): RenameSpec[] | undefined {
+  return values?.map((raw) => {
+    const depth = targetDepth(raw);
+    if (depth >= 2) return parseNestedMemberRenameOption(raw);
+    return depth === 1 ? parseRenameOption(raw) : parseTypeRenameOption(raw);
+  });
+}
+
+/**
+ * Parse `--drop` values into the removals `migrateGenerate()` takes.
+ * @param {readonly string[] | undefined} values - Raw option values
+ * @returns {DropSpec[] | undefined} Parsed removals
+ */
+function parseDropFlags(values: readonly string[] | undefined): DropSpec[] | undefined {
+  return values?.map((raw) => {
+    const depth = targetDepth(raw);
+    if (depth >= 2) return parseNestedMemberDropOption(raw);
+    return depth === 1 ? parseDropOption(raw) : parseTypeDropOption(raw);
+  });
 }
 
 /** Location of a member inside a nested field. */
@@ -1069,14 +1166,14 @@ function assertNoRenameDropConflict(
  * Match `--rename` / `--drop` flags against every namespace's snapshots.
  * Throws when a flag applies to no namespace, so a typo cannot silently fall
  * back to remove + add.
- * @param {readonly ParsedFlag<S>[]} flags - Parsed flags of one form
+ * @param {readonly LabeledSpec<S>[]} flags - Specs of one form
  * @param {readonly NamespaceGeneration[]} generations - Snapshots per namespace
  * @param {(spec: S, previous: SchemaSnapshot, current: SchemaSnapshot) => boolean} applies - Whether a spec matches a namespace's snapshot pair
  * @param {string} unmatchedError - Error prefix for flags that match no namespace
  * @returns {Map<string, S[]>} Applicable specs keyed by namespace
  */
 function matchFlagsToNamespaces<S>(
-  flags: readonly ParsedFlag<S>[],
+  flags: readonly LabeledSpec<S>[],
   generations: readonly NamespaceGeneration[],
   applies: (spec: S, previous: SchemaSnapshot, current: SchemaSnapshot) => boolean,
   unmatchedError: string,
@@ -1098,7 +1195,7 @@ function matchFlagsToNamespaces<S>(
   if (unused.length > 0) {
     throw CLIError({
       code: "MIGRATION_FLAG_UNMATCHED",
-      message: `${unmatchedError}: ${unused.map((flag) => flag.raw).join(", ")}`,
+      message: `${unmatchedError}: ${unused.map((flag) => flag.label).join(", ")}`,
       command: "tailordb migration generate",
     });
   }
@@ -2022,14 +2119,15 @@ export const generateCommand = defineAppCommand({
         init: args.init,
         dataOnly: args["data-only"],
         namespace: args.namespace,
-        renames: args.rename,
-        drops: args.drop,
-        expandContracts: args["expand-contract"],
+        renames: parseRenameFlags(args.rename),
+        drops: parseDropFlags(args.drop),
+        expandContracts: args["expand-contract"]?.map(parseExpandContractOption),
         confirm: (request) => confirmAtTerminal(request, args.yes),
         onProgress: (event) => printGenerateProgress(event, view),
       },
       {
         formatInitHint: formatInitCommandHint,
+        renameHint: RENAME_FLAG_HINT,
         ...(view.interactive
           ? {
               chooseRename: promptRename,
