@@ -55,7 +55,7 @@ export const cliWarningTypes = {
   },
   deployAborted: {
     description:
-      "`deploy()` stopped when its signal aborted, and the step it stopped left something to settle, such as a TailorDB migration run that may still be running. `context.error` holds what that step would have thrown, in the form `--json` prints an error, whose `suggestion` says how to settle it.",
+      "`deploy()` stopped when its signal aborted, and the step it stopped at ended with another error, such as the one for a TailorDB migration run it stopped waiting for, which may still be running. `context.error` holds that error in the form `--json` prints an error, whose `suggestion` says how to settle what it left.",
   },
   downstreamExecutionNotTracked: {
     description:
@@ -201,7 +201,7 @@ export const cliWarningTypes = {
   },
   newerConfigVersionAvailable: {
     description:
-      "the CLI's config file records a newer config version, which an SDK of at least `context.latestMinSdkVersion` reads. `context.latestVersion` names the version.",
+      "the CLI's config file records a newer config version, which an SDK of at least `context.latestMinSdkVersion` reads. `context.latestVersion` names the version when the file records it.",
   },
   oauth2ClientsNotListed: {
     description:
