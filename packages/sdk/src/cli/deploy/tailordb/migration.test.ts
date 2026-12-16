@@ -52,6 +52,7 @@ import type { MigrationScriptForm } from "#/cli/tailordb/migrate/script-form";
 import type { PendingMigration } from "#/cli/tailordb/migrate/types";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { DeployProgressEvent } from "../progress-events";
+import type * as MigrationWorkflowModule from "./migration-workflow";
 import type { MigrationRunEvent } from "./migration-workflow";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { MetadataSchema } from "@tailor-platform/tailor-proto/metadata_resource_pb";
@@ -94,7 +95,9 @@ vi.mock("#/cli/tailordb/migrate/bundler", () => ({
 const executeMigrationAsWorkflowMock = vi.fn();
 const executeMigrationStepsAsWorkflowMock = vi.fn();
 const removeMigrationWorkflowResourcesMock = vi.fn();
-vi.mock("./migration-workflow", () => ({
+vi.mock("./migration-workflow", async (importOriginal) => ({
+  formatMigrationExecutionsHint: (await importOriginal<typeof MigrationWorkflowModule>())
+    .formatMigrationExecutionsHint,
   executeMigrationAsWorkflow: (...args: unknown[]) => executeMigrationAsWorkflowMock(...args),
   executeMigrationStepsAsWorkflow: (...args: unknown[]) =>
     executeMigrationStepsAsWorkflowMock(...args),
@@ -1447,6 +1450,29 @@ describe("migration", () => {
         logs: "[backfill] boom",
       });
       expect(vi.mocked(logger.error)).not.toHaveBeenCalled();
+    });
+
+    test("asks to wait for a run the deploy lost track of instead of fixing a step", async () => {
+      const migration = createMockMigration({ scriptForm: stepsForm });
+      executeMigrationStepsAsWorkflowMock.mockResolvedValueOnce({
+        success: false,
+        logs: "",
+        error: "Lost track of migration workflow execution 'exec-1': stop",
+        executionId: "exec-1",
+        completedSteps: [],
+        failedSteps: [],
+        stepsMayHaveCommitted: true,
+        runEnded: false,
+      });
+
+      const error = await executeMigrations(stepsContext(), [migration], checkpoints, {
+        tailordb: { number: 1, kind: "steps" },
+      }).catch((rejection: unknown) => rejection);
+
+      expect(error).toMatchObject({ code: "MIGRATION_PARTIALLY_APPLIED" });
+      expect((error as { suggestion?: string }).suggestion).toMatch(
+        /^Run `tailor workflow executions --workflow-name tailordb-migration--tailordb--0001[^`]*` until its execution has finished, then deploy again; steps that already completed do not run again/,
+      );
     });
 
     test("qualifies the resume advice of a step failure with what runs every step again", async () => {

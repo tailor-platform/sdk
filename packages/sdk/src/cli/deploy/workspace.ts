@@ -27,6 +27,7 @@ import {
 import { listWorkspacesWithClient } from "../workspace/list";
 import { workspaceInfo, type WorkspaceInfo } from "../workspace/transform";
 import { reportDeployProgress } from "./progress";
+import { deploySignal } from "./signal";
 import {
   loadWorkspaceContext,
   saveWorkspaceContext,
@@ -572,7 +573,7 @@ export async function resolveDeployWorkspace(
     workspaceId: options.workspaceId,
     profile: options.profile,
   });
-  const accessToken = await loadAccessToken({ profile: options.profile });
+  const accessToken = await loadAccessToken({ profile: options.profile, signal: deploySignal() });
   const platformConfig = await loadPlatformClientConfig({
     profile: options.profile,
     allowMissingProfile: explicitWorkspaceId !== undefined,

@@ -85,6 +85,7 @@ import {
   writeMetadataLabelsDroppingOnAppLabels,
 } from "../label";
 import { reportDeployProgress } from "../progress";
+import { deploySignal } from "../signal";
 import {
   assertMigrationSkipSteps,
   formatMigrationSkipSteps,
@@ -95,6 +96,7 @@ import { ScriptRunTimer, type MaintenanceTimeline } from "./migration-timing";
 import {
   executeMigrationAsWorkflow,
   executeMigrationStepsAsWorkflow,
+  formatMigrationExecutionsHint,
   migrationStepRunnerName,
   migrationWorkflowResourceName,
   removeMigrationWorkflowResources,
@@ -585,6 +587,7 @@ async function executeSingleMigration(
           kind: "main",
         }),
       onRunEvent: reporter.onRunEvent,
+      signal: deploySignal(),
     });
   } catch (error) {
     const failure =
@@ -935,7 +938,7 @@ function partiallyAppliedError(
     "completedSteps" | "failedSteps" | "executionId" | "runEnded" | "canceled"
   >,
   cause: unknown,
-  maintenanceMode: boolean,
+  options: Pick<MigrationExecutionOptions, "maintenanceMode" | "commandContext">,
 ): Error {
   const migrationLabel = `${migration.namespace}/${formatMigrationNumber(migration.number)}`;
   const failed = result.failedSteps.length > 0 ? ` at ${result.failedSteps.join(", ")}` : "";
@@ -953,9 +956,11 @@ function partiallyAppliedError(
         ? cause.suggestion
         : result.canceled
           ? canceledRunAdvice(migration.namespace, result.completedSteps)
-          : `Fix the failing step in migrate.ts and deploy again; ${COMPLETED_STEPS_ON_RESUME}.`,
+          : result.runEnded === false
+            ? `Run ${formatMigrationExecutionsHint(migration.namespace, migration.number, options.commandContext)} until its execution has finished, then deploy again; ${COMPLETED_STEPS_ON_RESUME}.`
+            : `Fix the failing step in migrate.ts and deploy again; ${COMPLETED_STEPS_ON_RESUME}.`,
       migration.namespace,
-      maintenanceMode,
+      options.maintenanceMode,
     ),
     context: {
       namespace: migration.namespace,
@@ -1256,6 +1261,7 @@ async function executeStepsMigration(
       },
       onStepsCompleted: reporter.onStepsCompleted,
       onRunEvent: reporter.onRunEvent,
+      signal: deploySignal(),
     });
   } catch (error) {
     if (isCLIError(error) && error.code === "MIGRATION_START_UNCONFIRMED") {
@@ -1268,7 +1274,7 @@ async function executeStepsMigration(
         migration,
         { completedSteps: [], failedSteps: [] },
         error,
-        options.maintenanceMode,
+        options,
       );
     }
     const failure = mayBeRecorded
@@ -1301,7 +1307,7 @@ async function executeStepsMigration(
         migration,
         result,
         result.error ?? "Migration failed",
-        options.maintenanceMode,
+        options,
       ),
     };
   }

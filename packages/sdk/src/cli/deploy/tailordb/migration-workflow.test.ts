@@ -7,6 +7,7 @@ import {
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { assertDefined } from "#/utils/assert";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { writeMetadataLabelsDirect } from "../label";
 import {
@@ -376,6 +377,42 @@ describe("executeMigrationAsWorkflow", () => {
       context: expect.objectContaining({ executionId: "exec-1" }),
       cause: lost,
     });
+    expect(deletesAfter(calls, "startWorkflow")).toEqual([]);
+  });
+
+  test("stops waiting for the run when the signal aborts, keeping the workflow as an unknown outcome the abort caused", async () => {
+    const { client, calls } = createMockClient({
+      statuses: [WorkflowExecution_Status.RUNNING, WorkflowExecution_Status.SUCCESS],
+    });
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const poll = assertDefined(client.getWorkflowExecution.getMockImplementation(), "poll mock");
+    client.getWorkflowExecution.mockImplementation(async (...args) => {
+      controller.abort(reason);
+      return await poll(...args);
+    });
+
+    const error: unknown = await executeMigrationAsWorkflow({
+      client,
+      workspaceId: "ws-1",
+      code: "// bundled",
+      namespace: "tailordb",
+      migrationNumber: 3,
+      invoker,
+      owner: { kind: "application", name: "my-app", id: "app-1" },
+      maintenanceMode: true,
+      pollIntervalMs: 0,
+      commandContext: {},
+      ...recordsNothing,
+      signal: controller.signal,
+    }).catch((rejection: unknown) => rejection);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_OUTCOME_UNKNOWN",
+      context: expect.objectContaining({ executionId: "exec-1" }),
+      cause: reason,
+    });
+    expect(client.getWorkflowExecution).toHaveBeenCalledTimes(1);
     expect(deletesAfter(calls, "startWorkflow")).toEqual([]);
   });
 

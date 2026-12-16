@@ -4,8 +4,8 @@ import { lookup as mimeLookup } from "mime-types";
 import pLimit from "p-limit";
 import * as path from "pathe";
 import { CLIError, internalError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
-import { logger } from "#/cli/ui/logger";
 import { createProgress, withTimeout } from "#/cli/ui/progress";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -66,6 +66,11 @@ export interface DeployStaticWebsiteOptions {
    * call does or returns.
    */
   onProgress?: ((event: StaticWebsiteDeployProgressEvent) => void) | undefined;
+  /**
+   * Stops the deploy before its next file upload and before it publishes, rejecting with the
+   * signal's reason. Uploads in flight finish, and the uploaded files are not published.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -74,7 +79,7 @@ export interface DeployStaticWebsiteOptions {
  * @param workspaceId - Workspace ID
  * @param name - Static website name
  * @param distDir - Directory containing static site files
- * @param options - Receiver of the upload's progress
+ * @param options - Receiver of the upload's progress, and the signal that stops the deploy
  * @returns Deployment result with URL, file count, and skipped files
  */
 export function deployStaticWebsite(
@@ -114,6 +119,8 @@ export async function deployStaticWebsite(
       : typeof options === "object" && options !== null
         ? options.onProgress
         : undefined;
+  const signal = typeof options === "object" && options !== null ? options.signal : undefined;
+  signal?.throwIfAborted();
   const { deploymentId } = await client.createDeployment({
     workspaceId,
     name,
@@ -123,13 +130,16 @@ export async function deployStaticWebsite(
     throw internalError("createDeployment returned empty deploymentId");
   }
 
-  const { fileCount, skippedFiles } = await uploadDirectory(
+  const { fileCount, skippedFiles } = await uploadDirectory({
     client,
     workspaceId,
     deploymentId,
-    distDir,
+    name,
+    rootDir: distDir,
     listener,
-  );
+    signal,
+  });
+  signal?.throwIfAborted();
 
   const { url } = await client.publishDeployment({
     workspaceId,
@@ -143,17 +153,28 @@ export async function deployStaticWebsite(
   return { url, fileCount, skippedFiles };
 }
 
+interface UploadDirectoryParams {
+  client: OperatorClient;
+  workspaceId: string;
+  deploymentId: string;
+  name: string;
+  rootDir: string;
+  listener: DeployStaticWebsiteOptions["onProgress"];
+  signal: AbortSignal | undefined;
+}
+
 async function uploadDirectory(
-  client: OperatorClient,
-  workspaceId: string,
-  deploymentId: string,
-  rootDir: string,
-  listener: DeployStaticWebsiteOptions["onProgress"],
+  params: UploadDirectoryParams,
 ): Promise<Pick<DeployResult, "fileCount" | "skippedFiles">> {
-  const onProgress = guardProgressListener(listener);
+  const { client, workspaceId, deploymentId, name, rootDir, signal } = params;
+  const onProgress = guardProgressListener(params.listener);
   const files = await collectFiles(rootDir);
   if (files.length === 0) {
-    logger.warn(`No files found under ${rootDir}`);
+    reportWarning({
+      type: "staticWebsiteFilesNotFound",
+      message: `No files found under ${rootDir}`,
+      context: { name, directory: rootDir },
+    });
     return { fileCount: 0, skippedFiles: [] };
   }
 
@@ -167,6 +188,7 @@ async function uploadDirectory(
   await Promise.all(
     files.map((relativePath) =>
       limit(async () => {
+        signal?.throwIfAborted();
         const skipReason = await uploadSingleFile(
           client,
           workspaceId,
