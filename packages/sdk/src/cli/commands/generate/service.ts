@@ -32,6 +32,7 @@ import { logger, plainRedacted, styles } from "#/cli/ui/logger";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
+import type { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/hooks";
 import type { TypeSourceInfo, TailorDBType } from "#/parser/service/tailordb/types";
 import type {
   GeneratorResult,
@@ -159,7 +160,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
    */
   async function runPluginPhaseHook(
     plugin: Plugin,
-    hookName: "onTailorDBReady" | "onResolverReady" | "onExecutorReady",
+    hookName: (typeof GENERATION_TIME_HOOK_KEYS)[number],
   ): Promise<GeneratedPluginFile[]> {
     const hook = plugin[hookName];
     if (!hook) return [];
@@ -241,7 +242,7 @@ export function createGenerationManager(params: CreateGenerationManagerParams): 
    * @returns The files the hooks returned, in plugin order
    */
   async function runPluginHook(
-    hookName: "onTailorDBReady" | "onResolverReady" | "onExecutorReady",
+    hookName: (typeof GENERATION_TIME_HOOK_KEYS)[number],
   ): Promise<GeneratedPluginFile[]> {
     const plugins = generationPlugins.filter((p) => p[hookName] != null);
     if (plugins.length === 0) return [];
