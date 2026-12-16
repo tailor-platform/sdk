@@ -3,8 +3,9 @@ import * as c from "@toiroakr/chisel/runtime";
 
 export type Truth = c.Truth;
 export const { and, implies, at } = c;
-const nth = (list: c.LooseTerm, index: number) =>
+const nth = (list: c.LooseTerm, index: c.TermOf<number> | number) =>
   (list as unknown as c.TermOf<readonly unknown[]>).$at(index) as c.LooseTerm;
+const count = (term: c.LooseTerm) => term as unknown as c.TermOf<number>;
 const { or, not, iff, ite } = c;
 const emit = (value: Truth) => c.choose(value, true, false);
 
@@ -207,37 +208,33 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     });
 
   const update = (state: c.LooseTerm) => {
-    const history: Schema[] = Array.from({ length: N + 1 }, (_, i) =>
-      readHistory(nth(at(state, "history"), i)),
-    );
+    const [n, cp, idx] = ["n", "cp", "idx"].map((key) => count(at(state, key))) as [
+      c.TermOf<number>,
+      c.TermOf<number>,
+      c.TermOf<number>,
+    ];
+    const historyAt = (index: c.TermOf<number>) => readHistory(nth(at(state, "history"), index));
     const current = readSchema(at(state, "tables"));
     const held = readRecords(at(state, "records"));
     const mode = (name: string) => at(state, "maintenance").$eq(name);
     const stepIs = (name: string) => at(state, "step").$eq(name);
-    const scripted = (i: number): Truth =>
-      or(
-        nth(at(state, "opt"), i - 1).$eq(true),
-        sameSchema(history[i - 1]!, history[i]!),
-        breaking(history[i - 1]!, history[i]!),
-      );
-    const lastOf = (): Schema =>
-      c.select(
-        history.slice(1, N).map((entry, i) => [at(state, "n").$eq(i + 1), entry] as const),
-        history[N]!,
-      );
 
     interface Next {
       step: string;
-      idx: number | null;
+      idx: c.TermOf<number> | null;
       tables: Schema;
       restricted: Truth;
       records: Records;
     }
     const branches: { when: Truth; next: Next }[] = [];
-    const enter = (guard: Truth, i: number) => {
-      const before = history[i - 1]!;
-      const after = history[i]!;
-      const hasScript = scripted(i);
+    const enter = (guard: Truth, from: c.TermOf<number>) => {
+      const before = historyAt(from);
+      const after = historyAt(from.$plus(1));
+      const hasScript = or(
+        nth(at(state, "opt"), from).$eq(true),
+        sameSchema(before, after),
+        breaking(before, after),
+      );
       const during = c.mutationSite(SITES.script, duringScript(before, after), {
         before,
         after,
@@ -252,12 +249,18 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       for (const [when, step, tables] of entered) {
         branches.push({
           when: and(guard, when),
-          next: { step, idx: i, tables, restricted, records: carry(before, current, held, tables) },
+          next: {
+            step,
+            idx: from.$plus(1),
+            tables,
+            restricted,
+            records: carry(before, current, held, tables),
+          },
         });
       }
     };
     const settle = (guard: Truth, step: string, restricted: Truth) => {
-      const last = lastOf();
+      const last = historyAt(n);
       branches.push({
         when: guard,
         next: {
@@ -270,37 +273,33 @@ export function buildDeployMachine(config: DeployMachineConfig) {
       });
     };
 
-    for (let i = 1; i <= N; i++) {
-      enter(and(stepIs("Start"), at(state, "cp").$eq(i - 1)), i);
-      const before = history[i - 1]!;
-      const after = history[i]!;
-      const shown = atCommit(before, after);
-      const written: Records = c.mutationSite(
-        SITES.records,
-        byTable((table) => {
-          const a = after[table]!;
-          const r = held[table]!;
-          return { rec: or(a.here, r.rec), ...mapShape((key) => ite(a.here, a[key], r[key])) };
-        }),
-        { after, shown, held, carry },
-      );
-      branches.push({
-        when: and(stepIs("Script"), at(state, "idx").$eq(i)),
-        next: {
-          step: "Commit",
-          idx: null,
-          tables: shown,
-          restricted: at(state, "restricted").$eq(true),
-          records: written,
-        },
-      });
-      if (i < N) {
-        enter(and(stepIs("Commit"), at(state, "idx").$eq(i), at(state, "n").$gt(i)), i + 1);
-      }
-      const isLast = and(stepIs("Commit"), at(state, "idx").$eq(i), at(state, "n").$eq(i));
-      settle(and(isLast, mode("DuringDeploy")), "Held", true);
-      settle(and(isLast, not(mode("DuringDeploy"))), "Done", false);
-    }
+    enter(stepIs("Start"), cp);
+    const before = historyAt(idx.$minus(1));
+    const after = historyAt(idx);
+    const shown = atCommit(before, after);
+    const written: Records = c.mutationSite(
+      SITES.records,
+      byTable((table) => {
+        const a = after[table]!;
+        const r = held[table]!;
+        return { rec: or(a.here, r.rec), ...mapShape((key) => ite(a.here, a[key], r[key])) };
+      }),
+      { after, shown, held, carry },
+    );
+    branches.push({
+      when: stepIs("Script"),
+      next: {
+        step: "Commit",
+        idx: null,
+        tables: shown,
+        restricted: at(state, "restricted").$eq(true),
+        records: written,
+      },
+    });
+    enter(and(stepIs("Commit"), n.$gt(idx)), idx);
+    const isLast = and(stepIs("Commit"), n.$eq(idx));
+    settle(and(isLast, mode("DuringDeploy")), "Held", true);
+    settle(and(isLast, not(mode("DuringDeploy"))), "Done", false);
     settle(stepIs("Held"), "Done", false);
 
     const flags = (keys: readonly string[], of: Record<string, Truth>) =>
@@ -330,18 +329,6 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     idx: literal(0),
     restricted: literal(false),
   });
-  const atCheckpoint = (
-    state: c.LooseTerm,
-    pick: (history: c.LooseTerm) => unknown,
-    none: unknown,
-  ) =>
-    c.cond(
-      Array.from(
-        { length: N },
-        (_, i) => [at(state, "cp").$eq(i), pick(nth(at(state, "history"), i))] as const,
-      ),
-      none,
-    );
   const viewOf = (slot: c.LooseTerm, flag: string) => {
     const decoded = decodeSlot(slot, slotMode);
     return Object.fromEntries([
@@ -355,10 +342,11 @@ export function buildDeployMachine(config: DeployMachineConfig) {
     const none = byTable(() =>
       Object.fromEntries([flag, ...SHAPE_KEYS].map((key) => [key, false])),
     );
+    const checkpoint = nth(at(state, "history"), count(at(state, "cp")));
     return c.choose(
       startsEmpty(state),
       none,
-      atCheckpoint(state, (history) => byTable((table) => viewOf(at(history, table), flag)), none),
+      byTable((table) => viewOf(at(checkpoint, table), flag)),
     );
   };
   const derive = { tables: startingView("here"), records: startingView("rec") };
