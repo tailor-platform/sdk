@@ -9,14 +9,17 @@ import {
   isCheckpointStillOwned,
   type ExpectedMigrationCheckpoint,
 } from "#/cli/tailordb/migrate/remote-state";
-import { formatMigrationNumber, type SchemaSnapshot } from "#/cli/tailordb/migrate/snapshot";
+import {
+  formatMigrationNumber,
+  isMigrationRestricted,
+  type SchemaSnapshot,
+} from "#/cli/tailordb/migrate/snapshot";
 import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn } from "../label";
 import { reportDeployProgress } from "../progress";
 import { clearMaintenanceModeRecord } from "./migration";
 import {
-  acceptsMigrationWrites,
   restoreMigrationRestrictions,
   type MigrationSnapshotCache,
   readUnrestoredTables,
@@ -218,12 +221,7 @@ function restrictedByDeploy(
   return [...new Set(tableNames)]
     .filter((tableName) => {
       const captured = history.captured.get(namespaceName)?.get(tableName);
-      return (
-        history.resumed ||
-        !captured ||
-        acceptsMigrationWrites(captured) ||
-        history.touched.has(tableName)
-      );
+      return history.resumed || !isMigrationRestricted(captured) || history.touched.has(tableName);
     })
     .toSorted();
 }
