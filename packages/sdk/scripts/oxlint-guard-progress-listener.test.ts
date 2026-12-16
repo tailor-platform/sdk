@@ -61,10 +61,37 @@ describe("local/guard-progress-listener", () => {
     ]);
   });
 
-  test("flags a guard that is not the one from ui/progress-listener", () => {
-    expect(lint(localGuard, "error")).toEqual([
-      { rule: "local(guard-progress-listener)", line: 6 },
-    ]);
+  test.each([
+    { guard: "a local function of that name", source: localGuard, line: 6 },
+    ...[
+      'import { other as guardProgressListener } from "#/cli/ui/progress-listener";',
+      'import { guardProgressListener } from "./my-progress-listener";',
+    ].map((importLine) => ({
+      guard: importLine,
+      source: [
+        importLine,
+        "export function guardedElsewhere(listener: (event: string) => void): void {",
+        "  const onProgress = guardProgressListener(listener);",
+        '  onProgress("j");',
+        "}",
+        "",
+      ].join("\n"),
+      line: 4,
+    })),
+    {
+      guard: "the guard itself, not called",
+      source: [
+        'import { guardProgressListener } from "#/cli/ui/progress-listener";',
+        "export function uncalled(): void {",
+        "  const onProgress = guardProgressListener;",
+        '  onProgress(() => {})("k");',
+        "}",
+        "",
+      ].join("\n"),
+      line: 4,
+    },
+  ])("flags a listener bound by $guard", ({ source, line }) => {
+    expect(lint(source, "error")).toEqual([{ rule: "local(guard-progress-listener)", line }]);
   });
 
   test("reports nothing when disabled, so the fixtures themselves are clean", () => {
