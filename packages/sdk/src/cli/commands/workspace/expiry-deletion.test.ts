@@ -1,0 +1,47 @@
+import { verify } from "@toiroakr/chisel/full";
+import { describe, expect, test } from "vitest";
+import { type WorkspaceExpiryRead } from "#/cli/workspace/expiry";
+import { decideExpiryDeletionImplementation, decidePruneVerdict } from "./expiry-deletion";
+
+const NOW = new Date("2026-09-07T12:00:00Z");
+
+const secondsFromNow = (seconds: number): WorkspaceExpiryRead => ({
+  expiry: { state: "recorded", expiresAt: new Date(NOW.getTime() + seconds * 1000) },
+});
+
+describe("decidePruneVerdict", () => {
+  test.for([
+    ["a failed read", { error: new Error("permission denied") }, "readFailed"],
+    ["no recorded expiry", { expiry: { state: "unset" } }, "unset"],
+    [
+      "a value this CLI could not have written",
+      { expiry: { state: "invalid", value: "yesterday" } },
+      "invalid",
+    ],
+    ["an expiry one second in the future", secondsFromNow(1), "notExpired"],
+  ] as const)("keeps the workspace for %s, with the reason %s", ([, read, reason]) => {
+    expect(decidePruneVerdict(read, NOW)).toEqual({
+      verdict: "keep",
+      reason,
+    });
+  });
+
+  test.for([
+    ["an expiry one second in the past", secondsFromNow(-1)],
+    ["an expiry exactly at the reference time", secondsFromNow(0)],
+  ] as const)("makes the workspace a candidate for %s", ([, read]) => {
+    expect(decidePruneVerdict(read, NOW)).toEqual({ verdict: "candidate" });
+  });
+
+  test("names the prune decision when the expiry read does not fit the model", () => {
+    const malformed = { expiry: { state: "invalid" } } as unknown as WorkspaceExpiryRead;
+
+    expect(() => decidePruneVerdict(malformed, NOW)).toThrow(/prune decision.*\$\.value: /s);
+  });
+});
+
+describe("the expiry deletion invariant", () => {
+  test("holds for the model prune runs", () => {
+    expect(verify(decideExpiryDeletionImplementation).status).toBe("verified");
+  });
+});

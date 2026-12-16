@@ -534,6 +534,7 @@ snapshots:
 				"@informalsystems/quint": "0.35.0",
 				"@tailor-platform/shared": "workspace:^",
 				"@tailor-platform/tailor-proto": "workspace:^",
+				"@toiroakr/chisel": "0.4.35",
 				"@types/mime-types": "3.0.1",
 				"@types/node": "26.6.12",
 				"@types/semver": "7.8.0",
@@ -4245,6 +4246,30 @@ snapshots:
 			"integrity": "sha512-wK/RrUO/UsfxKa/Flhu2583n2Om38w4Ds5uh4nMedIX/+wL1uL9FH8vgK9YDlsO4jNkp5LbjTp5XDnQTd1VYPg==",
 		},
 
+		"@toiroakr/chisel@0.4.35": {
+			"integrity": "sha512-+iF1I4gL3v4e8dQuRdBlHarHJi9NaQQZC54SFOVb6vvLA9E9quHRBNgos/BRTyMFo2Q9mu1DK9WA9o2J/UYhWQ==",
+			"engines": {"node": "^22.22.0 || ^24.15.0 || >=26.0.0"},
+			"hasBin": true,
+			"peerDependencies": {
+				"@clack/prompts": {
+					"version": "1.9.0",
+					"below": true,
+				},
+				"@inquirer/prompts": {
+					"version": "9.0.0",
+					"below": true,
+				},
+			},
+			"dependencies": {
+				"@politty/zod": "0.7.10",
+				"decimal.js": "10.6.0",
+				"temporal-spec": "1.0.1",
+				"tla-ts": "0.0.10",
+				"tsx": "4.23.15",
+				"zod": "4.6.7",
+			},
+		},
+
 		"@toiroakr/read-multiline@0.4.4": {
 			"integrity": "sha512-rwVTByAvhKYY+G1AhRdcMKbTsklu4WbODRWVCRxbLUc7Zb+kG8WZLCY/s/0hiPCcVy3494AuJGxzCi0gPG0AMQ==",
 		},
@@ -4707,6 +4732,14 @@ snapshots:
 			"cpu": ["x64"],
 			"os": ["win32"],
 			"optional": true,
+		},
+
+		"@typescript/typescript6@6.0.2": {
+			"integrity": "sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w==",
+			"hasBin": true,
+			"dependencies": {
+				"@typescript/old": "typescript@6.0.3",
+			},
 		},
 
 		"@typescript/vfs@1.6.1": {
@@ -5838,6 +5871,10 @@ snapshots:
 					"optional": true,
 				},
 			},
+		},
+
+		"fflate@0.8.3": {
+			"integrity": "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==",
 		},
 
 		"figures@6.1.0": {
@@ -8006,6 +8043,15 @@ snapshots:
 		"tinyrainbow@3.2.1": {
 			"integrity": "sha512-r3yUlyWK2Y942xGPwo7OOb0Qsb6/XtFfcyZxbCbvHjhg5BsyjbWwaWIrubnOprzT22aJQo5JgC4ChRlg6AscgA==",
 			"engines": {"node": ">=14.0.0"},
+		},
+
+		"tla-ts@0.0.10": {
+			"integrity": "sha512-Ki4mbMjn3Gq8BjxlRVUISDQJCwZlPUsj3cSgg365eckHpoZMbqi3v0vRZ1ZPNcWfcRMzvC8S9lERtOQlNTD30A==",
+			"hasBin": true,
+			"dependencies": {
+				"@typescript/typescript6": "6.0.2",
+				"fflate": "0.8.3",
+			},
 		},
 
 		"treeify@1.1.0": {
