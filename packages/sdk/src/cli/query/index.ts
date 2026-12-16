@@ -37,6 +37,7 @@ import { platformConfigDir } from "#/cli/platform/config-dir";
 import { loadAccessToken, loadMachineUserName, loadWorkspaceId } from "#/cli/platform/context";
 import { type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { parseMachineUserRef, resolveMachineUser } from "#/cli/platform/machine-user";
+import { sendUntilAborted } from "#/cli/platform/wait-error";
 import { resolveUniqueTableNamespaces } from "#/cli/tailordb/tailordb-namespace";
 import { logger, styles } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
@@ -145,6 +146,7 @@ async function getNamespaceFromSqlQuery(
   query: string,
   client: Client,
   namespaces: string[],
+  signal: AbortSignal | undefined,
 ): Promise<string> {
   if (namespaces.length === 0) {
     throw CLIError({
@@ -173,6 +175,7 @@ async function getNamespaceFromSqlQuery(
     namespaces,
     tableNames,
     client,
+    signal,
   });
 
   const notFoundTables = tableNames.filter((tableName) => !tableNamespaceMap.has(tableName));
@@ -198,7 +201,11 @@ async function getNamespaceFromSqlQuery(
   });
 }
 
-async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
+async function loadOptions(
+  deps: CliDeps,
+  options: QueryBaseOptions,
+  signal: AbortSignal | undefined,
+) {
   const validated = parseOptions(queryBaseOptionsSchema, options);
 
   const machineUser = await loadMachineUserName({
@@ -238,15 +245,19 @@ async function loadOptions(deps: CliDeps, options: QueryBaseOptions) {
             name: validated.app,
             option: "`app` / `--app`",
           }).name,
+          signal,
         })
       : undefined;
   const invoker = resolveQueryInvoker({ loaded, application, machineUser });
 
-  const { machineUser: machineUserResource } = await client.getAuthMachineUser({
+  const machineUserRequest = {
     workspaceId: workspaceId,
     authNamespace: invoker.namespace,
     name: invoker.machineUserName,
-  });
+  };
+  const { machineUser: machineUserResource } = await (signal
+    ? client.getAuthMachineUser(machineUserRequest, { signal })
+    : client.getAuthMachineUser(machineUserRequest));
 
   if (!machineUserResource) {
     throw CLIError({
@@ -358,6 +369,7 @@ async function gqlQuery(
     application.url,
     machineUser.clientId,
     machineUser.clientSecret,
+    args.signal,
   );
 
   const executed = await executeScript({
@@ -419,27 +431,37 @@ export async function queryWith(
   const validated = parseOptions(queryOptionsSchema, options);
   validated.signal?.throwIfAborted();
 
-  const executor = await prepareQueryExecutor(deps, validated);
-  return await executor(validated.query, validated.signal);
+  const executor = await sendUntilAborted(
+    () => prepareQueryExecutor(deps, validated, validated.signal),
+    validated.signal,
+  );
+  return await executor(validated.query);
 }
 
 async function prepareQueryExecutor(
   deps: CliDeps,
   options: QueryBaseOptions,
-): Promise<(query: string, signal?: AbortSignal) => Promise<QueryDispatchResult>> {
-  const loadedOptions = await loadOptions(deps, options);
+  signal?: AbortSignal,
+): Promise<(query: string) => Promise<QueryDispatchResult>> {
+  const loadedOptions = await loadOptions(deps, options, signal);
   const { client, workspaceId, config, application, machineUserResource, engine, namespaces } =
     loadedOptions;
   const bundledCode = await bundleQueryScript(engine, path.dirname(config.path));
   const invoker = create(AuthInvokerSchema, loadedOptions.invoker);
 
-  return async (queryString: string, signal?: AbortSignal) => {
+  return async (queryString: string) => {
     let namespace: string | undefined;
 
     try {
       switch (engine) {
         case "sql": {
-          namespace = await getNamespaceFromSqlQuery(workspaceId, queryString, client, namespaces);
+          namespace = await getNamespaceFromSqlQuery(
+            workspaceId,
+            queryString,
+            client,
+            namespaces,
+            signal,
+          );
           const result = await sqlQuery(client, invoker, {
             workspaceId,
             namespace,

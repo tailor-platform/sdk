@@ -1287,9 +1287,15 @@ export async function fetchUserInfo(accessToken: string, config?: PlatformClient
  * @param url - OAuth2 server base URL
  * @param clientId - Client ID for the machine user
  * @param clientSecret - Client secret for the machine user
+ * @param signal - Signal that stops the request and its retries; the call then rejects with its reason
  * @returns Access token
  */
-export async function fetchMachineUserToken(url: string, clientId: string, clientSecret: string) {
+export async function fetchMachineUserToken(
+  url: string,
+  clientId: string,
+  clientSecret: string,
+  signal?: AbortSignal,
+) {
   logger.registerSecret(clientSecret);
   const tokenEndpoint = new URL("/oauth2/token", url).href;
   const formData = new URLSearchParams();
@@ -1304,9 +1310,12 @@ export async function fetchMachineUserToken(url: string, clientId: string, clien
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: formData,
+    signal,
   };
-  const resp = await withConnectTimeoutRetry("machine user token request", () =>
-    fetch(tokenEndpoint, request),
+  const resp = await withConnectTimeoutRetry(
+    "machine user token request",
+    () => fetch(tokenEndpoint, request),
+    signal,
   );
   if (!resp.ok) {
     const body = await resp.text().catch(() => "");
@@ -1347,9 +1356,14 @@ function isUndiciConnectTimeout(error: unknown): boolean {
  * the server, so replaying it cannot duplicate a server-side effect.
  * @param label - Request description for the retry debug log
  * @param send - Sends the request; called once per attempt
+ * @param signal - Signal that ends the wait between attempts
  * @returns The first successful result
  */
-async function withConnectTimeoutRetry<T>(label: string, send: () => Promise<T>): Promise<T> {
+async function withConnectTimeoutRetry<T>(
+  label: string,
+  send: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await send();
@@ -1360,7 +1374,7 @@ async function withConnectTimeoutRetry<T>(label: string, send: () => Promise<T>)
       logger.debug(
         `retry: ${label} attempt ${attempt} failed with UND_ERR_CONNECT_TIMEOUT; retrying`,
       );
-      await waitRetryBackoff(attempt);
+      await waitRetryBackoff(attempt, signal);
     }
   }
 }

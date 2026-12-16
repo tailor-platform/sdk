@@ -2051,6 +2051,36 @@ describe("fetchMachineUserToken", () => {
     expect(randomSpy).toHaveBeenCalledTimes(2);
   });
 
+  test.each([
+    { when: "while the request runs", timesOut: false },
+    { when: "during the connection timeout backoff", timesOut: true },
+  ])("rejects with the reason of a signal that aborts $when", async ({ timesOut }) => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      if (timesOut) throw connectTimeoutError();
+      await new Promise((resolve) => init.signal?.addEventListener("abort", resolve));
+      init.signal?.throwIfAborted();
+    });
+    const controller = new AbortController();
+    let outcome: unknown = "pending";
+    void fetchMachineUserToken(
+      "https://example.com",
+      "client-id",
+      "client-secret",
+      controller.signal,
+    ).then(
+      () => (outcome = "resolved"),
+      (error: unknown) => (outcome = error),
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort("stopped");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(outcome).toBe("stopped");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   test("does not retry other fetch failures", async () => {
     const socketError = new TypeError("fetch failed", {
       cause: Object.assign(new Error("Socket Error"), { code: "UND_ERR_SOCKET" }),

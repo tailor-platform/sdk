@@ -9,6 +9,8 @@ interface LoadAuthApplicationParams {
   client: OperatorClient;
   workspaceId: string;
   name: string;
+  /** Stops the request. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -17,8 +19,11 @@ interface LoadAuthApplicationParams {
  * @returns The application
  */
 export async function loadAuthApplication(params: LoadAuthApplicationParams): Promise<Application> {
-  const { client, workspaceId, name } = params;
-  const { application } = await client.getApplication({ workspaceId, applicationName: name });
+  const { client, workspaceId, name, signal } = params;
+  const request = { workspaceId, applicationName: name };
+  const { application } = await (signal
+    ? client.getApplication(request, { signal })
+    : client.getApplication(request));
   if (!application?.authNamespace) {
     throw CLIError({
       code: "AUTH_CONFIG_REQUIRED",
