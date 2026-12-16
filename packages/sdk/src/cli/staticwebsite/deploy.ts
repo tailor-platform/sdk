@@ -86,7 +86,7 @@ export function deployStaticWebsite(
 ): Promise<DeployResult>;
 /**
  * Deploy a static website by creating a deployment, uploading files, and publishing it.
- * @deprecated since NEXT_RELEASE — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the upload progress to stderr. codemod: v3/cli-static-website-show-progress
+ * @deprecated since 2.57.0 — pass `onProgress` and print the events instead; until v3 removes it, `true` still prints the upload progress to stderr. codemod: v3/cli-static-website-show-progress
  * @param client - Operator client instance
  * @param workspaceId - Workspace ID
  * @param name - Static website name
