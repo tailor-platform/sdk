@@ -212,7 +212,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"pkg-pr-new": "0.0.95",
 				"publint": "0.3.25",
-				"tsx": "4.23.15",
+				"tsx": "4.23.16",
 				"typescript": "6.0.3",
 			},
 		},
@@ -240,7 +240,7 @@ snapshots:
 				"oxlint": "1.97.0",
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
-				"tsx": "4.23.15",
+				"tsx": "4.23.16",
 				"typescript": "6.0.3",
 				"vitest": {
 					"specifier": "5.1.2",
@@ -548,7 +548,7 @@ snapshots:
 				"sonda": "0.14.0",
 				"tsdown": "0.23.8",
 				"tsrs": "0.25.0-ts7.1.0-beta",
-				"tsx": "4.23.15",
+				"tsx": "4.23.16",
 				"typescript": "6.0.3",
 				"vitest": "5.1.2",
 				"zinfer": "0.5.8",
@@ -4265,7 +4265,7 @@ snapshots:
 				"decimal.js": "10.6.0",
 				"temporal-spec": "1.0.1",
 				"tla-ts": "0.0.10",
-				"tsx": "4.23.15",
+				"tsx": "4.23.16",
 				"zod": "4.6.7",
 			},
 		},
@@ -8139,7 +8139,7 @@ snapshots:
 				},
 				"tsx": {
 					"specifier": "*",
-					"version": "4.23.15",
+					"version": "4.23.16",
 					"optional": true,
 				},
 				"typescript": {
@@ -8195,8 +8195,8 @@ snapshots:
 			},
 		},
 
-		"tsx@4.23.15": {
-			"integrity": "sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw==",
+		"tsx@4.23.16": {
+			"integrity": "sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==",
 			"engines": {"node": ">=18.0.0"},
 			"hasBin": true,
 			"dependencies": {
@@ -8366,7 +8366,7 @@ snapshots:
 				},
 				"tsx": {
 					"specifier": "^4.8.1",
-					"version": "4.23.15",
+					"version": "4.23.16",
 					"optional": true,
 				},
 				"yaml": {
@@ -8438,7 +8438,7 @@ snapshots:
 				},
 				"tsx": {
 					"specifier": "^4.8.1",
-					"version": "4.23.15",
+					"version": "4.23.16",
 					"optional": true,
 				},
 				"yaml": {
