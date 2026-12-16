@@ -3,7 +3,7 @@ import { arg } from "@politty/zod";
 import { z } from "zod";
 import { workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { CLIError } from "#/cli/errors/errors";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -12,7 +12,7 @@ import { functionRegistryInfo, type FunctionRegistryInfo } from "./transform";
 
 // strip unknown keys
 const getFunctionRegistryOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }).optional(),
+  workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
   name: z.string().min(1, { message: "name is required" }),
 });

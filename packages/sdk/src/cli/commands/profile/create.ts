@@ -100,7 +100,8 @@ export async function createProfileWith(
   if (options.machineUserOverride === "deny" && !options.machineUser) {
     throw CLIError({
       code: "PROFILE_OPTIONS_INVALID",
-      message: "--machine-user-override deny requires --machine-user.",
+      message:
+        '`machineUserOverride: "deny"` / `--machine-user-override deny` requires `machineUser` / `--machine-user`.',
       command: "profile create",
     });
   }

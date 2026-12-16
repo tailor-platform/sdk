@@ -2,7 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { z } from "zod";
 import { paginationArgs, toPageDirection, workspaceArgs } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
-import { parseOptions } from "#/cli/args/parse-options";
+import { parseOptions, uuidOption } from "#/cli/args/parse-options";
 import { fetchPaged } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { fetchWithinLimit, reportTruncation } from "#/cli/platform/limit";
@@ -13,7 +13,7 @@ import { functionRegistryInfo, type FunctionRegistryInfo } from "./transform";
 
 // strip unknown keys
 const listFunctionRegistriesOptionsSchema = z.object({
-  workspaceId: z.uuid({ message: "workspace-id must be a valid UUID" }).optional(),
+  workspaceId: uuidOption("workspaceId", "workspace-id").optional(),
   profile: z.string().optional(),
   order: z.enum(["asc", "desc"]).optional(),
   limit: z.coerce.number().int().nonnegative().optional(),

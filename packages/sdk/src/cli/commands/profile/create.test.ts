@@ -189,16 +189,28 @@ describe("profile create while another process updates the config", () => {
     expect([profiles.other, profiles.myprofile?.workspace_id]).toEqual([otherProfile, validUUID]);
   });
 
-  test("rejects a console URL that is not a URL before it reads or writes anything", async () => {
+  test.each([
+    {
+      invalid: "a console URL that is not a URL",
+      options: { consoleUrl: "not-a-url" },
+      message: 'console URL "not-a-url" is not a URL',
+    },
+    {
+      invalid: "machineUserOverride deny without machineUser",
+      options: { machineUserOverride: "deny" as const },
+      message:
+        '`machineUserOverride: "deny"` / `--machine-user-override deny` requires `machineUser` / `--machine-user`.',
+    },
+  ])("rejects $invalid before it reads or writes anything", async ({ options, message }) => {
     const deps = fakeCliDeps();
     await expect(
       createProfileWith(deps, {
         name: "myprofile",
         user: "platform-user-sub",
         workspaceId: validUUID,
-        consoleUrl: "not-a-url",
+        ...options,
       }),
-    ).rejects.toThrow('console URL "not-a-url" is not a URL');
+    ).rejects.toThrow(message);
     expect(deps.initOperatorClient).not.toHaveBeenCalled();
     expect((await readPlatformConfig()).profiles.myprofile).toBeUndefined();
   });
