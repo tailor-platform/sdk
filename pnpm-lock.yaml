@@ -258,7 +258,7 @@ snapshots:
 		"packages/create-sdk": {
 			"dependencies": {
 				"@clack/prompts": "1.9.0",
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"execa": "10.2.1",
 				"picocolors": "1.1.1",
 				"pkg-types": "2.4.0",
@@ -443,7 +443,7 @@ snapshots:
 				"@opentelemetry/sdk-trace": "3.1.2",
 				"@opentelemetry/semantic-conventions": "1.45.0",
 				"@oxc-project/types": "0.162.0",
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"@secretlint/core": "14.1.0",
 				"@standard-schema/spec": "1.1.0",
 				"@tailor-platform/function-kysely-tailordb": "0.1.3",
@@ -510,7 +510,7 @@ snapshots:
 		"packages/sdk-codemod": {
 			"dependencies": {
 				"@ast-grep/napi": "0.51.3",
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"diff": "9.0.0",
 				"get-tsconfig": "4.14.7",
 				"pathe": "2.0.3",
@@ -537,7 +537,7 @@ snapshots:
 		"packages/sdk-plugin-architecture": {
 			"name": "@tailor-platform/sdk-plugin-architecture",
 			"dependencies": {
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"chokidar": "5.0.0",
 				"open": "11.0.4",
 				"pathe": "2.0.3",
@@ -577,7 +577,7 @@ snapshots:
 			"name": "@tailor-platform/sdk-plugin-function-ui",
 			"dependencies": {
 				"@croct/json5-parser": "0.2.2",
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"open": "11.0.4",
 				"oxfmt": "0.82.0",
 				"pathe": "2.0.3",
@@ -617,7 +617,7 @@ snapshots:
 			"name": "@tailor-platform/sdk-plugin-seed",
 			"dependencies": {
 				"@lines-db/studio": "0.17.0",
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"lines-db": "0.19.5",
 				"open": "11.0.4",
 				"pathe": "2.0.3",
@@ -645,7 +645,7 @@ snapshots:
 		"packages/sdk-plugin-setup": {
 			"dependencies": {
 				"@croct/json5-parser": "0.2.2",
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"json5": "2.2.3",
 				"pathe": "2.0.3",
 				"pkg-types": "2.4.0",
@@ -668,7 +668,7 @@ snapshots:
 
 		"packages/sdk-plugin-studio": {
 			"dependencies": {
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"@tailor-platform/sdk-plugin-function-ui": "workspace:^",
 				"open": "11.0.4",
 				"pathe": "2.0.3",
@@ -698,7 +698,7 @@ snapshots:
 		"packages/sdk-plugin-tailordb-erd": {
 			"name": "@tailor-platform/sdk-plugin-tailordb-erd",
 			"dependencies": {
-				"@politty/zod": "0.7.10",
+				"@politty/zod": "0.10.0",
 				"chokidar": "5.0.0",
 				"mime-types": "3.0.2",
 				"open": "11.0.4",
@@ -3633,6 +3633,31 @@ snapshots:
 				"loculus": {
 					"specifier": "^0.4.0",
 					"version": "0.4.3",
+				},
+			},
+			"dependencies": {
+				"yaml": "2.9.1",
+			},
+		},
+
+		"@politty/zod@0.10.0": {
+			"integrity": "sha512-rcCRM9sVHhbk5RPJyb10WcmvshZNf9zDik2kFi1hA+Hg++rygzYrRI6h990gPQPt2XIlejv0m6VSLEJt9v1czw==",
+			"engines": {"node": ">=20.12.0 <21.0.0 || >=21.7.0"},
+			"hasBin": true,
+			"peerDependencies": {
+				"@clack/prompts": {
+					"specifier": "^0.10.0 || ^0.11.0 || ^1.0.0",
+					"version": "1.9.0",
+					"optional": true,
+				},
+				"@inquirer/prompts": {
+					"specifier": "^8.3.2",
+					"version": "9.0.0",
+					"optional": true,
+				},
+				"zod": {
+					"specifier": "^4.2.1",
+					"version": "4.6.7",
 				},
 			},
 			"dependencies": {

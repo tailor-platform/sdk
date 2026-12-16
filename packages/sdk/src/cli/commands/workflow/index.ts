@@ -1,4 +1,4 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { executionsCommand } from "./executions";
 import { getCommand } from "./get";
 import { listCommand } from "./list";
@@ -9,7 +9,7 @@ import { scaffoldCommand } from "./scaffold";
 import { startCommand } from "./start";
 import { waitCommand } from "./wait";
 
-export const workflowCommand = defineCommand({
+export const workflowCommand = defineAppCommand({
   name: "workflow",
   description: "Manage workflows and workflow executions.",
   subCommands: {

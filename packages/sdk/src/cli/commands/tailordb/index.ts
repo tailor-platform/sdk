@@ -1,9 +1,9 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { migrationCommand } from "./migrate";
 import { replicationCommand } from "./replication";
 import { truncateCommand } from "./truncate";
 
-export const tailordbCommand = defineCommand({
+export const tailordbCommand = defineAppCommand({
   name: "tailordb",
   description: "Manage TailorDB tables and data.",
   notes:
