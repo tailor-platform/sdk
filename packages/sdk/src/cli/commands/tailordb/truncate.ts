@@ -6,7 +6,7 @@ import { assertWritable } from "#/cli/args/readonly-guard";
 import { ownedNamespaces } from "#/cli/config/config-file";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { CLIError } from "#/cli/errors/errors";
-import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type initOperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -175,7 +175,11 @@ async function truncateInScope(
   // Handle --all flag
   if (hasAll) {
     if (namespaces.length === 0) {
-      logger.warn("No namespaces found in config file.");
+      reportWarning({
+        type: "tailordbNamespacesNotFound",
+        message: "No namespaces found in config file.",
+        context: {},
+      });
       return { changed: false, workspaceId, namespaces: [], tables: [] };
     }
 

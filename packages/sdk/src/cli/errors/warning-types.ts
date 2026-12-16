@@ -101,6 +101,14 @@ export const cliWarningTypes = {
     description:
       "`tailor deploy` left in place an IdP client the config no longer lists, because the platform cannot delete a client with that name. `context.namespace` names the IdP service and `context.client` the client.",
   },
+  idpClientSecretReplaced: {
+    description:
+      "another rotation replaced an IdP client's secret while `rotateIdPClientSecret()` or `tailor idpclient rotate-secret` ran, so the secret it returns is the client's current one. `context.namespace` names the IdP service and `context.client` the client.",
+  },
+  idpClientVaultNotWritten: {
+    description:
+      "`rotateIdPClientSecret()` or `tailor idpclient rotate-secret` found no vault for an IdP client, so only the client holds the new secret, and each consumer of the client needs it. `context.namespace` names the IdP service and `context.client` the client.",
+  },
   idpPermissionMissing: {
     description:
       "an IdP service has no permission configured. `context.namespace` names the service.",
@@ -260,6 +268,10 @@ export const cliWarningTypes = {
   staticWebsiteUrlNotAssigned: {
     description:
       "a `name:url` placeholder names a static website that has no URL yet, so the value was left unresolved or dropped. `context.staticWebsite` names the site and `context.value` the placeholder.",
+  },
+  tailordbNamespacesNotFound: {
+    description:
+      "`truncate()` with `all`, or `tailor tailordb truncate --all`, found no TailorDB namespace that the config owns, so it truncated nothing.",
   },
   tailordbPermitOmitted: {
     description:
