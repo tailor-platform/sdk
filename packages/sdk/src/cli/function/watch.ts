@@ -235,6 +235,7 @@ export async function startFunctionRunWatch(
     preparationFailed = true;
     onEvent?.({ type: "started" });
     try {
+      runs.signal.throwIfAborted();
       const arg = readFunctionArgFile(argFile);
       beginUserModuleRun();
       const prepared = await prepareFunction({
@@ -274,6 +275,7 @@ export async function startFunctionRunWatch(
   let running = false;
   let pending = false;
   const cycle = async (): Promise<void> => {
+    if (closing) return;
     if (running) {
       if (!pending) onEvent?.({ type: "queued" });
       pending = true;
@@ -284,7 +286,7 @@ export async function startFunctionRunWatch(
       await runOnce();
     } finally {
       running = false;
-      if (pending && !closing) {
+      if (pending) {
         pending = false;
         void cycle();
       }
@@ -300,6 +302,7 @@ export async function startFunctionRunWatch(
     return held;
   };
   const schedule = () => {
+    if (closing) return;
     if (paused) {
       changedWhilePaused = true;
       return;
@@ -373,7 +376,6 @@ export async function startFunctionRunWatch(
   return {
     closed,
     resume() {
-      if (closing) return;
       paused = false;
       if (takeHeldChange()) schedule();
     },

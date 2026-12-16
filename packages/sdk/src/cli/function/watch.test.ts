@@ -722,6 +722,41 @@ describe("startFunctionRunWatch", () => {
       expect(executeScriptReportingStart).not.toHaveBeenCalled();
     });
 
+    test.each([
+      { abortOn: "ready", runOnStart: true, expected: [["ready"], 0] },
+      { abortOn: "ready", runOnStart: false, expected: [["ready"], 1] },
+      { abortOn: "scheduled", runOnStart: false, expected: [["ready", "scheduled"], 1] },
+      { abortOn: "started", runOnStart: true, expected: [["ready", "started"], 0] },
+    ] as const)(
+      "reports and bundles nothing more once its $abortOn callback aborts its signal (runOnStart: $runOnStart)",
+      async ({ abortOn, runOnStart, expected }) => {
+        const controller = new AbortController();
+        const events: FunctionRunWatchEvent[] = [];
+        const argFile = path.join(cwd, "arg.json");
+        fs.writeFileSync(argFile, "{}");
+        vi.mocked(watch).mockImplementation(() => {
+          setImmediate(() => {
+            watcher.emit("change", fnPath);
+            watcher.emit("ready");
+          });
+          return watcher as never;
+        });
+
+        await start({
+          onEvent: (event) => {
+            events.push(event);
+            if (event.type === abortOn) controller.abort();
+          },
+          argFile,
+          runOnStart,
+          signal: controller.signal,
+        });
+        await settle(250);
+
+        expect([types(events), vi.mocked(bundleForRun).mock.calls.length]).toEqual(expected);
+      },
+    );
+
     test("reports scheduled when a watched file changes, before the run starts", async () => {
       const { events, onEvent } = collect();
       await start({ onEvent });
