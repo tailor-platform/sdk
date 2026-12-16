@@ -531,11 +531,11 @@ describe("executeMigrationStepsAsWorkflow", () => {
     client.getWorkflowExecution.mockRejectedValueOnce(
       new ConnectError("unavailable", Code.Unavailable),
     );
-    const onProgress = vi.fn();
+    const onStepsCompleted = vi.fn();
 
-    await run(client, { onProgress });
+    await run(client, { onStepsCompleted });
 
-    expect(onProgress.mock.calls).toEqual([
+    expect(onStepsCompleted.mock.calls).toEqual([
       [1, ORDER.length],
       [1, ORDER.length],
     ]);

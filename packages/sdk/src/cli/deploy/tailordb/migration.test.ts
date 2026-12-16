@@ -2638,14 +2638,14 @@ describe("migration", () => {
         executeMigrationStepsAsWorkflowMock.mockImplementationOnce(
           async (options: {
             onRunEvent: (event: MigrationRunEvent) => void;
-            onProgress: (completed: number, total: number) => void;
+            onStepsCompleted: (completed: number, total: number) => void;
           }) => {
             clock = 1_000;
             options.onRunEvent({ type: "waiting", at: clock });
             clock = 16_000;
             options.onRunEvent({ type: "running", at: clock });
             clock = 21_000;
-            options.onProgress(0, 1);
+            options.onStepsCompleted(0, 1);
             return {
               success: true,
               logs: "",

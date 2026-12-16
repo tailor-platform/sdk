@@ -65,7 +65,7 @@ export type FunctionRunTargetProgressEvent =
 /** What only the `tailor function run` command passes to {@link resolveFunctionRunTarget}. */
 export interface FunctionRunTargetHooks {
   /** Receives what the resolution does while it runs */
-  onProgress?: ((event: FunctionRunTargetProgressEvent) => void) | undefined;
+  report?: ((event: FunctionRunTargetProgressEvent) => void) | undefined;
   /** Build the rerun of the command that skips the schema snapshot check, from its context flags */
   allowSchemaDriftCommand?: ((contextFlags: readonly string[]) => string) | undefined;
 }
@@ -113,12 +113,12 @@ export async function resolveFunctionRunTarget(
   if (!filePath.endsWith(".js")) {
     if (options.allowSchemaDrift) {
       if (fs.existsSync(path.join(path.dirname(filePath), SCRIPT_SNAPSHOT_FILE_NAME))) {
-        hooks.onProgress?.({ type: "schemaSnapshotCheckSkipped" });
+        hooks.report?.({ type: "schemaSnapshotCheckSkipped" });
       }
     } else {
       const sidecar = loadScriptSchemaSnapshot(filePath);
       if (sidecar) {
-        hooks.onProgress?.({ type: "schemaSnapshotCheckStarted" });
+        hooks.report?.({ type: "schemaSnapshotCheckStarted" });
         await verifyScriptSchemaSnapshot({
           client,
           workspaceId,
@@ -128,7 +128,7 @@ export async function resolveFunctionRunTarget(
           profileArgValue: options.profile,
           sidecar,
           onTypeDefinitions: (typeDefinitions) =>
-            hooks.onProgress?.({ type: "typeDefinitionsGenerated", typeDefinitions }),
+            hooks.report?.({ type: "typeDefinitionsGenerated", typeDefinitions }),
           allowSchemaDriftCommand: hooks.allowSchemaDriftCommand,
         });
       }

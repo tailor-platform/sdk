@@ -335,7 +335,7 @@ export async function detectPendingMigrations(
 /** Receives a migration run's progress for reporting and timing. */
 interface MigrationRunReporter {
   onRunEvent: (event: MigrationRunEvent) => void;
-  onProgress: (completedSteps: number, totalSteps: number) => void;
+  onStepsCompleted: (completedSteps: number, totalSteps: number) => void;
 }
 
 interface RunStatus {
@@ -409,7 +409,7 @@ function reportMigrationRun(
         lastStatus = key;
       }
     },
-    onProgress: (completed, total) => {
+    onStepsCompleted: (completed, total) => {
       steps = { completed, total };
       reportUpdate(performance.now());
     },
@@ -1254,7 +1254,7 @@ async function executeStepsMigration(
           kind: "steps",
         });
       },
-      onProgress: reporter.onProgress,
+      onStepsCompleted: reporter.onStepsCompleted,
       onRunEvent: reporter.onRunEvent,
     });
   } catch (error) {

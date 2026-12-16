@@ -439,7 +439,8 @@
         "local/no-plain-error": "error",
         "local/no-raw-zod-error": "error",
         "local/no-hand-built-context-args": "error",
-        "local/no-computed-abort-timeout": "error"
+        "local/no-computed-abort-timeout": "error",
+        "local/guard-progress-listener": "error"
       }
     },
     {
@@ -487,7 +488,8 @@
         "local/no-plain-error": "off",
         "local/no-raw-zod-error": "off",
         "local/no-hand-built-context-args": "off",
-        "local/no-computed-abort-timeout": "off"
+        "local/no-computed-abort-timeout": "off",
+        "local/guard-progress-listener": "off"
       }
     },
     {

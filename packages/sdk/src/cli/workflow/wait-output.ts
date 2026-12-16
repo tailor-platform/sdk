@@ -2,6 +2,7 @@ import { WorkflowExecution_Status } from "@tailor-platform/tailor-proto/workflow
 import { type CliDeps } from "#/cli/platform/deps";
 import { parseProtoEnumName } from "#/cli/platform/proto-enum";
 import { logger, styles } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import { spinner } from "#/cli/ui/spinner";
 import {
   getWorkflowExecutionWith,
@@ -56,7 +57,7 @@ type WorkflowWaitOutcome = Pick<WorkflowWaitResult, "status" | "timedOut">;
 /** The terminal rendering of one workflow wait. */
 export interface WorkflowWaitRenderer {
   /** Renders a progress event of the wait. */
-  onProgress: (event: WorkflowWaitProgressEvent) => void;
+  render: (event: WorkflowWaitProgressEvent) => void;
   /** Prints the line for where the wait ended, ending the spinner. */
   complete: (outcome: WorkflowWaitOutcome) => void;
   /** Ends the spinner without a line. */
@@ -76,7 +77,7 @@ export function startWorkflowWaitRenderer(): WorkflowWaitRenderer {
     sp.start(WAITING_TEXT);
   };
   return {
-    onProgress: (event) => {
+    render: (event) => {
       switch (event.type) {
         case "statusChanged":
           printLine(`Status: ${colorizeStatus(event.status)}`);
@@ -133,7 +134,7 @@ async function renderingWorkflowWait(
 ): Promise<WorkflowWaitResult> {
   const renderer = startWorkflowWaitRenderer();
   try {
-    const result = await run(renderer.onProgress);
+    const result = await run(renderer.render);
     renderer.complete(result);
     return result;
   } finally {
@@ -160,17 +161,13 @@ export async function renderWorkflowWaitOnRequest(
     onProgress: ((event: WorkflowWaitProgressEvent) => void) | undefined,
   ) => Promise<WorkflowWaitResult>,
 ): Promise<WorkflowWaitResult> {
-  const { showProgress, onProgress } = options;
-  if (!showProgress) return await run(onProgress);
+  if (!options.showProgress) return await run(options.onProgress);
+  const onProgress = guardProgressListener(options.onProgress);
   return await renderingWorkflowWait((render) =>
-    run(
-      onProgress
-        ? (event) => {
-            render(event);
-            return onProgress(event);
-          }
-        : render,
-    ),
+    run((event) => {
+      render(event);
+      onProgress(event);
+    }),
   );
 }
 

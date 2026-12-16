@@ -47,7 +47,7 @@ export async function runFunctionWatch(
 ): Promise<FunctionRunWatch> {
   options.signal?.throwIfAborted();
   const checked: Pick<FunctionRunWatch, "typeDefinitions" | "schemaSnapshotCheckSkipped"> = {};
-  const onProgress = (event: FunctionRunTargetProgressEvent): void => {
+  const report = (event: FunctionRunTargetProgressEvent): void => {
     if (event.type === "typeDefinitionsGenerated") checked.typeDefinitions = event.typeDefinitions;
     if (event.type === "schemaSnapshotCheckSkipped") checked.schemaSnapshotCheckSkipped = true;
   };
@@ -61,7 +61,7 @@ export async function runFunctionWatch(
       machineUser: options.machineUser,
       allowSchemaDrift: options.allowSchemaDrift ?? false,
     },
-    { onProgress },
+    { report },
   );
   options.signal?.throwIfAborted();
   const { startFunctionRunWatch } = await import("#/cli/function/watch");
