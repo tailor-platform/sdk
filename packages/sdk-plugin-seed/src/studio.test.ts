@@ -10,7 +10,7 @@ import { seedStudioCommand } from "./studio";
 
 vi.mock("open", () => ({ default: vi.fn() }));
 
-const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn() }));
+const sdk = vi.hoisted(() => ({ loadSeedContext: vi.fn(), printTypeDefinitions: vi.fn() }));
 const lines = vi.hoisted(() => ({ startStudioServer: vi.fn() }));
 
 const logger = await vi.hoisted(async () => {
@@ -99,6 +99,20 @@ describe("seedStudioCommand", () => {
     expect(startStudioServer).toHaveBeenCalledWith(
       expect.objectContaining({ dataDir, port: 4848, writeFilledValues: "primaryKey" }),
     );
+  });
+
+  test("prints the type definitions loading the seed context generated", async () => {
+    sdk.loadSeedContext.mockResolvedValue({
+      ...(await sdk.loadSeedContext()),
+      typeDefinitions: { written: true, path: path.resolve("tailor.d.ts") },
+    });
+
+    expect((await runStudio([])).exitCode).toBe(0);
+
+    expect(sdk.printTypeDefinitions).toHaveBeenCalledWith({
+      written: true,
+      path: path.resolve("tailor.d.ts"),
+    });
   });
 
   test("loads a seed context that accepts tables several namespaces define", async () => {

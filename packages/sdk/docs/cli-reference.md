@@ -25,8 +25,8 @@ tailor <command> [options]
 
 ### Progress and Detailed Logs
 
-`generate` and `deploy` show service progress and failures on stderr. Pass `--verbose`
-to include individual loaded files, plugin table changes, and generated file paths.
+`generate` and `deploy` show progress and failures on stderr. Pass `--verbose` to include
+the files each service finds and bundles, plugin table changes, and generated file paths.
 Generation reports completion for each plugin that finishes processing its output files.
 
 ### JSON Output

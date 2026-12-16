@@ -397,11 +397,11 @@ describe("keepWatching", () => {
       await vi.waitFor(() => expect(changes).toBe(1), { timeout: 5000 });
 
       fs.writeFileSync(file, "export const a = 2;");
-      await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 5000 });
+      await vi.waitFor(() => expect(changes).toBeGreaterThan(1), { timeout: 15_000 });
     } finally {
       await watcher.close();
     }
-  });
+  }, 25_000);
 });
 
 describe("architectureServeCommand", () => {

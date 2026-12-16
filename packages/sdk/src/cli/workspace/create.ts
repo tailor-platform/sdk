@@ -4,6 +4,7 @@ import { z } from "zod";
 import { parseOptions } from "#/cli/args/parse-options";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
+import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import {
   loadAccessToken,
@@ -65,7 +66,11 @@ export async function resolveWorkspaceCreationLocation(options: WorkspaceCreatio
 }
 
 /** A created workspace, plus how recording its prune expiry went when one was requested. */
-export type CreatedWorkspaceInfo = WorkspaceInfo & { ttl?: TtlWriteResult | undefined };
+export type CreatedWorkspaceInfo = WorkspaceInfo & {
+  ttl?: TtlWriteResult | undefined;
+  /** What the creation warned about, in the order it warned; left out when there is nothing */
+  warnings?: CLIWarning[];
+};
 
 const validateRegion = async (region: string, client: OperatorClient) => {
   const availableRegions = await client.listAvailableWorkspaceRegions({});
@@ -102,8 +107,39 @@ export async function createWorkspaceWith(
   deps: CliDeps,
   options: CreateWorkspaceOptions,
 ): Promise<CreatedWorkspaceInfo> {
-  const { client, validated } = await prepareWorkspaceCreation(deps, options);
-  return createValidatedWorkspaceWithClient(client, validated);
+  return runWorkspaceCreation(deps, options);
+}
+
+/** What only the `tailor workspace create` command adds to a creation in the user defaults. */
+interface WorkspaceCreationAdapter {
+  /** Called with the user defaults the workspace is created in, before it is created. */
+  onUserDefaults?: ((defaults: UserWorkspaceDefaults) => void) | undefined;
+  /** Called with a failure to create the workspace in the user defaults, before it is thrown. */
+  onUserDefaultsFailure?: ((error: unknown, defaults: UserWorkspaceDefaults) => void) | undefined;
+}
+
+/**
+ * Validate the options, create the workspace, and collect the warnings the creation reports.
+ * @param deps - Platform access
+ * @param options - Workspace creation options
+ * @param adapter - What the command adds when the user defaults are used
+ * @returns Created workspace info, with the warnings the creation reported
+ */
+export async function runWorkspaceCreation(
+  deps: CliDeps,
+  options: CreateWorkspaceOptions,
+  adapter: WorkspaceCreationAdapter = {},
+): Promise<CreatedWorkspaceInfo> {
+  return withCollectedWarnings(async () => {
+    const { client, validated, defaults } = await prepareWorkspaceCreation(deps, options);
+    if (defaults) adapter.onUserDefaults?.(defaults);
+    try {
+      return await createValidatedWorkspaceWithClient(client, validated);
+    } catch (error) {
+      if (defaults) adapter.onUserDefaultsFailure?.(error, defaults);
+      throw error;
+    }
+  });
 }
 
 type PreparedWorkspaceCreation = {
@@ -118,7 +154,7 @@ type PreparedWorkspaceCreation = {
  * @param options - Workspace creation options as the caller gave them
  * @returns The client, the validated options, and the user's workspace defaults
  */
-export async function prepareWorkspaceCreation(
+async function prepareWorkspaceCreation(
   deps: CliDeps,
   options: CreateWorkspaceOptions,
 ): Promise<PreparedWorkspaceCreation> {
@@ -243,8 +279,8 @@ export function validateCreateWorkspaceOptions(
       message: "A workspace must be created in an organization.",
       // User defaults are not read while an environment token is set, so only point at them otherwise.
       suggestion: readEnvironmentToken()
-        ? "Pass --organization-id or set TAILOR_PLATFORM_ORGANIZATION_ID."
-        : "Pass --organization-id (or set TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
+        ? "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID)."
+        : "Pass `organizationId` / `--organization-id` (the CLI also reads TAILOR_PLATFORM_ORGANIZATION_ID), or set a default organization with `tailor user update --default-organization-id`.",
     });
   }
   return validated;
@@ -298,7 +334,7 @@ export function pointAtUserDefaults(error: unknown, defaults: UserWorkspaceDefau
     (error.code === Code.NotFound || error.code === Code.PermissionDenied)
   ) {
     withErrorDiagnostics(error, {
-      suggestion: `${userDefaultsTarget(defaults)} Check that it exists and that this user can create workspaces there, or pass --organization-id (and --folder-id) to choose another location.`,
+      suggestion: `${userDefaultsTarget(defaults)} Check that it exists and that this user can create workspaces there, or pass \`organizationId\` / \`--organization-id\` (and \`folderId\` / \`--folder-id\`) to choose another location.`,
       context: {
         ...getErrorDiagnostics(error).context,
         ...userDefaultsContext(defaults),

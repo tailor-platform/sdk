@@ -24,12 +24,16 @@ vi.mock(import("node:fs/promises"), async (original) => {
 function permissionDenied(path: string): Error {
   return Object.assign(new Error(`EACCES: permission denied, stat '${path}'`), { code: "EACCES" });
 }
+const deployStaticWebsite = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => ({ url: "https://published", skippedFiles: [] })),
+);
 vi.mock("../staticwebsite/deploy", () => ({
-  deployStaticWebsite: vi.fn().mockResolvedValue({ url: "https://published", skippedFiles: [] }),
+  deployStaticWebsite,
   staticWebsiteDeployTimeoutError: vi.fn(),
 }));
 import { omitUndefined } from "#/utils/omit-undefined";
-import { deployStaticWebsite } from "../staticwebsite/deploy";
+import { withDeployProgress } from "./progress";
+import type { DeployProgressEvent } from "./progress-events";
 
 function target(plugins: Plugin[], name = "app"): BuiltDeploymentTarget {
   const configPath = `/repo/${name}/tailor.config.ts`;
@@ -554,13 +558,43 @@ describe("deployed hooks", () => {
         ]),
       ],
     });
-    expect(deployStaticWebsite).toHaveBeenCalledWith(
-      client,
-      "ws",
-      "app-web",
-      dir,
-      expect.any(Boolean),
+    expect(deployStaticWebsite).toHaveBeenCalledWith(client, "ws", "app-web", dir, {
+      onProgress: expect.any(Function),
+    });
+  });
+  test("reports the upload of a static website a hook publishes as deploy progress", async () => {
+    using tmp = tempDir("deployed-hook-");
+    const client = clientMock();
+    deployStaticWebsite.mockImplementationOnce(async (...args: unknown[]) => {
+      const options = args[4] as { onProgress: (event: unknown) => void };
+      options.onProgress({ type: "uploadStarted", total: 2 });
+      return { url: "https://published", skippedFiles: [] };
+    });
+    const events: DeployProgressEvent[] = [];
+
+    await withDeployProgress(
+      (event) => events.push(event),
+      () =>
+        runHooks({
+          client,
+          workspaceId: "ws",
+          targets: [
+            target([
+              plugin(async (ctx: DeployedContext) => {
+                await ctx.staticWebsites["app-web"]?.publish(tmp.dir);
+              }),
+            ]),
+          ],
+        }),
     );
+
+    expect(events).toEqual([
+      {
+        type: "staticWebsiteUploadProgress",
+        staticWebsite: "app-web",
+        upload: { type: "uploadStarted", total: 2 },
+      },
+    ]);
   });
   test("gives the hook every static website of its config with publish", async () => {
     const client = clientMock();

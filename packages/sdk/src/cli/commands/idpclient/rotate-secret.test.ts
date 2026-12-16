@@ -1,12 +1,15 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { runCommand } from "@politty/zod";
 import { describe, expect, test, vi } from "vitest";
+import { SKIP_CONFIRMATION_SUGGESTION } from "#/cli/args/args";
 import { loadConfigFile } from "#/cli/config/config-loader";
-import { captureStdout } from "#/cli/test-helpers/capture-output";
+import { reportWarning } from "#/cli/errors/warnings";
+import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { platformLoginForTest, testWorkspaceId } from "#/cli/test-helpers/platform-login";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { prompt } from "#/cli/ui/prompt";
 import { rotateIdPClientSecretWith, rotateSecretCommand } from "./rotate-secret";
 
@@ -120,7 +123,14 @@ describe("idpclient rotate-secret command", () => {
     expect(client.updateSecretManagerSecret).toHaveBeenLastCalledWith(
       expect.objectContaining({ secretmanagerSecretValue: "newer-secret" }),
     );
-    expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "newer-secret" });
+    expect(JSON.parse(stdout.output)).toEqual({
+      idpNamespace: "idp",
+      name: "web",
+      clientId: "client-id",
+      clientSecret: "newer-secret",
+      vault: "updated",
+      replacedByConcurrentRotation: true,
+    });
   });
 
   test("fails when the secret keeps changing while it is written", async () => {
@@ -211,7 +221,11 @@ describe("idpclient rotate-secret command", () => {
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatchObject({ code: "IDP_CLIENT_VAULT_NAME_MISMATCH" });
+    expect(result.error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_NAME_MISMATCH",
+      suggestion:
+        "Pass idp-idp-web as `vaultName` / `--vault-name`, or update other vaults with tailor secret update.",
+    });
     expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
   });
 
@@ -256,7 +270,12 @@ describe("idpclient rotate-secret command", () => {
     const result = await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
 
     expect(result.success).toBe(false);
-    expect(JSON.parse(stdout.output)).toMatchObject({ clientSecret: "new-secret" });
+    expect(JSON.parse(stdout.output)).toEqual({
+      idpNamespace: "idp",
+      name: "web",
+      clientId: "client-id",
+      clientSecret: "new-secret",
+    });
     expect(result.error).toMatchObject({
       code: "IDP_CLIENT_VAULT_UPDATE_FAILED",
       next: {
@@ -331,15 +350,26 @@ describe("idpclient rotate-secret command", () => {
     );
   });
 
-  test("does not rotate when the entered name does not match", async () => {
+  test("rotates only when the entered name matches", async () => {
     const client = mockContextClient();
     vi.mocked(prompt.text).mockResolvedValue("other");
 
     const result = await runCommand(rotateSecretCommand, ["idp/web"], { deps });
 
+    expect(prompt.text).toHaveBeenCalledWith({
+      message: 'Enter the IdP client name to confirm the secret rotation ("idp/web"):',
+      suggestion: SKIP_CONFIRMATION_SUGGESTION,
+    });
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: "IDP_CLIENT_SECRET_ROTATION_CANCELLED" });
     expect(client.rotateIdPClientSecret).not.toHaveBeenCalled();
+
+    vi.mocked(prompt.text).mockResolvedValue("idp/web");
+
+    const matched = await runCommand(rotateSecretCommand, ["idp/web"], { deps });
+
+    expect(matched.success).toBe(true);
+    expect(client.rotateIdPClientSecret).toHaveBeenCalledTimes(1);
   });
 
   test("points to resync-secret when the rotation outcome is unknown", async () => {
@@ -395,16 +425,61 @@ describe("rotateIdPClientSecret", () => {
     expect(prompt.text).not.toHaveBeenCalled();
   });
 
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    const client = mockContextClient();
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
+    } as const;
+    const rotateWarning = async () => {
+      reportWarning(warning);
+      return { client: { name: "web", clientId: "client-id", clientSecret: "new-secret" } };
+    };
+    client.rotateIdPClientSecret
+      .mockImplementationOnce(rotateWarning)
+      .mockImplementationOnce(rotateWarning);
+    using _logger = silenceLogger("warn", "success");
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await rotateIdPClientSecretWith(deps, { name: "idp/web" });
+    await runCommand(rotateSecretCommand, ["idp/web", "--yes"], { deps });
+
+    expect(result.warnings).toEqual([warning]);
+    expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
+  });
+
   test("throws without printing the secret when the vault write fails", async () => {
     const client = mockContextClient();
     client.updateSecretManagerSecret.mockRejectedValue(
       new ConnectError("unavailable", Code.Unavailable),
     );
+    client.getIdPClient.mockResolvedValue({
+      client: { clientId: "client-id", clientSecret: "newer-secret" },
+    });
     using stdout = captureStdout();
+    using stderr = captureStderr();
 
     await expect(rotateIdPClientSecretWith(deps, { name: "idp/web" })).rejects.toMatchObject({
       code: "IDP_CLIENT_VAULT_UPDATE_FAILED",
     });
     expect(stdout.output).toBe("");
+    expect(stderr.output).toBe("");
+  });
+
+  test("names the vaultName option, without a rerun of the CLI, for a vault no built-in IdP reads", async () => {
+    const client = mockContextClient();
+    client.listAuthIDPConfigs.mockResolvedValue({ idpConfigs: [], nextPageToken: "" });
+
+    const error = await rotateIdPClientSecretWith(deps, { name: "idp/web" }).catch(
+      (error: unknown) => error,
+    );
+
+    expect(error).toMatchObject({
+      code: "IDP_CLIENT_VAULT_UNREFERENCED",
+      suggestion: "Pass idp-idp-web as `vaultName` / `--vault-name` to write the secret to it.",
+    });
+    expect(error).toHaveProperty("next", undefined);
   });
 });

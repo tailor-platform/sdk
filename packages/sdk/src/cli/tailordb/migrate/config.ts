@@ -106,11 +106,11 @@ export function selectTargetNamespace(
     return found;
   }
   if (namespacesWithMigrations.length > 1) {
+    const namespaces = namespacesWithMigrations.map((ns) => ns.namespace);
     throw CLIError({
       code: "MIGRATION_NAMESPACE_REQUIRED",
-      message: `Multiple TailorDB services found. Please specify namespace with --namespace flag: ${namespacesWithMigrations
-        .map((ns) => ns.namespace)
-        .join(", ")}`,
+      message: `Multiple TailorDB services found. Please specify namespace with --namespace flag: ${namespaces.join(", ")}`,
+      context: { namespaces },
     });
   }
   return assertDefined(namespacesWithMigrations[0], "namespace with migrations missing");

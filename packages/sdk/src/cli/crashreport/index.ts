@@ -50,6 +50,19 @@ export async function reportCrash(error: unknown, errorType: ErrorType): Promise
   }
 }
 
+let installed = false;
+
+/**
+ * Report an error the CLI handles but did not expect, once {@link initCrashReporting} has
+ * installed crash reporting; a programmatic call writes and sends nothing.
+ *
+ * Never throws.
+ * @param error - The error
+ */
+export async function reportHandledCrash(error: unknown): Promise<void> {
+  if (installed) await reportCrash(error, "handledError");
+}
+
 /**
  * Register global uncaughtException and unhandledRejection handlers.
  * These catch errors outside the normal cleanup flow (e.g., during
@@ -58,6 +71,7 @@ export async function reportCrash(error: unknown, errorType: ErrorType): Promise
 export function initCrashReporting(): void {
   const config = parseCrashReportConfig();
   if (!config.localEnabled && !config.remoteEnabled) return;
+  installed = true;
 
   const handleFatal = (error: unknown, errorType: ErrorType) => {
     const message = error instanceof Error ? error.message : String(error);

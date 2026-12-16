@@ -1,3 +1,5 @@
+import { errorToJson } from "#/cli/errors/error-json";
+import { reportWarning } from "#/cli/errors/warnings";
 import { withSpan } from "#/cli/telemetry/index";
 import { logger } from "#/cli/ui/logger";
 import { applyAIGateway, type planAIGateway } from "./aigateway";
@@ -9,7 +11,7 @@ import {
   type planApplication,
 } from "./application";
 import { applyAuth, type planAuth } from "./auth";
-import { type DeploymentSource, sourceApplicationName } from "./deployment-target";
+import { type DeploymentSource, sourceApplicationName, sourcePath } from "./deployment-target";
 import { applyExecutor, type planExecutor } from "./executor";
 import { applyFunctionRegistry, type planFunctionRegistry } from "./function-registry";
 import { applyIdP, type planIdP } from "./idp";
@@ -243,11 +245,17 @@ async function releaseMaintenanceModes(
         firstError = { error };
         continue;
       }
-      logger.warn(
-        `Could not lift the maintenance mode of TailorDB tables: ${
+      reportWarning({
+        type: "migrationRestorationFailed",
+        message: `Could not lift the maintenance mode of TailorDB tables: ${
           error instanceof Error ? error.message : String(error)
         }`,
-      );
+        context: {
+          application: sourceApplicationName(deployment.source),
+          configPath: sourcePath(deployment.source),
+          error: errorToJson(error).error,
+        },
+      });
     }
   }
   if (firstError) throw firstError.error;

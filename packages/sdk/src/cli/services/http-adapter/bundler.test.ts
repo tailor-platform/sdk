@@ -4,6 +4,8 @@ import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/te
 import * as path from "pathe";
 import { describe, expect, test } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
+import { collectWarnings } from "#/cli/errors/warnings";
+import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { bundleHttpAdapters } from "./bundler";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -73,6 +75,16 @@ export default createHttpAdapter({
     expect(request.query).toContain("query U");
     expect(request.query).toContain("user(id: $id)");
     expect(request.variables.id).toBe("user-1");
+
+    const outputRuntime: {
+      transform?: (resp: { data: unknown }) => unknown;
+    } = {};
+    new Function("globalThis", outputCode!).call(outputRuntime, outputRuntime);
+    expect(outputRuntime.transform!({ data: { user: { id: "user-1" } } })).toEqual({
+      statusCode: 200,
+      headers: { "content-type": "application/json" },
+      body: '{"user":{"id":"user-1"}}',
+    });
   });
 
   test("dispatches to the matching method handler at runtime", async () => {
@@ -288,6 +300,80 @@ export default createHttpAdapter({
       ),
       context: { name: "large", kind: "input", byteLength: expect.any(Number), limitBytes: 262144 },
     });
+  });
+
+  test("warns once about each script larger than recommended but not about a smaller one", async () => {
+    const bigAdapter = `
+import { createHttpAdapter } from "@tailor-platform/sdk";
+
+const filler = ${JSON.stringify("x".repeat(100 * 1024))};
+
+export default createHttpAdapter({
+  name: "big",
+  pathPattern: "/big",
+  input: { get: () => ({ query: filler }) },
+  output: () => ({ statusCode: 200, body: filler }),
+});
+`;
+    const sourceFile = writeAdapterFiles({
+      "adapter.ts": bigAdapter,
+      "other-app.ts": bigAdapter,
+      "small.ts": `
+import { createHttpAdapter } from "@tailor-platform/sdk";
+
+export default createHttpAdapter({
+  name: "small",
+  pathPattern: "/small",
+  input: { get: () => ({ query: "{ ping }" }) },
+});
+`,
+    });
+    const smallSourceFile = path.join(path.dirname(sourceFile), "small.ts");
+    const otherAppSourceFile = path.join(path.dirname(sourceFile), "other-app.ts");
+
+    using _logger = silenceLogger("warn");
+    const bundle = () =>
+      bundleHttpAdapters(
+        [
+          { name: "big", sourceFile, methods: ["get"], hasOutput: true },
+          { name: "big-copy", sourceFile, methods: ["get"], hasOutput: false },
+          { name: "small", sourceFile: smallSourceFile, methods: ["get"], hasOutput: false },
+        ],
+        process.cwd(),
+      );
+    const { value, warnings } = await collectWarnings(async () => {
+      await bundle();
+      const result = await bundle();
+      const otherApp = await bundleHttpAdapters(
+        [{ name: "big", sourceFile: otherAppSourceFile, methods: ["get"], hasOutput: false }],
+        process.cwd(),
+      );
+      return { result, otherApp };
+    });
+
+    const largeScript = (
+      result: Awaited<ReturnType<typeof bundleHttpAdapters>>,
+      name: string,
+      kind: "input" | "output",
+      file: string,
+    ) => {
+      const scripts = kind === "input" ? result.bundledInputs : result.bundledOutputs;
+      const byteLength = Buffer.byteLength(scripts.get(name) ?? "", "utf8");
+      return {
+        type: "httpAdapterBundleLarge",
+        message: `HTTP adapter "${name}" ${kind} script is ${byteLength} bytes, larger than the recommended 65536 byte limit`,
+        context: { name, kind, file, byteLength, recommendedBytes: 65536 },
+      };
+    };
+    expect(warnings).toHaveLength(4);
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        largeScript(value.result, "big", "input", sourceFile),
+        largeScript(value.result, "big", "output", sourceFile),
+        largeScript(value.result, "big-copy", "input", sourceFile),
+        largeScript(value.otherApp, "big", "input", otherAppSourceFile),
+      ]),
+    );
   });
 
   test("rejects bundles where an imported helper introduces async/await", async () => {

@@ -578,7 +578,7 @@ describe("executeMigrationAsWorkflow", () => {
 
     await expect(run(client)).rejects.toMatchObject({
       suggestion: expect.stringContaining(
-        "Do not deploy before running sync, even with `--no-schema-check` to skip the drift check: the deploy may run the `main` script again even if the execution succeeded.",
+        "Do not deploy before running sync, even with `schemaCheck: false` / `--no-schema-check` to skip the drift check: the deploy may run the `main` script again even if the execution succeeded.",
       ),
     });
   });

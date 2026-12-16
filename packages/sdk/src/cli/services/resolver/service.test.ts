@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger } from "#/cli/ui/logger";
 import { createResolverService } from "./service";
@@ -121,7 +122,7 @@ export default resolver;
 
   test("does not reload after a load that yielded no resolvers", async () => {
     const file = writeResolver("not-a-resolver.ts", `export default { not: "a resolver" };\n`);
-    const log = vi.spyOn(logger, "log").mockImplementation(() => {});
+    const log = vi.spyOn(logger, "debug").mockImplementation(() => {});
 
     const service = createResolverService({
       namespace: "ns",
@@ -148,11 +149,18 @@ export default resolver;
       configPath,
       baseDir: process.cwd(),
     });
-    await service.loadResolvers();
+    const collected = await collectWarnings(() => service.loadResolvers());
 
     const warnings = warn.mock.calls.map(([message]) => String(message));
     warn.mockRestore();
     expect(warnings).toEqual([expect.stringContaining("./missing/*.ts")]);
+    expect(collected.warnings).toEqual([
+      {
+        type: "serviceFilesNotFound",
+        message: 'No resolver files found for namespace "ns" matching ./missing/*.ts',
+        context: { service: "resolver", namespace: "ns", patterns: ["./missing/*.ts"] },
+      },
+    ]);
   });
 
   test("warns without patterns when the namespace configures none", async () => {
@@ -304,10 +312,18 @@ export default createResolver({
         configPath,
         baseDir: process.cwd(),
       });
-      await service.loadResolvers();
+      const collected = await collectWarnings(() => service.loadResolvers());
 
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toMatch(/1 of 1 resolvers declare no `permission`/);
+      expect(collected.warnings).toEqual([
+        {
+          type: "resolverPermissionMissing",
+          message:
+            'Resolver namespace "ns": 1 of 1 resolvers declare no `permission`, so anonymous callers can reach them. Set `defaultPermission` on the namespace, or declare `permission` on each resolver ("allowAnonymous" if public access is intended).',
+          context: { namespace: "ns", resolvers: ["unguarded"] },
+        },
+      ]);
     });
 
     test("stays silent when the namespace declares a defaultPermission", async () => {

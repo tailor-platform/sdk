@@ -34,15 +34,14 @@ async function install() {
     const configDir = dirname(configPath);
     process.chdir(configDir);
 
-    const { generateUserTypes, generateWorkspaceUserTypes, loadConfigFile } = await import(
-      pathToFileURL(resolve(__dirname, "dist", "cli", "lib.mjs")).href
-    );
+    const { generateUserTypes, generateWorkspaceUserTypes, loadConfigFile, printTypeDefinitions } =
+      await import(pathToFileURL(resolve(__dirname, "dist", "cli", "lib.mjs")).href);
     const loaded = await loadConfigFile(configPath);
-    if (loaded.kind === "workspace") {
-      await generateWorkspaceUserTypes({ workspace: loaded.workspace });
-    } else {
-      await generateUserTypes({ config: loaded.config, configPath });
-    }
+    const typeDefinitions =
+      loaded.kind === "workspace"
+        ? await generateWorkspaceUserTypes({ workspace: loaded.workspace })
+        : await generateUserTypes({ config: loaded.config, configPath });
+    printTypeDefinitions(typeDefinitions);
   } catch (error) {
     console.warn("⚠️  Failed to generate types from config:", error.message);
   }

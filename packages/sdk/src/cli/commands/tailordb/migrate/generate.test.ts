@@ -2,8 +2,11 @@ import * as fs from "node:fs";
 import { runCommand } from "@politty/zod";
 import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { loadConfigFile } from "#/cli/config/config-loader";
+import { errorToJson } from "#/cli/errors/error-json";
+import { isCLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   analyzeMigrationScriptSource,
   countUnresolvedTodos,
@@ -21,16 +24,20 @@ import {
 import { captureStderr, captureStdout } from "#/cli/test-helpers/capture-output";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
 import { tailorArgv } from "#/cli/test-helpers/process-argv";
+import { openInConfiguredEditor } from "#/cli/ui/editor";
+import { CIPromptError } from "#/cli/ui/logger";
 import { canPrompt, prompt } from "#/cli/ui/prompt";
 import { generate, generateCommand } from "./generate";
-import type { MigrateGenerateResult } from "#/cli/lib";
+import type { MigrateGenerateProgressEvent, MigrateGenerateResult } from "#/cli/lib";
 import type * as SnapshotModule from "#/cli/tailordb/migrate/snapshot";
+import type * as EditorModule from "#/cli/ui/editor";
 
 interface TestNamespace {
   namespace: string;
   migrationsDir: string;
   localTypes: Record<string, unknown>;
   loadError?: Error;
+  noService?: boolean;
 }
 
 const state = vi.hoisted(() => ({
@@ -46,6 +53,11 @@ vi.mock("#/cli/ui/prompt", () => ({
   prompt: { confirm: vi.fn(), select: vi.fn(), text: vi.fn() },
 }));
 
+vi.mock("#/cli/ui/editor", async (importOriginal) => {
+  const actual = await importOriginal<typeof EditorModule>();
+  return { ...actual, openInConfiguredEditor: vi.fn(actual.openInConfiguredEditor) };
+});
+
 // A real history reaching 9999 takes too long to write in a unit test.
 vi.mock("#/cli/tailordb/migrate/snapshot", async (importOriginal) => {
   const actual = await importOriginal<typeof SnapshotModule>();
@@ -54,18 +66,20 @@ vi.mock("#/cli/tailordb/migrate/snapshot", async (importOriginal) => {
 
 vi.mock("#/cli/services/application", () => ({
   defineApplication: vi.fn(() => ({
-    tailorDBServices: state.namespaces.map((entry) => ({
-      namespace: entry.namespace,
-      config: {},
-      typeSourceInfo: {},
-      loadTypes: entry.loadError
-        ? vi.fn().mockRejectedValue(entry.loadError)
-        : vi.fn().mockResolvedValue(undefined),
-      processNamespacePlugins: vi.fn().mockResolvedValue(undefined),
-      get types() {
-        return entry.localTypes;
-      },
-    })),
+    tailorDBServices: state.namespaces
+      .filter((entry) => !entry.noService)
+      .map((entry) => ({
+        namespace: entry.namespace,
+        config: {},
+        typeSourceInfo: {},
+        loadTypes: entry.loadError
+          ? vi.fn().mockRejectedValue(entry.loadError)
+          : vi.fn().mockResolvedValue(undefined),
+        processNamespacePlugins: vi.fn().mockResolvedValue(undefined),
+        get types() {
+          return entry.localTypes;
+        },
+      })),
   })),
 }));
 
@@ -91,6 +105,22 @@ function renamedType(tableName: string, fieldName: string): ReturnType<typeof pa
 
 let tmpDir: string;
 
+async function loadTestConfig(): ReturnType<typeof loadConfigFile> {
+  return {
+    kind: "config",
+    config: {
+      path: path.join(tmpDir, "tailor.config.ts"),
+      db: Object.fromEntries(
+        state.namespaces.map(({ namespace, migrationsDir }) => [
+          namespace,
+          { migration: { directory: migrationsDir } },
+        ]),
+      ),
+    },
+    plugins: [],
+  } as unknown as Awaited<ReturnType<typeof loadConfigFile>>;
+}
+
 beforeEach(() => {
   vi.stubEnv("TAILOR_CONFIG_PATH", undefined);
   // A configured editor would be spawned after a migrate.ts is scaffolded
@@ -100,22 +130,7 @@ beforeEach(() => {
   vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   tmpDir = tempDirForTest("tailordb-migration-generate-test-");
   state.namespaces = [];
-  vi.mocked(loadConfigFile).mockImplementation(
-    async () =>
-      ({
-        kind: "config",
-        config: {
-          path: path.join(tmpDir, "tailor.config.ts"),
-          db: Object.fromEntries(
-            state.namespaces.map(({ namespace, migrationsDir }) => [
-              namespace,
-              { migration: { directory: migrationsDir } },
-            ]),
-          ),
-        },
-        plugins: [],
-      }) as unknown as Awaited<ReturnType<typeof loadConfigFile>>,
-  );
+  vi.mocked(loadConfigFile).mockImplementation(loadTestConfig);
   vi.mocked(canPrompt).mockReturnValue(false);
 });
 
@@ -221,7 +236,9 @@ describe("tailordb migration generate field rename preflight", () => {
     ]);
 
     expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("--rename and --drop conflict for: User.name");
+    expect(String(result.error)).toContain(
+      "`renames` / `--rename` and `drops` / `--drop` conflict for: User.name",
+    );
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
@@ -231,7 +248,9 @@ describe("tailordb migration generate field rename preflight", () => {
     const result = await runCommand(generateCommand, ["--yes", "--drop", "User.missing"]);
 
     expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("--drop does not match a removed field: User.missing");
+    expect(String(result.error)).toContain(
+      "`drops` / `--drop` does not match a removed field: User.missing",
+    );
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
@@ -242,7 +261,7 @@ describe("tailordb migration generate field rename preflight", () => {
     const result = await runCommand(generateCommand, ["--yes", "--init", "--drop", "User.name"]);
 
     expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("cannot be used together with --init");
+    expect(String(result.error)).toContain("cannot be used together with `init` / `--init`");
     expect(fs.existsSync(baselinePath)).toBe(true);
   });
 
@@ -307,13 +326,36 @@ describe("tailordb migration generate with an unsupported field type change", ()
     expect(fs.existsSync(path.join(ns.migrationsDir, "0001"))).toBe(false);
   });
 
-  test("names the flag that would convert the field", async () => {
+  test.each([
+    { name: "a type change", localType: () => retypedType("User", "integer") },
+    {
+      name: "a single value becoming an array",
+      localType: () => {
+        const parsed = parsedType("User");
+        parsed.fields.name!.config.array = true;
+        return parsed;
+      },
+    },
+    {
+      name: "both a type and an array-ness change",
+      localType: () => {
+        const retyped = retypedType("User", "integer");
+        retyped.fields.name!.config.array = true;
+        return retyped;
+      },
+    },
+  ])("names the flag that would convert the field once for $name", async ({ localType }) => {
     using stderr = captureStderr();
-    addNamespace(tmpDir, "tailordb", "User", retypedType("User", "integer"));
+    addNamespace(tmpDir, "tailordb", "User", localType());
 
-    await runCommand(generateCommand, ["--yes"]);
+    const result = await runCommand(generateCommand, ["--yes"]);
 
-    expect(stderr.output).toContain('--expand-contract "User.name"');
+    assert(isCLIError(result.error));
+    const printed = `${stderr.output}${result.error.format()}`;
+    expect(printed.match(/--expand-contract/g)).toHaveLength(1);
+    expect(result.error.suggestion).toBe(
+      "Convert User.name through a temporary field with `expandContracts` / `--expand-contract`.",
+    );
   });
 
   test("writes a conversion migration and a rename migration when requested", async () => {
@@ -415,29 +457,6 @@ describe("tailordb migration generate with an unsupported field type change", ()
     );
   });
 
-  test("names the flag for a single value becoming an array", async () => {
-    using stderr = captureStderr();
-    const parsed = parsedType("User");
-    const field = parsed.fields.name!;
-    parsed.fields.name = { ...field, config: { ...field.config, array: true } };
-    addNamespace(tmpDir, "tailordb", "User", parsed);
-
-    await runCommand(generateCommand, ["--yes"]);
-
-    expect(stderr.output).toContain('--expand-contract "User.name"');
-  });
-
-  test("names the flag once when both the type and the array-ness change", async () => {
-    using stderr = captureStderr();
-    const retyped = retypedType("User", "integer");
-    retyped.fields.name!.config.array = true;
-    addNamespace(tmpDir, "tailordb", "User", retyped);
-
-    await runCommand(generateCommand, ["--yes"]);
-
-    expect(stderr.output.match(/--expand-contract "User\.name"/g)).toHaveLength(1);
-  });
-
   test("scaffolds a conversion script for the first migration only", async () => {
     const ns = addNamespace(tmpDir, "tailordb", "User", retypedType("User", "integer"));
 
@@ -502,7 +521,9 @@ describe("tailordb migration generate with an unsupported field type change", ()
     ]);
 
     expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("--expand-contract does not match");
+    expect(String(result.error)).toContain(
+      "`expandContracts` / `--expand-contract` does not match",
+    );
     expect(fs.existsSync(path.join(ns.migrationsDir, "0001"))).toBe(false);
   });
 
@@ -515,7 +536,7 @@ describe("tailordb migration generate with an unsupported field type change", ()
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toContain(
-      "--expand-contract cannot convert User.name (namespace: tailordb): the field is unique",
+      "`expandContracts` / `--expand-contract` cannot convert User.name (namespace: tailordb): the field is unique",
     );
     expect(String(result.error)).not.toContain("Unsupported schema changes detected");
     expect(fs.existsSync(path.join(ns.migrationsDir, "0001"))).toBe(false);
@@ -708,7 +729,9 @@ describe("tailordb migration generate nested member rename preflight", () => {
     ]);
 
     expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("--rename and --drop conflict for: User.address.zip");
+    expect(String(result.error)).toContain(
+      "`renames` / `--rename` and `drops` / `--drop` conflict for: User.address.zip",
+    );
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
@@ -723,10 +746,10 @@ describe("tailordb migration generate nested member rename preflight", () => {
     const dropResult = await runCommand(generateCommand, ["--yes", "--drop", "User.address.fax"]);
 
     expect(String(renameResult.error)).toContain(
-      "--rename does not match a removed + added nested member pair: User.address.fax:zipCode",
+      "`renames` / `--rename` does not match a removed + added nested member pair: User.address.fax:zipCode",
     );
     expect(String(dropResult.error)).toContain(
-      "--drop does not match a removed nested member: User.address.fax",
+      "`drops` / `--drop` does not match a removed nested member: User.address.fax",
     );
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
@@ -752,7 +775,9 @@ describe("tailordb migration generate type rename preflight", () => {
     expect(String(result.error)).toContain("- User → Person? (namespace: tailordb)");
     expect(result.error).toMatchObject({
       code: "MIGRATION_RENAME_UNRESOLVED",
-      suggestion: expect.stringContaining('--rename "OldTable:NewTable"'),
+      suggestion: expect.stringContaining(
+        '`renames` / `--rename` "Table.oldField:newField" (field), "OldTable:NewTable" (table)',
+      ),
     });
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
@@ -800,7 +825,9 @@ describe("tailordb migration generate type rename preflight", () => {
     ]);
 
     expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("--rename and --drop conflict for: User");
+    expect(String(result.error)).toContain(
+      "`renames` / `--rename` and `drops` / `--drop` conflict for: User",
+    );
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
@@ -811,7 +838,7 @@ describe("tailordb migration generate type rename preflight", () => {
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toContain(
-      "--rename does not match a removed + added table pair: Ghost:Person",
+      "`renames` / `--rename` does not match a removed + added table pair: Ghost:Person",
     );
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
@@ -822,7 +849,9 @@ describe("tailordb migration generate type rename preflight", () => {
     const result = await runCommand(generateCommand, ["--yes", "--drop", "Ghost"]);
 
     expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("--drop does not match a removed table: Ghost");
+    expect(String(result.error)).toContain(
+      "`drops` / `--drop` does not match a removed table: Ghost",
+    );
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 });
@@ -853,7 +882,7 @@ describe("tailordb migration generate rename candidates of each kind", () => {
           previousTableName: previous,
           tableName: next,
         }),
-      conflictMessage: "--rename and --drop conflict for: User, Account",
+      conflictMessage: "`renames` / `--rename` and `drops` / `--drop` conflict for: User, Account",
       unresolvedMessage:
         "Possible rename(s) detected:\n  - Order → Member, Purchase? (namespace: tailordb)",
       confirmMessage:
@@ -890,7 +919,8 @@ describe("tailordb migration generate rename candidates of each kind", () => {
           previousFieldName: previous,
           fieldName: next,
         }),
-      conflictMessage: "--rename and --drop conflict for: User.name, User.email",
+      conflictMessage:
+        "`renames` / `--rename` and `drops` / `--drop` conflict for: User.name, User.email",
       unresolvedMessage:
         "Possible rename(s) detected:\n  - User.phone → mail, tel? (namespace: tailordb)",
       confirmMessage:
@@ -930,7 +960,8 @@ describe("tailordb migration generate rename candidates of each kind", () => {
           fieldName: "address",
           memberRenames: [{ previousPath: [previous], path: [next] }],
         }),
-      conflictMessage: "--rename and --drop conflict for: User.address.zip, User.address.city",
+      conflictMessage:
+        "`renames` / `--rename` and `drops` / `--drop` conflict for: User.address.zip, User.address.city",
       unresolvedMessage:
         "Possible rename(s) detected:\n  - User.address.street → town, road? (namespace: tailordb)",
       confirmMessage:
@@ -1080,10 +1111,10 @@ describe("tailordb migration generate rename candidates of each kind", () => {
     ]);
 
     expect(everyKind.error).toMatchObject({
-      message: "--rename and --drop conflict for: User.name",
+      message: "`renames` / `--rename` and `drops` / `--drop` conflict for: User.name",
     });
     expect(withoutFields.error).toMatchObject({
-      message: "--rename and --drop conflict for: User.address.zip",
+      message: "`renames` / `--rename` and `drops` / `--drop` conflict for: User.address.zip",
     });
   });
 
@@ -1292,22 +1323,34 @@ describe("tailordb migration generate --data-only", () => {
       const result = await runCommand(generateCommand, ["--data-only", "--yes", ...flags]);
 
       expect(result.success).toBe(false);
-      expect(String(result.error)).toContain("cannot be used together with --data-only");
+      expect(String(result.error)).toContain(
+        "cannot be used together with `dataOnly` / `--data-only`",
+      );
     }
     expect(fs.existsSync(path.join(entry.migrationsDir, "0001"))).toBe(false);
   });
 
-  test("requires --namespace when multiple namespaces are configured", async () => {
-    const first = addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
-    const second = addNamespace(tmpDir, "analyticsdb", "Account", parsedType("Account"));
+  test.each([
+    { name: "left out", namespaceArgs: [] },
+    { name: "empty", namespaceArgs: ["--namespace", ""] },
+  ])(
+    "requires --namespace when multiple namespaces are configured and it is $name",
+    async ({ namespaceArgs }) => {
+      const first = addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+      const second = addNamespace(tmpDir, "analyticsdb", "Account", parsedType("Account"));
 
-    const result = await runCommand(generateCommand, ["--data-only", "--yes"]);
+      const result = await runCommand(generateCommand, ["--data-only", "--yes", ...namespaceArgs]);
 
-    expect(result.success).toBe(false);
-    expect(String(result.error)).toContain("--namespace");
-    expect(fs.existsSync(path.join(first.migrationsDir, "0001"))).toBe(false);
-    expect(fs.existsSync(path.join(second.migrationsDir, "0001"))).toBe(false);
-  });
+      expect(result.success).toBe(false);
+      expect(result.error).toMatchObject({
+        code: "MIGRATION_NAMESPACE_REQUIRED",
+        suggestion: expect.stringContaining("`namespace` / `--namespace`"),
+        context: { namespaces: ["tailordb", "analyticsdb"] },
+      });
+      expect(fs.existsSync(path.join(first.migrationsDir, "0001"))).toBe(false);
+      expect(fs.existsSync(path.join(second.migrationsDir, "0001"))).toBe(false);
+    },
+  );
 
   test("targets only the namespace named by --namespace", async () => {
     const untouched = addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
@@ -1463,7 +1506,7 @@ describe("tailordb migration generate --data-only", () => {
 
     expect(result.success).toBe(false);
     expect(String(result.error)).toContain(
-      "--namespace can only be used together with --data-only or --init",
+      "`namespace` / `--namespace` can only be used together with `dataOnly` / `--data-only` or `init` / `--init`",
     );
   });
 });
@@ -1577,15 +1620,6 @@ describe("tailordb migration generate declined confirmations", () => {
     expect(fs.existsSync(path.join(ns.migrationsDir, "0001"))).toBe(false);
   });
 
-  test("returns skipped namespaces to programmatic callers", async () => {
-    addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User"));
-
-    const result = await generate({});
-
-    expect(result.skippedNamespaces).toEqual(["tailordb"]);
-    expectTypeOf(result).toEqualTypeOf<MigrateGenerateResult>();
-  });
-
   test("writes the other namespaces and reports the declined one as skipped", async () => {
     const declined = addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User"));
     const withNickname = parsedType("Event");
@@ -1632,6 +1666,516 @@ describe("tailordb migration generate declined confirmations", () => {
     });
     expect(fs.readdirSync(first.migrationsDir)).toEqual(["0000"]);
     expect(fs.readdirSync(second.migrationsDir)).toEqual(["0000"]);
+  });
+});
+
+describe("tailordb migration generate without an interactive terminal", () => {
+  function withRequiredEmail(): ReturnType<typeof parsedType> {
+    const type = parsedType("User");
+    type.fields.email = { name: "email", config: { type: "string", required: true } };
+    return type;
+  }
+
+  test.each([
+    { name: "init deleting the migrations", argv: ["--init"], localType: () => parsedType("User") },
+    { name: "a breaking change", argv: [], localType: withRequiredEmail },
+  ])("fails with INTERACTIVE_PROMPT_REQUIRED on $name", async ({ argv, localType }) => {
+    const entry = addNamespace(tmpDir, "tailordb", "User", localType());
+    const stalePath = path.join(entry.migrationsDir, "0000", "stale.txt");
+    fs.writeFileSync(stalePath, "");
+    vi.mocked(prompt.confirm).mockRejectedValue(new CIPromptError());
+
+    const result = await runCommand(generateCommand, argv);
+
+    expect(errorToJson(result.error).error.code).toBe("INTERACTIVE_PROMPT_REQUIRED");
+    expect(fs.existsSync(stalePath)).toBe(true);
+    expect(fs.readdirSync(entry.migrationsDir)).toEqual(["0000"]);
+  });
+});
+
+describe("tailordb migration generate in an interactive terminal with an editor configured", () => {
+  beforeEach(() => {
+    vi.stubEnv("EDITOR", "true");
+    vi.mocked(canPrompt).mockReturnValue(true);
+    vi.mocked(prompt.confirm).mockResolvedValue(true);
+  });
+
+  test("opens the script of a schema migration after writing it", async () => {
+    const type = parsedType("User");
+    type.fields.email = { name: "email", config: { type: "string", required: true } };
+    const entry = addNamespace(tmpDir, "tailordb", "User", type);
+
+    const result = await runCommand(generateCommand, []);
+
+    expect(result.success).toBe(true);
+    expect(openInConfiguredEditor).toHaveBeenCalledExactlyOnceWith(
+      path.join(entry.migrationsDir, "0001", "migrate.ts"),
+    );
+  });
+
+  test("leaves the scripts of a field conversion closed", async () => {
+    const type = parsedType("User");
+    type.fields.name = { ...type.fields.name!, config: { type: "integer", required: true } };
+    addNamespace(tmpDir, "tailordb", "User", type);
+
+    const result = await runCommand(generateCommand, ["--expand-contract", "User.name"]);
+
+    expect(result.success).toBe(true);
+    expect(openInConfiguredEditor).not.toHaveBeenCalled();
+  });
+});
+
+describe("migrateGenerate()", () => {
+  function withRequiredEmail(tableName: string): ReturnType<typeof parsedType> {
+    const type = parsedType(tableName);
+    type.fields.email = { name: "email", config: { type: "string", required: true } };
+    return type;
+  }
+
+  function withNickname(tableName: string): ReturnType<typeof parsedType> {
+    const type = parsedType(tableName);
+    type.fields.nickname = { name: "nickname", config: { type: "string", required: false } };
+    return type;
+  }
+
+  function withoutName(tableName: string): ReturnType<typeof parsedType> {
+    const type = parsedType(tableName);
+    delete type.fields.name;
+    return type;
+  }
+
+  function retyped(tableName: string): ReturnType<typeof parsedType> {
+    const type = parsedType(tableName);
+    const field = type.fields.name!;
+    type.fields.name = { ...field, config: { ...field.config, type: "integer" } };
+    return type;
+  }
+
+  beforeEach(() => {
+    vi.mocked(canPrompt).mockReturnValue(true);
+    vi.mocked(prompt.confirm).mockResolvedValue(true);
+  });
+
+  test("rejects init without confirm before deleting anything", async () => {
+    const entry = addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+    const schemaPath = path.join(entry.migrationsDir, "0000", "schema.json");
+    const before = fs.readFileSync(schemaPath, "utf8");
+
+    const error = await generate({ init: true }).catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_GENERATE_CONFIRMATION_REQUIRED",
+      suggestion:
+        "Pass `confirm`, a callback that receives each confirmation and returns whether to proceed.",
+      context: {
+        confirmations: [
+          { type: "init", directories: [{ namespace: "tailordb", path: entry.migrationsDir }] },
+        ],
+      },
+    });
+    expect(fs.readFileSync(schemaPath, "utf8")).toBe(before);
+    expect(prompt.confirm).not.toHaveBeenCalled();
+  });
+
+  test("rejects breaking changes in a later namespace without confirm before writing any namespace", async () => {
+    const first = addNamespace(tmpDir, "tailordb", "User", withNickname("User"));
+    const second = addNamespace(tmpDir, "analyticsdb", "Event", withRequiredEmail("Event"));
+
+    const error = await generate({}).catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_GENERATE_CONFIRMATION_REQUIRED",
+      context: {
+        confirmations: [
+          {
+            type: "breakingChanges",
+            namespace: "analyticsdb",
+            changes: [expect.objectContaining({ tableName: "Event", fieldName: "email" })],
+          },
+        ],
+      },
+    });
+    expect(fs.readdirSync(first.migrationsDir)).toEqual(["0000"]);
+    expect(fs.readdirSync(second.migrationsDir)).toEqual(["0000"]);
+    expect(prompt.confirm).not.toHaveBeenCalled();
+  });
+
+  test("rejects an unsupported change without confirm before a later namespace's breaking changes", async () => {
+    const first = addNamespace(tmpDir, "tailordb", "User", retyped("User"));
+    const second = addNamespace(tmpDir, "analyticsdb", "Event", withRequiredEmail("Event"));
+
+    const error = await generate({}).catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_UNSUPPORTED_SCHEMA_CHANGE",
+      context: { namespace: "tailordb" },
+    });
+    expect(fs.readdirSync(first.migrationsDir)).toEqual(["0000"]);
+    expect(fs.readdirSync(second.migrationsDir)).toEqual(["0000"]);
+  });
+
+  test("asks confirm about each namespace's breaking changes and skips the declined one", async () => {
+    const declined = addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User"));
+    const accepted = addNamespace(tmpDir, "analyticsdb", "Event", withRequiredEmail("Event"));
+    const confirm = vi.fn(
+      (request: { type: string; namespace?: string }) => request.namespace === "analyticsdb",
+    );
+
+    const result = await generate({ confirm });
+
+    expect(confirm.mock.calls).toEqual([
+      [
+        {
+          type: "breakingChanges",
+          namespace: "tailordb",
+          changes: [expect.objectContaining({ tableName: "User", fieldName: "email" })],
+        },
+      ],
+      [
+        {
+          type: "breakingChanges",
+          namespace: "analyticsdb",
+          changes: [expect.objectContaining({ tableName: "Event", fieldName: "email" })],
+        },
+      ],
+    ]);
+    expect(result.skippedNamespaces).toEqual(["tailordb"]);
+    expectTypeOf(result).toEqualTypeOf<MigrateGenerateResult>();
+    expect(fs.readdirSync(declined.migrationsDir)).toEqual(["0000"]);
+    expect(fs.existsSync(path.join(accepted.migrationsDir, "0001", "migrate.ts"))).toBe(true);
+  });
+
+  test.each([
+    {
+      name: "a migration with a script",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User")),
+      options: {},
+    },
+    {
+      name: "a migration with data-loss warnings and no script",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", withoutName("User")),
+      options: {},
+    },
+    {
+      name: "a data-only migration",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", parsedType("User")),
+      options: { dataOnly: true },
+    },
+    {
+      name: "a new baseline",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", parsedType("User")),
+      options: { init: true },
+    },
+  ])("writes $name without printing, asking, or opening an editor", async ({ setup, options }) => {
+    vi.stubEnv("EDITOR", "true");
+    setup();
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const result = await generate({ ...options, confirm: () => true });
+
+    expect(result.changed).toBe(true);
+    expect(process.stderr.write).not.toHaveBeenCalled();
+    expect(stdout).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+    expect(prompt.confirm).not.toHaveBeenCalled();
+    expect(prompt.text).not.toHaveBeenCalled();
+    expect(openInConfiguredEditor).not.toHaveBeenCalled();
+  });
+
+  test("fails on a rename candidate instead of asking about it", async () => {
+    addNamespace(tmpDir, "tailordb", "User", renamedType("User", "displayName"));
+
+    const error = await generate({ confirm: () => true }).catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_RENAME_UNRESOLVED",
+      suggestion: expect.stringContaining("`renames` / `--rename`"),
+      context: {
+        candidates: [{ namespace: "tailordb", label: "User.name", targets: ["displayName"] }],
+      },
+    });
+    expect(prompt.confirm).not.toHaveBeenCalled();
+    expect(prompt.select).not.toHaveBeenCalled();
+  });
+
+  function uniqueRetyped(tableName: string): ReturnType<typeof parsedType> {
+    const type = retyped(tableName);
+    type.fields.name!.config.unique = true;
+    return type;
+  }
+
+  test.each([
+    {
+      name: "a field it can convert",
+      localTypes: () => ({ User: retyped("User") }),
+      convertibleFields: ["User.name"],
+      suggestion:
+        "Convert User.name through a temporary field with `expandContracts` / `--expand-contract`.",
+    },
+    {
+      name: "a field it cannot convert",
+      localTypes: () => ({ User: uniqueRetyped("User") }),
+      convertibleFields: [],
+      suggestion: "Make the change in separate migrations through a temporary field.",
+    },
+    {
+      name: "a field it can convert beside one it cannot",
+      localTypes: () => ({ Account: uniqueRetyped("Account"), User: retyped("User") }),
+      convertibleFields: ["User.name"],
+      suggestion:
+        "Convert User.name through a temporary field with `expandContracts` / `--expand-contract`. Make the other changes in separate migrations through a temporary field.",
+    },
+  ])(
+    "names the remediation of an unsupported change to $name",
+    async ({ localTypes, convertibleFields, suggestion }) => {
+      const types = localTypes();
+      const migrationsDir = path.join(tmpDir, "tailordb");
+      writeInitialSchema(
+        migrationsDir,
+        Object.fromEntries(Object.keys(types).map((name) => [name, snapshotType(name)])),
+      );
+      state.namespaces.push({ namespace: "tailordb", migrationsDir, localTypes: types });
+
+      const error = await generate({ confirm: () => true }).catch((failure: unknown) => failure);
+
+      expect(error).toMatchObject({
+        code: "MIGRATION_UNSUPPORTED_SCHEMA_CHANGE",
+        suggestion,
+        context: {
+          namespace: "tailordb",
+          changes: Object.keys(types).map((tableName) =>
+            expect.objectContaining({ tableName, fieldName: "name" }),
+          ),
+          convertibleFields,
+        },
+      });
+      expect(prompt.confirm).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { options: { renames: ["User.name"] }, option: "`renames` / `--rename`" },
+    { options: { drops: ["User."] }, option: "`drops` / `--drop`" },
+    { options: { expandContracts: ["User"] }, option: "`expandContracts` / `--expand-contract`" },
+  ])("names $option in the error for a malformed value", async ({ options, option }) => {
+    addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+
+    const error = await generate({ ...options, confirm: () => true }).catch(
+      (failure: unknown) => failure,
+    );
+
+    expect((error as { message: string }).message).toContain(`Invalid ${option} value`);
+  });
+
+  test("names the init option in the remediation of a broken history", async () => {
+    const entry = addNamespace(tmpDir, "tailordb", "User", withoutName("User"));
+    await generate({ confirm: () => true });
+    fs.renameSync(path.join(entry.migrationsDir, "0001"), path.join(entry.migrationsDir, "0002"));
+
+    const error = await generate({ confirm: () => true }).catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_FILES_INVALID",
+      suggestion: expect.stringContaining("`init` / `--init`"),
+    });
+    expect((error as { suggestion: string }).suggestion).not.toContain("tailor tailordb migration");
+  });
+
+  test("reports each namespace's changes and the migrations it wrote", async () => {
+    const scripted = addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User"));
+    const warned = addNamespace(tmpDir, "analyticsdb", "Event", withoutName("Event"));
+    const events: MigrateGenerateProgressEvent[] = [];
+
+    await generate({ confirm: () => true, onProgress: (event) => events.push(event) });
+
+    const file = (entry: TestNamespace, name: string) =>
+      path.join(entry.migrationsDir, "0001", name);
+    expect(events).toEqual([
+      { type: "namespaceStarted", namespace: "tailordb" },
+      { type: "namespaceStarted", namespace: "analyticsdb" },
+      {
+        type: "schemaChangesDetected",
+        namespace: "tailordb",
+        diff: expect.objectContaining({ namespace: "tailordb", hasBreakingChanges: true }),
+      },
+      {
+        type: "migrationWritten",
+        migration: {
+          namespace: "tailordb",
+          kind: "diff",
+          migrationNumber: 1,
+          schemaPath: null,
+          diffPath: file(scripted, "diff.json"),
+          migratePath: file(scripted, "migrate.ts"),
+          dbTypesPath: file(scripted, "db.ts"),
+          pgliteSchemaPath: file(scripted, "db.pglite.ts"),
+          pgliteSchemaError: null,
+        },
+        warnings: [],
+      },
+      {
+        type: "schemaChangesDetected",
+        namespace: "analyticsdb",
+        diff: expect.objectContaining({ namespace: "analyticsdb", hasWarnings: true }),
+      },
+      {
+        type: "migrationWritten",
+        migration: expect.objectContaining({
+          namespace: "analyticsdb",
+          kind: "diff",
+          diffPath: file(warned, "diff.json"),
+          migratePath: null,
+          dataLossWarnings: [expect.objectContaining({ tableName: "Event", fieldName: "name" })],
+        }),
+        warnings: [expect.objectContaining({ tableName: "Event", fieldName: "name" })],
+      },
+    ]);
+  });
+
+  test("writes every namespace's migration when onProgress throws, and warns about it", async () => {
+    const first = addNamespace(tmpDir, "tailordb", "User", withoutName("User"));
+    const second = addNamespace(tmpDir, "analyticsdb", "Event", withoutName("Event"));
+    using stderr = captureStderr();
+
+    await generate({
+      confirm: () => true,
+      onProgress: () => {
+        throw new Error("listener failed");
+      },
+    });
+
+    for (const entry of [first, second]) {
+      expect(fs.existsSync(path.join(entry.migrationsDir, "0001", "diff.json"))).toBe(true);
+    }
+    expect(stderr.output).toContain("A progress listener failed: listener failed");
+  });
+
+  test.each([
+    {
+      name: "no namespace has migrations",
+      setup: () => {},
+      options: {},
+      types: ["noMigrationNamespaces"],
+    },
+    {
+      name: "the schema is unchanged",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", parsedType("User")),
+      options: {},
+      types: ["namespaceStarted", "noSchemaChanges"],
+    },
+    {
+      name: "a namespace has no TailorDB service",
+      setup: () => {
+        addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+        state.namespaces.push({
+          namespace: "ghostdb",
+          migrationsDir: path.join(tmpDir, "ghostdb"),
+          localTypes: {},
+          noService: true,
+        });
+      },
+      options: {},
+      types: ["namespaceStarted", "namespaceStarted", "serviceNotFound", "noSchemaChanges"],
+    },
+    {
+      name: "a breaking change is declined",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", withRequiredEmail("User")),
+      options: { confirm: () => false },
+      types: ["namespaceStarted", "schemaChangesDetected", "namespaceSkipped"],
+    },
+    {
+      name: "a field change is unsupported",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", retyped("User")),
+      options: {},
+      types: ["namespaceStarted", "schemaChangesDetected", "unsupportedChangesDetected"],
+    },
+    {
+      name: "a data-only migration finds pending schema changes",
+      setup: () => addNamespace(tmpDir, "tailordb", "User", withoutName("User")),
+      options: { dataOnly: true },
+      types: ["namespaceStarted", "schemaChangesPending"],
+    },
+  ])("reports progress when $name", async ({ setup, options, types }) => {
+    setup();
+    const events: MigrateGenerateProgressEvent[] = [];
+
+    await generate({
+      confirm: () => true,
+      ...options,
+      onProgress: (event) => events.push(event),
+    }).catch(() => undefined);
+
+    expect(events.map(({ type }) => type)).toEqual(types);
+  });
+
+  test("reports the directories init deletes and the baseline it writes", async () => {
+    const entry = addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+    const events: MigrateGenerateProgressEvent[] = [];
+
+    await generate({
+      init: true,
+      confirm: () => true,
+      onProgress: (event) => events.push(event),
+    });
+
+    expect(events).toEqual([
+      { type: "namespaceStarted", namespace: "tailordb" },
+      { type: "migrationDirectoryDeleted", namespace: "tailordb", path: entry.migrationsDir },
+      { type: "migrationDirectoriesCleared", namespaces: ["tailordb"] },
+      {
+        type: "baselineWritten",
+        migration: expect.objectContaining({
+          namespace: "tailordb",
+          kind: "initial",
+          schemaPath: path.join(entry.migrationsDir, "0000", "schema.json"),
+        }),
+        tableCount: 1,
+      },
+    ]);
+  });
+
+  test("reports both migrations of a field conversion together, with its data-loss warnings on the contract", async () => {
+    const migrationsDir = path.join(tmpDir, "tailordb");
+    writeInitialSchema(migrationsDir, {
+      User: snapshotType("User"),
+      Event: snapshotType("Event"),
+    });
+    state.namespaces.push({
+      namespace: "tailordb",
+      migrationsDir,
+      localTypes: { User: retyped("User") },
+    });
+    const events: MigrateGenerateProgressEvent[] = [];
+
+    const result = await generate({
+      expandContracts: ["User.name"],
+      confirm: () => true,
+      onProgress: (event) => events.push(event),
+    });
+
+    const warnings = [expect.objectContaining({ tableName: "Event" })];
+    expect(events).toEqual([
+      { type: "namespaceStarted", namespace: "tailordb" },
+      {
+        type: "schemaChangesDetected",
+        namespace: "tailordb",
+        diff: expect.objectContaining({ namespace: "tailordb" }),
+      },
+      {
+        type: "conversionWritten",
+        expand: expect.objectContaining({ kind: "expand", migrationNumber: 1 }),
+        contract: expect.objectContaining({ kind: "contract", migrationNumber: 2 }),
+        fields: ["User.name"],
+        warnings,
+      },
+    ]);
+    expect(
+      result.migrations.map(({ kind, dataLossWarnings }) => ({ kind, dataLossWarnings })),
+    ).toEqual([
+      { kind: "expand", dataLossWarnings: undefined },
+      { kind: "contract", dataLossWarnings: warnings },
+    ]);
   });
 });
 
@@ -1790,6 +2334,7 @@ describe("tailordb migration generate JSON output", () => {
       migrations: [
         {
           namespace: "tailordb",
+          kind: "diff",
           migrationNumber: 1,
           schemaPath: null,
           diffPath: migrationFile(entry, "0001", "diff.json"),
@@ -1797,9 +2342,41 @@ describe("tailordb migration generate JSON output", () => {
           dbTypesPath: null,
           pgliteSchemaPath: null,
           pgliteSchemaError: null,
+          dataLossWarnings: [
+            {
+              tableName: "User",
+              fieldName: "name",
+              reason:
+                "Field removed (existing data will no longer be accessible through the schema)",
+            },
+          ],
         },
       ],
     });
+  });
+
+  test("returns the warnings it reported in the result and the JSON output", async () => {
+    addNamespace(tmpDir, "tailordb", "User", parsedType("User"));
+    const warning = {
+      type: "envValueLooksLikeCredential",
+      message: "env.TOKEN looks like a randomly generated credential.",
+      context: { path: "env.TOKEN", configPath: "tailor.config.ts" },
+    } as const;
+    const loadWarning = async () => {
+      reportWarning(warning);
+      return loadTestConfig();
+    };
+    vi.mocked(loadConfigFile)
+      .mockImplementationOnce(loadWarning)
+      .mockImplementationOnce(loadWarning);
+    using _json = jsonMode();
+    using stdout = captureStdout();
+
+    const result = await generate({});
+    await runCommand(generateCommand, ["--yes"]);
+
+    expect(result.warnings).toEqual([warning]);
+    expect(JSON.parse(stdout.output)).toEqual(expect.objectContaining({ warnings: [warning] }));
   });
 
   test("reports no change when the schema matches the last migration", async () => {
@@ -1848,6 +2425,7 @@ describe("tailordb migration generate JSON output", () => {
       migrations: [
         {
           namespace: "tailordb",
+          kind: "initial",
           migrationNumber: 0,
           schemaPath: migrationFile(entry, "0000", "schema.json"),
           diffPath: null,
@@ -1877,6 +2455,7 @@ describe("tailordb migration generate JSON output", () => {
       skippedNamespaces: [],
       migrations: ["0001", "0002"].map((number) => ({
         namespace: "tailordb",
+        kind: number === "0001" ? "expand" : "contract",
         migrationNumber: Number(number),
         schemaPath: null,
         diffPath: migrationFile(entry, number, "diff.json"),
@@ -1904,6 +2483,7 @@ describe("tailordb migration generate JSON output", () => {
       migrations: [
         {
           namespace: "tailordb",
+          kind: "dataOnly",
           migrationNumber: 1,
           schemaPath: null,
           diffPath: migrationFile(entry, "0001", "diff.json"),

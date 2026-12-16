@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { getNamespacesWithMigrations } from "./config";
+import { getNamespacesWithMigrations, selectTargetNamespace } from "./config";
 import type { AppConfig } from "#/configure/config/types";
 
 function configWith(db: Record<string, { migration?: { directory: string } }>): AppConfig {
@@ -71,6 +71,26 @@ describe("getNamespacesWithMigrations", () => {
             { directory: "/work/app/crm", namespaces: ["crmdb", "erpdb"] },
           ],
         },
+      }),
+    );
+  });
+});
+
+describe("selectTargetNamespace", () => {
+  test("lists the namespaces to choose from when several have migrations", () => {
+    const run = () =>
+      selectTargetNamespace(
+        [
+          { namespace: "tailordb", migrationsDir: "/work/app/migrations/tailordb" },
+          { namespace: "analyticsdb", migrationsDir: "/work/app/migrations/analyticsdb" },
+        ],
+        undefined,
+      );
+
+    expect(run).toThrow(
+      expect.objectContaining({
+        code: "MIGRATION_NAMESPACE_REQUIRED",
+        context: { namespaces: ["tailordb", "analyticsdb"] },
       }),
     );
   });

@@ -60,7 +60,7 @@ describe("tailordb-erd CLI JSON errors", () => {
         error: {
           code: "CONFIG_NOT_FOUND",
           message: `Configuration file not found: ${path.resolve(missingConfigPath)}`,
-          suggestion: "Check the path given with --config or TAILOR_CONFIG_PATH.",
+          suggestion: "Check the path given with `configPath` / `--config` or TAILOR_CONFIG_PATH.",
           context: { file: path.resolve(missingConfigPath) },
         },
       });
@@ -219,6 +219,17 @@ describe("tailordb-erd serve", () => {
       const rebound = await getWithHost(serve.url, `attacker.example:${serve.url.port}`);
       expect(rebound.status).toBe(403);
       expect(rebound.body).not.toContain("TailorDB ERD");
+    },
+    CLI_TEST_TIMEOUT_MS,
+  );
+
+  test.each(["/%00", "/..%2f..%2fpackage.json"])(
+    "answers 403 for a path with a NUL character or one that leaves the build directory (%s)",
+    async (pathname) => {
+      const serve = await startServe();
+
+      const response = await fetch(new URL(pathname, serve.url));
+      expect(response.status).toBe(403);
     },
     CLI_TEST_TIMEOUT_MS,
   );

@@ -66,8 +66,14 @@ export function errorToJson(error: unknown, options?: ErrorToJsonOptions): Error
   }
 }
 
-function plainRedactedCopy(envelope: ErrorEnvelope): ErrorEnvelope {
-  return JSON.parse(JSON.stringify(envelope, redactStringValues)) as ErrorEnvelope;
+/**
+ * Copy a value through JSON, as {@link errorToJson} writes its envelope: string values come
+ * without colors, and registered secrets are redacted from every value.
+ * @param value - The value to copy
+ * @returns The copy
+ */
+export function plainRedactedCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value, redactStringValues)) as T;
 }
 
 function buildErrorEnvelope(error: unknown, options?: ErrorToJsonOptions): ErrorEnvelope {

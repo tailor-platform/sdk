@@ -1,11 +1,12 @@
 import * as fs from "node:fs";
-import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
+import { tempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   ensureConfigIdForDeploy: vi.fn(),
   loadConfig: vi.fn(),
+  removeConfigId: vi.fn(),
   resolveDeployWorkspace: vi.fn(),
   warnMissingAppId: vi.fn(),
 }));
@@ -19,7 +20,7 @@ vi.mock("#/cli/config/config-loader", () => ({
 
 vi.mock("./config-id-injector", () => ({
   ensureConfigIdForDeploy: mocks.ensureConfigIdForDeploy,
-  removeConfigId: vi.fn(),
+  removeConfigId: mocks.removeConfigId,
   uuidRegex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   warnMissingAppId: mocks.warnMissingAppId,
 }));
@@ -30,6 +31,9 @@ vi.mock("./workspace", () => ({
 
 import { deploy } from "./deploy";
 import { buildDeploymentTargets, loadDeployConfigs } from "./deployment-target";
+import { withDeployProgress } from "./progress";
+import type { AppIdMoveConfirmation } from "./app-id-lock";
+import type { DeployProgressEvent } from "./progress-events";
 
 const firstConfigPath = "src/cli/deploy/__test_fixtures__/tailor.config.ts";
 const secondConfigPath = "src/cli/deploy/__test_fixtures__/single-evaluation.config.ts";
@@ -57,6 +61,7 @@ describe("multi-config deploy preflight", () => {
     const workspaceError = new Error("workspace resolution stopped deploy");
     mocks.resolveDeployWorkspace.mockRejectedValue(workspaceError);
 
+    // oxlint-disable-next-line typescript/no-deprecated -- the deprecated form keeps working until v3
     const deployment = deploy({ configPath: `${firstConfigPath},${secondConfigPath}` });
 
     await vi.waitFor(() => expect(mocks.ensureConfigIdForDeploy).toHaveBeenCalledTimes(2));
@@ -140,5 +145,113 @@ describe("multi-config deploy preflight", () => {
         cacheDir: "cache",
       }),
     ).rejects.toThrow("loadedConfigs must contain exactly one entry for every configPath");
+  });
+});
+
+describe("app id progress", () => {
+  const LOCKED_ID = "33333333-3333-4333-8333-333333333333";
+
+  function collectEvents() {
+    const events: DeployProgressEvent[] = [];
+    return {
+      events,
+      run: <T>(fn: () => Promise<T>) => withDeployProgress((event) => events.push(event), fn),
+    };
+  }
+
+  function writeRepository(appIds: Record<string, string>, configKeys: readonly string[]) {
+    vi.stubEnv("TAILOR_CI_ALLOW_ID_INJECTION", "true");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const root = tempDirForTest("deploy-lock-");
+    fs.mkdirSync(path.join(root, ".github"));
+    fs.writeFileSync(
+      path.join(root, ".github/tailor.lock"),
+      JSON.stringify({ version: 2, targets: [], appIds }),
+    );
+    for (const key of configKeys) {
+      fs.mkdirSync(path.dirname(path.join(root, key)), { recursive: true });
+      fs.writeFileSync(path.join(root, key), "");
+    }
+    return (key: string) => path.join(root, key);
+  }
+
+  function loadConfigsWithIds(ids: Record<string, string | undefined>) {
+    mocks.loadConfig.mockImplementation(async (configPath: string) => ({
+      config: { id: ids[configPath], name: "app", path: configPath },
+      plugins: [],
+    }));
+  }
+
+  test.each([true, false])(
+    "reports the app id written into a lock-less config only when injected is %s",
+    async (injected) => {
+      mocks.ensureConfigIdForDeploy.mockResolvedValue({ id: LOCKED_ID, injected });
+      loadConfigsWithIds({});
+      const { events, run } = collectEvents();
+
+      await run(() =>
+        loadDeployConfigs({ configPaths: [firstConfigPath], dryRun: false, buildOnly: false }),
+      );
+
+      expect(events).toEqual(
+        injected
+          ? [{ type: "appIdInjected", configPath: path.resolve(firstConfigPath), id: LOCKED_ID }]
+          : [],
+      );
+    },
+  );
+
+  test("reports the ids it records in the lock, then the config ids it moves there", async () => {
+    const configPath = writeRepository({}, ["a/tailor.config.ts", "b/tailor.config.ts"]);
+    const adopted = configPath("a/tailor.config.ts");
+    const fresh = configPath("b/tailor.config.ts");
+    loadConfigsWithIds({ [adopted]: LOCKED_ID });
+    mocks.removeConfigId.mockResolvedValue(true);
+    const { events, run } = collectEvents();
+
+    const loaded = await run(() =>
+      loadDeployConfigs({ configPaths: [adopted, fresh], dryRun: false, buildOnly: false }),
+    );
+
+    const freshId = loaded[1]?.kind === "config" ? loaded[1].config.id : undefined;
+    expect(freshId).toEqual(expect.any(String));
+    expect(events).toEqual([
+      { type: "appIdRecorded", key: "b/tailor.config.ts", id: freshId },
+      { type: "appIdMovedToLock", key: "a/tailor.config.ts" },
+    ]);
+  });
+
+  test("asks confirmAppIdMove whether a config moved and reports the id it keeps", async () => {
+    const moved = writeRepository({ "old/tailor.config.ts": LOCKED_ID }, ["new/tailor.config.ts"])(
+      "new/tailor.config.ts",
+    );
+    loadConfigsWithIds({});
+    const confirmAppIdMove = vi.fn<AppIdMoveConfirmation>(async () => true);
+    const { events, run } = collectEvents();
+
+    const [loaded] = await run(() =>
+      loadDeployConfigs({
+        configPaths: [moved],
+        dryRun: false,
+        buildOnly: false,
+        confirmAppIdMove,
+      }),
+    );
+
+    expect(confirmAppIdMove).toHaveBeenCalledWith({
+      from: "old/tailor.config.ts",
+      to: "new/tailor.config.ts",
+    });
+    expect(loaded).toMatchObject({ config: { id: LOCKED_ID } });
+    expect(events).toEqual([
+      {
+        type: "appIdRecorded",
+        key: "new/tailor.config.ts",
+        id: LOCKED_ID,
+        movedFrom: "old/tailor.config.ts",
+      },
+    ]);
   });
 });

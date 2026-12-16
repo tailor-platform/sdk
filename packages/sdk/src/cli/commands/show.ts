@@ -16,6 +16,7 @@ import {
 } from "#/cli/config/config-applications";
 import { loadConfigFile } from "#/cli/config/config-loader";
 import { formatCommandHint } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { fetchAllTolerant, getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -175,9 +176,11 @@ async function listOAuth2Clients(
     });
   } catch (error) {
     if (error instanceof ConnectError && error.code === Code.PermissionDenied) {
-      logger.warn(
-        `The current credentials cannot list OAuth2 clients in auth namespace "${namespaceName}", so oauth2Clients is null.`,
-      );
+      reportWarning({
+        type: "oauth2ClientsNotListed",
+        message: `The current credentials cannot list OAuth2 clients in auth namespace "${namespaceName}", so oauth2Clients is null.`,
+        context: { namespace: namespaceName },
+      });
       return null;
     }
     throw error;
@@ -338,9 +341,12 @@ async function showWorkspace(target: ShowTarget): Promise<WorkspaceShowInfo> {
   ]);
   for (const { name, fetched } of applications) {
     if (fetched === undefined) {
-      logger.warn(
-        `Skipped application "${name}": it is not deployed yet, or the current credentials cannot read it. To deploy it, run ${deployHint(target)}.`,
-      );
+      reportWarning({
+        type: "applicationNotShown",
+        message: `Skipped application "${name}": it is not deployed yet, or the current credentials cannot read it.`,
+        suggestion: `To deploy it, run ${deployHint(target)}.`,
+        context: { application: name },
+      });
     }
   }
   return {

@@ -8,6 +8,28 @@ export interface FileLoadConfig {
 
 const TEST_FILE_SUFFIXES = [".test.ts", ".spec.ts"];
 
+/** A warning about loading files: its text, and what it is about. */
+export type FileLoadWarning =
+  | {
+      /** The patterns matched nothing under baseDir, so they were resolved against process.cwd(). */
+      kind: "cwdFallback";
+      message: string;
+      baseDir: string;
+      patterns: string[];
+    }
+  | {
+      kind: "globFailed";
+      message: string;
+      /** The `files` entry as written. */
+      pattern: string;
+      /** Directory the pattern was resolved against. */
+      baseDir: string;
+      error: string;
+    };
+
+/** Receives each warning about loading files. */
+export type FileLoadWarningReporter = (warning: FileLoadWarning) => void;
+
 // Deduplicate compatibility warnings per destination, directory, and pattern set.
 const warnedFallbacks = new WeakMap<(message: string) => void, Set<string>>();
 
@@ -19,7 +41,7 @@ const warnedFallbacks = new WeakMap<(message: string) => void, Set<string>>();
  * a `files` entry that does not end in `.test.ts` or `.spec.ts` matches no test files.
  * @param config - Configuration with files patterns and optional ignores patterns
  * @param baseDir - Directory relative patterns are resolved against
- * @param warn - Reports glob errors and compatibility warnings
+ * @param warn - Prints glob errors and compatibility warnings, each compatibility warning once
  * @returns Array of absolute file paths
  */
 export function loadFilesWithIgnores(
@@ -27,7 +49,23 @@ export function loadFilesWithIgnores(
   baseDir: string,
   warn: (message: string) => void,
 ): string[] {
-  return loadFilesWithBaseDir(config, baseDir, warn).files;
+  return loadFilesWithBaseDir(config, baseDir, printOnce(warn)).files;
+}
+
+function printOnce(warn: (message: string) => void): FileLoadWarningReporter {
+  return (warning) => {
+    if (warning.kind === "cwdFallback") {
+      let warned = warnedFallbacks.get(warn);
+      if (!warned) {
+        warned = new Set<string>();
+        warnedFallbacks.set(warn, warned);
+      }
+      const fallbackKey = `${warning.baseDir}\0${warning.patterns.join("\0")}`;
+      if (warned.has(fallbackKey)) return;
+      warned.add(fallbackKey);
+    }
+    warn(warning.message);
+  };
 }
 
 export interface LoadedFiles {
@@ -40,19 +78,19 @@ export interface LoadedFiles {
  * Load files like `loadFilesWithIgnores`, also returning the directory the patterns were resolved against.
  * @param config - Configuration with files patterns and optional ignores patterns
  * @param baseDir - Directory relative patterns are resolved against
- * @param warn - Reports glob errors and compatibility warnings
+ * @param report - Receives glob errors and compatibility warnings, each time they occur
  * @returns The absolute file paths and the directory their patterns were resolved against
  */
 export function loadFilesWithBaseDir(
   config: FileLoadConfig,
   baseDir: string,
-  warn: (message: string) => void,
+  report: FileLoadWarningReporter,
 ): LoadedFiles {
   if (config.files.length === 0) {
     return { files: [], baseDir };
   }
 
-  const resolved = resolveFiles(config, baseDir, warn);
+  const resolved = resolveFiles(config, baseDir, report);
   const allPositivePatternsAbsolute = config.files
     .filter((pattern) => !pattern.startsWith("!"))
     .every((pattern) => path.isAbsolute(pattern));
@@ -68,21 +106,16 @@ export function loadFilesWithBaseDir(
   // resolution is meant to prevent. Also skipped when every non-`!` pattern
   // is already absolute, since baseDir can't change an absolute pattern's
   // resolution — re-running against cwd would just repeat the same glob.
-  const fallbackKey = `${baseDir}\0${config.files.join("\0")}`;
-  let warned = warnedFallbacks.get(warn);
-  if (!warned) {
-    warned = new Set<string>();
-    warnedFallbacks.set(warn, warned);
-  }
-  if (!warned.has(fallbackKey)) {
-    warned.add(fallbackKey);
-    warn(
+  report({
+    kind: "cwdFallback",
+    message:
       `No files matched "${config.files.join(", ")}" relative to "${baseDir}"; falling back to ` +
-        `process.cwd(). Update this config's file patterns to be relative to its own directory; ` +
-        `this fallback will be removed in v3.`,
-    );
-  }
-  return { files: resolveFiles(config, process.cwd(), warn).files, baseDir: process.cwd() };
+      `process.cwd(). Update this config's file patterns to be relative to its own directory; ` +
+      `this fallback will be removed in v3.`,
+    baseDir,
+    patterns: config.files,
+  });
+  return { files: resolveFiles(config, process.cwd(), report).files, baseDir: process.cwd() };
 }
 
 interface ResolvedFiles {
@@ -94,7 +127,7 @@ interface ResolvedFiles {
 function resolveFiles(
   config: FileLoadConfig,
   baseDir: string,
-  warn: (message: string) => void,
+  report: FileLoadWarningReporter,
 ): ResolvedFiles {
   const resolvedIgnorePatterns = (config.ignores ?? []).map((ignorePattern) =>
     path.resolve(baseDir, ignorePattern),
@@ -121,7 +154,13 @@ function resolveFiles(
       // files, not that it has none — treat it as a match so it can't
       // trigger the v1 compatibility fallback below.
       matchedAnyPattern = true;
-      warn(`Failed to glob pattern "${rule.pattern}": ${String(error)}`);
+      report({
+        kind: "globFailed",
+        message: `Failed to glob pattern "${rule.pattern}": ${String(error)}`,
+        pattern: rule.pattern,
+        baseDir,
+        error: String(error),
+      });
     }
   });
 

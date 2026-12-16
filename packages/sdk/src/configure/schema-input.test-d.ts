@@ -274,6 +274,9 @@ describe("configure input types are accepted by the schema that parses them", ()
 
   test("definePlugins", () => {
     expectTypeOf<Plugin>().toExtend<OmitIndexSignature<PluginConfigInput>>();
+    expectTypeOf<
+      ExtraKeyPaths<Plugin, OmitIndexSignature<PluginConfigInput>>
+    >().toEqualTypeOf<never>();
   });
 });
 

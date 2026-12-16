@@ -922,7 +922,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
           "warn",
           expect.stringMatching(/steps changed.*backfillUser, backfillInvoice/),
           expect.stringContaining(
-            "--migration-skip-steps tailordb/backfillUser,tailordb/backfillInvoice",
+            "pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`.",
           ),
         );
       });
@@ -939,7 +939,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
           "warn",
           expect.stringMatching(/canceled.*backfillUser, backfillInvoice/),
           expect.stringContaining(
-            "To skip succeeded steps when a deploy runs every step of a migration in progress again, pass --migration-skip-steps",
+            "To skip succeeded steps when a deploy runs every step of a migration in progress again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`.",
           ),
         );
       });
@@ -957,7 +957,9 @@ describe("executeMigrationStepsAsWorkflow", () => {
 
         const [, message, suggestion] = notify.mock.calls[0]!;
         expect(message).toContain("backfillUser, backfillInvoice");
-        expect(suggestion).toContain("--migration-skip-steps tailordb/backfillUser.");
+        expect(suggestion).toContain(
+          "pass tailordb/backfillUser as `migrationSkipSteps` / `--migration-skip-steps`.",
+        );
         expect(suggestion).not.toContain("backfillInvoice");
       });
 
@@ -1049,7 +1051,7 @@ describe("executeMigrationStepsAsWorkflow", () => {
         expect(message).toContain("skipping backfillUser");
         expect(message).toContain("backfillInvoice already succeeded but runs again");
         expect(suggestion).toContain(
-          "To skip backfillInvoice as well when a deploy runs every step again, pass --migration-skip-steps tailordb/backfillUser,tailordb/backfillInvoice.",
+          "To skip backfillInvoice as well when a deploy runs every step again, pass tailordb/backfillUser,tailordb/backfillInvoice as `migrationSkipSteps` / `--migration-skip-steps`.",
         );
       });
 
@@ -1156,8 +1158,8 @@ describe("assertSkippableSteps", () => {
 
     expect(error).toMatchObject({
       code: "MIGRATION_SKIP_STEPS_INVALID",
-      suggestion: expect.stringContaining(
-        "None of the steps that succeeded in the earlier run is still a step",
+      suggestion: expect.stringMatching(
+        /^None of the steps that succeeded in the earlier run is still a step.* Remove this migration's entries from `migrationSkipSteps` \/ `--migration-skip-steps`\.$/,
       ),
       context: { succeededSteps: ["backfillUser"] },
     });
@@ -1184,9 +1186,7 @@ describe("assertSkippableSteps", () => {
       code: "MIGRATION_SKIP_STEPS_UNVERIFIED",
       context: { invalid: [{ step: "backfillUser", reason: "unverified" }] },
     });
-    expect((error as { suggestion?: string }).suggestion).not.toContain(
-      "Remove --migration-skip-steps",
-    );
+    expect((error as { suggestion?: string }).suggestion).not.toContain("Remove");
   });
 
   test("rejects a step that the migration does not define", async () => {
@@ -1216,7 +1216,11 @@ describe("assertSkippableSteps", () => {
         inProgress: undefined,
         requested: ["backfillUser"],
       }),
-    ).rejects.toMatchObject({ code: "MIGRATION_SKIP_STEPS_INVALID" });
+    ).rejects.toMatchObject({
+      code: "MIGRATION_SKIP_STEPS_INVALID",
+      suggestion:
+        "Skipping applies only to a migration that an earlier deploy left partially applied, and only to its steps that succeeded. Remove this migration's entries from `migrationSkipSteps` / `--migration-skip-steps`.",
+    });
   });
 });
 

@@ -617,7 +617,7 @@ describe("snapshot", () => {
         expect(diff.warnings[0]!.fieldName).toBe("address.zip");
         expect(diff.warnings[0]!.reason).toBe(
           `${NESTED_MEMBER_REMOVED}. Possibly renamed to zipCode: confirm it with ` +
-            '--rename "User.address.zip:<newName>" to scaffold a copy script, ' +
+            '`renames` / `--rename` "User.address.zip:<newName>" to scaffold a copy script, ' +
             "or keep the removal and copy the values yourself",
         );
       });

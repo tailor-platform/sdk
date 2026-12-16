@@ -47,5 +47,21 @@ describe("postinstall", () => {
     const dts = fs.readFileSync(dtsPath, "utf8");
     expect(dts).toContain("APP_ENV: string;");
     expect(dts).toContain(registryEntry);
+    expect(result.stderr).toContain("Generated type definitions: tailor.d.ts");
+  });
+
+  test("prints why it could not write the type definitions", () => {
+    expect(fs.existsSync(libPath), `${libPath} is missing: run pnpm build`).toBe(true);
+    using tmp = tempDir("tailor-postinstall-");
+    fs.writeFileSync(path.join(tmp.dir, "tailor.config.ts"), `export default { name: "shop" };`);
+
+    const result = spawnSync(process.execPath, [postinstallPath], {
+      cwd: tmp.dir,
+      env: { ...process.env, INIT_CWD: tmp.dir, TAILOR_DTS_PATH: "/dev/null/x/types.d.ts" },
+      encoding: "utf8",
+    });
+
+    expect(result.stderr).toContain("Error generating types");
+    expect(result.stderr).toContain("ENOTDIR");
   });
 });

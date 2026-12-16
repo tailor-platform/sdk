@@ -858,7 +858,7 @@ export default {
         },
         messages: {
           mkdtemp:
-            "Create the directory with tempDir() or tempDirForTest() from @tailor-platform/shared/test-helpers/temp-dir, which give its real path and remove it; pass { parent } for a directory inside the package, and use makeTempDir() only for a directory that outlives the test or sits inside one these helpers remove.",
+            "Create the directory with tempDir() or tempDirForTest() from @tailor-platform/shared/test-helpers/temp-dir, which give its real path and remove it; pass { parent } for a directory inside the package, and use makeTempDir() only for a directory that outlives the test or sits inside one of the directories these helpers remove.",
         },
         schema: [],
       },

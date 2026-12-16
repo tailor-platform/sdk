@@ -1,7 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
-import { aroundEach, describe, expect, test, vi } from "vitest";
+import { aroundEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { ensureConfigId, removeConfigId, warnMissingAppId } from "./config-id-injector";
 import type * as LoggerModule from "#/cli/ui/logger";
 
@@ -111,6 +113,26 @@ export default defineConfig({
     );
   });
 
+  test("prints nothing when it injects an id", async () => {
+    const { logger: real } = await vi.importActual<typeof LoggerModule>("#/cli/ui/logger");
+    const printing = ["info", "success", "warn", "error", "log", "newline", "out"] as const;
+    for (const method of printing) {
+      vi.mocked(logger[method]).mockImplementation(real[method].bind(real) as never);
+    }
+    onTestFinished(() => {
+      for (const method of printing) vi.mocked(logger[method]).mockReset();
+    });
+    const filePath = await writeConfig(`export default defineConfig({ name: "my-app" });\n`);
+    using stdout = captureStdoutStream();
+    using stderr = captureStderr();
+
+    const result = await ensureConfigId(filePath);
+
+    expect(result?.injected).toBe(true);
+    expect(stdout.output).toBe("");
+    expect(stderr.output).toBe("");
+  });
+
   test("returns the existing id when already present", async () => {
     const existingId = "c98794dd-9bf1-480f-a5c9-bf92b3679d42";
     const filePath = await writeConfig(
@@ -217,21 +239,36 @@ describe("warnMissingAppId", () => {
   function warnCalls(id: string | undefined): string[] {
     vi.mocked(logger.warn).mockClear();
     vi.mocked(logger.log).mockClear();
-    warnMissingAppId(id);
+    warnMissingAppId(id, "/project/tailor.config.ts");
     return [...vi.mocked(logger.warn).mock.calls, ...vi.mocked(logger.log).mock.calls].map((call) =>
       String(call[0]),
     );
   }
 
-  test("warns when the config resolved without an id", () => {
-    // A config that re-exports defineConfig() from another file gets no id
-    // injected, and used to reach the platform without saying so.
-    const said = warnCalls(undefined).join("\n");
-    expect(said).toContain("without an 'id'");
-    // Name-based ownership covers only the resources carrying no id; the ones
-    // that carry one read as another application's, which is the opposite.
-    expect(said).toContain("another application's");
-    expect(said).toContain("carrying no id");
+  test("warns when the config resolved without an id", async () => {
+    vi.mocked(logger.warn).mockClear();
+    vi.mocked(logger.log).mockClear();
+
+    const { warnings } = await collectWarnings(() =>
+      warnMissingAppId(undefined, "/project/tailor.config.ts"),
+    );
+
+    expect(warnings).toEqual([
+      {
+        type: "appIdMissing",
+        message: "The config resolved without an 'id'.",
+        suggestion:
+          "Resources tagged with an id from an earlier deploy read as another " +
+          "application's: deploy asks before taking them over, and remove leaves them in " +
+          "place. Only resources carrying no id are matched by application name. Add an " +
+          "'id' to the object passed to defineConfig() — a config that re-exports it from " +
+          "another file cannot have one injected automatically. 'tailor deploy' can add " +
+          "it for you.",
+        context: { configPath: "/project/tailor.config.ts" },
+      },
+    ]);
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([[warnings[0]?.message]]);
+    expect(vi.mocked(logger.log).mock.calls).toEqual([[warnings[0]?.suggestion]]);
   });
 
   test("stays quiet when the config resolved with an id", () => {

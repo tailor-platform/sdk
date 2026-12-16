@@ -6,7 +6,7 @@ import { cliDeps } from "#/cli/platform/deps";
 import { logger } from "#/cli/ui/logger";
 import { nameArgs, waitArgs } from "#/cli/workflow/args";
 import { startWorkflowByName } from "#/cli/workflow/start";
-import { printWorkflowWaitResult } from "#/cli/workflow/wait-output";
+import { printWorkflowWaitResult, renderWorkflowWait } from "#/cli/workflow/wait-output";
 
 export const startCommand = defineAppCommand({
   name: "start",
@@ -38,16 +38,13 @@ export const startCommand = defineAppCommand({
       configPath: args.config,
       interval: parseDuration(args.interval),
     });
-    const jsonOutput = logger.jsonMode;
 
     logger.info(`Execution ID: ${executionId}`, { mode: "stream" });
 
     if (args.wait) {
-      const result = await wait({
-        showProgress: !jsonOutput,
-        timeout: parseDuration(args.timeout),
-        until: args.until,
-      });
+      const result = await renderWorkflowWait((onProgress) =>
+        wait({ timeout: parseDuration(args.timeout), until: args.until, onProgress }),
+      );
       await printWorkflowWaitResult(deps, result, {
         executionId,
         workspaceId: args["workspace-id"],

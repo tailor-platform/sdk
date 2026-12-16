@@ -4,6 +4,7 @@ import { readStringEnv } from "#/cli/args/env-vars";
 import { isContentMapperEnabled } from "#/cli/config/content-mapper-config";
 import { idpConfigList } from "#/cli/config/idp-config";
 import { errorToJson, type ErrorEnvelope } from "#/cli/errors/error-json";
+import { reportWarning } from "#/cli/errors/warnings";
 import { logger } from "#/cli/ui/logger";
 import ml from "#/utils/multiline";
 import type { LoadedWorkspaceConfig, ResolvedEnvAppConfig } from "#/cli/config/config-loader";
@@ -548,7 +549,7 @@ export type GenerateUserTypesResult =
     }
   | {
       written: false;
-      /** Generating or writing the definitions failed; the failure is also logged */
+      /** Generating or writing the definitions failed */
       reason: "failed";
       /** The failure, as `--json` prints an error */
       error: ErrorEnvelope["error"];
@@ -559,7 +560,7 @@ export type GenerateUserTypesResult =
  * Writes nothing when `tsconfig.json` enables the content mapper for this config
  * (unless `TAILOR_DTS_PATH` is set), since TypeScript then reads the definitions
  * from the config itself; it only warns when an old file remains.
- * A failure is logged and returned rather than thrown.
+ * A failure is returned rather than thrown.
  * @param options - Generation options
  * @returns Whether the definitions were written
  */
@@ -626,9 +627,13 @@ async function writeUserTypes(
     if (!readStringEnv("TAILOR_DTS_PATH") && isContentMapperEnabled(configPath)) {
       const existing = resolveTypeDefinitionPath(configPath);
       if (!fs.existsSync(existing)) return { written: false, reason: "contentMapper" };
-      logger.warn(
-        `${path.relative(process.cwd(), existing)} is no longer updated because tsconfig.json enables the content mapper; delete it, since it keeps names you removed from the config, and enable the content mapper in every tsconfig project that reads it`,
-      );
+      reportWarning({
+        type: "typeDefinitionsStale",
+        message: `${path.relative(process.cwd(), existing)} is no longer updated because tsconfig.json enables the content mapper.`,
+        suggestion:
+          "Delete it, since it keeps names you removed from the config, and enable the content mapper in every tsconfig project that reads it.",
+        context: { configPath, path: existing },
+      });
       return { written: false, reason: "contentMapper", stalePath: existing };
     }
     const { extracted, env, content: typeDefContent } = build();
@@ -675,15 +680,8 @@ async function writeUserTypes(
     // Write to file
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     fs.writeFileSync(outputPath, typeDefContent);
-    const relativePath = path.relative(process.cwd(), outputPath);
-    logger.newline();
-    logger.success(`Generated type definitions: ${relativePath}`, {
-      mode: "plain",
-    });
     return { written: true, path: outputPath };
   } catch (error) {
-    logger.error("Error generating types");
-    logger.error(String(error));
     // Don't throw - this should not block apply/generate
     return {
       written: false,

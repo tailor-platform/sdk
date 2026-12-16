@@ -1,5 +1,6 @@
+import { errorToJson } from "#/cli/errors/error-json";
 import { toError } from "#/cli/errors/errors";
-import { logger } from "#/cli/ui/logger";
+import { reportWarning } from "#/cli/errors/warnings";
 import { clearMigrationCleanupRecord } from "./migration";
 import {
   awaitAllSettledOrThrow,
@@ -184,9 +185,15 @@ export async function clearCleanupRecord(
   try {
     await clearMigrationCleanupRecord(client, workspaceId, namespaceName);
   } catch (error) {
-    logger.warn(
-      `The tables of namespace '${namespaceName}' that were pending deletion have been deleted, but the record of the pending deletion could not be removed: ${toError(error).message}`,
-    );
-    logger.log("A later deploy removes it.");
+    reportWarning({
+      type: "migrationRecordNotRemoved",
+      message: `The tables of namespace '${namespaceName}' that were pending deletion have been deleted, but the record of the pending deletion could not be removed: ${toError(error).message}`,
+      suggestion: "A later deploy removes it.",
+      context: {
+        namespace: namespaceName,
+        record: "pendingDeletion",
+        error: errorToJson(error).error,
+      },
+    });
   }
 }

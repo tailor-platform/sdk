@@ -20,6 +20,7 @@ import {
   type IdPPermissionPolicySchema as ProtoIdPPermissionPolicySchema,
 } from "@tailor-platform/tailor-proto/idp_resource_pb";
 import { CLIError, internalError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import {
   fetchAllTolerant,
   getOrNull,
@@ -449,24 +450,34 @@ async function planServices(
     });
     const emailConfig = idp.emailConfig;
     if (!idp.permission) {
-      logger.warn(`IdP service "${namespaceName}" has no permission configured.`);
+      reportWarning({
+        type: "idpPermissionMissing",
+        message: `IdP service "${namespaceName}" has no permission configured.`,
+        context: { namespace: namespaceName },
+      });
     }
     const omittedPermitLocations = findOmittedPermitRules(idp.permission);
     if (omittedPermitLocations.length > 0) {
-      logger.warn(
-        `IdP service "${namespaceName}" has permission rule(s) ${omittedPermitLocations.join(", ")} in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.`,
-      );
+      reportWarning({
+        type: "idpPermitOmitted",
+        message: `IdP service "${namespaceName}" has permission rule(s) ${omittedPermitLocations.join(", ")} in object form without an explicit "permit"; they default to "deny". Set permit: true (allow) or permit: false (deny) to silence this warning.`,
+        context: { namespace: namespaceName, rules: omittedPermitLocations },
+      });
     }
     const loggedInOnlyLocations = findLoggedInOnlyPermitRules(idp.permission);
     if (loggedInOnlyLocations.length > 0) {
-      logger.warn(
-        `IdP service "${namespaceName}" permits every authenticated user in permission rule(s) ${loggedInOnlyLocations.join(", ")} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
-      );
+      reportWarning({
+        type: "idpPermitsAnyLoggedInUser",
+        message: `IdP service "${namespaceName}" permits every authenticated user in permission rule(s) ${loggedInOnlyLocations.join(", ")} (their only condition is on "_loggedIn"). Any signed-in user can then run these operations against any IdP user, for example reading and changing login information (such as email addresses) or sending password reset emails to anyone. Restrict these rules to an administrator role unless every user who can sign in is trusted.`,
+        context: { namespace: namespaceName, rules: loggedInOnlyLocations },
+      });
     }
     if (hasImplicitAllEmailDomains(userAuthPolicy)) {
-      logger.warn(
-        `IdP service "${namespaceName}" leaves userAuthPolicy.allowedEmailDomains empty, which the platform rejects when deploy creates or updates the IdP. Set allowedEmailDomains: ["${ALL_EMAIL_DOMAINS}"] to allow every email domain, or list the domains you accept.`,
-      );
+      reportWarning({
+        type: "idpAllowedEmailDomainsEmpty",
+        message: `IdP service "${namespaceName}" leaves userAuthPolicy.allowedEmailDomains empty, which the platform rejects when deploy creates or updates the IdP. Set allowedEmailDomains: ["${ALL_EMAIL_DOMAINS}"] to allow every email domain, or list the domains you accept.`,
+        context: { namespace: namespaceName },
+      });
     }
     const parsedPermission = parseIdPPermission(idp.permission);
     const protoPermission = parsedPermission ? protoIdPPermission(parsedPermission) : undefined;
@@ -588,9 +599,11 @@ async function planClients(
         const request = { workspaceId, namespaceName, name };
         if (isDeletableName(name)) return { name, request };
         if (deleted) return { name, request, vaultOnly: true };
-        logger.warn(
-          `IdP client "${name}" in "${namespaceName}" will not be deleted, because the platform cannot delete a client with this name. The client and its secret vault stay in the workspace. Both are deleted when that IdP is removed.`,
-        );
+        reportWarning({
+          type: "idpClientNotDeletable",
+          message: `IdP client "${name}" in "${namespaceName}" will not be deleted, because the platform cannot delete a client with this name. The client and its secret vault stay in the workspace. Both are deleted when that IdP is removed.`,
+          context: { namespace: namespaceName, client: name },
+        });
         return undefined;
       },
     });

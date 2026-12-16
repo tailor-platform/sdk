@@ -11,7 +11,7 @@ import {
 } from "@connectrpc/connect";
 import { OperatorService } from "@tailor-platform/tailor-proto/service_pb";
 import { aroundEach, describe, test, expect, vi } from "vitest";
-import { reportCrash } from "#/cli/crashreport/index";
+import { reportHandledCrash } from "#/cli/crashreport/index";
 import { errorToJson } from "#/cli/errors/error-json";
 import { CLIError } from "#/cli/errors/errors";
 import { listSourceFiles } from "#/cli/test-helpers/source-files";
@@ -54,7 +54,7 @@ vi.mock("@connectrpc/connect-node", () => ({
 }));
 
 vi.mock("#/cli/crashreport/index", () => ({
-  reportCrash: vi.fn(),
+  reportHandledCrash: vi.fn(),
 }));
 
 describe("client environment configuration", () => {
@@ -788,7 +788,7 @@ describe("requests through the operator client", () => {
         }),
       ).rejects.toMatchObject({ code: Code.AlreadyExists });
       expect(server).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(reportCrash)).toHaveBeenCalledTimes(reports);
+      expect(vi.mocked(reportHandledCrash)).toHaveBeenCalledTimes(reports);
     },
   );
 });
@@ -1045,7 +1045,7 @@ describe("retryInterceptor", () => {
   // it flaky under load; runAllTimersAsync below drives the awaited setTimeout.
   aroundEach(async (runTest) => {
     vi.useFakeTimers();
-    vi.mocked(reportCrash).mockClear();
+    vi.mocked(reportHandledCrash).mockClear();
     await runTest();
     vi.useRealTimers();
   });
@@ -1055,16 +1055,19 @@ describe("retryInterceptor", () => {
    * interceptor can read `method.name`/`method.output`/`method.idempotency`.
    * @param method - OperatorService method descriptor to bind the request to
    * @param contextValues - Per-call context values the request carries
+   * @param signal - The request's signal
    * @returns A minimal unary request usable by the interceptor under test
    */
   function makeUnaryReq(
     method: (typeof OperatorService.method)[keyof typeof OperatorService.method],
     contextValues: ContextValues = createContextValues(),
+    signal: AbortSignal = new AbortController().signal,
   ) {
     return {
       stream: false,
       service: OperatorService,
       method,
+      signal,
       header: new Headers(),
       message: {},
       contextValues,
@@ -1109,6 +1112,34 @@ describe("retryInterceptor", () => {
     expect(res).toBe(okResponse);
     expect(next).toHaveBeenCalledTimes(2);
   });
+
+  test.each([
+    { when: "during the backoff", abortsInRequest: false },
+    { when: "while the failing attempt runs", abortsInRequest: true },
+  ])(
+    "stops retrying when the request's signal aborts $when, rejecting with its reason",
+    async ({ abortsInRequest }) => {
+      const controller = new AbortController();
+      const next = vi.fn(async () => {
+        if (abortsInRequest) controller.abort("stopped");
+        throw new ConnectError("unavailable", Code.Unavailable);
+      });
+      let outcome: unknown = "pending";
+      void retryInterceptor()(next)(
+        makeUnaryReq(OperatorService.method.getWorkspace, undefined, controller.signal),
+      ).then(
+        () => (outcome = "resolved"),
+        (error: unknown) => (outcome = error),
+      );
+
+      await vi.advanceTimersByTimeAsync(100);
+      controller.abort("stopped");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(outcome).toBe("stopped");
+      expect(next).toHaveBeenCalledOnce();
+    },
+  );
 
   test("retries Unavailable for no-side-effect methods then succeeds", async () => {
     const next = vi
@@ -1409,7 +1440,7 @@ describe("retryInterceptor", () => {
       settle(retryInterceptor()(next)(makeUnaryReq(OperatorService.method.createTailorDBType))),
     ).rejects.toThrow("duplicated key not allowed");
     expect(next).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
   });
 
   test("does not treat AlreadyExists as success for non-Create methods", async () => {
@@ -1448,7 +1479,7 @@ describe("retryInterceptor", () => {
     );
 
     await expect(settle(plannedRetry(next)(req))).rejects.toThrow("secret already exists");
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(1);
   });
 
@@ -1466,7 +1497,7 @@ describe("retryInterceptor", () => {
       await expect(
         settle(plannedRetry(next)(makeUnaryReq(OperatorService.method.createTailorDBType))),
       ).rejects.toThrow("duplicated key not allowed");
-      expect(vi.mocked(reportCrash)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(reportHandledCrash)).toHaveBeenCalledTimes(1);
       expect(next).toHaveBeenCalledTimes(2);
     },
   );
@@ -1483,7 +1514,7 @@ describe("retryInterceptor", () => {
     );
 
     expect(res.stream).toBe(false);
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(3);
   });
 
@@ -1498,7 +1529,7 @@ describe("retryInterceptor", () => {
     );
 
     expect(res.stream).toBe(false);
-    expect(vi.mocked(reportCrash)).not.toHaveBeenCalled();
+    expect(vi.mocked(reportHandledCrash)).not.toHaveBeenCalled();
   });
 
   test("does not retry streaming requests", async () => {
@@ -2018,6 +2049,36 @@ describe("fetchMachineUserToken", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     await expect(result).resolves.toEqual({ ok: false, error: errors[2] });
     expect(randomSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    { when: "while the request runs", timesOut: false },
+    { when: "during the connection timeout backoff", timesOut: true },
+  ])("rejects with the reason of a signal that aborts $when", async ({ timesOut }) => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      if (timesOut) throw connectTimeoutError();
+      await new Promise((resolve) => init.signal?.addEventListener("abort", resolve));
+      init.signal?.throwIfAborted();
+    });
+    const controller = new AbortController();
+    let outcome: unknown = "pending";
+    void fetchMachineUserToken(
+      "https://example.com",
+      "client-id",
+      "client-secret",
+      controller.signal,
+    ).then(
+      () => (outcome = "resolved"),
+      (error: unknown) => (outcome = error),
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort("stopped");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(outcome).toBe("stopped");
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   test("does not retry other fetch failures", async () => {

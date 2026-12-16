@@ -3,8 +3,7 @@ import * as path from "pathe";
 import { isCI } from "std-env";
 import { readBooleanEnv } from "#/cli/args/env-vars";
 import { CLIError } from "#/cli/errors/errors";
-import { logger } from "#/cli/ui/logger";
-import { canPrompt, prompt } from "#/cli/ui/prompt";
+import { reportWarning } from "#/cli/errors/warnings";
 import { assertDefined } from "#/utils/assert";
 import { removeConfigId, uuidRegex } from "./config-id-injector";
 
@@ -316,12 +315,36 @@ export type AppIdPlan = {
   changed: boolean;
   /** One entry per input, in input order. */
   entries: AppIdEntry[];
+  /**
+   * The ids this plan generates or moves, in the order it decided them: a generated id, or, with
+   * `movedFrom`, the id recorded for the config at `movedFrom`, which no longer exists, now
+   * recorded for `key` because `confirmMove` confirmed the move or the config carries that id. A
+   * config's own id that no entry recorded is not listed. Empty outside `write` mode.
+   */
+  recorded: Array<{ key: string; id: string; movedFrom?: string | undefined }>;
 };
+
+/** A lock entry whose config no longer exists, and a config with no entry that may be it, moved. */
+export type AppIdMove = {
+  /** The key of the entry whose config no longer exists. */
+  from: string;
+  /** The key of the config that has no entry. */
+  to: string;
+};
+
+/** Decides whether a config is another one moved: true keeps the moved config's app id. */
+export type AppIdMoveConfirmation = (move: AppIdMove) => boolean | Promise<boolean>;
 
 export type PlanAppIdsParams = {
   lock: AppIdLock;
   entries: readonly AppIdEntryInput[];
   mode: AppIdPlanMode;
+  /**
+   * Asks whether the one config left without an id in `write` mode is the config of the lock's
+   * one entry whose file no longer exists. Without it, that case is an `APP_ID_NOT_RECORDED`
+   * error.
+   */
+  confirmMove?: AppIdMoveConfirmation | undefined;
 };
 
 /**
@@ -373,28 +396,38 @@ function configIdInvalid(configPath: string): CLIError {
   });
 }
 
-function warnConfigStillCarriesId(key: string): void {
-  logger.warn(
-    `${key} still carries an 'id' that is also recorded in ${TAILOR_LOCK_FILENAME}. ` +
+function warnConfigStillCarriesId(key: string, configPath: string): void {
+  reportWarning({
+    type: "configIdAlsoInLock",
+    message:
+      `${key} still carries an 'id' that is also recorded in ${TAILOR_LOCK_FILENAME}. ` +
       "Remove it from the config, or run 'tailor deploy' locally to move it; " +
       "the lock is where the id lives now.",
-  );
+    context: { lockKey: key, configPath },
+  });
 }
 
-function warnUnrecordedConfigId(key: string): void {
-  logger.warn(
-    `The app id of ${key} is read from the config and not yet recorded in ${TAILOR_LOCK_FILENAME}. ` +
+function warnUnrecordedConfigId(key: string, configPath: string): void {
+  reportWarning({
+    type: "configIdNotInLock",
+    message:
+      `The app id of ${key} is read from the config and not yet recorded in ${TAILOR_LOCK_FILENAME}. ` +
       `Run 'tailor deploy' locally and commit ${TAILOR_LOCK_FILENAME}.`,
-  );
+    context: { lockKey: key, configPath },
+  });
 }
 
-function warnMissingLockedAppId(key: string): void {
-  logger.warn(`No app id is recorded for ${key} in ${TAILOR_LOCK_FILENAME}.`);
-  logger.log(
-    "  Resources tagged with an id from an earlier deploy read as another application's:\n" +
-      "  deploy asks before taking them over, and remove leaves them in place. Only resources\n" +
-      "  carrying no id are matched by application name. 'tailor deploy' records an id for you.",
-  );
+function warnMissingLockedAppId(key: string, configPath: string): void {
+  reportWarning({
+    type: "appIdMissing",
+    message: `No app id is recorded for ${key} in ${TAILOR_LOCK_FILENAME}.`,
+    suggestion:
+      "Resources tagged with an id from an earlier deploy read as another " +
+      "application's: deploy asks before taking them over, and remove leaves them in " +
+      "place. Only resources carrying no id are matched by application name. 'tailor " +
+      "deploy' records an id for you.",
+    context: { lockKey: key, configPath },
+  });
 }
 
 function rekeyInstructions(orphans: readonly string[]): string {
@@ -417,22 +450,20 @@ function missingInCIError(keys: readonly string[], orphans: readonly string[]): 
   });
 }
 
-async function confirmMove(from: string, to: string): Promise<boolean> {
-  if (!canPrompt()) {
+async function confirmMove(
+  move: AppIdMove,
+  confirm: AppIdMoveConfirmation | undefined,
+): Promise<boolean> {
+  if (confirm === undefined) {
     throw CLIError({
       code: "APP_ID_NOT_RECORDED",
-      message: `No app id is recorded for ${to}.`,
-      suggestion: rekeyInstructions([from]),
+      message: `No app id is recorded for ${move.to}.`,
+      suggestion:
+        `${rekeyInstructions([move.from])} ` +
+        "A `deploy()` call can instead pass `confirmAppIdMove`, and a `planAppIds()` call `confirmMove`, to decide whether the app moved.",
     });
   }
-  logger.warn(
-    `${TAILOR_LOCK_FILENAME} records an app id for ${from}, which no longer exists, ` +
-      `and ${to} has none.`,
-  );
-  return prompt.confirm({
-    message: `Was ${from} moved to ${to}? Yes keeps its app id; no assigns a fresh one.`,
-    default: false,
-  });
+  return await confirm(move);
 }
 
 /**
@@ -443,13 +474,14 @@ async function confirmMove(from: string, to: string): Promise<boolean> {
  * error, since neither value can be chosen mechanically. Reads nothing but the
  * lock passed in and the existence of the files its entries name; the caller
  * persists the returned `appIds`.
- * @param params - The lock, the configs to resolve, and the mode
- * @returns The resolved entries and the `appIds` section to persist
+ * @param params - The lock, the configs to resolve, the mode, and how to confirm a moved config
+ * @returns The resolved entries, the ids it recorded, and the `appIds` section to persist
  */
 export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
   const { lock, entries, mode } = params;
   const appIds: Record<string, string> = { ...lock.appIds };
   let changed = false;
+  const recordedIds: AppIdPlan["recorded"] = [];
   const planned: Array<AppIdEntry | undefined> = entries.map(() => undefined);
   const unresolved: Array<{ index: number; configPath: string; key: string }> = [];
   // Every id in play, recorded or provisional, so two configs can never leave
@@ -467,7 +499,7 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
         throw recordedIdConflict(key, recorded, configId);
       }
       const removeConfigId = configId !== undefined && mode === "write";
-      if (configId !== undefined && !removeConfigId) warnConfigStillCarriesId(key);
+      if (configId !== undefined && !removeConfigId) warnConfigStillCarriesId(key, configPath);
       planned[index] = { configPath, key, id: recorded, source: "lock", removeConfigId };
       return;
     }
@@ -485,12 +517,12 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
       if (removeConfigId) {
         if (movedFrom !== undefined) {
           delete appIds[movedFrom];
-          logger.info(`Keeping the app id of ${movedFrom} for ${key}: ${configId}`);
+          recordedIds.push({ key, id: configId, movedFrom });
         }
         appIds[key] = configId;
         changed = true;
       } else {
-        warnUnrecordedConfigId(key);
+        warnUnrecordedConfigId(key, configPath);
       }
       planned[index] = { configPath, key, id: configId, source: "config", removeConfigId };
       return;
@@ -502,11 +534,12 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
     appIds,
     changed,
     entries: planned.map((entry) => assertDefined(entry, "app id entry missing")),
+    recorded: recordedIds,
   });
   if (unresolved.length === 0) return finish();
   if (mode === "read") {
     for (const { index, configPath, key } of unresolved) {
-      warnMissingLockedAppId(key);
+      warnMissingLockedAppId(key, configPath);
       planned[index] = { configPath, key, id: undefined, source: "none", removeConfigId: false };
     }
     return finish();
@@ -520,7 +553,7 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
   if (orphans.length === 1 && keys.length === 1) {
     const from = assertDefined(orphans[0], "orphan missing");
     const key = assertDefined(keys[0], "key missing");
-    if (await confirmMove(from, key)) moved = { from, key };
+    if (await confirmMove({ from, to: key }, params.confirmMove)) moved = { from, key };
   } else if (orphans.length > 0) {
     throw CLIError({
       code: "APP_ID_NOT_RECORDED",
@@ -545,10 +578,10 @@ export async function planAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
     if (moved?.key === key) {
       id = assertDefined(appIds[moved.from], "orphaned app id missing");
       delete appIds[moved.from];
-      logger.info(`Keeping the app id of ${moved.from} for ${key}: ${id}`);
+      recordedIds.push({ key, id, movedFrom: moved.from });
     } else {
       id = crypto.randomUUID();
-      logger.info(`Generated app id for ${key}: ${id}`);
+      recordedIds.push({ key, id });
     }
     appIds[key] = id;
     changed = true;
@@ -604,6 +637,8 @@ export function writeAppIds(params: WriteAppIdsParams): void {
 export type RemoveAdoptedConfigIdsResult = {
   /** Whether at least one config file was edited. */
   configEdited: boolean;
+  /** The keys of the configs whose `id` was removed, in plan order. */
+  movedToLock: string[];
 };
 
 /**
@@ -611,43 +646,47 @@ export type RemoveAdoptedConfigIdsResult = {
  * Call it after the lock has been written, so the id is never held nowhere.
  * A config shape that cannot be edited is reported with a manual-edit hint.
  * @param plan - A plan produced in `write` mode
- * @returns Whether any config was edited
+ * @returns Whether any config was edited, and the keys of the edited configs
  */
 export async function removeAdoptedConfigIds(
   plan: AppIdPlan,
 ): Promise<RemoveAdoptedConfigIdsResult> {
-  let configEdited = false;
+  const movedToLock: string[] = [];
   const edited = new Set<string>();
   for (const entry of plan.entries) {
     if (!entry.removeConfigId || entry.id === undefined || edited.has(entry.configPath)) continue;
     edited.add(entry.configPath);
     if (await removeConfigId(entry.configPath, entry.id)) {
-      configEdited = true;
-      logger.info(`Moved the app id of ${entry.key} from the config into ${TAILOR_LOCK_FILENAME}.`);
+      movedToLock.push(entry.key);
     } else {
-      logger.warn(
-        `The app id of ${entry.key} is recorded in ${TAILOR_LOCK_FILENAME}. Remove the 'id' from ` +
+      reportWarning({
+        type: "configIdNotRemoved",
+        message:
+          `The app id of ${entry.key} is recorded in ${TAILOR_LOCK_FILENAME}. Remove the 'id' from ` +
           "the object passed to defineConfig() by hand; the SDK could not edit " +
           `${entry.configPath} to do it.`,
-      );
+        context: { lockKey: entry.key, configPath: entry.configPath },
+      });
     }
   }
-  return { configEdited };
+  return { configEdited: movedToLock.length > 0, movedToLock };
 }
 
 /**
  * Resolve the app ids of a batch of configs against their lock, and in `write`
  * mode persist the outcome: the lock first, then the config edits.
- * @param params - The lock, the configs to resolve, and the mode
- * @returns The plan, whose entries carry the id of every config in input order
+ * @param params - The lock, the configs to resolve, the mode, and how to confirm a moved config
+ * @returns The plan, whose entries carry the id of every config in input order, and the keys of
+ * the configs whose `id` was removed
  */
-export async function resolveLockedAppIds(params: PlanAppIdsParams): Promise<AppIdPlan> {
+export async function resolveLockedAppIds(
+  params: PlanAppIdsParams,
+): Promise<AppIdPlan & Pick<RemoveAdoptedConfigIdsResult, "movedToLock">> {
   const plan = await planAppIds(params);
-  if (params.mode === "write") {
-    if (plan.changed) writeAppIds({ lock: params.lock, appIds: plan.appIds });
-    await removeAdoptedConfigIds(plan);
-  }
-  return plan;
+  if (params.mode !== "write") return { ...plan, movedToLock: [] };
+  if (plan.changed) writeAppIds({ lock: params.lock, appIds: plan.appIds });
+  const { movedToLock } = await removeAdoptedConfigIds(plan);
+  return { ...plan, movedToLock };
 }
 
 /**

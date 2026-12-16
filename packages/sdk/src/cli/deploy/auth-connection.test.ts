@@ -1,11 +1,14 @@
 import { AuthConnection_Status } from "@tailor-platform/tailor-proto/auth_resource_pb";
 import { aroundEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
 import { applyAuthConnections, planAuthConnections } from "./auth-connection";
+import { withDeployProgress } from "./progress";
 import type { AuthService } from "#/cli/services/auth/service";
 import type * as LoggerModule from "#/cli/ui/logger";
 import type { AuthConnectionConfig } from "#/types/auth-connection.generated";
 import type { DeployOwner } from "./label";
+import type { DeployProgressEvent } from "./progress-events";
 import type { SecretsStateScope } from "./secrets-state";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AuthConnectionSchema } from "@tailor-platform/tailor-proto/auth_resource_pb";
@@ -365,7 +368,7 @@ describe("applyAuthConnections", () => {
     await runTest();
   });
 
-  test("notifies user to authorize a newly created connection", async () => {
+  test("reports a newly created connection, which the user authorizes", async () => {
     const client = createMockClient({ connections: [] });
     const result = await planAuthConnections(
       client,
@@ -375,11 +378,14 @@ describe("applyAuthConnections", () => {
     );
     expect(result.changeSet.creates.map((c) => c.name)).toEqual(["new-conn"]);
 
-    await applyAuthConnections(client, result, "create-update");
-
-    expect(logger.info).toHaveBeenCalledWith(
-      expect.stringContaining("tailor authconnection authorize --name new-conn"),
+    const events: DeployProgressEvent[] = [];
+    await withDeployProgress(
+      (event) => events.push(event),
+      () => applyAuthConnections(client, result, "create-update"),
     );
+
+    expect(events).toEqual([{ type: "authConnectionCreated", name: "new-conn" }]);
+    expect(logger.info).not.toHaveBeenCalled();
   });
 
   test("delete phase removes connections via deleteAuthConnection", async () => {
@@ -414,7 +420,9 @@ describe("applyAuthConnections", () => {
     );
     expect(result.changeSet.updates.map((u) => u.name)).toEqual(["conn"]);
 
-    await applyAuthConnections(client, result, "create-update");
+    const { warnings } = await collectWarnings(() =>
+      applyAuthConnections(client, result, "create-update"),
+    );
 
     expect(client.updateAuthConnection).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -424,6 +432,7 @@ describe("applyAuthConnections", () => {
     expect(client.setMetadata).toHaveBeenCalledTimes(1);
     expect(client.deleteAuthConnection).not.toHaveBeenCalled();
     expect(client.createAuthConnection).not.toHaveBeenCalled();
+    expect(warnings).toEqual([]);
   });
 
   test("does not save state when clientSecret is absent from update mask (CI scenario)", async () => {
@@ -469,10 +478,22 @@ describe("applyAuthConnections", () => {
       ownerOfScope(connectionStateScope()),
       authsWith(["conn"]),
     );
-    await applyAuthConnections(client, result, "create-update");
+    const { warnings } = await collectWarnings(() =>
+      applyAuthConnections(client, result, "create-update"),
+    );
 
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining("tailor authconnection authorize --name conn"),
     );
+    expect(warnings).toEqual([
+      {
+        type: "authConnectionUnauthorized",
+        message:
+          'Connection "conn" requires re-authorization. Authorize with:\n' +
+          "  tailor authconnection authorize --name conn\n" +
+          "Or via the Console: tailor authconnection open",
+        context: { name: "conn" },
+      },
+    ]);
   });
 });

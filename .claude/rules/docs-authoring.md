@@ -12,20 +12,21 @@ paths:
 
 ## Write for the user, not the implementer
 
-- Do **not** leak SDK/Platform internals: internal API / RPC / method / class names (e.g. `TestExecScript`), wire-format or transport terms the user never types (`proto` / `protobuf` / `gRPC` / `unary RPC`), internal module/layer structure (`parser` / `configure` / `types`), runtime-internal delegation, internal wrapping behavior, internal on-disk layout / ID-sanitization algorithms, and AST / code-injection internals.
+- Do **not** leak SDK/Platform internals: internal API / RPC / method / class names (e.g. `TestExecScript`), wire-format or transport terms the user never types (`proto` / `protobuf` / `gRPC` / `unary RPC` / `streaming method`), internal module/layer structure (`parser` / `configure` / `types`), runtime-internal delegation, internal wrapping behavior, internal on-disk layout / ID-sanitization algorithms (e.g. how `.tailor/<id>` names are derived), and AST / code-injection internals.
+- Do **not** address anyone but the SDK user (e.g. a "Note for Platform developers" block).
 - Describe behavior in terms of what the user does and observes, not the mechanism behind it.
 
 ## Keep "why" only when the user needs it
 
-A reference to internal mechanics is fine when the reader must understand it to use the API correctly (e.g. the workflow deterministic-execution requirement, or why `migrate.ts` sees a particular schema state). Drop explanations that exist purely for internal convenience or naming.
+A reference to internal mechanics is fine when the reader must understand it to use the API correctly (e.g. the workflow deterministic-execution requirement, or why `migrate.ts` sees a particular schema state). Drop explanations that exist purely for internal convenience or naming and that a user never acts on.
 
 ## JSDoc is the single source of truth
 
-Do not copy detailed API reference — full interface/type definitions or exhaustive field tables — into prose. Explain intent and let JSDoc / IDE autocompletion be the SSOT.
+Do not copy detailed API reference — full interface/type definitions or exhaustive field tables — into prose. Explain intent, link out instead of mirroring every field, and let JSDoc / IDE autocompletion be the SSOT.
 
 ## No private references
 
-Never link to or mention private/internal repositories or internal issue trackers (e.g. a `<org>/<private-repo>` link or an `<org>/<tracker>#NNN` reference) from published docs.
+Never link to or mention private/internal repositories or internal issue trackers (e.g. a `<org>/<private-repo>` link or an `<org>/<tracker>#NNN` reference).
 
 ## Every page needs a `description`
 
@@ -44,10 +45,6 @@ A heading or list item in `packages/sdk/docs/**` dedicated to one beta API or be
 `packages/sdk/docs/cli-reference.md` and `packages/sdk/docs/cli/*.md` are generated: [politty](https://github.com/toiroakr/politty) renders `cli-reference.md` and each `cli/<name>.md` from command definitions and the `<name>.template.md` beside it, and `pnpm docs:update` in `packages/sdk` overwrites every output in full. Change them at their sources:
 
 - A command's section: its `description` / `notes`, or the template. `packages/sdk/src/cli/docs.test.ts` fails with the `templateFiles` entry or placeholder a new command needs.
-- `docs/cli/error-codes.md`: the error code registry, `packages/sdk/src/cli/errors/codes.ts`, where a `CLIError` code is added, described, or retired.
+- `docs/cli/error-codes.md`: the error code registry, `packages/sdk/src/cli/errors/codes.ts`, and the warning type registry, `packages/sdk/src/cli/errors/warning-types.ts`, where a `CLIError` code or a warning type is added, described, or retired.
 - The environment variable table of `cli-reference.template.md`: `packages/sdk/src/cli/args/env-vars.ts`. Register there every `TAILOR_*` variable the CLI reads, and read it through that file's accessors.
 - The `deploy --dry-run --json` and `deploy --json` examples of `cli/application.template.md`: what `tailor deploy --dry-run --json` and `tailor deploy --json --yes` print for the config, the plan, and the Platform responses that `packages/sdk/src/cli/docs.test.ts` gives them. Change those there to change what the examples show.
-
-## Keep this rule and the CI check in sync
-
-The same principles are enforced in CI by `.github/workflows/docs-consistency-check.yml` (the "Reader-Perspective Review", "Beta Marks", and "create-sdk READMEs" sections of its prompt). When you change the guidance here, update that workflow to match — and vice versa — so the rule humans read and the check CI runs do not drift apart.

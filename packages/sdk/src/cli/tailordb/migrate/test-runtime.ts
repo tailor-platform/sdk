@@ -7,7 +7,7 @@ import * as path from "pathe";
 import { type RecoveryContext } from "#/cli/args/args";
 import { buildOptionsOf } from "#/cli/bundler/build-options";
 import { configOf } from "#/cli/config/config-file";
-import { deployMigrationTestBaseline, deployMigrationTestTarget } from "#/cli/deploy/deploy";
+import { deployMigrationTestBaseline, deployMigrationTestTarget } from "#/cli/deploy/cli-deploy";
 import { resourceTrn } from "#/cli/deploy/label";
 import {
   pendingMigrationsAfter,
@@ -20,6 +20,7 @@ import { checkpointRepairInProgressConflict } from "#/cli/deploy/tailordb/migrat
 import { CLIError, internalError, locatedCLIError } from "#/cli/errors/errors";
 import { executeScript } from "#/cli/function/script-executor";
 import { bundleSeedScript } from "#/cli/generate/seed/bundler";
+import { printTypeDefinitions } from "#/cli/generate/type-definitions-output";
 import { getOrNull, type OperatorClient } from "#/cli/platform/client";
 import { loadAccessToken, loadPlatformClientConfig, loadWorkspaceId } from "#/cli/platform/context";
 import { type CliDeps } from "#/cli/platform/deps";
@@ -843,6 +844,7 @@ async function prepareMigrationTest(
   prepared: PreparedMigrationTest;
 }> {
   const fileNamespaces = await loadConfigFileNamespaces({ configPath: options.configPath });
+  printTypeDefinitions(fileNamespaces.typeDefinitions);
   const loaded: MigrationTestLoaded = {
     file: fileNamespaces.loaded,
     config: configOf(fileNamespaces.loaded),
@@ -865,6 +867,7 @@ async function prepareMigrationTest(
       configPath: loaded.config.path,
       allowSharedTableNames: true,
     });
+    printTypeDefinitions(seedContext.typeDefinitions);
     assertSeedDataDirectory(path.join(seedContext.distPath, "data"));
   }
   if (options.assertionPath) {

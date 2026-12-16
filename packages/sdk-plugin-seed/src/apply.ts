@@ -16,6 +16,8 @@ import {
   styles,
   arg,
   withSourceLocation,
+  printTypeDefinitions,
+  printTruncateProgress,
 } from "@tailor-platform/sdk/cli";
 import { sortBySelfReference } from "@tailor-platform/shared/seed-order";
 import * as path from "pathe";
@@ -754,6 +756,7 @@ export const seedApplyCommand = defineAppCommand({
       configPath: args.config,
       allowSharedTableNames: true,
     });
+    printTypeDefinitions(context.typeDefinitions);
     const datasets = selectDatasets(context, args.dataset, args["all-datasets"]);
     const noBase = resolveNoBase(args["no-base"], context.defaults, datasets, "apply");
     const { skipIdp: configuredSkipIdp, shouldTruncate } = resolveRunFlags(args, context.defaults);
@@ -883,6 +886,7 @@ export const seedApplyCommand = defineAppCommand({
           profile: args.profile,
           workspaceId: args["workspace-id"],
           namespace: args.namespace,
+          onProgress: printTruncateProgress,
         });
       } else if (args.entities.length > 0) {
         const tablesToTruncate = context.namespaces
@@ -895,6 +899,7 @@ export const seedApplyCommand = defineAppCommand({
           configPath: args.config,
           profile: args.profile,
           workspaceId: args["workspace-id"],
+          onProgress: printTruncateProgress,
         };
         const sharesTableName = context.namespaces.some((ns) =>
           selectedTables(ns, selection.entitiesToProcess).some(
@@ -920,6 +925,7 @@ export const seedApplyCommand = defineAppCommand({
           profile: args.profile,
           workspaceId: args["workspace-id"],
           all: true,
+          onProgress: printTruncateProgress,
         });
       }
 

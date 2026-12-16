@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { makeTempDir, tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { expectRemovalInFutureMajor } from "#/cli/test-helpers/removal-version";
 import { logger } from "#/cli/ui/logger";
 import { resolveTSConfigWithFallback } from "./resolve-tsconfig";
@@ -40,7 +41,7 @@ describe("resolveTSConfigWithFallback", () => {
     }
   });
 
-  test("warns when falling back to process.cwd(), naming a future removal major", async () => {
+  test("warns once when falling back to process.cwd(), naming a future removal major, and returns the warning once to each call that collects warnings", async () => {
     using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const baseDir = makeIsolatedBaseDir("resolve-tsconfig-warn");
 
@@ -48,43 +49,42 @@ describe("resolveTSConfigWithFallback", () => {
     const originalCwd = process.cwd();
     process.chdir(cwdDir);
     try {
-      await resolveTSConfigWithFallback(baseDir);
+      const first = await collectWarnings(async () => {
+        await resolveTSConfigWithFallback(baseDir);
+        await resolveTSConfigWithFallback(baseDir);
+      });
+      const second = await collectWarnings(() => resolveTSConfigWithFallback(baseDir));
       expect(warnSpy).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(baseDir));
-      await expectRemovalInFutureMajor(warnSpy.mock.calls[0]?.[0] ?? "");
+      const message = warnSpy.mock.calls[0]?.[0] ?? "";
+      await expectRemovalInFutureMajor(message);
+      expect(message).toBe(
+        `No tsconfig found from "${baseDir}"; falling back to the tsconfig resolved from ` +
+          `process.cwd(). Move (or extend) a tsconfig into this directory; this fallback ` +
+          `will be removed in v3.`,
+      );
+      const warning = { type: "tsconfigCwdFallback", message, context: { baseDir } };
+      expect(first.warnings).toEqual([warning]);
+      expect(second.warnings).toEqual([warning]);
     } finally {
       process.chdir(originalCwd);
     }
   });
 
-  test("warns only once when called repeatedly for the same baseDir", async () => {
-    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const baseDir = makeIsolatedBaseDir("resolve-tsconfig-dedupe");
+  test.each(["baseDir", "another directory"])(
+    "returns undefined without warning when no tsconfig exists anywhere, run from %s",
+    async (cwd) => {
+      using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const baseDir = makeIsolatedBaseDir("resolve-tsconfig-none");
 
-    const cwdDir = makeDirWithTsconfig("resolve-tsconfig-dedupe-cwd-");
-    const originalCwd = process.cwd();
-    process.chdir(cwdDir);
-    try {
-      await resolveTSConfigWithFallback(baseDir);
-      await resolveTSConfigWithFallback(baseDir);
-      await resolveTSConfigWithFallback(baseDir);
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      process.chdir(originalCwd);
-    }
-  });
-
-  test("returns undefined without warning when no tsconfig exists anywhere", async () => {
-    using warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const baseDir = makeIsolatedBaseDir("resolve-tsconfig-none");
-
-    const originalCwd = process.cwd();
-    process.chdir(baseDir);
-    try {
-      const tsconfig = await resolveTSConfigWithFallback(baseDir);
-      expect(tsconfig).toBeUndefined();
-      expect(warnSpy).not.toHaveBeenCalled();
-    } finally {
-      process.chdir(originalCwd);
-    }
-  });
+      const originalCwd = process.cwd();
+      process.chdir(cwd === "baseDir" ? baseDir : makeIsolatedBaseDir("resolve-tsconfig-none-cwd"));
+      try {
+        const tsconfig = await resolveTSConfigWithFallback(baseDir);
+        expect(tsconfig).toBeUndefined();
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        process.chdir(originalCwd);
+      }
+    },
+  );
 });
