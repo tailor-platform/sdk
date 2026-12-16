@@ -8,9 +8,9 @@ import { silenceLogger } from "#/cli/test-helpers/silence-logger";
 import { logger, plainRedacted, symbols } from "#/cli/ui/logger";
 import { prompt } from "#/cli/ui/prompt";
 import { collectHttpAdapterScripts, mergeBundledScripts } from "./bundled-scripts";
+import { askConfirmations } from "./cli-deploy";
 import {
   adjustApplicationForMigrationTest,
-  askConfirmations,
   assertEnvResolvedAfterRebuild,
   assertUniqueTargetTailorDBTypeNames,
   collectExpectedLocalStaticWebsiteNamesFromConfigs,
@@ -32,7 +32,12 @@ import {
   collectPendingConfirmations,
   type CollectPendingConfirmationsParams,
 } from "./pending-confirmations";
-import { printDeploymentPlans, summarizePlanResults } from "./plan-report";
+import {
+  buildDeploymentPlans,
+  type DeploymentPlanOptions,
+  printDeploymentPlanTexts,
+  summarizePlanResults,
+} from "./plan-report";
 import {
   emptyPlanResults,
   plannedChangeSets,
@@ -434,6 +439,12 @@ describe("parseDeployConfigPaths", () => {
       configPath: "given/tailor.config.ts",
       expected: ["given/tailor.config.ts"],
     },
+    {
+      name: "takes several config paths as an array, without splitting them",
+      env: { TAILOR_CONFIG_PATH: "env/tailor.config.ts" },
+      configPath: ["buyer/tailor.config.ts", "a,b/tailor.config.ts"],
+      expected: ["buyer/tailor.config.ts", "a,b/tailor.config.ts"],
+    },
   ])("$name", ({ env, configPath, expected }) => {
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     try {
@@ -450,9 +461,16 @@ describe("parseDeployConfigPaths", () => {
     ]);
   });
 
-  test("rejects empty comma-separated entries", () => {
-    expect(() => parseDeployConfigPaths("buyer/tailor.config.ts,")).toThrow(
-      "--config must contain one or more non-empty config paths.",
+  test.each([
+    { configPath: "buyer/tailor.config.ts," },
+    { configPath: [] },
+    { configPath: ["buyer/tailor.config.ts", " "] },
+  ])("rejects $configPath for lacking a config path", ({ configPath }) => {
+    expect(() => parseDeployConfigPaths(configPath)).toThrow(
+      expect.objectContaining({
+        code: "DEPLOY_CONFIG_REQUIRED",
+        message: "`configPath` / `--config` must contain one or more non-empty config paths.",
+      }),
     );
   });
 });
@@ -885,7 +903,16 @@ function pendingConfirmations(
   return collectPendingConfirmations({ deployments, missingDependentApps });
 }
 
-function printPlan(results: PlanResults, opts: Parameters<typeof printDeploymentPlans>[1]) {
+function printDeploymentPlans(
+  confirmations: ReturnType<typeof collectPendingConfirmations>,
+  opts?: DeploymentPlanOptions,
+) {
+  const texts = buildDeploymentPlans(confirmations, opts);
+  printDeploymentPlanTexts(texts);
+  return texts.plan;
+}
+
+function printPlan(results: PlanResults, opts: DeploymentPlanOptions | undefined) {
   return printDeploymentPlans(pendingConfirmations([plannedDeployment("app", results)]), opts);
 }
 
@@ -941,8 +968,7 @@ describe("confirmDeploymentPlans", () => {
     },
   );
 
-  const DEFAULT_CANCEL_SUGGESTION =
-    "Run again and confirm, or skip the confirmation with --yes (CLI) or { yes: true } (deploy()).";
+  const DEFAULT_CANCEL_SUGGESTION = "Run again and confirm, or skip the confirmation with --yes.";
   const ownerConflict = (currentOwner: string) => ({
     resourceType: "tailordb.service" as const,
     resourceLabel: "TailorDB namespace",

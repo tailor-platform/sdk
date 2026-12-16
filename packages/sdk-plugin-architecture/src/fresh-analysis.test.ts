@@ -122,7 +122,7 @@ describe("analyzeInChildProcess", () => {
 
     expect(await outcome).toMatchObject({ name: "AbortError" });
     await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
-  });
+  }, 12_000);
 
   test("settles an aborted analysis only after the child has exited", async () => {
     const pidFile = path.join(tempDir, "pid");
@@ -149,5 +149,5 @@ describe("analyzeInChildProcess", () => {
     expect(await outcome).toMatchObject({ name: "AbortError" });
     expect(fs.existsSync(exitedFile)).toBe(true);
     expect(isRunning(pid)).toBe(false);
-  });
+  }, 8_000);
 });

@@ -11,13 +11,14 @@ export type AutomationLevel = "Automatic" | "Partially automatic" | "Manual";
  *   `sourceTextLegacyPatterns`/`suspiciousPatterns`/
  *   `sourceStringSuspiciousPatterns`/`jsonStringSuspiciousPatterns`/`prompt`) to
  *   finish.
- * - `Manual`: no transform; the change is migrated by hand (optionally guided
- *   by a `prompt`). Whether a person or an LLM does it does not matter here.
+ * - `Manual`: no transform, or one that only reports (`reviewOnly`); the change
+ *   is migrated by hand (optionally guided by a `prompt`). Whether a person or
+ *   an LLM does it does not matter here.
  * @param codemod - The codemod registry entry
  * @returns The automation level
  */
 export function automationLevel(codemod: CodemodPackage): AutomationLevel {
-  if (!codemod.scriptPath) return "Manual";
+  if (!codemod.scriptPath || codemod.reviewOnly) return "Manual";
   const flagsResidual =
     (codemod.legacyPatterns?.length ?? 0) > 0 ||
     (codemod.sourceStringLegacyPatterns?.length ?? 0) > 0 ||

@@ -44,6 +44,9 @@ The configure module's import boundaries enforced by oxlint:
 2. **Cannot import from `parser/`** (except `parser/**/types.ts`, type-only) — prevents Zod from leaking into user bundles
 3. **Cannot import from `plugin/`** (except `plugin/types.ts`, type-only) — prevents plugin system code from bundling into user output
 4. **Can only import allowlisted `utils/` modules** — pure helpers such as `brand` and `plugin-validation-error` are explicitly allowed by oxlint; other utils helpers may have dependencies that would inflate user bundle sizes
+5. **Can import only types from `zod`** — a runtime `zod` import would bundle Zod into user output
+
+Parser, plugin, and `src/vitest/` modules cannot import `cli/` either, and `src/types/` imports none of `configure/`, `parser/`, `plugin/`, and `cli/`.
 
 ## Design Decisions
 
@@ -77,9 +80,9 @@ configure/auth/index.ts
 
 **Solution:** Three kinds of type homes, none of which can reach Zod:
 
-1. **Generated types** — Zod schemas live in `parser/**/schema.ts`; their types are generated into `src/types/*.generated.ts` by zinfer (`pnpm generate`). `src/types/` contains only these and `helpers.ts` (generic utilities).
-2. **Pure type modules** — hand-written shared types live next to the code that owns them, in files named `types.ts` (or `*.types.ts` under `configure/`): e.g. `parser/service/tailordb/types.ts` (parsed structures), `configure/services/auth/types.ts` (config input types), `plugin/types.ts` (plugin authoring types), `runtime/types.ts` (runtime principal types). oxlint enforces that these files contain type-only imports, keep their layer's import boundaries, and reference neither `cli`, `zod`, nor `**/schema` — even type-only, so the user's tsc never loads Zod's type machinery either.
-3. **Cross-layer access** — otherwise-closed boundaries (configure → parser, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only. Exceptions: built-in plugins (`plugin/builtin/**`) may import configure; `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, to build plugin-generated tables); and `cli/lib.ts` and `cli/workflow/start.ts` import types from the public entry `@tailor-platform/sdk`, so the `./cli` d.ts references them there instead of inlining them, and the generated `declare module "@tailor-platform/sdk"` narrows them.
+1. **Generated types** — Zod schemas live in `parser/**/schema.ts`, which exports schemas, never types; their types are generated into `src/types/*.generated.ts` by zinfer (`pnpm generate`). `src/types/` contains only these and `helpers.ts` (generic utilities).
+2. **Pure type modules** — hand-written shared types live next to the code that owns them, in `parser/**/types.ts`, `configure/**/types.ts`, `configure/**/*.types.ts`, `plugin/types.ts`, and `runtime/types.ts`: e.g. `parser/service/tailordb/types.ts` (parsed structures), `configure/services/auth/types.ts` (config input types), `plugin/types.ts` (plugin authoring types), `runtime/types.ts` (runtime principal types). oxlint enforces that these files contain type-only imports, keep their layer's import boundaries, and reference neither `cli`, `zod`, nor `**/schema` — even type-only, so the user's tsc never loads Zod's type machinery either.
+3. **Cross-layer access** — otherwise-closed boundaries (configure → parser and plugin, parser → configure, cli → configure, plugin → configure) are open _only_ for pure type modules, _only_ type-only. Exceptions: built-in plugins (`plugin/builtin/**`) may import configure; `plugin/manager.ts` may import `configure/services/tailordb/index` (`db`, to build plugin-generated tables); and `cli/lib.ts` and `cli/workflow/start.ts` import types from the public entry `@tailor-platform/sdk`, so the `./cli` d.ts references them there instead of inlining them, and the generated `declare module "@tailor-platform/sdk"` narrows them.
 
 Because a pure type module's import closure contains no runtime modules at all, even a bundler that resolves the full module graph finds nothing to include.
 
@@ -96,6 +99,8 @@ The CLI module cannot import from configure directly (except configure pure type
 1. Configure stays minimal (user-facing API only)
 2. Validation logic lives in one place (parser)
 3. CLI depends on validated/transformed types, not raw user input
+
+For TailorDB, `TailorDBService.loadTypes()` (`src/cli/services/tailordb/service.ts`) runs the parser's `parseTypes` (inflection, relationship building) on the tables it loads, and `processNamespacePlugins()` runs it again after namespace plugins add tables; read the parsed types from `types`.
 
 ### CLI Plugin Dispatch
 

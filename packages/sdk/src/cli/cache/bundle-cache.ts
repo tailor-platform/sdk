@@ -1,4 +1,5 @@
 import * as path from "pathe";
+import { captureWarnings, reportWarning, type ReportedWarning } from "#/cli/errors/warnings";
 import { logger, styles } from "#/cli/ui/logger";
 import { createDepCollectorPlugin } from "./dep-collector-plugin";
 import { hashContent, hashFile, hashFiles } from "./hasher";
@@ -35,6 +36,8 @@ type BundleCacheSaveParams = {
   dependencyPaths: string[];
   /** Optional hash of non-file context (e.g., env variables) to include in cache key computation. */
   contextHash?: string | undefined;
+  /** The warnings the build reported, reported again when the bundle is restored. */
+  warnings?: ReportedWarning[] | undefined;
 };
 
 /** A bundle's code and the forbidden globals its installed packages reference. */
@@ -43,13 +46,16 @@ type BuiltBundle = {
   packageRuntimeGlobals: PackageRuntimeGlobals;
 };
 
+/** A bundle restored from the cache, with the warnings its build reported. */
+type RestoredBundle = BuiltBundle & { warnings: ReportedWarning[] };
+
 /**
  * Cache strategy that determines whether a bundled output can be
  * restored from cache or needs rebuilding.
  */
 type BundleCache = {
   /** Attempt to restore a cached bundle. Returns it if the cache is valid, undefined otherwise. */
-  tryRestore(params: BundleCacheRestoreParams): BuiltBundle | undefined;
+  tryRestore(params: BundleCacheRestoreParams): RestoredBundle | undefined;
   /** Save bundle content and its metadata to the cache. */
   save(params: BundleCacheSaveParams): void;
 };
@@ -133,6 +139,10 @@ type WithCacheParams = {
   name: string;
   sourceFile: string;
   contextHash: string | undefined;
+  /**
+   * Builds the bundle. A warning it reports is reported again each time the bundle is restored, so
+   * report it with a `onceKey` that names the fact it is about.
+   */
   build: (plugins: Plugin[], trackDependency: (filePath: string) => void) => Promise<BuiltBundle>;
 };
 
@@ -153,14 +163,18 @@ async function withCache(params: WithCacheParams): Promise<BuiltBundle> {
   const restored = cache.tryRestore({ kind, namespace, name, contextHash });
   if (restored !== undefined) {
     logger.debug(`  ${styles.dim("cached")}: ${name}`);
-    return restored;
+    const { warnings, ...bundle } = restored;
+    for (const { warning, onceKey } of warnings) reportWarning(warning, { onceKey });
+    return bundle;
   }
 
   // Files a build reads without rolldown loading them as modules — tsconfigs
   // consulted for path aliases — still have to invalidate the entry.
   const extraDependencies = new Set<string>();
   const { plugin, getResult } = createDepCollectorPlugin();
-  const built = await build([plugin], (filePath) => extraDependencies.add(filePath));
+  const { value: built, reported } = await captureWarnings(() =>
+    build([plugin], (filePath) => extraDependencies.add(filePath)),
+  );
 
   cache.save({
     kind,
@@ -171,6 +185,7 @@ async function withCache(params: WithCacheParams): Promise<BuiltBundle> {
     packageRuntimeGlobals: built.packageRuntimeGlobals,
     dependencyPaths: [...getResult(), ...extraDependencies],
     contextHash,
+    warnings: reported,
   });
 
   return built;
@@ -182,7 +197,7 @@ async function withCache(params: WithCacheParams): Promise<BuiltBundle> {
  * @returns A BundleCache instance
  */
 function createBundleCache(store: CacheStore): BundleCache {
-  function tryRestore(params: BundleCacheRestoreParams): BuiltBundle | undefined {
+  function tryRestore(params: BundleCacheRestoreParams): RestoredBundle | undefined {
     const cacheKey = buildCacheKey(params.kind, params.name, params.namespace);
     const entry = store.getEntry(cacheKey);
 
@@ -209,7 +224,11 @@ function createBundleCache(store: CacheStore): BundleCache {
     if (content === undefined || !output || hashContent(content) !== output.contentHash) {
       return undefined;
     }
-    return { code: content, packageRuntimeGlobals: entry.packageRuntimeGlobals ?? {} };
+    return {
+      code: content,
+      packageRuntimeGlobals: entry.packageRuntimeGlobals ?? {},
+      warnings: entry.warnings ?? [],
+    };
   }
 
   function save(params: BundleCacheSaveParams): void {
@@ -222,6 +241,7 @@ function createBundleCache(store: CacheStore): BundleCache {
       packageRuntimeGlobals,
       dependencyPaths,
       contextHash,
+      warnings,
     } = params;
     const cacheKey = buildCacheKey(kind, name, namespace);
     // Always include sourceFile in dependency paths so that changes to the
@@ -252,6 +272,7 @@ function createBundleCache(store: CacheStore): BundleCache {
       ...(packageRuntimeGlobals && Object.keys(packageRuntimeGlobals).length > 0
         ? { packageRuntimeGlobals }
         : {}),
+      ...(warnings && warnings.length > 0 ? { warnings } : {}),
       createdAt: new Date().toISOString(),
     });
   }

@@ -47,10 +47,11 @@ the break.
 ## The codemod ships with the deprecation, not after it
 
 - Add the registry entry in the same change as the `@deprecated` tag. A migration that cannot be
-  automated still gets an entry: omit `scriptPath` and ship `suspiciousPatterns` + `prompt`. The
-  change also carries a changeset that releases `@tailor-platform/sdk-codemod`: `tailor upgrade` runs
-  the latest published one, so an entry it has not published is not offered (see
-  [docs/changeset.md](changeset.md#when-no-changeset-is-needed)).
+  automated still gets an entry: omit `scriptPath` and ship `suspiciousPatterns` + `prompt`, or,
+  when finding the cases takes parsing, ship a script whose `reviewFindings` reports them and set
+  `reviewOnly`. The change also carries a changeset that releases `@tailor-platform/sdk-codemod`:
+  `tailor upgrade` runs the latest published one, so an entry it has not published is not offered
+  (see [docs/changeset.md](changeset.md#when-no-changeset-is-needed)).
 - The entry's `since` / `until` are a version **range**, a different axis from the tag's `since`, which
   is one version. `tailor upgrade` offers a codemod when `since <= from < until <= to`: `since` bounds
   the caller's current version and `until` is the boundary they must cross to be offered the migration.

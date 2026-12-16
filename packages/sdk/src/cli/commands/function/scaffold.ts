@@ -23,6 +23,7 @@ import {
   isGeneratedScriptDbTypes,
   loadScriptSchemaSnapshot,
 } from "#/cli/function/script-scaffold";
+import { printTypeDefinitions } from "#/cli/generate/type-definitions-output";
 import { cliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { fetchRemoteSchemaSnapshot } from "#/cli/tailordb/migrate/schema-checks";
@@ -38,7 +39,7 @@ import { logger, styles } from "#/cli/ui/logger";
 import { KyselyGeneratorID, resolveKyselyColumnTypes } from "#/plugin/builtin/kysely-type/index";
 import { resolvePluginConfig } from "#/plugin/get-plugin-config";
 import { assertDefined } from "#/utils/assert";
-import type { Plugin } from "#/plugin/types";
+import type { Plugin, TailorDBNamespaceData } from "#/plugin/types";
 
 export const scaffoldCommand = defineAppCommand({
   name: "scaffold",
@@ -184,11 +185,19 @@ Pass \`--remote\` to generate the script-scoped files from the deployed schema i
         snapshot = await fetchRemoteSchemaSnapshot(client, workspaceId, namespace);
       } else {
         logger.info(`Loading local definitions of namespace ${styles.bold(namespace)}...`);
-        const namespaces =
-          loaded.kind === "workspace"
-            ? await loadWorkspaceNamespaces(loaded.workspace, plugins, { namespaces: [namespace] })
-            : (await loadTailorDBNamespaces({ configPath: args.config, namespaces: [namespace] }))
-                .namespaces;
+        let namespaces: TailorDBNamespaceData[];
+        if (loaded.kind === "workspace") {
+          namespaces = await loadWorkspaceNamespaces(loaded.workspace, plugins, {
+            namespaces: [namespace],
+          });
+        } else {
+          const local = await loadTailorDBNamespaces({
+            configPath: args.config,
+            namespaces: [namespace],
+          });
+          printTypeDefinitions(local.typeDefinitions);
+          namespaces = local.namespaces;
+        }
         const namespaceData = assertDefined(namespaces[0], `namespace ${namespace}`);
         snapshot = createSnapshotFromLocalTypes(namespaceData.tables, namespace);
       }

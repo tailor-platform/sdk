@@ -12,7 +12,7 @@
  * - validate: Validate migration files and detect schema drift without deploying
  */
 
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { type MigrationSubcommand } from "#/cli/tailordb/migrate/hints";
 import { generateCommand } from "./generate";
 import { rebaselineCommand } from "./rebaseline";
@@ -23,7 +23,7 @@ import { syncCommand } from "./sync";
 import { testCommand } from "./test";
 import { validateCommand } from "./validate";
 
-export const migrationCommand = defineCommand({
+export const migrationCommand = defineAppCommand({
   name: "migration",
   description: "Manage TailorDB schema migrations (beta).",
   subCommands: {

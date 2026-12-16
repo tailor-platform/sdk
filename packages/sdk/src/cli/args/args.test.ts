@@ -34,6 +34,7 @@ describe("loadEnvFiles", () => {
 
   aroundEach(async (runTest) => {
     process.env = { ...originalEnv };
+    using _argv = tailorArgv([]);
     using tmp = tempCwd("tailor-env-test-");
     tempDir = tmp.dir;
     await runTest();
@@ -260,24 +261,60 @@ describe("recoveryContextArgs", () => {
     expect(recoveryContextArgs({ profile: "-x" })).toEqual(["--profile=-x"]);
   });
 
-  test("keeps the env files the run was given, in the order they are loaded", () => {
-    using _argv = tailorArgv([
-      "-e",
-      "a.env",
-      "workflow",
-      "prune",
-      "--env-file-if-exists=-b.env",
-      "--env-file",
-      "c.env",
-    ]);
+  describe("env files", () => {
+    aroundEach(async (runTest) => {
+      using _argv = tailorArgv([]);
+      using tmp = tempCwd("tailor-recovery-env-");
+      for (const file of ["a.env", "b.env", "c.env"]) {
+        fs.writeFileSync(path.join(tmp.dir, file), "");
+      }
+      await runTest();
+    });
 
-    expect(recoveryContextArgs({ workspaceId: "ws-1", profile: "dev" })).toEqual([
-      `--env-file=${path.resolve("a.env")}`,
-      `--env-file=${path.resolve("c.env")}`,
-      `--env-file-if-exists=${path.resolve("-b.env")}`,
-      "--workspace-id=ws-1",
-      "--profile=dev",
-    ]);
+    test("keeps the env files the CLI loaded, in the order they are loaded", () => {
+      loadEnvFilesFromArgv([
+        "-e",
+        "a.env",
+        "workflow",
+        "prune",
+        "--env-file-if-exists=-b.env",
+        "--env-file",
+        "c.env",
+      ]);
+
+      expect(recoveryContextArgs({ workspaceId: "ws-1", profile: "dev" })).toEqual([
+        `--env-file=${path.resolve("a.env")}`,
+        `--env-file=${path.resolve("c.env")}`,
+        `--env-file-if-exists=${path.resolve("-b.env")}`,
+        "--workspace-id=ws-1",
+        "--profile=dev",
+      ]);
+    });
+
+    test("resolves the env files from the directory the CLI loaded them in", () => {
+      const loadedIn = process.cwd();
+      loadEnvFilesFromArgv(["-e", "a.env"]);
+      using _elsewhere = tempCwd("tailor-recovery-elsewhere-");
+
+      expect(recoveryContextArgs({})).toEqual([`--env-file=${path.join(loadedIn, "a.env")}`]);
+    });
+
+    test("keeps only the env files of the latest load", () => {
+      loadEnvFilesFromArgv(["-e", "a.env"]);
+      loadEnvFilesFromArgv(["-e", "b.env"]);
+
+      expect(recoveryContextArgs({})).toEqual([`--env-file=${path.resolve("b.env")}`]);
+    });
+
+    test("leaves out env files on the command line the CLI did not load", () => {
+      const originalArgv = process.argv;
+      process.argv = ["node", "script.js", "-e", "a.env"];
+      try {
+        expect(recoveryContextArgs({})).toEqual([]);
+      } finally {
+        process.argv = originalArgv;
+      }
+    });
   });
 });
 

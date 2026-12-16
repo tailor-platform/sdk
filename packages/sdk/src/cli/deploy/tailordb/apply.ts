@@ -1,6 +1,7 @@
 import * as path from "pathe";
 import { getErrorDiagnostics, withErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { resolveStaticWebsiteUrlsInEnv } from "#/cli/services/static-website-urls";
 import {
@@ -26,9 +27,9 @@ import {
   type TailorDBSnapshotType,
 } from "#/cli/tailordb/migrate/snapshot";
 import { handleOptionalToRequiredError } from "#/cli/tailordb/migrate/types";
-import { logger } from "#/cli/ui/logger";
 import { assertDefined } from "#/utils/assert";
 import { resourceTrn, writeLabelRefreshes, writeMetadataLabels } from "../label";
+import { reportDeployProgress } from "../progress";
 import {
   clearMigrationInProgress,
   removeRunResources,
@@ -141,10 +142,13 @@ async function reconcileMigrationLabels(
         reconstructSnapshotFromMigrations(migrationsDir, 0)?.rebaseline,
       ).kind === "outside"
     ) {
-      logger.warn(
-        `Migration checkpoint of namespace ${namespace} is ${describeMigrationCheckpoint(currentVersion)}, which is not in the local migration history, so it was left unchanged. ` +
+      reportWarning({
+        type: "migrationCheckpointOutsideHistory",
+        message:
+          `Migration checkpoint of namespace ${namespace} is ${describeMigrationCheckpoint(currentVersion)}, which is not in the local migration history, so it was left unchanged. ` +
           `Run ${formatNamespaceMigrationHint({ ...commandContext, subcommand: ["status"], namespace })} to compare.`,
-      );
+        context: { namespace, remoteCheckpoint: currentVersion },
+      });
       continue;
     }
     await updateMigrationLabel(
@@ -154,15 +158,12 @@ async function reconcileMigrationLabels(
       targetVersion,
       historyId ?? undefined,
     );
-    if (remoteState) {
-      logger.info(
-        `Migration label for namespace ${namespace} reconciled: ${describeMigrationCheckpoint(currentVersion)} → ${formatMigrationNumber(targetVersion)}.`,
-      );
-    } else {
-      logger.info(
-        `Migration label for namespace ${namespace} reconciled to ${formatMigrationNumber(targetVersion)}.`,
-      );
-    }
+    reportDeployProgress({
+      type: "migrationLabelReconciled",
+      namespace,
+      migrationNumber: targetVersion,
+      ...(remoteState ? { previousMigrationNumber: currentVersion } : {}),
+    });
   }
 }
 
@@ -462,9 +463,11 @@ async function applyCreateUpdate(
       repair.to,
       repair.toHistoryId,
     );
-    logger.info(
-      `Migration checkpoint for namespace ${repair.namespace} reset: ${formatMigrationNumber(repair.from)} → 0000.`,
-    );
+    reportDeployProgress({
+      type: "migrationCheckpointReset",
+      namespace: repair.namespace,
+      previousMigrationNumber: repair.from,
+    });
   }
 
   for (const stale of staleInProgress) {
@@ -571,8 +574,10 @@ async function applyWithMigrations(
   const deferredGqlPermissionKeys = await applyChangesBeforeMigrations(flow);
 
   if (flow.migrationsRequiringScripts.length > 0) {
-    logger.info(`Executing ${flow.migrationsRequiringScripts.length} data migration(s)...`);
-    logger.newline();
+    reportDeployProgress({
+      type: "dataMigrationsStarted",
+      count: flow.migrationsRequiringScripts.length,
+    });
   }
 
   const restoration: RestorationState = {
@@ -671,8 +676,10 @@ async function runPendingMigrations(
     }
 
     if (flow.migrationsRequiringScripts.length > 0) {
-      logger.newline();
-      logger.success(`All data migrations completed successfully.`);
+      reportDeployProgress({
+        type: "dataMigrationsCompleted",
+        count: flow.migrationsRequiringScripts.length,
+      });
     }
     return undefined;
   } catch (error) {

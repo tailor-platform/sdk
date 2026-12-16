@@ -28,6 +28,9 @@ import type {
   TableRemovedChange,
 } from "./diff-calculator";
 
+/** How a `migrateGenerate()` call and `tailor tailordb migration generate` take a rename. */
+export const RENAMES_OPTION = "`renames` / `--rename`";
+
 /**
  * A confirmed field rename to record in the migration diff.
  */
@@ -247,14 +250,14 @@ export function parseRenameOption(value: string): FieldRenameSpec {
   if (!tableName || !previousFieldName || !fieldName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid --rename value "${value}". Expected format: "Table.oldField:newField".`,
+      message: `Invalid \`renames\` / \`--rename\` value "${value}". Expected format: "Table.oldField:newField".`,
       command: "tailordb migration generate",
     });
   }
   if (previousFieldName === fieldName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid --rename value "${value}": old and new field names are identical.`,
+      message: `Invalid \`renames\` / \`--rename\` value "${value}": old and new field names are identical.`,
       command: "tailordb migration generate",
     });
   }
@@ -283,7 +286,7 @@ export function parseDropOption(value: string): FieldDropSpec {
   if (!tableName || !fieldName) {
     throw CLIError({
       code: "MIGRATION_DROP_FLAG_INVALID",
-      message: `Invalid --drop value "${value}". Expected format: "Table.field".`,
+      message: `Invalid \`drops\` / \`--drop\` value "${value}". Expected format: "Table.field".`,
       command: "tailordb migration generate",
     });
   }
@@ -325,7 +328,7 @@ export function parseExpandContractOption(value: string): FieldExpandContractSpe
   if (!tableName || !fieldName) {
     throw CLIError({
       code: "MIGRATION_EXPAND_CONTRACT_FLAG_INVALID",
-      message: `Invalid --expand-contract value "${value}". Expected format: "Table.field".`,
+      message: `Invalid \`expandContracts\` / \`--expand-contract\` value "${value}". Expected format: "Table.field".`,
       command: "tailordb migration generate",
     });
   }
@@ -597,7 +600,7 @@ export function parseNestedMemberRenameOption(value: string): NestedMemberRename
   if (!tableName || !fieldName || !memberPath || !newName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid --rename value "${value}". Expected format: "Table.field.member:newName".`,
+      message: `Invalid \`renames\` / \`--rename\` value "${value}". Expected format: "Table.field.member:newName".`,
       command: "tailordb migration generate",
     });
   }
@@ -605,7 +608,7 @@ export function parseNestedMemberRenameOption(value: string): NestedMemberRename
   if (previousPath[previousPath.length - 1] === newName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid --rename value "${value}": old and new member names are identical.`,
+      message: `Invalid \`renames\` / \`--rename\` value "${value}": old and new member names are identical.`,
       command: "tailordb migration generate",
     });
   }
@@ -635,7 +638,7 @@ export function parseNestedMemberDropOption(value: string): NestedMemberDropSpec
   if (!tableName || !fieldName || !memberPath) {
     throw CLIError({
       code: "MIGRATION_DROP_FLAG_INVALID",
-      message: `Invalid --drop value "${value}". Expected format: "Table.field.member".`,
+      message: `Invalid \`drops\` / \`--drop\` value "${value}". Expected format: "Table.field.member".`,
       command: "tailordb migration generate",
     });
   }
@@ -959,14 +962,14 @@ export function parseTypeRenameOption(value: string): TypeRenameSpec {
   if (!previousTableName || !tableName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid --rename value "${value}". Expected format: "Table.oldField:newField" or "OldTable:NewTable".`,
+      message: `Invalid \`renames\` / \`--rename\` value "${value}". Expected format: "Table.oldField:newField" or "OldTable:NewTable".`,
       command: "tailordb migration generate",
     });
   }
   if (previousTableName === tableName) {
     throw CLIError({
       code: "MIGRATION_RENAME_FLAG_INVALID",
-      message: `Invalid --rename value "${value}": old and new table names are identical.`,
+      message: `Invalid \`renames\` / \`--rename\` value "${value}": old and new table names are identical.`,
       command: "tailordb migration generate",
     });
   }
@@ -994,7 +997,7 @@ export function parseTypeDropOption(value: string): TypeDropSpec {
   if (!tableName) {
     throw CLIError({
       code: "MIGRATION_DROP_FLAG_INVALID",
-      message: `Invalid --drop value "${value}". Expected format: "Table.field" or "Table".`,
+      message: `Invalid \`drops\` / \`--drop\` value "${value}". Expected format: "Table.field" or "Table".`,
       command: "tailordb migration generate",
     });
   }

@@ -27,6 +27,7 @@ import { PluginManager } from "#/plugin/manager";
 import { assertDefined } from "#/utils/assert";
 import {
   type AppIdLock,
+  type AppIdMoveConfirmation,
   appIdPlanModeForDeploy,
   findAppIdLock,
   resolveLockedAppIds,
@@ -34,6 +35,7 @@ import {
 import { ensureConfigIdForDeploy, warnMissingAppId } from "./config-id-injector";
 import { deployApplicationOf, workspaceDeployApplications } from "./deploy-application";
 import { applicationOwner } from "./label";
+import { reportDeployProgress } from "./progress";
 import type { Plugin } from "#/plugin/types";
 import type { DeployApplication } from "./deploy-application";
 import type { DeployOwner } from "./label";
@@ -48,6 +50,8 @@ type LoadDeployConfigParams = {
 
 type LoadDeployConfigsParams = Omit<LoadDeployConfigParams, "configPath"> & {
   configPaths: ReadonlyArray<string | undefined>;
+  /** Asks whether a config with no recorded app id is a moved one; without it, that stops. */
+  confirmAppIdMove?: AppIdMoveConfirmation | undefined;
 };
 
 type BuildDeploymentTargetParams = {
@@ -139,20 +143,24 @@ type BuildDeploymentTargetsParams = Omit<
 };
 /**
  * Parse the deploy config option into one or more config paths.
- * @param configPath - Raw `--config` option value
+ * @param configPath - The `configPath` option: one path, comma-separated paths, or an array of paths
  * @returns Config paths, or one undefined entry to preserve default config lookup
  */
-export function parseDeployConfigPaths(configPath?: string): Array<string | undefined> {
+export function parseDeployConfigPaths(
+  configPath?: string | readonly string[],
+): Array<string | undefined> {
   const rawConfigPath = configPath ?? readDeployConfigPathEnv();
   if (rawConfigPath === undefined) {
     return [undefined];
   }
 
-  const configPaths = rawConfigPath.split(",").map((entry) => entry.trim());
-  if (configPaths.some((entry) => entry.length === 0)) {
+  const configPaths = (
+    typeof rawConfigPath === "string" ? rawConfigPath.split(",") : rawConfigPath
+  ).map((entry) => entry.trim());
+  if (configPaths.length === 0 || configPaths.some((entry) => entry.length === 0)) {
     throw CLIError({
       code: "DEPLOY_CONFIG_REQUIRED",
-      message: "--config must contain one or more non-empty config paths.",
+      message: "`configPath` / `--config` must contain one or more non-empty config paths.",
       command: "deploy",
     });
   }
@@ -200,11 +208,16 @@ async function buildDeploymentTarget(
   // Generated types are derived from config/TailorDB shape, not `env`, so a
   // reload reusing `previous` would regenerate identical output.
   if (!previous) {
-    await withSpan("build.generateUserTypes", () =>
+    const typeDefinitions = await withSpan("build.generateUserTypes", () =>
       loaded.kind === "config"
         ? generateUserTypes({ config: loaded.config, configPath: loaded.config.path })
         : generateWorkspaceUserTypes({ workspace: loaded.workspace }),
     );
+    reportDeployProgress({
+      type: "typeDefinitionsGenerated",
+      configPath: settings.path,
+      result: typeDefinitions,
+    });
   }
 
   try {
@@ -325,7 +338,10 @@ async function prepareDeployConfigs(params: LoadDeployConfigsParams): Promise<vo
     [...resolvedPaths].map((configPath) =>
       withSpan("build.prepareConfig", async () => {
         if (findAppIdLock(configPath) !== null) return;
-        await ensureConfigIdForDeploy({ configPath, dryRun, buildOnly });
+        const ensured = await ensureConfigIdForDeploy({ configPath, dryRun, buildOnly });
+        if (ensured?.injected) {
+          reportDeployProgress({ type: "appIdInjected", configPath, id: ensured.id });
+        }
       }),
     ),
   );
@@ -343,7 +359,7 @@ function assertWorkspaceConfigAlone(loaded: ReadonlyArray<LoadedDeployConfig>): 
   if (!workspace) return;
   throw CLIError({
     code: "DEPLOY_WORKSPACE_CONFIG_WITH_OTHERS",
-    message: `A config defined with defineWorkspace() or defineApp() deploys alone, but --config also names ${loaded.length - 1} other config(s).`,
+    message: `A config defined with defineWorkspace() or defineApp() deploys alone, but \`configPath\` / \`--config\` also names ${loaded.length - 1} other config(s).`,
     suggestion: "Deploy the workspace config on its own, or move the other configs into it.",
     context: { configPath: workspace.workspace.path },
     command: "deploy",
@@ -354,12 +370,13 @@ type ResolveDeployAppIdsParams = {
   loaded: ReadonlyArray<LoadedDeployConfig>;
   dryRun: boolean;
   buildOnly: boolean;
+  confirmAppIdMove?: AppIdMoveConfirmation | undefined;
 };
 
 async function resolveDeployAppIds(
   params: ResolveDeployAppIdsParams,
 ): Promise<LoadedDeployConfig[]> {
-  const { loaded, dryRun, buildOnly } = params;
+  const { loaded, dryRun, buildOnly, confirmAppIdMove } = params;
   // build-only never reaches the platform, so ownership does not apply.
   if (buildOnly) return [...loaded];
 
@@ -369,7 +386,7 @@ async function resolveDeployAppIds(
     if (entry.kind === "workspace") return;
     const lock = findAppIdLock(entry.config.path);
     if (lock === null) {
-      warnMissingAppId(entry.config.id);
+      warnMissingAppId(entry.config.id, entry.config.path);
       return;
     }
     const group = byLockRoot.get(lock.root) ?? { lock, indexes: [] };
@@ -386,7 +403,14 @@ async function resolveDeployAppIds(
         const { config } = loadedApplicationConfig(loaded, index);
         return { configPath: config.path, configId: config.id };
       }),
+      confirmMove: confirmAppIdMove,
     });
+    for (const recorded of plan.recorded) {
+      reportDeployProgress({ type: "appIdRecorded", ...recorded });
+    }
+    for (const key of plan.movedToLock) {
+      reportDeployProgress({ type: "appIdMovedToLock", key });
+    }
     indexes.forEach((index, position) => {
       const entry = loadedApplicationConfig(loaded, index);
       const id = assertDefined(plan.entries[position], "planned app id entry missing").id;
@@ -413,7 +437,12 @@ export async function loadDeployConfigs(
     params.configPaths.map((configPath) => loadPreparedDeployConfig({ ...params, configPath })),
   );
   assertWorkspaceConfigAlone(loaded);
-  return resolveDeployAppIds({ loaded, dryRun: params.dryRun, buildOnly: params.buildOnly });
+  return resolveDeployAppIds({
+    loaded,
+    dryRun: params.dryRun,
+    buildOnly: params.buildOnly,
+    confirmAppIdMove: params.confirmAppIdMove,
+  });
 }
 
 export async function buildDeploymentTargets(

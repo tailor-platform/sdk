@@ -9,10 +9,10 @@ describe("generatePluginTableFiles", () => {
     vi.restoreAllMocks();
   });
 
-  test("labels generated files as TailorDB table files", () => {
+  test("labels generated files as TailorDB table files in verbose output", () => {
     using tmp = tempDir("plugin-table-generator-");
     const outputDir = tmp.dir;
-    const log = vi.spyOn(logger, "log").mockImplementation(() => {});
+    const log = vi.spyOn(logger, "debug").mockImplementation(() => {});
 
     generatePluginTableFiles(
       [

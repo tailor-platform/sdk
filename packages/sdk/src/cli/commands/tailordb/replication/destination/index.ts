@@ -1,7 +1,7 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { listCommand } from "./list";
 
-export const destinationCommand = defineCommand({
+export const destinationCommand = defineAppCommand({
   name: "destination",
   description: "Inspect the BigQuery datasets TailorDB replications write into.",
   subCommands: {

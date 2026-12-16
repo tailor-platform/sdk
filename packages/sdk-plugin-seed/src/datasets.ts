@@ -97,7 +97,7 @@ function isDirectory(entryPath: string): boolean {
   }
 }
 
-function listDatasetDirectories(dataDir: string): string[] {
+export function listDatasetDirectories(dataDir: string): string[] {
   assertSeedDataDirectory(dataDir);
   return readdirSync(dataDir)
     .filter((entry) => DATASET_NAME_PATTERN.test(entry))

@@ -38,6 +38,8 @@ export interface CodemodPackage {
    * `examples`, and/or `suspiciousPatterns` — with no automatic transform.
    */
   scriptPath?: string;
+  /** The script only reports findings and rewrites nothing, so the migration is manual. */
+  reviewOnly?: boolean;
   /** Custom file glob patterns. Defaults to TypeScript patterns when omitted. */
   filePatterns?: string[];
   /**

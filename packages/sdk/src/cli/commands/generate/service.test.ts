@@ -9,6 +9,7 @@ import { defineApplication, defineWorkspaceServices } from "#/cli/services/appli
 import { loadedWorkspace } from "#/cli/test-helpers/workspace-config";
 import { defineWorkspace } from "#/configure/config/workspace";
 import { defineAuth } from "#/configure/services/auth/index";
+import { GENERATION_TIME_HOOK_KEYS } from "#/parser/plugin-config/hooks";
 import { PluginManager } from "#/plugin/manager";
 import { createGenerationManager } from "./service";
 import type { LoadedConfig } from "#/cli/config/config-loader";
@@ -262,7 +263,7 @@ describe("GenerationManager", () => {
       expect(errorToJson(await failure).error.code).toBe("PLUGIN_GENERATION_FAILED");
     });
 
-    test.each(["onTailorDBReady", "onResolverReady", "onExecutorReady"] as const)(
+    test.each(GENERATION_TIME_HOOK_KEYS)(
       "preserves plugin failures from %s in human and JSON diagnostics",
       async (hookName) => {
         const config = { ...mockConfig, db: {}, resolver: {} };
@@ -341,7 +342,7 @@ describe("GenerationManager", () => {
       },
     );
 
-    test.each(["onTailorDBReady", "onResolverReady", "onExecutorReady"] as const)(
+    test.each(GENERATION_TIME_HOOK_KEYS)(
       "passes %s every Auth service as auths, and the only one as auth",
       async (hookName) => {
         const received: unknown[] = [];
@@ -369,7 +370,7 @@ describe("GenerationManager", () => {
       },
     );
 
-    test.each(["onTailorDBReady", "onResolverReady", "onExecutorReady"] as const)(
+    test.each(GENERATION_TIME_HOOK_KEYS)(
       "fails %s that reads auth when the workspace has several Auth services",
       async (hookName) => {
         const workspace = loadedWorkspace(

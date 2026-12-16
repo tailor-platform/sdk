@@ -1,5 +1,21 @@
 # @tailor-platform/sdk-codemod
 
+## 0.18.0
+
+### Minor Changes
+
+- [#3603](https://github.com/tailor-platform/sdk/pull/3603) [`e489825`](https://github.com/tailor-platform/sdk/commit/e48982596962c3ea1f55c6adcbdbae2a8daeb94a) Thanks [@dqn](https://github.com/dqn)! - Passing several configs to `deploy()` from `@tailor-platform/sdk/cli` as one comma-separated `configPath` string is deprecated: pass an array. `tailor deploy --config` and `TAILOR_CONFIG_PATH` keep splitting on commas.
+  
+  `v3/cli-option-names` also rewrites a comma-separated `configPath` string of `deploy()` and `apply()` into an array, and its reports on options it cannot see say how to change one.
+
+- [#3603](https://github.com/tailor-platform/sdk/pull/3603) [`27cac93`](https://github.com/tailor-platform/sdk/commit/27cac930ac250c2a683afbcd539e80c3b3081c44) Thanks [@dqn](https://github.com/dqn)! - Add `v3/cli-option-names`, which rewrites the deprecated `yes`, `noValidate`, and `noCache` options of `deploy()` and `apply()` from `@tailor-platform/sdk/cli`: `yes: true` becomes `confirm: () => true`, `yes: false` is removed, and `noValidate: X` and `noCache: X` become `validate: !X` and `cache: !X`. It reports the options it cannot rewrite, such as a `yes` that is not `true` or `false`, an options object with a spread, or options passed from elsewhere, and the calls it cannot follow, such as through a re-export, `import()`, `require()`, or `deploy` passed as a value. It reports an exported options object it rewrote, for the modules that read the old names from it. Add `v3/cli-static-website-show-progress`, which reports `deployStaticWebsite()` calls that pass the deprecated boolean `showProgress` fifth argument, to replace with an options object with `onProgress`, and the uses of `deployStaticWebsite` it cannot follow, such as a re-export or a variable holding it. `v2/forward-relation-name`, which only reports, is now listed as a manual migration.
+
+### Patch Changes
+
+- [#3601](https://github.com/tailor-platform/sdk/pull/3601) [`9e82d0b`](https://github.com/tailor-platform/sdk/commit/9e82d0bcd2b7b15d30e9d953c3dbd38c9b18ddc6) Thanks [@dqn](https://github.com/dqn)! - `v3/cli-apply-to-deploy` now reports a test mock or another call that names `@tailor-platform/sdk/cli` in a file whose `apply` it rewrote, such as a mock whose factory is defined in another file, which still defines `apply` after the upgrade. It also counts `ApplyOptions` read as a type, so a namespace import read only as `cli.ApplyOptions` under a shadowing local binding is reported.
+
+- [#3515](https://github.com/tailor-platform/sdk/pull/3515) [`31b058d`](https://github.com/tailor-platform/sdk/commit/31b058d953072595defcda5fe93dba1231e6de76) Thanks [@dqn](https://github.com/dqn)! - Update dependency `@politty/zod` to v0.7.10.
+
 ## 0.17.0
 
 ### Minor Changes

@@ -11,6 +11,7 @@ import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
 import { logger, styles } from "#/cli/ui/logger";
 import { getExecutorWaitFailure, printDownstreamExecution, watchExecutorJobWith } from "./jobs";
 import { executorTriggerTypeToString } from "./status";
+import { renderExecutorJobWatch } from "./watch-progress";
 import type { IncomingWebhookTrigger, ScheduleTriggerInput } from "#/types/executor.generated";
 import type { JsonObject } from "@bufbuild/protobuf";
 
@@ -325,16 +326,19 @@ The \`--logs\` option displays logs from the downstream execution when available
     );
 
     if (args.wait) {
-      const watchResult = await watchExecutorJobWith(deps, {
-        executor: { name: args.executorName },
-        jobId: result.jobId,
-        workspaceId: args["workspace-id"],
-        profile: args.profile,
-        interval: parseDuration(args.interval),
-        timeout: parseDuration(args.timeout),
-        logs: args.logs,
-        showProgress: !jsonOutput,
-      });
+      const jobId = result.jobId;
+      const watchResult = await renderExecutorJobWatch((onProgress) =>
+        watchExecutorJobWith(deps, {
+          executor: { name: args.executorName },
+          jobId,
+          workspaceId: args["workspace-id"],
+          profile: args.profile,
+          interval: parseDuration(args.interval),
+          timeout: parseDuration(args.timeout),
+          logs: args.logs,
+          onProgress,
+        }),
+      );
 
       // Print result
       if (!jsonOutput) {

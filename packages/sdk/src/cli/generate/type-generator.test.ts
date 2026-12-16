@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import { tempDir } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
+import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { loadedWorkspace } from "#/cli/test-helpers/workspace-config";
 import { logger } from "#/cli/ui/logger";
 import { defineWorkspace } from "#/configure/config/workspace";
@@ -575,12 +577,12 @@ describe("generateUserTypes", () => {
     vi.restoreAllMocks();
   });
 
-  test("writes tailor.d.ts when the content mapper is not enabled, and reports missing attributes only in verbose output", async () => {
+  test("writes tailor.d.ts when the content mapper is not enabled, prints nothing, and reports missing attributes only in verbose output", async () => {
     const { t, configPath, dts } = project("{}");
     using _t = t;
-    vi.spyOn(logger, "success").mockImplementation(() => {});
-    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
+    using stdout = captureStdoutStream();
+    using stderr = captureStderr();
 
     await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
       written: true,
@@ -589,13 +591,14 @@ describe("generateUserTypes", () => {
 
     expect(fs.readFileSync(dts, "utf8")).toContain('declare module "@tailor-platform/sdk"');
     expect(debug).toHaveBeenCalledWith("No attributes found in configuration");
-    expect(info).not.toHaveBeenCalled();
+    expect(stdout.output).toBe("");
+    expect(stderr.output).toBe("");
   });
 
-  test("writes tailor.d.ts next to a workspace config with the workspace's registries", async () => {
+  test("writes tailor.d.ts next to a workspace config with the workspace's registries, printing nothing", async () => {
     const { t, configPath, dts } = project("{}");
     using _t = t;
-    vi.spyOn(logger, "success").mockImplementation(() => {});
+    using stderr = captureStderr();
 
     await expect(
       generateWorkspaceUserTypes({
@@ -607,6 +610,7 @@ describe("generateUserTypes", () => {
     ).resolves.toEqual({ written: true, path: dts });
 
     expect(fs.readFileSync(dts, "utf8")).toContain("stage: string;");
+    expect(stderr.output).toBe("");
   });
 
   test("does not write or warn about tailor.d.ts when none exists and the tsconfig enables the content mapper", async () => {
@@ -628,7 +632,6 @@ describe("generateUserTypes", () => {
     using _t = t;
     const explicit = path.join(t.dir, "types", "custom.d.ts");
     vi.stubEnv("TAILOR_DTS_PATH", explicit);
-    vi.spyOn(logger, "success").mockImplementation(() => {});
 
     await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
       written: true,
@@ -643,15 +646,22 @@ describe("generateUserTypes", () => {
     using _t = t;
     fs.writeFileSync(dts, "// old");
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(logger, "log").mockImplementation(() => {});
 
-    await expect(generateUserTypes({ config: { name: "app" }, configPath })).resolves.toEqual({
-      written: false,
-      reason: "contentMapper",
-      stalePath: dts,
-    });
+    const { value, warnings } = await collectWarnings(() =>
+      generateUserTypes({ config: { name: "app" }, configPath }),
+    );
 
+    expect(value).toEqual({ written: false, reason: "contentMapper", stalePath: dts });
     expect(fs.readFileSync(dts, "utf8")).toBe("// old");
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("tailor.d.ts"));
+    const message = `${path.relative(process.cwd(), dts)} is no longer updated because tsconfig.json enables the content mapper.`;
+    const suggestion =
+      "Delete it, since it keeps names you removed from the config, and enable the content mapper in every tsconfig project that reads it.";
+    expect(warnings).toEqual([
+      { type: "typeDefinitionsStale", message, suggestion, context: { configPath, path: dts } },
+    ]);
+    expect(warn).toHaveBeenCalledWith(message);
+    expect(log).toHaveBeenCalledWith(suggestion);
   });
 
   async function generateIntoDirectory(verbose: boolean) {
@@ -660,13 +670,13 @@ describe("generateUserTypes", () => {
     vi.stubEnv("TAILOR_DTS_PATH", t.dir);
     vi.spyOn(logger, "verbose", "get").mockReturnValue(verbose);
     vi.spyOn(logger, "debug").mockImplementation(() => {});
-    const logError = vi.spyOn(logger, "error").mockImplementation(() => {});
+    using stderr = captureStderr();
     const result = await generateUserTypes({ config: { name: "app" }, configPath });
-    return { result, logError };
+    return { result, stderr: stderr.output };
   }
 
-  test("logs a failed write and returns its error, with the stack under verbose output, instead of throwing", async () => {
-    const { result, logError } = await generateIntoDirectory(true);
+  test("returns a failed write and its error, with the stack under verbose output, without throwing or printing it", async () => {
+    const { result, stderr } = await generateIntoDirectory(true);
 
     expect(result).toEqual({
       written: false,
@@ -676,7 +686,7 @@ describe("generateUserTypes", () => {
         stack: expect.stringContaining("EISDIR"),
       }),
     });
-    expect(logError).toHaveBeenCalledWith("Error generating types");
+    expect(stderr).toBe("");
   });
 
   test("leaves the stack out of a returned failure without verbose output", async () => {

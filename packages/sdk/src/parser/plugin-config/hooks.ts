@@ -6,6 +6,18 @@ export const DEFINITION_TIME_HOOK_KEYS = [
   "onNamespaceLoaded",
 ] as const;
 
+export const GENERATION_TIME_HOOK_KEYS = [
+  "onTailorDBReady",
+  "onResolverReady",
+  "onExecutorReady",
+] as const;
+
+export const PLUGIN_HOOK_KEYS = [
+  ...DEFINITION_TIME_HOOK_KEYS,
+  ...GENERATION_TIME_HOOK_KEYS,
+  "onDeployed",
+] as const;
+
 /** Hook fields of a plugin-shaped value whose functions have not been validated yet. */
 type DefinitionTimeHookFields = Partial<
   Record<(typeof DEFINITION_TIME_HOOK_KEYS)[number], unknown>

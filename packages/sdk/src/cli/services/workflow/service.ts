@@ -111,8 +111,7 @@ export function createWorkflowService(params: CreateWorkflowServiceParams): Work
       if (fileCount === 0) {
         return;
       }
-      logger.newline();
-      logger.log(`Found ${styles.highlight(fileCount.toString())} workflow files`);
+      logger.debug(`Found ${styles.highlight(fileCount.toString())} workflow files`);
       for (const { workflow, sourceFile } of workflowSources) {
         const relativePath = path.relative(process.cwd(), sourceFile);
         logger.debug(

@@ -3,7 +3,7 @@ import { parseSync } from "oxc-parser";
 import { isCI } from "std-env";
 import { readBooleanEnv } from "#/cli/args/env-vars";
 import { CLIError } from "#/cli/errors/errors";
-import { logger } from "#/cli/ui/logger";
+import { reportWarning } from "#/cli/errors/warnings";
 import { assertDefined } from "#/utils/assert";
 import type {
   CallExpression,
@@ -30,17 +30,22 @@ export interface EnsureConfigIdResult {
  * says so. Ownership then falls back to the application name, and resources
  * tagged with an id from an earlier deploy read as another application's.
  * @param appId - Application id from the resolved config, when it has one
+ * @param configPath - The config's path
  */
-export function warnMissingAppId(appId: string | undefined): void {
+export function warnMissingAppId(appId: string | undefined, configPath: string): void {
   if (appId) return;
-  logger.warn("The config resolved without an 'id'.");
-  logger.log(
-    "  Resources tagged with an id from an earlier deploy read as another application's:\n" +
-      "  deploy asks before taking them over, and remove leaves them in place. Only resources\n" +
-      "  carrying no id are matched by application name.\n" +
-      "  Add an 'id' to the object passed to defineConfig() — a config that re-exports it from\n" +
-      "  another file cannot have one injected automatically. 'tailor deploy' can add it for you.",
-  );
+  reportWarning({
+    type: "appIdMissing",
+    message: "The config resolved without an 'id'.",
+    suggestion:
+      "Resources tagged with an id from an earlier deploy read as another " +
+      "application's: deploy asks before taking them over, and remove leaves them in " +
+      "place. Only resources carrying no id are matched by application name. Add an " +
+      "'id' to the object passed to defineConfig() — a config that re-exports it from " +
+      "another file cannot have one injected automatically. 'tailor deploy' can add " +
+      "it for you.",
+    context: { configPath },
+  });
 }
 
 type ASTNode = Record<string, unknown>;
@@ -184,8 +189,6 @@ export async function ensureConfigId(configPath: string): Promise<EnsureConfigId
   const newSource = insertIdProperty(source, configObj, id);
   await fs.promises.writeFile(configPath, newSource, "utf-8");
 
-  logger.info(`Generated app id and wrote to ${configPath}: ${id}`);
-
   return { id, injected: true };
 }
 
@@ -272,14 +275,16 @@ async function assertConfigIdInCI(configPath: string): Promise<void> {
  * @param obj.configPath - Absolute path to the config file
  * @param obj.dryRun - Whether this is a dry-run
  * @param obj.buildOnly - Whether this is a build-only run
+ * @returns What {@link ensureConfigId} resolved, or undefined when the run only checks or skips
+ * the config, or the config has no inline `defineConfig()` call
  */
 export async function ensureConfigIdForDeploy(obj: {
   configPath: string;
   dryRun: boolean;
   buildOnly: boolean;
-}): Promise<void> {
+}): Promise<EnsureConfigIdResult | undefined> {
   const { configPath, dryRun, buildOnly } = obj;
-  if (buildOnly) return;
+  if (buildOnly) return undefined;
 
   const allowCIInjection = readBooleanEnv("TAILOR_CI_ALLOW_ID_INJECTION");
   const strictCI = isCI && !allowCIInjection;
@@ -288,15 +293,15 @@ export async function ensureConfigIdForDeploy(obj: {
     if (strictCI) {
       await assertConfigIdInCI(configPath);
     }
-    return;
+    return undefined;
   }
 
   if (strictCI) {
     await assertConfigIdInCI(configPath);
-    return;
+    return undefined;
   }
 
-  await ensureConfigId(configPath);
+  return (await ensureConfigId(configPath)) ?? undefined;
 }
 
 const idComment =

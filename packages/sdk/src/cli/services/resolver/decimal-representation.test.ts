@@ -1,38 +1,22 @@
-import * as fs from "node:fs";
-import * as path from "pathe";
-import { aroundEach, describe, expect, test, vi } from "vitest";
-import { bundleForRun } from "#/cli/function/bundle";
-import { detectFunctionType } from "#/cli/function/detect";
-import { importBundleMain, linkSdk } from "#/cli/test-helpers/consumer-project";
+import { aroundEach, describe, expect, test } from "vitest";
 import { tempCwd } from "#/cli/test-helpers/temp-cwd";
-import { bundleResolvers } from "./bundler";
+import { injectMocks } from "#/vitest/mock";
+import { bundleRunnableResolver, resolverBundleModes } from "./test-helpers/resolver-bundle";
 
 describe("resolver Decimal representation bundles", () => {
   aroundEach(async (runTest) => {
-    vi.stubGlobal("tailor", { context: { getInvoker: () => null } });
-    vi.stubGlobal(
-      "TailorErrors",
-      class extends Error {
-        constructor(readonly issues: unknown[]) {
-          super(JSON.stringify(issues));
-        }
-      },
-    );
-    try {
-      await runTest();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    using _mocks = injectMocks(globalThis);
+    await runTest();
   });
 
   // The resolver declares neither a decimal nor a date field, so the bundle leaves both
   // converters out of `.parse()` and only the helper it calls brings them back.
   async function runBody(parseCall: string): Promise<unknown> {
     using tmp = tempCwd("sdk-decimal-representation-");
-    linkSdk(tmp.dir);
-    fs.writeFileSync(
-      path.join(tmp.dir, "resolver.mjs"),
-      `
+    const { run } = await bundleRunnableResolver({
+      mode: "production",
+      dir: tmp.dir,
+      source: `
       import { createResolver, t } from "@tailor-platform/sdk";
       import { Decimal, parseDateFields, parseDecimalFields } from "@tailor-platform/sdk/runtime";
       const payload = t.object({
@@ -51,20 +35,8 @@ describe("resolver Decimal representation bundles", () => {
         output: t.bool(),
       });
     `,
-    );
-    const code = (
-      await bundleResolvers({
-        namespace: "decimal",
-        files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-        baseDir: tmp.dir,
-      })
-    ).get("mixed")!;
-    const main = await importBundleMain({ dir: tmp.dir, code });
-    return main({
-      input: { raw: JSON.stringify({ price: "1.5", due: "2026-01-02" }) },
-      caller: null,
-      env: {},
     });
+    return run({ raw: JSON.stringify({ price: "1.5", due: "2026-01-02" }) });
   }
 
   const args = "{ value: JSON.parse(input.raw), data: undefined, invoker: null }";
@@ -87,10 +59,11 @@ describe("resolver Decimal representation bundles", () => {
 
   test("a decimal field that omits as is parsed to Decimal when the config sets defaultDecimalRepresentation", async () => {
     using tmp = tempCwd("sdk-decimal-default-");
-    linkSdk(tmp.dir);
-    fs.writeFileSync(
-      path.join(tmp.dir, "resolver.mjs"),
-      `
+    const { run } = await bundleRunnableResolver({
+      mode: "production",
+      dir: tmp.dir,
+      decimalDefault: "decimal",
+      source: `
       import { createResolver, t } from "@tailor-platform/sdk";
       import { Decimal } from "@tailor-platform/sdk/runtime";
       const payload = t.object({ price: t.decimal(), label: t.decimal({ as: "string" }) });
@@ -106,35 +79,20 @@ describe("resolver Decimal representation bundles", () => {
         output: t.bool(),
       });
     `,
-    );
-    const code = (
-      await bundleResolvers({
-        namespace: "decimal",
-        files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-        baseDir: tmp.dir,
-        decimalDefault: "decimal",
-      })
-    ).get("defaulted")!;
-    const main = await importBundleMain({ dir: tmp.dir, code });
+    });
 
-    await expect(
-      main({
-        input: { raw: JSON.stringify({ price: "1.5", label: "2.50" }) },
-        caller: null,
-        env: {},
-      }),
-    ).resolves.toBe(true);
+    await expect(run({ raw: JSON.stringify({ price: "1.5", label: "2.50" }) })).resolves.toBe(true);
   });
 
-  test.each(["production", "function run"] as const)(
+  test.each(resolverBundleModes)(
     "converts decimal fields that omit as through %s when the config sets defaultDecimalRepresentation",
     async (mode) => {
       using tmp = tempCwd("sdk-decimal-default-round-trip-");
-      linkSdk(tmp.dir);
-      const sourceFile = path.join(tmp.dir, "resolver.mjs");
-      fs.writeFileSync(
-        sourceFile,
-        `
+      const { run } = await bundleRunnableResolver({
+        mode,
+        dir: tmp.dir,
+        decimalDefault: "decimal",
+        source: `
         import { createResolver, t } from "@tailor-platform/sdk";
         import { Decimal } from "@tailor-platform/sdk/runtime";
         const fields = {
@@ -165,35 +123,10 @@ describe("resolver Decimal representation bundles", () => {
           output: fields,
         });
       `,
-      );
-      const detected = await detectFunctionType({ filePath: sourceFile });
-      expect(detected.type).toBe("resolver");
-
-      const code =
-        mode === "production"
-          ? (
-              await bundleResolvers({
-                namespace: "decimal",
-                files: fs.globSync(path.resolve(tmp.dir, "./resolver.mjs")),
-                baseDir: tmp.dir,
-                decimalDefault: "decimal",
-              })
-            ).get("decimalRoundTrip")!
-          : (
-              await bundleForRun({
-                detected,
-                sourceFile,
-                baseDir: tmp.dir,
-                machineUser: { name: "test", id: "test", attributes: null, attributeList: [] },
-                workspaceId: "test",
-                decimalDefault: "decimal",
-              })
-            ).bundledCode;
-      const main = await importBundleMain({ dir: tmp.dir, code });
-      const input = { rows: [{ price: "1.5", tiers: ["2.25", "3"], label: "2.50" }] };
+      });
 
       await expect(
-        main(mode === "production" ? { input, caller: null, env: {} } : input),
+        run({ rows: [{ price: "1.5", tiers: ["2.25", "3"], label: "2.50" }] }),
       ).resolves.toEqual({ rows: [{ price: "2.5", tiers: ["3.25", "4"], label: "2.50" }] });
     },
   );

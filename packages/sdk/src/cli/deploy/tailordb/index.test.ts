@@ -12,6 +12,7 @@ import * as path from "pathe";
 import { assert, describe, test, expect, vi, aroundEach } from "vitest";
 import { getErrorDiagnostics } from "#/cli/errors/error-diagnostics";
 import { CLIError } from "#/cli/errors/errors";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { bundleMigrationScript } from "#/cli/tailordb/migrate/bundler";
 import { MAX_SUPPORTED_MIGRATION_FILE_VERSION } from "#/cli/tailordb/migrate/diff-calculator";
 import {
@@ -39,6 +40,7 @@ import { tailorArgv } from "#/cli/test-helpers/process-argv";
 import { symbols } from "#/cli/ui/logger";
 import { omitUndefined } from "#/utils/omit-undefined";
 import { applicationOwner, resourceTrn, sdkNameLabelKey } from "../label";
+import { withDeployProgress } from "../progress";
 import { tailorDBPlanResultContext } from "../test-helpers/plan-results";
 import { logMigrationPlanNotices } from "./migration-validation";
 import {
@@ -67,6 +69,7 @@ import type {
   TableScriptsModifiedChange,
 } from "#/cli/tailordb/migrate/diff-calculator";
 import type { TailorDBType } from "#/parser/service/tailordb/types";
+import type { DeployProgressEvent } from "../progress-events";
 import type { PlanContext } from "../types";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
@@ -1626,7 +1629,7 @@ describe("planTailorDB (service level)", () => {
     });
 
     test("announces a migration whose script was skipped at plan time only", async () => {
-      using stderr = captureStderr();
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
       fs.mkdirSync(path.join(migrationsDir, "0001"));
       fs.writeFileSync(
         path.join(migrationsDir, "0001", "diff.json"),
@@ -1641,28 +1644,39 @@ describe("planTailorDB (service level)", () => {
       );
       const client = createMockClient([]);
 
-      const result = await planTailorDB({
-        client,
-        workspaceId,
-        application: createMockApplication([createMockTailorDBService("test-tailordb")]),
-        applications: [],
-        owner: applicationOwner(
-          createMockApplication([createMockTailorDBService("test-tailordb")]),
-        ),
-        forRemoval: false,
-        config: {
-          path: path.join(migrationsDir, "tailor.config.ts"),
-          name: appName,
-          db: { "test-tailordb": { migration: { directory: "." } } },
-        } as unknown as LoadedConfig,
-        noSchemaCheck: true,
+      await withDeployProgress(progress, async () => {
+        const result = await planTailorDB({
+          client,
+          workspaceId,
+          application: createMockApplication([createMockTailorDBService("test-tailordb")]),
+          applications: [],
+          owner: applicationOwner(
+            createMockApplication([createMockTailorDBService("test-tailordb")]),
+          ),
+          forRemoval: false,
+          config: {
+            path: path.join(migrationsDir, "tailor.config.ts"),
+            name: appName,
+            db: { "test-tailordb": { migration: { directory: "." } } },
+          } as unknown as LoadedConfig,
+          noSchemaCheck: true,
+        });
+        await preflightTailorDB(client, result);
       });
-      await preflightTailorDB(client, result);
 
-      expect(stderr.output.match(/runs without a script/g)).toHaveLength(1);
-      expect(stderr.output).toContain(
-        "Migration test-tailordb/0001 runs without a script (skip acknowledged at 2026-07-22T00:00:00.000Z: no data yet)",
-      );
+      expect(progress.mock.calls.map(([event]) => event)).toEqual([
+        {
+          type: "migrationScriptSkipAcknowledged",
+          namespace: "test-tailordb",
+          migrationNumber: 1,
+          acknowledgedAt: "2026-07-22T00:00:00.000Z",
+          reason: "no data yet",
+        },
+        {
+          type: "pendingMigrationsFound",
+          migrations: [{ namespace: "test-tailordb", migrationNumber: 1, hasScript: false }],
+        },
+      ]);
     });
 
     describe("a pending migration with a script", () => {
@@ -1717,29 +1731,48 @@ describe("planTailorDB (service level)", () => {
       }
 
       test("announces the pending migration at plan time only", async () => {
-        using stderr = captureStderr();
+        const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-        const result = await planWithScript({
-          config: { name: "auth", machineUsers: { migrator: {} } },
-        });
-        await preflightTailorDB(createMockClient([]), result);
+        const { warnings } = await collectWarnings(() =>
+          withDeployProgress(progress, async () => {
+            const result = await planWithScript({
+              config: { name: "auth", machineUsers: { migrator: {} } },
+            });
+            await preflightTailorDB(createMockClient([]), result);
+          }),
+        );
 
-        expect(stderr.output.match(/pending migration\(s\) will be applied/g)).toHaveLength(1);
+        expect(progress.mock.calls.map(([event]) => event)).toEqual([
+          {
+            type: "pendingMigrationsFound",
+            migrations: [{ namespace: "test-tailordb", migrationNumber: 1, hasScript: true }],
+          },
+        ]);
+        expect(warnings).toEqual([]);
       });
 
       test("warns at plan time only that the script's steps are ignored", async () => {
-        using stderr = captureStderr();
+        using _stderr = captureStderr();
         fs.appendFileSync(
           path.join(migrationsDir, "0001", "migrate.ts"),
           "export const steps = { backfill: { run: async () => {} } };\n",
         );
 
-        const result = await planWithScript({
-          config: { name: "auth", machineUsers: { migrator: {} } },
+        const { warnings } = await collectWarnings(async () => {
+          const result = await planWithScript({
+            config: { name: "auth", machineUsers: { migrator: {} } },
+          });
+          await preflightTailorDB(createMockClient([]), result);
         });
-        await preflightTailorDB(createMockClient([]), result);
 
-        expect(stderr.output.match(/`steps` is ignored/g)).toHaveLength(1);
+        expect(warnings).toEqual([
+          {
+            type: "migrationStepsIgnored",
+            message:
+              "Migration test-tailordb/0001: migrate.ts exports `steps` next to `main` (or an `export *` that may provide it), so `main` runs and `steps` is ignored. Remove the export you do not use.",
+            context: { namespace: "test-tailordb", migrationNumber: 1 },
+          },
+        ]);
       });
 
       test("stops when another deploy applied the pending migration after planning", async () => {
@@ -1779,12 +1812,14 @@ describe("planTailorDB (service level)", () => {
       });
 
       test("fails at plan time when no auth is configured to run the script", async () => {
-        using stderr = captureStderr();
+        const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-        await expect(planWithScript(undefined)).rejects.toMatchObject({
+        await expect(
+          withDeployProgress(progress, () => planWithScript(undefined)),
+        ).rejects.toMatchObject({
           code: "AUTH_CONFIG_REQUIRED",
         });
-        expect(stderr.output).not.toContain("pending migration(s) will be applied");
+        expect(progress).not.toHaveBeenCalled();
       });
 
       test("fails at plan time when no machine user is available to run the script", async () => {
@@ -3166,7 +3201,7 @@ describe("applyTailorDB migration label reconciliation", () => {
     await expect(runValidation(client, makePlanResult(true))).rejects.toMatchObject({
       code: "MIGRATION_CHECKPOINT_UNKNOWN",
       suggestion:
-        "For a namespace that fell behind before 'migration rebaseline' ran, follow the recovery steps above.",
+        "For a namespace that fell behind before 'migration rebaseline' ran: restore the migrations/ directory from the commit before the rebaseline, deploy with it until the checkpoint reaches the migration that `replacedLatestMigration` names, running the migrate.ts scripts it still needs, then deploy again with the current migration files.",
       context: {
         namespaces: [
           {
@@ -3181,24 +3216,54 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(stderr.output).toContain("already be at migration 0005");
   });
 
-  test("stops with MIGRATION_SCHEMA_CHECK_FAILED suggesting only migration generate, and --no-schema-check skips only the schema checks for a checkpoint in the local migration history", async () => {
+  test("stops with MIGRATION_SCHEMA_CHECK_FAILED naming only the namespaces with changes and suggesting only migration generate, and --no-schema-check skips only the schema checks for a checkpoint in the local migration history", async () => {
     const planResult = makePlanResult(true);
     planResult.context.tailorDBInputs = [
       { namespace: "test-tailordb", config: { files: [] }, types: { User: userSnapshotType() } },
     ];
     const { client } = createMigrationClient({ "sdk-migration": "m0000" });
     using stderr = captureStderr();
+    fs.mkdirSync(path.join(tmpDir, "unchanged-db", "0000"), { recursive: true });
+    fs.copyFileSync(
+      path.join(tmpDir, "0000", "schema.json"),
+      path.join(tmpDir, "unchanged-db", "0000", "schema.json"),
+    );
+    const { config, tailorDBInputs } = planResult.context;
 
     await expect(
       runValidation(client, {
         ...planResult,
-        context: { ...planResult.context, noSchemaCheck: false },
+        context: {
+          ...planResult.context,
+          noSchemaCheck: false,
+          config: {
+            ...config,
+            db: {
+              ...config.db,
+              "unchanged-db": { files: [], migration: { directory: "./unchanged-db" } },
+            },
+          },
+          tailorDBInputs: [
+            ...tailorDBInputs,
+            { namespace: "unchanged-db", config: { files: [] }, types: {} },
+          ],
+        },
       }),
     ).rejects.toMatchObject({
       code: "MIGRATION_SCHEMA_CHECK_FAILED",
       suggestion: expect.stringMatching(
         /^Run `tailor tailordb migration generate --config=\S+tailor\.config\.ts` to create migration files\.$/,
       ),
+      context: {
+        namespaces: [
+          {
+            namespace: "test-tailordb",
+            diff: {
+              changes: [expect.objectContaining({ kind: "table_added", tableName: "User" })],
+            },
+          },
+        ],
+      },
     });
     expect(stderr.output).not.toContain("--no-schema-check");
     const result = await runValidation(client, planResult);
@@ -3221,7 +3286,9 @@ describe("applyTailorDB migration label reconciliation", () => {
     });
     using stderr = captureStderr();
 
-    await applyTailorDB(client, planResult, "create-update");
+    const { warnings } = await collectWarnings(() =>
+      applyTailorDB(client, planResult, "create-update"),
+    );
 
     expect(client.createTailorDBType).toHaveBeenCalledOnce();
     expect(setMetadata).not.toHaveBeenCalled();
@@ -3231,18 +3298,38 @@ describe("applyTailorDB migration label reconciliation", () => {
     expect(stderr.output).toMatch(
       /Run `tailor tailordb migration status --namespace test-tailordb --config=\S+tailor\.config\.ts --workspace-id=test-workspace --profile=staging` to compare\./,
     );
+    expect(warnings).toEqual([
+      {
+        type: "migrationCheckpointOutsideHistory",
+        message: expect.stringMatching(
+          /^Migration checkpoint of namespace test-tailordb is 0002, which is not in the local migration history, so it was left unchanged\. Run `tailor tailordb migration status --namespace test-tailordb --config=\S+tailor\.config\.ts --workspace-id=test-workspace --profile=staging` to compare\.$/,
+        ),
+        context: { namespace: "test-tailordb", remoteCheckpoint: 2 },
+      },
+    ]);
   });
 
-  test("forces migration label even when remote has no prior label (--no-schema-check)", async () => {
+  test("forces migration label even when remote has no prior label (--no-schema-check), reporting the checkpoint it reconciles from", async () => {
     const { client, setMetadata } = createMigrationClient({});
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-    await applyTailorDB(client, makePlanResult(true), "create-update");
+    await withDeployProgress(progress, () =>
+      applyTailorDB(client, makePlanResult(true), "create-update"),
+    );
 
     expect(setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
         labels: expect.objectContaining({ "sdk-migration": "m0000" }),
       }),
     );
+    expect(progress.mock.calls.map(([event]) => event)).toEqual([
+      {
+        type: "migrationLabelReconciled",
+        namespace: "test-tailordb",
+        migrationNumber: 0,
+        previousMigrationNumber: null,
+      },
+    ]);
   });
 
   test("reconciles the migration label after a transient metadata read failure", async () => {
@@ -3250,19 +3337,20 @@ describe("applyTailorDB migration label reconciliation", () => {
     getMetadata
       .mockResolvedValueOnce({ metadata: { labels: {} } })
       .mockRejectedValueOnce(new ConnectError("transient metadata read failure", Code.Internal));
-    using stderr = captureStderr();
+    const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-    await applyTailorDB(client, makePlanResult(true), "create-update");
+    await withDeployProgress(progress, () =>
+      applyTailorDB(client, makePlanResult(true), "create-update"),
+    );
 
     expect(setMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
         labels: expect.objectContaining({ "sdk-migration": "m0000" }),
       }),
     );
-    expect(stderr.output).toContain(
-      "Migration label for namespace test-tailordb reconciled to 0000.",
-    );
-    expect(stderr.output).not.toContain("<unset> → 0000");
+    expect(progress.mock.calls.map(([event]) => event)).toEqual([
+      { type: "migrationLabelReconciled", namespace: "test-tailordb", migrationNumber: 0 },
+    ]);
   });
 
   test("revalidates migration file integrity immediately before apply", async () => {
@@ -3799,9 +3887,11 @@ describe("applyTailorDB migration label reconciliation", () => {
       planResult.context.namespacesWithMigrations,
     );
 
-    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toThrow(
-      "Schema migration check failed",
-    );
+    await expect(applyTailorDB(client, planResult, "create-update")).rejects.toMatchObject({
+      code: "MIGRATION_SCHEMA_CHECK_FAILED",
+      message: "Schema migration check failed",
+      context: { namespaces: [{ namespace: "test-tailordb", snapshotMissing: true }] },
+    });
     expect(client.createTailorDBType).not.toHaveBeenCalled();
   });
 
@@ -3893,32 +3983,36 @@ describe("applyTailorDB migration label reconciliation", () => {
     }
 
     test("keeps the migration pending and says the deploy runs it again", async () => {
-      using stderr = captureStderr();
       const userType = userSnapshotType();
       writeUserSchemaSnapshot(userType);
       writeEmptyMigrationsThrough(1);
       const client = interruptedClient([remoteTable("User", restrictedSettings)]);
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
       const result = await runValidation(client, planWithDeployDerivedSettings(userType));
-      logMigrationPlanNotices(result);
+      withDeployProgress(progress, () => logMigrationPlanNotices(result));
 
       expect(result.interruptedMigrations).toEqual({ "test-tailordb": 1 });
       expect(result.pendingMigrations.map((migration) => migration.number)).toEqual([1]);
-      expect(stderr.output).toContain("this deploy runs it again from the start");
+      expect(progress).toHaveBeenCalledWith({
+        type: "migrationInterrupted",
+        namespace: "test-tailordb",
+        migrationNumber: 1,
+      });
     });
 
     test("does not announce running the migration again once the plan has", async () => {
-      using stderr = captureStderr();
       const userType = userSnapshotType();
       writeUserSchemaSnapshot(userType);
       writeEmptyMigrationsThrough(1);
       const client = interruptedClient([remoteTable("User", restrictedSettings)]);
       const planResult = planWithDeployDerivedSettings(userType);
       planResult.context.pendingMigrations = [{ namespace: "test-tailordb", number: 1 }];
+      const progress = vi.fn<(event: DeployProgressEvent) => void>();
 
-      await preflightTailorDB(client, planResult);
+      await withDeployProgress(progress, () => preflightTailorDB(client, planResult));
 
-      expect(stderr.output).not.toContain("runs it again from the start");
+      expect(progress).not.toHaveBeenCalled();
     });
 
     test("lifts the maintenance mode an earlier deploy left on a table in the checkpoint's shape", async () => {
@@ -4213,7 +4307,7 @@ describe("applyTailorDB migration label reconciliation", () => {
   }
 
   test("accepts a table the checkpoint's migration removed while its deletion is recorded as unfinished", async () => {
-    using stderr = captureStderr();
+    using _stderr = captureStderr();
     const userType = userSnapshotType();
     writeUserSchemaSnapshot(userType);
     writeUserRemovalMigration(userType);
@@ -4227,13 +4321,19 @@ describe("applyTailorDB migration label reconciliation", () => {
     });
 
     const result = await runValidation(client, planWithoutTables());
-    logMigrationPlanNotices(result);
+    const { warnings } = await collectWarnings(() => logMigrationPlanNotices(result));
 
     expect(result.unfinishedRemovals).toEqual(
       new Map([["test-tailordb", { migrationNumber: 1, tableNames: ["User"] }]]),
     );
-    expect(stderr.output).toContain("test-tailordb/0001");
-    expect(stderr.output).toContain("User");
+    expect(warnings).toEqual([
+      {
+        type: "migrationTablesLeftToDelete",
+        message:
+          "An earlier deploy committed migration test-tailordb/0001 but did not delete the tables it removed: User. They will be deleted after confirmation.",
+        context: { namespace: "test-tailordb", migrationNumber: 1, tables: ["User"] },
+      },
+    ]);
   });
 
   test.each([
@@ -4780,10 +4880,25 @@ describe("applyTailorDB migration label reconciliation", () => {
       nextPageToken: "",
     });
 
-    await expect(runValidation(client, planResult)).rejects.toThrow(
-      "Remote schema verification failed",
-    );
+    const error = await runValidation(client, planResult).catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
+      code: "MIGRATION_REMOTE_DRIFT",
+      message: "Remote schema verification failed",
+      suggestion:
+        "Use `schemaCheck: false` / `--no-schema-check` to skip this check (not recommended).",
+    });
+    expect((error as CLIError).context).toStrictEqual({
+      namespaces: [
+        {
+          namespace: "test-tailordb",
+          remoteMigrationNumber: 5,
+          drifts: [expect.objectContaining({ tableName: "User" })],
+        },
+      ],
+    });
     expect(stderr.output).toContain("Remote schema drift detected");
+    expect(stderr.output).not.toContain("to skip this check");
     expect(client.setMetadata).not.toHaveBeenCalled();
   });
 
@@ -5100,23 +5215,58 @@ describe("applyTailorDB migration label reconciliation", () => {
     );
   });
 
-  test("refuses the first apply when the existing tables differ from 0000", async () => {
+  test("refuses the first apply when the existing tables differ from 0000, naming only the namespaces that differ", async () => {
     using _stderr = captureStderr();
     const userType: TailorDBSnapshotType = {
       ...userSnapshotType(),
       fields: { ...userSnapshotType().fields, name: { type: "string", required: true } },
     };
     writeUserSchemaSnapshot(userType);
+    fs.mkdirSync(path.join(tmpDir, "matching-db", "0000"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, "matching-db", "0000", "schema.json"),
+      JSON.stringify({
+        version: 1,
+        namespace: "matching-db",
+        createdAt: new Date().toISOString(),
+        types: { User: userSnapshotType() },
+      }),
+    );
     const client = schemaVerificationClient(unchangedRemoteSettings());
     client.getMetadata.mockResolvedValue({ metadata: { labels: {} } });
 
     const planResult = planWithDeployDerivedSettings(userType);
     planResult.context.migrationRecoveryProfile = "staging";
+    const { config, tailorDBInputs } = planResult.context;
+    planResult.context.config = {
+      ...config,
+      db: {
+        ...config.db,
+        "matching-db": { files: [], migration: { directory: "./matching-db" } },
+      },
+    };
+    planResult.context.tailorDBInputs = [
+      ...tailorDBInputs,
+      {
+        namespace: "matching-db",
+        config: { files: [], gqlOperations: { create: false } },
+        types: { User: userSnapshotType() },
+      },
+    ];
 
     const error = await runValidation(client, planResult).catch((failure: unknown) => failure);
 
     expect(error).toMatchObject({
       code: "MIGRATION_REMOTE_DRIFT",
+      context: {
+        namespaces: [
+          {
+            namespace: "test-tailordb",
+            checkpointUnset: true,
+            drifts: [expect.objectContaining({ tableName: "User" })],
+          },
+        ],
+      },
       suggestion: expect.stringMatching(
         /`tailor tailordb migration sync 0000 --namespace test-tailordb --config=\S+tailor\.config\.ts --workspace-id=test-workspace --profile=staging`/,
       ),

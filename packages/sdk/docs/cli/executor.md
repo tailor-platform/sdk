@@ -240,7 +240,12 @@ tailor executor jobs daily-workflow "$job_id" \
 
 **Programmatic API**
 
-Import your executor definition and pass it to the typed API:
+Import your executor definition and pass it to the typed API. `watchExecutorJob`
+prints no progress: pass `onProgress` to follow the watch, which receives
+`ExecutorJobWatchProgressEvent` objects discriminated by `type`, and `signal` to
+stop watching: the call then rejects with the signal's `reason`, and the job and
+its downstream execution keep running. `result.warnings` lists the downstream executions and logs it could not
+read, as `downstreamExecutionNotTracked` and `workflowLogsNotFetched` warnings.
 
 ```ts
 import { triggerExecutor, watchExecutorJob } from "@tailor-platform/sdk/cli";

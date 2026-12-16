@@ -1,4 +1,4 @@
-import { defineCommand } from "@politty/zod";
+import { defineAppCommand } from "#/cli/args/command";
 import { appCommand } from "./app";
 import { createCommand } from "./create";
 import { deleteCommand } from "./delete";
@@ -9,7 +9,7 @@ import { restoreCommand } from "./restore";
 import { ttlCommand } from "./ttl";
 import { userCommand } from "./user";
 
-export const workspaceCommand = defineCommand({
+export const workspaceCommand = defineAppCommand({
   name: "workspace",
   description: "Manage Tailor Platform workspaces.",
   subCommands: {

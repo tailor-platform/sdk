@@ -1,16 +1,17 @@
-import { stripVTControlCharacters } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   WorkflowExecution_Status,
   WorkflowJobExecution_Status,
 } from "@tailor-platform/tailor-proto/workflow_resource_pb";
-import { describe, expect, test } from "vitest";
-import { captureStderr } from "#/cli/test-helpers/capture-output";
+import { describe, expect, test, vi } from "vitest";
 import { mockOperatorClient } from "#/cli/test-helpers/operator-client";
+import { logger } from "#/cli/ui/logger";
 import {
   getWorkflowWaitFailure,
   waitForWorkflowExecution,
   type WorkflowWaitOptions,
+  type WorkflowWaitProgressEvent,
   type WorkflowWaitResult,
 } from "./waiter";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -33,6 +34,19 @@ function workflowExecution(
   };
 }
 
+function recordProgress() {
+  const events: WorkflowWaitProgressEvent[] = [];
+  return {
+    onProgress: (event: WorkflowWaitProgressEvent) => {
+      events.push(event);
+    },
+    ofType: <T extends WorkflowWaitProgressEvent["type"]>(type: T) =>
+      events.filter(
+        (event): event is Extract<WorkflowWaitProgressEvent, { type: T }> => event.type === type,
+      ),
+  };
+}
+
 function wait(
   client: WorkflowWaitOptions["client"],
   overrides: Partial<Parameters<typeof waitForWorkflowExecution>[0]> = {},
@@ -49,7 +63,7 @@ function wait(
 }
 
 describe("waitForWorkflowExecution", () => {
-  test("treats retry and pending states as transient until success", async () => {
+  test("treats retry and pending states as transient until success, reporting each status once", async () => {
     const client = mockOperatorClient({ getWorkflowExecution: {} });
     client.getWorkflowExecution
       .mockResolvedValueOnce({
@@ -59,16 +73,27 @@ describe("waitForWorkflowExecution", () => {
         execution: workflowExecution(WorkflowExecution_Status.PENDING_RETRY),
       })
       .mockResolvedValueOnce({
+        execution: workflowExecution(WorkflowExecution_Status.PENDING_RETRY),
+      })
+      .mockResolvedValueOnce({
         execution: workflowExecution(WorkflowExecution_Status.SUCCESS),
       });
 
-    const result = await wait(client);
+    const progress = recordProgress();
 
+    const result = await wait(client, { onProgress: progress.onProgress });
+
+    expect(progress.ofType("statusChanged").map((event) => event.status)).toEqual([
+      "UNSPECIFIED",
+      "PENDING_RETRY",
+      "SUCCESS",
+    ]);
+    expect(progress.ofType("polled")).toHaveLength(4);
     expect(result).toMatchObject({
       id: "execution-1",
       status: "SUCCESS",
       statusClass: "success",
-      attempts: 3,
+      attempts: 4,
       timedOut: false,
       lastError: null,
     } satisfies Partial<WorkflowWaitResult>);
@@ -90,8 +115,8 @@ describe("waitForWorkflowExecution", () => {
     expect(getWorkflowWaitFailure(result, "suspended")).toBeUndefined();
   });
 
-  test("names the active jobs by their job function while waiting", async () => {
-    using stderr = captureStderr();
+  test("reports a change of the active jobs, with each job execution", async () => {
+    const progress = recordProgress();
     const client = mockOperatorClient({
       getWorkflowExecution: {
         execution: workflowExecution(WorkflowExecution_Status.RUNNING, [
@@ -101,13 +126,19 @@ describe("waitForWorkflowExecution", () => {
       },
     });
 
-    await wait(client, { until: "suspended", trackJobs: true, showProgress: true });
+    await wait(client, { until: "suspended", trackJobs: true, onProgress: progress.onProgress });
 
-    expect(stripVTControlCharacters(stderr.output)).toContain("Job | job-2: RUNNING");
+    expect(progress.ofType("activeJobsChanged")).toEqual([
+      {
+        type: "activeJobsChanged",
+        status: "RUNNING",
+        jobs: [expect.objectContaining({ id: "job-2", status: "WAITING" })],
+      },
+    ]);
   });
 
-  test("reports a new execution of a job function that is already listed by name", async () => {
-    using stderr = captureStderr();
+  test("reports a new execution of a job function that is already active, and an unchanged set once", async () => {
+    const progress = recordProgress();
     const fetchJob = (id: string, status: WorkflowJobExecution_Status) => ({
       id,
       status,
@@ -127,15 +158,20 @@ describe("waitForWorkflowExecution", () => {
         execution: running([fetchJob("job-1", WorkflowJobExecution_Status.RUNNING)]),
       })
       .mockResolvedValueOnce({
+        execution: running([fetchJob("job-1", WorkflowJobExecution_Status.RUNNING)]),
+      })
+      .mockResolvedValueOnce({
         execution: running([
           fetchJob("job-1", WorkflowJobExecution_Status.SUCCESS),
           fetchJob("job-2", WorkflowJobExecution_Status.WAITING),
         ]),
       });
 
-    await wait(client, { until: "suspended", trackJobs: true, showProgress: true });
+    await wait(client, { until: "suspended", trackJobs: true, onProgress: progress.onProgress });
 
-    expect(stripVTControlCharacters(stderr.output).match(/Job \| fetch: RUNNING/g)).toHaveLength(2);
+    expect(
+      progress.ofType("activeJobsChanged").map((event) => event.jobs.map((job) => job.id)),
+    ).toEqual([["job-1"], ["job-2"]]);
   });
 
   test("stops at a canceled execution as a terminal failure", async () => {
@@ -162,19 +198,58 @@ describe("waitForWorkflowExecution", () => {
     });
   });
 
-  test("retries retryable poll failures", async () => {
-    const client = mockOperatorClient({ getWorkflowExecution: {} });
-    client.getWorkflowExecution
-      .mockRejectedValueOnce(new ConnectError("temporarily unavailable", Code.Unavailable))
-      .mockResolvedValueOnce({
-        execution: workflowExecution(WorkflowExecution_Status.SUCCESS),
-      });
+  const unavailable = new ConnectError("temporarily unavailable", Code.Unavailable);
 
-    const result = await wait(client);
+  test.each([
+    {
+      thrower: "a poll",
+      failsPoll: true,
+      expected: {
+        failures: ["[unavailable] temporarily unavailable"],
+        outcome: { status: "SUCCESS", attempts: 2, lastError: null },
+        warnings: [],
+      },
+    },
+    {
+      thrower: "onProgress",
+      failsPoll: false,
+      expected: {
+        failures: [],
+        outcome: { status: "SUCCESS", attempts: 1, lastError: null },
+        warnings: [
+          expect.stringMatching(
+            /^A progress listener failed: \[unavailable\] temporarily unavailable/,
+          ),
+        ],
+      },
+    },
+  ])("retries a retryable error only when $thrower throws it", async ({ failsPoll, expected }) => {
+    using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const client = mockOperatorClient({
+      getWorkflowExecution: { execution: workflowExecution(WorkflowExecution_Status.SUCCESS) },
+    });
+    if (failsPoll) client.getWorkflowExecution.mockRejectedValueOnce(unavailable);
+    const progress = recordProgress();
 
-    expect(result.status).toBe("SUCCESS");
-    expect(result.attempts).toBe(2);
-    expect(result.lastError).toBeNull();
+    const outcome = await wait(client, {
+      onProgress: (event) => {
+        progress.onProgress(event);
+        if (!failsPoll && event.type === "statusChanged") throw unavailable;
+      },
+    }).then(
+      (result) => ({
+        status: result.status,
+        attempts: result.attempts,
+        lastError: result.lastError,
+      }),
+      (error: unknown) => error,
+    );
+
+    expect({
+      failures: progress.ofType("pollFailed").map((event) => event.error),
+      outcome,
+      warnings: warn.mock.calls.map(([message]) => message),
+    }).toEqual(expected);
   });
 
   test("returns timeout diagnostics with the last observed status", async () => {
@@ -199,5 +274,83 @@ describe("waitForWorkflowExecution", () => {
       message: expect.stringContaining("Timed out"),
       context: { executionId: "execution-1", status: "PENDING" },
     });
+  });
+
+  test("rejects with the reason of a signal that aborted before the call, without a poll", async () => {
+    const client = mockOperatorClient({ getWorkflowExecution: {} });
+
+    await expect(wait(client, { signal: AbortSignal.abort("stopped") })).rejects.toBe("stopped");
+    expect(client.getWorkflowExecution).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      when: "during the pause between polls",
+      abortsOnPoll: false,
+      status: WorkflowExecution_Status.RUNNING,
+      timeout: undefined,
+      pollMs: 5,
+    },
+    {
+      when: "on a poll, before the pause starts",
+      abortsOnPoll: true,
+      status: WorkflowExecution_Status.RUNNING,
+      timeout: undefined,
+      pollMs: 5,
+    },
+    {
+      when: "on the poll that reaches the target",
+      abortsOnPoll: true,
+      status: WorkflowExecution_Status.SUCCESS,
+      timeout: undefined,
+      pollMs: 5,
+    },
+    {
+      when: "on the poll after which the timeout passes",
+      abortsOnPoll: true,
+      status: WorkflowExecution_Status.RUNNING,
+      timeout: 100,
+      pollMs: 200,
+    },
+  ])(
+    "rejects with the signal's reason when it aborts $when",
+    { timeout: 2000 },
+    async ({ abortsOnPoll, status, timeout, pollMs }) => {
+      const controller = new AbortController();
+      const client = mockOperatorClient({
+        getWorkflowExecution: async () => {
+          await delay(pollMs);
+          return { execution: workflowExecution(status) };
+        },
+      });
+      if (!abortsOnPoll) setTimeout(() => controller.abort("stopped"), 20);
+
+      await expect(
+        wait(client, {
+          interval: 60_000,
+          timeout,
+          signal: controller.signal,
+          onProgress: (event) => {
+            if (abortsOnPoll && event.type === "polled") controller.abort("stopped");
+          },
+        }),
+      ).rejects.toBe("stopped");
+      expect(client.getWorkflowExecution).toHaveBeenCalledOnce();
+    },
+  );
+
+  test("rejects with the signal's reason when it aborts the poll in flight", async () => {
+    const controller = new AbortController();
+    const client = mockOperatorClient({
+      getWorkflowExecution: (_request, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () =>
+            reject(new ConnectError("the operation was aborted", Code.Canceled)),
+          );
+          controller.abort("stopped");
+        }),
+    });
+
+    await expect(wait(client, { signal: controller.signal })).rejects.toBe("stopped");
   });
 });

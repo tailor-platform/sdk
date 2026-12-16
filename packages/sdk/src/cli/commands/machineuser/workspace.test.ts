@@ -8,6 +8,7 @@ import { MachineUserSummarySchema } from "@tailor-platform/tailor-proto/auth_res
 import { PageDirection } from "@tailor-platform/tailor-proto/resource_pb";
 import * as path from "pathe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { captureStdout } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps, type FakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -158,16 +159,23 @@ describe("machineuser with a workspace config", () => {
       expect(output).toContain("partner-auth");
     });
 
-    test("skips an Auth service that is not deployed yet, with a warning", async () => {
+    test("skips an Auth service that is not deployed yet, returning a warning that names it", async () => {
       deps.initOperatorClient.mockResolvedValue(
         workspaceClient({ "corp-auth": DEPLOYED["corp-auth"]! }),
       );
       using warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-      const users = await listMachineUsersWith(deps, { configPath, order: "asc" });
+      const { value: users, warnings } = await collectWarnings(() =>
+        listMachineUsersWith(deps, { configPath, order: "asc" }),
+      );
 
+      const message =
+        'Skipped the machine users of Auth service "partner-auth", which is not deployed yet.';
       expect(qualifiedNames(users)).toEqual(["corp-auth/admin", "corp-auth/seeder"]);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('"partner-auth"'));
+      expect(warn.mock.calls).toEqual([[message]]);
+      expect(warnings).toEqual([
+        { type: "authServiceNotDeployed", message, context: { namespace: "partner-auth" } },
+      ]);
     });
   });
 

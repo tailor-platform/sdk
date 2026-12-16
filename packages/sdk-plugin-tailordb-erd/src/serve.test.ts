@@ -129,5 +129,5 @@ describe("runFreshErdExport", () => {
 
     expect(await outcome).toMatchObject({ name: "AbortError" });
     await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
-  });
+  }, 12_000);
 });

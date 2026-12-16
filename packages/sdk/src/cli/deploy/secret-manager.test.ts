@@ -1,5 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, test, expect, vi, aroundEach } from "vitest";
+import { collectWarnings } from "#/cli/errors/warnings";
 import { alreadyExistsExpected } from "#/cli/platform/client";
 import { mockOperatorClient, type OperatorClientMocks } from "#/cli/test-helpers/operator-client";
 import { logger } from "#/cli/ui/logger";
@@ -1313,11 +1314,20 @@ describe("planSecretManager and vault names reserved for IdP client secrets", ()
       { idpServices },
     );
 
-    await expect(planSecretManager(context)).resolves.toBeDefined();
+    const { value: plan, warnings } = await collectWarnings(() => planSecretManager(context));
 
+    expect(plan).toBeDefined();
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"tailor--my-vault"'));
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("v3"));
+    expect(warnings).toEqual([
+      {
+        type: "reservedVaultNamePrefix",
+        message:
+          'Vault "tailor--my-vault" starts with "tailor--", a prefix reserved for vaults the platform manages. In v3 this will be an error; rename the vault in defineSecretManager().',
+        context: { vault: "tailor--my-vault", prefix: "tailor--" },
+      },
+    ]);
   });
 
   test("does not warn about a vault name that starts with idp- and matches no IdP client", async () => {

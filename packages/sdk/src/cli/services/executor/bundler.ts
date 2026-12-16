@@ -1,6 +1,7 @@
 import { withBundleConcurrency } from "#/cli/bundler/bundle-concurrency";
 import { resolveTSConfigWithFallback } from "#/cli/bundler/resolve-tsconfig";
 import { INVOKER_EXPR } from "#/cli/bundler/runtime-exprs";
+import { reportWarning } from "#/cli/errors/warnings";
 import { loadFilesWithIgnores, type FileLoadConfig } from "#/cli/services/file-loader";
 import { buildFunctionBundle, type FunctionBundleSettings } from "#/cli/services/function-bundle";
 import { logger, styles } from "#/cli/ui/logger";
@@ -41,12 +42,15 @@ export async function bundleExecutors(
   const configFiles = loadFilesWithIgnores(config, baseDir);
   const files = [...configFiles, ...additionalFiles];
   if (files.length === 0) {
-    logger.warn(`No executor files found for patterns: ${config.files.join(", ")}`);
+    reportWarning({
+      type: "serviceFilesNotFound",
+      message: `No executor files found for patterns: ${config.files.join(", ")}`,
+      context: { service: "executor", patterns: config.files },
+    });
     return bundledCode;
   }
 
-  logger.newline();
-  logger.log(
+  logger.debug(
     `Bundling ${styles.highlight(files.length.toString())} files for ${styles.info('"executor"')}`,
   );
 
@@ -106,7 +110,7 @@ export async function bundleExecutors(
     bundledCode.set(name, code);
   }
 
-  logger.log(`${styles.success("Bundled")} ${styles.info('"executor"')}`);
+  logger.debug(`${styles.success("Bundled")} ${styles.info('"executor"')}`);
 
   return bundledCode;
 }

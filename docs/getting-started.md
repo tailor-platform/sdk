@@ -19,12 +19,17 @@ pnpm build
 
 ## Key Commands
 
-| Command         | Description                                                                |
-| --------------- | -------------------------------------------------------------------------- |
-| `pnpm build`    | Build all packages                                                         |
-| `pnpm test`     | Run all tests                                                              |
-| `pnpm check`    | Build, generate, format, and every `check:*` script in root `package.json` |
-| `pnpm generate` | Run code generation                                                        |
+| Command             | Description                                                                |
+| ------------------- | -------------------------------------------------------------------------- |
+| `pnpm build`        | Build all packages                                                         |
+| `pnpm test`         | Run all tests                                                              |
+| `pnpm typecheck`    | Type-check all packages                                                    |
+| `pnpm lint`         | Run every lint pass                                                        |
+| `pnpm lint:fix`     | Run every lint pass and apply fixes                                        |
+| `pnpm format`       | Format all files                                                           |
+| `pnpm format:check` | Check formatting                                                           |
+| `pnpm check`        | Build, generate, format, and every `check:*` script in root `package.json` |
+| `pnpm generate`     | Run code generation                                                        |
 
 In `packages/sdk/`:
 
@@ -36,6 +41,8 @@ In `packages/sdk/`:
 | `pnpm build`                | Build SDK                                                                                |
 | `pnpm docs:check`           | Verify CLI docs match commands, and the `tailor` skill's docs page list matches the docs |
 | `pnpm docs:update`          | Regenerate CLI docs and the `tailor` skill's docs page list                              |
+
+After `pnpm docs:update` changes the `tailor` skill, run `bash .github/scripts/sync-skills.sh` at the repository root to copy it to `skills/`.
 
 The native compiler check is `pnpm typecheck:rs`; `pnpm typecheck` uses stable TypeScript.
 

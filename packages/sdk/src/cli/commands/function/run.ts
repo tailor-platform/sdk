@@ -16,6 +16,7 @@ import {
   formatConfigArg,
   parseDuration,
   recoveryContextArgs,
+  resolveMachineUserInputSource,
   workspaceArgs,
 } from "#/cli/args/args";
 import { defineAppCommand } from "#/cli/args/command";
@@ -27,7 +28,11 @@ import {
   type StartedFunctionAsyncRun,
 } from "#/cli/commands/function/function-async-run";
 import { CLIError, formatCommandHint, isCLIError } from "#/cli/errors/errors";
-import { resolveFunctionRunTarget, resolveArgOptions } from "#/cli/function/run";
+import {
+  resolveFunctionRunTarget,
+  resolveArgOptions,
+  type FunctionRunTargetProgressEvent,
+} from "#/cli/function/run";
 import {
   argumentToSend,
   executeFunction,
@@ -38,6 +43,7 @@ import {
   printExecutionDetails,
   warnStartedJobsSkipped,
 } from "#/cli/function/run-function";
+import { printTypeDefinitions } from "#/cli/generate/type-definitions-output";
 import { cliDeps } from "#/cli/platform/deps";
 import { exitAfterOutput } from "#/cli/process/exit-after-output";
 import { logger, styles } from "#/cli/ui/logger";
@@ -46,6 +52,20 @@ import { createRunId, createRunIdSuffix } from "#/cli/workflow/workflow-run-labe
 import { sweepBeforeRun } from "#/cli/workflow/workflow-run-sweep";
 import type { ScriptExecutionResult } from "#/cli/function/script-executor";
 import type { Jsonifiable } from "type-fest";
+
+function printRunTargetProgress(event: FunctionRunTargetProgressEvent): void {
+  switch (event.type) {
+    case "schemaSnapshotCheckStarted":
+      logger.info("Checking the script's schema snapshot for drift...");
+      return;
+    case "typeDefinitionsGenerated":
+      printTypeDefinitions(event.typeDefinitions);
+      return;
+    case "schemaSnapshotCheckSkipped":
+      logger.warn("Skipping the schema snapshot check (--allow-schema-drift).");
+      return;
+  }
+}
 
 export const runFunctionCommand = defineAppCommand({
   name: "run",
@@ -168,15 +188,27 @@ Changes to \`tailor.config.ts\`, \`tsconfig.json\`, \`package.json\`, env files,
       command: "function run",
     });
 
-    const target = await resolveFunctionRunTarget(cliDeps(args), {
-      file: args.file,
-      name: args.name,
-      config: args.config,
-      profile: args.profile,
-      workspaceId: args["workspace-id"],
-      machineUser: args["machine-user"],
-      allowSchemaDrift: args["allow-schema-drift"],
-    });
+    const target = await resolveFunctionRunTarget(
+      cliDeps(args),
+      {
+        file: args.file,
+        name: args.name,
+        config: args.config,
+        profile: args.profile,
+        workspaceId: args["workspace-id"],
+        machineUser: args["machine-user"],
+        machineUserSource: resolveMachineUserInputSource(args["machine-user"]),
+        allowSchemaDrift: args["allow-schema-drift"],
+      },
+      {
+        onProgress: printRunTargetProgress,
+        allowSchemaDriftCommand: (contextFlags) =>
+          formatCommandHint({
+            command: "tailor",
+            args: ["function", "run", args.file, "--allow-schema-drift", ...contextFlags],
+          }),
+      },
+    );
     const { workspaceId, filePath } = target;
 
     if (args.watch) {

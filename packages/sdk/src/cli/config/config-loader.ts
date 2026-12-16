@@ -86,7 +86,7 @@ export type LoadedConfigFile =
   | { kind: "workspace"; workspace: LoadedWorkspaceConfig; plugins: Plugin[] };
 
 const CONFIG_NOT_FOUND_SUGGESTION =
-  "Run the command from the app directory, or pass the config file with --config.";
+  "Run from the app directory, or pass the config file with `configPath` / `--config`.";
 
 export interface LoadConfigOptions {
   /** Import cache-busting value for callers that reload the config module after a rebuild. */
@@ -173,7 +173,7 @@ export async function loadConfigFile(
     throw CLIError({
       code: "CONFIG_NOT_FOUND",
       message: `Configuration file not found: ${foundPath}`,
-      suggestion: "Check the path given with --config or TAILOR_CONFIG_PATH.",
+      suggestion: "Check the path given with `configPath` / `--config` or TAILOR_CONFIG_PATH.",
       context: { file: resolvedPath },
     });
   }

@@ -3,12 +3,15 @@ import { isNotFoundError, MAX_PAGE_SIZE } from "#/cli/platform/client";
 import { assertDefined } from "#/utils/assert";
 
 type ListTailorDBTypesClient = {
-  listTailorDBTypes(args: {
-    workspaceId: string;
-    namespaceName: string;
-    pageToken: string;
-    pageSize: number;
-  }): Promise<{
+  listTailorDBTypes(
+    args: {
+      workspaceId: string;
+      namespaceName: string;
+      pageToken: string;
+      pageSize: number;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<{
     tailordbTypes: Array<{ name: string }>;
     nextPageToken: string;
   }>;
@@ -19,6 +22,8 @@ type ResolveTableNamespacesArgs = {
   namespaces: string[];
   tableNames: string[];
   client: ListTailorDBTypesClient;
+  /** Stops the listing requests. */
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -55,12 +60,15 @@ export async function resolveTableNamespaces(
     const unfound = new Set(args.tableNames);
     let pageToken = "";
     do {
-      const { tailordbTypes, nextPageToken } = await args.client.listTailorDBTypes({
+      const request = {
         workspaceId: args.workspaceId,
         namespaceName: namespace,
         pageToken,
         pageSize: MAX_PAGE_SIZE,
-      });
+      };
+      const { tailordbTypes, nextPageToken } = await (args.signal
+        ? args.client.listTailorDBTypes(request, { signal: args.signal })
+        : args.client.listTailorDBTypes(request));
       types.push(...tailordbTypes);
       for (const type of tailordbTypes) unfound.delete(type.name);
       pageToken = nextPageToken;
@@ -119,7 +127,7 @@ export async function resolveUniqueTableNamespaces(
       message: `Several TailorDB namespaces have ${ambiguous
         .map(({ table, namespaces }) => `table "${table}" (${namespaces.join(", ")})`)
         .join(", ")}.`,
-      suggestion: "Pass --namespace to choose the namespace.",
+      suggestion: "Pass `namespace` / `--namespace` to choose the namespace.",
       context: { tables: ambiguous },
     });
   }
