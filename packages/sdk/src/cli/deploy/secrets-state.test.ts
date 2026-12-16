@@ -322,13 +322,17 @@ describe("withSecretsStateLock", () => {
     await expect(pending).resolves.toBe("done");
   });
 
-  test("takes a lock nothing holds even after the signal aborted, so the step that takes it finishes", async () => {
-    const controller = new AbortController();
-    controller.abort(new Error("stop"));
+  test("takes a lock nothing holds even after the signal aborted, also once callers that overlapped finished", async () => {
+    const aborted = AbortSignal.abort(new Error("stop"));
+    await expect(withSecretsStateLock(scopeA, async () => "first", aborted)).resolves.toBe("first");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const holding = withSecretsStateLock(scopeA, () => gate);
+    const queued = withSecretsStateLock(scopeA, async () => "queued");
+    release();
+    await Promise.all([holding, queued]);
 
-    await expect(withSecretsStateLock(scopeA, async () => "done", controller.signal)).resolves.toBe(
-      "done",
-    );
+    await expect(withSecretsStateLock(scopeA, async () => "after", aborted)).resolves.toBe("after");
   });
 
   test("stops waiting for a lock another process holds when the signal aborts", async () => {

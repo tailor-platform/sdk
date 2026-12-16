@@ -80,7 +80,7 @@ export const deployCommand = defineAppCommand({
     );
 
     if (logger.jsonMode) {
-      logger.out({ name, workspaceId, url, skippedFiles, ...(warnings ? { warnings } : {}) });
+      logger.out({ name, workspaceId, url, skippedFiles, warnings });
     } else {
       logger.success(`Static website "${name}" deployed successfully. URL: ${url}`);
       logSkippedFiles(skippedFiles);

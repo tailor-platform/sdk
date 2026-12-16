@@ -1,5 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { captureStderr, captureStdoutStream } from "#/cli/test-helpers/capture-output";
 import { fakeCliDeps } from "#/cli/test-helpers/cli-deps";
 import { jsonMode } from "#/cli/test-helpers/json-mode";
@@ -821,17 +821,33 @@ describe("deploy() for API callers", () => {
     expect(mocks.apply).not.toHaveBeenCalled();
   });
 
-  test("returns the result of a deploy whose signal aborts during its last hook, since nothing is left to apply", async () => {
-    const controller = new AbortController();
-    register(() => {
-      controller.abort(new Error("stop"));
-      return { outputs: { done: true } };
-    });
+  test.each([
+    { when: "aborts during its last hook", aborts: true, reclaims: 0 },
+    { when: "does not abort", aborts: false, reclaims: 1 },
+  ])(
+    "returns the result of a deploy whose signal $when, reclaiming finished workflow runs only without an abort",
+    async ({ aborts, reclaims }) => {
+      const listWorkflows = vi.fn(async () => ({ workflows: [], nextPageToken: "" }));
+      Object.assign(client, {
+        listWorkflows,
+        listWorkflowJobFunctions: async () => ({ jobFunctions: [], nextPageToken: "" }),
+      });
+      onTestFinished(() => {
+        Reflect.deleteProperty(client, "listWorkflows");
+        Reflect.deleteProperty(client, "listWorkflowJobFunctions");
+      });
+      const controller = new AbortController();
+      register(() => {
+        if (aborts) controller.abort(new Error("stop"));
+        return { outputs: { done: true } };
+      });
 
-    await expect(deploy({ validate: false, signal: controller.signal })).resolves.toMatchObject({
-      status: "applied",
-    });
-  });
+      await expect(deploy({ validate: false, signal: controller.signal })).resolves.toMatchObject({
+        status: "applied",
+      });
+      expect(listWorkflows).toHaveBeenCalledTimes(reclaims);
+    },
+  );
 
   test("rejects with the signal's reason when it stops a step, returning what the step left as deployAborted", async () => {
     using _logger = silenceLogger("warn", "log");
