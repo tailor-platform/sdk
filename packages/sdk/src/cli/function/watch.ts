@@ -8,6 +8,7 @@ import { getDistDir } from "#/cli/bundler/dist-dir";
 import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson, serializeError } from "#/cli/errors/error-json";
 import { errorSuggestion, isCLIError, locatedMessage } from "#/cli/errors/errors";
+import { forwardWarnings, type CLIWarning } from "#/cli/errors/warnings";
 import { logger, styles } from "#/cli/ui/logger";
 import { guardProgressListener } from "#/cli/ui/progress-listener";
 import {
@@ -46,7 +47,11 @@ export type FunctionRunWatchEvent =
   /** The run ended: the same record `--json` writes to stdout */
   | { type: "finished"; record: FunctionRunRecord }
   /** The run could not complete: the same error envelope `--json` writes to stderr */
-  | { type: "failed"; error: unknown };
+  | { type: "failed"; error: unknown }
+  /** A run warned, as stderr also shows; it comes before the run's `finished` or `failed` */
+  | { type: "warning"; warning: CLIWarning }
+  /** Watching the files failed, as stderr also shows; the watch and any run in flight go on */
+  | { type: "watcherFailed"; error: unknown };
 
 /**
  * One run's result as `--json` writes it.
@@ -233,6 +238,10 @@ export async function startFunctionRunWatch(
   const runs = new AbortController();
   const reportsEvents = options.onEvent !== undefined;
   const onEvent = guardProgressListener(options.onEvent);
+  const forwardRunWarnings = <T>(run: () => Promise<T>): Promise<T> =>
+    reportsEvents
+      ? forwardWarnings((warning) => onEvent({ type: "warning", warning }), run)
+      : run();
   const runOnce = async () => {
     preparationFailed = true;
     onEvent({ type: "started" });
@@ -285,7 +294,7 @@ export async function startFunctionRunWatch(
     }
     running = true;
     try {
-      await runOnce();
+      await forwardRunWarnings(runOnce);
     } finally {
       running = false;
       if (pending) {
@@ -320,7 +329,15 @@ export async function startFunctionRunWatch(
       if (watched.has(file) || (preparationFailed && mayFixLoad)) schedule();
     });
   }
-  watcher.on("error", printFailure);
+  watcher.on("error", (error) => {
+    if (reportsEvents) {
+      onEvent({
+        type: "watcherFailed",
+        error: errorToJson(error, { includeStack: logger.verbose }),
+      });
+    }
+    printFailure(error);
+  });
 
   let resolveClosed: () => void = () => {};
   const closed = new Promise<void>((resolve) => {

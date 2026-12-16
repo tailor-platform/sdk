@@ -4,6 +4,7 @@ import { AuthInvokerSchema } from "@tailor-platform/tailor-proto/auth_resource_p
 import * as path from "pathe";
 import { bundleSettingsOf } from "#/cli/bundler/build-options";
 import { CLIError } from "#/cli/errors/errors";
+import { reportWarning } from "#/cli/errors/warnings";
 import { functionEnv } from "#/cli/function/function-env";
 import {
   executeScriptReportingStart,
@@ -252,9 +253,11 @@ export function argumentToSend(
 ): Jsonifiable | undefined {
   if (!arg) return undefined;
   if (prepared.acceptsArg) return arg.value;
-  logger.warn(
-    `${arg.label} is ignored because this resolver has no input schema. Define "input" in your resolver to use ${arg.label}.`,
-  );
+  reportWarning({
+    type: "functionArgumentIgnored",
+    message: `${arg.label} is ignored because this resolver has no input schema. Define "input" in your resolver to use ${arg.label}.`,
+    context: prepared.functionName ? { functionName: prepared.functionName } : {},
+  });
   return undefined;
 }
 
@@ -294,9 +297,11 @@ export function warnStartedJobsSkipped(
   prepared: PreparedFunction,
 ): boolean {
   if (prepared.functionType !== "workflow-job" || target.jobName !== undefined) return false;
-  logger.warn(
-    `Only the body of workflow job "${prepared.functionName}" runs, and the jobs it starts with \`.start()\` do not. Use \`tailor workflow run <file> --job <name>\` to run them too.`,
-  );
+  reportWarning({
+    type: "startedJobsNotRun",
+    message: `Only the body of workflow job "${prepared.functionName}" runs, and the jobs it starts with \`.start()\` do not. Use \`tailor workflow run <file> --job <name>\` to run them too.`,
+    context: prepared.functionName ? { job: prepared.functionName } : {},
+  });
   return true;
 }
 

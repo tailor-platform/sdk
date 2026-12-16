@@ -65,6 +65,7 @@ type WarningContexts = CheckedWarningContexts<{
     namespace: string;
   };
   filePatternGlobFailed: { pattern: string; baseDir: string; error: string };
+  functionArgumentIgnored: { functionName?: string | undefined };
   filePatternsCwdFallback: { baseDir: string; patterns: string[] };
   httpAdapterBundleLarge: {
     name: string;
@@ -148,6 +149,7 @@ type WarningContexts = CheckedWarningContexts<{
     namespace?: string | undefined;
     patterns: string[];
   };
+  startedJobsNotRun: { job?: string | undefined };
   staticWebsiteLookupFailed: StaticWebsiteUrlContext & { error: string };
   staticWebsiteNotFound: StaticWebsiteUrlContext;
   staticWebsiteUrlNotAssigned: StaticWebsiteUrlContext;
@@ -226,6 +228,7 @@ interface WarningScope {
   reported: ReportedWarning[];
   recordedKeys: Set<string>;
   parent: WarningScope | undefined;
+  forward?: ((warning: CLIWarning) => void) | undefined;
 }
 
 const scopes = new AsyncLocalStorage<WarningScope>();
@@ -261,6 +264,7 @@ export function recordWarning(warning: CLIWarning, options?: ReportWarningOption
       scope.recordedKeys.add(key);
     }
     scope.reported.push({ warning: recorded, onceKey: key });
+    scope.forward?.(recorded);
   }
 }
 
@@ -292,6 +296,21 @@ export async function captureWarnings<T>(run: () => Promise<T>): Promise<Capture
   const scope = newScope();
   const value = await scopes.run(scope, run);
   return { value, reported: scope.reported };
+}
+
+/**
+ * Run a call and hand each warning it reports to a listener as soon as it is recorded, for a call
+ * whose warnings reach the caller as events rather than in a result. They still reach each
+ * enclosing {@link collectWarnings} call, and an error the call throws passes through unchanged.
+ * @param onWarning - Receives each warning
+ * @param run - The call
+ * @returns What the call returned
+ */
+export async function forwardWarnings<T>(
+  onWarning: (warning: CLIWarning) => void,
+  run: () => Promise<T>,
+): Promise<T> {
+  return await scopes.run({ ...newScope(), forward: onWarning }, run);
 }
 
 /**

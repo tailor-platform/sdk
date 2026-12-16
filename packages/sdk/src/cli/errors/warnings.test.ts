@@ -3,7 +3,14 @@ import { logger } from "#/cli/ui/logger";
 import { withErrorDiagnostics } from "./error-diagnostics";
 import { errorToJson } from "./error-json";
 import { CLIError } from "./errors";
-import { collectWarnings, recordWarning, reportWarning, resetPrintedWarnings } from "./warnings";
+import {
+  collectWarnings,
+  forwardWarnings,
+  recordWarning,
+  reportWarning,
+  resetPrintedWarnings,
+  type CLIWarning,
+} from "./warnings";
 
 afterEach(() => {
   resetPrintedWarnings();
@@ -222,5 +229,49 @@ describe("collectWarnings", () => {
     }).catch((error: unknown) => error);
 
     expect(errorToJson(rejection).error.context).toBeUndefined();
+  });
+});
+
+describe("forwardWarnings", () => {
+  const missing = (namespace: string) =>
+    ({
+      type: "idpPermissionMissing",
+      message: `IdP service "${namespace}" has no permission configured.`,
+      context: { namespace },
+    }) as const;
+
+  test("hands the listener each warning when it is recorded, and still records it in the enclosing collectWarnings", async () => {
+    using _warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const forwarded: CLIWarning[] = [];
+
+    const { warnings } = await collectWarnings(() =>
+      forwardWarnings(
+        (warning) => forwarded.push(warning),
+        async () => {
+          reportWarning(missing("a"));
+          expect(forwarded).toEqual([missing("a")]);
+          recordWarning(missing("b"), { onceKey: "b" });
+          recordWarning(missing("b"), { onceKey: "b" });
+        },
+      ),
+    );
+
+    expect(forwarded).toEqual([missing("a"), missing("b")]);
+    expect(warnings).toEqual([missing("a"), missing("b")]);
+  });
+
+  test("lets an error through unchanged", async () => {
+    const error = new Error("boom");
+
+    await expect(
+      forwardWarnings(
+        () => {},
+        async () => {
+          recordWarning(missing("a"));
+          throw error;
+        },
+      ),
+    ).rejects.toBe(error);
+    expect(errorToJson(error).error).not.toHaveProperty("context");
   });
 });
