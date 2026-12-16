@@ -1,15 +1,31 @@
-# Paths whose changes make `pnpm generate` output relevant. Read by both
+# Each workflow reads the filter named after it. `generate` lists the paths
+# whose changes make `pnpm generate` output relevant; it is read by both
 # generate.yml (to decide whether to run the checks) and securefix.yml (to
 # decide whether to regenerate and push), so the two cannot drift apart.
 generate:
   - .github/workflows/generate.yml
   - .github/workflows/securefix.yml
   - .github/path-filters/generate.yml
-  - .github/actions/**
   - .github/scripts/run-generate-with-log*
-  - packages/**
   - example/**
-  - package.json
-  - tsconfig.json
-  - pnpm-workspace.yaml
-  - pnpm-lock.yaml
+  - &build-inputs
+    - .github/actions/**
+    - packages/**
+    - package.json
+    - tsconfig.json
+    - pnpm-workspace.yaml
+    - pnpm-lock.yaml
+deploy:
+  - .github/workflows/deploy.yml
+  - example/**
+  - *build-inputs
+migration:
+  - .github/workflows/migration.yml
+  - example/**
+  - *build-inputs
+sdk-e2e:
+  - .github/workflows/sdk-e2e.yml
+  - *build-inputs
+deploy-drift-check:
+  - .github/workflows/deploy-drift-check.yml
+  - *build-inputs
