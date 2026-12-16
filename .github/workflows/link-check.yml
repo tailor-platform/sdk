@@ -5,7 +5,6 @@ on:
     paths:
       - "packages/sdk/docs/**/*.md"
       - "packages/sdk/agent-skills/**/*.md"
-      - "scripts/check-docs-paths.js"
       - ".github/workflows/link-check.yml"
   workflow_dispatch:
 
@@ -28,8 +27,20 @@ jobs:
         with:
           persist-credentials: false
 
-      # The tailor skill is checked through its .agents/skills symlink, at the
-      # depth `tailor skills add` installs it in a project.
+      # Staged outside the repository, so a relative link that leaves the docs,
+      # which docs.tailor.tech serves alone, or a skill's directory fails. Link
+      # to other files in this repository by their GitHub URL.
+      - name: Stage the docs and each agent skill as users read them
+        run: |
+          mkdir -p "$RUNNER_TEMP/docs-site"
+          cp -R packages/sdk/docs/. "$RUNNER_TEMP/docs-site/"
+          for skill in packages/sdk/agent-skills/*/; do
+            name=$(basename "$skill")
+            dest="$RUNNER_TEMP/skill-installs/$name/.agents/skills/$name"
+            mkdir -p "$dest"
+            cp -R "$skill." "$dest/"
+          done
+
       - name: Check links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
@@ -39,13 +50,6 @@ jobs:
             --exclude 'mailto:'
             --index-files README.md,.
             --remap '^https://github\.com/tailor-platform/sdk/(?:tree|blob)/main/(.+)$ file://${{ github.workspace }}/$1'
-            'packages/sdk/docs/**/*.md'
-            '.agents/skills/tailor/**/*.md'
+            '${{ runner.temp }}/docs-site/**/*.md'
+            '${{ runner.temp }}/skill-installs/*/.agents/skills/**/*.md'
           fail: true
-
-      # docs.tailor.tech only serves packages/sdk/docs/, so relative links that
-      # escape that directory (e.g. `../../../example/foo.ts`) render on GitHub
-      # but 404 on the docs site. lychee passes them because the target file
-      # exists on disk — this step catches that specific gap.
-      - name: Check relative links stay within packages/sdk/docs/
-        run: node scripts/check-docs-paths.js
