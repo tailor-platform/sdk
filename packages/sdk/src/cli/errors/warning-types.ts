@@ -105,6 +105,14 @@ export const cliWarningTypes = {
     description:
       "an IdP service has a permission rule whose only condition is `_loggedIn`, so any signed-in user can run those operations against any IdP user. `context.namespace` names the service and `context.rules` the rules.",
   },
+  keyringStoreFailed: {
+    description:
+      "the OS keyring refused to store a login token, so the token is stored in the CLI's config file. `context.error` holds the failure in the form `--json` prints an error.",
+  },
+  keyringUnavailable: {
+    description:
+      "the OS keyring cannot be used on this machine, so login tokens are stored in the CLI's config file.",
+  },
   migrationCheckpointOutsideHistory: {
     description:
       "a TailorDB namespace's migration checkpoint moved past the local migration history while `tailor deploy` ran, so the deploy left it as it is. `context.namespace` names the namespace and `context.remoteCheckpoint` the checkpoint.",
@@ -182,6 +190,10 @@ export const cliWarningTypes = {
   nestedStartCall: {
     description:
       "a `.start()` call inside the arguments of another `.start()` call was left as written. `context.file` names the file, and `context.call` and `context.parentCall` the calls.",
+  },
+  newerConfigVersionAvailable: {
+    description:
+      "the CLI's config file records a newer config version, which an SDK of at least `context.latestMinSdkVersion` reads. `context.latestVersion` names the version.",
   },
   oauth2ClientsNotListed: {
     description:

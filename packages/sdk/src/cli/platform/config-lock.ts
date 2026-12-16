@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
 import { z } from "zod";
+import { globalArgsApplied } from "#/cli/args/args";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
 import { logger } from "#/cli/ui/logger";
 import { ensureSecretDir } from "./secret-file";
@@ -104,7 +105,9 @@ async function acquireFileLock(lockPath: string, timeoutMs: number): Promise<str
     if (waitedMs >= timeoutMs) throw lockTimeoutError(lockPath);
     if (!noticeShown && waitedMs >= WAIT_NOTICE_DELAY_MS) {
       noticeShown = true;
-      logger.info(`Waiting for another tailor command to release ${lockPath}...`);
+      const notice = `Waiting for another tailor command to release ${lockPath}...`;
+      if (globalArgsApplied()) logger.info(notice);
+      else logger.debug(notice);
     }
     await new Promise((resolve) => setTimeout(resolve, delay * (0.5 + Math.random())));
     delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS);

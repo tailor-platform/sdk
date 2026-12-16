@@ -78,6 +78,8 @@ type WarningContexts = CheckedWarningContexts<{
   idpPermissionMissing: { namespace: string };
   idpPermitOmitted: { namespace: string; rules: string[] };
   idpPermitsAnyLoggedInUser: { namespace: string; rules: string[] };
+  keyringStoreFailed: { error: WarningError };
+  keyringUnavailable: Record<string, never>;
   migrationCheckpointOutsideHistory: { namespace: string; remoteCheckpoint: number | null };
   migrationCheckpointUnconfirmed: MigrationContext & {
     remoteCheckpoint?: number | null | undefined;
@@ -120,6 +122,10 @@ type WarningContexts = CheckedWarningContexts<{
   migrationStepsIgnored: MigrationContext;
   migrationTablesLeftToDelete: MigrationContext & { tables: string[] };
   nestedStartCall: { file: string; call: string; parentCall: string };
+  newerConfigVersionAvailable: {
+    latestVersion?: number | undefined;
+    latestMinSdkVersion: string;
+  };
   oauth2ClientsNotListed: { namespace: string };
   preMigrationSchemaNotRestored: MigrationContext & { error: WarningError };
   replicationDestinationNotWritable: {
