@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
 import { logger } from "#/cli/ui/logger";
 import { getErrorDiagnostics, withErrorDiagnostics } from "./error-diagnostics";
 import { plainRedactedCopy, type ErrorEnvelope } from "./error-json";
@@ -335,11 +336,18 @@ export async function withCollectedWarnings<T extends object>(
  */
 function withWarnings(error: unknown, warnings: readonly CLIWarning[]): unknown {
   if (warnings.length === 0 || !(error instanceof Error)) return error;
+  const { context } = getErrorDiagnostics(error);
+  const attached = (context?.warnings ?? []) as readonly CLIWarning[];
+  const listed = (list: readonly CLIWarning[], warning: CLIWarning) =>
+    list.some((other) => isDeepStrictEqual(other, warning));
+  const merged = attached.every((earlier) => listed(warnings, earlier))
+    ? warnings
+    : [...attached, ...warnings.filter((warning) => !listed(attached, warning))];
   return withErrorDiagnostics(error, {
     context: {
       ...(isCLIError(error) ? error.context : {}),
-      ...getErrorDiagnostics(error).context,
-      warnings: warnings.map((warning) => ({ ...warning })),
+      ...context,
+      warnings: merged.map((warning) => ({ ...warning })),
     },
   });
 }

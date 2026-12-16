@@ -283,6 +283,8 @@ describe("deployed hooks", () => {
       message:
         "Platform resources were applied successfully, but the deploy stopped before the remaining onDeployed hooks ran: stop",
       details: "Hooks not run: later (app: app)",
+      suggestion:
+        "Deploy again to run the onDeployed hooks that did not run. Unchanged resources are not re-applied.",
       cause: reason,
     });
     expect(later).not.toHaveBeenCalled();

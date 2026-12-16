@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "pathe";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { errorToJson } from "#/cli/errors/error-json";
 import { createConcurrencyProbe } from "#/cli/test-helpers/concurrency-probe";
 import { writeHeldConfigLock } from "#/cli/test-helpers/config-lock";
@@ -12,6 +12,10 @@ import { isConfigLockTimeout, withConfigLock } from "./config-lock";
 import type * as ArgsModule from "#/cli/args/args";
 
 const commandRun = vi.hoisted(() => ({ argsApplied: false }));
+
+afterEach(() => {
+  commandRun.argsApplied = false;
+});
 
 vi.mock("#/cli/args/args", async (importOriginal) => ({
   ...(await importOriginal<typeof ArgsModule>()),

@@ -10,6 +10,7 @@ import {
   writePlatformConfig,
 } from "#/cli/platform/context";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
+import { sendUntilAborted } from "#/cli/platform/wait-error";
 import { logger } from "#/cli/ui/logger";
 import type { ProfileInfo } from "#/cli/profile/types";
 
@@ -123,9 +124,9 @@ export async function createProfileWith(
 
   const client = await deps.initOperatorClient(token, platformConfig);
   const workspaces = await fetchAll(async (pageToken, maxPageSize) => {
-    const { workspaces, nextPageToken } = await client.listWorkspaces(
-      { pageToken, pageSize: maxPageSize },
-      { signal },
+    const { workspaces, nextPageToken } = await sendUntilAborted(
+      () => client.listWorkspaces({ pageToken, pageSize: maxPageSize }, { signal }),
+      signal,
     );
     return [workspaces, nextPageToken];
   });

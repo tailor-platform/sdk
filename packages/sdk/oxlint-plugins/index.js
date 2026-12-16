@@ -1078,8 +1078,8 @@ export default {
     },
 
     // Matched by name, so an internal callback is not named `onProgress` or `onEvent`. A listener
-    // reached through `.call`/`.apply`, a computed key, or a wrapper around the callee such as
-    // `as` is left to review.
+    // passed on under another name, or reached through `.call`/`.apply`, a computed key, or a
+    // wrapper around the callee such as `as`, is left to review.
     "guard-progress-listener": {
       meta: {
         type: "problem",
@@ -1103,7 +1103,7 @@ export default {
           const guard = definitionOf(init.callee);
           return (
             guard?.node.imported?.name === "guardProgressListener" &&
-            guard.parent.source.value.endsWith("/progress-listener")
+            importsModule(context, guard.parent.source.value, "src/cli/ui/progress-listener")
           );
         }
         return {
