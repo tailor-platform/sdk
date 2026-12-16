@@ -437,7 +437,15 @@ test("applies the dataset to the selected profile with the selection's environme
   });
   expect(runApply).toHaveBeenCalledWith(
     expect.objectContaining({
-      args: ["apply", "--profile=dev", "--yes", "--truncate=false", "--dataset=sample"],
+      args: [
+        "apply",
+        "--profile=dev",
+        "--workspace-id=ws-dev",
+        "--yes",
+        "--truncate=false",
+        "--dataset=sample",
+        "--no-base=false",
+      ],
     }),
   );
   await applying.close();
@@ -449,7 +457,14 @@ test("applies the base data alone without naming a dataset", async () => {
   await post({ dataset: "base", profile: "dev", token });
   expect(runApply).toHaveBeenCalledWith(
     expect.objectContaining({
-      args: ["apply", "--profile=dev", "--yes", "--truncate=false", "--no-base=false"],
+      args: [
+        "apply",
+        "--profile=dev",
+        "--workspace-id=ws-dev",
+        "--yes",
+        "--truncate=false",
+        "--no-base=false",
+      ],
     }),
   );
   await applying.close();
@@ -598,4 +613,14 @@ test("does not ask anything on close when no apply is running", async () => {
   const { applying } = applyingHandler({ profile: "dev" }, { confirmStop });
   await applying.close();
   expect(confirmStop).not.toHaveBeenCalled();
+});
+
+test("passes the base-data scope the confirmation showed when a dataset is applied", async () => {
+  const { applying, post, tokenOf, runApply } = applyingHandler(
+    { profile: "dev" },
+    { noBase: true },
+  );
+  await post({ dataset: "dataset-sample", profile: "dev", token: await tokenOf("dataset-sample") });
+  expect(runApply.mock.calls[0]![0].args).toContain("--no-base=true");
+  await applying.close();
 });
