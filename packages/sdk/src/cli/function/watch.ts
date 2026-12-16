@@ -9,6 +9,7 @@ import { beginUserModuleRun } from "#/cli/config/user-modules";
 import { errorToJson, serializeError } from "#/cli/errors/error-json";
 import { errorSuggestion, isCLIError, locatedMessage } from "#/cli/errors/errors";
 import { logger, styles } from "#/cli/ui/logger";
+import { guardProgressListener } from "#/cli/ui/progress-listener";
 import {
   argumentToSend,
   displayPath,
@@ -230,10 +231,11 @@ export async function startFunctionRunWatch(
   let startedJobsWarned = false;
   let closing = false;
   const runs = new AbortController();
-  const { onEvent } = options;
+  const reportsEvents = options.onEvent !== undefined;
+  const onEvent = guardProgressListener(options.onEvent);
   const runOnce = async () => {
     preparationFailed = true;
-    onEvent?.({ type: "started" });
+    onEvent({ type: "started" });
     try {
       runs.signal.throwIfAborted();
       const arg = readFunctionArgFile(argFile);
@@ -253,12 +255,12 @@ export async function startFunctionRunWatch(
         arg: argumentToSend(prepared, isEmptyObject(arg.value) ? undefined : arg),
         onStart: (id) => {
           executionId = id;
-          if (!onEvent) printStarted(prepared, id);
+          if (!reportsEvents) printStarted(prepared, id);
         },
         signal: runs.signal,
       });
       if (closing) return;
-      if (onEvent)
+      if (reportsEvents)
         onEvent({
           type: "finished",
           record: { ...executionRecord(prepared, result), executionId },
@@ -266,7 +268,7 @@ export async function startFunctionRunWatch(
       else printFinished(prepared, result, executionId);
     } catch (error) {
       if (closing) return;
-      if (onEvent)
+      if (reportsEvents)
         onEvent({ type: "failed", error: errorToJson(error, { includeStack: logger.verbose }) });
       else printFailure(error);
     }
@@ -277,7 +279,7 @@ export async function startFunctionRunWatch(
   const cycle = async (): Promise<void> => {
     if (closing) return;
     if (running) {
-      if (!pending) onEvent?.({ type: "queued" });
+      if (!pending) onEvent({ type: "queued" });
       pending = true;
       return;
     }
@@ -307,7 +309,7 @@ export async function startFunctionRunWatch(
       changedWhilePaused = true;
       return;
     }
-    onEvent?.({ type: "scheduled" });
+    onEvent({ type: "scheduled" });
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void cycle(), DEBOUNCE_MS);
   };
@@ -357,7 +359,7 @@ export async function startFunctionRunWatch(
     options.signal.throwIfAborted();
   }
   options.signal?.addEventListener("abort", onAbort);
-  if (onEvent) {
+  if (reportsEvents) {
     onEvent({ type: "ready", argFile });
   } else {
     const tty = process.stderr.isTTY ? "> " : "";

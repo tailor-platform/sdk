@@ -1076,5 +1076,59 @@ export default {
         };
       },
     },
+
+    // Matched by name, so an internal callback is not named `onProgress` or `onEvent`. A listener
+    // reached through `.call`/`.apply`, a computed key, or a wrapper around the callee such as
+    // `as` is left to review.
+    "guard-progress-listener": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Require a caller's `onProgress` / `onEvent` listener in CLI modules to be called through a local bound by `const <name> = guardProgressListener(...)`, so what the listener throws or changes cannot reach the operation.",
+        },
+        messages: {
+          unguarded:
+            "Call `{{name}}` through a local bound by `const {{name}} = guardProgressListener(...)` (#/cli/ui/progress-listener) in this function or one enclosing it; rename a callback that is not a caller's listener.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const listenerNames = new Set(["onProgress", "onEvent"]);
+        function isGuard(callee) {
+          if (callee?.type !== "Identifier") return false;
+          const definition = resolveVariable(context, callee, callee.name)?.defs[0];
+          return (
+            definition?.type === "ImportBinding" &&
+            definition.node.imported?.name === "guardProgressListener" &&
+            /(^|\/)progress-listener$/.test(definition.parent.source.value)
+          );
+        }
+        function isGuarded(identifier) {
+          const definition = resolveVariable(context, identifier, identifier.name)?.defs[0];
+          return (
+            definition?.type === "Variable" &&
+            definition.parent?.kind === "const" &&
+            definition.node.init?.type === "CallExpression" &&
+            isGuard(definition.node.init.callee)
+          );
+        }
+        return {
+          CallExpression(node) {
+            let callee = node.callee;
+            while (callee.type === "TSNonNullExpression") callee = callee.expression;
+            const name =
+              callee.type === "MemberExpression" && !callee.computed
+                ? callee.property.name
+                : callee.type === "Identifier"
+                  ? callee.name
+                  : undefined;
+            if (!listenerNames.has(name)) return;
+            if (callee.type === "Identifier" && isGuarded(callee)) return;
+            context.report({ node, messageId: "unguarded", data: { name } });
+          },
+        };
+      },
+    },
   },
 };

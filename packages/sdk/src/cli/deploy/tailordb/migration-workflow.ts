@@ -721,7 +721,7 @@ export interface MigrationStepsWorkflowOptions extends LongRunningMigrationOptio
   /** Reports what happens to an earlier run, with what to do about it when there is something to do. */
   notify: (level: "info" | "warn", message: string, suggestion?: string) => void;
   /** Called while waiting, with the number of steps that have completed. */
-  onProgress?: ((completedSteps: number, totalSteps: number) => void) | undefined;
+  onStepsCompleted?: ((completedSteps: number, totalSteps: number) => void) | undefined;
 }
 
 export interface MigrationStepsWorkflowResult {
@@ -1176,7 +1176,7 @@ async function waitForSteps(
     const { execution, outcomes } = await observeRun(options, executionId, {
       ...stepJobOptions(runnerName, order),
       onActive: (active) =>
-        options.onProgress?.(
+        options.onStepsCompleted?.(
           classifySteps(active, runnerName, order).completed.length,
           order.length,
         ),

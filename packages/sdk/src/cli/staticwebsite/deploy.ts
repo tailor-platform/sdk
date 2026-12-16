@@ -108,13 +108,12 @@ export async function deployStaticWebsite(
   distDir: string,
   options?: DeployStaticWebsiteOptions | boolean | null,
 ): Promise<DeployResult> {
-  const onProgress = guardProgressListener(
+  const listener =
     options === true
       ? renderUploadProgress()
       : typeof options === "object" && options !== null
         ? options.onProgress
-        : undefined,
-  );
+        : undefined;
   const { deploymentId } = await client.createDeployment({
     workspaceId,
     name,
@@ -129,7 +128,7 @@ export async function deployStaticWebsite(
     workspaceId,
     deploymentId,
     distDir,
-    onProgress,
+    listener,
   );
 
   const { url } = await client.publishDeployment({
@@ -149,8 +148,9 @@ async function uploadDirectory(
   workspaceId: string,
   deploymentId: string,
   rootDir: string,
-  onProgress: DeployStaticWebsiteOptions["onProgress"],
+  listener: DeployStaticWebsiteOptions["onProgress"],
 ): Promise<Pick<DeployResult, "fileCount" | "skippedFiles">> {
+  const onProgress = guardProgressListener(listener);
   const files = await collectFiles(rootDir);
   if (files.length === 0) {
     logger.warn(`No files found under ${rootDir}`);
@@ -161,7 +161,7 @@ async function uploadDirectory(
   const limit = pLimit(concurrency);
 
   const total = files.length;
-  onProgress?.({ type: "uploadStarted", total });
+  onProgress({ type: "uploadStarted", total });
   const skippedFiles: string[] = [];
 
   await Promise.all(
@@ -175,7 +175,7 @@ async function uploadDirectory(
           relativePath,
         );
         if (skipReason !== undefined) skippedFiles.push(`${relativePath} (${skipReason})`);
-        onProgress?.({
+        onProgress({
           type: "fileProcessed",
           path: relativePath,
           skipped: skipReason !== undefined,
@@ -184,7 +184,7 @@ async function uploadDirectory(
     ),
   );
 
-  onProgress?.({ type: "uploadFinished", total, skipped: skippedFiles.length });
+  onProgress({ type: "uploadFinished", total, skipped: skippedFiles.length });
   return { fileCount: total, skippedFiles };
 }
 

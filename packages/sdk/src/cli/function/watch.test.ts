@@ -757,6 +757,55 @@ describe("startFunctionRunWatch", () => {
       },
     );
 
+    test.each([
+      {
+        name: "throws",
+        listener: () => {
+          throw new Error("listener broke");
+        },
+      },
+      { name: "rejects", listener: () => Promise.reject(new Error("listener broke")) },
+    ])(
+      "keeps running, queueing, and reporting failures when the listener $name, warning once",
+      async ({ listener }) => {
+        using stderr = captureStderr();
+        let settleRun: () => void = () => {};
+        vi.mocked(executeScriptReportingStart).mockImplementation(
+          (options) =>
+            new Promise((resolve) => {
+              options.onStart?.("exec-1");
+              settleRun = () => resolve({ success: true, logs: "", result: "{}" });
+            }),
+        );
+        const onEvent = vi.fn<(event: FunctionRunWatchEvent) => unknown>(listener);
+        await start({ onEvent });
+        await vi.waitFor(() => expect(executeScriptReportingStart).toHaveBeenCalledTimes(1));
+
+        watcher.emit("change", fnPath);
+        await vi.waitFor(() =>
+          expect(onEvent.mock.calls.map(([event]) => event.type)).toContain("queued"),
+        );
+        vi.mocked(detectFunctionType).mockRejectedValueOnce(new Error("load failed"));
+        settleRun();
+        await vi.waitFor(() =>
+          expect(onEvent.mock.calls.map(([event]) => event.type)).toContain("failed"),
+        );
+
+        expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual([
+          "ready",
+          "started",
+          "scheduled",
+          "queued",
+          "finished",
+          "started",
+          "failed",
+        ]);
+        expect(
+          stripVTControlCharacters(stderr.output).match(/A progress listener failed/g),
+        ).toEqual(["A progress listener failed"]);
+      },
+    );
+
     test("reports scheduled when a watched file changes, before the run starts", async () => {
       const { events, onEvent } = collect();
       await start({ onEvent });

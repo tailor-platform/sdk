@@ -348,6 +348,7 @@ async function clearMigrationDirectories(
   namespaces: NamespaceWithMigrations[],
   options: GenerateOptions,
 ): Promise<string[]> {
+  const onProgress = guardProgressListener(options.onProgress);
   const directories = existingMigrationDirectories(namespaces);
   if (directories.length > 0) {
     if (!(await confirmOrThrow(options.confirm, { type: "init", directories }))) {
@@ -363,11 +364,11 @@ async function clearMigrationDirectories(
         logger.error(`Failed to delete ${directory}: ${error}`);
         throw error;
       }
-      options.onProgress?.({ type: "migrationDirectoryDeleted", namespace, path: directory });
+      onProgress({ type: "migrationDirectoryDeleted", namespace, path: directory });
     }
   }
   const cleared = directories.map(({ namespace }) => namespace);
-  options.onProgress?.({ type: "migrationDirectoriesCleared", namespaces: cleared });
+  onProgress({ type: "migrationDirectoriesCleared", namespaces: cleared });
   return cleared;
 }
 
@@ -490,6 +491,7 @@ async function generateMigrations(
     ...callerOptions,
     onProgress: guardProgressListener(callerOptions.onProgress),
   };
+  const onProgress = guardProgressListener(options.onProgress);
   // Load configuration
   const loaded = await loadConfigFile(options.configPath);
   const { plugins } = loaded;
@@ -505,7 +507,7 @@ async function generateMigrations(
   );
 
   if (namespacesWithMigrations.length === 0) {
-    options.onProgress?.({ type: "noMigrationNamespaces" });
+    onProgress({ type: "noMigrationNamespaces" });
     return { changed: false, clearedNamespaces: [], skippedNamespaces: [], migrations: [] };
   }
 
@@ -618,7 +620,7 @@ async function generateMigrations(
   // can be validated globally; --data-only and --init --namespace load only their target.
   const generations: NamespaceGeneration[] = [];
   for (const { namespace, migrationsDir } of namespacesToLoad) {
-    options.onProgress?.({ type: "namespaceStarted", namespace });
+    onProgress({ type: "namespaceStarted", namespace });
 
     // Validate existing migration files before generating new ones; --init
     // discards them, so a broken history must not block it
@@ -634,7 +636,7 @@ async function generateMigrations(
     // Find the TailorDB service for this namespace
     const tailordbService = application.tailorDBServices.find((s) => s.namespace === namespace);
     if (!tailordbService) {
-      options.onProgress?.({ type: "serviceNotFound", namespace });
+      onProgress({ type: "serviceNotFound", namespace });
       continue;
     }
 
@@ -842,7 +844,7 @@ async function generateMigrations(
     if (!previousSnapshot) {
       // First migration - generate initial schema snapshot
       const migration = await generateInitialSnapshot(namespace, currentSnapshot, migrationsDir);
-      options.onProgress?.({
+      onProgress({
         type: "baselineWritten",
         migration,
         tableCount: Object.keys(currentSnapshot.tables).length,
@@ -889,6 +891,7 @@ async function generateDataOnlyMigration(
   columnTypes: ColumnTypeOptions,
   dateDefault: EffectiveDateDefault,
 ): Promise<GeneratedMigration> {
+  const onProgress = guardProgressListener(options.onProgress);
   const generation = generations.find((g) => g.namespace === namespace);
   if (!generation) {
     throw CLIError({
@@ -907,7 +910,7 @@ async function generateDataOnlyMigration(
 
   const diff = compareSnapshots(previousSnapshot, currentSnapshot);
   if (hasChanges(diff)) {
-    options.onProgress?.({ type: "schemaChangesPending", namespace, diff });
+    onProgress({ type: "schemaChangesPending", namespace, diff });
     throw CLIError({
       code: "MIGRATION_SCHEMA_CHANGES_PENDING",
       message: `Namespace "${namespace}" has schema changes that are not in migration files.`,
@@ -928,7 +931,7 @@ async function generateDataOnlyMigration(
   });
 
   const migration = generatedMigration(namespace, "dataOnly", result);
-  options.onProgress?.({ type: "migrationWritten", migration, warnings: [] });
+  onProgress({ type: "migrationWritten", migration, warnings: [] });
   return migration;
 }
 
@@ -1428,12 +1431,13 @@ async function generateDiffFromSnapshot(
   const { namespace, migrationsDir, previousSnapshot, currentSnapshot, diff, expandPlans } =
     generation;
   const { options, hooks, columnTypes, dateDefault } = context;
+  const onProgress = guardProgressListener(options.onProgress);
   if (!hasChanges(diff)) {
-    options.onProgress?.({ type: "noSchemaChanges", namespace });
+    onProgress({ type: "noSchemaChanges", namespace });
     return { declined: false, migrations: [] };
   }
 
-  options.onProgress?.({ type: "schemaChangesDetected", namespace, diff });
+  onProgress({ type: "schemaChangesDetected", namespace, diff });
 
   const unsupportedChanges = unsupportedChangesOf(diff, expandPlans);
   if (unsupportedChanges.length > 0) {
@@ -1453,7 +1457,7 @@ async function generateDiffFromSnapshot(
       }
     }
     const convertibleFields = [...convertible];
-    options.onProgress?.({
+    onProgress({
       type: "unsupportedChangesDetected",
       namespace,
       changes: unsupportedChanges,
@@ -1486,7 +1490,7 @@ async function generateDiffFromSnapshot(
       changes: diff.breakingChanges,
     });
     if (!confirmed) {
-      options.onProgress?.({ type: "namespaceSkipped", namespace });
+      onProgress({ type: "namespaceSkipped", namespace });
       return { declined: true, migrations: [] };
     }
   }
@@ -1504,7 +1508,7 @@ async function generateDiffFromSnapshot(
     });
     const expand = generatedMigration(namespace, "expand", pair.expand);
     const contract = generatedMigration(namespace, "contract", pair.contract, diff.warnings);
-    options.onProgress?.({
+    onProgress({
       type: "conversionWritten",
       expand,
       contract,
@@ -1530,7 +1534,7 @@ async function generateDiffFromSnapshot(
   );
 
   const migration = generatedMigration(namespace, "diff", result, diff.warnings);
-  options.onProgress?.({ type: "migrationWritten", migration, warnings: diff.warnings });
+  onProgress({ type: "migrationWritten", migration, warnings: diff.warnings });
   if (!result.migrateFilePath && diff.hasWarnings) {
     await hooks.acknowledgeNoScript?.({
       namespace,

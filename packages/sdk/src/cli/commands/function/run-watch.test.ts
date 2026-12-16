@@ -70,8 +70,8 @@ describe("runFunctionWatch", () => {
   ] as const)("returns $name, printing nothing", async ({ event, result }) => {
     using tmp = tempCwd("run-watch-result-");
     vi.mocked(resolveFunctionRunTarget).mockImplementation(async (_deps, _options, hooks) => {
-      hooks?.onProgress?.({ type: "schemaSnapshotCheckStarted" });
-      hooks?.onProgress?.(event);
+      hooks?.report?.({ type: "schemaSnapshotCheckStarted" });
+      hooks?.report?.(event);
       return { workspaceId: "ws-1" } as FunctionRunTarget;
     });
     const watchHandle = handle();
