@@ -157,8 +157,8 @@ describe("waitForWorkflowExecution", () => {
       until: "terminal",
       job: "one of two parallel jobs",
       firstPoll: parallelJobWaiting,
-      status: "WAITING",
-      attempts: 2,
+      status: "RUNNING",
+      attempts: 1,
     },
   ] as const)(
     "with --until $until, stops at $status when $job reaches a wait point",

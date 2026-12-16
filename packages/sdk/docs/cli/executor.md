@@ -284,7 +284,7 @@ The executor receives the `--data` JSON as `body` and the `--header` values as `
 
 When using `--wait`, the CLI tracks not only the executor job but also any downstream executions:
 
-- **Workflow targets**: Waits until the workflow execution succeeds, fails, is canceled, or stops at a wait point (WAITING). Shows real-time status changes and currently running job names during execution (same output as `workflow start --wait`).
+- **Workflow targets**: Waits until the workflow execution succeeds, fails, is canceled, or one of its jobs reaches a wait point (WAITING). A job can reach one while the workflow status is another one, such as RUNNING while other parallel jobs still run. Shows real-time status changes and currently running job names during execution (same output as `workflow start --wait`).
 - **Function targets**: Waits for the function execution to complete
 - **Webhook/GraphQL targets**: Only waits for the executor job itself
 

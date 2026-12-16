@@ -101,7 +101,7 @@ export const waitCommand = defineAppCommand({
     },
     {
       cmd: "execution-id --until terminal",
-      desc: "Wait until the workflow succeeds, fails, is canceled, or stops at a wait point",
+      desc: "Wait until the workflow succeeds, fails, is canceled, or a job reaches a wait point",
     },
   ],
   args: z.strictObject({
