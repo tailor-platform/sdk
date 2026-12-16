@@ -78,6 +78,8 @@ type WarningContexts = CheckedWarningContexts<{
   };
   idpAllowedEmailDomainsEmpty: { namespace: string };
   idpClientNotDeletable: { namespace: string; client: string };
+  idpClientSecretReplaced: { namespace: string; client: string };
+  idpClientVaultNotWritten: { namespace: string; client: string };
   idpPermissionMissing: { namespace: string };
   idpPermitOmitted: { namespace: string; rules: string[] };
   idpPermitsAnyLoggedInUser: { namespace: string; rules: string[] };
@@ -156,6 +158,7 @@ type WarningContexts = CheckedWarningContexts<{
   staticWebsiteLookupFailed: StaticWebsiteUrlContext & { error: string };
   staticWebsiteNotFound: StaticWebsiteUrlContext;
   staticWebsiteUrlNotAssigned: StaticWebsiteUrlContext;
+  tailordbNamespacesNotFound: Record<string, never>;
   tailordbPermitOmitted: { namespace: string; table: string; rules: string[] };
   temporaryResourcesRemain: {
     subject: string;

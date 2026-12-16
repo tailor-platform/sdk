@@ -9,7 +9,7 @@ import {
 import { defineAppCommand } from "#/cli/args/command";
 import { assertWritable } from "#/cli/args/readonly-guard";
 import { CLIError, isCLIError } from "#/cli/errors/errors";
-import { type CLIWarning, withCollectedWarnings } from "#/cli/errors/warnings";
+import { type CLIWarning, reportWarning, withCollectedWarnings } from "#/cli/errors/warnings";
 import { type OperatorClient } from "#/cli/platform/client";
 import { cliDeps, type CliDeps, defaultCliDeps } from "#/cli/platform/deps";
 import { loadOperatorWorkspaceContext } from "#/cli/platform/operator-context";
@@ -216,15 +216,21 @@ async function performRotation(
   }
 
   const replaced = outcome.clientSecret !== clientSecret;
+  const idpClient = { namespace: target.namespaceName, client: target.name };
   if (replaced) {
-    logger.warn(
-      `Another rotation replaced the secret of IdP client "${qualified}" while this one ran. The returned secret is the client's current one.`,
-    );
+    reportWarning({
+      type: "idpClientSecretReplaced",
+      message: `Another rotation replaced the secret of IdP client "${qualified}" while this one ran. The returned secret is the client's current one.`,
+      context: idpClient,
+    });
   }
   if (outcome.vault === "no-vault") {
-    logger.warn(
-      `No vault was written for IdP client "${qualified}", so only the client was updated. Update every consumer of the client with the new secret.`,
-    );
+    reportWarning({
+      type: "idpClientVaultNotWritten",
+      message: `No vault was written for IdP client "${qualified}", so only the client was updated.`,
+      suggestion: "Update every consumer of the client with the new secret.",
+      context: idpClient,
+    });
   }
   return {
     ...base,

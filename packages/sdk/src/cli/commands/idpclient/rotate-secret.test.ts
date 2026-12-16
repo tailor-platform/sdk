@@ -130,6 +130,14 @@ describe("idpclient rotate-secret command", () => {
       clientSecret: "newer-secret",
       vault: "updated",
       replacedByConcurrentRotation: true,
+      warnings: [
+        {
+          type: "idpClientSecretReplaced",
+          message:
+            'Another rotation replaced the secret of IdP client "idp/web" while this one ran. The returned secret is the client\'s current one.',
+          context: { namespace: "idp", client: "web" },
+        },
+      ],
     });
   });
 
@@ -236,6 +244,14 @@ describe("idpclient rotate-secret command", () => {
 
     await expect(rotateIdPClientSecretWith(deps, { name: "idp/web" })).resolves.toMatchObject({
       vault: "no-vault",
+      warnings: [
+        {
+          type: "idpClientVaultNotWritten",
+          message: 'No vault was written for IdP client "idp/web", so only the client was updated.',
+          suggestion: "Update every consumer of the client with the new secret.",
+          context: { namespace: "idp", client: "web" },
+        },
+      ],
     });
     expect(client.updateSecretManagerSecret).not.toHaveBeenCalled();
   });
