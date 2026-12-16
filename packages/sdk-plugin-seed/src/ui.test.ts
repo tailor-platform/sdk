@@ -4,12 +4,15 @@ import { tempDirForTest } from "@tailor-platform/shared/test-helpers/temp-dir";
 import * as path from "pathe";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createSeedUiHandler } from "./ui";
+import type { SeedApplyProcessInput, SeedApplyProcessResult } from "./apply-process";
 import type { SeedSession } from "./ui";
 import type { SeedContext } from "@tailor-platform/sdk/cli";
+import type { Mock } from "vitest";
 
 let root: string;
 let data: string;
 let handler: ReturnType<typeof createSeedUiHandler>;
+let context: SeedContext;
 const ctx = { basePath: "/plugins/seed/" };
 const request = (pathname: string, init?: RequestInit) =>
   handler(new Request(`http://localhost${pathname}`, init), ctx);
@@ -38,7 +41,7 @@ export const schema = defineSchema({
 }, { primaryKey: "id" });
 `,
   );
-  const context = {
+  context = {
     distPath: root,
     datasets: { combined: ["sample"] },
     idpUser: null,
@@ -253,4 +256,243 @@ test("does not create a studio after shutdown while the config is loading", asyn
   finish({ distPath: root, datasets: {} } as SeedContext);
   expect((await response).status).toBe(503);
   expect(createStudio).not.toHaveBeenCalled();
+});
+
+const fakeStudio = () => ({ token: "t", fetch: vi.fn(), close: vi.fn() });
+
+test("opens the base data first and then each dataset as soon as the handler is created", async () => {
+  const createStudio = vi.fn().mockImplementation(async () => fakeStudio());
+  const eager = createSeedUiHandler({
+    loadContext: async () => context,
+    createStudio,
+    loadOnStart: true,
+    clientDir: path.join(root, "client"),
+  });
+  await vi.waitFor(() => expect(createStudio).toHaveBeenCalledTimes(3));
+  expect(createStudio.mock.calls[0]![0].dataDir).toEqual([data]);
+  await eager.close();
+});
+
+test("answers a session from what the start already opened", async () => {
+  const createStudio = vi.fn().mockImplementation(async () => fakeStudio());
+  const eager = createSeedUiHandler({
+    loadContext: async () => context,
+    createStudio,
+    loadOnStart: true,
+    clientDir: path.join(root, "client"),
+  });
+  await vi.waitFor(() => expect(createStudio).toHaveBeenCalledTimes(3));
+  const response = await eager(new Request("http://localhost/session?dataset=base"), ctx);
+  expect(response.status).toBe(200);
+  expect(createStudio).toHaveBeenCalledTimes(3);
+  await eager.close();
+});
+
+test("loads nothing before the first request unless asked to load on start", async () => {
+  const createStudio = vi.fn().mockImplementation(async () => fakeStudio());
+  const loadContext = vi.fn().mockResolvedValue(context);
+  const lazy = createSeedUiHandler({ loadContext, createStudio });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(loadContext).not.toHaveBeenCalled();
+  expect(createStudio).not.toHaveBeenCalled();
+  await lazy.close();
+});
+
+test("tries again on the first request when loading on start failed", async () => {
+  const loadContext = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Generate seed data first"))
+    .mockResolvedValue(context);
+  const eager = createSeedUiHandler({
+    loadContext,
+    loadOnStart: true,
+    clientDir: path.join(root, "client"),
+  });
+  await vi.waitFor(() => expect(loadContext).toHaveBeenCalledTimes(1));
+  const response = await eager(new Request("http://localhost/session?dataset=base"), ctx);
+  expect(response.status).toBe(200);
+  expect(loadContext).toHaveBeenCalledTimes(2);
+  await eager.close();
+});
+
+test("opens no more datasets once it is closed", async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const createStudio = vi.fn().mockImplementation(async () => {
+    await gate;
+    return fakeStudio();
+  });
+  const eager = createSeedUiHandler({
+    loadContext: async () => context,
+    createStudio,
+    loadOnStart: true,
+    clientDir: path.join(root, "client"),
+  });
+  await vi.waitFor(() => expect(createStudio).toHaveBeenCalledTimes(1));
+  const closing = eager.close();
+  release();
+  await closing;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(createStudio).toHaveBeenCalledTimes(1);
+});
+
+type RunApply = (input: SeedApplyProcessInput) => Promise<SeedApplyProcessResult>;
+
+const profiles = [
+  { name: "dev", workspaceId: "ws-dev", permission: "write" as const },
+  { name: "viewer", workspaceId: "ws-viewer", permission: "read" as const },
+];
+
+function applyingHandler(
+  selection: { profile?: string; workspaceId?: string },
+  options: { runApply?: Mock<RunApply>; truncate?: boolean } = {},
+) {
+  const runApply =
+    options.runApply ??
+    vi.fn<RunApply>().mockResolvedValue({ exitCode: 0, output: "Seed data generation completed" });
+  const applying = createSeedUiHandler({
+    loadContext: async () =>
+      ({ ...context, defaults: { truncate: options.truncate } }) as SeedContext,
+    listProfiles: async () => profiles,
+    runApply,
+    clientDir: path.join(root, "client"),
+  });
+  const call = (pathname: string, init?: RequestInit) =>
+    applying(new Request(`http://localhost${pathname}`, init), {
+      basePath: "/plugins/seed/",
+      getSelection: () => selection,
+    });
+  const tokenOf = async (dataset = "base") =>
+    ((await (await call(`/session?dataset=${dataset}`)).json()) as SeedSession).token;
+  const post = async (body: Record<string, unknown>) =>
+    call("/apply", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  return { applying, call, post, tokenOf, runApply };
+}
+
+test("describes the profile an apply would go to", async () => {
+  const { applying, call } = applyingHandler({ profile: "dev", workspaceId: "ws-dev" });
+  expect(await (await call("/apply")).json()).toEqual({
+    profile: "dev",
+    workspaceId: "ws-dev",
+    canApply: true,
+    truncates: false,
+  });
+  await applying.close();
+});
+
+test("cannot apply without a profile, or with a read-only one", async () => {
+  const none = applyingHandler({});
+  expect(await (await none.call("/apply")).json()).toMatchObject({ canApply: false });
+  expect(((await (await none.call("/apply")).json()) as { reason: string }).reason).toContain(
+    "profile",
+  );
+  const readOnly = applyingHandler({ profile: "viewer", workspaceId: "ws-viewer" });
+  const target = (await (await readOnly.call("/apply")).json()) as {
+    canApply: boolean;
+    reason: string;
+  };
+  expect(target.canApply).toBe(false);
+  expect(target.reason).toContain("read-only");
+  await none.applying.close();
+  await readOnly.applying.close();
+});
+
+test("says the apply truncates when the seed configuration defaults truncate to true", async () => {
+  const { applying, call } = applyingHandler(
+    { profile: "dev", workspaceId: "ws-dev" },
+    { truncate: true },
+  );
+  expect(await (await call("/apply")).json()).toMatchObject({ canApply: true, truncates: true });
+  await applying.close();
+});
+
+test("applies the dataset to the selected profile with the selection's environment", async () => {
+  const { applying, post, tokenOf, runApply } = applyingHandler({
+    profile: "dev",
+    workspaceId: "ws-dev",
+  });
+  const token = await tokenOf("dataset-sample");
+  const response = await post({ dataset: "dataset-sample", profile: "dev", token });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    success: true,
+    exitCode: 0,
+    output: "Seed data generation completed",
+  });
+  expect(runApply).toHaveBeenCalledWith(
+    expect.objectContaining({ args: ["apply", "--profile=dev", "--yes", "--dataset=sample"] }),
+  );
+  await applying.close();
+});
+
+test("applies the base data alone without naming a dataset", async () => {
+  const { applying, post, tokenOf, runApply } = applyingHandler({ profile: "dev" });
+  const token = await tokenOf();
+  await post({ dataset: "base", profile: "dev", token });
+  expect(runApply).toHaveBeenCalledWith(
+    expect.objectContaining({ args: ["apply", "--profile=dev", "--yes"] }),
+  );
+  await applying.close();
+});
+
+test("reports a failed apply with what the command printed", async () => {
+  const runApply = vi
+    .fn()
+    .mockResolvedValue({ exitCode: 1, output: "Seed failed: row 2 is invalid" });
+  const { applying, post, tokenOf } = applyingHandler({ profile: "dev" }, { runApply });
+  const token = await tokenOf();
+  const response = await post({ dataset: "base", profile: "dev", token });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    success: false,
+    exitCode: 1,
+    output: "Seed failed: row 2 is invalid",
+  });
+  await applying.close();
+});
+
+test("refuses an apply that does not match the selection, the token or the profile's permission", async () => {
+  const { applying, post, tokenOf, runApply } = applyingHandler({ profile: "dev" });
+  const token = await tokenOf();
+  expect((await post({ dataset: "base", profile: "viewer", token })).status).toBe(409);
+  expect((await post({ dataset: "base", profile: "dev", token: "wrong" })).status).toBe(401);
+  expect((await post({ dataset: "dataset-missing", profile: "dev", token })).status).toBe(404);
+  const readOnly = applyingHandler({ profile: "viewer" });
+  const readOnlyToken = await readOnly.tokenOf();
+  expect(
+    (await readOnly.post({ dataset: "base", profile: "viewer", token: readOnlyToken })).status,
+  ).toBe(403);
+  const none = applyingHandler({});
+  const noneToken = await none.tokenOf();
+  expect((await none.post({ dataset: "base", profile: "dev", token: noneToken })).status).toBe(400);
+  expect(runApply).not.toHaveBeenCalled();
+  expect(readOnly.runApply).not.toHaveBeenCalled();
+  expect(none.runApply).not.toHaveBeenCalled();
+  await applying.close();
+  await readOnly.applying.close();
+  await none.applying.close();
+});
+
+test("does not start a second apply while one is running", async () => {
+  let finish = () => {};
+  const runApply = vi.fn<RunApply>().mockImplementation(
+    () =>
+      new Promise<SeedApplyProcessResult>((resolve) => {
+        finish = () => resolve({ exitCode: 0, output: "" });
+      }),
+  );
+  const { applying, post, tokenOf } = applyingHandler({ profile: "dev" }, { runApply });
+  const token = await tokenOf();
+  const first = post({ dataset: "base", profile: "dev", token });
+  await vi.waitFor(() => expect(runApply).toHaveBeenCalledTimes(1));
+  expect((await post({ dataset: "base", profile: "dev", token })).status).toBe(409);
+  finish();
+  expect((await first).status).toBe(200);
+  await applying.close();
 });

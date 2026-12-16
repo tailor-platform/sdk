@@ -1,10 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { createStudioHandler } from "@lines-db/studio";
-import { loadSeedContext } from "@tailor-platform/sdk/cli";
+import { listProfileInfos, loadSeedContext } from "@tailor-platform/sdk/cli";
+import { selectionArgs, selectionEnv } from "@tailor-platform/shared/workspace-selection";
 import * as path from "pathe";
+import { runSeedApplyProcess } from "./apply-process";
 import { listDatasetDirectories, resolveNoBase, selectDatasets } from "./datasets";
 import { assertSeedDataDirectory } from "./jsonl";
 import { serveSeedAsset } from "./ui-assets";
+import type { SeedApplyProcessInput, SeedApplyProcessResult } from "./apply-process";
 import type { DatasetSelection } from "./datasets";
 import type { StudioHandler, StudioHandlerOptions } from "@lines-db/studio";
 import type { SeedContext } from "@tailor-platform/sdk/cli";
@@ -13,6 +16,34 @@ interface SeedUiOptions {
   loadContext: () => Promise<SeedContext>;
   createStudio?: (options: StudioHandlerOptions) => Promise<StudioHandler>;
   clientDir?: string;
+  loadOnStart?: boolean;
+  listProfiles?: () => Promise<SeedProfile[]>;
+  runApply?: (input: SeedApplyProcessInput) => Promise<SeedApplyProcessResult>;
+}
+
+interface SeedSelection {
+  profile?: string;
+  workspaceId?: string;
+}
+
+interface SeedProfile {
+  name: string;
+  workspaceId: string;
+  permission: "write" | "read";
+}
+
+export interface SeedApplyTarget {
+  profile?: string;
+  workspaceId?: string;
+  canApply: boolean;
+  reason?: string;
+  truncates: boolean;
+}
+
+export interface SeedApplyResponse {
+  success: boolean;
+  exitCode: number | null;
+  output: string;
 }
 
 export interface SeedChoice {
@@ -34,6 +65,10 @@ export function createSeedUiHandler(options: SeedUiOptions) {
   const studios = new Map<string, Promise<StudioHandler>>();
   let closed = false;
   let loadedContext: Promise<SeedContext> | undefined;
+  let applying = false;
+  const stopApply = new AbortController();
+  const listProfiles = options.listProfiles ?? (() => listProfileInfos());
+  const runApply = options.runApply ?? runSeedApplyProcess;
 
   function loadContext(): Promise<SeedContext> {
     loadedContext ??= options.loadContext().catch((error: unknown) => {
@@ -80,9 +115,104 @@ export function createSeedUiHandler(options: SeedUiOptions) {
     }
   }
 
+  async function describeApply(selection: SeedSelection): Promise<SeedApplyTarget> {
+    if (!selection.profile) {
+      return {
+        canApply: false,
+        truncates: false,
+        reason: "Select a profile in the header to apply to its workspace.",
+      };
+    }
+    const profile = (await listProfiles()).find(
+      (candidate) => candidate.name === selection.profile,
+    );
+    if (!profile) {
+      return {
+        profile: selection.profile,
+        canApply: false,
+        truncates: false,
+        reason: `The profile "${selection.profile}" was not found.`,
+      };
+    }
+    const target = { profile: profile.name, workspaceId: profile.workspaceId };
+    if (profile.permission === "read") {
+      return {
+        ...target,
+        canApply: false,
+        truncates: false,
+        reason: `The profile "${profile.name}" is read-only.`,
+      };
+    }
+    const context = await loadContext();
+    return { ...target, canApply: true, truncates: context.defaults?.truncate === true };
+  }
+
+  async function applyRequest(request: Request, selection: SeedSelection): Promise<Response> {
+    const refuse = (status: number, message: string) =>
+      Response.json({ message }, { status, headers: NO_CACHE });
+    if (request.method === "GET") {
+      return Response.json(await describeApply(selection), { headers: NO_CACHE });
+    }
+    if (request.method !== "POST") {
+      return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, POST" } });
+    }
+    const body = (await request.json().catch(() => undefined)) as
+      | { dataset?: unknown; profile?: unknown; token?: unknown }
+      | undefined;
+    if (typeof body?.dataset !== "string" || typeof body.profile !== "string") {
+      return refuse(400, "The request needs a dataset and a profile.");
+    }
+    if (!selection.profile) return refuse(400, "No profile is selected.");
+    if (body.profile !== selection.profile) {
+      return refuse(
+        409,
+        `The selected profile is now "${selection.profile}", not "${body.profile}". Check it and apply again.`,
+      );
+    }
+    const target = await describeApply(selection);
+    if (!target.canApply) return refuse(403, target.reason ?? "This profile cannot be applied to.");
+    const context = await loadContext();
+    if (!(await choices(context)).some((choice) => choice.id === body.dataset)) {
+      return refuse(404, "Unknown seed dataset.");
+    }
+    if ((await studio(body.dataset, context)).token !== body.token) {
+      return refuse(401, "This page holds no token of this run. Reload it to get one.");
+    }
+    if (applying) return refuse(409, "An apply is already running.");
+    applying = true;
+    try {
+      const result = await runApply({
+        args: [
+          "apply",
+          ...selectionArgs(selection),
+          "--yes",
+          ...(body.dataset === "base"
+            ? []
+            : [`--dataset=${body.dataset.slice(DATASET_PREFIX.length)}`]),
+        ],
+        env: selectionEnv(selection),
+        signal: stopApply.signal,
+      });
+      return Response.json(
+        { success: result.exitCode === 0, exitCode: result.exitCode, output: result.output },
+        { headers: NO_CACHE },
+      );
+    } finally {
+      applying = false;
+    }
+  }
+
+  async function openInOrder(): Promise<void> {
+    const context = await loadContext();
+    for (const choice of await choices(context)) {
+      if (closed) return;
+      await studio(choice.id, context);
+    }
+  }
+
   const handler = async (
     request: Request,
-    { basePath }: { basePath: string },
+    { basePath, getSelection }: { basePath: string; getSelection?: () => SeedSelection },
   ): Promise<Response> => {
     if (closed) return new Response("Service Unavailable", { status: 503 });
     const url = new URL(request.url);
@@ -94,6 +224,16 @@ export function createSeedUiHandler(options: SeedUiOptions) {
       return request.method === "HEAD"
         ? new Response(null, { status: response.status, headers: response.headers })
         : response;
+    }
+    if (url.pathname === "/apply") {
+      try {
+        return await applyRequest(request, getSelection?.() ?? {});
+      } catch (error) {
+        return Response.json(
+          { message: error instanceof Error ? error.message : String(error) },
+          { status: 400, headers: NO_CACHE },
+        );
+      }
     }
     const api = /^\/data\/([^/]+)(\/api\/.*)$/.exec(url.pathname);
     if (url.pathname !== "/session" && !api) return new Response("Not Found", { status: 404 });
@@ -135,9 +275,15 @@ export function createSeedUiHandler(options: SeedUiOptions) {
     }
   };
 
+  if (options.loadOnStart) {
+    // A failed start is retried by the first request, which reports the error to the page.
+    openInOrder().catch(() => {});
+  }
+
   return Object.assign(handler, {
     close: async () => {
       closed = true;
+      stopApply.abort();
       await Promise.all(
         [...studios.values()].map(async (pending) => {
           const current = await pending.catch(() => undefined);
@@ -151,4 +297,5 @@ export function createSeedUiHandler(options: SeedUiOptions) {
 
 export default createSeedUiHandler({
   loadContext: () => loadSeedContext({ allowSharedTableNames: true }),
+  loadOnStart: true,
 });
