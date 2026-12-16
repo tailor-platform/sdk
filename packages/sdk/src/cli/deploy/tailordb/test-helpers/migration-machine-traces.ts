@@ -2,13 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { reach, simulateMachine, specifyMachine } from "@toiroakr/chisel/verification";
 import { assertDefined } from "#/utils/assert";
-import {
-  at,
-  buildDeployMachine,
-  type DeployMachineConfig,
-  SHAPES,
-  shapeName,
-} from "./migration-deploy-machine";
+import { at, buildDeployMachine, type DeployMachineConfig } from "./migration-deploy-machine";
 import {
   describeScenario,
   type ModelRecords,
@@ -43,7 +37,7 @@ interface MachineState {
   readonly fresh: boolean;
   readonly tables: Record<string, Record<string, boolean>>;
   readonly records: Record<string, Record<string, boolean>>;
-  readonly history: Record<string, { here: boolean; shape: string }>[];
+  readonly history: Record<string, Record<string, boolean>>[];
 }
 
 export function shapeOf(bits: Record<string, boolean>): ModelShape {
@@ -56,13 +50,6 @@ export function shapeOf(bits: Record<string, boolean>): ModelShape {
       : { tag: "Absent" },
     e: values.length > 0 ? { tag: "Values", value: new Set(values) } : { tag: "NoEnum" },
   };
-}
-
-function bitsOfName(name: string): Record<string, boolean> {
-  return assertDefined(
-    SHAPES.find((candidate) => shapeName(candidate) === name),
-    `${name} is a shape`,
-  );
 }
 
 const describeShapeOf = (shape: ModelShape | undefined): string =>
@@ -114,7 +101,7 @@ function modelTraceOf(
     const schema = new Map<string, ModelShape>();
     for (const table of MODEL_TABLES) {
       const slot = start.history[i]![table]!;
-      if (slot.here) schema.set(table, shapeOf(bitsOfName(slot.shape)));
+      if (slot.here) schema.set(table, shapeOf(slot));
     }
     return schema;
   });

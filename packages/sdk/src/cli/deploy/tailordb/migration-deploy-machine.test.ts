@@ -123,12 +123,9 @@ describe("deploy flow machine", () => {
       maintenance: ["Off"],
       slot: "pair",
     });
-    interface Slot {
-      here: boolean;
-      shape: string;
-    }
-    const present = (shape: string): Slot => ({ here: true, shape });
-    const absent = (shape: string): Slot => ({ here: false, shape });
+    type Slot = { here: boolean } & typeof flags;
+    const present = (on: Partial<typeof flags> = {}): Slot => ({ here: true, ...flags, ...on });
+    const absent = (on: Partial<typeof flags> = {}): Slot => ({ here: false, ...flags, ...on });
     const startWith = (
       history: readonly [Slot, Slot, Slot],
       scripted: readonly [boolean, boolean],
@@ -145,19 +142,12 @@ describe("deploy flow machine", () => {
       history: history.map((slot) => ({ A: slot })),
       opt: [...scripted],
     });
-    const ADDS_REQUIRED_FIELD = ["s10000", "s11000"] as const;
-    const DROPS_REQUIRED = ["s11000", "s10000"] as const;
+    const FIELD = { fp: true };
+    const REQUIRED = { fp: true, fr: true };
     const advance = (state: ReturnType<typeof startWith>) =>
       runMachine(machine, state, "advance" as never).state;
     const adding = (scripted: boolean) =>
-      startWith(
-        [
-          present(ADDS_REQUIRED_FIELD[0]),
-          present(ADDS_REQUIRED_FIELD[1]),
-          present(ADDS_REQUIRED_FIELD[1]),
-        ],
-        [scripted, false],
-      );
+      startWith([present(FIELD), present(REQUIRED), present(REQUIRED)], [scripted, false]);
 
     test("is refused when it adds a required field, leaving tables and records as they were", () => {
       const state = adding(false);
@@ -173,24 +163,18 @@ describe("deploy flow machine", () => {
     });
 
     test.each([
-      ["keeps the shape", [present("s00000"), present("s00000"), present("s00000")]],
-      [
-        "drops a required rule",
-        [present(DROPS_REQUIRED[0]), present(DROPS_REQUIRED[1]), present(DROPS_REQUIRED[1])],
-      ],
+      ["keeps the shape", [present(), present(), present()]],
+      ["drops a required rule", [present(REQUIRED), present(FIELD), present(FIELD)]],
       [
         "changes the shape of a table that is absent",
-        [absent("s10000"), absent("s11000"), absent("s11000")],
+        [absent(FIELD), absent(REQUIRED), absent(REQUIRED)],
       ],
     ] as const)("commits without a script when no table breaks: it %s", (_name, history) => {
       expect(advance(startWith(history, [false, false]))).toMatchObject({ step: "Commit" });
     });
 
     test("is refused before the first migration is applied when only the second breaks without a script", () => {
-      const state = startWith(
-        [present("s00000"), present("s00000"), present(ADDS_REQUIRED_FIELD[1])],
-        [false, false],
-      );
+      const state = startWith([present(), present(), present(REQUIRED)], [false, false]);
       expect(advance(state)).toMatchObject({
         step: "Refused",
         tables: state.tables,
